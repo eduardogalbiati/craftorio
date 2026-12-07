@@ -1,7 +1,7 @@
 # =============================================================================
 # Workflow: Write doc (#647, craftorio-docs intents/2026-10-31-write-doc/spec.md R5, R6, R10)
 # -----------------------------------------------------------------------------
-#   scope ──► evidence ──► draft ──► review ──► edit (you + the writer, with the notes) ──► accept (you)
+#   scope ──► evidence ──► (interview ⇄ interview_answers, an intent with the interview on) ──► draft ──► review ──► edit (you + the writer, with the notes) ──► accept (you)
 #                                      ▲                   │ review again                │ accept a plan
 #                                      └───────────────────┘                             ▼
 #                                                                                   file_issues
@@ -15,6 +15,10 @@
 # 1. scope:    the writer reads the item and lists the screens of the app worth showing.
 # 2. evidence: the project's screenshot command captures them (never blocks: a simulated run or
 #              a failed capture is in the step's message).
+# 2b. interview (#333, input interview, an intent only): the writer restates the idea and asks 4 to 6 questions read
+#              from the code; the Documents screen asks them one per card (docs-interview.js) and answers the
+#              interview_answers gate: adjust (the correction: the writer rewrites the whole understanding) or write
+#              (the answers, the skipped questions becoming open decisions with the writer's recommendation).
 # 3. draft:    the writer writes the first draft and its translation.
 # 4. review:   #366 right after the draft (the owner's decision: the draft comes out already reviewed), the
 #              reviewer anchors its notes to the sections (`anchor`), scored on the skill's rubric.
@@ -125,6 +129,12 @@ inputs:
     default: "1"
     options: { "1": "One writer", "2": "Two writers", "3": "Three writers", "4": "Four writers", "5": "Five writers" }
     description: "Several writers (Arena mode): each writer drafts the document on its own, then the writer merges the best of the drafts into the first draft. One writer: a single draft."
+  # #333 the Documents screen's "Start with an interview" (an intent only; the screen asks the questions)
+  interview:
+    label: "Interview"
+    type: boolean
+    default: false
+    description: "An intent starts with a short interview: the writer restates the idea, asks 4 to 6 questions read from the code, and drafts from the answers (skipped ones become open decisions). Off: the writer drafts from the idea alone."
   writer_provider:
     label: "Writer CLI"
     options: { "claude": "Claude", "codex": "Codex", "grok": "Grok" }
@@ -318,6 +328,8 @@ agents:
 groups:
   - name: Draft
     steps: [scope, evidence, compete, draft]
+  - name: Interview
+    steps: [interview, interview_answers]
   - name: Review
     steps: [review]
   - name: Edit
@@ -357,8 +369,73 @@ steps:
     from: scope
     folder: write-doc
     # #648: several writers draft on their own first (Arena mode); one writer drafts at once
+    # #333: an intent with the interview on asks its questions first
     transitions:
+      - when: "inputs.interview and inputs.document == 'intent'"
+        goto: interview
       - when: "inputs.writers | int > 1"
+        goto: compete
+      - when: "true"
+        goto: draft
+
+  # #333 the interview (frames C7a-c): the writer restates the idea and asks its questions; the Documents screen
+  # asks them one per card and answers the gate below. Visit > 1: the person adjusted the understanding.
+  - id: interview
+    agent: writer
+    prompt: |
+      {% if steps.interview.visits > 1 and steps.interview_answers.output %}The owner corrected your understanding of the idea: {{ steps.interview_answers.output.feedback }}
+      REWRITE the whole understanding with this correction in it, as one new text: never append the correction to the old
+      text. Keep the same questions unless the correction makes one pointless.
+      {% else %}Before the first draft of the intent of `{{ inputs.item }}`, interview the owner: {{ steps.scope.output.summary }}
+      {% if inputs.prompt %}The owner's idea: {{ inputs.prompt }}{% endif %}
+      Read the code the idea touches first, then restate the idea as you understood it.{% endif %}
+      Answer with `understanding` (the idea restated in two or three plain sentences, what changes and what stays) and
+      `questions`: 4 to 6 short questions whose answers the code cannot give, each with `id` (a short slug), `q` (the
+      question), `why` (one sentence: what you read in the code that makes you ask) and `options` (2 or 3, each with
+      `id`, `label` and `recommended`: exactly one recommended, the one you would choose), and optionally `section`,
+      the intent's section the answer belongs to (problem, outcome, affected or constraints).
+    output_schema:
+      type: object
+      required: [understanding, questions]
+      properties:
+        understanding: { type: string }
+        questions:
+          type: array
+          items:
+            type: object
+            required: [id, q, why, options]
+            properties:
+              id:  { type: string }
+              q:   { type: string }
+              why: { type: string }
+              section: { type: string, enum: [problem, outcome, affected, constraints] }
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [id, label, recommended]
+                  properties:
+                    id:          { type: string }
+                    label:       { type: string }
+                    recommended: { type: boolean }
+    transitions:
+      - when: "true"
+        goto: interview_answers
+
+  # #333 the Documents screen answers it: adjust (feedback: the correction) or write (feedback: the confirmed
+  # understanding, the answers and the questions left open)
+  - id: interview_answers
+    type: human_approval
+    message: |
+      {% filter translated('engine.write_doc_interview_message', { item: inputs.item }) %}The writer restated the idea of the intent of `{{ inputs.item }}` and has questions: confirm or adjust its understanding, answer what you want, then let it write.{% endfilter %}
+    # write first: an unattended run (--auto-approve answers the first choice) drafts instead of looping
+    choices:
+      - { id: write, label: "Write the draft", label_key: engine.write_doc_interview_write }
+      - { id: adjust, label: "Adjust the understanding", label_key: engine.write_doc_interview_adjust }
+    transitions:
+      - when: "choice == 'adjust'"
+        goto: interview
+      - when: "choice == 'write' and inputs.writers | int > 1"
         goto: compete
       - when: "true"
         goto: draft
@@ -373,6 +450,7 @@ steps:
       Write your own draft of the {{ inputs.document }} of `{{ inputs.item }}`: {{ steps.scope.output.summary }}
       {% if inputs.prompt %}The owner's notes: {{ inputs.prompt }}{% endif %}
       {% if steps.evidence.output %}Screenshots: {{ steps.evidence.output.message }}{% endif %}
+      {% if steps.interview_answers.output %}The owner's interview (skipped questions become Open questions with your recommendation): {{ steps.interview_answers.output.feedback }}{% endif %}
       Follow your skill's sections. Answer ONLY with the Markdown document (English, with its
       front matter: item, stage, status: draft, date), no comments before it.
 
@@ -391,6 +469,10 @@ steps:
       a safe middle ground, and resolve what they disagree on (an assumption or a **Recommended:** line).
       {% else %}Write the first draft of the {{ inputs.document }} of `{{ inputs.item }}`: {{ steps.scope.output.summary }}
       {% if steps.evidence.output %}Screenshots: {{ steps.evidence.output.message }}{% endif %}{% endif %}
+      {% if steps.interview_answers.output %}The owner went through a short interview before this draft (#333): {{ steps.interview_answers.output.feedback }}
+      Build the draft on that confirmed understanding and those answers. Every question skipped or left unanswered goes
+      to Open questions as a decision: `**D<n>. <the question>**`, then `**Recommended:** <your recommended option>`,
+      then one line `- Alternatives: <option>; <option>` (the other options, separated by `; `).{% endif %}
       Answer with `source_text` (the whole English document, with its front matter: item, stage,
       status: draft, date), `translation_text` (the same document in Português (Brasil), the same
       headings order and the same **R1.** / **D1.** labels) and `reply` (one sentence to the owner).

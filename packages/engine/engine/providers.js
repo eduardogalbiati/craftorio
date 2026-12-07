@@ -28,6 +28,7 @@ const {
 } = require('./simulation');
 const { AGENT_ENV } = require('./capabilities');
 const { childEnv } = require('./child-env');
+const { applyMockInterview } = require('./mock-interview');
 const { applyMockPlan } = require('./mock-plan');
 const { runShim } = require('../domains/machine/shell');
 const { setBrewLookup } = require('../domains/machine/install-commands');
@@ -769,6 +770,7 @@ function mockAnswer(h) {
   if (noPr) return noPr;
   const out = mockValue(h.schema, '', h);
   applyMockPlan(out, h.prompt);
+  applyMockInterview(out, h.prompt, h.visit); // #333
   if (!out || typeof out !== 'object' || !('city_plan' in out)) return out;
   const plans = Array.isArray(h.sequences?.city_plan) && h.sequences.city_plan.length ? h.sequences.city_plan : [MOCK_CITY_PLAN];
   return { ...out, city_plan: structuredClone(plans[Math.min(h.visit - 1, plans.length - 1)]) };

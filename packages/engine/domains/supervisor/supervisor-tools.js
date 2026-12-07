@@ -76,7 +76,20 @@ const namedByModel = (a, f, x) => f === 'provider' && typeof x === 'string' && t
 // An agent's or a step's only skill reads as its id, `"skills":"code-review"` (#288: the breaking pipeline's
 // migration_notes and breaking_gate steps pushed the list over MAX_CHARS again), as a step's only next does.
 const oneSkill = (x) => (Array.isArray(x.skills) && x.skills.length === 1 ? { ...x, skills: x.skills[0] } : x);
-const compactAgents = (agents) => dedupeCapabilities(Object.fromEntries(Object.entries(agents || {}).map(([k, v]) => [k, oneSkill(Object.fromEntries(Object.entries(v).filter(([f, x]) => !(f === 'session' && x === 'persistent') && !(f === 'skills' && Array.isArray(x) && !x.length) && !namedByModel(v, f, x)).map(([f, x]) => [f, f === 'capabilities' ? compactCapabilities(x) : x])))])));
+// Nor a skills value an earlier agent of the same workflow already gave (#333: write-doc's interview steps pushed the
+// list over MAX_CHARS again; its six writers and reviewer repeat one 110-character skill template): it reads
+// `as <agent>`, as a repeated capabilities summary does. A skill id has no space, so it never reads as one.
+function dedupeSkills(agents) {
+  const seen = new Map();
+  return Object.fromEntries(Object.entries(agents).map(([name, a]) => {
+    if (a.skills == null) return [name, a];
+    const key = JSON.stringify(a.skills);
+    if (seen.has(key)) return [name, { ...a, skills: `as ${seen.get(key)}` }];
+    seen.set(key, name);
+    return [name, a];
+  }));
+}
+const compactAgents = (agents) => dedupeSkills(dedupeCapabilities(Object.fromEntries(Object.entries(agents || {}).map(([k, v]) => [k, oneSkill(Object.fromEntries(Object.entries(v).filter(([f, x]) => !(f === 'session' && x === 'persistent') && !(f === 'skills' && Array.isArray(x) && !x.length) && !namedByModel(v, f, x)).map(([f, x]) => [f, f === 'capabilities' ? compactCapabilities(x) : x])))]))));
 // Nor the routes its `next` already lists (#285: ci.yaml and revert.yaml together pushed the list over MAX_CHARS
 // again): the roadmap card's station entries (packages/engine/service/areas/workflows.js); a route `next` lacks stays.
 const newRoutes = (step) => (Array.isArray(step?.routes) && Array.isArray(step.next) ? { ...step, routes: step.routes.filter((r) => !step.next.includes(r)) } : step);

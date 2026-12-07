@@ -48,7 +48,7 @@
 // their sections (counted in the section list, "General" for an old review's), Apply / Edit / Discard each and "Apply N
 // notes" as the bar's next step while any is open (docs-review.js, DocsReview); an intent's or a spec's approval gate
 // has no sign-off panel over the document any more (DocsPanels.gateAnswers).
-// #328 the drawer's header (×, Esc), the queue in context and the selection's Apply now / Queue (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun).
+// #328 the drawer's header (×, Esc), the queue in context and the selection's Apply now / Queue (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun). #333 an intent's interview before its draft (docs-interview.js, DocsInterview: its step, gate and bar).
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, openModal, closeModal, showToast, showView, confirmDialog), markdownHtml (artifact-render.js),
 // DocModel (packages/shared/doc-model.js), CurrentProject and AgentChat.
@@ -170,8 +170,8 @@
   }
 
   // The write-doc run of a document → its startRun answer { runId }; folder: the project's (none: left out)
-  async function runWriter(projectId, folder, { item, doc, title, writers, prompt, issue }) {
-    const inputs = { ...(folder ? { project_path: folder } : {}), item, document: doc, title: title || item, ...(writers ? { writers } : {}), ...(prompt ? { prompt } : {}) };
+  async function runWriter(projectId, folder, { item, doc, title, writers, prompt, issue, interview }) { // #333 interview: the composer's way to start
+    const inputs = { ...(folder ? { project_path: folder } : {}), item, document: doc, title: title || item, ...(writers ? { writers } : {}), ...(prompt ? { prompt } : {}), ...(interview === true ? { interview: true } : {}) };
     // the run starts from and merges into the project's default branch (main, master, develop…)
     const hints = await api.projectInputHints?.(projectId).catch(() => null);
     if (hints?.defaultBranch) inputs.base_branch = hints.defaultBranch; // an issue's run records it (run.issues)
@@ -219,13 +219,13 @@
     notes.restore(docs.open); // #329 the notes a request in flight could not send once this document was left
     $('#docs-list-area').classList.add('hidden');
     $('#docs-editor-area').classList.remove('hidden');
-    setDrawer(false);
+    setDrawer(false); interview.clear(); // #333 never the last document's interview on this one
     $('#docs-editor').dataset.stage = doc;
     editorError('');
     docs.chat?.setMessages([]);
     if (runId) await restoreGate(docs.open);
     if (docs.open) run.load(docs.open); // #328 the run's events so far and the past runs' usual durations
-    await reload();
+    await reload(); if (docs.open) interview.render(docs.open); // #333 its run's interview, kept while it lasts
   }
 
   async function restoreGate(o) {
@@ -234,12 +234,12 @@
       if (docs.open !== o) return;
       if (!run) { DocsPrimary.forgetRun(o, docs.items); await refresh(); return; }
       const g = (run.gates || [])[0];
-      if (g) o.gate = g.edit || g.step_id !== 'edit' ? g : { ...g, edit: { agent: 'writer' } };
+      if (g && !interview.event(o, { ...g, type: 'approval.requested' })) o.gate = g.edit || g.step_id !== 'edit' ? g : { ...g, edit: { agent: 'writer' } }; // #333 the interview's gate is its own
     } catch (e) { editorError(errMsg(e)); }
   }
 
   function closeDoc() {
-    docs.open = null; run.stop();
+    docs.open = null; run.stop(); interview.clear();
     $('#docs-editor-area').classList.add('hidden');
     $('#docs-list-area').classList.remove('hidden');
     refresh();
@@ -346,6 +346,7 @@
   const language = DocsLanguage.create({ docs, liveChanges, renderToolbar, settings: () => (typeof state !== 'undefined' ? state.settings : null), // #332
     redraw: (on) => { if (on) setDrawer(false); renderSections(); review.render(); decisions.render(); renderChip(); renderReader(); renderNotes(); renderDiff(); renderGate(); } });
   const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, syncMode: () => syncMode(), applyQueue: () => applyQueue(), refreshChat: () => docs.chat?.refresh?.(), readOnly: (o) => language.readOnly(o) }); // #328; #332 readOnly
+  const interview = DocsInterview.controller({ docs, renderGate: () => renderGate(), error: (m) => editorError(m), reload: () => reload(), moment: (o) => run.html(o).hint }); // #333
 
   // #671 the toolbar of mock-2: the view tabs, the Markdown source and Versions; #332 the More menu with the original,
   // the original's banner and the translation's lag (frames C6, C6b)
@@ -698,14 +699,13 @@
     const readOnly = language.readOnly(o);
     let primary = DocsPrimary.primaryAction(o, docs.items, { left: review.remaining(), next: review.next() });
     if (readOnly) { primary = primary && { ...primary, disabled: true, why: readOnly, secondary: null }; html = ''; inBar = ''; note = readOnly; }
-    box.innerHTML = `${signoff.html(o)}<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(primary, note, review.remaining(), inBar, readOnly ? '' : moment)}`; // i18n-ignore
+    box.innerHTML = interview.bar(o, `${signoff.html(o)}<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(primary, note, review.remaining(), inBar, readOnly ? '' : moment)}`); // i18n-ignore; #333 the interview's bar while it asks
     language.lockToggle(o, $('#docs-writer-toggle'));
     renderToolbar();
     renderChip();
     docs.chat?.refresh?.();
   }
 
-  const yesNoGate = (g) => DocsPrimary.yesNoGate(g);
   async function answerGate(choice) {
     const o = docs.open;
     const g = o?.gate;
@@ -714,7 +714,7 @@
     o.answering = true;
     decisions.render(); renderGate(); // #322 its answers off, with the reason, while this one is on its way
     try {
-      const yesNo = yesNoGate(g);
+      const yesNo = DocsPrimary.yesNoGate(g);
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       if (choice === 'accept' && !yesNo) await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId));
       await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, signoff.feedback(o, choice), o.runId);
@@ -753,7 +753,7 @@
     const mode = el('[data-docs-mode]');
     if (mode) { o.mode = mode.dataset.docsMode === 'queue' ? 'queue' : 'now'; syncMode(); docs.chat?.refresh?.(); return true; }
     if (el('[data-docs-attach]')) { $('#docs-attach-file')?.click(); return true; }
-    return writer.click(el, o); // #328 the drawer's ×, the queue, the selection's Apply now / Queue
+    return interview.click(el) || writer.click(el, o); // #333 the interview's next step; #328 the drawer's ×, the queue, the selection's Apply now / Queue
   }
 
   function onEditorClick(e) {
@@ -819,6 +819,7 @@
     if (o.starting && !o.runId) { docs.early.push(ev); return; }
     if (ev.run_id !== o.runId) return;
     run.push(o, ev); run.sync(); // #328 the run's moment, from its events
+    if (interview.event(o, ev)) return; // #333 the interview's step and gate
     if (ev.type === 'step.finished') await onStepFinished(o, ev);
     else if (ev.type === 'step.started' && !o.data) await reload(); // the new document's skeleton, written at the run's first step
     else if (ev.type === 'approval.requested') await onApprovalRequested(o, ev);
@@ -955,8 +956,7 @@
       // #319 the New item composer: Start runs the writer (runWriter) and the list shows the new item first
       DocsNewItem.mount({
         start: async (req) => {
-          if (!docs.projectId) throw new Error(t('docs.choose_a_project_in_the_header'));
-          return runWriter(docs.projectId, projectFolder(), req);
+          if (!docs.projectId) throw new Error(t('docs.choose_a_project_in_the_header')); return runWriter(docs.projectId, projectFolder(), req);
         },
         changed: () => refresh(),
         // #364 the item just started opens at once: the writer working there until its draft arrives (as writeDocForCard)
@@ -991,7 +991,7 @@
     // the menu's Documents entry goes back to the list (with its Items/Intents tabs) from an open document
     fromMenu() {
       if (!docs.open) return;
-      docs.open = null; run.stop();
+      docs.open = null; run.stop(); interview.clear();
       $('#docs-editor-area').classList.add('hidden');
       $('#docs-list-area').classList.remove('hidden');
     },

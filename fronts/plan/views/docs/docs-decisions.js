@@ -42,6 +42,7 @@
   const CHOSEN = /\*\*(Chosen|Escolhido):\*\*/; // DocModel's CHOSEN (isChosenLine)
   const ALTERNATIVE = /^\s*-\s*(Alternative|Alternativa):\s*(.+)$/;
   const ALTERNATIVES = /^\s*-\s*(Alternatives|Alternativas):\s*$/;
+  const ALTERNATIVES_LINE = /^\s*-\s*(Alternatives|Alternativas):\s*(.+)$/;
   const ITEM = /^\s+-\s+(.+)$/;
   const TITLE = /^\s*\*\*([^*]+)\*\*\s*(.*)$/; // #374 a bold phrase opening an option: the writer-given title
   const CLAUSE = /, |; |: | — | \(|\. /; // #374 where an option's first clause ends
@@ -137,6 +138,8 @@
         const alt = ALTERNATIVE.exec(row);
         if (alt) { inAlts = false; cur.options.push(optionOf(alt[2], false)); continue; }
         if (ALTERNATIVES.test(row)) { inAlts = true; continue; }
+        const alts = ALTERNATIVES_LINE.exec(row); // the one-line form (#333, write-doc's draft prompt): `; ` between options
+        if (alts) { inAlts = false; alts[2].split(';').map(plain).filter(Boolean).forEach((text) => cur?.options.push({ text, recommended: false })); continue; }
         const item = inAlts ? ITEM.exec(row) : null;
         if (item) { cur.options.push(optionOf(item[1], false)); continue; }
         if (row.trim()) inAlts = false;

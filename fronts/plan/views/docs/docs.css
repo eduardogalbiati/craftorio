@@ -369,6 +369,41 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-decision-other-field { display: flex; flex-direction: column; gap: 4px; }
 .docs-decision-other-text { width: 100%; resize: vertical; font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
 .docs-decision-other-text:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* #333 the interview before an intent's draft (frames C7a-c): the card on the left, the draft forming beside it; the
+   section list and the pane wait hidden while it asks; the composer's way to start under the start choices */
+.docs-new-how[hidden], .docs-interview-box[hidden] { display: none; }
+.docs-new-how .docs-new-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.docs-new-how .docs-decision-rec { font-size: 11px; }
+.docs-editor-body.docs-interviewing { display: flex; }
+.docs-editor-body.docs-interviewing > .docs-section-list, .docs-editor-body.docs-interviewing > .docs-section-pane { display: none; }
+.docs-interview-box { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.docs-interview { display: flex; gap: 20px; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
+.docs-interview-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.docs-interview-idea { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.docs-interview-kicker { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.docs-interview-card { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.docs-interview-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.docs-interview-understanding { margin: 0; font-size: 16px; line-height: 1.5; }
+.docs-interview-why, .docs-interview-note { margin: 0; }
+.docs-interview-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); }
+.docs-interview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.docs-interview-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border); }
+.docs-interview-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.docs-interview-dots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.docs-interview-dot { min-height: 24px; padding: 0; border: none; background: none; cursor: pointer; position: relative; }
+.docs-interview-dot::after { content: ''; position: absolute; left: 0; right: 0; top: 10px; height: 4px; border-radius: 2px; background: var(--border); }
+.docs-interview-dot[data-answered="true"]::after { background: var(--green); }
+.docs-interview-dot[aria-current="true"]::after { background: var(--accent); }
+.docs-interview-dot:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.docs-interview-writing-text { margin: 0; font-size: 13px; }
+.docs-interview-draft { flex: 0 0 460px; display: flex; flex-direction: column; gap: 12px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.docs-interview-draft-head { display: flex; flex-direction: column; gap: 2px; }
+.docs-interview-section h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.docs-interview-section ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.docs-interview-line { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-left: 2px solid var(--green); border-radius: var(--radius); background: var(--panel-2); font-size: 13px; }
+.docs-interview-line[data-tag="open"] { border-left-color: var(--yellow); }
+.docs-interview-line-text { overflow-wrap: anywhere; }
+.docs-section-item { position: relative; }
 /* #362 the count in words beside the section's name ("2 changes to review", frame C1), not a number badge */
 .docs-section-pending { flex: none; font-size: 12px; font-weight: 400; color: var(--yellow); }
 .docs-changes-remaining { flex: 0 0 auto; }
@@ -431,6 +466,8 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 @media (max-width: 900px) {
   .docs-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .docs-section-list { max-height: 120px; }
+  .docs-interview { flex-direction: column; align-items: stretch; }
+  .docs-interview-draft { flex: none; }
 }
 /* demo 2026-12-07 (#384): with open decisions the card takes the section pane; the raw Open questions text is hidden */
 .docs-decision-box:has(.docs-decision-card) { flex: 1 1 auto; min-height: 260px; }

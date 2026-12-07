@@ -590,26 +590,124 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # and empty (the idea and the title cleared, the start and the box kept), the item started listed; unchecked,
   # starting a document opens it: the new item's editor at once, where the writer's draft arrives; back on the list
   # (the sidebar's Documents) its card waits for me at its Intent stage.
-  @issue-182 @issue-319 @issue-364
-  Scenario: A new item started from the composer gets a folder with today's date and opens in the editor, unless "Create another" keeps the composer open for the next one
+  # #333 (frozen frame craftorio-docs assets/issues/editor-redesign/C7a.dc.html): the intent offers two ways to start,
+  # the interview (recommended, preselected) or writing directly; this scenario is the direct path: the writer drafts
+  # from the idea alone and no interview is shown (the interview is the #333 scenario below). "Write directly" is chosen
+  # before each start (a click only when it is not chosen yet: the composer may keep it, as it keeps the start).
+  # Assumes the start button keeps its name "Write the intent" with either way to start.
+  @issue-182 @issue-319 @issue-364 @issue-333
+  Scenario: A new item started from the composer, written directly, gets a folder with today's date and opens in the editor, unless "Create another" keeps the composer open for the next one
     Given the app is open
     When I open "Documents" in the sidebar
-    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea
+    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and offers to start with an interview or to write directly, the interview chosen
     When I turn on "Create another" in the New item panel
     And I type the idea "Dark mode" in the New item composer
+    And I choose to write directly in the New item composer
     And I start the new item from the composer
     Then the New item composer stays open and empty, with "Intent" chosen and "Create another" still turned on
     And the new item "Dark mode" is listed with today's date
     When I turn off "Create another" in the New item panel
     And I type the idea "Keyboard shortcuts" in the New item composer
     Then the New item composer suggests the title "Keyboard shortcuts", in a folder of today's date
-    When I start the new item from the composer
-    Then the editor opens on the intent of "Keyboard shortcuts"
+    When I choose to write directly in the New item composer
+    And I start the new item from the composer
+    Then the editor opens on the intent of "Keyboard shortcuts", with no interview
     And the writer drafts the intent with the section "Problem"
     When I open "Documents" in the sidebar
     Then the new item "Keyboard shortcuts" is listed with today's date
     And the item "Keyboard shortcuts" shows "Intent" as "waiting for me" on its track
     And the item "Keyboard shortcuts" shows its title, its summary, its date, its badge, its five stages and its actions
+
+  # #333 (frozen frames craftorio-docs assets/issues/editor-redesign/C7a.dc.html, C7b.dc.html, C7c.dc.html): a new
+  # path, the intent started with the interview (the composer's preselected way to start). The first card restates the
+  # idea; "Adjust" sends a correction and the writer rewrites the whole understanding, asking again; only "It's right"
+  # opens the questions, one per card ("Question N of ~6"), each with its options (one recommended), "Other", back, skip
+  # and "Done, go ahead and write". Each answer enters the draft beside it at once (going back keeps the answer, and
+  # answering it again adds no second line); the skipped question is an open decision there. "Done, go ahead and write"
+  # stops early (questions left): the writer drafts the intent, the skipped and unanswered questions in its Open
+  # questions as open decisions, each with the writer's recommendation. The understanding and the questions come from
+  # the simulated writer (4 to 6 questions): the steps read their shape, never their words; hence "at least 1".
+  # Frame C7b's logic class (review round 1): choosing an option only selects it (its line enters the draft at once);
+  # the next step bar's one filled button, "Answer and continue", opens the next question. Opening another item while
+  # the interview runs shows that item's editor with no interview over it; the new item's card brings the interview
+  # back on the question it was on. An "Other" answer shows again in its text when its question comes back, and editing
+  # it replaces its line in the draft. The writing ends on frame C7c's "Draft ready" card ("Answer more questions",
+  # "Open the draft and review").
+  # Review round 2: the state is kept when I leave and come back from the new item's card: the correction sent comes
+  # back as the rewritten understanding, the writing comes back as the "Draft ready" card (never stuck writing), and
+  # "Answer more questions" reopens the first unanswered question (the skipped 2nd), its new answer kept across a visit
+  # to the list, "Done, go ahead and write" ending on the "Draft ready" card again. Not here: a failed request (the
+  # simulated writer has no switch to fail it; the unit contract covers resume after a failure).
+  # Budget (#333): scenarios 20 → 21 (this new path: no scenario walks an interview) and step definitions 121 → 130
+  # after the rebase on #376 (116 → 124 before it; 126 in round 1, lowered to 124 in round 2: "write my own answer" merged into the interview's controls, "my own
+  # answer kept" into the question card; "answer more questions" is one more control of the same definition):
+  # the way to start chosen in the composer, the understanding card (restated / rewritten), the correction, the
+  # interview's controls (confirm, the recommended option, answer and continue, back, skip, write now, open the draft:
+  # one definition), the question card and the draft beside it (+6); review round 1 (+2 left of +4): the new item reopened from its card (no existing step opens a dated new item) and the
+  # "Draft ready" card (frame C7c); the composer's preselected interview, "with no interview" are merged into
+  # the existing composer and editor-opens definitions; after the rebase on #376 (+1) the skipped questions' "one
+  # decision card at a time" is its own definition again: #374 had rewritten the decision-card step for a known label and
+  # its short option labels, which the interview's writer-made decisions do not have (the shared checks are one helper)
+  @issue-333
+  Scenario: A new intent started with the interview has its understanding adjusted and confirmed, asks one question per card while the answers form the draft beside it, a skipped question becoming an open decision, until I tell the writer to write
+    Given the app is open
+    And the demo project's repository has the item "Keyboard shortcuts" with a draft intent
+    When I open "Documents" in the sidebar
+    And I type the idea "Export runs as CSV" in the New item composer
+    And I start the new item from the composer
+    Then the interview restates my idea and asks whether it understood it right, with no question yet
+    When I adjust the interview's understanding with "Only the runs of the selected project, for the finance team"
+    And I open "Documents" in the sidebar
+    And I open the new item "Export runs as CSV" from its card
+    Then the interview rewrites its whole understanding and asks whether it understood it right, with no question yet
+    When I confirm the understanding in the interview
+    Then the interview asks the question 1 of about 6, with its options, the recommended one marked, and a free answer
+    And the draft beside the interview holds 0 answered lines and 0 open decisions
+    When I choose the recommended option in the interview
+    Then the interview asks the question 1 of about 6, with its options, the recommended one marked, and a free answer, its answer chosen
+    And the draft beside the interview holds 1 answered line and 0 open decisions
+    When I answer and continue in the interview
+    Then the interview asks the question 2 of about 6, with its options, the recommended one marked, and a free answer
+    When I go back to the previous question in the interview
+    Then the interview asks the question 1 of about 6, with its options, the recommended one marked, and a free answer, its answer kept
+    When I answer and continue in the interview
+    Then the interview asks the question 2 of about 6, with its options, the recommended one marked, and a free answer
+    And the draft beside the interview holds 1 answered line and 0 open decisions
+    When I open "Documents" in the sidebar
+    And I open the "Intents" tab of the Documents screen
+    And I open the intent "Keyboard shortcuts"
+    Then the editor opens on the intent of "Keyboard shortcuts", with no interview
+    When I open "Documents" in the sidebar
+    And I open the new item "Export runs as CSV" from its card
+    Then the interview asks the question 2 of about 6, with its options, the recommended one marked, and a free answer
+    When I skip the question in the interview
+    Then the interview asks the question 3 of about 6, with its options, the recommended one marked, and a free answer
+    And the draft beside the interview holds 1 answered line and 1 open decision
+    When I write my own answer "Only the last 30 days" in the interview
+    And I answer and continue in the interview
+    Then the interview asks the question 4 of about 6, with its options, the recommended one marked, and a free answer
+    And the draft beside the interview holds 2 answered lines and 1 open decision, one of them reading "Only the last 30 days"
+    When I go back to the previous question in the interview
+    Then the interview asks the question 3 of about 6, with its options, the recommended one marked, and a free answer, my own answer "Only the last 30 days" kept
+    When I write my own answer "The filter shown on the screen" in the interview
+    And I answer and continue in the interview
+    Then the draft beside the interview holds 2 answered lines and 1 open decision, one of them reading "The filter shown on the screen"
+    When I tell the writer to write now in the interview
+    And I open "Documents" in the sidebar
+    And I open the new item "Export runs as CSV" from its card
+    Then the interview says the draft is ready for my reading, offering to answer more questions or to open the draft
+    When I answer more questions in the interview
+    Then the interview asks the question 2 of about 6, with its options, the recommended one marked, and a free answer
+    When I choose the recommended option in the interview
+    And I open "Documents" in the sidebar
+    And I open the new item "Export runs as CSV" from its card
+    Then the interview asks the question 2 of about 6, with its options, the recommended one marked, and a free answer, its answer chosen
+    When I tell the writer to write now in the interview
+    Then the interview says the draft is ready for my reading, offering to answer more questions or to open the draft
+    When I open the draft to review in the interview
+    Then the writer drafts the intent with the section "Problem"
+    When I open the section "Open questions" from the section list
+    Then the section pane shows one decision card at a time, with its options, the recommended one marked "Recommended", and "Other" for a free text
 
   # #308: the repository's .craftorio/project.yaml names where its documents live (docs: { repo, folder }); when that
   # repository is not a project of the workspace, the Documents screen says so and offers to add it (projects:create

@@ -561,8 +561,8 @@
         "fronts/plan/views/docs/**"
       ],
       "budget": {
-        "scenarios": 20,
-        "stepDefinitions": 116
+        "scenarios": 21,
+        "stepDefinitions": 130
       }
     },
     {

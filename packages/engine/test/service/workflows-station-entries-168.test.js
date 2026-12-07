@@ -25,8 +25,17 @@ test('workflows:list: write-doc\'s Issues does not apply to an intent or a spec,
   const { api } = makeService(t);
   const wf = listed(api, 'write-doc.yaml');
   assert.deepEqual(naOf(wf, { document: 'intent' }), ['Issues']);
-  assert.deepEqual(naOf(wf, { document: 'spec' }), ['Issues']);
-  assert.deepEqual(naOf(wf, { document: 'plan' }), []);
+  assert.deepEqual(naOf(wf, { document: 'spec' }), ['Interview', 'Issues']);
+  assert.deepEqual(naOf(wf, { document: 'plan' }), ['Interview']);
+});
+
+// #333: the Interview group (interview, interview_answers) is entered only for an intent (`inputs.document ==
+// 'intent'`, its one input guard; the bare `inputs.interview` term guards nothing, so an intent keeps it applicable)
+test('workflows:list: write-doc\'s Interview applies to an intent, not to a spec or a plan', (t) => {
+  const { api } = makeService(t);
+  const wf = listed(api, 'write-doc.yaml');
+  assert.equal(naOf(wf, { document: 'intent', interview: true }).includes('Interview'), false);
+  assert.equal(naOf(wf, { document: 'spec', interview: true }).includes('Interview'), true);
 });
 
 test('workflows:list: a station also entered unguarded (sequential, another transition) applies whatever the mode', (t) => {

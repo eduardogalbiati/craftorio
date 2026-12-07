@@ -13,6 +13,9 @@
 // first in the list (pinned()).
 // Start goes through docs.js's runWriter (hooks.start), the list is read again (hooks.changed). Uses app.js globals
 // ($, esc, t, errMsg), DocModel and I18n. Browser: window.DocsNewItem.
+// #333 an intent starts with the interview ("Start with an interview", recommended and preselected) or "Write directly"
+// (DocsInterview.HOW, shown only while Intent is chosen, kept between items); the interview goes to write-doc as
+// req.interview, and ideaOf(item) gives the interview the idea an item was started from.
 (() => {
   const STARTS = ['intent', 'spec', 'plan'];
   // #648 Several writers: write-doc's Arena mode, two to five writers (three by default, as the old side panel)
@@ -25,7 +28,9 @@
   const CHIPS = [1, 2, 3];
   // the composer's state: the idea and title typed, the start chosen, #364 another (Create another), busy while the
   // run starts with the run's first events kept in early (the editor replays them), pinned the last item started
-  const c = { idea: '', title: '', titleEdited: false, start: 'intent', writers: false, writerCount: SEVERAL_WRITERS, another: false, busy: false, error: '', early: [], pinned: null };
+  // #333 how the interview or writing directly (an intent), ideas the idea each item was started from
+  const HOW = window.DocsInterview.HOW;
+  const c = { idea: '', title: '', titleEdited: false, start: 'intent', how: window.DocsInterview.howDefault, writers: false, writerCount: SEVERAL_WRITERS, another: false, busy: false, error: '', early: [], pinned: null, ideas: {} };
   let hooks = { start: async () => null, changed: async () => {}, open: async () => {}, folder: () => 'docs/work', items: () => [] };
 
   const root = () => $('#docs-new-item');
@@ -64,6 +69,8 @@
   function ideaHtml() {
     const start = (doc) => `
             <button type="button" role="radio" class="docs-new-start-choice${c.start === doc ? ' active' : ''}" aria-checked="${c.start === doc}" data-testid="docs-new-start-${doc}" data-docs-start="${doc}">${word(doc)}<small>${t(`docs.start_${doc}_note`)}</small></button>`;
+    const how = (id) => `
+            <button type="button" role="radio" class="docs-new-start-choice${c.how === id ? ' active' : ''}" aria-checked="${c.how === id}" data-testid="docs-new-how-${id}" data-docs-how="${id}">${t(`docs.interview_how_${id}`)}${id === 'interview' ? ` <span class="badge docs-decision-rec">${t('docs.interview_recommended')}</span>` : ''}<small>${t(`docs.interview_how_${id}_desc`)}</small></button>`;
     return `
         <div class="docs-new-head">
           <h2 id="docs-new-heading">${t('docs.new_what_is_the_idea')}</h2>
@@ -83,6 +90,10 @@
             <div class="docs-new-starts" role="radiogroup" aria-labelledby="docs-new-where">${STARTS.map(start).join('')}</div>
             <span id="docs-new-start-help" class="muted small" data-testid="docs-new-start-help">${t(`docs.start_${c.start}_help`)}</span>
           </div>
+        </div>
+        <div class="docs-new-field docs-new-how" id="docs-new-how"${c.start === 'intent' ? '' : ' hidden'}>
+          <span class="docs-new-label" id="docs-new-how-title">${t('docs.interview_how_title')}</span>
+          <div class="docs-new-starts" role="radiogroup" aria-labelledby="docs-new-how-title">${HOW.map(how).join('')}</div>
         </div>
         <p id="docs-new-error" class="error small" role="alert">${esc(c.error)}</p>
         <div class="docs-new-foot">
@@ -126,6 +137,12 @@
       const b = document.querySelector(`#docs-new-item [data-docs-start="${doc}"]`);
       if (b && b.setAttribute) { b.setAttribute('aria-checked', String(c.start === doc)); b.classList?.toggle('active', c.start === doc); }
     }
+    const howBox = $('#docs-new-how'); // #333 an intent's way to start
+    if (howBox) howBox.hidden = c.start !== 'intent';
+    for (const id of HOW) {
+      const b = document.querySelector(`#docs-new-item [data-docs-how="${id}"]`);
+      if (b && b.setAttribute) { b.setAttribute('aria-checked', String(c.how === id)); b.classList?.toggle('active', c.how === id); }
+    }
     const w = $('#docs-new-writers');
     if (w) { w.setAttribute('aria-pressed', String(c.writers)); w.textContent = writersLabel(); }
   }
@@ -146,7 +163,8 @@
     if (!name) { c.error = t('docs.give_the_item_a_title'); sync(); return; }
     // #182 the folder is today's date and the name; an item of the same name, whatever its date, exists already
     if ((hooks.items() || []).some((it) => model().itemLabel(it.item) === name)) { c.error = t('docs.an_item_with_this_name_exists', { item: name }); sync(); return; }
-    const req = { item: model().datedItem(name), doc: c.start, title: title(), prompt: c.idea.trim(), writers: c.writers ? c.writerCount : null };
+    const req = { item: model().datedItem(name), doc: c.start, title: title(), prompt: c.idea.trim(), writers: c.writers ? c.writerCount : null, interview: c.start === 'intent' && c.how === 'interview' };
+    c.ideas[req.item] = req.prompt; // #333 the interview shows the idea
     c.busy = true;
     c.error = '';
     c.early = [];
@@ -175,6 +193,8 @@
     const at = (sel) => e.target?.closest?.(sel) || null;
     const choice = at('[data-docs-start]');
     if (choice) { c.start = STARTS.includes(choice.dataset.docsStart) ? choice.dataset.docsStart : 'intent'; return sync(); }
+    const how = at('[data-docs-how]'); // #333
+    if (how) { c.how = HOW.includes(how.dataset.docsHow) ? how.dataset.docsHow : HOW[0]; return sync(); }
     const chip = at('[data-idea]');
     if (chip) {
       c.idea = chip.dataset.idea || '';
@@ -210,9 +230,11 @@
   }
 
   window.DocsNewItem = {
+    ideaOf: (item) => c.ideas[item] || '',
     mount,
     onRunEvent,
     pinned: () => c.pinned,
     render,
+    setIdea: (item, idea) => { c.ideas[item] = String(idea || ''); }, // #333 an item's idea (the screenshot demo's)
   };
 })();

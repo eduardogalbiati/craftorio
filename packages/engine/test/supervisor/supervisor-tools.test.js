@@ -199,6 +199,29 @@ test('list_workflows gives a repeated capabilities summary as "as <agent>" and a
   assert.equal(second.agents.z.capabilities, 'tools: read, edit, bash: npm git');
 });
 
+// #333: write-doc's writers and reviewer repeat one long skill template, which pushed the list over MAX_CHARS
+test('list_workflows gives a skills value an earlier agent of the same workflow gave as "as <agent>", per workflow', async () => {
+  const agents = {
+    a: { provider: 'claude', model: 'm', skills: ['writer-{{inputs.kind}}', 'context-economy'] },
+    b: { provider: 'claude', model: 'm', skills: ['writer-{{inputs.kind}}', 'context-economy'] },
+    c: { provider: 'claude', model: 'm', skills: ['context-economy', 'writer-{{inputs.kind}}'] },
+    d: { provider: 'claude', model: 'm', skills: ['code-review'] },
+    e: { provider: 'claude', model: 'm', skills: ['code-review'] },
+    f: { provider: 'claude', model: 'm' },
+  };
+  const [first, second] = await listed([
+    { file: 'one.yaml', name: 'one', agents, steps: [] },
+    { file: 'two.yaml', name: 'two', agents: { z: agents.b }, steps: [] },
+  ]);
+  assert.deepEqual(first.agents.a.skills, ['writer-{{inputs.kind}}', 'context-economy']);
+  assert.equal(first.agents.b.skills, 'as a');
+  assert.deepEqual(first.agents.c.skills, ['context-economy', 'writer-{{inputs.kind}}']);
+  assert.equal(first.agents.d.skills, 'code-review');
+  assert.equal(first.agents.e.skills, 'as d');
+  assert.equal('skills' in first.agents.f, false);
+  assert.deepEqual(second.agents.z.skills, ['writer-{{inputs.kind}}', 'context-economy']);
+});
+
 test('list_workflows drops an agent\'s provider only when its model starts with "<provider>-"', async () => {
   const [w] = await listed([{
     file: 'w.yaml', name: 'w', steps: [],
