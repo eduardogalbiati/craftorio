@@ -826,8 +826,15 @@ When('I open the {string} stage of the item {string}', async ({ e2e }, stage, ti
   await expect(step).toHaveAttribute('aria-current', 'step');
 });
 
+// #362 the reader shows one section at a time (the document's start first): the Incidents section is chosen in the
+// section list, as the owner does, before its table is read
 Then('the document\'s incidents list the error {string} with a link to its new intent', async ({ e2e }, error) => {
-  const doc = reader(e2e.window);
+  const page = e2e.window;
+  const doc = reader(page);
+  const incidents = sectionItem(page, 'Incidents');
+  await expect(incidents).toBeVisible({ timeout: RUN_TIMEOUT });
+  await incidents.click();
+  await expect(incidents).toHaveAttribute('aria-current', 'true');
   await expect(doc.getByRole('heading', { name: 'Incidents', exact: true })).toBeVisible({ timeout: RUN_TIMEOUT });
   const row = doc.getByRole('row').filter({ hasText: error });
   await expect(row).toHaveCount(1, { timeout: RUN_TIMEOUT });
