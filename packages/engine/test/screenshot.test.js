@@ -1,5 +1,5 @@
 // scripts/screenshot.js: one screen of the app in simulation, saved as a PNG, and the app quits by
-// itself. The Electron part opens ~25 windows in about a minute, so it only runs with
+// itself. The Electron part opens ~150 windows (every view, tab and mode), three at a time, so it only runs with
 // CRAFTORIO_UI_TESTS=1 (CI does it on Windows): it needs the Electron binary
 // (`node node_modules/electron/install.js`) and a display (on Linux: xvfb-run).
 const test = require('node:test');
@@ -10,6 +10,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { fileName, parseArgs, recordShot, usage, VIEWS } = require('../../../scripts/screenshot');
 const evidence = require('../domains/evidence/evidence');
+const { parseShard, shardFiles } = require('../../../scripts/test-shard');
 
 const root = path.join(__dirname, '..', '..', '..');
 
@@ -166,16 +167,29 @@ const electron = (() => {
   try { const p = path.join(dir, 'dist', fs.readFileSync(path.join(dir, 'path.txt'), 'utf8').trim()); return fs.existsSync(p) ? p : null; } catch { return null; }
 })();
 const skip = process.env.CRAFTORIO_UI_TESTS !== '1' ? 'set CRAFTORIO_UI_TESTS=1 to open the app' : false;
+// #428 CI's ui-screenshots jobs: CRAFTORIO_UI_SHARD=<i>/<n> (scripts/test-shard.js) captures every n-th scenario of
+// the every-view test; the other apps below open in shard 1 only. Unset: everything.
+const uiShard = parseShard(process.env.CRAFTORIO_UI_SHARD);
+const skipOthers = skip || (uiShard && uiShard.index !== 1 ? `shard ${uiShard.index}/${uiShard.total}: shard 1 opens these` : false);
 
 test('the Electron binary is installed for the UI tests', { skip }, () => {
   assert.ok(electron, 'run `node node_modules/electron/install.js` first');
 });
 
+// #428: each app this file opens takes the screenshot slot (#199, machine-slot.js) in a folder of its own
+// (CRAFTORIO_LOCKS_DIR), not the machine-wide one. Otherwise the three apps of the every-view test queue
+// behind each other and behind any other capture on the machine (a factory run's, an earlier test's), and
+// `limit` counts that wait: a capture that takes seconds was killed as "still running" after 150 s, and the
+// apps left behind kept the slot, so the later tests timed out waiting for it. The slot itself is covered by
+// machine-slot's own tests; here each app is measured on its own work.
+const slotDirs = fs.mkdtempSync(path.join(os.tmpdir(), 'shot-test-slots-'));
+process.on('exit', () => { try { fs.rmSync(slotDirs, { recursive: true, force: true }); } catch { /* best effort */ } });
+
 /** Runs the script; resolves { code, out, ms }. Kills it (and fails) if it outlives `limit`. */
 function shoot(args, limit = 150000) {
   return new Promise((resolve, reject) => {
     if (!electron) { reject(new Error('the Electron binary is not installed')); return; }
-    const env = { ...process.env };
+    const env = { ...process.env, CRAFTORIO_LOCKS_DIR: fs.mkdtempSync(path.join(slotDirs, 'app-')) };
     delete env.ELECTRON_RUN_AS_NODE;
     const started = Date.now();
     const child = spawn(electron, [path.join(root, 'scripts', 'screenshot.js'), ...args], { cwd: root, env, windowsHide: true });
@@ -197,11 +211,13 @@ const SCENARIOS = Object.entries(VIEWS).flatMap(([view, v]) => {
 
 test('opens every view in simulation, saves a PNG and quits by itself', { skip, timeout: 900000 }, async (t) => {
   const out = tmp(t);
-  const queue = [...SCENARIOS];
+  const queue = shardFiles(SCENARIOS, uiShard);
   const failures = [];
   await Promise.all([1, 2, 3].map(async () => {
     for (let args = queue.shift(); args; args = queue.shift()) {
-      const r = await shoot([...args, '--out', out]);
+      // a capture that outlives its limit is one failure among the others; the workers still drain the
+      // queue, so no app is left running into the next test
+      const r = await shoot([...args, '--out', out]).catch((e) => ({ code: null, out: e.message }));
       const name = parseArgs(args).name;
       const file = path.join(out, `${name}.png`);
       if (r.code !== 0 || !fs.existsSync(file) || !isPng(file)) failures.push(`${args.join(' ')} → exit ${r.code}\n${r.out.trim()}`);
@@ -210,24 +226,25 @@ test('opens every view in simulation, saves a PNG and quits by itself', { skip, 
   assert.deepEqual(failures, []);
 });
 
-test('--ref captures the app at a git ref and leaves node_modules in place', { skip, timeout: 180000 }, async (t) => {
+test('--ref captures the app at a git ref and leaves node_modules in place', { skip: skipOthers, timeout: 180000 }, async (t) => {
   const out = tmp(t);
   const r = await shoot(['--view', 'settings', '--ref', 'HEAD', '--name', 'before', '--wait', '300', '--out', out]);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /app at HEAD \([0-9a-f]{12}\)/);
-  assert.ok(isPng(path.join(out, 'before.png')));
+  // --ref infers --side original, so the file is <name>.original.png (fileName, tested above)
+  assert.ok(isPng(path.join(out, 'before.original.png')));
   // the scratch copy reached node_modules through a junction; removing it must not follow it
   assert.ok(fs.existsSync(electron));
   assert.ok(fs.existsSync(path.join(root, 'node_modules', 'js-yaml', 'package.json')));
 });
 
-test('exits with an error after its hard timeout', { skip, timeout: 120000 }, async (t) => {
+test('exits with an error after its hard timeout', { skip: skipOthers, timeout: 120000 }, async (t) => {
   const r = await shoot(['--view', 'dashboard', '--wait', '600000', '--timeout', '8000', '--out', tmp(t)], 60000);
   assert.equal(r.code, 1);
   assert.match(r.out, /timed out after 8000 ms/);
 });
 
-test('refuses an unknown view without opening the app', { skip, timeout: 60000 }, async () => {
+test('refuses an unknown view without opening the app', { skip: skipOthers, timeout: 60000 }, async () => {
   const r = await shoot(['--view', 'nope'], 30000);
   assert.equal(r.code, 2);
   assert.match(r.out, /Unknown view: nope/);
@@ -242,21 +259,21 @@ test('refuses an unknown view without opening the app', { skip, timeout: 60000 }
 // can surface as an uncaught exception at the Electron process level, which the pass/fail here would
 // still have caught via `r.code`). The service-level test in test/oracle.test.js is what proves the
 // id reaches the service as a string, not an object.
-test('Oracle drawer: clicking "Do it" on a proposed card does not crash the app (#187, @issue-187)', { skip, timeout: 60000 }, async (t) => {
+test('Oracle drawer: clicking "Do it" on a proposed card does not crash the app (#187, @issue-187)', { skip: skipOthers, timeout: 60000 }, async (t) => {
   const out = tmp(t);
   const r = await shoot(['--view', 'oracle', '--oracle', 'actions', '--click', '[data-oracle-act="c1"]', '--wait', '1500', '--out', out, '--name', '187-do-it'], 50000);
   assert.equal(r.code, 0, r.out);
   assert.ok(isPng(path.join(out, '187-do-it.png')));
 });
 
-test('Oracle drawer: clicking "Dismiss" on a proposed card does not crash the app (#187, @issue-187)', { skip, timeout: 60000 }, async (t) => {
+test('Oracle drawer: clicking "Dismiss" on a proposed card does not crash the app (#187, @issue-187)', { skip: skipOthers, timeout: 60000 }, async (t) => {
   const out = tmp(t);
   const r = await shoot(['--view', 'oracle', '--oracle', 'actions', '--click', '[data-oracle-dismiss="c2"]', '--wait', '1500', '--out', out, '--name', '187-dismiss'], 50000);
   assert.equal(r.code, 0, r.out);
   assert.ok(isPng(path.join(out, '187-dismiss.png')));
 });
 
-test('Oracle drawer: clicking "Undo" on a done, undoable card (after confirming) does not crash the app (#187, @issue-187)', { skip, timeout: 60000 }, async (t) => {
+test('Oracle drawer: clicking "Undo" on a done, undoable card (after confirming) does not crash the app (#187, @issue-187)', { skip: skipOthers, timeout: 60000 }, async (t) => {
   const out = tmp(t);
   const r = await shoot(['--view', 'oracle', '--oracle', 'actions', '--click', '[data-oracle-undo="c3"]', '--click', '#btn-confirm-yes', '--wait', '1500', '--out', out, '--name', '187-undo'], 50000);
   assert.equal(r.code, 0, r.out);
