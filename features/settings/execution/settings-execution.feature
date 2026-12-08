@@ -54,8 +54,10 @@ Feature: Settings › Execution: memory guard, concurrent runs and the base chec
     Then the memory guard is on
 
   # Settings › Execution › Concurrent runs shows this machine's profile (#367); the CI machine varies,
-  # so the scenario checks the line's shape, never its numbers
-  @issue-367
+  # so the scenario checks the line's shape, never its numbers. #356: a new workspace allows several
+  # workflows, and in auto with them on "Use these values" has nothing left to change (hidden); it
+  # shows once they are turned off, and turns them back on with the machine's maximum
+  @issue-367 @issue-356
   Scenario: Concurrent runs sizes the runs and test workers from this machine, "Use these values" fills the maximum, and a manual maximum wins until I go back to auto
     Given the app is open
     When I open "Settings" in the sidebar
@@ -74,6 +76,9 @@ Feature: Settings › Execution: memory guard, concurrent runs and the base chec
     When I go back to auto in the machine profile
     Then the machine profile is in auto state
     And the machine profile does not offer "back to auto"
-    And the machine profile offers "Use these values"
+    And the machine profile does not offer "Use these values"
+    When I turn off the "Allow several workflows at the same time" switch
+    Then the machine profile offers "Use these values"
     When I use the machine profile's values
-    Then the maximum concurrent runs is the machine profile's runs at once
+    Then the "Allow several workflows at the same time" switch is turned on
+    And the maximum concurrent runs is the machine profile's runs at once

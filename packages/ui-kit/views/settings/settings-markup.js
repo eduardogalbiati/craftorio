@@ -229,7 +229,7 @@
               <div id="set-concurrency" class="s-group">
                 <div class="s-row">
                   <div class="s-label"><b>${t('settings.concurrency.several')}</b><span>${t('settings.concurrency.several_help')}</span></div>
-                  <label class="switch"><input type="checkbox" id="set-cr-enabled" /><span></span></label>
+                  <label class="switch"><input type="checkbox" id="set-cr-enabled" aria-label="${t('settings.concurrency.several')}" /><span></span></label>
                 </div>
                 <div class="s-row" id="set-mp-row">
                   <div class="s-label"><b>${t('settings.concurrency.machine')} <span class="badge" id="set-mp-state" data-testid="machine-profile-state"></span></b><span id="set-mp-line" data-testid="machine-profile-line"></span><span id="set-mp-hint" class="muted small"></span></div>
