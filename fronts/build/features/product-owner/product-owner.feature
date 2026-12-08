@@ -91,14 +91,15 @@ Feature: Backlog Product Owner
     When I ask the Product Owner "Which issues should go first?"
     Then every split and epic button of the Product Owner's answer is disabled while it answers
 
-  # #670: a signed-off spec's mockups (its images) reach the issues. "Create epic and phase issues" in
-  # the spec (opened from the item's card, #369) opens the Product Owner's proposal (one issue per phase of the spec), which first shows
-  # which issue covers each mockup; a mockup in scope with no issue blocks the proposal, a mockup of a
+  # #670: a signed-off spec's mockups (its images) reach the issues. Asked for the spec's epic and phase
+  # issues (#376 removed the spec's "Create epic and phase issues" button: the plan's sign-off files the
+  # issues, and a spec's proposal is asked in the Backlog's drawer), the Product Owner proposes one issue
+  # per phase of the spec and first shows which issue covers each mockup; a mockup in scope with no issue blocks the proposal, a mockup of a
   # later phase is listed as such. The spec's mockups and the phases naming them are seeded.
   # journey (#220): the mockup of a later phase (mock-5.jpg) is here, where nothing else blocks the
   # proposal, so it proves a later phase blocks nothing (was "Mockups of a later phase are listed as later
   # phases and do not block the proposal")
-  @issue-670 @issue-369
+  @issue-670 @issue-376
   Scenario: Every mockup of the spec is covered by an issue, a later phase is listed as later, and the proposal can go to the roadmap
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and these mockups
@@ -107,9 +108,9 @@ Feature: Backlog Product Owner
       | mock-2.jpg | Phase 1 |
       | mock-3.jpg | Phase 2 |
       | mock-5.jpg | Later   |
-    When I open "Documents" in the sidebar
-    And I choose "Open the spec" on the item "Export runs as CSV"
-    And I choose "Create epic and phase issues" in the document of the item "Export runs as CSV"
+    When I open "Backlog" in the sidebar
+    And I open the Product Owner
+    And I ask the Product Owner for the epic and phase issues of the spec of "Export runs as CSV"
     Then the Product Owner's proposal shows the mockup coverage
       | mockup     | issue   |
       | mock-1.jpg | Phase 1 |
@@ -121,7 +122,7 @@ Feature: Backlog Product Owner
 
   # journey (#220): one spec with a mockup in scope that no issue covers and one of a later phase; the
   # later one is listed as such, the uncovered one blocks the proposal
-  @issue-670 @issue-369
+  @issue-670 @issue-376
   Scenario: A mockup in scope with no issue blocks the proposal, a mockup of a later phase is listed as later
     Given the app is open
     And the demo project's repository has the item "Import runs from CSV" with a signed-off spec and these mockups
@@ -131,9 +132,9 @@ Feature: Backlog Product Owner
       | mock-3.jpg | Phase 2 |
       | mock-4.jpg |         |
       | mock-5.jpg | Later   |
-    When I open "Documents" in the sidebar
-    And I choose "Open the spec" on the item "Import runs from CSV"
-    And I choose "Create epic and phase issues" in the document of the item "Import runs from CSV"
+    When I open "Backlog" in the sidebar
+    And I open the Product Owner
+    And I ask the Product Owner for the epic and phase issues of the spec of "Import runs from CSV"
     Then the Product Owner's proposal shows the mockup coverage
       | mockup     | issue   |
       | mock-1.jpg | Phase 1 |

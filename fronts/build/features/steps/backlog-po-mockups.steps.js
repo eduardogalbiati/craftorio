@@ -1,13 +1,12 @@
 // Steps of fronts/build/features/product-owner.feature's #670 scenarios: a signed-off spec's mockups
-// reach the issues. "Create epic and phase issues" in a Documents item's spec (fronts/plan, #647; opened
-// from the item's card, #369) opens the
-// Product Owner's proposal of the epic and one issue per phase; before its "add to the roadmap" action
+// reach the issues. Asked in the Backlog's drawer for the epic and phase issues of a signed-off spec
+// (the question names docs/work/<item>/spec.md, as the spec's "Create epic and phase issues" button
+// asked before #376 removed it: the plan's sign-off files the issues now), the Product Owner proposes
+// the epic and one issue per phase; before its "add to the roadmap" action
 // the proposal shows a COVERAGE block: every mockup of the spec and the issue that covers it. A mockup
 // in scope that no issue covers blocks the proposal ("mock-4.jpg has no issue", the add-to-roadmap
 // action disabled); a mockup of a later phase is listed as a later phase and blocks nothing.
-// Reuses app.steps.js ("I open {string} in the sidebar") and fronts/plan's docs.steps.js ("I choose
-// "..." on|in the document of the item "...": the signed-off item's card opens the spec, which offers
-// "Create epic and phase issues").
+// Reuses app.steps.js ("I open {string} in the sidebar") and backlog.steps.js ("I open the Product Owner").
 //
 // The seed: the item's intent (accepted) and spec (signed off) committed to the demo project's folder
 // (a git repository, fixed identity), as an earlier write-doc run leaves them, with the mockups as
@@ -33,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { expect } = require('@playwright/test');
-const { Given, Then } = require('../../../../features/steps/fixtures');
+const { Given, Then, When } = require('../../../../features/steps/fixtures');
 
 const RUN_TIMEOUT = 60000; // the simulated Product Owner's turn
 const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -116,6 +115,14 @@ Then('the Product Owner\'s proposal shows the mockup coverage', async ({ e2e }, 
     await expect(row, `one coverage row for ${mockup}`).toHaveCount(1);
     await expect(row, `${mockup} is covered by the issue of ${issue}`).toContainText(new RegExp(escapeRe(issue.trim()), 'i'));
   }
+});
+
+// the question the spec's button sent before #376 (fronts/plan/views/docs/docs.js proposeIssues), typed in the drawer
+When('I ask the Product Owner for the epic and phase issues of the spec of {string}', async ({ e2e }, title) => {
+  const page = e2e.window;
+  const question = `Create the epic and one issue per phase from the signed-off spec docs/work/${slugOf(title)}/spec.md: every screen task names and embeds its mockup.`;
+  await poDrawer(page).getByTestId('agent-chat-input').fill(question);
+  await poDrawer(page).getByTestId('agent-chat-send').click();
 });
 
 Then('the proposal says {string}', async ({ e2e }, message) => {
