@@ -6,7 +6,7 @@ name: CI
 # release still runs `npm test` on every OS in deploy.yml. Standard GitHub-hosted runners are free for
 # public repositories. The work runs in parallel jobs (#428: in one job the ~27-min unit suite pushed it past
 # its limit): `audit` (fast checks, Rust format and lints, production audit; Ubuntu), `unit` (npm test in 3
-# shards per planned OS, ~20 min each), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and
+# shards on Ubuntu, 6 on Windows and macOS), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and
 # `e2e` (smoke + the touched screens; Ubuntu). The `test` job needs them all and is the stable check name
 # branch protection requires; a docs-only
 # PR plans no OS and is green without tests (scripts/ci-plan.js). A PR from a fork records no commit
@@ -96,19 +96,24 @@ jobs:
 
   # `npm test` must pass on every OS the app or its tests run on: paths (8.3 names, symlinks),
   # git and shells differ. The preview build runs on Windows; this catches it before the merge.
-  # Three shards per OS (#428, CRAFTORIO_TEST_SHARD, scripts/test-shard.js): every test file runs in
-  # exactly one, the full flow in mock mode in shard 1; shard 1 also runs the Rust tests and the evals.
+  # In shards (#428, CRAFTORIO_TEST_SHARD, scripts/test-shard.js): every test file runs in exactly one, the
+  # full flow in mock mode in shard 1; shard 1 also runs the Rust tests and the evals. Three on Ubuntu (~7 min
+  # each), six on Windows and macOS: their runners got through ~70-95% of a third of the suite in 19 min.
   unit:
-    name: unit (${{ matrix.os }}, ${{ matrix.shard }}/3)
+    name: unit (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.os == 'ubuntu-latest' && 3 || 6 }})
     needs: plan
     if: needs.plan.outputs.os != '[]'
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.os) }}
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
+        exclude:
+          - { os: ubuntu-latest, shard: 4 }
+          - { os: ubuntu-latest, shard: 5 }
+          - { os: ubuntu-latest, shard: 6 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20   # a hung job must not eat the quota
+    timeout-minutes: 25   # a hung job must not eat the quota
     defaults:
       run:
         shell: bash   # Git Bash on Windows: the same scripts on every OS
@@ -135,9 +140,9 @@ jobs:
       - name: Rust tests
         if: matrix.shard == 1
         run: cargo test --manifest-path native/Cargo.toml --locked
-      - name: Tests (unit + mock flow, shard ${{ matrix.shard }}/3)
+      - name: Tests (unit + mock flow, shard ${{ matrix.shard }}/${{ matrix.os == 'ubuntu-latest' && 3 || 6 }})
         env:
-          CRAFTORIO_TEST_SHARD: ${{ matrix.shard }}/3
+          CRAFTORIO_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.os == 'ubuntu-latest' && 3 || 6 }}
         run: npm test
       # #633: the bundled skills and workflows load and are well formed (scripts/evals.js, no model)
       - name: Evals (skills and workflows)

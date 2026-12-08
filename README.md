@@ -2770,7 +2770,7 @@ night (owner decisions of 2026-10-31 and 2026-12-07).
 - `.github/workflows/ci.yml`: on every pull request to `main`, and by hand (Actions › CI › Run
   workflow), in parallel jobs since #428 (one job ran it all in series, and the ~27-minute unit suite
   pushed it past its time limit): `audit` (a syntax check, the generated files, Rust format and lints,
-  a production `npm audit`; Ubuntu), `unit` (`npm test` in 3 shards per OS, checks `unit (<os>, <i>/3)`,
+  a production `npm audit`; Ubuntu), `unit` (`npm test` in shards, 3 on Ubuntu and 6 on Windows and macOS, checks `unit (<os>, <i>/<n>)`,
   `CRAFTORIO_TEST_SHARD`), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and `e2e`
   (below). It plans per PR: Ubuntu and Windows, macOS too when the PR touches a
   platform-sensitive path (worktrees, processes, terminals, packaging, dependencies, CI) or has the
