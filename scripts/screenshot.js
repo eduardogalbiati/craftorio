@@ -447,6 +447,9 @@ function main() {
   });
   process.env.CRAFTORIO_USER_DATA = path.join(scratch, 'user-data'); // a throwaway user data folder (the host reads it, main.js)
   app.setPath('userData', process.env.CRAFTORIO_USER_DATA);
+  // #428: Windows reads appData from the user's profile, which USERPROFILE above moved to the scratch home; without
+  // this the host's app.getPath('appData') (apps/desktop/host/main.js) throws "Failed to get 'appData' path"
+  app.setPath('appData', process.env.APPDATA);
   if (args.theme) nativeTheme.themeSource = args.theme;
 
   let appDir = repo;
