@@ -59,7 +59,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.os) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25   # a hung job must not eat the quota
+    timeout-minutes: 45   # a hung job must not eat the quota; the unit suite alone takes ~20 min on Ubuntu and more on Windows
     defaults:
       run:
         shell: bash   # Git Bash on Windows: the same scripts on every OS
