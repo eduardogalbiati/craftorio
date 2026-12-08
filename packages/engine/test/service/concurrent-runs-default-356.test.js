@@ -6,7 +6,9 @@
 //
 // Seams (as pr-monitor-service-809.test.js): the runs area on a small ctx (packages/engine/service/areas/runs.js
 // gives `active` and slotProblem); the live write-doc run is a fake real (mock: false) entry of ctx.active,
-// since automated checks never start real runs.
+// since automated checks never start real runs. #428: the machine is stubbed (machine-profile.js readMachine),
+// so the profile's limit does not follow the test machine: an 8-thread, 16 GB machine allows 2 runs at once
+// (a GitHub runner, 4 threads and 16 GB, allows 1 and refused the second run).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -15,10 +17,15 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { setupWorkspace } = require('../../domains/workspace/workspace');
 const workspace = require('../../domains/workspace/settings');
+const machineProfile = require('../../domains/machine/machine-profile');
+
+const GIB = 1024 ** 3;
+const machine = (threads, gb) => ({ threads, totalBytes: gb * GIB, freeBytes: gb * GIB / 2, platform: 'linux' });
 
 const SPEC_RUN = '20261206-171923-c5b0cc1e';
 
-function freshCtx(t) {
+function freshCtx(t, hw = machine(8, 16)) {
+  t.mock.method(machineProfile, 'readMachine', () => hw);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'concurrent-356-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const ws = setupWorkspace(dir, { persist: false });
@@ -50,7 +57,15 @@ test('#356 a workspace saved before keeps its setting: off when it saved none, o
 
 test('#356 a fresh workspace starts a mockup designer run while a write-doc run is active', (t) => {
   const ctx = freshCtx(t);
+  assert.equal(machineProfile.proposeLimits(machineProfile.readMachine()).concurrentRuns, 2);
   assert.equal(ctx.slotProblem({ mock: false, projectId: 'craftorio-demo' }), '');
+});
+
+// #428 the same fresh workspace on a machine the profile sizes to 1 run (4 threads, 16 GB): the limit refuses
+// the second run and names the run in the way and where to raise the limit
+test('#356 a fresh workspace on a machine sized to one run refuses the second, naming the run in the way', (t) => {
+  const ctx = freshCtx(t, machine(4, 16));
+  assert.match(ctx.slotProblem({ mock: false, projectId: 'craftorio-demo' }), /^1 of 1 runs in progress \(write-doc "Resumo do mês"\).*Settings › Execution/);
 });
 
 test('#356 when the limit refuses a run, the refusal names the run in the way', (t) => {
