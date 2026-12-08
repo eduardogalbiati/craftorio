@@ -262,7 +262,9 @@ async function open({ args, click, js, pause, win }) {
     await waitFor(js, args.fork === 'waiting' ? '[data-testid="wizard-fork-waiting"]' : '[data-testid="wizard-create-fork"]:not([disabled])', 5000);
     return;
   }
-  await waitFor(js, '[data-testid="wizard-cost"] [data-testid="wizard-cost-total"]', IMPORT_WAIT_MS);
+  // #725: step 3 asks how to define the workflows (or shows the repository's own, #142); what the analysis may cost
+  // shows on Analyze the repository (#74, wizard-workflows-choice-cost), the job list only once it runs (#428)
+  await waitFor(js, '[data-testid="wizard-workflows-choice-analyze"], [data-testid="wizard-repo-workflows"]', IMPORT_WAIT_MS);
   await pause(1000); // the project map's estimate
   await toReview({ args, click, js, mode, pause, win });
 }

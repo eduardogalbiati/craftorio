@@ -40,7 +40,8 @@ async function open({ args, click, js, pause, win }) {
   await typeIn(js, '#wizard-repo', reachableRepo);
   await typeIn(js, '#wizard-name', 'billing-api');
   await click('[data-testid="wizard-next"]');
-  await waitFor(js, '[data-testid="wizard-cost"] [data-testid="wizard-cost-total"]', IMPORT_WAIT_MS);
+  // #725: step 3's choice; the job list (wizard-cost) only shows once the analysis runs (#428)
+  await waitFor(js, '[data-testid="wizard-workflows-choice-analyze"]', IMPORT_WAIT_MS);
   await click('[data-testid="wizard-workflows-choice-analyze"]');
   // Continue and Finish while the analysis runs, then the Setup's Concluir
   await click('[data-testid="wizard-next"]');
@@ -55,6 +56,12 @@ async function open({ args, click, js, pause, win }) {
   if ((args.mode || 'finished') === 'finished') return;
   await js(`await openDrawer({ workflow: 'analyze-project.yaml', project: ${JSON.stringify(projectId)} })`);
   await pause(1000); // the drawer's estimate
+  // #428: the simulated analysis can end (its real onboarding:changed) during the drawer's second: pinned
+  // again, and read back, so Start meets a project whose onboarding still analyses it
+  win.webContents.send('onboarding:changed', { projectId, status: 'analyzing', cli: null, jobs: ANALYZING });
+  await js(`
+    for (let i = 0; i < 50 && !window.ProjectWizard?.analyzing?.(${JSON.stringify(projectId)}); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!window.ProjectWizard?.analyzing?.(${JSON.stringify(projectId)})) throw new Error('the onboarding is not analysing the project');`);
   await click('[data-testid="start-workflow"]');
   await js(`
     for (let i = 0; i < 50 && !document.getElementById('start-error').textContent; i++) await new Promise((r) => setTimeout(r, 100));
