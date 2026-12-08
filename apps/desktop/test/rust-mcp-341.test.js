@@ -318,24 +318,41 @@ test('#341 the release workflows install Rust before packaging', () => {
   }
 });
 
-test('#341 CI: the test job installs stable Rust (cached) and runs fmt, clippy -D warnings and cargo test before npm test', () => {
-  const jobs = jobsOf('.github/workflows/ci.yml').filter((j) => j.steps.some((s) => /^npm test\b/.test((s.run || '').trim())));
-  assert.equal(jobs.length, 1, 'one CI job runs npm test');
-  const { steps } = jobs[0];
-  const at = (pred) => steps.findIndex(pred);
-  const npmTest = at((s) => /^npm test\b/.test((s.run || '').trim()));
-  const runs = (re) => at((s) => re.test(s.run || ''));
-  const checks = {
-    toolchain: at((s) => isRustSetup(s) && /stable/.test(JSON.stringify(s))),
-    cache: at((s) => /rust-cache|actions\/cache/.test(s.uses || '')),
-    fmt: runs(/cargo fmt\b[^\n]*--check/),
-    clippy: runs(/cargo clippy\b[^\n]*-D warnings/),
-    test: runs(/cargo test\b/),
-  };
-  for (const [name, i] of Object.entries(checks)) assert.ok(i >= 0 && i < npmTest, `${name}: a step before npm test (index ${i}, npm test ${npmTest})`);
-  for (const name of ['fmt', 'clippy', 'test']) {
-    assert.equal(steps[checks[name]].if, undefined, `cargo ${name} runs on every OS of the matrix (no if:)`);
+// #428: CI's work is split in jobs. The unit job (every planned OS, in shards) installs stable Rust (cached) and
+// runs cargo test before npm test (which builds craftorio-mcp); shard 1 of each OS runs cargo test, so it still runs
+// on every OS. The audit job installs stable Rust (cached) and runs fmt and clippy -D warnings (the same on every OS).
+test('#341 CI: the unit job installs stable Rust (cached) and runs cargo test before npm test on every OS; the audit job runs fmt and clippy -D warnings', () => {
+  const ci = yaml.load(read('.github/workflows/ci.yml'));
+  const jobs = jobsOf('.github/workflows/ci.yml');
+  const hasRun = (j, re) => j.steps.some((s) => re.test((s.run || '').trim()));
+  const at = (steps, pred) => steps.findIndex(pred);
+  const runs = (steps, re) => at(steps, (s) => re.test(s.run || ''));
+  const toolchain = (steps) => at(steps, (s) => isRustSetup(s) && /stable/.test(JSON.stringify(s)));
+  const cache = (steps) => at(steps, (s) => /rust-cache|actions\/cache/.test(s.uses || ''));
+
+  const units = jobs.filter((j) => hasRun(j, /^npm test\b/));
+  assert.equal(units.length, 1, 'one CI job runs npm test');
+  const unit = units[0];
+  assert.match(String(ci.jobs[unit.name].strategy?.matrix?.os || ''), /needs\.plan\.outputs\.os/, 'the unit job runs on every planned OS');
+  const npmTest = runs(unit.steps, /^npm test\b/);
+  const cargoTest = runs(unit.steps, /cargo test\b/);
+  for (const [name, i] of Object.entries({ toolchain: toolchain(unit.steps), cache: cache(unit.steps), test: cargoTest })) {
+    assert.ok(i >= 0 && i < npmTest, `unit job, ${name}: a step before npm test (index ${i}, npm test ${npmTest})`);
   }
+  // only the shard picks the step, never the OS
+  const cargoIf = unit.steps[cargoTest].if;
+  assert.ok(cargoIf === undefined || /^matrix\.shard == 1$/.test(String(cargoIf).trim()), `cargo test runs on every OS of the matrix (if: ${cargoIf})`);
+
+  const audits = jobs.filter((j) => hasRun(j, /cargo fmt\b[^\n]*--check/));
+  assert.equal(audits.length, 1, 'one CI job checks the Rust format');
+  const { steps } = audits[0];
+  const fmt = runs(steps, /cargo fmt\b[^\n]*--check/);
+  const clippy = runs(steps, /cargo clippy\b[^\n]*-D warnings/);
+  assert.ok(clippy >= 0, `${audits[0].name} job: clippy -D warnings`);
+  for (const [name, i] of Object.entries({ toolchain: toolchain(steps), cache: cache(steps) })) {
+    assert.ok(i >= 0 && i < Math.min(fmt, clippy), `${audits[0].name} job, ${name}: a step before fmt and clippy`);
+  }
+  for (const i of [fmt, clippy]) assert.equal(steps[i].if, undefined, 'fmt and clippy always run (no if:)');
 });
 
 // ---- docs ----------------------------------------------------------------------------------------
