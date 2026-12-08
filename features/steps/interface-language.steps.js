@@ -56,7 +56,8 @@ function translations(english, language) {
   return [...new Set(keys.map((k) => other[k]))];
 }
 
-const anyOf = (texts, countSuffix) => new RegExp(`^(${texts.map(escapeRe).join('|')})${countSuffix ? '(\\s+\\d+)?' : ''}$`);
+// the count may follow a middle dot: the Backlog's tabs read "Issues · 4", "Epics · 0" (#404)
+const anyOf = (texts, countSuffix) => new RegExp(`^(${texts.map(escapeRe).join('|')})${countSuffix ? '(\\s+(·\\s+)?\\d+)?' : ''}$`);
 const KINDS = {
   button: (page, re) => page.getByRole('button', { name: re }),
   tab: (page, re) => page.getByRole('tab', { name: re }),
@@ -295,7 +296,7 @@ Then('the Start panel shows the {string} list', async ({ e2e }, name) => {
 // (or its own text, without its children's), a title / aria-label / placeholder, or an option of a select.
 // "I open the Assign dialog for the backlog issue {string}" goes through the Backlog's Board in whichever
 // language is shown: the language is the page's (the html lang attribute, #444) and each English label
-// (the Board tab, the "Board view" group's List button, a row's "Select #n" checkbox, the selection bar's
+// (the Issues tab, was Board before #404, the "Board view" group's List button, a row's "Select #n" checkbox, the selection bar's
 // "Assign workflow…" button) is read from that language's catalog, as the #330 steps do.
 // Reuses fronts/build/features/steps/roadmap-ending-and-skip.steps.js ("the roadmap plans the item
 // {string} on the workflow {string} in {string} mode"), backlog.steps.js ("I open the Roadmap"),
@@ -342,17 +343,18 @@ async function shownLanguage(page) {
   return name;
 }
 // an English label as it reads in the shown language, as a pattern: "Select #{number}" → /^Selecionar #.+$/;
-// `prefix` lets a count follow ("Atribuir workflow… (1)")
-async function shownLabel(page, english, { prefix = false } = {}) {
+// `prefix` lets a count follow ("Atribuir workflow… (1)"); `tabCount` lets a tab's count follow ("Issues · 4", #404)
+async function shownLabel(page, english, { prefix = false, tabCount = false } = {}) {
   const texts = translations(english, await shownLanguage(page));
-  return new RegExp(`^(${texts.map((s) => s.split(/\{[^}]+\}/).map(escapeRe).join('.+')).join('|')})${prefix ? '' : '$'}`);
+  const end = prefix ? '' : tabCount ? '( · \\d+)?$' : '$';
+  return new RegExp(`^(${texts.map((s) => s.split(/\{[^}]+\}/).map(escapeRe).join('.+')).join('|')})${end}`);
 }
 
 When('I open the Assign dialog for the backlog issue {string}', async ({ e2e }, title) => {
   const page = e2e.window;
-  // the Board tab belongs to the Backlog screen: go there first (a scenario may start from the Roadmap)
+  // the Issues tab (#404: was "Board") belongs to the Backlog screen: go there first (a scenario may start from the Roadmap)
   await page.getByRole('navigation').getByRole('button', { name: /^Backlog(\s+\d+)?$/ }).click();
-  await page.getByRole('tab', { name: await shownLabel(page, 'Board') }).filter({ visible: true }).first().click();
+  await page.getByRole('tab', { name: await shownLabel(page, 'Issues', { tabCount: true }) }).filter({ visible: true }).first().click();
   await page.getByRole('group', { name: await shownLabel(page, 'Board view') }).filter({ visible: true }).first()
     .getByRole('button', { name: await shownLabel(page, 'List') }).click();
   const list = page.getByTestId('backlog-list');

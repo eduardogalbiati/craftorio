@@ -47,6 +47,8 @@ Feature: Every screen in the interface language
   # none of its workflow's groups), its roadmap card names the step by the readable fallback (the page reloads
   # so the renderer reads the run's events again; the step is shown in the item's open row, 2026-11-27,
   # the id in the tooltip of its Progress meter, #236).
+  # #404: the Backlog's tabs read "Issues · N" and "Epics · N", written alike in both catalogs (the step checks the
+  # catalogs' text with its count; the buttons before it prove the Backlog shows no English label).
   @issue-330 @issue-110 @issue-245 @issue-362
   Scenario: In Português (Brasil) the Backlog and the run list show no English label, and switching back to English restores them
     Given the app is open
@@ -57,7 +59,7 @@ Feature: Every screen in the interface language
     When I open "Backlog" in the sidebar
     Then the Backlog screen is shown
     And the screen's "Sync, New issue…, List, Kanban, Labels" buttons read in "Português (Brasil)"
-    And the screen's "Board, Epics" tabs read in "Português (Brasil)"
+    And the screen's "Issues, Epics" tabs read in "Português (Brasil)"
     When I open "Execuções" in the sidebar
     Then the screen's "Definitions, Runs, Pipelines" tabs read in "Português (Brasil)"
     And the screen's "All, Running, Success, Failed" buttons read in "Português (Brasil)"
@@ -67,7 +69,7 @@ Feature: Every screen in the interface language
     Then the "Issues" language resolves to "English"
     When I open "Backlog" in the sidebar
     Then the screen's "Sync, New issue…" buttons read in "English"
-    And the screen's "Board, Epics" tabs read in "English"
+    And the screen's "Issues, Epics" tabs read in "English"
     When I open "Runs" in the sidebar
     And I search the runs for "run00016"
     Then the "run list progress" shows the step "Code review"
