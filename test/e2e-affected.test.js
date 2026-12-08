@@ -1,6 +1,6 @@
 // CI's E2E selection and the nightly's failure list (owner decision of 2026-12-07):
 // scripts/e2e-affected.js maps a PR's changed files to the screen suites it touched (no smoke: the
-// platform job runs it), scripts/e2e-failures.js lists the failed scenarios of a Playwright report.
+// e2e job runs it in its own step, #428), scripts/e2e-failures.js lists the failed scenarios of a Playwright report.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

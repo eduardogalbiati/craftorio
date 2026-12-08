@@ -73,6 +73,7 @@ const { workspaces } = require('./source-tree');
 const machineSlot = require('@craftorio/engine/engine/machine-slot');
 const { TEST_FILES_ENV } = require('@craftorio/engine/engine/suite-command-line');
 const { testTier, testTimeoutMs } = require('@craftorio/engine/engine/test-timeouts');
+const { parseShard, shardFiles } = require('./test-shard');
 
 // decided before the variable below is set: the orchestrator's own CRAFTORIO_SIMULATION_ONLY counts
 const agent = isAgentMode(process.env, { isTTY: !!process.stdout.isTTY });
@@ -125,7 +126,13 @@ const listed = (() => {
   return fs.readFileSync(path.resolve(list), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 })();
 const only = [...process.argv.slice(2).filter((a, i, all) => !a.startsWith('-') && all[i - 1] !== '--workspace'), ...listed];
-const files = only.length ? only : allTestFiles();
+// #428 CI's unit jobs: CRAFTORIO_TEST_SHARD=<i>/<n> runs one shard of the whole suite (scripts/test-shard.js);
+// files given on the command line or in a list run as given. Read once and dropped, so the test files this run
+// spawns (a test of this runner) never inherit it
+const shardValue = process.env.CRAFTORIO_TEST_SHARD;
+delete process.env.CRAFTORIO_TEST_SHARD;
+const shard = only.length ? null : parseShard(shardValue);
+const files = only.length ? only : shardFiles(allTestFiles(), shard, testTier);
 
 // #455: an agent's whole suite waits for the machine-wide suite slot (the suite step's own child
 // inherits it through SUITE_SLOT_ENV); a focused run never waits
@@ -147,7 +154,7 @@ if (agent && !only.length && !process.env[machineSlot.SUITE_SLOT_ENV]) {
 const cpus = Math.max(os.availableParallelism(), os.cpus().length);
 const concurrency = Math.max(1, Number(process.env.CRAFTORIO_TEST_CONCURRENCY) || cpus - 1);
 const inspector = /--(inspect|debug)/.test(process.env.NODE_OPTIONS || '') || process.execArgv.some((a) => /^--(inspect|debug)/.test(a));
-say(`\n== Unit tests (${files.length} file(s), concurrency ${concurrency}, availableParallelism ${os.availableParallelism()}, cpus ${os.cpus().length}) ==`);
+say(`\n== Unit tests (${files.length} file(s)${shard ? `, shard ${shard.index}/${shard.total}` : ''}, concurrency ${concurrency}, availableParallelism ${os.availableParallelism()}, cpus ${os.cpus().length}) ==`);
 if (inspector) say('warning: an inspector is enabled (NODE_OPTIONS or execArgv): node --test runs one file at a time');
 if (process.env.NODE_TEST_CONTEXT) say(`warning: NODE_TEST_CONTEXT=${process.env.NODE_TEST_CONTEXT} is set: node --test acts as a test file, not a runner`);
 // Per-file wall times (scripts/test-reporter-slowest.js, #305), written to a temp file and printed
@@ -308,7 +315,8 @@ async function main() {
     try { say(fs.readFileSync(g.specFile, 'utf8').trimEnd()); } catch { /* the runner died before reporting */ }
   }
   saySlowest(wallMs);
-  if (unitStatus !== 0 || only.length || workspaceDir !== null) finish(null);
+  // #428 the full flow runs once: in shard 1 of a sharded suite
+  if (unitStatus !== 0 || only.length || workspaceDir !== null || (shard && shard.index !== 1)) finish(null);
 
   say('\n== Full flow in mock mode ==');
   // Fresh temporary workspace: the tests do not write to the user's workspace or the registry, and the

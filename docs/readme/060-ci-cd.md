@@ -4,20 +4,23 @@ A push to `main` builds nothing; a pull request to `main` runs CI, and the full 
 night (owner decisions of 2026-10-31 and 2026-12-07).
 
 - `.github/workflows/ci.yml`: on every pull request to `main`, and by hand (Actions › CI › Run
-  workflow): a syntax check, `npm test` on Ubuntu, Windows and macOS (checks `test (<os>)`) and a
-  production `npm audit`. It plans per PR: Ubuntu and Windows, macOS too when the PR touches a
+  workflow), in parallel jobs since #428 (one job ran it all in series, and the ~27-minute unit suite
+  pushed it past its time limit): `audit` (a syntax check, the generated files, Rust format and lints,
+  a production `npm audit`; Ubuntu), `unit` (`npm test` in 3 shards per OS, checks `unit (<os>, <i>/3)`,
+  `CRAFTORIO_TEST_SHARD`), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and `e2e`
+  (below). It plans per PR: Ubuntu and Windows, macOS too when the PR touches a
   platform-sensitive path (worktrees, processes, terminals, packaging, dependencies, CI) or has the
   `ci:macos` label (from the next push). A docs-only PR
   (`.md` files other than `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, `skills/`, `docs/screens/` and `docs/features/`,
   which the tests read) runs no
   tests. A new push to a PR cancels the previous run. The `test` check is green only when every
-  planned OS is: use that name in branch protection. Each run records a `ci/tested` commit status
+  job is, on every planned OS (a failed or cancelled one fails it): use that name in branch protection. Each run records a `ci/tested` commit status
   on the PR head (a PR's checks belong to GitHub's merge commit, not the head): pending when it
   starts, then success or failure, so only the latest run counts. The
   plan lives in `scripts/ci-plan.js`. Its `e2e` job (Ubuntu, so the `-linux` visual baselines apply)
-  runs the E2E scenarios of the screens the PR touched: the changed files mapped to the
-  `@screen-<suite>` suites of `e2e-suites.json` by `scripts/e2e-affected.js`; none touched passes
-  with a note. `test` requires it too; failure traces are uploaded as an artifact.
+  runs the `@smoke` set and the E2E scenarios of the screens the PR touched: the changed files mapped to the
+  `@screen-<suite>` suites of `e2e-suites.json` by `scripts/e2e-affected.js`; none touched runs the
+  smoke set only, with a note. `test` requires it too; failure traces are uploaded as an artifact.
 - `.github/workflows/e2e-nightly.yml`: the full E2E suite on `main` every night (06:17 UTC) and by hand
   (`all_lanes` adds `@slow` and `@webgl`). A failure uploads the results and traces and opens, or
   comments on, the issue "Nightly E2E failed on main" with the failing scenarios

@@ -29,7 +29,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   the E2E scenarios of the screens it touched, not the whole suite: its changed files mapped to the
   `@screen-<suite>` suites of `e2e-suites.json` (`scripts/e2e-affected.js`, the same mapping as a
   run's, #218), on Ubuntu so the `-linux` visual baselines apply; no screen touched passes with a note
-  (`@smoke` runs in the platform job). The `test` check branch protection requires also requires that
+  (`@smoke` runs in the same job, its own step since #428). The `test` check branch protection requires also requires that
   `e2e` job; a docs-only PR stays green without tests. The full E2E suite runs every night on `main`
   (06:17 UTC) and by hand (`e2e-nightly.yml`); a failure opens or comments on the issue "Nightly E2E
   failed on main" with the failing scenarios and the run link. Replaces the tag-only release of #482,

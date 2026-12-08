@@ -1,7 +1,7 @@
 // The E2E selection of a pull request in CI (ci.yml's `e2e` job, owner decision of 2026-12-07): the
 // files the PR changed → the screen suites of e2e-suites.json they touch, with the same mapping a run
 // uses (scripts/e2e-screens.js selectE2e, #218). Unlike a run's `--changed`, the smoke set is left out:
-// ci.yml's `platform` job already runs @smoke on every OS. No suite touched (the engine, docs, CI):
+// ci.yml's `e2e` job runs @smoke in a step of its own (#428). No suite touched (the engine, docs, CI):
 // count=0 and the job passes with a note. The full suite runs every night (e2e-nightly.yml).
 //   node scripts/e2e-affected.js --base HEAD^1 [--head HEAD]   git diff --name-only <base> <head>
 //   node scripts/e2e-affected.js --files a.js,b.js             the given files (tests, by hand)
@@ -26,7 +26,7 @@ function affected({ root = ROOT, files = [] } = {}) {
   const grep = names.length ? grepOf([], names).replace(/\|@smoke$/, '') : '';
   const lines = names.length
     ? suiteLines(suites)
-    : ['E2E: no screen suite touched by this change: nothing to run (smoke runs in the platform job; the full suite every night)'];
+    : ['E2E: no screen suite touched by this change: nothing to run (the smoke set runs in its own step; the full suite every night)'];
   return { count: names.length, suites: names, grep, lines };
 }
 
