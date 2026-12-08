@@ -138,9 +138,12 @@ When('I choose to create the issue at the review', async ({ e2e }) => {
   await choice.click();
 });
 
-// "Create and plan <workflow> (Roadmap)": the workflow is the run's assign_workflow
+// "Create and plan <workflow> (Roadmap)": the workflow is the run's assign_workflow. The review recommends
+// "Create the issue" (#438: the gate shape's recommendation), so this choice asks once
+// ("The workflow recommends Create the issue: … Create and plan … anyway?", gate_panel.workflow_recommends_reason)
 When('I choose to create and plan the issue at the review', async ({ e2e }) => {
   const choice = gateChoice(e2e.window, /^\s*Create and plan\b/);
   await expect(choice).toBeEnabled({ timeout: LOAD_TIMEOUT });
   await choice.click();
+  await acceptConfirmIfAsked(e2e.window);
 });
