@@ -12,6 +12,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { startEngine, callChannel } = require('./contract/harness');
+// The limit of a fresh workspace is the machine profile's (#367, auto: threads and total memory): 3 on a
+// 20-thread, 23 GB machine, 1 on a 4-vCPU CI runner (#563). The engine runs on this machine, so it reads the same.
+const { readMachine, resolveLimits } = require('../../domains/machine/machine-profile');
+
+const SLOTS_MAX = resolveLimits({ machineProfile: { mode: 'auto' } }, readMachine()).concurrentRuns;
 
 const LIMIT = { timeout: 120000 };
 let engine = null;
@@ -74,7 +79,7 @@ test('#177 backlog:get of a plain folder: a local, empty backlog with no base fa
   assert.deepEqual(b.releases, { releases: [] });
   assert.equal(b.roadmap.state, 'planned');
   assert.deepEqual(b.roadmap.stages, []);
-  assert.deepEqual(b.slots, { used: 0, max: 3, waiting: 0 });
+  assert.deepEqual(b.slots, { used: 0, max: SLOTS_MAX, waiting: 0 });
   assert.equal(await call('baseCheck:state', { projectId: 'fresh' }), null);
 });
 
