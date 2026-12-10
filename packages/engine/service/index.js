@@ -173,6 +173,8 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
       ctx.stopPrTimer?.();
       ctx.stopBacklogWatch?.();
       ctx.stopDispatchTimers?.();
+      // #587: the roadmaps' second look (areas/roadmap.js watchStillRoadmaps)
+      ctx.stopStillRoadmaps?.({ close: true });
       // #568: the platform triggers' poll timer (areas/triggers.js)
       ctx.stopTriggers?.();
       // #421: the PR review poll timer (areas/pr-review.js)

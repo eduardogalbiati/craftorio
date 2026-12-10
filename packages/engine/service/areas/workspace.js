@@ -80,9 +80,12 @@ module.exports = (ctx) => {
     ctx.watchReleases?.();
     // the recovered runs continue first (they hold their slots again, #607); then a started roadmap
     // continues where it was: its runs that ended meanwhile settle their stage (an interrupted one
-    // pauses it), the next stage starts when the current one is over
+    // pauses it), the next stage starts when the current one is over; #587: then a second look every minute
+    // fills a free slot an event missed (areas/roadmap.js checkStillRoadmaps)
+    ctx.stopStillRoadmaps?.();
     setTimeout(() => (ctx.recoverLiveRuns?.(recovering) ?? Promise.resolve())
-      .then(() => ctx.dispatchRoadmaps?.({ readPrs: false })).catch((e) => console.error('roadmap dispatch:', e)), 0);
+      .then(() => ctx.dispatchRoadmaps?.({ readPrs: false })).catch((e) => console.error('roadmap dispatch:', e))
+      .then(() => { if (ws === next) ctx.watchStillRoadmaps?.(); }), 0);
     return ws;
   }
 

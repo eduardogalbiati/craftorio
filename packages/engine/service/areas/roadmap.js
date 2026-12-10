@@ -26,6 +26,8 @@
 // the error, local-backlog.js simulatedRefusal): whatever planned it, a real run never takes simulated work.
 // Finished (#417): the "Roadmap finished" notice is the catalogue's (notifications.js roadmapFinishedNotice).
 // Run queue (#424): queuedRoadmapItems lists the items advance would start that no free run slot lets start (areas/runs.js runQueue).
+// Second look (#587): every minute checkStillRoadmaps logs and dispatches a running roadmap that stood still with a
+// free slot and an item nothing holds (an event that should have moved it was missed).
 
 const fs = require('fs');
 const path = require('path');
@@ -51,6 +53,9 @@ const RoadmapModel = require('@craftorio/shared/roadmap-model');
 const RunProgress = require('@craftorio/shared/run-progress-model');
 const { inputErrors } = require('@craftorio/shared/run-inputs');
 const { clientError } = require('../common');
+
+// #587: how often a running roadmap is looked at for a free slot an event missed (checkStillRoadmaps)
+const STILL_CHECK_MS = 60e3;
 
 // #381: whether the backlog's issues hold `key` open (an issue it never read, e.g. older than the issues it reads, never holds)
 function openIssues(cache) {
@@ -839,8 +844,52 @@ module.exports = (ctx) => {
     return out;
   }
 
+  // #587: a started roadmap moves on events (a run's end, an edit, the start-up); one an event missed stood
+  // still with a free slot. The second look: the running roadmaps with an item advance would start now in a
+  // free slot that nothing holds (a slot, the memory guard #128; a paused roadmap is never looked at) are
+  // logged with how long they stood still (since their last change) and dispatched by the same rules as
+  // always. A dispatch under way is left alone (it starts them, never twice). → [{ projectId, items, since, stillMs }]
+  async function checkStillRoadmaps() {
+    if (!ctx.ws || roadmapBusy) return [];
+    const still = [];
+    for (const id of roadmaps.roadmapProjects(ctx.ws.backlog)) {
+      try {
+        const r = roadmaps.readRoadmap(ctx.ws.backlog, id);
+        if (r.state !== 'running' || memoryHolds.has(id)) continue;
+        const { mockOf, closed, open } = advanceEnv(id, r);
+        const { start } = roadmaps.advance(r, { runOf: roadmapRun, closed, open, canStart: (item) => !ctx.slotProblem({ mock: mockOf(item), projectId: id }) });
+        if (!start.length) continue;
+        const since = r.updatedAt || null;
+        const stillMs = since ? Math.max(0, Date.now() - Date.parse(since)) : null;
+        still.push({ projectId: id, items: start.map((x) => x.id), since, stillMs });
+        const labels = start.map((x) => (x.number != null ? `#${x.number}` : x.title || x.id)).join(', ');
+        console.warn(`roadmap ${id} stood still with a free slot${stillMs != null ? ` for ${Math.round(stillMs / 1000)} s (since its last change at ${since})` : ''}, ready to start: ${labels}; dispatching it.`);
+      } catch (e) { console.error('roadmap still check:', id, /** @type {Error} */ (e).message); }
+    }
+    if (still.length) await dispatchRoadmaps();
+    return still;
+  }
+
+  // #587: the second look runs every STILL_CHECK_MS while a workspace is open (areas/workspace.js starts it
+  // after the start-up dispatch; the service's shutdown stops it, `close`: for good, a start-up dispatch that
+  // ends after the shutdown starts no timer)
+  let stillTimer = null;
+  let stillClosed = false;
+  function stopStillRoadmaps({ close = false } = {}) {
+    if (stillTimer) clearInterval(stillTimer);
+    stillTimer = null;
+    stillClosed = close;
+  }
+  function watchStillRoadmaps() {
+    if (stillClosed) return;
+    stopStillRoadmaps();
+    stillTimer = setInterval(() => { checkStillRoadmaps().catch((e) => console.error('roadmap still check:', e.message)); }, STILL_CHECK_MS);
+    stillTimer.unref?.();
+  }
+
   return {
     allowKeptWork,
+    checkStillRoadmaps,
     checkWaitingPrs,
     dispatchRoadmaps,
     gateRun,
@@ -853,6 +902,8 @@ module.exports = (ctx) => {
     roadmapView,
     startRoadmap,
     startTest,
+    stopStillRoadmaps,
     syncWaitingPrs,
+    watchStillRoadmaps,
   };
 };

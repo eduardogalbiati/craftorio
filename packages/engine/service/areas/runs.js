@@ -692,12 +692,18 @@ module.exports = (ctx) => {
       // items may start in its place, as after a run's end
       if (ev.type === 'approval.requested' || (ev.type === 'step.started' && ev.step_type === 'pr_monitor')) dispatchSoon();
     }
-    // a failed roadmap item's run resumed from a step (#100): the new run takes its place
-    if (resume?.runId && run.projectId) {
-      try { roadmaps.adoptResumed(ws.backlog, run.projectId, resume.runId, run.runId); } catch (e) { console.error('roadmap resume:', e); }
-    }
+    adoptResumedRun(run, resume);
     run.start();
     return { runId: run.runId, runDir: run.runDir };
+  }
+
+  // A failed roadmap item's run resumed from a step (#100): the new run takes its place. #587: a roadmap its
+  // failure paused runs again: the dispatch fills its other free slots (else they waited for the next event)
+  function adoptResumedRun(run, resume) {
+    if (!resume?.runId || !run.projectId) return;
+    try {
+      if (roadmaps.adoptResumed(ctx.ws.backlog, run.projectId, resume.runId, run.runId)) dispatchSoon();
+    } catch (e) { console.error('roadmap resume:', e); }
   }
 
   // A child run waits until slotProblem lets it start (#175), the limit per project included, then
