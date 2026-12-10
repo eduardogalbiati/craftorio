@@ -1,6 +1,7 @@
 // CI's E2E selection and the nightly's failure list (owner decision of 2026-12-07):
-// scripts/e2e-affected.js maps a PR's changed files to the screen suites it touched (no smoke: the
-// e2e job runs it in its own step, #428), scripts/e2e-failures.js lists the failed scenarios of a Playwright report.
+// scripts/e2e-affected.js maps a PR's changed files to the screen suites it touched (its grep has no
+// smoke: shard 1 adds it, #563, test/e2e-shards-563.test.js), scripts/e2e-failures.js lists the failed
+// scenarios of a Playwright report.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -24,7 +25,7 @@ test('a change that touches no screen selects nothing and says so', () => {
   const res = affected({ files: ['packages/engine/engine/affected-tests.js', 'README.md'] });
   assert.equal(res.count, 0);
   assert.equal(res.grep, '');
-  assert.match(res.lines[0], /nothing to run/);
+  assert.match(res.lines[0], /the smoke set only/);
 });
 
 test('a changed feature file selects the suite that holds it', () => {
@@ -32,9 +33,11 @@ test('a changed feature file selects the suite that holds it', () => {
   assert.deepEqual(res.suites, ['night-watch']);
 });
 
-test('parseArgs reads --base, --head and --files', () => {
-  assert.deepEqual(parseArgs(['--base', 'HEAD^1']), { base: 'HEAD^1', head: 'HEAD', files: null });
-  assert.deepEqual(parseArgs(['--files', 'a.js, b.js']), { base: null, head: 'HEAD', files: ['a.js', 'b.js'] });
+test('parseArgs reads --base, --head, --files and --all', () => {
+  assert.deepEqual(parseArgs(['--base', 'HEAD^1']), { base: 'HEAD^1', head: 'HEAD', files: null, all: false });
+  assert.deepEqual(parseArgs(['--files', 'a.js, b.js']), { base: null, head: 'HEAD', files: ['a.js', 'b.js'], all: false });
+  assert.deepEqual(parseArgs(['--files', '']), { base: null, head: 'HEAD', files: [], all: false });
+  assert.equal(parseArgs(['--all']).all, true);
 });
 
 test('failures lists the specs that are not ok, with their file and title', () => {

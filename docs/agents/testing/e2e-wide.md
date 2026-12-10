@@ -22,7 +22,7 @@ suite, and its run had no E2E at all.
 - `scripts/e2e-screens.js` `selectE2e` (the run's `--changed` and CI's `scripts/e2e-affected.js`):
   every suite, logged in one line ("E2E: every suite (46): packages/shared/run-inputs.js reach every
   screen"). An engine-only change (no suite, nothing in `everyScreen`) keeps the smoke set; a file of
-  one screen keeps its suite.
+  one screen keeps its suite. In CI every suite runs in shards ([ci-e2e.md](ci-e2e.md), #563).
 - `workflows/feature.yaml`: the transitions to the `e2e` step also take it when the branch changed such
   a file (`(worktree_dir | e2e_wide(inputs.base_branch)) | length`, `e2e_selection` not `smoke`), even
   when the issue got no scenario of its own. The Fix workflow has no E2E step.

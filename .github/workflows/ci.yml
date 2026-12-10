@@ -7,7 +7,8 @@ name: CI
 # public repositories. The work runs in parallel jobs (#428: in one job the ~27-min unit suite pushed it past
 # its limit): `audit` (fast checks, Rust format and lints, production audit; Ubuntu), `unit` (npm test in 3
 # shards on Ubuntu, 6 on Windows and macOS), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and
-# `e2e` (smoke + the touched screens; Ubuntu). The `test` job needs them all and is the stable check name
+# `e2e-plan` + `e2e` (smoke + the touched screens, in shards when the selection is large, #563; Ubuntu).
+# The `test` job needs them all and is the stable check name
 # branch protection requires; a docs-only
 # PR plans no OS and is green without tests (scripts/ci-plan.js). A PR from a fork records no commit
 # status (its token is read-only), but its checks still run.
@@ -19,6 +20,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      e2e_every_suite:
+        description: "E2E: every screen suite in shards, as a PR that touches every screen (default: the smoke set)"
+        type: boolean
+        default: false
 
 # A new push to a PR cancels the run of the previous commit.
 concurrency:
@@ -198,16 +204,20 @@ jobs:
   # The E2E smoke set and the scenarios of the screens the PR touched (owner decision of 2026-12-07): the
   # PR's files (the synthetic merge commit against its first parent, main's tip) mapped to the
   # @screen-<suite> suites of e2e-suites.json (scripts/e2e-affected.js, the same mapping as a run's, #218);
-  # no suite touched runs the smoke set only. Ubuntu only: the -linux visual baselines. By hand
-  # (workflow_dispatch) the smoke set alone.
-  e2e:
+  # no suite touched runs the smoke set only. By hand (workflow_dispatch) the smoke set alone, or every
+  # suite with `e2e_every_suite` (to measure a PR that touches every screen).
+  # In shards (#563): one job with one E2E worker was cancelled at its 20-minute limit whenever a PR
+  # changed a file every screen loads (every suite, ~680 scenarios). `e2e-plan` splits the selection in
+  # shards of whole suites, about 40 scenarios each (~7 min), at most 15; a selection of up to 40 scenarios
+  # (the smoke set and a suite or two) stays one job. Every selected scenario runs in exactly one shard.
+  e2e-plan:
     needs: plan
     if: needs.plan.outputs.os != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"   # installed below
-      CRAFTORIO_SIMULATION_ONLY: "1"      # automated checks never call real models
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.sel.outputs.matrix }}
+      shards: ${{ steps.sel.outputs.shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -216,45 +226,77 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - name: Screens the PR touched
+      # the selection only parses files (the feature files, e2e-suites.json): no install script needed
+      - run: npm ci --ignore-scripts
+      - name: Screens the PR touched, in shards
         id: sel
-        if: github.event_name == 'pull_request'
-        run: node scripts/e2e-affected.js --base HEAD^1 --head HEAD
+        env:
+          EVERY_SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e_every_suite && '1' || '' }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then node scripts/e2e-affected.js --base HEAD^1 --head HEAD
+          elif [ -n "$EVERY_SUITE" ]; then node scripts/e2e-affected.js --all
+          else node scripts/e2e-affected.js --files ""; fi
       - name: No screen touched
         if: github.event_name == 'pull_request' && steps.sel.outputs.count == '0'
         run: echo "::notice title=E2E::No screen suite touched by this PR; the smoke set runs here and the full suite every night."
+
+  # One shard of the E2E selection (e2e-plan's matrix): Ubuntu only, for the -linux visual baselines.
+  # Shard 1 runs the smoke set and its suites; the others leave @smoke out, so no scenario runs twice.
+  # Playwright's --global-timeout (15 min) ends a slow shard inside the job's limit with its report
+  # written, and the summary step then says the shard ran out of time and which scenarios were left.
+  # No secret: a fork's PR runs it the same way.
+  e2e:
+    name: e2e (${{ matrix.shard }}/${{ matrix.of }})
+    needs: e2e-plan
+    strategy:
+      fail-fast: false   # every shard reports its own failures
+      matrix: ${{ fromJSON(needs['e2e-plan'].outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"   # installed below
+      CRAFTORIO_SIMULATION_ONLY: "1"      # automated checks never call real models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
       # Same display set-up as the ui-screenshots job (xvfb; Ubuntu 24.04's AppArmor vs Chromium's sandbox)
       - name: Display and Electron
         run: |
           command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           node node_modules/electron/install.js
-      # The Playwright + playwright-bdd E2E suite's critical journeys (#222): the real app with
-      # _electron on a simulated demo workspace, real assertions; a failure keeps its trace and screenshot.
-      # Same two lanes as locally (#365, playwright.config.js), @visual one at a time. The behaviour
-      # lane's workers are left to auto (#366, CRAFTORIO_E2E_WORKERS unset): sized from the runner's
-      # threads and free memory, 1 on the hosted 4-vCPU runners; the log's "E2E: ..." line says it.
-      - name: E2E smoke (Playwright, @smoke)
-        run: xvfb-run -a npm run test:e2e -- --grep "@smoke"
-      - name: E2E of the touched screens (${{ steps.sel.outputs.suites }})
-        if: github.event_name == 'pull_request' && steps.sel.outputs.count != '0'
+      # The Playwright + playwright-bdd E2E suite (#222): the real app with _electron on a simulated demo
+      # workspace, real assertions; a failure keeps its trace and screenshot. Same two lanes as locally
+      # (#365, playwright.config.js), @visual one at a time. The behaviour lane's workers are left to auto
+      # (#366, CRAFTORIO_E2E_WORKERS unset): 1 on the hosted 4-vCPU runners; the log's "E2E: ..." line says it.
+      - name: E2E shard ${{ matrix.shard }}/${{ matrix.of }} (~${{ matrix.scenarios }} scenarios)
+        timeout-minutes: 17   # a backstop: Playwright's own 15-minute limit ends it first, with a report
         env:
-          E2E_GREP: ${{ steps.sel.outputs.grep }}
-        run: xvfb-run -a npm run test:e2e -- --grep "$E2E_GREP"
+          E2E_GREP: ${{ matrix.grep }}
+          E2E_INVERT: ${{ matrix.invert }}
+        run: xvfb-run -a npm run test:e2e -- --grep "$E2E_GREP" ${E2E_INVERT:+--grep-invert "$E2E_INVERT"} --global-timeout 900000
+      - name: Shard summary
+        if: always()
+        env:
+          SHARD_SUITES: ${{ matrix.suites }}
+        run: node scripts/e2e-shard-summary.js --shard "${{ matrix.shard }}/${{ matrix.of }}" --suites "$SHARD_SUITES" --limit 15
       - name: E2E results and failure traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-affected-results
+          name: e2e-results-${{ matrix.shard }}-of-${{ matrix.of }}
           path: .test-output/e2e/
           if-no-files-found: ignore
 
   # Stable check name for branch protection and the PR babysitter: green only when every job above is,
-  # on every planned OS (a docs-only PR plans none and is green without tests, so it can still merge).
-  # A failed or cancelled job fails it.
+  # on every planned OS and every E2E shard (a docs-only PR plans none and is green without tests, so it
+  # can still merge). A failed or cancelled job or shard fails it.
   test:
-    needs: [plan, audit, unit, ui-screenshots, e2e]
+    needs: [plan, audit, unit, ui-screenshots, e2e-plan, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -267,12 +309,14 @@ jobs:
       - name: Every job passed
         id: verdict
         run: |
-          echo "plan: ${{ needs.plan.result }} ${{ needs.plan.outputs.os }}, audit: ${{ needs.audit.result }}, unit: ${{ needs.unit.result }}, ui-screenshots: ${{ needs['ui-screenshots'].result }}, e2e: ${{ needs.e2e.result }}"
+          echo "plan: ${{ needs.plan.result }} ${{ needs.plan.outputs.os }}, audit: ${{ needs.audit.result }}, unit: ${{ needs.unit.result }}, ui-screenshots: ${{ needs['ui-screenshots'].result }}, e2e-plan: ${{ needs['e2e-plan'].result }}, e2e (${{ needs['e2e-plan'].outputs.shards }} shards): ${{ needs.e2e.result }}"
           test "${{ needs.plan.result }}" = "success"
           if [ '${{ needs.plan.outputs.os }}' = '[]' ]; then echo "docs only: no tests needed"; exit 0; fi
           test "${{ needs.audit.result }}" = "success"
           test "${{ needs.unit.result }}" = "success"
           test "${{ needs['ui-screenshots'].result }}" = "success"
+          test "${{ needs['e2e-plan'].result }}" = "success"
+          # a matrix job's result is success only when every shard succeeded; each shard's summary says why one did not
           test "${{ needs.e2e.result }}" = "success"
       # Checks of a pull_request run belong to GitHub's synthetic merge commit: preview.yml and
       # deploy.yml look for this status on the PR head instead, to skip the tests CI already ran.

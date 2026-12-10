@@ -2854,10 +2854,12 @@ night (owner decisions of 2026-10-31 and 2026-12-07).
   job is, on every planned OS (a failed or cancelled one fails it): use that name in branch protection. Each run records a `ci/tested` commit status
   on the PR head (a PR's checks belong to GitHub's merge commit, not the head): pending when it
   starts, then success or failure, so only the latest run counts. The
-  plan lives in `scripts/ci-plan.js`. Its `e2e` job (Ubuntu, so the `-linux` visual baselines apply)
-  runs the `@smoke` set and the E2E scenarios of the screens the PR touched: the changed files mapped to the
+  plan lives in `scripts/ci-plan.js`. Its `e2e` jobs (Ubuntu, so the `-linux` visual baselines apply)
+  run the `@smoke` set and the E2E scenarios of the screens the PR touched: the changed files mapped to the
   `@screen-<suite>` suites of `e2e-suites.json` by `scripts/e2e-affected.js`; none touched runs the
-  smoke set only, with a note. `test` requires it too; failure traces are uploaded as an artifact.
+  smoke set only, with a note. A large selection runs in shards of whole suites, about 40 scenarios
+  each, at most 15 (`e2e (<i>/<n>)`, #563); each shard's summary says when it ran out of time and how
+  many scenarios were left. `test` requires every shard; failure traces are uploaded as an artifact.
 - `.github/workflows/e2e-nightly.yml`: the full E2E suite on `main` every night (06:17 UTC) and by hand
   (`all_lanes` adds `@slow` and `@webgl`). A failure uploads the results and traces and opens, or
   comments on, the issue "Nightly E2E failed on main" with the failing scenarios
