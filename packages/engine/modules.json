@@ -155,6 +155,7 @@
         "engine/mock-interview.js",
         "engine/mock-plan.js",
         "engine/mock-tasks.js",
+        "engine/provider-limits.js",
         "engine/providers.js"
       ]
     },

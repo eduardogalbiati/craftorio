@@ -194,8 +194,9 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   Resume starts that agent's fresh session from its note. The guards' turns (test or protected files
   put back, test results served to the agent) still run: they finish the turn in progress.
 - **Waiting for credits** (#312): a turn whose provider has no account left (every one of Settings'
-  accounts out after a usage limit, engine/providers.md) and no #262 fallback chain neither switches
-  provider nor fails: it emits `run.waiting_credits { agent, step_id, provider, until }` (`until`: the
+  accounts out after a usage limit, engine/providers.md; #584: with no account registered, the one
+  the computer is signed in with) and no #262 fallback chain neither switches provider nor fails. Out
+  of credits with no reset time (`isCreditsOut`) still fails the run. It emits `run.waiting_credits { agent, step_id, provider, until }` (`until`: the
   earliest reset time, null when unknown), the orchestrator's status turns `waiting` and the step sleeps
   until the first account is back (its reset time or the cooldown), then reruns the turn on it. The
   run chat shows it (`run-waiting-credits`) and a `fallback` notice is sent. The owner can add or

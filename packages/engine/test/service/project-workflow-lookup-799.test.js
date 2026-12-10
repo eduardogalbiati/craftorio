@@ -93,7 +93,7 @@ test('#799 a run\'s chain starts a workflow only the repository declares', async
 
 test('#799 a paused chain resumes into a workflow only the repository declares', async (t) => {
   const { api, project } = await repoProject(t);
-  const { runId } = await api['run:start']({ file: 'fixture-first-799.yaml', inputs: {}, mock: true, projectId: project.id, then: THEN_REPO, mockSequences: { usage_limits: ['claude:x'] } });
+  const { runId } = await api['run:start']({ file: 'fixture-first-799.yaml', inputs: {}, mock: true, projectId: project.id, then: THEN_REPO, mockSequences: { credits_out: ['claude:x'] } });
   assert.equal((await settledChain(api, runId)).state, 'paused');
   const chain = await api['chain:resume']({ runId });
   assert.equal(chain.state, 'started', chain.reason);

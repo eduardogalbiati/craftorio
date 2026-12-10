@@ -67,11 +67,14 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   reruns the turn in a fresh session (system prompt + the agent's handoff note), emitting
   `agent.fallback { agent, step_id, from, to, reason }` (a `run` notice, event `fallback`). The agent
   stays there for the rest of the run (`wf.agents` and `ctx.agents` updated); the new session records
-  `fallback_from: { from, reason }`. Other errors keep the retry below. No entry left: the step fails
-  with the provider's message, as before; a fallback reruns the same turn, so no step or gate is ever
-  skipped. Simulation: `mockSequences.usage_limits: ['<provider>' | '<provider>:<model>', ...]` makes
-  every turn on a listed entry fail with that CLI's usage-limit message (the hint carries the agent's
-  own provider; a simulated session records it as `simulates`, shown instead of `mock`).
+  `fallback_from: { from, reason }`. Other errors keep the retry below. No entry left: the step waits
+  for the limit's reset (#584, with or without accounts: gates-and-run-end.md); out of credits with no
+  reset time (`isCreditsOut`: "Credit balance is too low", "used all available credits", "spending
+  limit"…) fails with the provider's message. A fallback reruns the same turn, so no step or gate is
+  ever skipped. Simulation: `mockSequences.usage_limits: ['<provider>' | '<provider>:<model>', ...]`
+  makes every turn on a listed entry fail with that CLI's usage-limit message (the hint carries the
+  agent's own provider; a simulated session records it as `simulates`, shown instead of `mock`);
+  `mockSequences.credits_out`, the same keys, with "Credit balance is too low" (a run that fails).
 - **Accounts per provider (#312)**: Settings' `providers.<provider>.accounts: [{ name, dir, enabled }]`
   (WorkflowRun's `accounts`, from `settingsAccounts` in `packages/engine/service/areas/runs.js`; an account without
   `enabled` counts as enabled) are config folders of the same CLI, in order (`packages/engine/engine/run/accounts.js`).

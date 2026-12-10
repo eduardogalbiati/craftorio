@@ -8,12 +8,17 @@
 // once in a fresh session on the next account of the SAME provider (`agent.account_switch`); only
 // after the provider's last account does the agent's #262 fallback chain apply (`nextFallback`),
 // and with no chain the step waits for credits (`run.waiting_credits`) until an account is back.
-// A provider without accounts behaves as before #312 (no account, a quota error with no chain fails).
+// A provider without accounts (#584: the usual set-up, the one account the computer is signed in
+// with) counts as one unnamed account: a usage limit marks it out the same way, and with no chain the
+// turn waits until it is back (other agents still try it: a limit may be one model's only). Out of
+// credits with no reset time (isCreditsOut) never waits: it fails the turn, as waiting would not
+// bring the provider back.
 
 'use strict';
 
 const {
   accountEnv,
+  isCreditsOut,
   isQuotaError,
   quotaResetAt,
   sleep,
@@ -70,13 +75,14 @@ const methods = {
   },
 
   // Marks the session's account out (until its reset time when the message gives one in the future,
-  // else for the cooldown: a simulated reset in the past counts as none) and returns the next
-  // account of the provider, recording the switch; null when none is left (or no account).
+  // else for the cooldown: a simulated reset in the past counts as none; #584: the provider's unnamed
+  // account when it has none) and returns the next account of the provider, recording the switch;
+  // null when none is left (or no account).
   nextAccount(agentName, agent, session, providerType, err) {
-    if (!session.account) return null;
     const reset = quotaResetAt(providerType, err.message);
     const until = reset && reset > Date.now() ? reset : Date.now() + this.accountCooldownMs;
-    this.accountOut.set(`${agent.provider}|${session.account}`, until);
+    this.accountOut.set(`${agent.provider}|${session.account || ''}`, until);
+    if (!session.account) return null;
     const next = this.firstAccount(agent.provider);
     if (!next) return null;
     this.emitEvent('agent.account_switch', {
@@ -90,7 +96,7 @@ const methods = {
   // is back; stop() ends the wait (Cancelled). Gates are not involved: a gate still waits for its answer.
   async waitForCredits(agentName, provider, stepId) {
     const enabled = this.enabledAccounts(provider);
-    const back = Math.min(...enabled.map((a) => this.accountBackAt(provider, a.name)));
+    const back = enabled.length ? Math.min(...enabled.map((a) => this.accountBackAt(provider, a.name))) : this.accountBackAt(provider, '');
     this.emitEvent('run.waiting_credits', {
       agent: agentName, step_id: stepId || null, provider, until: Number.isFinite(back) && back > 0 ? new Date(back).toISOString() : null,
     });
@@ -113,14 +119,15 @@ const methods = {
   },
 
   // A failed turn of agentTurn. Out of credits / past its usage limit: the next account of the same
-  // provider, else the next entry of the fallback chain (#262), else (a provider with accounts) a
-  // wait for credits; each repeats the turn in a fresh session (from the agent's handoff note).
-  // Anything else fails the turn as before.
+  // provider, else the next entry of the fallback chain (#262), else a wait for credits (#584: with
+  // or without accounts), unless out of credits with no reset time in the future; each repeats the
+  // turn in a fresh session (from the agent's handoff note). Anything else fails the turn as before.
   async recoverTurn(err, t) {
     const { session, persistent, agentName, agent, def, providerType, stepId } = t;
     const quota = !this.abort.signal.aborted && isQuotaError(providerType, err.message);
     const moved = quota && (!!this.nextAccount(agentName, agent, session, providerType, err) || this.takeFallback(agentName, agent, def, stepId, err));
-    const wait = quota && !moved && !!session.account;
+    const resets = (quotaResetAt(providerType, err.message) || 0) > Date.now();
+    const wait = quota && !moved && (resets || !isCreditsOut(err.message));
     if (!moved && !wait) {
       if (persistent) this.setStatus(session, 'error');
       else this.closeSession(session, 'failed');

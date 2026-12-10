@@ -9,9 +9,10 @@
 // - runs:resume takes `inputs` (an object, the keys that change), last in the channel's params.
 // - runs:resumeOptions adds `inputs`, `inputDefs` and `turns`, and `limit` also names a provider limit.
 //
-// Failed runs are real simulations where the mock can do it (mockSequences.usage_limits: the turn of an
-// agent on that provider:model throws the CLI's usage-limit message, and the run ends failed with no
-// step.finished for that step). The weekly limit's own text is seeded: the mock cannot say it.
+// Failed runs are real simulations where the mock can do it (mockSequences.credits_out: the turn of an
+// agent on that provider:model answers that the account is out of credits, and the run ends failed
+// with no step.finished for that step; #584: a usage limit waits for its reset instead). The weekly
+// limit's own text is seeded: the mock cannot say it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -150,7 +151,7 @@ function flowService(t) {
 function limitedRun(service, api, extra = {}) {
   return runToEnd(service, api, 'run:start', {
     file: 'fixture-799.yaml', inputs: { developer_model: FABLE, developer_effort: 'high', note: 'keep' }, mock: true,
-    mockSequences: { usage_limits: [`claude:${FABLE}`] }, ...extra,
+    mockSequences: { credits_out: [`claude:${FABLE}`] }, ...extra,
   });
 }
 
@@ -170,7 +171,7 @@ async function repoProject(t, flow = repoFlow()) {
 
 // repo-flow stopped at develop by the provider's usage limit
 const failedRepoRun = (service, api, project) => runToEnd(service, api, 'run:start', {
-  file: 'repo-flow.yaml', inputs: {}, mock: true, projectId: project.id, mockSequences: { usage_limits: ['claude:d'] },
+  file: 'repo-flow.yaml', inputs: {}, mock: true, projectId: project.id, mockSequences: { credits_out: ['claude:d'] },
 });
 
 // ---- 1. Resume finds a repository workflow ------------------------------------------------------
@@ -298,7 +299,7 @@ test('#799 choosing the first step still starts a failed run over', async (t) =>
 
 test('#799 a failed run stopped past a decided human gate is refused with no step, never restarted at the first step', async (t) => {
   const { service, api } = flowService(t);
-  const first = await runToEnd(service, api, 'run:start', { file: 'fixture-799-gate.yaml', inputs: {}, mock: true, mockSequences: { usage_limits: ['claude:w'] } });
+  const first = await runToEnd(service, api, 'run:start', { file: 'fixture-799-gate.yaml', inputs: {}, mock: true, mockSequences: { credits_out: ['claude:w'] } });
   assert.equal(first.end.status, 'failed');
   await assert.rejects(call(api, 'runs:resume', { runId: first.runId }), /Cannot resume from "work": it would go past the human gate "approve"/);
   assert.equal((await api['runs:list']()).runs.length, 1);
@@ -372,11 +373,11 @@ test('#799 a run stopped by the weekly limit says what its agent\'s next turn re
   assert.deepEqual([developer?.turn.kind, developer?.turn.tokens, developer?.turn.cost_usd], ['cold', 140000, 0.7]);
 });
 
-test('#799 a simulated run stopped by its provider\'s usage limit names it, at its step', async (t) => {
+test('#799 a simulated run stopped by its provider\'s credits names it, at its step', async (t) => {
   const { service, api } = flowService(t);
   const first = await limitedRun(service, api);
   const o = await api['runs:resumeOptions']({ runId: first.runId });
-  assert.match(String(o.limit), /usage limit/i);
+  assert.match(String(o.limit), /credit balance is too low/i);
   assert.equal(o.suggested, 'develop');
 });
 
@@ -453,7 +454,7 @@ test('#799 a changed effort is the effort the resumed step\'s session runs at', 
 
 test('#799 a changed model wins over the agent override the failed run recorded', async (t) => {
   const { service, api } = flowService(t);
-  const first = await limitedRun(service, api, { agentOverrides: { developer: { model: 'override-model' } }, mockSequences: { usage_limits: ['claude:override-model'] } });
+  const first = await limitedRun(service, api, { agentOverrides: { developer: { model: 'override-model' } }, mockSequences: { credits_out: ['claude:override-model'] } });
   assert.equal(sessionOf(first, 'develop')?.model, 'override-model');
   assert.equal(first.end.status, 'failed');
   const resumed = await runToEnd(service, api, 'runs:resume', { runId: first.runId, step: 'develop', inputs: { developer_model: OPUS } });

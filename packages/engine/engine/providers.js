@@ -35,6 +35,14 @@ const { runShim } = require('../domains/machine/shell');
 const { setBrewLookup } = require('../domains/machine/install-commands');
 const { toolsBinDir } = require('../domains/machine/tool-download');
 const registry = require('@craftorio/shared/providers');
+// a provider's limits and the account variable (#262, #312, #584), re-exported below
+const {
+  accountEnv,
+  isAnyQuotaError,
+  isCreditsOut,
+  isQuotaError,
+  quotaResetAt,
+} = require('./provider-limits');
 const { emptyUsage } = require('@craftorio/shared/providers/usage');
 
 function sleep(ms, signal) {
@@ -795,9 +803,12 @@ const MOCK_HANDOFF = '```handoff\n- Goal: simulated goal of this agent\n- State:
 // sequences.usage_limits: ['<provider>' | '<provider>:<model>' | '<provider>@<account>', ...] (#262,
 // #312): every turn of an agent on a listed provider (hint.provider, the agent's own, not `mock`),
 // provider:model or account of the provider (hint.account) answers with that CLI's usage-limit
-// message (hint.providerType), as a real CLI out of credits does
-function mockUsageLimited(hint, model) {
-  const limits = hint?.sequences?.usage_limits;
+// message (hint.providerType), as a real CLI past its limit does (#584: the run waits for its reset).
+// sequences.credits_out, the same keys: the turn answers that the account is out of credits, with no
+// reset time (the run fails with it, #584)
+const MOCK_CREDITS_OUT = 'Credit balance is too low';
+function mockUsageLimited(hint, model, key = 'usage_limits') {
+  const limits = hint?.sequences?.[key];
   if (!Array.isArray(limits) || !hint.provider) return false;
   return [hint.provider, `${hint.provider}:${model}`, hint.account && `${hint.provider}@${hint.account}`].some((k) => k && limits.includes(k));
 }
@@ -819,6 +830,10 @@ async function runMock({ prompt, providerSessionId, model, hint, signal, onItem,
   if (mockUsageLimited(hint, model)) {
     await d(200);
     throw new Error(registry.byType(hint.providerType)?.usageLimitMessage || `${hint.provider}: usage limit reached`);
+  }
+  if (mockUsageLimited(hint, model, 'credits_out')) {
+    await d(200);
+    throw new Error(MOCK_CREDITS_OUT);
   }
   // the follow-up that asks only for the handoff note
   if (hint?.handoffOnly) {
@@ -933,36 +948,6 @@ function isRetryable(err) {
   return !/"status":\s*4\d\d|invalid_request|not supported|not found|does not exist/i.test(String(err?.message || err));
 }
 
-// #262: a provider out of credits or past its usage limit: retrying on it is pointless, the agent
-// moves on to the next entry of its fallback chain. The messages every CLI may print, plus the
-// CLI's own (`type`: its adapter's quotaPattern, e.g. Claude Code "5-hour limit reached ∙ resets 3pm").
-const QUOTA_COMMON = /usage limit|credit balance is too low|insufficient[_ ](?:quota|credits?)|quota exceeded|exceeded your (?:current )?quota|out of credits/i;
-/** @param {string} type @param {any} message an Error or its message @returns {boolean} */
-function isQuotaError(type, message) {
-  const text = String(message?.message ?? message ?? '');
-  return QUOTA_COMMON.test(text) || !!registry.byType(type)?.quotaPattern?.test(text);
-}
-
-// #799: the same for a message whose CLI is not known (a finished run's error names no provider)
-const isAnyQuotaError = (message) => registry.list().some((a) => isQuotaError(a.type, message));
-
-// #312: when a CLI's usage limit resets (epoch ms), read from its message by its adapter, or null.
-// now: epoch ms or a Date, when the message was read (a clock time is its next occurrence)
-/** @param {string} type @param {any} message an Error or its message @param {number | Date} [now] @returns {number | null} */
-function quotaResetAt(type, message, now = Date.now()) {
-  const text = String(message?.message ?? message ?? '');
-  return registry.byType(type)?.quotaReset?.(text, +now) ?? null;
-}
-
-// #312: the CLI process's variable that selects an account ({ name, dir }): its config folder
-// through the adapter's configDirEnv; {} for no account or a CLI without one. Never agentEnv (printed
-// in prompts and allow rules)
-/** @param {string} type @param {{ name?: string, dir?: string } | null | undefined} account @returns {Record<string, string>} */
-function accountEnv(type, account) {
-  const name = registry.byType(type)?.configDirEnv;
-  return account?.dir && name ? { [name]: account.dir } : {};
-}
-
 module.exports = {
   accountEnv,
   ATTACHMENT_LIMITS,
@@ -974,6 +959,7 @@ module.exports = {
   homebrewInstalled,
   imageInput,
   isAnyQuotaError,
+  isCreditsOut,
   isImagePath,
   isPermissionDenial,
   isQuotaError,

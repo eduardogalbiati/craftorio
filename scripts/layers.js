@@ -512,8 +512,8 @@ const MODULE_PATHS = {
   // #177: committing a discovery card files and splits the backlog's issues, as the product owner does
   po: ['domains/discovery/discovery-commit.js'],
   project: ['domains/discovery/', 'domains/local/', 'domains/seed/'],
-  // #177: the agents' capabilities and the mock provider's plan are the providers' own
-  providers: ['engine/capabilities.js', 'engine/mock-interview.js', 'engine/mock-plan.js', 'engine/mock-tasks.js', 'engine/providers.js'],
+  // #177: the agents' capabilities and the mock provider's plan are the providers' own; #584: their limits too
+  providers: ['engine/capabilities.js', 'engine/mock-interview.js', 'engine/mock-plan.js', 'engine/mock-tasks.js', 'engine/provider-limits.js', 'engine/providers.js'],
   // #177: the push of local work (the base pushed, the issues it closes and the platform left open) is what a
   // release ships (releases.js re-exports it), so project requires no backlog file for it
   releases: ['domains/local/local-push.js'],

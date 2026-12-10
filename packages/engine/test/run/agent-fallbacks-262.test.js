@@ -3,7 +3,8 @@
 // list of "provider:model" entries; a turn that fails with a quota / credit / usage-limit error is
 // retried on the next entry (a fresh session), recorded as an `agent.fallback` event, and the agent
 // keeps that choice for the rest of the run. Other errors keep today's retries (no fallback); with no
-// entry left the run fails with the provider's message; a fallback never skips a step or a gate.
+// entry left the step waits for the limit's reset (#584), and out of credits with no reset time the
+// run fails with the provider's message; a fallback never skips a step or a gate.
 //
 // Interface assumed (the issue leaves the names open):
 // - YAML: `fallbacks: ["<provider>:<model>", ...]` on an agent or in `defaults` (the agent's wins);
@@ -105,7 +106,8 @@ steps:
     prompt: "Write the document."
 `;
 
-async function runFixture(t, yamlText, options = {}) {
+// stopWhenWaiting: the person stops the run as it waits for a limit's reset (#584)
+async function runFixture(t, yamlText, options = {}, { stopWhenWaiting = false } = {}) {
   const { WorkflowRun } = require('../../engine/workflow');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fallbacks-262-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -116,6 +118,7 @@ async function runFixture(t, yamlText, options = {}) {
   run.on('event', (ev) => {
     events.push(ev);
     if (ev.type === 'approval.requested') setImmediate(() => run.resolveApproval(ev.approval_id, true));
+    if (stopWhenWaiting && ev.type === 'run.waiting_credits') setImmediate(() => run.stop());
   });
   await run.start();
   return { run, events, finished: events.find((e) => e.type === 'workflow.finished') || {} };
@@ -189,11 +192,22 @@ test('#262 a non-quota error (a timeout) keeps today\'s retry on the same model 
   assert.deepEqual(answeredModels(events, 'write'), ['claude-opus-5-5']);
 });
 
-test('#262 with no fallback left the run fails with the provider\'s message', async (t) => {
-  const { events, finished } = await runFixture(t, AGENT_CHAIN, { mockSequences: { usage_limits: ['claude', 'codex'] } });
-  assert.equal(finished.status, 'failed');
-  assert.match(String(finished.error), /You've hit your usage limit/);
+// #584: past the last entry's usage limit the step waits for its reset (stopped here as it waits);
+// out of credits with no reset time, the run still fails with the provider's message
+test('#262 with no fallback left a usage limit waits for its reset', async (t) => {
+  const { events, finished } = await runFixture(t, AGENT_CHAIN, { mockSequences: { usage_limits: ['claude', 'codex'] } }, { stopWhenWaiting: true });
   assert.deepEqual(fallbacksOf(events).map((e) => `${e.from}>${e.to}`), ['claude:claude-opus-5-5>codex:gpt-6-luna']);
+  assert.deepEqual(events.filter((e) => e.type === 'run.waiting_credits').map((e) => e.provider), ['codex']);
+  assert.equal(finished.status, 'cancelled', finished.error);
+  assert.equal(events.some((e) => e.type === 'step.started' && e.step_id === 'review'), false, 'the next step never ran');
+});
+
+test('#262 with no fallback left out of credits the run fails with the provider\'s message', async (t) => {
+  const { events, finished } = await runFixture(t, AGENT_CHAIN, { mockSequences: { usage_limits: ['claude'], credits_out: ['codex'] } });
+  assert.equal(finished.status, 'failed');
+  assert.match(String(finished.error), /Credit balance is too low/);
+  assert.deepEqual(fallbacksOf(events).map((e) => `${e.from}>${e.to}`), ['claude:claude-opus-5-5>codex:gpt-6-luna']);
+  assert.equal(events.some((e) => e.type === 'run.waiting_credits'), false, 'no wait');
   assert.equal(events.some((e) => e.type === 'step.started' && e.step_id === 'review'), false, 'the next step never ran');
 });
 
