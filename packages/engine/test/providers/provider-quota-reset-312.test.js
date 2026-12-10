@@ -61,6 +61,15 @@ test('a Claude message "You have hit your 5-hour limit · resets 5:40pm (zone)" 
   assert.equal(quotaResetAt('claude-code', msg, local(2026, 10, 22, 16, 46)), local(2026, 10, 22, 17, 40));
 });
 
+test('a limit message read in the minutes after its reset time is tried again in a minute, not tomorrow', () => {
+  const { quotaResetAt } = require('../../engine/providers');
+  const msg = "You've hit your 5-hour limit · resets 5:40pm (America/Sao_Paulo)";
+  const at = local(2026, 10, 22, 17, 40);
+  assert.equal(quotaResetAt('claude-code', msg, at + 2900), at + 2900 + 60e3);
+  assert.equal(quotaResetAt('claude-code', msg, at), at + 60e3);
+  assert.equal(quotaResetAt('claude-code', msg, at + 20 * 60e3), local(2026, 10, 23, 17, 40));
+});
+
 test('#312 quotaResetAt is null for a message with no time, for each CLI', () => {
   const { quotaResetAt } = require('../../engine/providers');
   const now = local(2026, 10, 22, 10);
