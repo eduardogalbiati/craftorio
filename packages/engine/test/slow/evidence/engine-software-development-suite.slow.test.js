@@ -13,6 +13,8 @@ const { runSoftwareDevelopment } = require('../../engine-helpers');
 
 test('feature.yaml (remote): a failing suite goes back to the test writer once with the failures, then passes; summary.suite_runs counts the engine\'s runs', { timeout: 120000 }, async () => {
   const { events, finished, transitions } = await runSoftwareDevelopment({
+    // #571: the whole suite is the default; this test counts a selection's runs, so it turns one on
+    inputs: { suite_scope: 'module' },
     mockSequences: { verdict: ['approved'], tests_status: ['pass'], suite: { suite: ['fail', 'pass'] } },
   });
   assert.equal(finished.status, 'success', finished.error);
@@ -30,6 +32,7 @@ test('feature.yaml (remote): a failing suite goes back to the test writer once w
 });
 test('feature.yaml (remote): pre-existing suite failures never loop back to the test writer', { timeout: 120000 }, async () => {
   const { finished, transitions } = await runSoftwareDevelopment({
+    inputs: { suite_scope: 'module' }, // #571: a selection on, as above
     mockSequences: { verdict: ['approved'], tests_status: ['pass'], preexisting_failures: true, suite: { suite: ['preexisting'] } },
   });
   assert.equal(finished.status, 'success', finished.error);

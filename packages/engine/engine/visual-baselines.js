@@ -12,6 +12,8 @@
 //     snapshotPathTemplate `{arg}-{platform}{ext}`), one per platform;
 //   - the update command's --grep is a regex: the tag is anchored (`@issue-<n>(?![0-9])`, quoted) so
 //     @issue-83 never selects @issue-835 (#93).
+// #571: featureScenarioCount, the scenarios of every .feature file (a selected E2E round's "N of M");
+//   selectionScenarioTotal, that M for a round's scenario_selection (null when it runs them all).
 
 const fs = require('fs');
 const path = require('path');
@@ -123,6 +125,28 @@ function missingBaselines(root, { issues = [], platform = process.platform, step
   return out;
 }
 
+// #571: how many scenarios the repository's .feature files hold (an Outline counts once per Examples
+// row; @quarantine out, it does not run by default), the M of a selected E2E round's "N of M
+// scenarios"; null when it has no .feature file (the total is unknown: plain Playwright specs).
+function featureScenarioCount(root) {
+  const features = root ? listFiles(root, '', ['.feature']) : [];
+  if (!features.length) return null;
+  let total = 0;
+  for (const feature of features) {
+    let text;
+    try { text = fs.readFileSync(path.join(root, feature), 'utf8'); } catch { continue; }
+    for (const s of parseFeature(text)) if (!s.tags.includes('@quarantine')) total += Math.max(1, s.examples.length);
+  }
+  return total;
+}
+
+// #571: the scenarioTotal of an E2E round whose `scenario_selection` renders to `selection`: null
+// when it runs the whole suite (empty or `full`), else the project's scenario count (-1 unknown).
+function selectionScenarioTotal(selection, root) {
+  const picked = String(selection || '').trim();
+  return picked && picked !== 'full' ? featureScenarioCount(root) ?? -1 : null;
+}
+
 // One Markdown line per missing baseline, for a prompt: "- `file` (feature: scenario): run `command`".
 function missingBaselineLines(missing) {
   return (missing || []).map((m) => `- \`${m.file}\` (${m.feature}: ${m.scenario}): run \`${m.command}\``).join('\n');
@@ -152,11 +176,13 @@ const generatedLines = (generated) => (generated?.length
 
 module.exports = {
   expandedSteps,
+  featureScenarioCount,
   generatedLines,
   generatedNote,
   missingBaselineLines,
   missingBaselines,
   parseFeature,
   SCREENSHOTS_DIR,
+  selectionScenarioTotal,
   splitMissingBaselines,
 };

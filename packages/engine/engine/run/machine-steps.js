@@ -296,6 +296,7 @@ const methods = {
     // collected by the runner's own discovery, which a round naming the selected files never checks
     const moved = step.same_test_files && render(String(step.same_test_files), this.ctx).trim();
     const scope = moved ? 'full' : step.scope ? render(String(step.scope), this.ctx).trim() : 'full';
+    const scenarioTotal /* #571: "N of the M scenarios" */ = visualBaselines.selectionScenarioTotal(step.scenario_selection && render(String(step.scenario_selection), this.ctx), this.ctx.worktree_dir);
     // an environment rerun logs next to the round's own log
     const env = envSuffix(reruns);
     const roundLog = roundLogName(step.id, st.visits, reruns);
@@ -347,6 +348,7 @@ const methods = {
           // #570: or its idle limit (no total limit unless the step writes a timeout)
           onLog: ({ path: rel, command, base, timeout_ms: timeoutMs, stall_ms: stallMs }) => this.emitEvent('step.log', { step_id: step.id, path: rel, command, ...(base ? { base: true } : {}), ...(timeoutMs ? { timeout_ms: timeoutMs } : {}), ...(stallMs && !timeoutMs ? { stall_ms: stallMs } : {}) }),
           stepId: step.id,
+          ...(scenarioTotal != null ? { scenarioTotal } : {}),
           // the wait for memory was written to the round's log: kept when this execution writes that file
           ...(logPrefix && (extra.logName ? `${extra.logName}${env}` : roundLog) === roundLog ? { logPrefix } : {}),
           // #225: `coverage: true` adds node's coverage; the summary covers the files the run changed

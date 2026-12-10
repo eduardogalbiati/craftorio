@@ -49,7 +49,8 @@ test('#250 a mock run of ai-development-local-hero emits the same events, in the
   t.after(() => fs.rmSync(runsDir, { recursive: true, force: true }));
   const run = new WorkflowRun({
     file: path.join(root, 'workflows', 'feature.yaml'),
-    inputs: { task: 'Add the feature', repo_path: repo, unit_tests: 'run_existing', e2e_tests: 'off' },
+    // #571: the baseline was recorded with a selection (module, then the default): kept on here
+    inputs: { task: 'Add the feature', repo_path: repo, unit_tests: 'run_existing', e2e_tests: 'off', suite_scope: 'module' },
     mock: true, runsDir, mockSequences: { verdict: ['approved'] },
   });
   const events = [];

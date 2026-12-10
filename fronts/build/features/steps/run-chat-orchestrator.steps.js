@@ -96,7 +96,7 @@ Then('the orchestrator\'s message for {string} names what it runs, {string}', as
 Then('the orchestrator\'s message for {string} shows its elapsed time going up and its timeout', async ({ e2e }, name) => {
   const msg = message(e2e.window, name);
   await expect(msg).toHaveAttribute('data-state', 'running');
-  await expect(msg).toContainText(/timeout/i);
+  await expect(msg).toContainText(/stopped only if nothing moves|timeout/i);
   const times = async () => ((await msg.innerText()).match(TIME) || []).join(' ');
   await expect.poll(times, { message: 'the message shows an elapsed time', timeout: LOAD_TIMEOUT }).not.toBe('');
   const first = await times();

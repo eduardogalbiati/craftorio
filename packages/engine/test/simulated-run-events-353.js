@@ -42,7 +42,15 @@ function normalise(value, dirs) {
 // renderer, so its list of missing ids (and the message that lists them) changes with every issue
 // that adds a test id, not with simulation: the snapshot keeps its status and shape, not the list.
 const REPO_DEPENDENT = { test_ids: ['message', 'missing'] };
-function dropRepoDependent(output) {
+// #571: a selected E2E round says how many of the suite's scenarios it ran; the total is counted in
+// this checkout's .feature files, so the snapshot keeps the ran count and masks the total.
+function maskScenarioTotal(output) {
+  if (!output || typeof output !== 'object' || Array.isArray(output) || !output.scenarios || output.scenarios.total == null) return output;
+  const message = typeof output.message === 'string' ? output.message.replace(/ of the \d+ scenarios/g, ' of the <n> scenarios') : output.message;
+  return { ...output, message, scenarios: { ...output.scenarios, total: '<repo-dependent>' } };
+}
+function dropRepoDependent(raw) {
+  const output = maskScenarioTotal(raw);
   const keys = output && typeof output === 'object' && !Array.isArray(output) ? REPO_DEPENDENT[output.kind] : null;
   if (!keys) return output;
   const out = { ...output };
@@ -64,7 +72,8 @@ function project(ev, dirs) {
 async function simulatedSoftwareDevelopmentEvents() {
   process.env.CRAFTORIO_MOCK_DELAY_SCALE = process.env.CRAFTORIO_MOCK_DELAY_SCALE || '0.02';
   const { runSoftwareDevelopment } = require('./engine-helpers');
-  const { events, finished } = await runSoftwareDevelopment({});
+  // #571: the baseline was recorded with the former defaults (unit by module, E2E on changed screens)
+  const { events, finished } = await runSoftwareDevelopment({ inputs: { suite_scope: 'module', e2e_selection: 'changed' } });
   const dirs = [[root, '<repo>'], [os.tmpdir(), '<tmp>'], [os.homedir(), '<home>']];
   return { status: finished?.status || null, events: events.map((ev) => project(ev, dirs)) };
 }

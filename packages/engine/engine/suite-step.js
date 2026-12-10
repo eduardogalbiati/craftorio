@@ -124,6 +124,13 @@ const SELECTION_LINES = 20;
 // #571: a selected round says what it left out: "1 of the 10 test files" (total: the suite's test files,
 // affected-tests.js), or "1 test file" when the total is unknown or the selection is all of it
 const selectedCount = (n, total) => (Number.isInteger(total) && total > n ? `${n} of the ${total} test files` : plural(n, 'test file'));
+// #571: a selected E2E round (scenarioTotal: the project's scenarios, -1 unknown): "37 of the 686 scenarios"
+const selectedScenarios = (out, total) => {
+  const ran = (out.passed || 0) + (out.failed || 0);
+  out.scenarios = { ran: out.passed == null && out.failed == null ? null : ran, total: total >= 0 ? total : null };
+  const count = out.scenarios.ran == null ? '' : total >= 0 ? `${ran} of the ${total} scenarios` : plural(ran, 'scenario');
+  return `The selected E2E scenarios (${count || 'count unknown'}${total >= 0 ? '' : '; the project\'s total is unknown'})`;
+};
 // a test file rerun alone after a timed-out round (#396)
 const MIN_FILE_TIMEOUT_MS = 2 * 60e3;
 const FILE_TIMEOUT_MS = 5 * 60e3;
@@ -688,14 +695,16 @@ function writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, 
 // (base-health-store confirmedFailures); as a list, a failure that fails on the base too is pre-existing
 // only when it is listed there, else it counts as the run's own. null: every one is pre-existing (#211).
 // lastGreenBase (#736): async () => { dir, commit }, the base's last green commit: a failure red there too stays pre-existing.
-async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = 'pass', preexisting = [], signal, timeoutMs, stallMs = STALL_MS, history, base, lastGreenBase = null, baseCacheDir, run = runCommand, log = () => {}, files = null, selection = null, logName = null, coverage = false, changedFiles = null, onSpawn = null, testWorkers = null, sweep = true, platform = process.platform, baseCommit = null, slot = null, onLog = null, logPrefix = '', passthrough = [], confirmedOnBase = null, wholeTests, stepId = null, testsPaths = undefined, blockedScripts = [] }) {
+// scenarioTotal (#571): the command runs a selection of the E2E scenarios: the project's scenario count
+// (-1 unknown); the message says "The selected E2E scenarios (37 of the 686 scenarios)", output `scenarios` { ran, total }.
+async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = 'pass', preexisting = [], signal, timeoutMs, stallMs = STALL_MS, history, base, lastGreenBase = null, baseCacheDir, run = runCommand, log = () => {}, files = null, selection = null, logName = null, coverage = false, changedFiles = null, onSpawn = null, testWorkers = null, sweep = true, platform = process.platform, baseCommit = null, slot = null, onLog = null, logPrefix = '', passthrough = [], confirmedOnBase = null, wholeTests, stepId = null, testsPaths = undefined, blockedScripts = [], scenarioTotal = null }) {
   const logFile = runDir ? path.join(runDir, 'logs', `${logName || `suite-${round}`}.log`) : null;
   const out = {
     kind: 'suite', status: 'blocked', round, scope: 'full', command: null, log: logFile ? path.relative(runDir, logFile).split(path.sep).join('/') : null,
     exit_code: null, duration_ms: 0, timed_out: false, timeout_ms: null, stalled: false, stall_ms: null, idle_ms: null, running: [], passed: null, failed: null, failures: [], flaky: [], preexisting: [], preexisting_failures: [], new_baselines: [], base_check: null, selection, reason: null, message: '',
   };
   let tooLong = null;
-  const what = () => (out.scope === 'files' ? `The selected tests (${selectedCount(out.selection?.files?.length ?? files.length, out.selection?.total)})` : tooLong ? `The whole suite (${tooLong})` : 'The suite');
+  const what = () => (out.scope === 'files' ? `The selected tests (${selectedCount(out.selection?.files?.length ?? files.length, out.selection?.total)})` : tooLong ? `The whole suite (${tooLong})` : Number.isInteger(scenarioTotal) ? selectedScenarios(out, scenarioTotal) : 'The suite');
   const finish = () => {
     const pre = `${out.preexisting.length ? ` (${plural(out.preexisting.length, 'pre-existing failure')} not counted: they fail on the base too)` : ''}${flakyNote(out.flaky)}${generatedNote(out.new_baselines)}`;
     const classes = out.in_change != null ? ` (${[out.in_change ? `${out.in_change} ${IN_CHANGE}` : '', out.outside_change ? `${out.outside_change} ${OUTSIDE_CHANGE}` : ''].filter(Boolean).join(', ')})` : '';

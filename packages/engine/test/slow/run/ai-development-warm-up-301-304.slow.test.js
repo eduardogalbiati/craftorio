@@ -135,8 +135,9 @@ test('ai-development-local-hero (#301): a task with nothing testable goes to dev
   // (the code → tests map line sits in the acceptance tests' block, on main too: not asserted here)
 });
 
+// #571: with a selection on (the default is the whole suite)
 test('ai-development-local-hero (#304, #521): a mock run runs the affected test files, and they are the gate (no whole-suite round)', { timeout: 120000 }, async (t) => {
-  const { events, finished } = await runAiDev(t);
+  const { events, finished } = await runAiDev(t, { inputs: { suite_scope: 'module' } });
   assert.equal(finished.status, 'success', finished.error);
   const suite = events.find((e) => e.type === 'step.finished' && e.step_id === 'suite').output;
   assert.equal(suite.selection?.mode, 'affected', 'the suite output says which files and why');

@@ -126,8 +126,9 @@ test('ai-development e2e: with E2E off the acceptance tests step asks for no sce
   assert.ok(!transitions.some((x) => x.includes('e2e')), 'no e2e step when E2E is off');
 });
 
+// #571: only with a selection on; the whole E2E suite (e2e_selection full, the default) runs on every run
 test('ai-development e2e: an engine issue (no scenario) skips the e2e step', { timeout: 120000 }, async (t) => {
-  const { transitions, sent, finished } = await runAiDevE2e(t, { mockSequences: { e2e_scope: ['none'], suite: GREEN } });
+  const { transitions, sent, finished } = await runAiDevE2e(t, { inputs: { e2e_selection: 'changed' }, mockSequences: { e2e_scope: ['none'], suite: GREEN } });
   assert.equal(finished.status, 'success', finished.error);
   // the scenarios are written first (acceptance_tests): no test writer turn after the review either
   assert.ok(transitions.includes('code_review>suite'), `the review goes to the suite (got ${transitions.join(', ')})`);

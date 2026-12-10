@@ -197,6 +197,8 @@
     entry('steps[].files', ['suite'], 'file list', 'files must be a file list: a template or a list of paths.', { template: true, elsewhere: 'skip' }),
     // #495: the commit whose test files and tests a green round must still have (a move refactor; empty: no check)
     entry('steps[].same_test_files', ['suite'], 'text', 'same_test_files must be a commit: a template such as "{{ steps.pin_behaviour.output.commit }}".', { template: true, elsewhere: 'skip' }),
+    // #571: the E2E selection the command runs (feature.yaml's e2e_selection); not `full`: "N of M scenarios"
+    entry('steps[].scenario_selection', ['suite'], 'text', 'scenario_selection must be text: a template such as "{{ inputs.e2e_selection }}".', { template: true, elsewhere: 'skip' }),
     entry('steps[].expect', ['suite'], 'one of', 'expect must be "red", with files (the red check of tests written before the code), or "green" (the green check of tests that pin the current behaviour).', { values: ['red', 'green'], elsewhere: 'skip' }),
     // #283: the stability check: the listed files run that many times, alone (a flaky one fails it)
     entry('steps[].runs', ['suite'], 'request count', 'runs must be a whole number of runs such as 3, with files (the stability check).', { elsewhere: 'skip' }),

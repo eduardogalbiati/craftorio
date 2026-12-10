@@ -92,7 +92,8 @@ test('ai-development-local-hero (#304, #175): the suite step runs with the scope
   // #232 added a red caused by the environment (a blocked native module): to check_environment, no fix round
   assert.deepEqual(suite.transitions.map((tr) => tr.goto), ['e2e', 'build', 'build', 'build', 'test_failed', 'test_failed', 'check_environment', 'e2e', 'build', 'test', 'suite']);
   // #522: the e2e step also runs for a branch that changed a file every screen loads (e2e_wide)
-  const e2eRuns = "inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))";
+  // #571: and on every run when the whole E2E suite is the selection (e2e_selection full)
+  const e2eRuns = "inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))";
   assert.deepEqual(suite.transitions.map((tr) => tr.when), [
     `output.status == 'pass' and ${e2eRuns}`,
     "output.status == 'pass'",

@@ -245,7 +245,7 @@
     {"type":"step.log","step_id":"e2e","command":"npm run test:e2e -- --changed \"main\" --grep \"@smoke\""},
     {"type":"file.saved","step_id":"e2e"},
     {"type":"log","step_id":"e2e","status":"pass","kind":"suite"},
-    {"type":"step.finished","step_id":"e2e","output":{"base_check":null,"clean":"<volatile>","command":"npm run test:e2e -- --changed \"main\" --grep \"@smoke\"","commit":"<volatile>","duration_ms":"<volatile>","exit_code":0,"failed":0,"failures":[],"flaky":[],"idle_ms":null,"kind":"suite","log":"logs/e2e-1.log","message":"The suite passed in round 1 (`npm run test:e2e -- --changed \"main\" --grep \"@smoke\"`).","new_baselines":[],"passed":42,"preexisting":[],"preexisting_failures":[],"reason":null,"round":1,"running":[],"scope":"full","selection":null,"stall_ms":"<volatile>","stalled":false,"status":"pass","timed_out":false,"timeout_ms":null}},
+    {"type":"step.finished","step_id":"e2e","output":{"base_check":null,"clean":"<volatile>","command":"npm run test:e2e -- --changed \"main\" --grep \"@smoke\"","commit":"<volatile>","duration_ms":"<volatile>","exit_code":0,"failed":0,"failures":[],"flaky":[],"idle_ms":null,"kind":"suite","log":"logs/e2e-1.log","message":"The selected E2E scenarios (42 of the <n> scenarios) passed in round 1 (`npm run test:e2e -- --changed \"main\" --grep \"@smoke\"`).","new_baselines":[],"passed":42,"preexisting":[],"preexisting_failures":[],"reason":null,"round":1,"running":[],"scenarios":{"ran":42,"total":"<repo-dependent>"},"scope":"full","selection":null,"stall_ms":"<volatile>","stalled":false,"status":"pass","timed_out":false,"timeout_ms":null}},
     {"type":"step.transition","from":"e2e","to":"build"},
     {"type":"step.started","step_id":"build"},
     {"type":"log"},

@@ -190,8 +190,75 @@ test('#571 Craftorio\'s own feature runs resolve to module and changed', () => {
   assert.equal(origins.e2e_selection, 'repository');
 });
 
-test('#571 Craftorio\'s own fix runs keep selecting by module', () => {
-  const m = ownManifest();
-  const { values } = resolveProjectInputs({ workflow: workflow('fix'), kind: 'fix', repository: m.kinds, detected: detectedFor(ROOT), project: { id: 'craftorio', folder: ROOT } });
-  assert.equal(values.suite_scope, 'module');
+for (const kind of ['fix', 'chore', 'refactor']) {
+  test(`#571 Craftorio's own ${kind} runs keep selecting by module`, () => {
+    const m = ownManifest();
+    const { values, origins } = resolveProjectInputs({ workflow: workflow(kind), kind, repository: m.kinds, detected: detectedFor(ROOT), project: { id: 'craftorio', folder: ROOT } });
+    assert.equal(values.suite_scope, 'module');
+    assert.equal(origins.suite_scope, 'repository');
+  });
+}
+
+// the kind a run's workflow file serves is what picks the repository's kinds.<kind> inputs at run start
+const { kindOfFile } = require('@craftorio/shared/default-workflow');
+
+for (const kind of ['chore', 'refactor']) {
+  test(`#571 ${kind}.yaml is the workflow of the ${kind} kind (its manifest inputs reach its runs)`, () => {
+    assert.equal(kindOfFile({ id: 'p1' }, null, `${kind}.yaml`), kind);
+    assert.equal(kindOfFile({ id: 'craftorio' }, ownManifest(), `${kind}.yaml`), kind);
+  });
+}
+
+test('#571 the kinds of the other workflow files are unchanged', () => {
+  assert.equal(kindOfFile({ id: 'p1' }, null, 'feature.yaml'), 'feature');
+  assert.equal(kindOfFile({ id: 'p1' }, null, 'fix.yaml'), 'fix');
+  assert.equal(kindOfFile({ id: 'p1' }, null, 'release.yaml'), 'release');
+  assert.equal(kindOfFile({ id: 'p1' }, null, 'write-doc.yaml'), null);
+});
+
+// ---- the whole E2E suite runs on every run that reaches it -------------------------------------------
+
+// every transition of feature.yaml that enters the e2e step from the run's path (the healer's
+// reruns, which go back to e2e from inside it, are not entries), with the step it leaves
+function e2eTransitions() {
+  return workflow('feature').steps.filter((s) => s.id !== 'heal' && s.id !== 'e2e')
+    .flatMap((s) => (s.transitions || []).filter((tr) => tr.goto === 'e2e').map((tr) => ({ step: s.id, when: tr.when })));
+}
+
+// what each transition's own leading condition needs to hold (approved review, green suite, a red outside the change)
+const CONTEXT = {
+  output: { status: 'pass', results: { reviewer: { verdict: 'approved' } }, in_change: 0 },
+  approved: true,
+  vars: {},
+  steps: { acceptance_tests: { output: { e2e_scope: 'none' } } },
+};
+const ctxFor = (tr, e2e_selection) => {
+  const output = /output\.status == 'fail'/.test(tr.when) ? { ...CONTEXT.output, status: 'fail' } : CONTEXT.output;
+  return { ...CONTEXT, output, inputs: { e2e_tests: 'write_and_run', e2e_selection, suite_red_outside_change: 'continue', base_branch: 'main' } };
+};
+
+test('#571 feature.yaml: four transitions lead to the e2e step', () => {
+  assert.equal(e2eTransitions().length, 4, JSON.stringify(e2eTransitions().map((t) => t.step)));
+});
+
+test('#571 feature.yaml: with e2e_selection full, every transition to e2e enters it even when the issue has no scenario (e2e_scope none)', () => {
+  const { evalExpr } = require('../../engine/workflow');
+  for (const tr of e2eTransitions()) {
+    assert.equal(Boolean(evalExpr(tr.when, ctxFor(tr, 'full'))), true, `${tr.step} → e2e with full: ${tr.when}`);
+  }
+});
+
+test('#571 feature.yaml: with e2e_selection smoke and no scenario, no transition enters e2e', () => {
+  const { evalExpr } = require('../../engine/workflow');
+  for (const tr of e2eTransitions()) {
+    assert.equal(Boolean(evalExpr(tr.when, ctxFor(tr, 'smoke'))), false, `${tr.step} → e2e with smoke: ${tr.when}`);
+  }
+});
+
+test('#571 feature.yaml: e2e tests off never enter e2e, even with full', () => {
+  const { evalExpr } = require('../../engine/workflow');
+  for (const tr of e2eTransitions()) {
+    const ctx = ctxFor(tr, 'full');
+    assert.equal(Boolean(evalExpr(tr.when, { ...ctx, inputs: { ...ctx.inputs, e2e_tests: 'off' } })), false, `${tr.step} → e2e with e2e off: ${tr.when}`);
+  }
 });

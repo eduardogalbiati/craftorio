@@ -2676,6 +2676,8 @@ steps:
     display: Run suite (E2E)
     type: suite
     command: '{% if inputs.e2e_selection == "full" %}{{ inputs.e2e_command or "npm run test:e2e" }}{% else %}{{ inputs.e2e_command or "npm run test:e2e" }} -- {% if inputs.e2e_selection != "smoke" %}--changed "{{ inputs.base_branch or "main" }}" {% endif %}--grep "{% for n in inputs | issue_numbers %}@issue-{{ n }}(?![0-9])|{% endfor %}@smoke"{% endif %}'
+    # #571: a selection's message says "The selected E2E scenarios (37 of the 686 scenarios)"
+    scenario_selection: "{{ inputs.e2e_selection }}"
     # #570: no `timeout`: a suite is never cut for its total time, only when nothing moved for 10 min
     transitions:
       - when: "output.status == 'pass' and (inputs | light_path(vars))"
@@ -3079,7 +3081,7 @@ steps:
       {% if steps.suite.output and steps.suite.output.scope == 'files' %}
       Only selected unit tests ran (#571, suite_scope `{{ inputs.suite_scope }}`): "{{ steps.suite.output.message }}". Say it in your summary with that count, never just "the tests passed".
       {% endif %}{% if steps.e2e.output and inputs.e2e_selection != 'full' %}
-      Only selected E2E scenarios ran (#571, e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite: say so in your summary.
+      Only selected E2E scenarios ran (#571, e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite: "{{ steps.e2e.output.message }}". Say it in your summary with that count.
       {% endif %}
       {% if vars.tested == 'not green' %}
       The change is not tested green (#396): {% if steps.test_failed.output.choice == 'continue' %}the owner chose to continue at the test_failed gate{% else %}the suite is red only outside the change and the owner's policy (suite_red_outside_change: continue) lets the run go on{% endif %}. The failures:
@@ -3398,8 +3400,8 @@ outputs:
   # scenarios, the before/after screenshots and the axe check; 'not run' / [] when a step did not run
   evidence:
     type: object
-    description: "The run's evidence for the post-flow's test.md row: suite and e2e { status, passed, failed } (the runners' counts; #571: the suite's scope and message, \"The selected tests (37 of 686 files)\" when a selection ran, and the E2E selection), the screenshots taken or the reason none were, the axe findings."
-    value: "{% set so = steps.suite.output or {} %}{% set eo = steps.e2e.output or {} %}{% set ds = steps.developer_screenshots.output or {} %}{% set ev = { 'suite': { 'status': ('not run' if so.status == 'not_run' else so.status) or 'not run', 'passed': so.passed, 'failed': so.failed, 'scope': so.scope, 'message': so.message }, 'e2e': { 'status': eo.status or 'not run', 'passed': eo.passed, 'failed': eo.failed, 'message': eo.message, 'selection': inputs.e2e_selection }, 'screenshots': ((steps.evidence.output.screenshots if steps.evidence.output else []) or ds.screenshots or []), 'screenshots_reason': ds.reason or (ds.message if not ds.taken else ''), 'axe': ds.axe_findings or [] } %}{{ ev | to_json }}"
+    description: "The run's evidence for the post-flow's test.md row: suite and e2e { status, passed, failed } (the runners' counts; #571: the suite's scope and message, \"The selected tests (37 of 686 files)\" when a selection ran, and the E2E selection with its scenarios { ran, total }, \"37 of the 686 scenarios\"), the screenshots taken or the reason none were, the axe findings."
+    value: "{% set so = steps.suite.output or {} %}{% set eo = steps.e2e.output or {} %}{% set ds = steps.developer_screenshots.output or {} %}{% set ev = { 'suite': { 'status': ('not run' if so.status == 'not_run' else so.status) or 'not run', 'passed': so.passed, 'failed': so.failed, 'scope': so.scope, 'message': so.message }, 'e2e': { 'status': eo.status or 'not run', 'passed': eo.passed, 'failed': eo.failed, 'message': eo.message, 'selection': inputs.e2e_selection, 'scenarios': eo.scenarios }, 'screenshots': ((steps.evidence.output.screenshots if steps.evidence.output else []) or ds.screenshots or []), 'screenshots_reason': ds.reason or (ds.message if not ds.taken else ''), 'axe': ds.axe_findings or [] } %}{{ ev | to_json }}"
 
 observability:
   storage:

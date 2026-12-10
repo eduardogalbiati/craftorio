@@ -61,6 +61,8 @@
 // #570: a suite is stopped only when it stopped moving, never for its total time: the suite output's
 // `timeout_ms` is null and it gains `stalled`, `stall_ms` and `idle_ms` (three suite steps):
 // re-recorded, two runs gave 412 events.
+// #571: the whole suite became the default; the run keeps the former selection (module, changed) and
+// the selected e2e round's message says "N of the M scenarios" (M masked: this checkout's features).
 require('../../../domains/run').useRunComposition(); // #499: these tests start runs, so they hand the run its composition
 const test = require('node:test');
 const assert = require('node:assert/strict');
