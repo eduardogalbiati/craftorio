@@ -137,7 +137,7 @@ The orchestrator runs the project's whole test suite (`type: suite`, #177): comm
     round N`. When they pass, the round passes (#521). A red round without a file list (a runner
     crash, a timeout) or a green round clears it: the next round selects as before. A fix commit
     touching a hub widens the selection by the hub's own reach only.
-  - **`scope: module`** (#175; feature.yaml's `suite_scope`, dev-pipeline, style.yaml): `scope: affected`'s
+  - **`scope: module`** (#175; the `suite_scope` project setting, `full` by default since #571, dev-pipeline, style.yaml): `scope: affected`'s
     rounds with the module selection ([testing/affected-tests.md](../testing/affected-tests.md)); never a
     whole suite, so no coverage. No `packages/engine/modules.json`, or an engine source in no module: as affected.
   - **`scope: failed`** (#324, release.yaml's `e2e`): the first visit runs the whole suite; a later

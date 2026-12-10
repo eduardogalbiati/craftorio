@@ -13,7 +13,8 @@
 //   test_command, check_command, check_commands (#50: no workflow input, what the check runs without a
 //   check_command: the `check` script, else the linter and type checker found in the folder) and
 //   check_rewrites (those it does not run because they rewrite files: { name, why }), e2e_tests, e2e_command,
-//   e2e_selection (#218: `changed` with an e2e-suites.json, else `smoke`: hasE2eSuites), ui_folders, screenshots, steps_folders and
+//   e2e_selection (#571: always `full`, the whole suite; `changed` / `smoke` and suite_scope's `module` /
+//   `affected` only from a saved setting, never from a map file found in the project), ui_folders, screenshots, steps_folders and
 //   the project's kind (backend / frontend / full-stack; #84: docs, no code; #141: npm workspaces' package.json
 //   read too, a desktop shell (electron, tauri, nw) or a main/bin entry starting a Node http server is a server). No Node assumption: an `npm …` command only
 //   when the project's package.json has that script; no E2E unless an E2E suite was found (and the
@@ -66,8 +67,9 @@ const MODES = PROFILE.mode;
 const WAYS_OF_WORKING = 'ways-of-working';
 
 // what the project page may override (`project.runDefaults`); #805 base_behind is no run input: what a
-// roadmap does when a local base is behind origin (service/areas/roadmap.js)
-const OVERRIDABLE = ['base_behind', 'base_branch', 'check_command', 'e2e_command', 'e2e_tests', 'mode', 'screenshots', 'steps_folders', 'test_command', 'ui_folders'];
+// roadmap does when a local base is behind origin (service/areas/roadmap.js); #571 e2e_selection and
+// suite_scope: a selection the project saved
+const OVERRIDABLE = ['base_behind', 'base_branch', 'check_command', 'e2e_command', 'e2e_selection', 'e2e_tests', 'mode', 'screenshots', 'steps_folders', 'suite_scope', 'test_command', 'ui_folders'];
 
 const WEB_DEPS = ['@angular/core', '@sveltejs/kit', 'next', 'nuxt', 'preact', 'react', 'react-dom', 'solid-js', 'svelte', 'vue'];
 const SERVER_DEPS = ['@hapi/hapi', '@nestjs/core', 'express', 'fastify', 'hono', 'koa', 'next', 'nuxt'];
@@ -243,13 +245,13 @@ async function projectRunDefaults({ project, profile = null } = {}) {
   return runDefaultsWith({ project, profile, defaultBranch });
 }
 
-// The E2E run defaults: off (no command) or the project's command; #218: the changed screens' suites
-// need e2e-suites.json, without it today's @issue-<n>|@smoke
-function e2eDefaults(folder, suite, off) {
+// The E2E run defaults: off (no command) or the project's command; #571: the whole suite, with or
+// without an e2e-suites.json: a map found in the project never turns a selection on (a saved setting does)
+function e2eDefaults(suite, off) {
   return {
     e2e_tests: off ? 'off' : 'write_and_run',
     e2e_command: off ? '' : suite,
-    e2e_selection: hasE2eSuites(folder) ? 'changed' : 'smoke',
+    e2e_selection: 'full',
   };
 }
 
@@ -277,7 +279,7 @@ function runDefaultsWith({ project, profile = null, defaultBranch = null } = {})
     check_command: str(p.checkCommand) || checkCommand(folder) || '',
     check_commands: checkCommands(folder),
     check_rewrites: checkCommand(folder) ? [] : foundChecks(folder).rewrites,
-    ...e2eDefaults(folder, suite, noUi || !suite || p.tests === 'unit'),
+    ...e2eDefaults(suite, noUi || !suite || p.tests === 'unit'),
     ui_folders: noUi ? [] : facts.uiFolders,
     screenshots: noUi ? 'off' : 'changed',
     steps_folders: noUi ? [] : facts.stepsFolders,

@@ -164,7 +164,7 @@ test('#177 projects:inputHints gives a Node project\'s run defaults: npm test, i
     runDefaults: {
       kind: 'backend', ci: null, variant: null, mode: null, test_order: null, language: 'js', base_branch: null,
       test_command: 'npm test', check_command: '', check_commands: ['npm run lint'], check_rewrites: [],
-      e2e_tests: 'off', e2e_command: '', e2e_selection: 'smoke', ui_folders: [], screenshots: 'off', steps_folders: [],
+      e2e_tests: 'off', e2e_command: '', e2e_selection: 'full', ui_folders: [], screenshots: 'off', steps_folders: [],
       unit_command: 'npm test', e2e_suite: 'skip',
     },
   });
@@ -177,7 +177,7 @@ test('#177 projects:inputHints of an empty folder: no language, kind or command,
     runDefaults: {
       kind: null, ci: null, variant: null, mode: null, test_order: null, language: null, base_branch: null,
       test_command: '', check_command: '', check_commands: [], check_rewrites: [],
-      e2e_tests: 'off', e2e_command: '', e2e_selection: 'smoke', ui_folders: [], screenshots: 'changed', steps_folders: [],
+      e2e_tests: 'off', e2e_command: '', e2e_selection: 'full', ui_folders: [], screenshots: 'changed', steps_folders: [],
       unit_command: '', e2e_suite: 'skip',
     },
   });

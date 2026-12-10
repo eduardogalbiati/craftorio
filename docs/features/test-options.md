@@ -29,7 +29,12 @@ first lines of the error) and the log's path: at most 2 rounds, then the `test_f
 that also fail on the base (the test writer's pre-existing failures) are reported, never chased.
 The test writer runs only focused tests; a whole-suite command it starts anyway is noted in the
 run as a warning. The summary counts the suite runs (`suite_runs: { engine, agents }`).
-**Suite scope** (#175, input `suite_scope`): **By module** (default) runs, every round, the tests of
+**Suite scope** (#175, project setting `suite_scope`): **Whole suite** (default since #571, for a new
+and an imported project) runs every test file each round; a map found in the repository changes
+nothing, only a saved setting turns a selection on (Craftorio saves By module in its
+`.craftorio/project.yaml`). Turn a selection on only when the project has modules with contracts
+(`modules.json`) or a described map; a selected round says how many of the suite's test files it ran.
+**By module** runs, every round, the tests of
 the modules the change touches and of the modules that use them directly (from
 `packages/engine/modules.json`; #178: only their `contract.test.js` when the changed module's contract
 hash in `packages/contract/module-contracts.json` is unchanged and they use only its entry), plus the changed tests, the tests reading a changed file, the
@@ -47,7 +52,7 @@ A project without that map, or a change in no module, selects as **Affected** (t
 reaches through imports). Either way the selected tests are the run's gate (#521): the whole suite
 runs in the run only when the selection reaches more than half of the test files or none of the
 changed code, or cannot be computed; it runs at release and every night
-(`.github/workflows/unit-nightly.yml`). **Whole suite** runs it all in this run.
+(`.github/workflows/unit-nightly.yml`).
 A suite is never cut for its total time (#570): a round is stopped only when nothing moved for 10
 minutes (no output and no work by its processes), and the gate says "stopped: nothing moved" apart
 from failing tests. A suite step's `timeout:` in your own workflow is still a limit on its total

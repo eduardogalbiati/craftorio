@@ -138,6 +138,10 @@ steps:
       {% if vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
       {% elif vars.tested == 'no test command' %}Nothing was tested in this run: the project has no test runner (#81). Say so in the PR/MR body ("Not tested: no test command"); never write that the tests failed or passed.
       {% endif %}
+      {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}
+      {% if steps.suite and steps.suite.output and steps.suite.output.scope == 'files' %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
+      {% endif %}{% if steps.e2e and steps.e2e.output and inputs.e2e_selection and inputs.e2e_selection != 'full' %}Only selected E2E scenarios ran in this run (e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite. Say so in the PR/MR body.
+      {% endif %}
       {# #203: the code review's non-blocking security findings (review-gate.js notes) go in the PR/MR body #}
       {{ steps | security_notes_pr }}
       {# #281: a Perf run's before/after table (the measure step) goes in the PR/MR body #}
@@ -274,6 +278,10 @@ steps:
       {% endif %}
       {% if vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
       {% elif vars.tested == 'no test command' %}Nothing was tested in this run: the project has no test runner (#81). Say so in the PR/MR body ("Not tested: no test command"); never write that the tests failed or passed.
+      {% endif %}
+      {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}
+      {% if steps.suite and steps.suite.output and steps.suite.output.scope == 'files' %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
+      {% endif %}{% if steps.e2e and steps.e2e.output and inputs.e2e_selection and inputs.e2e_selection != 'full' %}Only selected E2E scenarios ran in this run (e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite. Say so in the PR/MR body.
       {% endif %}
       {# #203: the code review's non-blocking security findings (review-gate.js notes) go in the PR/MR body #}
       {{ steps | security_notes_pr }}

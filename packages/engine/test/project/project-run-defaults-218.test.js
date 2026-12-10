@@ -1,7 +1,6 @@
-// #218: the run defaults pick the E2E selection from the project's files: `changed` (the changed
-// screens' suites, scripts/e2e.js --changed) only when the project maps its screens to suites in an
-// e2e-suites.json; without it `smoke`, today's @issue-<n>|@smoke, so a plain Playwright command never
-// gets an option it does not know.
+// #218: the run defaults give an E2E selection. #571: the whole suite (`full`) for every project,
+// with or without an e2e-suites.json: a map found in a project never turns a selection on (`changed`,
+// `smoke` are options a project saves).
 // Seam: runDefaultsWith (packages/engine/domains/project/project-run-defaults.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,19 +33,19 @@ function folderWith(t, files) {
 
 const defaultsOf = (folder) => runDefaultsWith({ project: { id: 'shop', folder }, profile: { mode: 'local', tests: 'unit+e2e', languages: ['js'] }, defaultBranch: 'main' });
 
-test('#218 a project with an e2e-suites.json runs the changed screens\' suites (e2e_selection: changed)', (t) => {
+test('#218 #571 a project with an e2e-suites.json still runs the whole E2E suite (e2e_selection: full)', (t) => {
   const d = defaultsOf(folderWith(t, { ...FULL_STACK, 'e2e-suites.json': SUITES }));
   assert.equal(d.e2e_tests, 'write_and_run');
-  assert.equal(d.e2e_selection, 'changed');
+  assert.equal(d.e2e_selection, 'full');
 });
 
-test('#218 a project without e2e-suites.json keeps the smoke selection (e2e_selection: smoke)', (t) => {
+test('#218 #571 a project without e2e-suites.json runs the whole E2E suite (e2e_selection: full)', (t) => {
   const d = defaultsOf(folderWith(t, FULL_STACK));
   assert.equal(d.e2e_tests, 'write_and_run');
-  assert.equal(d.e2e_selection, 'smoke');
+  assert.equal(d.e2e_selection, 'full');
 });
 
-test('#218 a project with no folder yet gets the smoke selection', () => {
+test('#218 #571 a project with no folder yet gets the whole E2E suite', () => {
   const d = runDefaultsWith({ project: { id: 'empty' }, profile: null, defaultBranch: 'main' });
-  assert.equal(d.e2e_selection, 'smoke');
+  assert.equal(d.e2e_selection, 'full');
 });

@@ -40,7 +40,7 @@
 //   KIND_ENTRIES (#278: every kind): the kinds with an entry of their own, the map's keys;
 //   #267 SETTINGS_KINDS (feature, fix, release, ci: the kinds a project's Settings tune), kindWorkflowName(project,
 //   manifest, kind) (a kind's workflow name: the entry's, release.yaml's and ci.yaml's by name, #285) and
-//   kindOfFile(project, manifest, file) (the kind a workflow file serves, or null): the engine's run start,
+//   kindOfFile(project, manifest, file) (the kind a workflow file serves, or null; #571: chore and refactor too): the engine's run start,
 //   the Settings page and the Start panel read a project's `workflowInputs[kind]` through them;
 //   projectWorkflows(list, project, kinds): the workflows the Product Owner is offered: of `list`
 //   those that take a task and are not Plan & Design, in the project's set or named by its kinds or
@@ -298,10 +298,14 @@
     if (TUNED_ENTRIES.includes(kind)) return kindEntry(project, manifest, kind).name;
     return NAMED_KINDS.includes(kind) ? kind : null;
   }
-  /** #267: the kind whose workflow `file` is for this project (feature, fix, release), or null. */
+  // #571: chore and refactor run suites too: their file resolves to their kind, so a repository's `kinds.<kind>`
+  // inputs (suite_scope) reach their runs; Settings still tune SETTINGS_KINDS only
+  const FILE_KINDS = Object.freeze([...SETTINGS_KINDS, 'chore', 'refactor']);
+  /** #267: the kind whose workflow `file` is for this project (feature, fix, release, ci; #571: chore, refactor), or null. */
   function kindOfFile(project, manifest, file) {
     const name = label(fileName(file));
-    return [...TUNED_ENTRIES, ...NAMED_KINDS].find((k) => kindWorkflowName(project, manifest, k) === name) || null;
+    const nameOf = (k) => kindWorkflowName(project, manifest, k) || kindEntry(project, manifest, k).name;
+    return FILE_KINDS.find((k) => nameOf(k) === name) || null;
   }
 
   const fileName = (file) => String(file || '').replace(/^.*[\\/]/, '');

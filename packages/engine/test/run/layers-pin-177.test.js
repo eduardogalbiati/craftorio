@@ -123,7 +123,7 @@ test('#177 a Node project\'s run defaults: npm test, its lint script as a check,
   const expected = {
     kind: 'backend', ci: null, variant: null, mode: null, test_order: null, language: 'js', base_branch: 'main',
     test_command: 'npm test', check_command: '', check_commands: ['npm run lint'], check_rewrites: [],
-    e2e_tests: 'off', e2e_command: '', e2e_selection: 'smoke', ui_folders: [], screenshots: 'off', steps_folders: [],
+    e2e_tests: 'off', e2e_command: '', e2e_selection: 'full', ui_folders: [], screenshots: 'off', steps_folders: [],
   };
   assert.deepEqual(runDefaultsWith({ project: { folder }, profile: null, defaultBranch: 'main' }), expected);
   assert.deepEqual(runDefaultsWith({ project: { folder, runDefaults: { test_command: 'npm run t' } }, profile: null, defaultBranch: 'dev' }),
@@ -136,6 +136,6 @@ test('#177 an empty folder\'s run defaults: no kind, language or commands, scree
   assert.deepEqual(runDefaultsWith({ project: { folder }, profile: null, defaultBranch: 'main' }), {
     kind: null, ci: null, variant: null, mode: null, test_order: null, language: null, base_branch: 'main',
     test_command: '', check_command: '', check_commands: [], check_rewrites: [],
-    e2e_tests: 'off', e2e_command: '', e2e_selection: 'smoke', ui_folders: [], screenshots: 'changed', steps_folders: [],
+    e2e_tests: 'off', e2e_command: '', e2e_selection: 'full', ui_folders: [], screenshots: 'changed', steps_folders: [],
   });
 });

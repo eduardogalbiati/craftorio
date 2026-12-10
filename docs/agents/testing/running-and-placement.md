@@ -113,7 +113,8 @@ What `npm test` runs, CI, and the folder and file a new test belongs in.
   file, port or the clipboard) gets `@serial` with the reason in a comment; `CRAFTORIO_E2E_WORKERS=1`
   is the old serial suite. One lane only: `npm run test:e2e -- --project behaviour`.
   What runs when (#218, table in [e2e-suites.md](e2e-suites.md)): a development run's E2E step runs
-  the smoke set, the issue's `@issue-<n>` scenarios and the suite of each screen it changed
+  the whole suite by default (#571, `e2e_selection: full`); with the saved setting `changed`
+  (Craftorio's own) it runs the smoke set, the issue's `@issue-<n>` scenarios and the suite of each screen it changed
   (`npm run test:e2e -- --changed <base_branch> --grep "@issue-<n>(?![0-9])|@smoke"`; `--screens <a,b>`
   names suites directly; input `e2e_selection: smoke` for the smoke set only). `@slow` (scenarios over
   20 s) and `@webgl` (city and 3D) are out of both lanes by default:

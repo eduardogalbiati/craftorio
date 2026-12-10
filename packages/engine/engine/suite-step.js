@@ -121,6 +121,9 @@ const HISTORY = 10;
 const MOCK_BASE_FILE = 'test/simulated-base.test.js';
 const MOCK_OUTSIDE_FILE = 'test/simulated-outside.test.js';
 const SELECTION_LINES = 20;
+// #571: a selected round says what it left out: "1 of the 10 test files" (total: the suite's test files,
+// affected-tests.js), or "1 test file" when the total is unknown or the selection is all of it
+const selectedCount = (n, total) => (Number.isInteger(total) && total > n ? `${n} of the ${total} test files` : plural(n, 'test file'));
 // a test file rerun alone after a timed-out round (#396)
 const MIN_FILE_TIMEOUT_MS = 2 * 60e3;
 const FILE_TIMEOUT_MS = 5 * 60e3;
@@ -692,7 +695,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     exit_code: null, duration_ms: 0, timed_out: false, timeout_ms: null, stalled: false, stall_ms: null, idle_ms: null, running: [], passed: null, failed: null, failures: [], flaky: [], preexisting: [], preexisting_failures: [], new_baselines: [], base_check: null, selection, reason: null, message: '',
   };
   let tooLong = null;
-  const what = () => (out.scope === 'files' ? `The selected tests (${plural(out.selection?.files?.length ?? files.length, 'test file')})` : tooLong ? `The whole suite (${tooLong})` : 'The suite');
+  const what = () => (out.scope === 'files' ? `The selected tests (${selectedCount(out.selection?.files?.length ?? files.length, out.selection?.total)})` : tooLong ? `The whole suite (${tooLong})` : 'The suite');
   const finish = () => {
     const pre = `${out.preexisting.length ? ` (${plural(out.preexisting.length, 'pre-existing failure')} not counted: they fail on the base too)` : ''}${flakyNote(out.flaky)}${generatedNote(out.new_baselines)}`;
     const classes = out.in_change != null ? ` (${[out.in_change ? `${out.in_change} ${IN_CHANGE}` : '', out.outside_change ? `${out.outside_change} ${OUTSIDE_CHANGE}` : ''].filter(Boolean).join(', ')})` : '';

@@ -210,6 +210,60 @@ test('#521 a run that asks for the whole suite (scope full) runs every test', as
   assert.equal(one.passed, WHOLE_TESTS);
 });
 
+// ---- #571: say what was not run; the round that lets the run merge is a whole one --------------------
+
+for (const scope of ['affected', 'module']) {
+  test(`#571 scope ${scope}: a selected round says how many of the suite's test files it ran (1 of 10), not just "passed"`, async (t) => {
+    machineFolder(t);
+    const r = repo(t, { reachX: 1 });
+    r.commit('src/x.js', 'module.exports = 2;\n');
+    const { round } = engineRun(t, r.dir, suiteStepOf(scope));
+
+    const one = await round();
+    assert.equal(one.status, 'pass', one.message);
+    assert.equal(one.scope, 'files');
+    const said = `${one.message || ''}\n${suiteStep.suiteMessage(one)}\n${suiteStep.suiteScope(one)}`;
+    assert.match(said, /\b1 of (the )?10 test files\b/, `the round says what it left out: ${said}`);
+  });
+}
+
+test('#571 scope full: after a red whole round, the round that passes (and lets the run merge) ran the whole suite', async (t) => {
+  machineFolder(t);
+  const r = repo(t, { reachX: 1 });
+  r.commit('src/x.js', 'module.exports = 2;\n');
+  // every command fails one test of test/t0.test.js until the fix, then every one passes
+  const calls = [];
+  let fixed = false;
+  const run = async ({ command, env, logFile }) => {
+    const listFile = env?.CRAFTORIO_TEST_FILES;
+    const listed = listFile ? fs.readFileSync(path.resolve(listFile), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+    const named = String(command).match(TEST_PATH) || [];
+    const files = listed.length || named.length ? [...new Set([...listed, ...named])].sort() : null;
+    calls.push({ command, files });
+    const total = files ? files.length : WHOLE_TESTS;
+    const failing = !fixed && (!files || files.includes('test/t0.test.js'));
+    if (logFile) {
+      fs.appendFileSync(logFile, failing
+        ? `not ok 1 - t0 breaks\n  ---\n  location: 'test/t0.test.js:1:1'\n  error: 'expected 1'\n  ...\nℹ tests ${total}\nℹ pass ${total - 1}\nℹ fail 1\n`
+        : `ℹ tests ${total}\nℹ pass ${total}\nℹ fail 0\n`);
+    }
+    return { code: failing ? 1 : 0, timedOut: false, error: null };
+  };
+  const { round } = engineRun(t, r.dir, suiteStepOf('full'), { machine: { runSuite: (opts) => suiteStep.runSuite({ ...opts, run }) } });
+
+  const one = await round();
+  assert.equal(one.status, 'fail', one.message);
+  r.commit('src/x.js', 'module.exports = 3;\n'); // the fix
+  fixed = true;
+  const before = calls.length;
+  const two = await round();
+  assert.equal(two.status, 'pass', two.message);
+  assert.notEqual(two.scope, 'files', 'the passing round\'s result is the whole suite');
+  const roundTwo = calls.slice(before);
+  assert.equal(roundTwo.length >= 1, true);
+  assert.equal(roundTwo.at(-1).files, null, `the last command of the passing round is the whole suite: ${JSON.stringify(roundTwo.map((c) => c.files || 'whole'))}`);
+});
+
 // ---- an empty selection: nothing to run, or a change the selection missed ----------------------------
 
 // src/orphan.js: code no test file reads
@@ -307,13 +361,15 @@ function defaultScope(wf, step) {
 }
 
 for (const name of ['feature', 'fix', 'refactor', 'chore']) {
-  test(`#521 ${name}.yaml: the run's suite step selects its tests by default, and a run can ask for the whole suite`, () => {
+  test(`#521 #571 ${name}.yaml: the run's suite step runs the whole suite by default, and a project can select its tests`, () => {
     const wf = loadWorkflow(path.join(REPO_ROOT, 'workflows', `${name}.yaml`));
     const suite = wf.steps.find((s) => s.id === 'suite');
     assert.equal(Boolean(suite), true, `${name}.yaml has a suite step`);
     assert.equal(suite.type, 'suite');
     const { scope, input } = defaultScope(wf, suite);
-    assert.equal(['module', 'affected'].includes(scope), true, `${name}.yaml's suite scope by default: ${scope} (raw ${suite.scope})`);
+    // #571: the whole suite by default; selecting (module, affected) is an option a project turns on
+    assert.equal(scope, 'full', `${name}.yaml's suite scope by default: ${scope} (raw ${suite.scope})`);
+    for (const v of ['module', 'affected']) assert.equal(Array.isArray(input?.enum) && input.enum.includes(v), true, `${name}.yaml keeps ${v} as an option: ${JSON.stringify(input?.enum)}`);
     assert.equal(Boolean(input), true, `${name}.yaml's suite scope comes from an input (raw ${suite.scope})`);
     assert.equal(Array.isArray(input.enum) && input.enum.includes('full'), true, `the input offers the whole suite: ${JSON.stringify(input.enum)}`);
   });

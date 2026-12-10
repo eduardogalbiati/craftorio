@@ -25,5 +25,6 @@ suite, and its run had no E2E at all.
   one screen keeps its suite. In CI every suite runs in shards ([ci-e2e.md](ci-e2e.md), #563).
 - `workflows/feature.yaml`: the transitions to the `e2e` step also take it when the branch changed such
   a file (`(worktree_dir | e2e_wide(inputs.base_branch)) | length`, `e2e_selection` not `smoke`), even
-  when the issue got no scenario of its own. The Fix workflow has no E2E step.
+  when the issue got no scenario of its own; with `e2e_selection: full` (the default, #571) the step
+  runs the whole suite with no filter. The Fix workflow has no E2E step.
 - A project without `everyScreen` keeps the selection by `sources` only.

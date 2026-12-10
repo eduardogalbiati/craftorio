@@ -171,15 +171,17 @@ inputs:
     group: Tests
     project: true
     description: "The project's whole-suite command (e.g. npm test, cargo test). Empty: found from the project's files (package.json, go.mod, Cargo.toml, pom.xml, build.gradle, *.csproj, pyproject.toml)."
-  # #521 (owner 2026-12-09): the selected tests are the run's gate; full is a run that asks for the whole suite
+  # #521 (owner 2026-12-09): a selection is the run's gate. #571 (owner 2026-12-10): the whole suite is the
+  # default; a selection is a project setting a project turns on (Craftorio's own .craftorio/project.yaml says module)
   suite_scope:
     type: string
-    enum: [module, affected, full]
-    default: module
+    enum: [full, module, affected]
+    default: full
     label: Suite scope
     group: Tests
-    options: { module: By module, affected: Affected, full: Whole suite }
-    description: "By module: each round runs the tests of the changed modules and of the modules that use them directly (packages/engine/modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either way the selected tests are the run's gate: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Whole suite: every round runs the whole suite."
+    project: true
+    options: { full: Whole suite, module: By module, affected: Affected }
+    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (packages/engine/modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
   # #50: the project's fast rule checks, run after each developer commit (rule_check)
   check_command:
     type: string

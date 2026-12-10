@@ -21,6 +21,8 @@ const INPUTS = {
   issues: ['https://github.com/eduardogalbiati/craftorio/issues/218'],
   e2e_tests: 'write_and_run',
   base_branch: 'main',
+  // #571: the whole suite is the default; the changed screens are a selection a project turns on
+  e2e_selection: 'changed',
 };
 
 function grepOf(command) {

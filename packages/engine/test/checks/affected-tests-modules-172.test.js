@@ -334,14 +334,14 @@ test('#175 a scope: module round in a project without modules.json falls back to
 
 // ---- the workflows ----------------------------------------------------------------------------------
 
-test('#175 feature.yaml\'s suite step selects by module, and an input asks for the whole suite in a run', () => {
+test('#175 feature.yaml\'s suite step can select by module, and runs the whole suite by default (#571)', () => {
   const { loadWorkflow } = require('../../engine/workflow');
   const wf = loadWorkflow(path.join(REPO_ROOT, 'workflows', 'feature.yaml'));
   const suite = wf.steps.find((s) => s.id === 'suite');
   assert.equal(suite.scope, '{{ inputs.suite_scope }}');
   const input = wf.inputs?.suite_scope;
   assert.equal(Boolean(input), true, 'the workflow has a suite_scope input');
-  assert.equal(input.default, 'module');
+  assert.equal(input.default, 'full');
   assert.equal(Array.isArray(input.enum) && input.enum.includes('module') && input.enum.includes('full'), true, `suite_scope offers module and full: ${JSON.stringify(input.enum)}`);
 });
 

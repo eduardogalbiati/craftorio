@@ -70,7 +70,12 @@ The affected tests, the slow suite and who runs what (#212); the module scope of
   (its npm script is not `node <file>` naming the variable) runs the whole suite, and the message
   says why; a runner whose own counts show it ignored the list (files outside it, or as many tests
   as the run's whole suite) is reported as a whole run (`list_ignored`). Without `scope` (test-batch, E2E release) a suite step runs the whole suite.
-- **`scope: module`** (#175, step 3 of #172; feature.yaml's default through the `suite_scope` input):
+- **Whole by default** (#571, owner 2026-12-10): `suite_scope` defaults to `full` (feature, fix, refactor,
+  chore), the merging round included. `module`/`affected` are turned on only by a saved setting (Project
+  settings › Workflow parameters for feature and fix, or `kinds.<kind>.suite_scope` in `.craftorio/project.yaml`
+  for feature, fix, chore and refactor (`kindOfFile` resolves their files); this repository keeps `module`), never by a `modules.json` found. Safe only with modules that have contracts and a map
+  kept in sync by a check. A selected round says "The selected tests (37 of the 686 test files) passed".
+- **`scope: module`** (#175, step 3 of #172; this repository's setting through the `suite_scope` input):
   with the engine's module map (`packages/engine/modules.json`, `{ modules: { <name>: { layer, paths } } }`,
   paths relative to `packages/engine`; #520: generated from the layer rule by `node scripts/layers.js
   --write-map`, `npm run check` keeps it in sync; #528: every engine source file is in a module, each

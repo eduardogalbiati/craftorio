@@ -525,7 +525,7 @@ acceptance tests → red check → Warm Up → develop → code review → suite
 | Warm Up | Mapper (the developer's model) | Before the first develop turn only, maps per issue the files and lines to change, the conventions and the tests to run (#301, #304), and the existing helpers to reuse, shown to develop and to the reviewer (#758); a failed Warm Up goes on without a map | `code-mapping` |
 | Develop | Developer (Opus 5.5 or Fable 5.2) | Implements until the acceptance tests pass; the engine refuses a turn that changes one (`protect_files`), while the developer may add its own internal tests. Before handing over it self-reviews its diff: the reuse pass and the issue's tasks one by one, each with its files or in `left_out` (#756) | `long-commands`, `context-economy`, `decision-log`, `developer-self-review` (with `reuse-pass` and `bug-diagnosis`, read on demand, #123) |
 | Code review | Code Review (Opus 5.5) | The diff on correctness, spec, standards and reuse; with `review: multi_model`, a second independent reviewer on another model in parallel | `code-review` (with `reuse-pass`, the same text as the developer's) |
-| Suite | (no agent) | scope from the `suite_scope` input (#175): **module** (default) runs the tests of the changed modules and of their direct consumers each round, never the whole suite (no coverage); **affected** the test files the change reaches; either way the selection is the run's gate (#521: the whole suite only when it reaches most of the suite or none of the changed code, or cannot be computed); **full** the whole suite | |
+| Suite | (no agent) | scope from the `suite_scope` project setting (#175, #571): **full** (default) the whole suite every round; **module** runs the tests of the changed modules and of their direct consumers each round, never the whole suite (no coverage); **affected** the test files the change reaches; either way the selection is the run's gate (#521: the whole suite only when it reaches most of the suite or none of the changed code, or cannot be computed), and its message says how many of the suite's test files it ran | |
 | Build, evidence, verify | Builder, Evidence, Verifier | Build and dependency audit; what shows the change working (screenshots, requests, CLI output); the claims proven on the base and on the branch | `build-audit-<language>`, `implementation-evidence`, `claim-verification` |
 
 The inputs that choose the run:
@@ -732,7 +732,12 @@ first lines of the error) and the log's path: at most 2 rounds, then the `test_f
 that also fail on the base (the test writer's pre-existing failures) are reported, never chased.
 The test writer runs only focused tests; a whole-suite command it starts anyway is noted in the
 run as a warning. The summary counts the suite runs (`suite_runs: { engine, agents }`).
-**Suite scope** (#175, input `suite_scope`): **By module** (default) runs, every round, the tests of
+**Suite scope** (#175, project setting `suite_scope`): **Whole suite** (default since #571, for a new
+and an imported project) runs every test file each round; a map found in the repository changes
+nothing, only a saved setting turns a selection on (Craftorio saves By module in its
+`.craftorio/project.yaml`). Turn a selection on only when the project has modules with contracts
+(`modules.json`) or a described map; a selected round says how many of the suite's test files it ran.
+**By module** runs, every round, the tests of
 the modules the change touches and of the modules that use them directly (from
 `packages/engine/modules.json`; #178: only their `contract.test.js` when the changed module's contract
 hash in `packages/contract/module-contracts.json` is unchanged and they use only its entry), plus the changed tests, the tests reading a changed file, the
@@ -750,7 +755,7 @@ A project without that map, or a change in no module, selects as **Affected** (t
 reaches through imports). Either way the selected tests are the run's gate (#521): the whole suite
 runs in the run only when the selection reaches more than half of the test files or none of the
 changed code, or cannot be computed; it runs at release and every night
-(`.github/workflows/unit-nightly.yml`). **Whole suite** runs it all in this run.
+(`.github/workflows/unit-nightly.yml`).
 A suite is never cut for its total time (#570): a round is stopped only when nothing moved for 10
 minutes (no output and no work by its processes), and the gate says "stopped: nothing moved" apart
 from failing tests. A suite step's `timeout:` in your own workflow is still a limit on its total
