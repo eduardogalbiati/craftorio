@@ -38,7 +38,7 @@ const seeds = require('../../domains/seed/seeds');
 const simulation = require('../../engine/simulation');
 const { checkCommand } = require('../../engine/check-step');
 const { ciKindOf } = require('../../engine/ci-triggers');
-const { detectLanguage } = require('../../domains/project/project-inputs');
+const { detectLanguage, projectBaseBranch } = require('../../domains/project/project-inputs');
 const {
   detectE2eCommand,
   projectFacts,
@@ -60,8 +60,9 @@ const { git } = seedRuns;
 const count = (out) => (out == null ? 0 : out.split('\n').filter((l) => l.trim()).length);
 
 // #630: what the project's CI checks: none (no CI files), release (main or tags only), pr+release
-// (pull or merge requests too); #184: read from the triggers (engine/ci-triggers.js), not from words in the files
-const ciOf = (folder) => ciKindOf(folder);
+// (pull or merge requests too); #184: read from the triggers (engine/ci-triggers.js), not from words in the files;
+// #579: for the branch the project works on (projectBaseBranch), whatever its name (develop, trunk)
+const ciOf = async (project) => ciKindOf(project.folder, { base: await projectBaseBranch(project) });
 
 const str = (v) => (v == null ? '' : String(v).trim());
 // `git shortlog -sne` lines ("  6\tName <e-mail>") → [{ identity, n }]
@@ -142,7 +143,7 @@ async function simulatedProfile(project, onGit = null) {
       release: null,
       testCommand,
       checkCommand: checkCommand(folder),
-      ci: ciOf(folder),
+      ci: await ciOf(project),
       tests: e2eCommand ? 'unit+e2e' : noTests ? 'none' : 'unit',
       e2eCommand,
       languages: (detectLanguage(folder) || '').split(',').filter(Boolean),

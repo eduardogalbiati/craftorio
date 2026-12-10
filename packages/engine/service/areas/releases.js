@@ -53,9 +53,9 @@ const {
 } = require('../common');
 const { CLOSING_LOG_FORMAT, parseClosingLog } = require('../../domains/local/local-push');
 const night = require('../../domains/night/night-watch');
-const { docsLocation } = require('../../domains/project');
+const { docsLocation, noBaseBranch, projectBaseBranch } = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
-const { hasE2eSuites, projectRunDefaults } = require('../../domains/project/project-run-defaults');
+const { hasE2eSuites } = require('../../domains/project/project-run-defaults');
 const projects = require('../../domains/project/projects');
 const releases = require('../../domains/releases');
 const {
@@ -311,10 +311,9 @@ module.exports = (ctx) => {
     const last = shipped.find((r) => r.tag && (!r.status || r.status === 'shipped') && !r.prerelease);
     // #500: the base Run checks starts from (startRelease's default), shown on the screen before it starts
     const releaseBase = await defaultReleaseBase(project);
-    const base = releaseBase || 'main';
-    const ahead = last ? await readCommitsSinceTag(project.folder, last.tag, base, git) : null;
+    const ahead = last ? await readCommitsSinceTag(project.folder, last.tag, releaseBase, git) : null;
     // #280: the commits' prefixes and the pending changesets since that tag, for the version suggestion
-    const intent = last ? await releases.intentSince(project.folder, last.tag, base) : null;
+    const intent = last ? await releases.intentSince(project.folder, last.tag, releaseBase) : null;
     const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase });
     // #274: a fork's upstream (no release run here) and a platform that could not be read (the tags still list)
     return { ...overview, upstream: list.upstream || null, importError: list.importError || null, platformLabel: list.platformLabel || null };
@@ -503,10 +502,11 @@ module.exports = (ctx) => {
   }
 
   // #500: the branch a release starts from: the project's default branch, as the project page and new runs read
-  // it (project-run-defaults.js, the owner's base_branch first), never the base the latest local run merged into
-  // (a refactor merging into refactor/modules would have the release check and ship that branch); null: unknown
+  // it (#579 project-inputs.js projectBaseBranch, the owner's base_branch first), never the base the latest local
+  // run merged into (a refactor merging into refactor/modules would have the release check and ship that branch);
+  // null: unknown
   async function defaultReleaseBase(project) {
-    return (await projectRunDefaults({ project }).catch(() => null))?.base_branch || null;
+    return projectBaseBranch(project).catch(() => null);
   }
 
   // The release workflow's inputs for a project: its folder, the base the release starts from (startRelease's),
@@ -570,7 +570,10 @@ module.exports = (ctx) => {
     // release parameters; the suites it reads from the project's files are a detected value, replaced by this
     // project's or the repository's value only
     const notices = [];
-    const own = releaseInputs(wf, project, name, String(base || '').trim() || await defaultReleaseBase(project));
+    const from = String(base || '').trim() || await defaultReleaseBase(project);
+    // #579: never the workflow's `main` by habit: with no branch set nor detected, the person is told
+    if (!from && wf.inputs?.base_branch && project.folder && fs.existsSync(path.join(project.folder, '.git'))) throw clientError(noBaseBranch(project));
+    const own = releaseInputs(wf, project, name, from);
     const computed = Object.keys(own).filter((k) => DETECTED_RELEASE_INPUTS.includes(k));
     const run = Object.fromEntries(Object.entries(own).filter(([k]) => !computed.includes(k)));
     const inputs = withProjectParams(ctx, { file: RELEASE_WORKFLOW, inputs: own, projectId: project.id, run, computed, notices });
@@ -731,9 +734,12 @@ module.exports = (ctx) => {
     }
     for (const then of thens) {
       try {
+        // #579: the release's base, else the branch the project works on; neither: not started, and told
+        const base = release.base || run.inputs?.base_branch || await projectBaseBranch(project);
+        if (!base) throw new Error(noBaseBranch(project));
         await ctx.startWorkflowRun({
           file: then.workflow, mock: false, projectId: run.projectId,
-          inputs: { project_path: project.folder, base_branch: release.base || run.inputs?.base_branch || 'main', ...then.inputs },
+          inputs: { project_path: project.folder, base_branch: base, ...then.inputs },
           from: { run_id: run.runId, workflow: run.workflow || 'release' },
           notices: [{ level: 'info', message: `Started by the chain of run ${run.runId} (release ${release.tag}): records the release of ${then.inputs.item}.` }],
         });

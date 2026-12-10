@@ -1,5 +1,5 @@
 // @ts-check
-// The engine's git runner in a clone or worktree (git, tryGit, currentBranch, identityArgs), moved out of
+// The engine's git runner in a clone or worktree (git, tryGit, currentBranch, defaultBase, identityArgs), moved out of
 // worktree.js (#425) so the modules worktree.js uses (conventional-commits.js, history-clean.js) can run git
 // without requiring worktree.js back. worktree.js still exports them for its callers.
 
@@ -43,6 +43,17 @@ const tryGit = (...a) => git(...a).catch(() => null);
 
 const currentBranch = (dir) => tryGit(['symbolic-ref', '--short', '-q', 'HEAD'], dir);
 
+/**
+ * #579 The repository's default branch: origin/HEAD, else the branch checked out; null: neither (a detached HEAD,
+ * no origin/HEAD), never `main` by habit. base-update.js (NO_BASE) and transitions.js use it.
+ * @param {string} repo @returns {Promise<string|null>}
+ */
+async function defaultBase(repo) {
+  const head = await tryGit(['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD'], repo);
+  if (head) return head.replace(/^origin\//, '');
+  return (await currentBranch(repo)) || null;
+}
+
 // the fixed identity of identityArgs (#304: projects.js initLocalDocs uses it in its synchronous commit)
 const FALLBACK_IDENTITY = Object.freeze(['-c', 'user.name=Craftorio', '-c', 'user.email=orchestrator@localhost']);
 
@@ -56,6 +67,7 @@ async function identityArgs(repo, run = tryGit) {
 
 module.exports = {
   currentBranch,
+  defaultBase,
   FALLBACK_IDENTITY,
   git,
   gitStderr,

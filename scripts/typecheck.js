@@ -280,6 +280,7 @@ const CHECKED = [
   'packages/engine/service/groups.js',
   'packages/engine/service/project-onboarding-log.js',
   'packages/engine/service/project-onboarding-push.js',
+  'packages/engine/service/project-platform-inputs.js',
   'packages/engine/service/run-queue.js',
   'packages/engine/service/upstream-facts.js',
   'packages/shared/issue-complexity.js',

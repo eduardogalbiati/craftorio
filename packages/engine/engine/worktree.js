@@ -25,6 +25,7 @@ const { unlinkBuildTarget } = require('./build-cache');
 const { unlinkDeps } = require('./deps-cache');
 const {
   currentBranch,
+  defaultBase,
   FALLBACK_IDENTITY,
   git,
   gitStderr,
@@ -943,6 +944,7 @@ module.exports = {
   cleanHistory,
   compareWithOrigin,
   compareWithRemote,
+  defaultBase,
   fastForwardBase,
   isUnder,
   localOrigin,

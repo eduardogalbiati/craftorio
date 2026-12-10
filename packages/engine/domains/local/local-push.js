@@ -20,7 +20,7 @@
 //   - #467 closeLeftOpen: after a push that landed, each of a run's issues a pushed commit closes and still open
 //     on GitHub/GitLab (gh/glab) is closed with a comment naming the commit (a run's push_main calls it).
 
-const { defaultBase, updateBase } = require('../../engine/base-update');
+const { defaultBase, NO_BASE, updateBase } = require('../../engine/base-update');
 const { classifyPushRefusal } = require('../../engine/push-refusal');
 const {
   compareWithOrigin,
@@ -83,6 +83,7 @@ async function localStatus({ repo, base = null, fetch = true }) {
   const root = await repoRoot(repo);
   if (!root) throw new Error(`${repo || '(no folder)'} is not a git repository.`);
   base = base || await defaultBase(root);
+  if (!base) throw new Error(NO_BASE); // #579
   if (!(await originUrl(root))) return { repo: root, base, ahead: 0, behind: 0, commits: [], issues: [], fetchError: null, error: null, noRemote: true, checkedAt: new Date().toISOString() };
   const { ahead, behind, compared, fetchError } = await compareWithOrigin({ root, base, fetch });
   const out = { repo: root, base, ahead: 0, behind: 0, commits: [], issues: [], fetchError, error: null, checkedAt: new Date().toISOString() };
@@ -252,6 +253,7 @@ module.exports = {
   conflictTask,
   defaultBase,
   localStatus,
+  NO_BASE,
   NO_REMOTE,
   originUrl,
   parseClosingLog,

@@ -34,6 +34,7 @@ const simulation = require('../../engine/simulation');
 const { workItemFolder } = require('../../engine/work-item');
 const workspace = require('../../domains/workspace/workspace');
 const projects = require('../../domains/project/projects');
+const { noBaseBranch, projectBaseBranch } = require('../../domains/project');
 const backlog = require('../../domains/backlog/backlog');
 const localIssues = require('../../domains/backlog/local-backlog');
 const budget = require('../../domains/usage/budget');
@@ -176,7 +177,8 @@ module.exports = (ctx) => {
   // Progress is N of N); `testRunning`: its Test run (`testRunId`) is still alive, else Start Test is
   // offered again (after a rejected Test). Null when the item names no work item or the project has no
   // folder (`folder`: the project's, resolved once per roadmap by projectFolder).
-  const projectFolder = (projectId) => projects.listProjects(ctx.ws.projects).find((p) => p.id === path.basename(String(projectId)))?.folder || null;
+  const projectRecord = (projectId) => projects.listProjects(ctx.ws.projects).find((p) => p.id === path.basename(String(projectId))) || null;
+  const projectFolder = (projectId) => projectRecord(projectId)?.folder || null;
   function sdlcOf(folder, x) {
     const texts = [x.body, ...(x.issues || []).map((i) => (i && typeof i === 'object' ? `${i.title || ''}\n${i.body || ''}` : ''))];
     const asked = x.inputs?.item || texts.map(chain.planItem).find(Boolean);
@@ -202,16 +204,20 @@ module.exports = (ctx) => {
 
   // #702 Start Test (the Roadmap's button on a built work item): starts sdlc-test.yaml on the item, never by
   // itself; the run's id is kept on the item (`testRunId`) for its card. Refused unless the plan is built.
+  // #579: on the item's base, else the branch the project works on (projectBaseBranch); refused when neither is known.
   async function startTest(projectId, itemId) {
     const id = path.basename(String(projectId));
     const x = roadmaps.findItem(roadmaps.readRoadmap(ctx.ws.backlog, id), String(itemId));
     if (!x) throw clientError(`Roadmap item ${itemId} not found.`);
-    const folder = projectFolder(id);
+    const project = projectRecord(id);
+    const folder = project?.folder || null;
     const sdlc = sdlcOf(folder, x);
     if (sdlc?.status !== 'built') throw clientError(`Start Test needs a built plan: every Progress row of docs/work/${sdlc?.item || '<item>'}/plan.md done.`);
     if (sdlc.testRunning) return { runId: x.testRunId };
+    const base = x.inputs?.base_branch || x.inputs?.base || await projectBaseBranch(project);
+    if (!base) throw clientError(noBaseBranch(project));
     const issues = testIssues(folder, x, sdlc.item);
-    const inputs = { project_path: folder, base_branch: x.inputs?.base_branch || x.inputs?.base || 'main', item: sdlc.item, ...(issues.length ? { issues } : {}) };
+    const inputs = { project_path: folder, base_branch: base, item: sdlc.item, ...(issues.length ? { issues } : {}) };
     const started = await ctx.startWorkflowRun({ file: 'sdlc-test.yaml', inputs, mock: !!x.mock, projectId: id });
     const runId = started?.runId || null;
     if (runId) {
@@ -479,7 +485,7 @@ module.exports = (ctx) => {
     try {
       const project = projects.readProject(ctx.ws.projects, path.basename(String(projectId)));
       const wf = loadWorkflow(ctx.projectWorkflowFile(project.id, item.workflow));
-      return String(itemInputs(item, wf, project).mode || '');
+      return String(itemInputs(item, wf, project, null, { atStart: false }).mode || '');
     } catch { return String(item?.inputs?.mode || ''); }
   }
 
@@ -487,15 +493,17 @@ module.exports = (ctx) => {
   const ROADMAP_ONLY_INPUTS = ['parent_branch', 'parent_pr', 'depends_on'];
 
   // an item's run inputs: its saved inputs over the project's run defaults (backlog.runInputs), then the project's
-  // workflow parameters of the file's kind (#267, the item's own saved values win); `notices` gets their log line
+  // workflow parameters of the file's kind (#267, the item's own saved values win); `notices` gets their log line;
+  // #579 `atStart`: the branch the project works on read (runStartDefaults), not for a status read (itemMode)
   /** @param {any[] | null} [notices] */
-  function itemInputs(item, wf, project, notices = null) {
+  function itemInputs(item, wf, project, notices = null, { atStart = true } = {}) {
     // #357: parent_branch / parent_pr / depends_on are the roadmap's to set at the start (stackInputs,
     // dependencyInputs): a value saved on the item (the assign dialog keeps every form field) is dropped
     const saved = { ...(item.inputs || {}) };
     for (const k of ROADMAP_ONLY_INPUTS) delete saved[k];
     const own = { ...item, inputs: saved };
-    const inputs = backlog.runInputs(own, wf, project.folder, seedRuns.runDefaultsNow(ctx, project));
+    const defaults = atStart ? seedRuns.runStartDefaults(ctx, project) : seedRuns.runDefaultsNow(ctx, project);
+    const inputs = backlog.runInputs(own, wf, project.folder, defaults);
     return seedRuns.withProjectParams(ctx, { file: item.workflow, inputs, projectId: project.id, run: saved, notices });
   }
 

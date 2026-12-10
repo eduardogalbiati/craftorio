@@ -1888,7 +1888,8 @@ Where each input of feature, fix and release gets its project value:
 | `test_order` | the wizard's variant: `*-code` is `code_first`, `*-e2e` is `e2e_first` (#785) |
 | `language` | every language detected from the project's files, comma-separated (#785) |
 | `parent_branch` | set by the Roadmap for an item that `dependsOn` an earlier one (#738): its branch on the fork |
-| `base_branch` | the repository's default branch |
+| `base_branch` | the repository's default branch (origin's HEAD, else `main` / `master`, else the checked-out branch: `develop` or `trunk` alike); the Roadmap's Start Test, a release, a resume and the CI reading take the same one (#579). With none set or found, the run's log says so and Start Test or a release is refused |
+| `git_platform` | the linked repository's platform, else the one of the folder's `origin` host (a GitLab `origin` is `gl`, #579) |
 | `base_behind` | no workflow input: what a roadmap does when its local base is behind origin (#805). `update` fast-forwards it first, `continue` goes on from it; empty asks at Start and goes on when nobody is there. Project settings |
 | `test_command` (release: `unit_command`) | the profile's test command, else discovery (`package.json`, `go.mod`, `Cargo.toml` → `cargo test`, …) |
 | `check_command` | the profile's check command, else the project's `check` script; `off` (Project settings) runs none |

@@ -62,6 +62,7 @@ const depsCache = require('../../engine/deps-cache');
 const { oneLine } = require('../../engine/gate-summary');
 const folderImport = require('../../domains/project/folder-import');
 const issues = require('../../domains/backlog/issues');
+const { noBaseBranch, projectBaseBranch } = require('../../domains/project');
 const projectMap = require('../../domains/project/project-map');
 // #291: the analysis's adjustments of the issue types' workflows, on the profile (typeAdjustments)
 const { withTypeAdjustments: withTypes } = require('../../domains/project/project-onboarding');
@@ -267,7 +268,7 @@ function remoteReason(provider, status) {
 }
 
 // #632 (spec R4): the private repository of a new project, created by its platform's CLI from its folder
-// (the adapter's repoCreateCommand, never public), then origin set and main pushed when it has a commit
+// (the adapter's repoCreateCommand, never public), then origin set and its branch pushed when it has a commit (#579)
 // → { ok, url } | { ok: false, error }. The system boundary the tests replace.
 async function machineRemote(provider, { name, folder }) {
   const platform = Platforms.findPlatform(provider);
@@ -280,12 +281,15 @@ async function machineRemote(provider, { name, folder }) {
   const created = await runTool(r.file, args, {}, { cwd: folder, timeout: 60000 });
   const url = (created.out.match(/https:\/\/\S+/g) || []).slice(-1)[0]?.replace(/\.git$/, '') || null;
   if (!created.ok || !url) return { ok: false, error: created.out || `${cli} did not create the repository.` };
+  let branch = null; // #579: the branch the folder works on (projectBaseBranch), never `main` by habit
   try {
     await execGit(['remote', 'get-url', 'origin'], folder).catch(() => execGit(['remote', 'add', 'origin', `${url}.git`], folder));
     const committed = await execGit(['rev-parse', '--verify', '--quiet', 'HEAD'], folder).then(() => true, () => false);
-    if (committed) await execGit(['push', '-u', 'origin', 'main'], folder, { timeout: 60000 });
+    branch = committed ? await projectBaseBranch({ folder }) : null;
+    if (committed && !branch) throw new Error(noBaseBranch({ name }));
+    if (branch) await execGit(['push', '-u', 'origin', branch], folder, { timeout: 60000 });
   } catch (e) {
-    return { ok: false, url, error: `The repository ${url} was created, but main was not pushed: ${String(e?.message || e)}` };
+    return { ok: false, url, error: `The repository ${url} was created, but ${branch || 'its branch'} was not pushed: ${String(e?.message || e)}` };
   }
   return { ok: true, url };
 }

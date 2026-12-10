@@ -8,7 +8,8 @@
 //   whose `only:` lists merge_requests, or a job the branch's push pipeline runs (the MR's head pipeline: no
 //   rules / only, `only: branches`, a rule or ref naming the branch, an `if:` it cannot read; `include:` counts).
 //   Without a branch (the Ways of working profile), a push counts when its filter names a branch other than
-//   the base (`base`: the repository's default branch, else main / master). A CI file that is not valid YAML
+//   the base (`base`: the branch the project works on, #579: its callers pass project-inputs.js projectBaseBranch,
+//   whatever its name; unknown: main / master). A CI file that is not valid YAML
 //   counts as running on pull requests (the engine keeps waiting for checks rather than skip one).
 // - ciKindOf(folder, { branch, base }): none (no CI file), release (CI files, none on pull/merge requests) or
 //   pr+release; the profile's `ci` (service/areas/workflow-interview.js ciOf) and a project's run default

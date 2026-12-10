@@ -4,11 +4,13 @@
 // refused and nothing starts.
 //
 // Seams: the area built from a small ctx (the service's workspace, a stub startWorkflowRun at the run
-// boundary, runAlive), as roadmap-stack-hold-807.test.js; the project's folder is a temp dir (#695).
+// boundary, runAlive), as roadmap-stack-hold-807.test.js; the project's folder is a temp dir (#695), a git repository
+// on main (#579: the Test run starts on the branch the project works on).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const { ISSUE_WORKFLOW, makeService, roadmapIssue, roadmapProject } = require('../service/helpers');
 
@@ -40,6 +42,10 @@ async function setup(t, statuses, { own = true, dir = 'demo', body = null } = {}
   const folder = p.folder;
   fs.mkdirSync(path.join(folder, 'docs', 'work', dir), { recursive: true });
   fs.writeFileSync(path.join(folder, 'docs', 'work', dir, 'plan.md'), plan(statuses).replace('item: demo', `item: ${dir}`));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: folder, stdio: 'ignore' });
+  git('init', '-q', '--initial-branch=main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
   roadmaps.saveStages(ws.backlog, p.id, [
     { items: [{ workflow: 'fixture-issue.yaml', number: 1, mock: true, inputs: { item: 'demo' } }] },
   ], { issues: [roadmapIssue(1)] });

@@ -20,7 +20,7 @@ const { parseTarget } = require('../probes');
 const { ciTriggerMethods } = require('../ci-triggers');
 const { prWatchMethods } = require('../pr-watcher');
 const mergeQueue = require('../merge-queue');
-const { restackOnBase, restackOnParent } = require('../worktree');
+const { defaultBase, restackOnBase, restackOnParent } = require('../worktree');
 const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
 const { isLooping, loopConfig, parseDuration } = require('./load');
@@ -450,18 +450,18 @@ const methods = {
     this.emitEvent('step.probe', {
       step_id: step.id, probe: 'parent', target: parent, state: r.state, detail: r.detail || r.state, action: ended ? (r.state === 'merged' ? 'agent' : 'gate') : 'follow', iteration: st.iteration, polls: st.probePolls,
     });
-    const inputs = this.ctx.inputs || {};
-    const base = inputs.base_branch || this.worktree?.base || 'main';
-    const parentBranch = String(inputs.parent_branch).trim();
-    const wt = this.worktree;
+    const wt = this.worktree; // #579 known: the run's base, else its worktree's, else the repository's default, never `main`
+    const known = this.ctx.inputs?.base_branch || wt?.base || (wt?.repo ? await defaultBase(wt.repo) : null);
+    const base = known || "the project's base branch";
+    const parentBranch = String(this.ctx.inputs?.parent_branch).trim();
     const log = (level, message) => this.emitEvent('log', { level, step_id: step.id, message });
     const own = String(st.output?.pr_url || st.output?.pr_number || '').trim();
     const retarget = `move its PR/MR's base to ${base} (\`gh pr edit ${own || '<its PR>'} --base ${base}\`, \`glab mr update ${own || '<its MR>'} --target-branch ${base}\`) and push the branch (\`git push --force-with-lease origin HEAD\`)`;
     const onBase = async (why) => {
       st.parentMerged = true;
       stats.agent_calls++;
-      let done = `rebase the branch onto origin/${base} yourself (only the commits after origin/${parentBranch})`;
-      if (wt?.dir) {
+      let done = `${known ? '' : 'the engine cannot tell the base branch (the run has no base_branch): '}rebase the branch onto origin/${base} yourself (only the commits after origin/${parentBranch})`;
+      if (known && wt?.dir) {
         try {
           const moved = await restackOnBase({ repo: wt.repo, dir: wt.workDir || wt.dir, base, parentBranch, fork: false, log });
           done = `the engine rebased the branch onto ${moved.base} (now at ${moved.commit.slice(0, 8)})`;

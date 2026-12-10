@@ -49,6 +49,7 @@ const {
   closeLeftOpen,
   closingCommits,
   defaultBase,
+  NO_BASE,
   NO_REMOTE,
   originUrl,
   pushBase,
@@ -366,6 +367,7 @@ async function shipRelease({ repo, base = null, tag, expect = null }) {
   if (!root) throw new Error(`${repo || '(no folder)'} is not a git repository.`);
   await git(['check-ref-format', `refs/tags/${name}`], root).catch(() => { throw new Error(`"${name}" is not a valid tag name.`); });
   base = base || await defaultBase(root);
+  if (!base) throw new Error(NO_BASE); // #579
   const commit = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`], root).catch(() => null);
   if (!commit) throw new Error(`The local branch ${base} does not exist.`);
   if (expect && commit !== expect) throw new Error(`The local ${base} is at ${commit.slice(0, 8)}, not at the commit the release was checked on (${String(expect).slice(0, 8)}): check the release again. Nothing was pushed.`);

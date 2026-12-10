@@ -6,9 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { aliasInputs, namesOf } = require('@craftorio/shared/default-workflow');
-const { projectPlatform } = require('@craftorio/shared/platforms');
-const { fits } = require('@craftorio/shared/run-inputs');
+const { aliasInputs } = require('@craftorio/shared/default-workflow');
 const { issueLabel } = require('@craftorio/shared/roadmap-model');
 const {
   loadWorkflow,
@@ -39,6 +37,7 @@ const { pruneDepsCache } = require('../../engine/deps-cache');
 const workspace = require('../../domains/workspace/workspace');
 const projects = require('../../domains/project/projects');
 const { docsLocation, docsRunInputs } = require('../../domains/project/docs-location');
+const { projectPlatformInputs } = require('../project-platform-inputs'); // #579 #39: the run's git_platform
 const workflows = require('../../domains/workflow/workflows');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const agents = require('../../domains/agents/agents');
@@ -447,16 +446,6 @@ module.exports = (ctx) => {
     return Object.keys(agents).length ? { agents, providers: mine.providers || {} } : null;
   }
 
-  // #39: the issue workflow's run on a project with no repository uses no platform and records `local` (an older
-  // copy of the workflow that does not name it keeps its own value); resumed once the project has a repository,
-  // it takes that one's platform.
-  function issuePlatform(project, file, inputs) {
-    if (!project || !namesOf('issue.yaml').includes(path.basename(file, '.yaml'))) return inputs;
-    if (project.repo) return inputs?.git_platform === 'local' ? { ...inputs, git_platform: projectPlatform(project)?.short } : inputs;
-    const def = loadWorkflow(file).inputs?.git_platform;
-    return def && fits(def, 'local') ? { ...inputs, git_platform: 'local' } : inputs;
-  }
-
   // #259 a workflow that declares `docs_folder` gets where the project's documents are (docs-location.js): its
   // own repository's docs/work (docs_repo and docs_branch empty: today's prompts and worktree), or a separate
   // documents repository. The project's setting wins over what the caller passed; a project whose Settings
@@ -598,10 +587,11 @@ module.exports = (ctx) => {
       }
       await warnGitIdentity({ mock, inputs, project }, notices);
       inputs = await withDocsInputs(project, wfFile.file, inputs);
+      // #630: an old workflow name brings its variant's inputs, under the run's own (an old
+      // `mode: validated` is the validation, so the alias's mode stays); #579: the project's platform
+      inputs = await projectPlatformInputs(project, wfFile.file, aliasInputs(wfFile, inputs));
       run = new WorkflowRun({
-        // #630: an old workflow name brings its variant's inputs, under the run's own (an old
-        // `mode: validated` is the validation, so the alias's mode stays)
-        file: wfFile.file, inputs: issuePlatform(project, wfFile.file, aliasInputs(wfFile, inputs)), mock, runsDir: ws.runs, skillsDirs: [ws.skills], notices,
+        file: wfFile.file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], notices,
         // Run locally at gates: the project's override of the workflow's orchestrator.local_preview
         localPreview: project?.localPreview?.command ? project.localPreview : null,
         ignoreInstallScripts: installScriptsOff(project, fromUrl, notices),

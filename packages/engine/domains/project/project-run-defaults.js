@@ -269,7 +269,8 @@ function runDefaultsWith({ project, profile = null, defaultBranch = null } = {})
   const variant = wizardVariant(project);
   const defaults = {
     kind,
-    ci: ciDefault(folder, p, defaultBranch),
+    // #579: the CI's triggers read for the branch the project works on (its saved Base branch first)
+    ci: ciDefault(folder, p, str(project?.runDefaults?.base_branch) || defaultBranch),
     variant,
     mode,
     test_order: variantTestOrder(variant),

@@ -11,6 +11,7 @@ const { isAnyQuotaError } = require('../../engine/providers');
 const { displayName } = require('@craftorio/shared/display-name');
 const I18n = require('@craftorio/shared/i18n');
 const runs = require('../../domains/run/runs');
+const { projectBaseBranchNow, readProject } = require('../../domains/project');
 const { startStep } = require('@craftorio/shared/run-progress-model');
 const sessionCache = require('@craftorio/shared/session-cache');
 const { issueKeyOf } = require('@craftorio/shared/roadmap-model');
@@ -86,6 +87,14 @@ module.exports = (ctx) => {
   // behind: how many commits the local base has gained since the run's fork point;
   // changed: the files the run changed since its fork point;
   // conflicts: the files the run changed that the base changed too since then.
+  // #579: the branch the run's project works on (its saved Base branch, else `repo`'s default branch), or null
+  function baseOfRun(runId, repo) {
+    const r = runs.findRun(ctx.ws.runs, runId);
+    let project = null;
+    try { project = r?.projectId ? readProject(ctx.ws.projects, r.projectId) : null; } catch { /* a project removed since */ }
+    return projectBaseBranchNow(project, gitOut, repo);
+  }
+
   function runWorktreeWork(runId) {
     const events = supervisor.readEvents(ctx.runFolder(runId));
     const ready = events.find((e) => e.type === 'worktree.ready');
@@ -100,13 +109,14 @@ module.exports = (ctx) => {
       head = `refs/heads/${branch}`;
       if (!exists(head)) return null;
     }
-    const name = String(ready.base || '').replace(/^origin\//, '');
+    // #579: a worktree that recorded no base: the branch the run's project works on (projectBaseBranchNow), never `main`
+    const name = String(ready.base || '').replace(/^origin\//, '') || baseOfRun(runId, ready.repo || dir) || '';
     const local = name && exists(`refs/heads/${name}`) ? `refs/heads/${name}` : null;
     const exclude = [local, name && `refs/remotes/origin/${name}`, !ready.reused && ready.commit].filter((ref) => ref && exists(ref));
     if (!exclude.length) return null;
     const commits = Number(gitOut(dir, ['rev-list', '--count', head, '--not', ...exclude])) || 0;
     const fork = local ? gitOut(dir, ['merge-base', head, local]) : null;
-    if (!fork) return { commits, base: name || 'main', behind: 0, changed: [], conflicts: [] };
+    if (!fork) return { commits, base: name || null, behind: 0, changed: [], conflicts: [] };
     const files = (args) => (gitOut(dir, ['diff', '--name-only', ...args]) || '').split('\n').filter(Boolean);
     const behind = Number(gitOut(dir, ['rev-list', '--count', `${fork}..${local}`])) || 0;
     const onBase = behind ? new Set(files([fork, local])) : new Set();

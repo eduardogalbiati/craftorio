@@ -3,7 +3,8 @@
 // part of local-push.js's "Update and push" (domains/local/local-push.js updateAndPush, the Roadmap's banner),
 // also used by sdlc-record's push_docs in Remote mode (docs-push.js pushDocs `update`) before its content check
 // and push.
-// - defaultBase(repo) → the repository's default branch: origin/HEAD, else the branch checked out, else main.
+// - defaultBase(repo) (git-exec.js, through worktree.js) → the repository's default branch: origin/HEAD, else the
+//   branch checked out, else null (#579: never main by habit; NO_BASE, what a caller says then).
 // - updateBase({ repo, base? }) → { root, base } | { root, base, conflict: true, files, checkout, error }: runs where
 //   <base> is checked out (refused when that checkout has uncommitted changes to tracked files), or in a temporary
 //   worktree when it is checked out nowhere. A conflict aborts the rebase: <base> keeps every local commit, and the
@@ -17,6 +18,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
+  defaultBase,
   FETCH_TIMEOUT_MS,
   git,
   identityArgs,
@@ -32,12 +34,8 @@ const refExists = async (/** @type {string} */ repo, /** @type {string} */ ref) 
   return !!((await tryGit(args, repo)) || (await tryGit(args, repo)));
 };
 
-/** @param {string} repo @returns {Promise<string>} */
-async function defaultBase(repo) {
-  const head = await tryGit(['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD'], repo);
-  if (head) return head.replace(/^origin\//, '');
-  return (await tryGit(['symbolic-ref', '--short', '-q', 'HEAD'], repo)) || 'main';
-}
+// #579: what a caller says when it cannot tell the repository's base branch
+const NO_BASE = 'Craftorio cannot tell which branch this repository works on (no origin/HEAD, a detached HEAD): set the project\'s Base branch in its Settings (Run defaults).';
 
 /**
  * @param {{ repo: string, base?: string|null }} opts
@@ -47,6 +45,7 @@ async function updateBase({ repo, base = null }) {
   const root = await repoRoot(repo);
   if (!root) throw new Error(`${repo || '(no folder)'} is not a git repository.`);
   base = base || await defaultBase(root);
+  if (!base) throw new Error(NO_BASE);
   if (!(await refExists(root, `refs/heads/${base}`))) throw new Error(`The local branch ${base} does not exist.`);
   const checkout = (await listWorktrees(root)).find((w) => w.branch === base);
   if (checkout && await tryGit(['status', '--porcelain', '--untracked-files=no'], checkout.dir)) {
@@ -125,6 +124,7 @@ async function rewindToOrigin({ repo, base, branch }) {
 
 module.exports = {
   defaultBase,
+  NO_BASE,
   rewindToOrigin,
   updateBase,
 };

@@ -37,7 +37,7 @@ const workspace = require('../../domains/workspace/workspace');
 const { projectListing } = require('../seed-runs');
 const simulation = require('../../engine/simulation');
 const depsCache = require('../../engine/deps-cache');
-const { defaultBase } = require('../../engine/base-update'); // #175: the night check's base without a run default
+const { noBaseBranch, projectBaseBranch } = require('../../domains/project'); // #175 #579: the night check's base
 const {
   cargoNoFailFast,
   detectTestCommand,
@@ -286,7 +286,7 @@ module.exports = (ctx) => {
   }
 
   // #175: the Night watch ended (channels/nightwatch.js): the whole suite on each git project's base
-  // (its run defaults' base_branch, else the repository's default branch: base-update.js defaultBase), what a
+  // (#579 project-inputs.js projectBaseBranch: its Base branch, else the repository's default branch), what a
   // run's module-scoped rounds leave out; skipped as any check when nothing a test reads merged since the last
   // green one → the checks started
   function afterNightEnded() {
@@ -294,8 +294,12 @@ module.exports = (ctx) => {
     let list = [];
     try { list = projects.listProjects(ctx.ws.projects); } catch (e) { serverLog('warn', `night check: ${e.message}`); }
     return list.filter((p) => p.isGit).map((p) => {
-      const base = p.runDefaults?.base_branch;
-      return base ? startCheck(p, { base, trigger: 'night' }) : defaultBase(p.folder).then((b) => startCheck(p, { base: b, trigger: 'night' }));
+      // #579: the branch the project works on (projectBaseBranch); none known: no check, said in the log
+      return projectBaseBranch(p).then((base) => {
+        if (base) return startCheck(p, { base, trigger: 'night' });
+        serverLog('warn', `night check: ${noBaseBranch(p)}`);
+        return null;
+      });
     });
   }
 

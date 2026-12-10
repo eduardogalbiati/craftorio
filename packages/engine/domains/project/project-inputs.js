@@ -6,10 +6,17 @@
 // one comma-separated value ("rust,js", #340: the `language` input takes several); and its local
 // branches with the default one (origin's HEAD, else main / master, else the checked-out branch)
 // for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust]`).
+// #579 the one answer to "which branch does this project work on" and "which platform is it on":
+// - projectBaseBranch(project) / projectBaseBranchNow(project, git) (synchronous, with a sync git runner): the
+//   saved setting (`project.runDefaults.base_branch`, the project page's Base branch), else the repository's
+//   default branch (listBranches' rule); null when neither: the caller tells the person (noBaseBranch), never `main`.
+// - projectPlatformOf(project): the platform of the linked repository (shared/platforms projectPlatform), else the
+//   one of the folder's `origin` host; null when neither names one.
 
 const fs = require('fs');
 const path = require('path');
 const { execGit } = require('../workspace/workspace');
+const { platformOfRepoUrl, projectPlatform } = require('@craftorio/shared/platforms');
 
 const LANGUAGES = [
   ['go', (names) => names.includes('go.mod')],
@@ -31,16 +38,59 @@ function detectLanguage(folder) {
   return LANGUAGES.filter(([, has]) => has(names)).map(([lang]) => lang).join(',') || null;
 }
 
+const BRANCHES_ARGS = ['for-each-ref', '--format=%(refname:short)', 'refs/heads'];
+const ORIGIN_HEAD_ARGS = ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'];
+const CURRENT_ARGS = ['branch', '--show-current'];
+
+// git's answers (null: the command failed) → { branches, defaultBranch }: origin's HEAD, else main / master, else
+// the checked-out branch, each only when it is a local branch
+function branchesFrom(list, originHead, current) {
+  if (list == null) return { branches: [], defaultBranch: null };
+  const branches = String(list).split(/\r?\n/).map((b) => b.trim()).filter(Boolean);
+  const origin = String(originHead || '').trim().replace(/^origin\//, '');
+  const defaultBranch = [origin, 'main', 'master', String(current || '').trim()].find((b) => b && branches.includes(b)) || null;
+  return { branches, defaultBranch };
+}
+
 /** The local branches of `folder` and its default branch; empty when it is not a git repository. */
 async function listBranches(folder) {
-  let branches;
-  try {
-    branches = (await execGit(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], folder)).split(/\r?\n/).map((b) => b.trim()).filter(Boolean);
-  } catch { return { branches: [], defaultBranch: null }; }
-  const origin = await execGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], folder).then((s) => s.trim().replace(/^origin\//, ''), () => '');
-  const current = await execGit(['branch', '--show-current'], folder).then((s) => s.trim(), () => '');
-  const defaultBranch = [origin, 'main', 'master', current].find((b) => b && branches.includes(b)) || null;
-  return { branches, defaultBranch };
+  const run = (args) => execGit(args, folder).then((s) => s, () => null);
+  const list = await run(BRANCHES_ARGS);
+  if (list == null) return branchesFrom(null);
+  return branchesFrom(list, await run(ORIGIN_HEAD_ARGS), await run(CURRENT_ARGS));
+}
+
+const savedBase = (project) => String(project?.runDefaults?.base_branch ?? '').trim() || null;
+
+/** #579 The branch the project works on: its saved Base branch, else its repository's default branch; null: neither. */
+async function projectBaseBranch(project) {
+  const saved = savedBase(project);
+  if (saved || !project?.folder) return saved;
+  return (await listBranches(project.folder)).defaultBranch;
+}
+
+/**
+ * #579 projectBaseBranch for a synchronous caller: `git(cwd, args)` runs git and returns its output, null when it
+ * fails (service/common.js gitOut). `folder` (optional): the repository to read when it is not the project's folder.
+ */
+function projectBaseBranchNow(project, git, folder = project?.folder) {
+  const saved = savedBase(project);
+  if (saved || !folder) return saved;
+  const list = git(folder, BRANCHES_ARGS);
+  return list == null ? null : branchesFrom(list, git(folder, ORIGIN_HEAD_ARGS), git(folder, CURRENT_ARGS)).defaultBranch;
+}
+
+/** #579 What the person reads when no branch is known for the project. */
+function noBaseBranch(project) {
+  return `Craftorio cannot tell which branch ${project?.name || 'the project'} works on: set its Base branch in the project's Settings (Run defaults).`;
+}
+
+/** #579 The project's platform (`{ id, short, ... }`): its linked repository's, else its folder's `origin` host's; null: neither. */
+async function projectPlatformOf(project) {
+  const linked = projectPlatform(project);
+  if (linked || !project?.folder) return linked;
+  const origin = await execGit(['remote', 'get-url', 'origin'], project.folder).then((s) => s.trim(), () => '');
+  return origin ? platformOfRepoUrl(origin) || projectPlatform({ repo: origin }) : null;
 }
 
 /** { language, branches, defaultBranch } of a project folder (nulls and [] when unknown). */
@@ -53,4 +103,8 @@ module.exports = {
   detectLanguage,
   inputHints,
   listBranches,
+  noBaseBranch,
+  projectBaseBranch,
+  projectBaseBranchNow,
+  projectPlatformOf,
 };

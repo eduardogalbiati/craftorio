@@ -22,6 +22,26 @@ module.exports = {
    */
   get lockEntries() { return require('./lock-entries').lockEntries; },
   /**
+   * The message of a project whose base branch is unknown (#579).
+   * @returns {typeof import('./project-inputs').noBaseBranch}
+   */
+  get noBaseBranch() { return require('./project-inputs').noBaseBranch; },
+  /**
+   * The branch a project works on: its saved Base branch, else its folder's default branch, or null (#579).
+   * @returns {typeof import('./project-inputs').projectBaseBranch}
+   */
+  get projectBaseBranch() { return require('./project-inputs').projectBaseBranch; },
+  /**
+   * projectBaseBranch read synchronously with the caller's git reader (#579).
+   * @returns {typeof import('./project-inputs').projectBaseBranchNow}
+   */
+  get projectBaseBranchNow() { return require('./project-inputs').projectBaseBranchNow; },
+  /**
+   * A project's platform: its linked repository's, else its `origin` host's, or null (#579).
+   * @returns {typeof import('./project-inputs').projectPlatformOf}
+   */
+  get projectPlatformOf() { return require('./project-inputs').projectPlatformOf; },
+  /**
    * A project's manifest (.craftorio/project.yaml).
    * @returns {typeof import('./project-manifest').readManifest}
    */

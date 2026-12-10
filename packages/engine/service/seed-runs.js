@@ -8,7 +8,8 @@
 // #140: runSeed's `onItem` also gets each item of the turn (the onboarding's analysis log follows it).
 // estimateSeed (#74): what a seed's run may cost, one rule for seeds:estimate and the interview's estimate.
 // runDefaultsOf (#735): a project's run defaults over its last ways-of-working profile, for the run
-// dialog's hints, the Backlog's queue and the Roadmap; runProjectId (#440): a run's project, named or found by its
+// dialog's hints, the Backlog's queue and the Roadmap (runStartDefaults, #579: at a run's start, with the branch the
+// project works on read, and a log line when none is known); runProjectId (#440): a run's project, named or found by its
 // folder input; withProjectDefaults, a run's inputs over them
 // (#267: and over the project's own workflow parameters of the file's kind, logged); withProjectParams (#267):
 // that layer alone, for the starts whose inputs already hold the run defaults (roadmap, release, Monitor, PR fix,
@@ -19,6 +20,7 @@
 
 const { execFile, exec: execShell } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('../engine/engine-git');
+const fs = require('fs');
 const path = require('path');
 const DefaultWorkflow = require('@craftorio/shared/default-workflow');
 const agents = require('../domains/agents/agents');
@@ -33,7 +35,8 @@ const runDefaults = require('../domains/project/project-run-defaults');
 const { samePath } = require('../domains/machine/platform-paths');
 const simulation = require('../engine/simulation');
 const { loadWorkflow } = require('../engine/workflow');
-const { clientError, requireId } = require('./common');
+const { noBaseBranch, projectBaseBranchNow } = require('../domains/project');
+const { clientError, gitOut, requireId } = require('./common');
 
 const TOOL_TIMEOUT_MS = 10 * 60e3;
 const GIT_TIMEOUT_MS = 15e3;
@@ -184,6 +187,21 @@ function runDefaultsNow(ctx, project) {
   return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
 }
 
+/** #579: runDefaultsNow with the branch the project works on read (projectBaseBranchNow, synchronous git), for a
+ * run's start: its base_branch and its CI's triggers follow the project's branch, never the workflow's `main`. */
+function runStartDefaults(ctx, project) {
+  const defaultBranch = project?.folder ? projectBaseBranchNow(project, gitOut) : null;
+  return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id), defaultBranch });
+}
+
+// #579: the run's log tells the person when its workflow starts from a base branch nobody set or detected
+function warnNoBase(read, inputs, detected, notices) {
+  if (!Array.isArray(notices) || !read.wf.inputs?.base_branch || inputs.base_branch || detected?.base_branch) return;
+  if (!fs.existsSync(path.join(read.project.folder, '.git'))) return;
+  const def = read.wf.inputs.base_branch.default;
+  notices.push({ level: 'warn', message: `${noBaseBranch(read.project)} The run takes its workflow's default${def ? ` (${def})` : ''}.` });
+}
+
 /**
  * #735: the typed inputs over the project's run defaults (resolveRunInputs: typed > project), the
  * workflow's own defaults left to the engine; the inputs unchanged without a project or a workflow.
@@ -199,10 +217,11 @@ function withProjectDefaults(ctx, { file, inputs, projectId, notices = null }) {
   const read = projectRead(ctx, projectId, file);
   if (!read) return inputs;
   const typed = givenOnly(inputs);
-  const detected = runDefaultsNow(ctx, read.project);
+  const detected = runStartDefaults(ctx, read.project);
   const { values, sources } = runDefaults.resolveRunInputs({ typed, project: detected, workflow: { inputs: read.wf.inputs } });
   const out = { ...inputs };
   for (const [k, v] of Object.entries(values)) if (sources[k] === 'project') out[k] = v;
+  warnNoBase(read, out, detected, notices);
   return overlayParams(read, { file, inputs: out, typed, detected, notices });
 }
 
@@ -348,6 +367,7 @@ module.exports = {
   runDefaultsOf,
   runProjectId,
   runSeed,
+  runStartDefaults,
   runState,
   seedsRoot,
   sinceCreated,
