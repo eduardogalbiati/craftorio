@@ -39,6 +39,7 @@ const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { runScreenId } = require('../../../../features/support/run-screen');
 const { groupOf, openRow } = require('../../../../features/support/roadmap-row');
+const { scrollTo } = require('../../../../features/support/scroll-to');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -304,7 +305,7 @@ When('I scroll the roadmap to its end until nothing more loads', async ({ e2e })
     const count = await items.count();
     if (count === last) break;
     last = count;
-    await items.last().scrollIntoViewIfNeeded();
+    await scrollTo(items.last());
     await expect.poll(() => items.count(), { timeout: 3000 }).toBeGreaterThan(count).catch(() => {});
   }
 });
@@ -580,7 +581,7 @@ Then('the roadmap item {string} offers no {string} button', async ({ e2e }, titl
 
 When('I click {string} on the roadmap item {string}', async ({ e2e }, name, title) => {
   const item = roadmapItem(e2e.window, title);
-  await item.scrollIntoViewIfNeeded();
+  await scrollTo(item);
   const button = item.getByRole('button', { name, exact: true });
   // a button of the open row (Ask the Oracle, Start Test): the row is opened first
   if (!await button.isVisible()) await openRow(item, LOAD_TIMEOUT);
@@ -615,7 +616,7 @@ const versions = (page) => page.getByTestId('roadmap-versions');
 When('I remove the roadmap item {string}', async ({ e2e }, title) => {
   const item = roadmapItem(e2e.window, title);
   await expect(item).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await item.scrollIntoViewIfNeeded();
+  await scrollTo(item);
   await openRow(item); // Edit, the arrows and Remove are in the open row
   await item.getByRole('button', { name: /^remove$/i }).click();
 });
@@ -732,7 +733,7 @@ Then('the roadmap item {string} is in {string} mode', async ({ e2e }, title, lab
 When('I switch the roadmap item {string} to {string} mode', async ({ e2e }, title, label) => {
   await openRow(roadmapItem(e2e.window, title), LOAD_TIMEOUT);
   const button = modeButton(e2e.window, title, label);
-  await button.scrollIntoViewIfNeeded();
+  await scrollTo(button);
   await expect(button).toHaveAccessibleName(label);
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -785,7 +786,7 @@ When('I open the stage actions menu of stage {int} with the keyboard', async ({ 
 
 When('I open the stage actions menu of stage {int}', async ({ e2e }, n) => {
   const button = stageMenuButton(e2e.window, n);
-  await button.scrollIntoViewIfNeeded();
+  await scrollTo(button);
   await button.click();
   await expect(stageMenu(e2e.window)).toBeVisible();
 });
@@ -1170,11 +1171,12 @@ When('I open the gate of the parked roadmap item {string}', async ({ e2e }, titl
   // the parked line sits in the card's open row (as "Start Test" does)
   if (!await line.isVisible()) await openRow(roadmapItem(e2e.window, title), LOAD_TIMEOUT);
   await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await line.scrollIntoViewIfNeeded();
-  // the line itself is the link, or it holds one
-  const inner = line.getByRole('link').or(line.getByRole('button')).first();
-  if (await inner.count()) await inner.click();
-  else await line.click();
+  // the line itself is the link, or it holds one; a live event may redraw the card between two calls
+  // ("Element is not attached"): look it up and click again (a click scrolls to it by itself)
+  await expect(async () => {
+    const inner = line.getByRole('link').or(line.getByRole('button')).first();
+    await (await inner.count() ? inner : line).click({ timeout: 2000 });
+  }).toPass({ timeout: LOAD_TIMEOUT });
 });
 
 When('I choose {string} on the gate card', async ({ e2e }, name) => {
@@ -1257,11 +1259,11 @@ When('I scroll the roadmap down to the item {string}', async ({ e2e }, title) =>
   const target = items.filter({ hasText: title });
   for (let round = 0; round < 30 && !(await target.count()); round += 1) {
     const count = await items.count();
-    await items.last().scrollIntoViewIfNeeded();
+    await scrollTo(items.last());
     await expect.poll(() => items.count(), { timeout: 3000 }).toBeGreaterThan(count).catch(() => {});
   }
   await expect(target.first()).toBeAttached({ timeout: LOAD_TIMEOUT });
-  await target.first().scrollIntoViewIfNeeded();
+  await scrollTo(target.first());
   await expect(target.first()).toBeInViewport();
 });
 
@@ -1343,7 +1345,7 @@ When('I remove the planned release {string}', async ({ e2e }, name) => {
   await expect(plannedReleaseCard(page, name)).toBeVisible({ timeout: LOAD_TIMEOUT });
   const remove = plannedRelease(page, name).getByRole('button', { name: /^remove\b/i })
     .or(cutLine(page, name).getByRole('button', { name: /^remove\b/i })).first();
-  await remove.scrollIntoViewIfNeeded();
+  await scrollTo(remove);
   await remove.click();
   const confirm = page.getByTestId('confirm-modal');
   if (await confirm.isVisible()) await confirm.getByRole('button', { name: /^remove\b/i }).click();

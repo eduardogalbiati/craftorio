@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
+const { scrollTo } = require('../../../../features/support/scroll-to');
 
 const LOAD_TIMEOUT = 30000;
 // "at once": the menu shows within this, not after a redraw of a long roadmap
@@ -85,7 +86,7 @@ When('I scroll the roadmap down to stage {int}', async ({ e2e }, n) => {
   const target = stage(page, n);
   for (let round = 0; round < 80 && !(await target.count()); round += 1) {
     const count = await stages.count();
-    await stages.last().scrollIntoViewIfNeeded();
+    await scrollTo(stages.last());
     await expect.poll(() => stages.count(), { timeout: 3000 }).toBeGreaterThan(count).catch(() => {});
   }
   await expect(target).toBeAttached({ timeout: LOAD_TIMEOUT });
@@ -469,7 +470,7 @@ When('I open the ⋮ menu of the release block {string}', async ({ e2e }, versio
   await expect(button, `the ⋮ button of the release block "${version}"`).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(button).toHaveAccessibleName('Release actions');
   await expect(button).toHaveAttribute('aria-haspopup', 'menu');
-  await button.scrollIntoViewIfNeeded();
+  await scrollTo(button);
   await button.click();
   await expect(releaseMenu(page)).toBeVisible({ timeout: AT_ONCE });
   await expect(button).toHaveAttribute('aria-expanded', 'true');

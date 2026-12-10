@@ -19,6 +19,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { openRow } = require('../../../../features/support/roadmap-row');
+const { scrollTo } = require('../../../../features/support/scroll-to');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -54,7 +55,7 @@ Given('the roadmap item {string} runs the workflow {string}', async ({ e2e }, ti
 When('I edit the inputs of the roadmap item {string}', async ({ e2e }, title) => {
   const item = roadmapItem(e2e.window, title);
   await expect(item).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await item.scrollIntoViewIfNeeded();
+  await scrollTo(item);
   await openRow(item, LOAD_TIMEOUT); // Edit is in the item's open row (features/support/roadmap-row.js)
   await item.getByRole('button', { name: /^(Edit|Editar)$/ }).click();
   await expect(editForm(e2e.window, title)).toBeVisible();
@@ -133,7 +134,7 @@ const INPUT_LABELS = { no_tests: 'A project with no tests' };
 Then('the roadmap item {string} warns that its input {string} must be one of {string} and {string}', async ({ e2e }, title, key, first, second) => {
   const item = roadmapItem(e2e.window, title);
   await expect(item).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await item.scrollIntoViewIfNeeded();
+  await scrollTo(item);
   const warning = item.getByTestId('roadmap-item-input-warning');
   await expect(warning.first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   const names = [key, INPUT_LABELS[key]].filter(Boolean).map(escapeRe).join('|');

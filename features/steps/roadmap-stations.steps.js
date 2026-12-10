@@ -23,6 +23,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
 const { FIX, SECURITY } = require('../support/workflows');
+const { scrollTo } = require('../support/scroll-to');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -127,7 +128,7 @@ async function visibleStation(page, title, name) {
 async function hoverCard(page, title, name) {
   const station = await visibleStation(page, title, name);
   const glyph = station.getByRole('img').first();
-  await glyph.scrollIntoViewIfNeeded();
+  await scrollTo(glyph);
   await glyph.hover();
   const card = station.getByRole('tooltip').first();
   await expect(card, `the hover card of the "${name}" station`).toBeVisible();

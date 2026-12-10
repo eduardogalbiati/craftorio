@@ -75,7 +75,8 @@ test('#177 workspace:get names the workspace folders under its root and the regi
     monitor: 'monitor', pulls: 'pulls', settings: 'settings.json', sessionTitles: 'session-titles.json',
     activeRun: 'active-run.json', index: 'index.db',
   });
-  assert.equal(path.basename(ws.registry), '.craftorio.json');
+  // where the workspace's place is kept: a file in the home folder, the registry's value on Windows
+  assert.equal(path.basename(ws.registry), process.platform === 'win32' ? 'WorkspacePath' : '.craftorio.json');
   assert.equal(ws.registry.startsWith(ws.root + path.sep), false);
 });
 

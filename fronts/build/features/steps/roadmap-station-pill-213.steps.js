@@ -15,6 +15,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, Then } = require('../../../../features/steps/fixtures');
 const workflows = require('../../../../features/support/workflows');
+const { scrollTo } = require('../../../../features/support/scroll-to');
 
 const LOAD_TIMEOUT = 30000;
 const MINUTE = 60000;
@@ -87,7 +88,7 @@ async function pillOf(page, title, name) {
   await expect(station, `the "${name}" station of "${title}"`).toHaveCount(1, { timeout: LOAD_TIMEOUT });
   const pill = station.getByRole('button').first();
   await expect(pill, `the pill of the "${name}" station`).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await pill.scrollIntoViewIfNeeded();
+  await scrollTo(pill);
   return { station, pill, label: pill.getByTestId('status-label') };
 }
 
@@ -96,13 +97,25 @@ Then('the {string} station of the roadmap item {string} shows the pill {string}'
   await expect(label).toHaveText(text);
 });
 
+// Measures the pill in the page with `fn` (which answers null for a detached pill). A live event may draw its card
+// again in between, and a detached element measures 0 × 0: the pill is looked up and measured again. Only a missing
+// measure is tried again; what it says is checked once, by the step.
+async function measured(page, title, name, fn) {
+  let out = null;
+  await expect(async () => {
+    out = await (await pillOf(page, title, name)).pill.evaluate(fn);
+    expect(out, 'the pill is in the page while it is measured').not.toBeNull();
+  }).toPass({ timeout: LOAD_TIMEOUT });
+  return out;
+}
+
 // every point of the label's visible part (its box clipped by the pill and the station) hits the pill: the track of
 // the next station (a pseudo-element, hit as its station) is never on top of it
 Then('no track line is drawn over the pill of the {string} station of the roadmap item {string}', async ({ e2e }, name, title) => {
   const page = e2e.window;
-  const { pill } = await pillOf(page, title, name);
   await page.mouse.move(0, 0); // no hover card over the lane
-  const misses = await pill.evaluate((btn) => {
+  const misses = await measured(page, title, name, (btn) => {
+    if (!btn.isConnected) return null;
     const label = btn.querySelector('[data-testid="status-label"]');
     const station = btn.closest('[data-testid="roadmap-station"]');
     const a = label.getBoundingClientRect();
@@ -125,8 +138,8 @@ Then('no track line is drawn over the pill of the {string} station of the roadma
 });
 
 Then('the pill of the {string} station of the roadmap item {string} stays inside its station, on one line', async ({ e2e }, name, title) => {
-  const { pill } = await pillOf(e2e.window, title, name);
-  const box = await pill.evaluate((btn) => {
+  const box = await measured(e2e.window, title, name, (btn) => {
+    if (!btn.isConnected) return null;
     const label = btn.querySelector('[data-testid="status-label"]');
     const s = btn.closest('[data-testid="roadmap-station"]').getBoundingClientRect();
     const b = btn.getBoundingClientRect();
@@ -141,17 +154,22 @@ Then('the pill of the {string} station of the roadmap item {string} stays inside
 Then('the pill of the {string} station of the roadmap item {string} is cut with an ellipsis when it does not fit, and its tooltip reads {string}', async ({ e2e }, name, title, text) => {
   const page = e2e.window;
   const { station, pill } = await pillOf(page, title, name);
-  const cut = await pill.evaluate((btn) => {
+  const cut = await measured(page, title, name, (btn) => {
+    if (!btn.isConnected) return null;
     // the element that clips the text: the label, or the pill itself
     const label = btn.querySelector('[data-testid="status-label"]');
     const clipper = [label, btn].find((el) => el.scrollWidth > el.clientWidth + 1);
     return clipper ? { overflowing: true, ellipsis: getComputedStyle(clipper).textOverflow } : { overflowing: false, ellipsis: '' };
   });
   if (cut.overflowing) expect(cut.ellipsis, 'a label that does not fit is cut with an ellipsis').toBe('ellipsis');
-  await pill.hover();
-  const card = station.getByRole('tooltip').first();
-  await card.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {}); // or the pill's own title
-  const title_ = (await pill.getAttribute('title')) || '';
-  const cardText = (await card.isVisible()) ? await card.innerText() : '';
-  expect(`${cardText} ${title_}`.toLocaleLowerCase(), `the pill's tooltip ("${cardText}"${title_ ? `, title "${title_}"` : ''}) gives its whole text`).toContain(text.toLocaleLowerCase());
+  // a live event may redraw the card under the mouse, and its tooltip goes with it: leave, and hover again
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await pill.hover({ timeout: 2000 });
+    const card = station.getByRole('tooltip').first();
+    await card.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {}); // or the pill's own title
+    const title_ = (await pill.getAttribute('title')) || '';
+    const cardText = (await card.isVisible()) ? await card.innerText() : '';
+    expect(`${cardText} ${title_}`.toLocaleLowerCase(), `the pill's tooltip ("${cardText}"${title_ ? `, title "${title_}"` : ''}) gives its whole text`).toContain(text.toLocaleLowerCase());
+  }).toPass({ timeout: LOAD_TIMEOUT });
 });
