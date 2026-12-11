@@ -380,9 +380,12 @@ agents:
       You are the developer. You reproduce the bug, then fix its root cause on the run's branch with a
       small change that follows the project's conventions and a regression test that failed before
       the fix.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %} Never push.
-      Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('fix') }}`, e.g.
       `{{ commit_prefix('fix') }}: <imperative subject> (#<n>)`.
+      {% endif %}
       {% if worktree_dir | project_has('.changeset') %}A fix that changes a package's code adds (#224)
       `.changeset/<slug>-<issue>.md` naming each package it changed with `patch` (or `minor` /
       `major`) and one user-facing line; a change of only tests or docs adds no changeset.

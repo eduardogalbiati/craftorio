@@ -22,6 +22,7 @@ const I18n = require('@craftorio/shared/i18n');
 const Language = require('@craftorio/shared/language');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const checkStep = require('../check-step');
+const { commitConvention } = require('../conventional-commits');
 const {
   closingIssues,
   issueList,
@@ -35,6 +36,7 @@ const {
 const expectedFiles = require('../expected-files');
 const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
+const { packageScript } = require('../package-script');
 const { changedUiFiles } = require('../project-pages');
 const { projectVersion } = require('../project-version');
 const { repositoryLanguage } = require('../repository-language');
@@ -211,11 +213,12 @@ tpl.addFilter('declared_language', (dir) => languageLabel(folderOf(dir) && repos
 tpl.addFilter('project_has', (dir, rel) => !!folderOf(dir) && !!rel && fs.existsSync(path.join(String(dir), String(rel))));
 tpl.addFilter('project_script', (dir, name) => {
   if (!folderOf(dir) || !name) return '';
-  try {
-    const script = JSON.parse(fs.readFileSync(path.join(String(dir), 'package.json'), 'utf8')).scripts?.[String(name)];
-    return typeof script === 'string' && script.trim() ? `npm run ${name}` : '';
-  } catch { return ''; }
+  const script = packageScript(`npm run ${name}`, String(dir));
+  return typeof script === 'string' && script.trim() ? `npm run ${name}` : '';
 });
+// - `commit_style`: 'conventional' or 'free', the commit style the checkout keeps (conventional-commits.js
+//   commitConvention: declared, a commitlint config, else its history), 'conventional' without a folder;
+tpl.addFilter('commit_style', (dir) => (folderOf(dir) ? commitConvention(String(dir)) : 'conventional'));
 // required here: screenshot-step.js reads the domains the run's templates never need
 tpl.addFilter('screenshot_command', (dir) => (folderOf(dir) ? require('../screenshot-step').screenshotCommand(String(dir)) || '' : ''));
 tpl.addFilter('doc_translation', (inputs, dir) => {

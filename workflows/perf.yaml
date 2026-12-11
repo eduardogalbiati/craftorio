@@ -326,9 +326,12 @@ agents:
       `node_modules`.
       {% if inputs.issue or (inputs.issues | length) %}End every commit message with one line per issue this run implements,
       `Closes #<number>` (the numbers from: {{ inputs.issue }}{% for u in inputs.issues %} {{ u }}{% endfor %}).
-      {% endif %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps
+      {% endif %}{% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's
+      recent commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps
       its own convention: this run's start with `{{ commit_prefix('perf') }}`, e.g.
       `{{ commit_prefix('perf') }}: <imperative subject> (#<n>)`.
+      {% endif %}
       When you finish a requested fix, report the commit hash.
 
   reviewer:

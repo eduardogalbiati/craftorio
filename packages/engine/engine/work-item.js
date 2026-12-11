@@ -11,7 +11,7 @@
 //   sdlc-record for an issue no plan path names, workflow.js); a local issue (L-12) never matches.
 // - listedIssues(text) (#290) → [{ repo, number }] a document's front matter lists (record-docs-step.js withStage).
 // - docsTranslation({ project, docs, folder, item, doc }) (#580) → the tag of the translation an item's documents keep
-//   (pt-BR: declared in the manifest's `docs.translation`, or the item has one), else null.
+//   (pt-BR, DOCS_TRANSLATION: declared in the manifest's `docs.translation`, or the item has one), else null.
 // - issueKey(issue), sameIssue(a, b) (#312) → an issue's { repo, number } and findItemByIssue's matching rule
 //   (domains/releases/release-items.js: every initiative a shipped release holds an issue of).
 // @ts-check
@@ -20,6 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const DocModel = require('@craftorio/shared/doc-model');
+const Language = require('@craftorio/shared/language');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
 const { projectDocument } = require('./project-document');
 
@@ -114,9 +115,10 @@ const TRANSLATION = 'pt-BR';
  */
 function docsTranslation({ project = null, docs = null, folder = DOCS_FOLDER, item = null, doc = '' } = {}) {
   const manifest = projectDocument(project);
-  if (String(manifest?.language || '').toLowerCase() === TRANSLATION.toLowerCase()) return null;
+  // compared as Craftorio's language codes (Language.repositoryCode): `language: pt` is a pt-BR project
+  if (Language.repositoryCode(String(manifest?.language || '')) === TRANSLATION) return null;
   const declared = manifest?.docs && typeof manifest.docs === 'object' ? /** @type {Record<string, unknown>} */ (manifest.docs).translation : null;
-  if (String(declared || '').toLowerCase() === TRANSLATION.toLowerCase()) return TRANSLATION;
+  if (Language.repositoryCode(String(declared || '')) === TRANSLATION) return TRANSLATION;
   const repo = docs || project;
   if (!repo || !item || !DocModel.isItemName(String(item))) return null;
   const at = path.join(folderPath(repo, folder || DOCS_FOLDER), workItemFolder(repo, item, folder || DOCS_FOLDER));
@@ -153,6 +155,7 @@ function findItemByIssue(dir, issue, folder = DOCS_FOLDER) {
 
 module.exports = {
   DOCS_FOLDER,
+  DOCS_TRANSLATION: TRANSLATION,
   docsTranslation,
   findItemByIssue,
   folderPath,

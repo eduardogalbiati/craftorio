@@ -21,9 +21,8 @@
 //   checkRunCommits({ dir, base, range, convention }) → the same for the run's commits in dir (merges left out):
 //                                   `range` (git log arguments, the secret scan's rule) or base..HEAD
 const fs = require('fs');
-const { execFileSync } = require('child_process');
 const { isBreakingIssue } = require('@craftorio/shared/issue-types');
-const { engineGitEnv, withSafeGit } = require('./engine-git');
+const { gitLogSync } = require('./engine-git');
 const { labelValue, names } = require('./issue-labels');
 const { git } = require('./git-exec');
 const { projectDocument } = require('./project-document');
@@ -146,13 +145,8 @@ const HISTORY_MIN = 10;
 const COMMITLINT = /^(\.commitlintrc(\.(json|ya?ml|js|cjs|mjs|ts))?|commitlint\.config\.(js|cjs|mjs|ts))$/;
 
 // the subjects of the checkout's last commits, merges left out; [] when git cannot read them
-function recentSubjects(dir) {
-  try {
-    return execFileSync('git', withSafeGit(['log', '--no-merges', '-n', String(HISTORY_COMMITS), '--format=%s']), {
-      cwd: dir, env: engineGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, windowsHide: true,
-    }).split('\n').map((s) => s.trim()).filter(Boolean);
-  } catch { return []; }
-}
+const recentSubjects = (dir) => gitLogSync(dir, ['--no-merges', '-n', String(HISTORY_COMMITS), '--format=%s'])
+  .split('\n').map((s) => s.trim()).filter(Boolean);
 
 /**
  * The project's commit style: its declared `commit_convention` (free / conventional) first; else conventional with

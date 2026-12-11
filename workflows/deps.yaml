@@ -342,9 +342,12 @@ agents:
       branch, regenerate their lockfile with the project's own package manager, and adapt the code only
       as far as an upgrade needs it, following the project's conventions.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
       Never push. You run unattended: when something is ambiguous, record your assumption and go on.
-      Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('chore') }}`, e.g.
       `{{ commit_prefix('chore') }}: update <package> to <version> (#<n>)`.
+      {% endif %}
   builder:
     color: "#E6C229"
     provider: claude
