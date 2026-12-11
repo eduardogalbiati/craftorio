@@ -235,7 +235,7 @@ inputs:
     group: Tests
     project: true
     options: { full: Whole suite, module: By module, affected: Affected }
-    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (packages/engine/modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
+    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (the project's modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
   # #50: the project's fast rule checks, run after each developer commit (rule_check)
   check_command:
     type: string
@@ -379,13 +379,14 @@ agents:
     system_prompt: |
       You are the developer. You reproduce the bug, then fix its root cause on the run's branch with a
       small change that follows the project's conventions and a regression test that failed before
-      the fix. Never write under docs/work/. Never push.
+      the fix.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %} Never push.
       Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('fix') }}`, e.g.
       `{{ commit_prefix('fix') }}: <imperative subject> (#<n>)`.
-      In a repository with a `.changeset` folder (#224), a fix that changes a package's code adds
+      {% if worktree_dir | project_has('.changeset') %}A fix that changes a package's code adds (#224)
       `.changeset/<slug>-<issue>.md` naming each package it changed with `patch` (or `minor` /
       `major`) and one user-facing line; a change of only tests or docs adds no changeset.
+      {% endif %}
       {% if inputs.mockup %}
       {# #836: a frozen mockup version #}
       The fixed screen follows the frozen mockup version in `{{ inputs.mockup }}`: its `index.html`

@@ -1,6 +1,6 @@
 ---
 name: spec-writing
-description: Writes and scores the spec of a work item (docs/work/<item>/spec.md and its pt-BR translation) - numbered testable requirements, the design, the areas of concern and the open questions with a recommended answer, plus the rubric the reviewer scores it with. Use in the write-doc workflow for the spec stage, once the intent is accepted.
+description: Writes and scores the spec of a work item (docs/work/<item>/spec.md, and its translation when the project keeps one) - numbered testable requirements, the design, the areas of concern and the open questions with a recommended answer, plus the rubric the reviewer scores it with. Use in the write-doc workflow for the spec stage, once the intent is accepted.
 summary: "Spec structure (requirements R1…, design, areas of concern, open questions) and scoring rubric"
 used_by: "write-doc (`document: spec`)"
 uses: [human-writing]
@@ -18,8 +18,8 @@ created.
 - Read the code and the docs the design touches; name modules and contracts, not line numbers.
 - **Never invent facts**: what you do not know is an assumption or an open question.
 - You run unattended: every open decision gets a `**Recommended:**` line with your answer.
-- Keep the headings and the **R1.** / **D1.** labels in the same order in the English source and
-  in the pt-BR translation (the editor aligns them).
+- A document with a translation: keep the headings and the **R1.** / **D1.** labels in the same
+  order in the source and in the translation (the editor aligns them).
 
 ## Required structure
 
@@ -53,7 +53,7 @@ Risks, migrations, security and privacy, what a reviewer must look at, each with
 | **Design** | it meets every requirement, names the contracts, records the hard-to-reverse choices |
 | **Concerns** | the real risks found, each with a concrete mitigation |
 | **Questions** | every open decision labelled, each with a recommended answer |
-| **Translation** | the pt-BR file has the same sections and labels in the same order |
+| **Translation** | (a document with a translation) the same sections and labels in the same order |
 
 Final score = simple average of the criteria, one decimal place.
 

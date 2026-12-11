@@ -54,7 +54,7 @@ prefixes, no trailing period.
 - [ ] ...
 - [ ] **Tests**: <what proves it: unit/integration test, the scenario, what it asserts>.
 - [ ] **Docs**: <README/docs sections that change>, when user-facing or architectural.
-      With a product-wide decision line: "record the decision in `docs/agents/decisions.md`".
+      With a product-wide decision line: "record the decision in <the repository's decisions log>".
 
 ## Depends on   ← only when it must wait for another issue
 
@@ -85,9 +85,9 @@ Related: #<n> (<why>), #<n>.
   one real case.
 - Order tasks by dependency; the last ones are tests, docs and measurement.
 - A **product-wide "Decision (owner)" line** (a rule for the whole product, not one screen's
-  layout) gets a Docs task "record the decision in `docs/agents/decisions.md`" (date, decision,
+  layout) gets a Docs task "record the decision in <the repository's decisions log>" (date, decision,
   why, issue; newest first), so the run that implements the issue adds the entry, or replaces the
-  one it changes. Use the repository's own decisions log when it keeps one elsewhere; skip the
+  one it changes. Name the log the repository keeps (its agent instructions say where); skip the
   task when it keeps none.
 
 ## UI acceptance criteria (any issue that touches a screen)

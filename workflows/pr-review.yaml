@@ -185,9 +185,9 @@ steps:
          ```
          {{ inputs.pr_body or '(empty)' }}
          ```
-         The workflow already checks the template's linked issue, tests and screenshots: do not repeat them. Check
-         the language (#420): the code, the commits (`git log origin/{{ inputs.base_branch }}..HEAD`), the title and
-         the description in English; each gap is a note.
+         The workflow already checks the template's linked issue, tests and screenshots: do not repeat them.
+         {% set language = worktree_dir | declared_language %}{% if language %}Check the language the repository declares (#420, `language` in .craftorio/project.yaml): the code, the
+         commits (`git log origin/{{ inputs.base_branch }}..HEAD`), the title and the description in {{ language }}; each gap is a note.{% endif %}
       Give a score from 0 to 100 (the PR is approved from {{ inputs.threshold }}). Pin each note to a file and a
       line of the PR's new version that the diff shows (an added or a changed hunk's line) when it has one; any other
       note has no line.

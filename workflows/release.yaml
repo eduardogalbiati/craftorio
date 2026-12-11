@@ -169,7 +169,7 @@ inputs:
     enum: [run, skip]
     default: run
     options: { run: Run, skip: "Skip (the project has none)" }
-    description: "Skip only for a project without an end-to-end suite: the unit suite alone then decides. A roadmap's cut line skips it when the project has no test:e2e script."
+    description: "Skip only for a project without an end-to-end suite: the unit suite alone then decides. A roadmap's cut line skips it when the project has no E2E script and no E2E framework (Playwright, Cypress)."
   e2e_command:
     label: "E2E command"
     group: Tests
@@ -179,17 +179,18 @@ inputs:
     default: ""
     show_if: "e2e_suite == 'run'"
     description: "The command that runs the whole E2E suite, run by the orchestrator (no agent). Empty: the project's own (its run defaults), else npm run test:e2e. After a fix, its failed feature files are passed to it first (npm/pnpm/yarn run <script>), then the whole suite."
-  # #218: every lane by default (the slow and WebGL scenarios a development run leaves out)
+  # #218: `all` adds the slow and WebGL scenarios a development run leaves out; #580: --all-lanes is Craftorio's own
+  # runner's, so `default` unless the release's start found that runner (releases.js e2eLanesInput)
   e2e_lanes:
     label: "E2E lanes"
     group: Tests
     project: true
     type: string
     enum: [all, default]
-    default: all
+    default: default
     show_if: "e2e_suite == 'run'"
     options: { all: "All lanes", default: "Default lanes" }
-    description: "All lanes: the command gets --all-lanes (scripts/e2e.js: the @slow and @webgl scenarios too). Default lanes: the command as is; a roadmap's cut line picks it when the project has no e2e-suites.json."
+    description: "Default lanes: the command as is. All lanes: the command gets --all-lanes (the slow and WebGL scenarios too), only for an E2E runner that knows the option; the Releases screen and a roadmap's cut line pick it for such a runner."
   # #222: the exploratory suite after the whole E2E suite (Craftorio: the onboarding battery in simulation).
   # Off by default (most projects have none: a missing script would read as a red suite); the Releases
   # screen and a roadmap's cut line turn it on for a project with a test:e2e:exploratory script.
@@ -349,7 +350,7 @@ agents:
       push or tag, and never answer a gate. Work from the facts in your prompt; write in the
       language the Language line names, short, and say "unknown" rather than guess.
 
-  # #224: the release notes' summary line and pt-BR translation, in the notes step of a real run only.
+  # #224: the release notes' summary line and a translated changelog's section, in the notes step of a real run only.
   # Cheap by construction like the reviewer: one turn (about one Sonnet call per release), read-only,
   # the drafted sections in its prompt; a failed turn keeps the draft.
   notes_writer:
@@ -362,7 +363,7 @@ agents:
     system_prompt: |
       You write a product's release notes for its changelog from a drafted section per file: a
       one-line summary of the release for its users, the items reworded for users (each keeps its
-      `#n`), and the Brazilian Portuguese translation of a `.pt-BR.md` file. You only answer: never
+      `#n`), each file in its own language (a translated changelog gets the section's translation). You only answer: never
       edit, write, commit, push or tag. Never invent a change the draft does not list. Keep the
       draft's sections by type (Breaking changes, Features, Fixes, Performance, Other, or their
       translation): each item stays under the section of its issue's type.
@@ -527,13 +528,13 @@ steps:
 
   # the E2E suite, once the unit suite is green: whole in round 1; after a fix, the feature files that
   # failed first, then the whole suite in the same visit when they pass (#324), unless nothing changed
-  # since the last whole run (#364). #218: every lane (`--all-lanes`: scripts/e2e.js sets
+  # since the last whole run (#364). #218: e2e_lanes `all` runs every lane (`--all-lanes`: scripts/e2e.js sets
   # CRAFTORIO_E2E_SLOW=1 and CRAFTORIO_E2E_WEBGL=1, so the @slow and @webgl scenarios a run leaves out
-  # run here); e2e_lanes `default` drops it for an E2E command that does not know the option
+  # run here); #580: any other E2E command runs as is
   - id: e2e
     display: E2E scenarios
     type: suite
-    command: '{{ inputs.e2e_command or "npm run test:e2e" }}{% if inputs.e2e_lanes != "default" %} -- --all-lanes{% endif %}'
+    command: '{{ inputs.e2e_command or "npm run test:e2e" }}{% if inputs.e2e_lanes == "all" %} -- --all-lanes{% endif %}'
     scope: failed
     timeout: "{{ inputs.time_budget_minutes }}m"
     base_check: false
@@ -634,10 +635,10 @@ steps:
       {{ steps.e2e.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.e2e.output.log }} (read the failures from it, not the whole file); the
       failed scenarios' traces and screenshots are where the project's E2E config writes them.
-      {% elif vars.red_suite == 'exploratory' %}The exploratory suite (`{{ steps.exploratory.output.command }}`, round {{ steps.exploratory.visits }}: the onboarding battery in simulation, docs/agents/testing/exploratory.md) fails: {{ steps.exploratory.output.message }}
+      {% elif vars.red_suite == 'exploratory' %}The exploratory suite (`{{ steps.exploratory.output.command }}`, round {{ steps.exploratory.visits }}) fails: {{ steps.exploratory.output.message }}
       {{ steps.exploratory.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.exploratory.output.log }} (read the failures from it, not the whole file); each
-      scenario's tags name the battery codes it covers (@C12, @P4…).
+      scenario's tags name what it covers.
       {% else %}The whole unit suite (`{{ steps.unit.output.command }}`, round {{ steps.unit.visits }}) fails: {{ steps.unit.output.message }}
       {{ steps.unit.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.unit.output.log }} (read the failures from it, not the whole file).
@@ -767,10 +768,10 @@ steps:
       {{ steps.e2e.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.e2e.output.log }} (read the failures from it, not the whole file); the
       failed scenarios' traces and screenshots are where the project's E2E config writes them.
-      {% elif vars.red_suite == 'exploratory' %}The exploratory suite (`{{ steps.exploratory.output.command }}`, round {{ steps.exploratory.visits }}: the onboarding battery in simulation, docs/agents/testing/exploratory.md) fails: {{ steps.exploratory.output.message }}
+      {% elif vars.red_suite == 'exploratory' %}The exploratory suite (`{{ steps.exploratory.output.command }}`, round {{ steps.exploratory.visits }}) fails: {{ steps.exploratory.output.message }}
       {{ steps.exploratory.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.exploratory.output.log }} (read the failures from it, not the whole file); each
-      scenario's tags name the battery codes it covers (@C12, @P4…).
+      scenario's tags name what it covers.
       {% else %}The whole unit suite (`{{ steps.unit.output.command }}`, round {{ steps.unit.visits }}) fails: {{ steps.unit.output.message }}
       {{ steps.unit.output | suite_failures }}
       Its whole output: {{ run_dir }}/{{ steps.unit.output.log }} (read the failures from it, not the whole file).

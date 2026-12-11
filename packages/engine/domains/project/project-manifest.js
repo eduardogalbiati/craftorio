@@ -279,7 +279,9 @@ function parseDocs(doc, errors) {
   if (!folder) { errors.push(`${shape}: folder "${d.folder}" must be a relative folder inside the repository.`); return null; }
   const repo = d.repo == null ? null : docsRepo(d.repo);
   if (d.repo != null && !repo) { errors.push(`${shape}: repo "${d.repo}" is neither <owner>/<name> nor a git URL.`); return null; }
-  return { repo, folder };
+  // #580 `translation`: the language tag of the copy each document keeps (work-item.js docsTranslation); none by default
+  const translation = str(d.translation);
+  return translation ? { repo, folder, translation } : { repo, folder };
 }
 
 // #46: one product -> { id, folder, tag_prefix, version_command, paths } or the reasons it is refused

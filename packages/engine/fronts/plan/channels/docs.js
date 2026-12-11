@@ -1,6 +1,6 @@
 // Documents (#647, packages/engine/fronts/plan/domains/docs.js, craftorio-docs intents/2026-10-31-write-doc/spec.md): the work items'
-// stage documents of a project's repository (docs/work/<item>/intent.md and spec.md with their pt-BR
-// translations), the only way the Documents screen reads or writes them. Each request of the editor
+// stage documents of a project's repository (docs/work/<item>/intent.md and spec.md, with their pt-BR
+// translations where the project keeps them, #580 newDocShape), the only way the Documents screen reads or writes them. Each request of the editor
 // is one commit (docs:apply-request), listed by docs:changes and undone one by one (docs:undo); the
 // reviewer's queue is the changes not marked reviewed in the write-doc run's folder; docs:accept is
 // the SDLC gate (Accept intent, Sign off spec) that changes the front matter and commits.
@@ -37,10 +37,13 @@ const docs = require('../domains/docs');
 const runFiles = require('../domains/run-files');
 const signoff = require('../domains/plan-signoff');
 const DocModel = require('@craftorio/shared/doc-model');
+const Language = require('@craftorio/shared/language');
 const { docsLocation } = require('@craftorio/engine/domains/project/docs-location');
+const projects = require('@craftorio/engine/domains/project');
+const { contentLanguage } = require('@craftorio/engine/engine/repository-language');
 const releases = require('@craftorio/engine/domains/releases');
 const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
-const { DOCS_FOLDER } = require('@craftorio/engine/engine/work-item');
+const { DOCS_FOLDER, docsTranslation } = require('@craftorio/engine/engine/work-item');
 const { clientError, gitOut } = require('@craftorio/engine/service/common');
 const schemas = require('@craftorio/engine/service/schemas');
 
@@ -163,6 +166,19 @@ module.exports = (ctx) => {
   // #12 the project's Backlog as last synced (closed issues included), null without one: the items' issue states
   const syncedBacklog = (projectId) => runFiles.syncedBacklog(ctx, projectId);
 
+  // #580 how a new document of the project starts: with the pt-BR translation's skeleton only where the project keeps
+  // one (docsTranslation: its manifest's docs.translation, or the item has one), else the source alone in the
+  // project's language (pt-BR: the Portuguese section names)
+  function newDocShape(projectFolder, dir, { item, doc, folder }) {
+    const project = projectFolder || dir;
+    const translated = !!docsTranslation({ project, docs: dir, folder, item });
+    const lang = Language.repositoryCode(contentLanguage(project) || contentLanguage(dir) || '') || 'en';
+    return { translated, lang };
+  }
+  const projectFolderOf = (projectId) => {
+    try { return projects.readProject(ctx.ws.projects, projectId)?.folder || null; } catch { return null; }
+  };
+
   // the run's first step: its branch, the skeleton of a new document and its base commit
   function prepareRun(r) {
     const dir = runFolderOf(r);
@@ -173,7 +189,7 @@ module.exports = (ctx) => {
     let fresh = false;
     try { docs.readDoc(dir, { item, doc, folder }); } catch {
       // #182 the run's prompts read <docs_folder>/<inputs.item>/: the folder is the item as given (whoever started the run dated it)
-      docs.createDoc(dir, { item, doc, title: r.inputs.title || item, exact: true, folder });
+      docs.createDoc(dir, { item, doc, title: r.inputs.title || item, exact: true, folder, ...newDocShape(r.inputs.project_path, dir, { item, doc, folder }) });
       fresh = true;
     }
     const base = gitOut(dir, ['rev-parse', 'HEAD']);
@@ -267,7 +283,11 @@ module.exports = (ctx) => {
       method: 'createDoc',
       params: ['projectId', 'item', 'doc', 'title', 'runId'],
       schema: { params: onDoc({ title: nullable(STRING) }), result: OBJECT },
-      fn: ({ projectId, item, doc, title, runId }) => docs.createDoc(dirOf(projectId, runId), { item, doc, title: title || item, folder: folderOf(projectId, runId) }),
+      fn: ({ projectId, item, doc, title, runId }) => {
+        const dir = dirOf(projectId, runId);
+        const folder = folderOf(projectId, runId);
+        return docs.createDoc(dir, { item, doc, title: title || item, folder, ...newDocShape(projectFolderOf(projectId), dir, { item, doc, folder }) });
+      },
     },
     // the writer's whole draft, written only when it passes the machine lint
     {

@@ -1,6 +1,6 @@
 ---
 name: intent-writing
-description: Writes and scores the intent of a work item (docs/work/<item>/intent.md and its pt-BR translation) - the problem, the proposed outcome, who and what it affects, the constraints and the open questions with a recommended answer, plus the rubric the reviewer scores it with. Use in the write-doc workflow for the intent stage.
+description: Writes and scores the intent of a work item (docs/work/<item>/intent.md, and its translation when the project keeps one) - the problem, the proposed outcome, who and what it affects, the constraints and the open questions with a recommended answer, plus the rubric the reviewer scores it with. Use in the write-doc workflow for the intent stage.
 summary: "Intent structure (problem, proposed outcome, affected users and systems, constraints, open questions) and scoring rubric"
 used_by: "write-doc (`document: intent`)"
 uses: [human-writing]
@@ -18,8 +18,8 @@ spec.
   in the product as it is.
 - **Never invent facts**: what you do not know is an assumption or an open question.
 - You run unattended: every open question gets a `**Recommended:**` line with your answer.
-- One requirement of the editor: keep the headings and the **D1.** labels in the same order in the
-  English source and in the pt-BR translation (the editor aligns them).
+- A document with a translation: keep the headings and the **D1.** labels in the same order in the
+  source and in the translation (the editor aligns them).
 
 ## Required structure
 
@@ -54,11 +54,11 @@ What must not change or break, budgets, deadlines, dependencies.
 | **Reach** | every affected user, screen and system named |
 | **Constraints** | real limits stated, nothing invented |
 | **Questions** | every open decision labelled, each with a recommended answer |
-| **Translation** | the pt-BR file has the same sections and labels in the same order |
+| **Translation** | (a document with a translation) the same sections and labels in the same order |
 
 Final score = simple average of the criteria, one decimal place.
 
 ## Done when
 
-The five sections are present in both languages, the front matter is complete and every open
-question has its **Recommended:** line.
+The five sections are present (in the translation too, when there is one), the front matter is
+complete and every open question has its **Recommended:** line.

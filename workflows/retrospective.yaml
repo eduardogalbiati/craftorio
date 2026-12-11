@@ -34,13 +34,15 @@ inputs:
     description: Optional focus, e.g. "why the CI loop took 40 minutes" or "the arena synthesis quality".
 
 # -----------------------------------------------------------------------------
+# #580: Claude by default, a provider the person connected; with Codex chosen in the Setup, the run moves to Codex
+# (packages/shared/orchestrator-models.js)
 providers:
-  codex:
-    type: codex-cli
-    command: codex
-    args: ["exec", "--json", "--skip-git-repo-check", "-m", "{{ model }}"]
-    resume_args: ["resume", "{{ session_id }}"]
-    stdin_arg: "-"
+  claude:
+    type: claude-code
+    command: claude
+    args: ["-p", "--output-format", "stream-json", "--verbose", "--model", "{{ model }}"]
+    resume_args: ["--resume", "{{ session_id }}"]
+    skill_args: ["--add-dir", "{{ skill_dir }}"]
 
 defaults:
   # the analyzed run's folder; the agent reads the skills from the paths logged in it
@@ -52,8 +54,8 @@ defaults:
     initial_delay: 10s
 
 orchestrator:
-  provider: codex
-  model: gpt-6-luna
+  provider: claude
+  model: claude-haiku-5-5
   # AI supervisor: called only when a step fails; explains it and picks a recovery the engine
   # validates (fix the output, retry with an instruction, an allowed goto, or ask a human).
   supervisor:
@@ -65,12 +67,12 @@ orchestrator:
 
 # -----------------------------------------------------------------------------
 agents:
-  # Codex in read-only mode can read any path, including the skill folders and
-  # workflow files referenced in the logs.
+  # read-only; the workflow files and the skill folders referenced in the logs are given to read (Codex reads any path)
   retro:
-    provider: codex
-    model: gpt-6-luna
+    provider: claude
+    model: claude-haiku-5-5
     session: ephemeral
+    read_dirs: ["{{ workflows_dir }}"]
     capabilities: { tools: [read], web: false }
     skills: [run-retrospective]
     system_prompt: |
