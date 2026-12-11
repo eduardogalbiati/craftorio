@@ -33,6 +33,7 @@ Feature: A run's chat, its sessions and its step terminals
     And the demo project has a run "wrm00320" stopped at the gate "Developer check" whose persistent "reviewer" last turn ended 18 minutes ago with a context of 60000 tokens
     And its "developer" works from a handoff note, its last turn ended 25 minutes ago
     And its "mapper" session is closed
+    And the window is wide enough for every column of an open run
     When I open "Runs" in the sidebar
     And I search the runs for "wrm00320"
     And I open the row of the run "wrm00320" in the list
@@ -44,6 +45,7 @@ Feature: A run's chat, its sessions and its step terminals
   Scenario: A persistent session idle for more than an hour resumes cold, with its context size
     Given the app is open
     And the demo project has a run "cld00320" stopped at the gate "Developer check" whose persistent "reviewer" last turn ended 180 minutes ago with a context of 140000 tokens
+    And the window is wide enough for every column of an open run
     When I open "Runs" in the sidebar
     And I search the runs for "cld00320"
     And I open the row of the run "cld00320" in the list
