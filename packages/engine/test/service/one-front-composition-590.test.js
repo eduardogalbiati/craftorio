@@ -46,8 +46,8 @@ const { createServer } = require('../../server');
 // #228: pulls:detail's threads and reviews, the review actions and the draft's channels; #317: pulls:detail's reviewAs,
 // pulls:submitReview's code, reason and details).
 // main's channels with #345's and #346's (mockups:documents, mockups:link) together, and #424's runs:queue;
-// #500: releases:start's base; #596's runs:overview and runs:changed
-const MAIN_CONTRACT = '00054401c264';
+// #500: releases:start's base; #596's runs:overview and runs:changed; #602's oracle question channel
+const MAIN_CONTRACT = 'e82a49965f99';
 const TOKEN = 'test-token-0123456789';
 
 const CHANNEL = (id) => `// the ${id} front's channel\nmodule.exports = (ctx) => [{ channel: '${id}:ping', method: '${id}Ping', schema: { result: { type: 'object' } }, fn: () => ({ pong: ctx.${id}Word() }) }];\n`;

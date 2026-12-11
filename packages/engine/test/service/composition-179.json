@@ -265,6 +265,7 @@
     "oracle:mute",
     "oracle:nightWatch",
     "oracle:propose",
+    "oracle:question",
     "oracle:requestAgent",
     "oracle:reset",
     "oracle:saveMemory",

@@ -32,6 +32,8 @@
 //   ctx.restoreAction check a card before it waits and put back an action's backup (the owner's Undo).
 // - #560: a finished code run's review reads its facts here (reviewFacts: the issues by gh/glab, the
 //   commits and changed files by git), never by the model.
+// - #602: oracleQuestion, the Oracle beside a question (domains/oracle/oracle-question.js: ready answers by text,
+//   a typed one in a short turn with no tool), its cost and time in <oracle dir>/questions.jsonl.
 // - #279: workflow.commit refuses a message that is not a Conventional Commit (engine/conventional-commits.js),
 //   unless the project keeps its own convention (.craftorio/project.yaml commit_convention: free).
 
@@ -62,6 +64,7 @@ const {
 } = require('../seed-runs');
 const workspace = require('../../domains/workspace/workspace');
 const { createBridge, mcpCommand } = require('../../domains/supervisor/supervisor-bridge');
+const { createOracleQuestion } = require('../../domains/oracle/oracle-question');
 const { createWake } = require('../../domains/oracle/oracle-wake');
 const { oracleTools } = require('../../domains/oracle/oracle-tools');
 const { resolveCommand } = require('../../engine/providers');
@@ -75,6 +78,7 @@ const {
 const ELSEWHERE_MS = 60e3;
 const DELEGATE_TEXT = 8000;
 const COMMIT_BRANCHES = ['main', 'master'];
+const QUESTIONS_FILE = 'questions.jsonl';
 
 const git = (folder, args) => new Promise((resolve, reject) => {
   execFile('git', withSafeGit(['-C', folder, ...args]), { timeout: 30e3, windowsHide: true, env: { ...engineGitEnv(), GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout).trim())));
@@ -596,6 +600,30 @@ module.exports = (ctx) => {
   }, ELSEWHERE_MS);
   elsewhere.unref?.();
 
+  // #602: the Oracle beside a question (domains/oracle/oracle-question.js): one per service, the limit of typed
+  // questions per import counted from questions.jsonl too; simulated (no model, cost 0) under CRAFTORIO_SIMULATION_ONLY; each typed question's
+  // cost and time go to <oracle dir>/questions.jsonl
+  const oracleQuestion = createOracleQuestion({
+    connected: () => simulation.simulationOnly() || !!resolveCommand('claude'),
+    turn: async (prompt, opts) => (simulation.simulationOnly()
+      ? { text: JSON.stringify({ answer: 'Simulated Oracle: no model was called.', offer: null }), costUsd: 0 }
+      : get().questionTurn(prompt, opts)),
+    record: (entry) => {
+      try {
+        fs.mkdirSync(dir(), { recursive: true });
+        fs.appendFileSync(path.join(dir(), QUESTIONS_FILE), `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`);
+      } catch { /* a record that cannot be written does not stop the answer */ }
+    },
+    // the limit of each import survives a restart: the earlier records count
+    recorded: () => {
+      let text = '';
+      try { text = fs.readFileSync(path.join(dir(), QUESTIONS_FILE), 'utf8'); } catch { return []; }
+      return text.split('\n').flatMap((line) => {
+        try { return line.trim() ? [JSON.parse(line)] : []; } catch { return []; }
+      });
+    },
+  });
+
   hooks.propose = (input) => proposeOrRoute(input);
   hooks.delegate = (input) => delegate(input);
   hooks.requestAgent = (input) => requestAgent(input);
@@ -608,6 +636,7 @@ module.exports = (ctx) => {
     oracleFindings,
     oracleFindingsScope,
     oracleProposeOrRoute: proposeOrRoute,
+    oracleQuestion,
     oracleRequestAgent: requestAgent,
     oracleService,
     oracleToolList: () => tools.map(({ name, description }) => ({ name, description })),

@@ -3,7 +3,7 @@
 // oracleService() the workspace's Oracle (ask, act, history, memory, the Night watch switch),
 // oracleDelegate (the Product Owner, the supervisor, the analyzer, the checker), oracleProposeOrRoute
 // and oracleRequestAgent (#241: a card an owner holds goes to that owner's inbox), oracleWake (#123:
-// watches, mutes, the pending batch), oracleToolList. `mock` (the drawer's developer mode) and
+// watches, mutes, the pending batch), oracleToolList, oracleQuestion (#602: the Oracle beside a question). `mock` (the drawer's developer mode) and
 // CRAFTORIO_SIMULATION_ONLY answer from the simulated Oracle: no model call, no cost. Every oracle
 // channel with input takes one object (`params: 'opts'`), the way the renderer calls them (#187).
 
@@ -127,6 +127,28 @@ module.exports = (ctx) => {
         const input = requireObject(arg, 'options');
         return withState(await ctx.oracleProposeOrRoute(input, { fromOracle: input.requestedBy !== 'owner' }));
       },
+    },
+    // #602: the Oracle beside a question: { subject: { kind, id }, screen, title?, options?, facts?, answers?, lang?,
+    // ready | question } → { kind: 'ready' | 'typed', text, offer, costUsd, durationMs, error? }; nothing is marked
+    {
+      channel: 'oracle:question',
+      method: 'askOracleQuestion',
+      params: 'opts',
+      schema: {
+        params: args({
+          subject: shape({ kind: STRING, id: STRING }, ['kind', 'id']),
+          screen: nullable(STRING),
+          title: nullable(STRING),
+          options: nullable(listOf(OBJECT)),
+          facts: nullable(OBJECT),
+          answers: nullable(OBJECT),
+          lang: nullable(STRING),
+          ready: nullable(STRING),
+          question: nullable(STRING),
+        }, ['subject']),
+        result: shape({ kind: STRING, text: STRING, offer: nullable(STRING), costUsd: NUMBER, durationMs: NUMBER, error: nullable(STRING) }, ['kind', 'text']),
+      },
+      fn: (arg) => ctx.oracleQuestion.ask(requireObject(arg, 'options')),
     },
     // #241: the request_agent tool's function: { to: 'po' | 'supervisor', kind, params, reason, projectId?, requestedBy?, mock } →
     // { ok, text, costUsd, error?, pending? } (pending: a card waits for the owner's click in the owner's chat)

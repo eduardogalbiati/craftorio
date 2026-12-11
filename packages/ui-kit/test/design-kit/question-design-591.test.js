@@ -287,11 +287,19 @@ test('#591 every fixed text of the component is in both catalogs, and Portuguese
   const src = fs.readFileSync(path.join(KIT, 'question.js'), 'utf8');
   const keys = [...new Set([...src.matchAll(/t\('(question\.[\w.]+)'/g)].map((m) => m[1]))].sort();
   assert.ok(keys.length >= 10);
+  // #602: the Oracle's plain sentences beside the component (no AI, a failed turn, beyond this choice, the limit)
+  // live in the same namespace, named by packages/shared/oracle-ready-answers.js
+  const oracleSrc = fs.readFileSync(path.join(ROOT, 'packages', 'shared', 'oracle-ready-answers.js'), 'utf8');
+  const oracleKeys = [...new Set([...oracleSrc.matchAll(/'(question\.[\w.]+)'/g)].map((m) => m[1]))];
+  for (const lang of ['en', 'pt-BR']) {
+    const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'shared', 'i18n', `${lang}.json`), 'utf8'));
+    assert.deepEqual(oracleKeys.filter((k) => !cat[k]), [], `${lang} has every key of the Oracle's plain sentences`);
+  }
   for (const lang of ['en', 'pt-BR']) {
     const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'shared', 'i18n', `${lang}.json`), 'utf8'));
     assert.deepEqual(keys.filter((k) => !cat[k]), [], `${lang} has every key`);
     const ours = Object.keys(cat).filter((k) => k.startsWith('question.'));
-    assert.deepEqual(ours.filter((k) => !keys.includes(k)), [], `${lang} keeps no unused question.* key`);
+    assert.deepEqual(ours.filter((k) => !keys.includes(k) && !oracleKeys.includes(k)), [], `${lang} keeps no unused question.* key`);
     if (lang === 'pt-BR') assert.deepEqual(ours.filter((k) => /juntar/i.test(cat[k])), []);
   }
   assert.doesNotMatch(src.replace(/\/\/.*$/gm, ''), />[A-Z][a-z]+ [a-z]+[^<]*</, 'no English sentence written in the markup');

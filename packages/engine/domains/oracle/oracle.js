@@ -61,6 +61,7 @@
 // Live progress (#180, packages/engine/domains/chat/chat-progress.js): ask's `onItem` and `signal` stream and stop a question.
 // #560: wake({ reviews }) reviews each finished code run against its issue's task list, one short turn
 // per run in the daily budget (packages/engine/domains/oracle/oracle-review-turn.js).
+// #602: questionTurn(prompt), the Oracle beside a question: no tool, no MCP (oracle-args.js), in the budget.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -85,7 +86,7 @@ const DEFAULTS = Object.freeze({ dailyBudgetUsd: 20, dailyBudgetTokens: 0, compa
 // #184: the cache one answer may re-read over its tool calls before the next question starts a fresh
 // session (a 60k context re-read by ~17 calls is 1M tokens); settings.oracle.compactAtCacheReadTokens
 const COMPACT_AT_CACHE_READ = 1000000;
-const MCP_NAME = 'orchestrator';
+const { bareArgs, MCP_NAME, readOnlyArgs } = require('./oracle-args');
 const SKILL_ID = 'oracle';
 const TIMEOUT_MS = 20 * 60e3;
 // #244: a wake-up turn is short; a session is resumed only while its prompt cache is warm
@@ -232,18 +233,6 @@ function decodeImages(images) {
     if (buf.length > maxBytes) throw new Error(`A pasted image is over ${maxBytes / 1048576} MB.`);
     return { ext, buf };
   });
-}
-
-/** Claude Code's flags for the Oracle: isolated, its MCP server only, no built-in tool (no file writes, no commands). */
-function readOnlyArgs(server) {
-  const { providerArgs } = require('../../engine/capabilities');
-  const { PROVIDERS } = require('../workflow/workflow-builder');
-  return [
-    ...providerArgs(PROVIDERS.claude.type, { caps: null, isolated: true }).args,
-    '--mcp-config', JSON.stringify({ mcpServers: { [MCP_NAME]: server } }),
-    '--tools', '',
-    '--allowedTools', `mcp__${MCP_NAME}`,
-  ];
 }
 
 /** Why a blocking monthly budget refuses a question ('' = it does not). `budget`: usage.budgetBaseline (+ peers). */
@@ -436,7 +425,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   }
 
   // ---- the model, real or simulated ----------------------------------------------------------
-  async function realTurn({ prompt, sessionId, model, effort, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false }) {
+  async function realTurn({ prompt, sessionId, model, effort, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false }) {
     refuseReal('the Oracle\'s CLI (claude)');
     const { runTurn } = require('../../engine/providers');
     const { render } = require('../../engine/workflow');
@@ -444,14 +433,17 @@ function createOracle(/** @type {Record<string, any>} */ {
     const { PROVIDERS } = require('../workflow/workflow-builder');
     const provider = PROVIDERS.claude;
     if (!resolveCommand(provider.command)) throw new Error(`The Oracle needs ${provider.command}, which is not installed.`);
-    const { url, token } = await bridge.start();
-    const mcp = mcpCommand();
-    const server = { command: mcp.command, args: mcp.args, env: { ...mcp.env, SUPERVISOR_BRIDGE_URL: url, SUPERVISOR_BRIDGE_TOKEN: token } };
+    let flags = bareArgs();
+    if (!bare) {
+      const { url, token } = await bridge.start();
+      const mcp = mcpCommand();
+      flags = readOnlyArgs({ command: mcp.command, args: mcp.args, env: { ...mcp.env, SUPERVISOR_BRIDGE_URL: url, SUPERVISOR_BRIDGE_TOKEN: token } });
+    }
     ensure();
     let contextTokens = null;
     const res = await runTurn({
       provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, prompt, cwd: dir(),
-      extraArgs: dedupeFlags(readOnlyArgs(server), provider.args || []), timeoutMs, render,
+      extraArgs: dedupeFlags(flags, provider.args || []), timeoutMs, render,
       hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal,
       onItem: (it) => { if (it?.kind === 'context' && Number(it.tokens)) contextTokens = Number(it.tokens); onItem?.(it); },
     });
@@ -713,6 +705,13 @@ function createOracle(/** @type {Record<string, any>} */ {
     const a = agent() || {};
     return api.oneTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'review', wake: true });
   };
+  // #602 (oracle-question.js): a short fresh turn with no tool (`bare`); the prompt names the language itself
+  const questionTurn = (prompt) => {
+    const refused = refusal();
+    if (refused) throw new Error(refused.text);
+    const a = agent() || {};
+    return realTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'question', bare: true });
+  };
 
   const api = {
     history,
@@ -722,6 +721,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     // it starts with the [Language] line like a chat turn (#327)
     budgetRefusal: refusal,
     oneTurn: (o) => realTurn({ ...o, prompt: `${Language.languageLine(settings())}\n\n${o.prompt}` }),
+    questionTurn,
 
     /**
      * { question, screen, images, context, mock, mockContextTokens } → { message, messages, state }, or
