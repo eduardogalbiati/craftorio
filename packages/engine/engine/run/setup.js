@@ -19,7 +19,7 @@ const {
 const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
 const { MACHINE_STEP_TYPES } = require('./load');
-const { parsePrFooter } = require('./pr-footer');
+const { parsePrEvidence, parsePrFooter } = require('./pr-footer');
 
 // `required_unless: <other input>` (#648, issue's request or spec): one of the two must be given
 function checkRequiredUnless(inputs, out) {
@@ -93,6 +93,9 @@ const methods = {
     // (#612: the cost told is a difference too)
     const footer = raw?.pr_footer == null ? null : parsePrFooter(raw.pr_footer);
     if (footer && (!footer.enabled || footer.text || footer.cost)) out.pr_footer = footer;
+    // #616: the project's evidence in the PR/MR body (on | text | off), only when it chose one
+    const evidence = parsePrEvidence(raw?.pr_evidence);
+    if (evidence) out.pr_evidence = evidence;
     return out;
   },
 
