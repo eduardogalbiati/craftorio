@@ -159,9 +159,6 @@ async function renderSettings() {
   window.EngineSettings.render($('#set-engine')); // this computer or a remote engine: settings-engine.js
   window.Findings?.renderList($('#set-findings-list'));
   document.querySelectorAll('[data-setting]').forEach((el) => (el.checked = !!state.settings[el.dataset.setting]));
-  // #606: the new import's switch only with Developer mode on (applyDeveloperMode follows the switch)
-  const importRow = document.querySelector('[data-testid="settings-new-project-import-row"]');
-  if (importRow) importRow.hidden = !(typeof developerMode === 'function' && developerMode());
   const platform = $('#set-backlog-platform');
   platform.innerHTML = Object.entries(window.BACKLOG_PLATFORMS || {}).map(([id, p]) => `<option value="${id}">${esc(p.label)}${p.soon ? t('settings.backlog.sync_soon') : ''}</option>`).join('');
   platform.value = state.settings.backlogPlatform || window.Platforms.DEFAULT_PLATFORM;

@@ -43,7 +43,7 @@ next-steps), `build/roadmap` (board, items, stage-actions, releases, states, fin
 `ai/agents-and-oracle` (agents, oracle), `build/backlog` (board, local), `build/workflows`
 (repository, project). #606 added `build/project-wizard-import`, the full-screen import.
 
-The 47 suites (24 screen suites, 30 sub-suites of eight of them, and `shell/exploratory`):
+The 42 suites (24 screen suites, 25 sub-suites of eight of them, and `shell/exploratory`):
 
 - `ai/agents-and-oracle-agents`
 - `ai/agents-and-oracle-oracle`
@@ -57,13 +57,8 @@ The 47 suites (24 screen suites, 30 sub-suites of eight of them, and `shell/expl
 - `build/backlog-board`
 - `build/backlog-local`
 - `build/product-owner`
-- `build/project-wizard-analysis`
 - `build/project-wizard-import`
-- `build/project-wizard-new-project`
 - `build/project-wizard-next-steps`
-- `build/project-wizard-review`
-- `build/project-wizard-sources`
-- `build/project-wizard-workflows`
 - `build/projects`
 - `build/releases`
 - `build/roadmap-board`

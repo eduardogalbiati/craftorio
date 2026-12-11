@@ -33,13 +33,13 @@ const CREATED = {
 
 // ---- helpers ---------------------------------------------------------------------------------------------------
 
-/** The page with the import's switch on, over an engine that keeps the wizard saved; `state`: its onboarding state. */
+/** The page over an engine that keeps the wizard saved; `state`: its onboarding state. */
 async function engine({ state = READ, wizard = START, projects = [] } = {}) {
   const record = { wizard: W.clone(wizard), failSaves: 0 }; // failSaves: how many of the next saves are refused
   const answer = async () => ({ ...W.clone(state), wizard: W.clone(record.wizard) });
   const page = await loadPage({
     api: {
-      getSettings: async () => ({ setupDone: true, developerMode: true, newProjectImport: true, language: { interface: 'en' } }),
+      getSettings: async () => ({ setupDone: true, language: { interface: 'en' } }),
       listProjects: async () => W.clone(projects),
       onboardingAccounts: async () => [],
       onboardingRepos: async () => [],
@@ -134,18 +134,6 @@ test('#606 a new project the engine starts at "repository" with no picks goes to
   assert.equal(screen(page), 'understood');
   assert.equal(shown(page, 'project-wizard'), false, 'today\'s wizard stays closed');
 });
-
-for (const [what, wizard] of [
-  ['"repository" with picks', { step: 'repository', picks: { source: 'import', repository: APP_URL, name: 'App' }, finished: false }],
-  ['"analysis"', { step: 'analysis', picks: { source: 'import', repository: APP_URL, name: 'App' }, finished: false }],
-]) {
-  test(`#606 a project saved by today's wizard at ${what} opens in today's wizard`, { timeout: 30000 }, async () => {
-    const page = await engine({ wizard, projects: [PROJECT] });
-    await open(page, PID);
-    assert.equal(shown(page, 'project-wizard'), true, 'today\'s wizard is shown');
-    assert.equal(screen(page), null, 'the new import is closed');
-  });
-}
 
 // ---- leaving and coming back ------------------------------------------------------------------------------------------
 

@@ -18,7 +18,7 @@
 //   (setup-codex-models-warning, SetupModel.codexModelsWarning) when its account lacks the models Codex runs on and
 //   names the ones used instead; with no usable model its radio is off and it is never the default.
 // - First project: the projects, and New project opening the onboarding wizard (#643,
-//   the action openProjectWizard of fronts/build/views/projects/project-wizard.js, no button without
+//   the action openProjectWizard of fronts/build/views/projects/project-import.js, no button without
 //   it; opened by itself when there is none, over the Setup, which then leaves it the focus; the
 //   list is read again when it closes). Finish saves setupDone only, never
 //   settings.hiddenWorkflows (what a workspace hides from Start stays) nor simulationMode (#69, #215: the simulation is
@@ -323,23 +323,23 @@
     return `${list}<div class="row setup-row">${button}<span class="muted small">${t('setup.project.finish_help')}</span></div>`;
   }
 
-  // the wizard is the build front's action: without that front, no New project in the Setup
+  // the project import is the build front's action: without that front, no New project in the Setup
   const canNewProject = () => window.Actions.has('openProjectWizard');
 
   function newProject() {
     if (!canNewProject()) return false;
-    setup.onboarded = true; // #846: Finish then leaves the project's page the wizard opened, no Start drawer
+    setup.onboarded = true; // #846: Finish then leaves the project's page the import opened, no Start drawer
     window.Actions.call('openProjectWizard');
-    // the wizard has no callback: the list is read again when it closes (hidden)
-    const wizard = document.getElementById('project-wizard');
-    if (!wizard || typeof MutationObserver !== 'function') return true;
+    // the import has no callback: the list is read again when it closes (hidden)
+    const screen = document.getElementById('project-import');
+    if (!screen || typeof MutationObserver !== 'function') return true;
     const watch = new MutationObserver(async () => {
-      if (!wizard.hidden) return;
+      if (!screen.hidden) return;
       watch.disconnect();
       try { state.projects = await api.listProjects(); } catch { /* the list stays */ }
       if (setup.open && STEPS[setup.step].id === 'first-project') render();
     });
-    watch.observe(wizard, { attributes: true, attributeFilter: ['hidden'] });
+    watch.observe(screen, { attributes: true, attributeFilter: ['hidden'] });
     return true;
   }
 

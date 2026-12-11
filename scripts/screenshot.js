@@ -12,9 +12,9 @@
 //                      run-security (#203: a finished run's "Security notes"; --mode clean: none)
 //                      (default dashboard, the menu's Home (#255: the flow strip, "What needs you" and
 //                      "Today" on demo data; its Analytics tab: --view analytics; home-empty: Home in a
-//                      new workspace, no project and no run: how to start; onboarding (#644): the new-project
-//                      wizard over that Home, --mode start | repository | cloning | access-error | analysis |
-//                      review); projects: the Projects screen; roadmap: the
+//                      new workspace, no project and no run: how to start; onboarding (#644, #607): the
+//                      project import over that Home, --mode <its screen> (scripts/screenshot/views/onboarding.js));
+//                      projects: the Projects screen; roadmap: the
 //                      same as backlog --mode roadmap; the Supervisor's drawer: --view workflows --click
 //                      "[data-testid=supervisor-fab]"; an area's menu (#622): --click "#rail-automation"; oracle: Settings with the Oracle's drawer open from its
 //                      header button; Home shows its docked panel; nightwatch (#172): two
@@ -247,9 +247,7 @@ const VALUE_OPTIONS = {
   '--release-filter': 'releaseFilter',
   '--review': 'review',
   '--roadmap': 'roadmap',
-  '--source': 'source',
   '--stable': 'stable',
-  '--taken': 'taken',
 };
 
 function parseArgs(argv, views = VIEWS) {
@@ -517,8 +515,10 @@ function main() {
   }
 
   app.on('browser-window-created', (_e, win) => {
-    win.setMinimumSize(400, 300);
-    win.setContentSize(...args.size);
+    const resize = () => { if (!win.isDestroyed()) { win.setMinimumSize(400, 300); win.setContentSize(...args.size); } };
+    resize();
+    // the constructor sets the app's own minimum (1100 wide) after this event: a narrower --size is set again once it returned
+    setImmediate(resize);
     win.webContents.on('console-message', (ev) => { if (ev.level === 'error') console.log(`[renderer:error] ${ev.message}`); });
     // #263: the Agents window (opened from the main window with --agents-window) is the one captured;
     // #346: so is the Mockups editor window (opened by a view whose secondWindow(args) says so)

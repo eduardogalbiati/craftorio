@@ -1,10 +1,9 @@
 // #606 (new full-screen project import, part 1): acceptance tests, written before the code, on the real page
 // (packages/ui-kit/test/renderer-app-harness.js, through project-wizard-helpers.js). The contract assumed here
 // (runs/.../scratch/contract-606.md, design craftorio-docs/assets/issues/project-import/):
-// - the switch: with BOTH settings `developerMode` and `newProjectImport` on, every New project entry
-//   (window.ProjectWizard.open(), #btn-new-project) opens the new import (#project-import,
-//   window.ProjectImport = { open({ projectId? }), close() }) instead of today's wizard (#project-wizard);
-//   otherwise today's wizard opens as before;
+// - every New project entry (#btn-new-project; the other doors: project-import-doors-607.test.js) opens the new import
+//   (#project-import, window.ProjectImport = { open({ projectId? }), close() }), never the old wizard
+//   (#project-wizard), with no switch (#607);
 // - #project-import takes the whole window: not a dialog (no role="dialog", no aria-modal), `data-screen` on the
 //   root (choose | folder | reading | understood), one h1 per screen; Escape does not discard the import;
 // - choose: provider pills import-provider-github (first, selected) / import-provider-gitlab; #import-repo-filter
@@ -34,7 +33,7 @@ const W = require('../project-wizard-helpers');
 const M = require('../../../../packages/shared/onboarding-model.js');
 
 const PID = W.PID;
-const ON = { setupDone: true, developerMode: true, newProjectImport: true };
+const ON = { setupDone: true };
 const ACCOUNTS = [
   { provider: 'github', cli: 'gh', installed: true, signedIn: true, account: 'eduardogalbiati' },
   { provider: 'gitlab', cli: 'glab', installed: true, signedIn: true, account: 'eduardogalbiati' },
@@ -109,22 +108,20 @@ function pageWith({ settings = ON, projects = [], start = W.CLONING, api = {} } 
   });
 }
 
-// the page booted (in `lang`), New project opened (window.ProjectWizard.open())
+// the page booted (in `lang`), the import opened (window.ProjectImport.open())
 async function openedImport({ lang = 'en', ...opts } = {}) {
   const app = pageWith(opts);
   await app.boot();
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
-  app.run('window.ProjectWizard.open()');
+  app.run('window.ProjectImport.open()');
   await app.settle(20);
   return app;
 }
 
 // the root of the new import, never made by the test itself (a created element first, else one the page wired)
 const importRoot = (app) => app.created.find((e) => e.id === 'project-import') || app.elements.get('#project-import') || null;
-const wizardRoot = (app) => app.created.find((e) => e.id === 'project-wizard') || null;
 const isShown = (el) => !!el && el.hidden !== true && el.isConnected !== false && !('hidden' in (el.attrs || {})) && !el.classList?.contains?.('hidden');
 const importShown = (app) => isShown(importRoot(app));
-const wizardShown = (app) => isShown(wizardRoot(app));
 const importMarkup = (app) => W.markupOf(app, 'project-import');
 
 // an attribute of the root: set with setAttribute or through its dataset
@@ -212,37 +209,6 @@ async function correcting(app, key, text) {
   await W.clickRendered(app, btn, ['#project-import']);
   await app.settle(10);
   await typeInto(app, 'import-correct-input', text);
-}
-
-// ---- the switch ------------------------------------------------------------------------------------------------
-
-test('#606 switch on (developer mode + new import): ProjectWizard.open() shows #project-import, not #project-wizard', { timeout: 20000 }, async () => {
-  const app = await openedImport();
-  assert.equal(importShown(app), true, 'the new import (#project-import) is shown');
-  assert.equal(wizardShown(app), false, 'today\'s wizard is not shown');
-});
-
-test('#606 switch on: Projects › New project (#btn-new-project) opens #project-import', { timeout: 20000 }, async () => {
-  const app = pageWith();
-  await app.boot();
-  app.run("showView('projects')");
-  await app.settle(10);
-  await app.click('#btn-new-project');
-  await app.settle(20);
-  assert.equal(importShown(app), true, 'the new import is shown');
-  assert.equal(wizardShown(app), false, 'today\'s wizard is not shown');
-});
-
-for (const [what, settings] of [
-  ['newProjectImport off', { setupDone: true, developerMode: true, newProjectImport: false }],
-  ['developer mode off, newProjectImport on', { setupDone: true, developerMode: false, newProjectImport: true }],
-]) {
-  test(`#606 switch: ${what}: the page has window.ProjectImport, yet New project opens today's wizard`, { timeout: 20000 }, async () => {
-    const app = await openedImport({ settings });
-    assert.equal(typeof app.sandbox.ProjectImport?.open, 'function', 'window.ProjectImport is loaded by the page');
-    assert.equal(wizardShown(app), true, 'today\'s wizard (#project-wizard) is shown');
-    assert.equal(importShown(app), false, 'the new import is not shown');
-  });
 }
 
 // ---- the full screen -------------------------------------------------------------------------------------------

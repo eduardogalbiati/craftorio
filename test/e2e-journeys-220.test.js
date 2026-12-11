@@ -85,14 +85,15 @@ const TODAY = {
 };
 const SUITES = Object.keys(TODAY);
 
-// the @issue- tags each suite's scenarios carry on 2026-12-02
+// the @issue- tags each suite's scenarios carry on 2026-12-02; #37 left with the old New project dialog (#607): its
+// scenarios checked the Backlog card of the dialog's review step, which no longer exists
 const ISSUES = {
   'ai/agents-and-oracle': [76, 77, 184, 208, 240, 241, 244, 263, 274, 297, 309, 783],
   'ai/night-watch': [87, 214, 239, 278, 279, 335, 337],
   'analyser/reports-and-analyses': [139, 275, 280, 308, 360, 362, 383],
   'analyser/security': [49, 154, 155, 158, 159, 169, 170, 196, 203, 208, 255, 256],
   'build/artifacts': [185, 225, 466, 477, 556],
-  'build/backlog': [35, 37, 38, 39, 73, 90, 193, 194, 196, 207, 222, 236, 237, 238, 243, 253, 445, 630, 784],
+  'build/backlog': [35, 38, 39, 73, 90, 193, 194, 196, 207, 222, 236, 237, 238, 243, 253, 445, 630, 784],
   'build/product-owner': [26, 95, 160, 161, 162, 234, 242, 481, 609, 670, 785, 806],
   'build/projects': [354, 730, 741, 742],
   'build/releases': [46, 171, 224, 260, 290, 376, 436, 454, 489, 556],

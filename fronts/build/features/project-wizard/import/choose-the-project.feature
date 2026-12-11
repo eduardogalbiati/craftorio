@@ -1,20 +1,10 @@
 Feature: New project import › choosing the project: a GitHub repository, any git address, a folder, or nothing
-  With "New project import" turned on in Settings (shown in Developer mode only), every entry of today's project
-  wizard opens the new import instead: a screen that takes the whole window, not a dialog. Its first screen
+  Every New project entry opens the import: a screen that takes the whole window, not a dialog. Its first screen
   chooses the project: the account's GitHub repositories first (a filter, a pasted address keeps only that
   repository, one already in Craftorio shown but not chosen), the link of any git repository, a folder on this
   computer (it says whether the folder has git, has none, or does not exist), or an empty project. What goes wrong
   is said in the person's language, with a way to fix it. Everything can be done with the keyboard alone.
   GitHub's answers, the push permission and the access check come from the simulation's E2E hooks (no network).
-
-  # Without Developer mode the switch is not offered and does nothing: today's wizard opens as before
-  @screen-project-wizard-import @issue-606
-  Scenario: Without Developer mode, the new project import stays off and today's wizard opens
-    Given the app is open on a workspace that never turned on Simulation mode nor Developer mode
-    And the new project import is turned on
-    When I open the project wizard
-    Then the project wizard is open on its first step
-    And the new project import is not shown
 
   # @serial: the paste goes through the machine's clipboard, shared with every other scenario running at once.
   # The workspace's project "Notes" was imported from https://github.com/example/notes-606.
@@ -28,7 +18,6 @@ Feature: New project import › choosing the project: a GitHub repository, any g
       | example/notes-606     | 2026-11-15 |
       | e2e-owner/legacy-shop | 2026-11-13 |
     And the workspace has a project "Notes" imported into the folder "repos/notes-606"
-    And the new project import is turned on
     When I open the new project import
     And I filter my repositories by "NOTES" in the import
     Then the import's repository list shows, in order:
@@ -45,7 +34,6 @@ Feature: New project import › choosing the project: a GitHub repository, any g
   @screen-project-wizard-import @issue-606
   Scenario Outline: A folder on this computer says what it holds before going on: <what>
     Given the app is open
-    And the new project import is turned on
     And <folder> is ready to import
     When I open the new project import
     And I choose to use a folder on this computer in the import
@@ -65,7 +53,6 @@ Feature: New project import › choosing the project: a GitHub repository, any g
   @screen-project-wizard-import @issue-606
   Scenario: A new project from nothing says next to the name when the name is taken, and a free name creates it
     Given the app is open
-    And the new project import is turned on
     When I open the new project import
     And I choose to start an empty project in the import
     And I name the project "demo-app" in the import
@@ -78,8 +65,10 @@ Feature: New project import › choosing the project: a GitHub repository, any g
   @screen-project-wizard-import @issue-606
   Scenario Outline: A repository that <answer> is said in the person's language, and the address can be edited
     Given the app is open where GitHub says the repository I import <answer>
-    And the new project import is turned on, in "Português (Brasil)"
-    When I open the new project import
+    When I open "Settings" in the sidebar
+    And I open the "General" settings tab
+    And I choose "Português (Brasil)" as the "Interface" language
+    And I open the new project import
     And I import the repository "https://github.com/e2e-owner/missing-606" by its address
     Then the import says in "Português (Brasil)" why the repository could not be read, and lets me edit the address
     And the new project import is open on its "choose" screen
@@ -93,7 +82,6 @@ Feature: New project import › choosing the project: a GitHub repository, any g
   Scenario: A repository I cannot push to offers a fork or working locally, and working locally goes on to the reading
     Given the app is open where I can't push to the repositories I import
     And a local git repository is ready to import
-    And the new project import is turned on
     When I open the new project import
     And I import the local repository by its address
     Then the import offers to create a fork or to work locally
@@ -107,7 +95,6 @@ Feature: New project import › choosing the project: a GitHub repository, any g
       | repository            | updated    |
       | e2e-owner/shop-api    | 2026-11-19 |
       | e2e-owner/legacy-shop | 2026-11-13 |
-    And the new project import is turned on
     When I open the new project import
     And I choose the repository "e2e-owner/legacy-shop" with the keyboard only in the import
     Then the new project import is open on its "reading" screen

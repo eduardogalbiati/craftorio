@@ -137,17 +137,6 @@ When('I follow the link {string}', async ({ e2e }, text) => {
 // #741: the project dialog is gone; a project's settings (#472's toggles among them) are
 // project-settings.steps.js's.
 
-// #643: Projects › New project opens the project wizard (onboarding.steps.js).
-// data-testid="projects-empty": the Projects screen's empty state (no project yet), holding its own
-// "New project" button; the header's "New project" comes first in the screen (its page head).
-Then('the Projects screen says there is no project yet', async ({ e2e }) => {
-  await expect(projectsScreen(e2e.window).getByTestId('projects-empty')).toBeVisible({ timeout: LOAD_TIMEOUT });
-});
-
-When("I choose New project in the Projects screen's empty state", async ({ e2e }) => {
-  await projectsScreen(e2e.window).getByTestId('projects-empty').getByRole('button', { name: 'New project', exact: true }).click();
-});
-
 When("I choose New project in the Projects screen's header", async ({ e2e }) => {
   const screen = projectsScreen(e2e.window);
   await expect(screen).toBeVisible({ timeout: LOAD_TIMEOUT });
@@ -203,24 +192,23 @@ When('I open the settings of the project {string} from the Projects screen', asy
   await openSettingsFromCard(e2e.window, name);
 });
 
-// #846: the project page's "Start workflow", reached from the project's card, opens the Start panel on that
-// project (its Start button data-testid="start-workflow")
+// reached from the project's card
 When('I open the project {string} from the Projects screen and choose Start workflow', async ({ e2e }, name) => {
   await openFromCard(e2e.window, name);
-  const start = visible(projectPage(e2e.window).getByRole('button', { name: 'Start workflow', exact: true })).first();
-  await expect(start).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await start.click();
-  await expect(e2e.window.getByTestId('start-workflow')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await startFromPage(e2e.window);
 });
 
 // #27: the project page's own "Start workflow" (pt-BR "Iniciar workflow"), not a Projects card's; it opens the
 // Start panel on this project (its Start button data-testid="start-workflow"). The page's run list may offer a
 // second Start for the same project: the first visible one, in the page's header, is clicked.
-When('I choose Start workflow on the project page', async ({ e2e }) => {
-  const start = visible(projectPage(e2e.window).getByRole('button', { name: 'Start workflow', exact: true })).first();
+async function startFromPage(page) {
+  const start = visible(projectPage(page).getByRole('button', { name: 'Start workflow', exact: true })).first();
   await expect(start).toBeVisible({ timeout: LOAD_TIMEOUT });
   await start.click();
-  await expect(e2e.window.getByTestId('start-workflow')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(page.getByTestId('start-workflow')).toBeVisible({ timeout: LOAD_TIMEOUT });
+}
+When('I choose Start workflow on the project page', async ({ e2e }) => {
+  await startFromPage(e2e.window);
 });
 
 Then('the settings of the project {string} are open', async ({ e2e }, name) => {

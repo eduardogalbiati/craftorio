@@ -7,18 +7,17 @@ Feature: In simulation, a project with no repository gets its first issue in its
 
   # Until #38 Create + roadmap only said "Preview (simulated): nothing was filed…", the Backlog stayed at 0 and the
   # Roadmap empty, and a simulated issue run ended with no issue filed. A request of eight words or more gets a
-  # simulated draft at once.
-  @issue-38
+  # simulated draft at once. #607: the empty project is created through the full-screen import.
+  @issue-38 @issue-607
   Scenario: The Product Owner's Create + roadmap gives a new project with no repository a simulated issue on a roadmap stage, which runs as a simulation
     Given the app is open
-    When I open the project wizard
-    And I choose to create a new project in the wizard
-    And I name the new project "Garden Log"
-    And I go to the next step of the wizard
-    Then the wizard is on its "analysis" step
-    When I go to the next step of the wizard
-    Then the wizard is on its "review" step
-    When I finish the wizard
+    When I open the new project import
+    And I choose to start an empty project in the import
+    And I name the project "Garden Log" in the import
+    And I create the empty project in the import
+    And I confirm what the import understood
+    And I go on with every answer already marked in the import
+    And I activate the project in the import
     Then the project page of "Garden Log" is open
     When I click "Open the PO" in the Next steps card
     Then the Product Owner's chat is open on "Register an issue" for the project "Garden Log"

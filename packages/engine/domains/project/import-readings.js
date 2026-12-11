@@ -6,7 +6,7 @@
 // - read(id, { folder }) → Promise<{ facts: [{ key, value, where }] }>: `key` a fact of
 //   @craftorio/shared/import-rules-data.js FACT_VALUES when the reading gives one (history: history, people, landing;
 //   branches: testBranch, releaseBranches, baseBranch, releaseBranch; ci: ci, mainPublishes, tagPublishes, versions,
-//   rc, the release analysis' rules, domains/releases/release-analysis.js; tests; sensitive), another name for what the
+//   rc, the release analysis' rules, domains/releases/release-analysis.js; tests: tests, online (#607, below); sensitive), another name for what the
 //   rules do not read (the docs: readme, contributing, aiInstructions; secretsFile); `where` where it was seen: a file
 //   or folder relative to the project ("package.json", "src/payments") or the git source ("git log", "git branch").
 //   Never rejects: a folder without git or without the file gives no fact, or a fact saying none. The docs (README,
@@ -42,7 +42,7 @@ const { testsKindOf } = require('./project-run-defaults');
 
 const READINGS = ['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'];
 
-// the reading each fact of the rules comes from; the facts of none (folder, remote, canPush, online; previews and
+// the reading each fact of the rules comes from; the facts of none (folder, remote, canPush; previews and
 // testBranchPublishes, no reading tells them) are known before the clone or asked
 const FACT_READING = {
   baseBranch: 'branches',
@@ -50,6 +50,7 @@ const FACT_READING = {
   history: 'history',
   landing: 'history',
   mainPublishes: 'ci',
+  online: 'tests',
   people: 'history',
   rc: 'ci',
   releaseBranch: 'branches',
@@ -148,17 +149,26 @@ async function readCi(/** @type {string} */ folder) {
   ];
 }
 
-// tests: unit, unit+e2e or none (project-run-defaults.js testsKindOf)
+// tests: unit, unit+e2e or none (project-run-defaults.js testsKindOf); #607 online: no, for a package made to be
+// published (package.json not private, with publishConfig): the import then asks how people receive a new version. Nothing
+// else says it: a project that may be online gives no such fact
 async function readTests(/** @type {string} */ folder) {
   const { tests, files } = testsKindOf(folder, isRepo(folder) ? await git(folder, ['ls-files']) : null);
-  return [fact('tests', tests, await testsWhere(folder, files))];
+  const pkg = await packageOf(folder);
+  return [
+    fact('tests', tests, testsWhere(pkg, files)),
+    ...(pkg?.publishConfig && pkg.private !== true ? [fact('online', false, 'package.json')] : []),
+  ];
+}
+
+/** The project's package.json, or null. @returns {Promise<any>} */
+async function packageOf(/** @type {string} */ folder) {
+  try { return JSON.parse(await fs.promises.readFile(path.join(folder, 'package.json'), 'utf8')); } catch { return null; }
 }
 
 // where the tests were seen: package.json's test script, else the first test file, else the project
-async function testsWhere(/** @type {string} */ folder, /** @type {any} */ files) {
-  try {
-    if (JSON.parse(await fs.promises.readFile(path.join(folder, 'package.json'), 'utf8'))?.scripts?.test) return 'package.json';
-  } catch { /* no package.json, or not JSON */ }
+function testsWhere(/** @type {any} */ pkg, /** @type {any} */ files) {
+  if (pkg?.scripts?.test) return 'package.json';
   const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && hasTestFiles(f));
   return first || '.';
 }

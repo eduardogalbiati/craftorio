@@ -160,7 +160,7 @@ test('#177 projects:create records a plain folder as a ready, non-git project', 
 test('#177 projects:inputHints gives a Node project\'s run defaults: npm test, its lint script as a check', LIMIT, async () => {
   await nodeProject();
   assert.deepEqual(await call('projects:inputHints', 'node'), {
-    language: 'js', branches: [], defaultBranch: null, detectedKind: 'backend',
+    language: 'js', branches: [], branchList: [], defaultBranch: null, detectedKind: 'backend',
     runDefaults: {
       kind: 'backend', ci: null, variant: null, mode: null, test_order: null, language: 'js', base_branch: null,
       test_command: 'npm test', check_command: '', check_commands: ['npm run lint'], check_rewrites: [],
@@ -173,7 +173,7 @@ test('#177 projects:inputHints gives a Node project\'s run defaults: npm test, i
 test('#177 projects:inputHints of an empty folder: no language, kind or command, screenshots of the changed screens', LIMIT, async () => {
   await emptyProject();
   assert.deepEqual(await call('projects:inputHints', 'empty'), {
-    language: null, branches: [], defaultBranch: null, detectedKind: null,
+    language: null, branches: [], branchList: [], defaultBranch: null, detectedKind: null,
     runDefaults: {
       kind: null, ci: null, variant: null, mode: null, test_order: null, language: null, base_branch: null,
       test_command: '', check_command: '', check_commands: [], check_rewrites: [],
