@@ -174,6 +174,7 @@
   // The write-doc run of a document → its startRun answer { runId }; folder: the project's (none: left out)
   async function runWriter(projectId, folder, { item, doc, title, writers, prompt, issue, interview }) { // #333 interview: the composer's way to start
     const inputs = { ...(folder ? { project_path: folder } : {}), item, document: doc, title: title || item, ...(writers ? { writers } : {}), ...(prompt ? { prompt } : {}), ...(interview === true ? { interview: true } : {}) };
+    if (language.preferred() === 'pt') inputs.docs_translation = 'pt-BR'; // #580 the person reads documents in pt-BR: the writer keeps the translation
     // the run starts from and merges into the project's default branch (main, master, develop…)
     const hints = await api.projectInputHints?.(projectId).catch(() => null);
     if (hints?.defaultBranch) inputs.base_branch = hints.defaultBranch; // an issue's run records it (run.issues)

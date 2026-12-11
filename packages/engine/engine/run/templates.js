@@ -205,7 +205,7 @@ tpl.addFilter('build_command', (dir, command) => String(command || '').trim() ||
 // - `project_script(name)`: `npm run <name>` when its package.json has that script, else '';
 // - `screenshot_command`: its screenshot command (screenshot-step.js screenshotCommand), else '';
 // - `doc_translation(dir)` on a write-doc run's inputs: the label of the translation its documents keep (work-item.js
-//   docsTranslation: declared in the manifest's `docs`, or the item has one), else ''.
+//   docsTranslation: declared in the manifest's `docs`, the run's `docs_translation` input, or the item has one), else ''.
 //   {% set language = worktree_dir | declared_language %}{% if language %}… in {{ language }}{% endif %}
 const folderOf = (dir) => (dir && fs.existsSync(String(dir)) ? String(dir) : null);
 const languageLabel = (tag) => (tag ? Language.labelOf(Language.repositoryCode(tag)) : '');
@@ -226,7 +226,7 @@ tpl.addFilter('commit_style', (dir) => (folderOf(dir) ? commitConvention(String(
 tpl.addFilter('screenshot_command', (dir) => (folderOf(dir) ? require('../screenshot-step').screenshotCommand(String(dir)) || '' : ''));
 tpl.addFilter('doc_translation', (inputs, dir) => {
   const i = inputs && typeof inputs === 'object' ? inputs : {};
-  return languageLabel(docsTranslation({ project: folderOf(i.project_path) || folderOf(dir), docs: folderOf(dir) || folderOf(i.project_path), folder: i.docs_folder, item: i.item, doc: i.document }));
+  return languageLabel(docsTranslation({ project: folderOf(i.project_path) || folderOf(dir), docs: folderOf(dir) || folderOf(i.project_path), folder: i.docs_folder, item: i.item, doc: i.document, wanted: i.docs_translation }));
 });
 // the repository's last tags, newest first, one per line; with a `prefix` (#46), only that product's: the prefix, then a number
 tpl.addFilter('git_tags', (dir, n = 5, /** @type {string | null} */ prefix = null) => gitOut(dir, ['tag', '--sort=-creatordate', '--list']).split('\n').filter(Boolean)
