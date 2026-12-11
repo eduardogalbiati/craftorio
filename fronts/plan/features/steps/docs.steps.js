@@ -83,17 +83,6 @@ const demoFolder = (e2e) => {
   return folder;
 };
 
-// what "no issue filed, no build started" compares against: the project's backlog and the runs folder
-function workSnapshot(e2e) {
-  const ws = path.join(e2e.scratch, 'workspace');
-  const backlogFile = path.join(ws, 'backlog', `${e2e.project.id}.json`);
-  const runsDir = path.join(ws, 'runs');
-  return {
-    backlog: fs.existsSync(backlogFile) ? fs.readFileSync(backlogFile, 'utf8') : null,
-    runs: fs.existsSync(runsDir) ? fs.readdirSync(runsDir).sort() : [],
-  };
-}
-
 // #264 a draft keeps the inline YAML comment the writer's template gives its status line (as the
 // project's own docs/work/*/intent.md do): the app shows the status without it
 const STATUS_COMMENT = { draft: '          # the owner\'s decisions: accepted, or back to the writer' };
@@ -256,24 +245,20 @@ When('I select a passage of the {string} section', async ({ e2e }, section) => {
   await expect(editor(page).getByTestId('doc-selection-chip')).toBeVisible();
 });
 
-// #328 the selected passage offers "Apply now" and "Queue" (docs-selection-actions): asking the writer chooses Apply
-// now; "I queue … for the selected passage" chooses Queue and the request waits in the writer's queue (its passage
-// remembered for "the writer's queue holds …"); ", and the writer starts applying it" returns once the request is
-// sent, without waiting for the writer's reply (the run's moment is checked meanwhile)
-When(/^I (?:ask the writer "([^"]*)" about|queue "([^"]*)" for) the selected passage(, and the writer starts applying it)?$/, async ({ e2e }, asked, queued, starting) => {
+// #328 the selected passage offered "Apply now" and "Queue" (docs-selection-actions); #566 they left the screen: one
+// "Ask" (agent-chat-send), a request made while the writer or the reviewer is busy waiting by itself in "Your requests"
+// (docs-writer-queue). ", and the request waits": the request is asked while the run is busy and waits there (its
+// passage remembered for "my waiting requests hold …"); ", and the writer starts applying it" returns once the request
+// is sent, without waiting for the writer's reply (the run's moment is checked meanwhile)
+When(/^I ask the writer "([^"]*)" about the selected passage(?:(, and the writer starts applying it)|(, and the request waits))?$/, async ({ e2e }, request, starting, waits) => {
   const page = e2e.window;
-  const request = queued || asked;
   const actions = page.getByTestId('docs-selection-actions');
-  if (queued || await actions.isVisible()) {
-    const choice = actions.getByRole('button', { name: queued ? 'Queue' : 'Apply now', exact: true });
-    await expect(choice).toBeEnabled({ timeout: RUN_TIMEOUT });
-    await choice.click();
-  }
+  await expect(actions.getByRole('button', { name: /^\s*(Apply now|Queue)\s*$/ }), 'no "Apply now" / "Queue" on the selection (#566)').toHaveCount(0);
   const input = chat(page).getByTestId('agent-chat-input');
   await input.fill(request);
   const send = chat(page).getByTestId('agent-chat-send');
   await expect(send).toBeEnabled();
-  if (queued) {
+  if (waits) {
     e2e.queuedPassages = { ...e2e.queuedPassages, [request]: e2e.docBefore };
     await send.click();
     await expect(queueItem(page, request)).toHaveCount(1, { timeout: RUN_TIMEOUT });
@@ -305,9 +290,10 @@ async function inGitView(page, check) {
   if (back) await tabs.and(page.locator(`[data-docs-tab="${back}"]`)).click();
 }
 
+// #566 TURN_TIMEOUT: a request that waited while the reviewer read (slow simulated turns) is applied after the review
 Then('the changes by request show the change {string}', async ({ e2e }, request) => {
   await inGitView(e2e.window, async () => {
-    await expect(change(e2e.window, request)).toHaveCount(1, { timeout: RUN_TIMEOUT });
+    await expect(change(e2e.window, request)).toHaveCount(1, { timeout: TURN_TIMEOUT });
     await expect(change(e2e.window, request)).toBeVisible();
   });
 });
@@ -329,9 +315,12 @@ Then('the document has {int} unreviewed change(s)', async ({ e2e }, n) => {
 // #328 ", and the reviewer starts reading": returns once the run is in its reviewer-reading moment, before the
 // review is over (a request can be queued meanwhile); the moment seen at the review after the draft is forgotten
 // first, so this one is the new review's (TURN_TIMEOUT: the run moments' scenario plays slow simulated turns)
+// #566 "Review again" is a quiet link beside the review's score once the text changed (docs-review-again, found in the
+// editor, no longer only in the bar); when the review failed it is the main button itself (docs-next-step), with the
+// quiet "Go on without a review" in the bar beside it (found by its name)
 const BAR_SECONDARY = { 'Review again': 'docs-review-again' };
 const barButton = (page, name) => (BAR_SECONDARY[name]
-  ? nextStepBar(page).getByTestId(BAR_SECONDARY[name])
+  ? editor(page).getByTestId(BAR_SECONDARY[name])
   : nextStepBar(page).getByRole('button', { name, exact: true }));
 
 When(/^I choose "([^"]*)" in the next step bar(, and the reviewer starts reading)?$/, async ({ e2e }, name, reading) => {
@@ -349,11 +338,11 @@ When(/^I choose "([^"]*)" in the next step bar(, and the reviewer starts reading
     return;
   }
   await expect(button).toHaveCount(0, { timeout: TURN_TIMEOUT });
-  // #329 the new review's verdict is shown and the next step bar's button is the person's again (#384 the sign-off,
-  // waiting for the new review's notes while one is open); the gate's doc-gate-accept is no longer repeated outside the bar
-  await expect(reviewVerdict(page)).toBeVisible({ timeout: TURN_TIMEOUT });
+  // #329 the new review's score is shown (#566 not after "Go on without a review": the document goes on with none) and
+  // the main button is the person's again (#566 "Apply the N recommended" while the new review's notes are open)
+  if (BAR_SECONDARY[name]) await expect(reviewVerdict(page)).toBeVisible({ timeout: TURN_TIMEOUT });
   await expect(primaryAction(page)).toHaveCount(1, { timeout: TURN_TIMEOUT });
-  await expect.poll(async () => (await primaryAction(page).isEnabled()) || (await nextStepBar(page).getByTestId('docs-apply-notes').count()) > 0, { timeout: TURN_TIMEOUT, message: 'the next step is for the person again' }).toBe(true);
+  await expect(primaryAction(page)).toBeEnabled({ timeout: TURN_TIMEOUT });
 });
 
 // #331 "N" in a plan's accept ("Accept the plan and create N issues") is the number of issues its sign-off lists
@@ -370,9 +359,6 @@ When('I choose {string} at the approval gate', async ({ e2e }, label) => {
   const action = listed ? withCount(label, listed) : label;
   await expect(gate).toBeEnabled({ timeout: TURN_TIMEOUT });
   await expect(gate).toHaveAccessibleName(action, { timeout: TURN_TIMEOUT });
-  // #366 what "no issue filed, no build started" compares against, taken right before the accept (it was taken at
-  // "Send to review", gone)
-  if (e2e.project) e2e.docWorkBefore = workSnapshot(e2e);
   if (listed) await recordSignoffCreating(e2e.window); // #376 the creating line is read from the click on
   await gate.click();
 });
@@ -405,7 +391,12 @@ const primaryAction = (page) => nextStepBar(page).getByTestId('docs-next-step');
 // decisions" on the last open one); the bar keeps the document's next step ("Go to the Spec" / "Go to the Plan"), off
 // with its reason while decisions or review notes are open; ', with "Apply 1 note" beside it and no "Review again"':
 // the ghost beside it, enabled, and no button so named
-Then(/^the (document's primary action|document's record button|decision card's step) reads "([^"]*)"(?:, disabled with the reason "([^"]*)")?(?:, with (no )?"([^"]*)"(?: (?:or|and) "([^"]*)")? beside it(?: and no "([^"]*)")?|, "([^"]*)" waiting with the reason "([^"]*)")?(?:, its status "([^"]*)")?$/, async ({ e2e }, which, label, reason, none, first, second, absent, waiting, waitWhy, status) => {
+// #566 the main button of each state: "Apply the N recommended" (N the count of recommended notes and questions, its
+// status "N left"), "Approve the intent and write the spec", "Approve the spec and write the plan", "Approve the plan
+// and create N issues", "Review again" (the review failed; its status "The draft is whole", "Go on without a review"
+// quiet beside it). ', no toast over it': no toast shown (data-testid="toast") covers the main button (the 1366×768
+// window, where "Approval waiting" covered the bar)
+Then(/^the (document's primary action|document's record button|decision card's step) reads "([^"]*)"(?:, disabled with the reason "([^"]*)")?(?:, with (no )?"([^"]*)"(?: (?:or|and) "([^"]*)")? beside it(?: and no "([^"]*)")?|, "([^"]*)" waiting with the reason "([^"]*)")?(?:, its status "([^"]*)")?(, no toast over it)?$/, async ({ e2e }, which, label, reason, none, first, second, absent, waiting, waitWhy, status, noToast) => {
   const page = e2e.window;
   if (which === 'document\'s record button') {
     const record = decisionsRecord(page);
@@ -438,6 +429,15 @@ Then(/^the (document's primary action|document's record button|decision card's s
   // #384 "N" in a plan's sign-off ("Accept the plan and create N issues") stands for its issues' count
   const named = /\bN\b/.test(label) ? new RegExp(`^${label.split(/\bN\b/).map(escapeRe).join('\\d+')}$`) : label;
   await expect(primary).toHaveAccessibleName(named, { timeout: RUN_TIMEOUT });
+  if (noToast) {
+    const button = await boxOf(primary, 'the main button');
+    for (const toast of await page.getByTestId('toast').filter({ visible: true }).all()) {
+      const t = await toast.boundingBox();
+      if (!t) continue;
+      const covers = t.x < button.x + button.width && button.x < t.x + t.width && t.y < button.y + button.height && button.y < t.y + t.height;
+      expect(covers, `the toast "${normalised(await toast.textContent())}" covers the main button`).toBe(false);
+    }
+  }
   const missing = none ? [first, second] : [absent];
   for (const name of missing.filter(Boolean)) {
     await expect(page.getByRole('main').getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
@@ -488,6 +488,99 @@ When(/^I click the (document's primary action|document's record button|decision 
   await expect(confirm).toBeHidden();
 });
 
+// ---- #566: one flow from the idea to the Roadmap (craftorio-docs assets/issues/documents-simple-flow) -----------------
+// Assumes these data-testids (the developer adds them; the unit tests use the same):
+//   doc-step-state         in each doc-step of the editor's top (Intent · Spec · Plan · Roadmap, a control each), its
+//                          state in words; the doc-step's data-state carries it (#376's done | current | skipped | pending,
+//                          and the flow's own: writing, reviewing, notes, ready, review-failed, ...)
+//   docs-more-menu         (#332) the editor's ⋯ menu button (aria-expanded; its name holds "More", e.g. "More options"),
+//                          its items in docs-more-items (role menuitem): "Pause this document", "Details" (docs-more-details:
+//                          the approval's details and the issues' language), "View the original …", ...
+//   docs-note-more         a review note's ⋯ (aria-expanded), holding its "Edit" (docs-note-edit)
+//   docs-review-again      "Review again", a quiet link beside the review's score once the text changed
+//   docs-next-step         (#325) the one main button; absent while the writer writes or the reviewer reads, and on an
+//                          approved step shown from the top; docs-next-step-status its line ("1 left", "The draft is whole")
+//   docs-writer-queue      (#328) now "Your requests": the requests that wait while the writer or the reviewer is busy
+//   toast                  a toast (packages/ui-kit), never over the main button
+
+// no main button (the writer writes, the reviewer reads, an approved step only shown): the screen says what is the case
+Then('the document offers no main button, the screen saying {string}', async ({ e2e }, said) => {
+  const page = e2e.window;
+  await expect(editor(page)).toContainText(said, { ignoreCase: true, timeout: RUN_TIMEOUT });
+  await expect(primaryAction(page).filter({ visible: true }), 'no main button').toHaveCount(0);
+});
+
+// the whole path by keyboard: Tab (from no focus) reaches the main button, its focus visible, and Enter presses it
+When('I reach the document\'s primary action with Tab and press Enter', async ({ e2e }) => {
+  const page = e2e.window;
+  const primary = primaryAction(page);
+  await expect(primary).toBeEnabled({ timeout: TURN_TIMEOUT });
+  await page.evaluate(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); });
+  const focused = () => primary.evaluate((el) => el === document.activeElement);
+  let reached = await focused();
+  for (let i = 0; i < 80 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await focused();
+  }
+  expect(reached, 'Tab reaches the main button').toBe(true);
+  const ring = await primary.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || (!!s.boxShadow && s.boxShadow !== 'none');
+  });
+  expect(ring, 'the focus on the main button is visible').toBe(true);
+  await page.keyboard.press('Enter');
+});
+
+// the words that left the screen (#566): not in its text, nor in a control's name, tooltip or placeholder; the
+// document itself (the reader's frame) is the writer's text and is not read. A word matches whole, case aside, its
+// space or hyphen either way ("sign-off" also finds "Sign off" and "signoff")
+Then('the Documents screen shows none of the words {string}', async ({ e2e }, list) => {
+  const main = e2e.window.getByRole('main');
+  await expect(editor(e2e.window)).toBeVisible({ timeout: RUN_TIMEOUT });
+  const said = await main.evaluate((root) => {
+    const texts = [root.innerText];
+    for (const el of root.querySelectorAll('[aria-label], [title], [placeholder]')) {
+      texts.push(el.getAttribute('aria-label') || '', el.getAttribute('title') || '', el.getAttribute('placeholder') || '');
+    }
+    return texts.join('\n');
+  });
+  for (const word of listOf(list)) {
+    const re = new RegExp(`(^|[^\\p{L}])${escapeRe(word).replace(/[- ]/g, '[- ]?')}([^\\p{L}]|$)`, 'iu');
+    expect(said.match(re)?.[0] || null, `the screen does not say "${word}"`).toBeNull();
+  }
+});
+
+// the editor's ⋯ menu holds the quiet actions (#566): opened, each item named; closed again with Escape
+Then('the editor\'s ⋯ menu offers {string}', async ({ e2e }, names) => {
+  const page = e2e.window;
+  const menu = editor(page).getByTestId('docs-more-menu');
+  await expect(menu).toBeVisible({ timeout: RUN_TIMEOUT });
+  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  const items = page.getByTestId('docs-more-items');
+  for (const name of listOf(names)) {
+    await expect(items.getByRole('menuitem', { name, exact: true }).or(items.getByRole('button', { name, exact: true })).first(), `the ⋯ menu offers "${name}"`).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+});
+
+// a document waiting for me, from Home's "What needs you" (features/steps/home.steps.js: home-needs-you, home-needs-item):
+// its one action opens the document (the editor), not the run screen
+When('I open the document {string} waiting for me in "What needs you" on Home', async ({ e2e }, title) => {
+  const entry = e2e.window.getByTestId('home-needs-you').getByTestId('home-needs-item').filter({ hasText: title }).first();
+  await expect(entry).toBeVisible({ timeout: RUN_TIMEOUT });
+  await entry.getByRole('button').first().click();
+});
+
+// The review that fails, in simulation: the reviewer's turns time out (providers.js sequences.timeouts: { review: 2 },
+// both attempts of write-doc's retry.max_attempts). Assumes a seam the developer adds: the Documents screen passes
+// window.e2eDocsMockSequences, when set, as the mockSequences of its next simulated write-doc run (once), the way
+// agent-providers.steps.js passes mockSequences to window.api.startRun. No other way reaches a failed review today.
+Given('the simulated reviewer fails the next document\'s review', async ({ e2e }) => {
+  await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { review: 2 } }; });
+});
+
 // #264 the editor's head names the folder the document really is in (the project's documents folder,
 // docs/work/ by default, intents/ in a project that keeps them there), and the current step's status badge
 // reads the status alone, without the inline YAML comment of its front matter line. #261: the status is shown
@@ -500,19 +593,20 @@ Then('the editor names the document\'s folder {string} and its status {string}, 
   await expect(badge).not.toContainText('#');
 });
 
-// #261 the six stage steps keep one fixed size: the open one (aria-current="step") is as wide as the others,
+// #261 the stage steps keep one fixed size: the open one (aria-current="step") is as wide as the others,
 // whatever its document's status, none overlaps the next, and none holds the status badge
-Then('the document\'s six stages have the same width, the open one included', async ({ e2e }) => {
+// #566 four steps on top (Intent · Spec · Plan · Roadmap), no longer the six SDLC stages
+Then('the document\'s four steps on top have the same width, the open one included', async ({ e2e }) => {
   const steps = editor(e2e.window).getByTestId('doc-stepper').getByTestId('doc-step');
-  await expect(steps).toHaveCount(6);
+  await expect(steps).toHaveCount(4);
   const stepper = editor(e2e.window).getByTestId('doc-stepper');
   await expect(stepper.locator('[aria-current="step"]')).toHaveCount(1);
   await expect(stepper.getByTestId('doc-status')).toHaveCount(0);
   const boxes = [];
-  for (let i = 0; i < 6; i++) boxes.push(await steps.nth(i).boundingBox());
+  for (let i = 0; i < 4; i++) boxes.push(await steps.nth(i).boundingBox());
   const widths = boxes.map((b) => Math.round(b.width));
   expect(Math.max(...widths) - Math.min(...widths), `step widths: ${widths.join(', ')}`).toBeLessThanOrEqual(1);
-  for (let i = 1; i < 6; i++) expect(boxes[i].x, `step ${i + 1} overlaps step ${i}`).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
+  for (let i = 1; i < 4; i++) expect(boxes[i].x, `step ${i + 1} overlaps step ${i}`).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
 });
 
 // #376: the signed-off spec no longer offers the old cards (the plan's sign-off is the one accept that files issues)
@@ -525,16 +619,7 @@ Then('the document offers neither {string} nor {string}', async ({ e2e }, first,
   }
 });
 
-Then('no issue was filed and no build was started', async ({ e2e }) => {
-  const before = e2e.docWorkBefore;
-  expect(before, 'the work was recorded before the review').toBeTruthy();
-  const now = workSnapshot(e2e);
-  expect(now.backlog, 'the project\'s backlog is unchanged').toBe(before.backlog);
-  expect(now.runs, 'no new run was started').toEqual(before.runs);
-  if (e2e.docItem) expect(fs.existsSync(path.join(e2e.docItem.dir, 'plan.md')), 'the Build wrote no plan.md').toBe(false);
-  // the Product Owner's proposal is not open either: it waits for "Create epic and phase issues"
-  await expect(e2e.window.getByRole('dialog')).toHaveCount(0);
-});
+// #566 "no issue was filed and no build was started" left with the spec's sign-off: approving the spec writes the plan
 
 // ---- #671: the screens as in the mockups (docs/work/write-doc/images/mock-1..5.jpg, living-doc.jpg) ----
 // Assumes the data-testids of the #671 contract: doc-stepper with six doc-step (aria-current="step" on the
@@ -579,15 +664,29 @@ Then('the Documents screen looks like the baseline {string}', async ({ e2e }, na
   await expect(e2e.window).toHaveScreenshot(name);
 });
 
-Then('the document\'s stages are {string} with {string} open', async ({ e2e }, names, open) => {
-  const steps = editor(e2e.window).getByTestId('doc-stepper').getByTestId('doc-step');
+// #566 ", each with its state": each step on top shows its state in words (doc-step-state, e.g. "Writing", "Being
+// reviewed", "4 left", "Ready to approve", "Approved", "Review failed") and carries it in data-state
+const docSteps = (page) => editor(page).getByTestId('doc-stepper').getByTestId('doc-step');
+Then(/^the document's stages are "([^"]*)" with "([^"]*)" open(, each with its state)?$/, async ({ e2e }, names, open, withState) => {
+  const steps = docSteps(e2e.window);
   const expected = listOf(names);
-  await expect(steps).toHaveCount(expected.length);
+  await expect(steps).toHaveCount(expected.length, { timeout: RUN_TIMEOUT });
   for (const [i, name] of expected.entries()) {
     await expect(steps.nth(i)).toContainText(name);
-    if (name === open) await expect(steps.nth(i)).toHaveAttribute('aria-current', 'step');
+    if (name === open) await expect(steps.nth(i)).toHaveAttribute('aria-current', 'step', { timeout: RUN_TIMEOUT });
     else await expect(steps.nth(i)).not.toHaveAttribute('aria-current', 'step');
+    if (!withState) continue;
+    await expect(steps.nth(i), `the step "${name}" has its state`).toHaveAttribute('data-state', /\S/);
+    await expect(steps.nth(i).getByTestId('doc-step-state'), `the step "${name}" says its state`).toHaveText(/\S/);
   }
+});
+
+// #566 a step on top is a control: an approved one only shows its document (nothing changes, nothing is lost)
+When('I open the {string} step on top', async ({ e2e }, name) => {
+  const step = docSteps(e2e.window).filter({ hasText: name }).first();
+  await expect(step).toBeEnabled({ timeout: RUN_TIMEOUT });
+  await step.click();
+  await expect(step).toHaveAttribute('aria-current', 'step', { timeout: RUN_TIMEOUT });
 });
 
 // #376 a stage's state on the editor's stepper: each doc-step carries data-state (done | current | skipped | pending);
@@ -618,17 +717,20 @@ Then('the editor offers no language tabs', async ({ e2e }) => {
   await expect(ed.getByRole('button', { name: languageName })).toHaveCount(0);
 });
 
-const WRITER_CONTROLS = { 'Apply now': 'doc-apply-now', Queue: 'doc-queue', 'Attach image': 'doc-attach-image' };
+// #566 "Apply now" and "Queue" (doc-apply-now, doc-queue) left the panel: one "Ask" (the chat's send, agent-chat-send,
+// which read "Send") and "Attach image"
+const WRITER_CONTROLS = { Ask: 'agent-chat-send', 'Attach image': 'doc-attach-image' };
 
-Then('the writer panel offers {string}, {string} and {string}', async ({ e2e }, a, b, c) => {
+Then('the writer panel offers {string} and {string}', async ({ e2e }, a, b) => {
   const panel = editor(e2e.window).getByTestId('doc-writer-panel');
   await expect(panel).toBeVisible();
-  for (const name of [a, b, c]) {
+  for (const name of [a, b]) {
     const testId = WRITER_CONTROLS[name];
     const control = testId ? panel.getByTestId(testId) : panel.getByRole('button', { name, exact: true });
     await expect(control).toBeVisible();
-    await expect(control).toContainText(name);
+    await expect(control).toHaveAccessibleName(new RegExp(`^\\s*${escapeRe(name)}\\b`));
   }
+  await expect(panel.getByTestId(/^doc-(apply-now|queue)$/), 'no "Apply now" / "Queue"').toHaveCount(0);
 });
 
 // a toast (e.g. "Approval waiting") goes away by itself: the baseline waits for it, so it never covers the bar
@@ -668,7 +770,9 @@ async function showNotes(page) {
   if (!(await fold.evaluate((d) => d.open))) await fold.locator('summary').click();
   await expect(fold).toHaveJSProperty('open', true);
 }
-const NOTE_ACTIONS = { Apply: 'docs-note-apply', Edit: 'docs-note-edit', Discard: 'docs-note-discard' };
+// #566 one word per act: "Discard" reads "Leave as it is" (its data-testid kept, docs-note-discard); "Edit" moved to
+// the note's ⋯ (docs-note-more, aria-expanded), opened first when the button is not shown
+const NOTE_ACTIONS = { Apply: 'docs-note-apply', Edit: 'docs-note-edit', 'Leave as it is': 'docs-note-discard' };
 // the hue ranges (0-360) of each quality's colour (red wraps around 0); amber (hue 30-60) is never one of them
 const QUALITY_HUES = { good: [[90, 170]], acceptable: [[200, 260]], weak: [[340, 360], [0, 20]] };
 
@@ -696,7 +800,7 @@ Then(/^the review verdict (?:reads "([^"]*)" out of 10 and "([^"]*)", coloured a
   const verdict = reviewVerdict(e2e.window);
   await expect(verdict).toBeVisible({ timeout: RUN_TIMEOUT });
   if (score == null) { // an unmatched group: null (playwright-bdd) or undefined
-    await expect(verdict).toContainText(/\d(\.\d+)?\s*\/\s*10/);
+    await expect(verdict).toContainText(/\d(\.\d+)?\s*(\/|of)\s*10/);
     const mark = verdict.getByTestId('docs-review-stale');
     if (stale) {
       await expect(mark).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -708,8 +812,9 @@ Then(/^the review verdict (?:reads "([^"]*)" out of 10 and "([^"]*)", coloured a
   }
   expect(QUALITY_HUES[quality], `"${quality}" is a quality of the review`).toBeTruthy();
   await expect(verdict).toHaveAttribute('data-quality', quality, { timeout: RUN_TIMEOUT });
-  await expect(verdict).toContainText(new RegExp(`(^|[^\\d.])${escapeRe(score)}(\\.0)?\\s*/\\s*10(\\D|$)`));
-  await expect(verdict).toContainText(words);
+  // #566 the score reads "5.5 of 10 · needs changes: …" (the mockup's "5,5 de 10 · precisa de ajustes"), "/ 10" still taken
+  await expect(verdict).toContainText(new RegExp(`(^|[^\\d.])${escapeRe(score)}(\\.0)?\\s*(/|of)\\s*10(\\D|$)`));
+  await expect(verdict).toContainText(words, { ignoreCase: true });
   const hues = await verdict.evaluate(huesOf);
   const inRange = (h) => QUALITY_HUES[quality].some(([from, to]) => h >= from && h <= to);
   expect(hues.some(inRange),`the verdict is coloured as "${quality}" (hues ${hues.join(', ')})`).toBe(true);
@@ -729,16 +834,18 @@ Then(/^the review shows (no|\d+) open notes?(?: under "([^"]*)")?$/, async ({ e2
   await expect(editor(page).getByTestId('docs-review-notes'), `the notes are shown under "${section}"`).toContainText(section);
 });
 
-Then('a review note offers {string}, {string} and {string}', async ({ e2e }, a, b, c) => {
+// #566 the note's two answers, named by the one word of their act; no "Discard" any more
+Then('a review note offers {string} and {string}', async ({ e2e }, a, b) => {
   await showNotes(e2e.window);
   const note = openNotes(e2e.window).first();
   await expect(note).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(note.getByTestId('docs-note-text')).toHaveText(/\S/);
-  for (const name of [a, b, c]) {
+  for (const name of [a, b]) {
     const button = NOTE_ACTIONS[name] ? note.getByTestId(NOTE_ACTIONS[name]) : note.getByRole('button', { name, exact: true });
     await expect(button).toHaveAccessibleName(name);
     await expect(button).toBeEnabled();
   }
+  await expect(note.getByRole('button', { name: 'Discard', exact: true }), 'no "Discard"').toHaveCount(0);
 });
 
 Then('the section {string} shows {int} open note(s) in the section list', async ({ e2e }, section, n) => {
@@ -746,7 +853,8 @@ Then('the section {string} shows {int} open note(s) in the section list', async 
   await expectCount(sectionItem(e2e.window, section).getByTestId('docs-section-notes'), n, `the open notes of "${section}"`);
 });
 
-// "Apply" | "Edit" | "Discard" on the first open note; its text is kept for "with the review note's text"
+// "Apply" | "Leave as it is" | "Edit" on the first open note; its text is kept for "with the review note's text"
+// (#566 "Edit" from the note's ⋯ when it is not shown on the note)
 When('I choose {string} on the review note', async ({ e2e }, action) => {
   expect(NOTE_ACTIONS[action], `"${action}" is a review note's action`).toBeTruthy();
   await showNotes(e2e.window);
@@ -754,6 +862,11 @@ When('I choose {string} on the review note', async ({ e2e }, action) => {
   await expect(note).toBeVisible({ timeout: RUN_TIMEOUT });
   e2e.docNoteText = ((await note.getByTestId('docs-note-text').textContent()) || '').trim();
   const button = note.getByTestId(NOTE_ACTIONS[action]);
+  if (!(await button.isVisible())) {
+    const more = note.getByTestId('docs-note-more');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+  }
   await expect(button).toBeEnabled();
   await button.click();
 });
@@ -1215,13 +1328,15 @@ When('I start the new item from the composer', async ({ e2e }) => {
 
 // #364 starting a document opens it: its editor, the list hidden, its title in the title bar
 // #333 ", with no interview": written directly, no interview card is shown (docs-interview)
-Then(/^the editor opens on the (\w+) of "([^"]*)"(, with no interview)?$/, async ({ e2e }, stage, title, direct) => {
+// #566 ", not the run screen": opened from Home, the document's editor, not the Run screen (run-tab-row, run-screen.js)
+Then(/^the editor opens on the (\w+) of "([^"]*)"(?:(, with no interview)|(, not the run screen))?$/, async ({ e2e }, stage, title, direct, notRun) => {
   const page = e2e.window;
   await expect(editor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(editor(page)).toHaveAttribute('data-stage', stage);
   await expect(page.getByTestId('doc-titlebar')).toContainText(title);
   await expect(composer(page)).toBeHidden();
   if (direct) await expect(interview(page), 'no interview when written directly').toHaveCount(0);
+  if (notRun) await expect(page.getByTestId('run-tab-row').filter({ visible: true }), 'not the run screen').toHaveCount(0);
 });
 
 // #364 "Create another" checked: the list stays, the composer open and empty for the next item, its choices kept
@@ -1600,7 +1715,8 @@ When('I go back from the original to the document in my language', async ({ e2e 
 // simulated writer's draft, so the unit tests cover it.
 
 const changeReview = (page) => page.getByTestId('docs-section-pane').getByTestId('docs-change-review');
-const CHANGE_ANSWERS = { 'Looks good': 'docs-change-accept', Undo: 'docs-change-undo', 'Ask for an adjustment': 'docs-change-adjust' };
+// #566 "Ask for an adjustment" reads "Ask for a change" (one word per act; its data-testid kept)
+const CHANGE_ANSWERS = { 'Looks good': 'docs-change-accept', Undo: 'docs-change-undo', 'Ask for a change': 'docs-change-adjust' };
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const normalised = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 // a count: the number shown, or (for 0) the badge absent, hidden or reading 0; #362 (frame C1) in words, its plural
@@ -1619,10 +1735,8 @@ Then('the section {string} shows {int} change(s) left to review in the section l
   await expectCount(sectionItem(e2e.window, section).getByTestId('docs-section-pending'), n, `the changes left in "${section}"`);
 });
 
-// #366 "before the sign-off" (was "before sending the document to review": the review comes with the draft)
-Then(/^the next step bar says (\d+) changes? (?:is|are) left to review before the sign-off$/, async ({ e2e }, n) => {
-  await expectCount(nextStepBar(e2e.window).getByTestId('docs-changes-remaining'), Number(n), 'the changes left before the sign-off');
-});
+// #566 "the next step bar says N changes are left to review before the sign-off" left: the approve marks the changes
+// left as reviewed, so the bar no longer counts them (the section list still does)
 
 // the name reads in plain words: the section's name in it, no commit hash, no "docs(<item>):" subject, no markdown
 Then('the section pane shows the change {int} of {int}, named in plain words after the section {string}', async ({ e2e }, n, total, section) => {
@@ -1682,7 +1796,7 @@ Then('the change offers {string}, {string} and {string} in view, the Enter hint 
   expect(background, 'the git-like view is a discreet link, not a filled button').toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
 });
 
-// "Looks good" | "Undo" | "Ask for an adjustment" on the change under review; with "and the focus moves to the next
+// "Looks good" | "Undo" | "Ask for a change" (#566) on the change under review; with "and the focus moves to the next
 // change", another change takes its place in the review panel and the focus is in it
 When(/^I answer "([^"]*)" to the change under review(, and the focus moves to the next change)?$/, async ({ e2e }, label, next) => {
   const page = e2e.window;
@@ -1749,8 +1863,17 @@ Then('the sign-off lists the issues the accept will create, each with its title 
 });
 
 // #376 the languages in their order (the frame's "Português" first, then "Inglês"), one chosen, the others offered
+// #566 the language may sit in the editor's ⋯ › "Details" (docs-more-details): opened when it is not on the screen
 Then('the sign-off writes the issues in {string}, offering the languages {string} in that order', async ({ e2e }, chosen, names) => {
-  const group = signoffPreview(e2e.window).getByTestId('signoff-language');
+  const page = e2e.window;
+  await expect(signoffPreview(page)).toBeVisible({ timeout: RUN_TIMEOUT });
+  let group = signoffPreview(page).getByTestId('signoff-language');
+  if (!(await group.isVisible())) {
+    const menu = editor(page).getByTestId('docs-more-menu');
+    if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+    await page.getByTestId('docs-more-details').click();
+    group = page.getByTestId('signoff-language');
+  }
   await expect(group).toBeVisible({ timeout: RUN_TIMEOUT });
   const expected = listOf(names);
   await expect(group.getByRole('button').or(group.getByRole('radio'))).toHaveText(expected);
@@ -1765,19 +1888,9 @@ Then('the sign-off links the issues to {string}', async ({ e2e }, epic) => {
   await expect(signoffPreview(e2e.window).getByTestId('signoff-epic')).toContainText(epic);
 });
 
-Then('the sign-off puts the issues in the roadmap stage {string}, offering {string} and {string}', async ({ e2e }, chosen, a, b) => {
-  const group = signoffPreview(e2e.window).getByTestId('signoff-stage');
-  await expect(pressed(group, chosen)).toHaveCount(1);
-  for (const name of [a, b]) {
-    await expect(choice(group, name).first()).toBeEnabled();
-    await expect(pressed(group, name)).toHaveCount(0);
-  }
-});
-
-Then('the sign-off\'s roadmap stage says {string} and {string}', async ({ e2e }, a, b) => {
-  const note = signoffPreview(e2e.window).getByTestId('signoff-stage-note');
-  for (const text of [a, b]) await expect(note).toContainText(text, { ignoreCase: true });
-});
+// #566 the roadmap stage is no longer chosen before the approve (the Roadmap step on top comes after it, its done
+// state's "Put on the roadmap"): "the sign-off puts the issues in the roadmap stage …" and "the sign-off's roadmap stage
+// says …" left
 
 // "N" in the label is the number of issues the sign-off lists
 Then('the sign-off\'s accept reads {string}', async ({ e2e }, label) => {
@@ -2094,7 +2207,7 @@ Then('the decisions\' record reads {string} while the writer works, then {string
 //                             the top right: an icon ×, its tooltip (title) "Close (Esc)" ("Fechar (Esc)" in pt-BR);
 //                             Esc closes the drawer too
 //   docs-selection-actions    shown on a selected passage (English or pt-BR text): the buttons "Apply now" and "Queue"
-//                             ("Aplicar agora" / "Fila" in pt-BR)
+//                             ("Aplicar agora" / "Fila" in pt-BR); #566 no longer offered (one "Ask")
 //   docs-writer-queue         the writer's queue: its header button (aria-expanded) opens it over the drawer and
 //                             collapses it back to the panel it was opened from; its send control (a button named
 //                             Send / Apply…), enabled once the run allows it (at the edit gate)
@@ -2119,6 +2232,8 @@ const MOMENTS = { 'first draft': 'first-draft', 'requests being applied': 'apply
 
 // Each moment the editor shows, recorded as it changes (a MutationObserver in the window): a moment as short as the
 // local merge after the accept is still read. Per moment, the elapsed time and the usual time it was shown with.
+// #566 also, per moment: whether a main button (docs-next-step) was ever shown with it, and what the screen said (the
+// moment's text and the next step bar's status line)
 async function recordRunMoments(page) {
   await page.evaluate(() => {
     if (window.e2eDocsRunMoments) return;
@@ -2126,15 +2241,19 @@ async function recordRunMoments(page) {
     window.e2eDocsRunMoments = seen;
     const shown = (el) => !!el && el.getClientRects().length > 0 && !!el.textContent.trim();
     const note = () => {
+      const main = [...document.querySelectorAll('[data-testid="docs-next-step"]')].some((b) => b.getClientRects().length > 0);
+      const status = [...document.querySelectorAll('[data-testid="docs-next-step-status"]')].filter(shown).map((s) => s.textContent.trim());
       for (const el of document.querySelectorAll('[data-testid="docs-run-moment"]')) {
         const id = el.getAttribute('data-moment');
         if (!id || !el.getClientRects().length) continue;
         const elapsed = el.querySelector('[data-testid="docs-run-elapsed"]');
         const usual = el.querySelector('[data-testid="docs-run-usual"]');
-        const prev = seen[id] || { elapsed: '', usual: '' };
+        const prev = seen[id] || { elapsed: '', usual: '', main: false, said: [] };
         seen[id] = {
           elapsed: shown(elapsed) ? elapsed.textContent.trim() : prev.elapsed,
           usual: shown(usual) ? usual.textContent.trim() : prev.usual,
+          main: prev.main || main,
+          said: [...new Set([...prev.said, el.textContent.replace(/\s+/g, ' ').trim(), ...status])],
         };
       }
     };
@@ -2144,21 +2263,15 @@ async function recordRunMoments(page) {
 }
 const seenMoment = (page, id) => page.evaluate((m) => (window.e2eDocsRunMoments || {})[m] || null, id);
 
-Then('the selected passage offers {string} and {string}', async ({ e2e }, first, second) => {
-  const actions = e2e.window.getByTestId('docs-selection-actions');
-  await expect(actions).toBeVisible({ timeout: RUN_TIMEOUT });
-  for (const label of [first, second]) {
-    const button = actions.getByRole('button', { name: label, exact: true });
-    await expect(button, `the selection offers "${label}"`).toBeVisible();
-    await expect(button).toBeEnabled();
-  }
-});
+// #566 "the selected passage offers "Apply now" and "Queue"" left with the two buttons (one "Ask")
 
-// holds: the queued request with its section's name and its passage (the one selected when it was queued, maybe cut)
-Then(/^the writer's queue (holds|no longer holds) "([^"]*)"(?: on the section "([^"]*)", with its passage)?$/, async ({ e2e }, holds, request, section) => {
+// hold: the waiting request with its section's name and its passage (the one selected when it was asked, maybe cut)
+// #566 the writer's queue became "Your requests" (docs-writer-queue kept): a request waits there by itself while the
+// writer or the reviewer is busy, and leaves it once applied
+Then(/^my waiting requests (hold|no longer hold) "([^"]*)"(?: on the section "([^"]*)", with its passage)?$/, async ({ e2e }, holds, request, section) => {
   const page = e2e.window;
   const row = queueItem(page, request);
-  if (holds !== 'holds') {
+  if (holds !== 'hold') {
     await expect(row, `"${request}" left the queue`).toHaveCount(0, { timeout: TURN_TIMEOUT });
     return;
   }
@@ -2173,30 +2286,13 @@ Then(/^the writer's queue (holds|no longer holds) "([^"]*)"(?: on the section "(
   expect(selected.includes(shown.slice(0, 20)), `the queued passage "${shown}" is the selected one`).toBe(true);
 });
 
-When(/^I (edit|remove) the queued request "([^"]*)"(?: to "([^"]*)")?$/, async ({ e2e }, action, request, text) => {
-  const found = queueItem(e2e.window, request);
-  await expect(found).toHaveCount(1, { timeout: RUN_TIMEOUT });
-  // pinned by its id before "Edit": once the text becomes an input's value, a filter on the text no longer matches
-  const id = await found.getAttribute('data-docs-queue-id');
-  expect(id, `the queued request "${request}" has its data-docs-queue-id`).toBeTruthy();
-  const row = queueOf(e2e.window).locator(`[data-testid="docs-queue-item"][data-docs-queue-id="${id}"]`);
-  if (action === 'remove') {
-    await row.getByRole('button', { name: /remove/i }).click();
-    return;
-  }
-  expect(text, 'the new text of the queued request').toBeTruthy();
-  await row.getByRole('button', { name: /^\s*edit\b/i }).click();
-  const field = row.getByRole('textbox');
-  await expect(field).toBeVisible();
-  await field.fill(text);
-  await field.press('Enter');
-  e2e.queuedPassages = { ...e2e.queuedPassages, [text]: e2e.queuedPassages?.[request] };
-  await expect(queueItem(e2e.window, text)).toHaveCount(1);
-});
+// #566 "I edit / remove the queued request …" left with the queue's own controls (the request waits by itself)
 
 // the moment's state, its elapsed time and its usual time (from the seeded past runs: "4 min"), or none when no past
 // run recorded that moment; never "The writer is working" alone (#320)
-Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time and (?:the usual time of past runs, (\d+) min|no usual time, no past run having recorded it)$/, async ({ e2e }, name, usual) => {
+// #566 ', with no main button meanwhile, the screen saying "…"': no docs-next-step was shown with the moment, and the
+// moment's line (or the bar's status) said the words and about how long ("~2 min", "4 min", "30 s")
+Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time and (?:the usual time of past runs, (\d+) min|no usual time, no past run having recorded it)(?:, with no main button meanwhile, the screen saying "([^"]*)")?$/, async ({ e2e }, name, usual, said) => {
   const id = MOMENTS[name];
   expect(id, `"${name}" is a moment of the writer's run`).toBeTruthy();
   const page = e2e.window;
@@ -2207,6 +2303,12 @@ Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time and (?:
     return !!rec && /\d/.test(rec.elapsed) && (!usualRe || usualRe.test(rec.usual));
   }, { timeout: TURN_TIMEOUT, message: `the moment "${name}" is shown with its elapsed time${usual ? ` and its usual ${usual} min` : ''}` }).toBe(true);
   if (!usualRe) expect((await seenMoment(page, id)).usual, `no usual time for "${name}"`).toBe('');
+  if (!said) return;
+  const rec = await seenMoment(page, id);
+  expect(rec.main, `no main button while "${name}"`).toBe(false);
+  const lines = rec.said.join(' | ');
+  expect(lines.toLowerCase(), `the screen says "${said}" while "${name}"`).toContain(said.toLowerCase());
+  expect(lines, `the screen says about how long "${name}" takes`).toMatch(/~\s*\d|\d+\s*(min|s)\b/);
 });
 
 // Past write-doc runs of the demo project, as the engine records them (events.jsonl and summary.json in the

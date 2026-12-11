@@ -1,13 +1,26 @@
 @screen-documents
-Feature: Write an item's intent and spec with the writer, change by change, up to sign-off
+Feature: Write an item's intent, spec and plan with the writer, change by change, from the idea to the Roadmap
   Plan & Design > Documents lists the project's items with their stage, read from the repository's
   docs/work/. "New item" starts with the intent: the writer drafts it, I select a passage on the page
   and ask for a change in the writer's chat, and each request becomes its own entry in the changes
-  by request, with an unreviewed queue ("Mark reviewed", "Undo this change") and its count. The draft
-  comes out already reviewed (#366: score and notes pinned to sections, no "Send to review"); once I
-  change it, "Review again" is offered beside the sign-off; "Go to the Spec" accepts the intent (#384: the accept named by
-  where it goes). An accepted intent offers "Write the spec", which ends with "Go to the Plan" (its sign-off); then "Write the plan", whose sign-off previews
-  the issues and files them only when I accept it.
+  by request. The draft comes out already reviewed (#366: score and notes pinned to sections, no "Send to
+  review"). #566: one flow, the same for the intent, the spec and the plan: the editor's top shows the steps
+  Intent · Spec · Plan · Roadmap with each one's state; each state has at most one main button ("Apply the N
+  recommended" while notes are left, "Approve the intention and write the spec", "Approve the spec and write the
+  plan", "Approve the plan and create N issues", "Review again" when the review failed), none while the writer
+  writes or the reviewer reads; approving a document writes the next one.
+
+  # #566 (proposal and mockup: craftorio-docs assets/issues/documents-simple-flow/proposta.md, mockup.html; the English
+  # texts are assumed, translated from the pt-BR mockup with the screen's English vocabulary, "intent" for "intenção"):
+  # one word per act (approve, apply, leave as it is, ask for a change, pause); "sign-off", "Accept intent", "Sign off
+  # spec", "Queue" and "verdict" leave the screen; a review note offers "Apply" and "Leave as it is" (its "Edit" moves to
+  # the note's ⋯); "Review again" is a quiet link beside the score once the text changed, the main button only when the
+  # review failed; the other actions are quiet or in the editor's ⋯ menu ("Pause this document", "Details": the issues'
+  # language and the approval's details); "Back to editing", "Apply now" / "Queue" and the accept's confirmation leave
+  # (a request made while the writer or the reviewer is busy waits by itself in "Your requests"); Build, Shipped and
+  # Maintain leave the editor's top (they stay on the item's card and on the Roadmap). Kept, as a quiet answer in the
+  # section pane: the review of the writer's changes ("Looks good", "Undo", "Ask for a change"); approving marks the
+  # changes left as reviewed (proposal, "O que muda no engine"), so it never waits for them.
 
   # #319: "I start a new item" walks the New item composer on top of the list up to the draft's "Open and review"
   # #325: the editor is a section list on the left and the chosen section on the right, in a 1440×900 window that
@@ -41,24 +54,38 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # gone, the document shows in the documents language of Settings (English here, the interface's): the second request
   # is asked in English on "Problem" too (it was asked in the pt-BR text after "I switch the document to "PT""); the
   # pt-BR edit is the #332 scenario below
-  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332
-  Scenario: A new item's intent is drafted already reviewed, changed on a selected passage, reviewed again and accepted
+  # #566: the walk follows the new flow. The editor opens in a 1366×768 window (the size where a toast covered the
+  # bar): the steps on top are Intent · Spec · Plan · Roadmap, each with its state; the simulated reviewer's one major
+  # note (MOCK_SEQUENCES.score: 5.5, then 7) is a recommended one, so the main button is "Apply the 1 recommended"
+  # (N is the count), "1 left" beside it, and no toast covers it; the removed words are nowhere on the screen; the ⋯
+  # menu holds "Pause this document" and "Details". The note is left as it is, then the intent is changed: the main
+  # button is the approve all along (the writer's changes are a quiet review in the section pane), "Review again" a
+  # quiet link once the text changed. After "Review again" the new note is applied and the intent approved, both from
+  # the keyboard (Tab to the main button, Enter); the approve writes the spec at once; the approved Intent step only
+  # shows the intent (no main button), and the editor fits 1024 px too. Replaced (#566 removed them): "Go to the Spec",
+  # "Apply 1 note", "Discard", "Edit" on the note, the selection's "Apply now" / "Queue", "Looks good" / "Review the
+  # next change" as the main button, "N changes left to review before the sign-off" in the bar.
+  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566
+  Scenario: A new item's intent is drafted already reviewed, its notes applied or left as they are, changed on a selected passage, reviewed again and approved from the keyboard, which writes the spec
     Given the app is open
     When I open "Documents" in the sidebar
     And I start a new item "Export runs as CSV"
-    Then the writer drafts the intent with the section "Problem"
+    Then the editor fits a 1366×768 window, the page not scrolling as a whole and each panel scrolling inside
+    And the writer drafts the intent with the section "Problem"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
     And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak"
     And the review verdict is on the current text
     And the review shows 1 open note under "General"
-    And a review note offers "Apply", "Edit" and "Discard"
-    And the document's primary action reads "Go to the Spec", disabled with the reason "1 open note", with "Apply 1 note" beside it and no "Review again"
-    When I choose "Discard" on the review note
+    And a review note offers "Apply" and "Leave as it is"
+    And the document's primary action reads "Apply the N recommended", its status "1 left", no toast over it
+    And the Documents screen shows none of the words "sign-off, Sign off, Accept intent, Sign off spec, Queue, verdict"
+    And the editor's ⋯ menu offers "Pause this document, Details"
+    When I choose "Leave as it is" on the review note
     Then the review shows no open note
-    And the document's primary action reads "Go to the Spec", with no "Send to review" or "Review again" beside it
+    And the document's primary action reads "Approve the intention and write the spec", with no "Send to review" or "Review again" beside it
     And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints, Open questions", each with its review state
     And the section pane shows the section "Problem" with its previous and next section links
     And the writer's drawer is closed
-    And the editor fits a 1440×900 window, the page not scrolling as a whole and each panel scrolling inside
     When I open the writer's drawer
     Then the writer's drawer is open, its close control an × at the top right of its header with the tooltip "Close (Esc)"
     And every disabled control of the editor says what it waits for, in its tooltip and in a visible line
@@ -66,54 +93,35 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the writer's drawer is closed
     When I select a passage of the "Problem" section
     Then the writer's drawer is open
-    And the selected passage offers "Apply now" and "Queue"
     When I press Escape
     Then the writer's drawer is closed
     When I select a passage of the "Problem" section
     And I ask the writer "Say who exports the runs" about the selected passage
     Then the changes by request show the change "Say who exports the runs"
-    And the document has 1 unreviewed change
-    And the section "Problem" is shown in the section list as "with changes to review"
-    And the section "Problem" shows 1 change left to review in the section list
-    And the next step bar says 1 change is left to review before the sign-off
-    And the section pane shows the change 1 of 1, named in plain words after the section "Problem"
     And the change shows its passage before and after as text, only the changed words marked
-    And the change offers "Looks good", "Undo" and "Ask for an adjustment" in view, the Enter hint and a discreet link to the git-like view
     And the review verdict is marked "before your changes"
-    And the document's primary action reads "Looks good", "Review again" waiting with the reason "Review the change first"
-    When I open the "Compare versions" tab of the Documents screen
-    Then the document's primary action reads "Review the next change", "Review again" waiting with the reason "Review the change first"
-    When I open the "One at a time" tab of the Documents screen
-    Then the editor offers no language tabs
-    When I select a passage of the "Problem" section
-    Then the selected passage offers "Apply now" and "Queue"
-    When I ask the writer "Say which runs the file holds" about the selected passage
-    Then the changes by request show the change "Say which runs the file holds"
-    And the document has 2 unreviewed changes
-    And the section "Problem" shows 2 changes left to review in the section list
-    And the next step bar says 2 changes are left to review before the sign-off
-    And the section pane shows the change 1 of 2, named in plain words after the section "Problem"
-    And the document's primary action reads "Looks good", "Review again" waiting with the reason "Review the 2 changes first"
-    When I answer "Looks good" to the change under review, and the focus moves to the next change
-    Then the section pane shows the change 2 of 2, named in plain words after the section "Problem"
-    And the section "Problem" shows 1 change left to review in the section list
-    And the next step bar says 1 change is left to review before the sign-off
-    When I press Enter
-    Then the section "Problem" shows 0 changes left to review in the section list
-    And the next step bar says 0 changes are left to review before the sign-off
-    And the review verdict is marked "before your changes"
-    And the document's primary action reads "Go to the Spec", with "Review again" beside it
+    And the editor offers no language tabs
+    And the document's primary action reads "Approve the intention and write the spec", with "Review again" beside it
     When I choose "Review again" in the next step bar
     Then the review verdict reads "7" out of 10 and "Good · with caveats", coloured as "acceptable"
     And the review verdict is on the current text
     And the review shows 1 open note under "General"
     And the section "Problem" shows 0 open notes in the section list
-    And the document's primary action reads "Go to the Spec", disabled with the reason "1 open note", with "Apply 1 note" beside it
-    When I choose "Discard" on the review note
+    And the document's primary action reads "Apply the N recommended", its status "1 left", no toast over it
+    When I reach the document's primary action with Tab and press Enter
     Then the review shows no open note
-    And the document's primary action reads "Go to the Spec", with no "Review again" beside it
-    When I choose "Go to the Spec" at the approval gate
-    Then the document is shown as "Accepted"
+    And the changes by request show the change "Simulated note on the draft."
+    And the document's primary action reads "Approve the intention and write the spec"
+    When I reach the document's primary action with Tab and press Enter
+    Then the writer drafts the spec with the section "Requirements"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
+    And the document's stages show "Intent" as "done"
+    When I open the "Intent" step on top
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
+    And the document is shown as "Approved"
+    And the document offers no main button, the screen saying "Intent approved"
+    And the editor fits a 1024×768 window, the page not scrolling as a whole and each panel scrolling inside
+    And the Documents screen shows none of the words "sign-off, Sign off, Accept intent, Sign off spec, Queue, verdict"
 
   # #332 (frozen frames craftorio-docs assets/issues/editor-redesign/C6.dc.html, C6b.dc.html): a new path, the
   # documents language of Settings › General (the "Documents" select) set to Português (Brasil) while the interface
@@ -132,7 +140,9 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # tabs" replaces "the toolbar switches the language between …" and "I switch the document to …" (both dropped with
   # the tabs, -2 +1); the lag line, the menu's original, the original's read-only check and the way back (+4); Settings'
   # "I open the … settings tab" and "I choose … as the … language" (+2, features/steps, used by settings-general)
-  @issue-332
+  # #566: the selection's "Apply now" / "Queue" are gone (one "Ask"; a request made while the writer is busy waits by
+  # itself); the discreet "More" menu is the editor's ⋯ (its name still holds "More", e.g. "More options")
+  @issue-332 @issue-566
   Scenario: With Português (Brasil) as the documents language, a new item's intent is shown and changed in Portuguese with no language tabs, and the English original opens read-only from a discreet menu
     Given the app is open
     When I open "Settings" in the sidebar
@@ -144,8 +154,7 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     And the editor offers no language tabs
     And the editor shows no lag of the other language
     When I select a passage of the "Problema" section
-    Then the selected passage offers "Apply now" and "Queue"
-    When I ask the writer "Diga quem exporta as execuções" about the selected passage
+    And I ask the writer "Diga quem exporta as execuções" about the selected passage
     Then the changes by request show the change "Diga quem exporta as execuções"
     And the section pane shows the change 1 of 1, named in plain words after the section "Problema"
     When I answer "Looks good" to the change under review
@@ -162,8 +171,11 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # section and its passage; it is edited or removed before sending; the queue opens over the drawer and collapsing it
   # brings back the panel it was opened from; at the edit gate the queue is sent by its send control (assumed: queueing
   # does not expand the queue, its header button carries aria-expanded; a queued request is edited in place, Enter saves)
-  @screen-documents @issue-326 @issue-328
-  Scenario: A writer's change undone in the section pane brings the passage's text back, another one is sent back to the writer for an adjustment, and requests queued on their passages are edited, removed and sent
+  # #566: "Queue" leaves the screen: a request made while the writer is idle is applied at once, one made while it is
+  # busy waits by itself in "Your requests" (walked by the #328 run moments' scenario below); the queued requests'
+  # edit, remove and send left this walk with it. "Ask for an adjustment" reads "Ask for a change" (one word per act).
+  @screen-documents @issue-326 @issue-328 @issue-566
+  Scenario: A writer's change undone in the section pane brings the passage's text back, and another one is sent back to the writer with a request for a change
     Given the app is open
     When I open "Documents" in the sidebar
     And I start a new item "Export runs as CSV"
@@ -176,27 +188,37 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     When I select a passage of the "Problem" section
     And I ask the writer "Say who exports the runs" about the selected passage
     And I close the writer's drawer
-    And I answer "Ask for an adjustment" to the change under review
+    And I answer "Ask for a change" to the change under review
     Then the writer's drawer is open with the passage of the change
     When I ask the writer "Name the owners who export them" about the selected passage
     Then the changes by request show the change "Name the owners who export them"
-    When I select a passage of the "Constraints" section
-    Then the selected passage offers "Apply now" and "Queue"
-    When I queue "Say which folder the file goes to" for the selected passage
-    Then the writer's queue holds "Say which folder the file goes to" on the section "Constraints", with its passage
-    When I select a passage of the "Proposed outcome" section
-    And I queue "Name the columns" for the selected passage
-    Then the writer's queue holds "Name the columns" on the section "Proposed outcome", with its passage
-    When I open the writer's queue
-    And I edit the queued request "Name the columns" to "Name the file's columns"
-    Then the writer's queue holds "Name the file's columns" on the section "Proposed outcome", with its passage
-    When I remove the queued request "Say which folder the file goes to"
-    Then the writer's queue no longer holds "Say which folder the file goes to"
-    When I collapse the writer's queue
-    Then the writer's drawer is open back on the panel the queue was opened from
-    When I send the writer's queue
-    Then the changes by request show the change "Name the file's columns"
-    And the writer's queue no longer holds "Name the file's columns"
+
+  # #566: a new path, the review that fails (no scenario walks it: the simulated reviewer always answers). The draft is
+  # kept: the main button is "Review again", the screen says the draft is whole, and the quiet "Go on without a review"
+  # beside it lets the intent be approved as it is, the screen saying it goes on without a review. Simulation: the
+  # reviewer's turns time out (mockSequences.timeouts: { review: 2 }, both attempts of retry.max_attempts) through a
+  # seam the developer adds: the Documents screen passes window.e2eDocsMockSequences, when set, as its next simulated
+  # write-doc run's mockSequences (once). Without that seam this scenario cannot reach the failed review in simulation.
+  # Budget (#566): scenarios 21 → 22 (this new path) and step definitions 130 → 131: added the steps on top's click,
+  # "no main button, the screen saying …", the main button reached by keyboard, the words that left the screen, the ⋯
+  # menu, the document opened from Home and this failed review's seed (+7); removed with the old flow the selection's
+  # "Apply now" / "Queue", the queued request's edit / remove, the bar's "changes left before the sign-off", the stage
+  # chosen before the accept and its note, and "no issue was filed and no build was started" (-6); the steps' state,
+  # "no toast over it", "not the run screen", the waiting request and the moments' "no main button" are merged into
+  # the existing stages, primary-action, editor-opens, ask and moment steps.
+  @issue-566
+  Scenario: When the review of a new item's intent fails, the draft is kept whole, "Review again" is the one main button, and the intent can go on without a review
+    Given the app is open
+    And the simulated reviewer fails the next document's review
+    When I open "Documents" in the sidebar
+    And I start a new item "Export runs as CSV"
+    Then the document's primary action reads "Review again", with "Go on without a review" beside it, its status "The draft is whole"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
+    And the section pane shows the section "Problem" with its previous and next section links
+    And the review shows no open note
+    And the editor's ⋯ menu offers "Pause this document, Details"
+    When I choose "Go on without a review" in the next step bar
+    Then the document's primary action reads "Approve the intention and write the spec", its status "without a review"
 
   # journey (#220): the spec's editor toolbar, then the spec sent to review and signed off
   # #325: "Send to review" left the toolbar's right end (#696) for the next step bar, its only filled button
@@ -209,33 +231,39 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # gate) runs the second review; with no change since, the sign-off is the only next step
   # #376: the signed-off spec no longer offers the old "Create epic and phase issues" / "Start the Build" cards; its
   # next step is "Write the plan", whose sign-off is the one accept that files the issues
-  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376
-  Scenario: The spec of an accepted intent comes out of the writer already reviewed, its note applied and reviewed again, then signed off, and the next steps wait for my click
+  # #566: the same flow for the spec: the review's recommended note is the main button ("Apply the 1 recommended"); a
+  # document waiting for me is reached again from Home's "What needs you", which opens the document's editor, not the
+  # run screen; the note applied, "Approve the spec and write the plan" is the main button ("Review again" a quiet link
+  # beside the score) and the approve writes the plan at once (no "Write the plan" click, no "Signed off": "Approved").
+  # Replaced: "Go to the Plan", "Apply 1 note", "Discard", the second review (walked by the intent's scenario above) and
+  # "no issue was filed and no build was started" (the approve now starts the plan's writer; the plan files the issues).
+  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566
+  Scenario: The spec of an accepted intent comes out of the writer already reviewed, Home brings me back to it, its recommended note is applied, and approving it writes the plan
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
     When I open "Documents" in the sidebar
     And I choose "Open the intent" on the item "Export runs as CSV"
     And I click the document's primary action
     Then the writer drafts the spec with the section "Requirements"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
     And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak"
-    And the document's primary action reads "Go to the Plan", disabled with the reason "1 open note", with "Apply 1 note" beside it and no "Review again"
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
+    When I open "Home" in the sidebar
+    And I open the document "Export runs as CSV" waiting for me in "What needs you" on Home
+    Then the editor opens on the spec of "Export runs as CSV", not the run screen
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
     When I choose "Apply" on the review note
     Then the review shows no open note
     And the changes by request show the change "Simulated note on the draft."
-    When I answer "Looks good" to the change under review
-    Then the review verdict is marked "before your changes"
-    And the document's primary action reads "Go to the Plan", with "Review again" beside it
-    When I choose "Review again" in the next step bar
-    Then the review verdict reads "7" out of 10 and "Good · with caveats", coloured as "acceptable"
-    And the review verdict is on the current text
-    And the review shows 1 open note under "General"
-    When I choose "Discard" on the review note
-    Then the document's primary action reads "Go to the Plan", with no "Send to review" or "Review again" beside it
-    When I choose "Go to the Plan" at the approval gate
-    Then the document is shown as "Signed off"
+    And the review verdict is marked "before your changes"
+    And the document's primary action reads "Approve the spec and write the plan", with "Review again" beside it
+    When I choose "Approve the spec and write the plan" at the approval gate
+    Then the writer drafts the plan with the section "Order of work"
+    And the document's stages show "Intent, Spec" as "done"
     And the document offers neither "Create epic and phase issues" nor "Start the Build"
-    And the document's primary action reads "Write the plan"
-    And no issue was filed and no build was started
+    When I open the "Spec" step on top
+    Then the document is shown as "Approved"
+    And the document offers no main button, the screen saying "Spec approved"
 
   # #331: a plan's sign-off finishes the job (frozen design frame assets/issues/editor-redesign/C5b, intent
   # 2026-12-06-documents-screens C5). Before the click it lists the issues the accept creates (title, labels, their
@@ -260,8 +288,15 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # Build"; between the click and the done state a "Creating the issues…" line with its progress (recorded as it
   # changes, from the click on); done reads "Plan accepted · N issues created" (#331's "Plano aceito · N issues
   # criadas"). The English texts of the new lines are assumed (the pt-BR ones are the frame's).
-  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376
-  Scenario: A plan's sign-off lists the issues it creates, their epic and the roadmap stage before the click, then shows them created and puts them on the roadmap
+  # #566: the plan's approve is one act, "Approve the plan and create N issues" (no stage in its name: the Roadmap is
+  # the next step on top); the issues' language and their details sit in the editor's ⋯ › "Details" (the language
+  # step opens it when the choice is not on the screen); the done state is the Roadmap step, "Ready for the Roadmap",
+  # with "Put on the roadmap" (assumed: it puts the issues in the next stage, K), then "In stage K of the Roadmap" and
+  # "Nothing starts by itself". Replaced: "Accept the plan, create N issues and put them on the roadmap", "Apply 1
+  # note", the stage chosen before the accept ("new", "next open", "Don't put on the roadmap now" and its note), the
+  # "Looks good" the preview waited for (the approve marks the changes as reviewed), "Plan accepted".
+  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566
+  Scenario: A plan's approve lists the issues it creates and their epic before the click, then shows them created, and the Roadmap step puts them on the roadmap
     Given the app is open
     And the roadmap is running as a simulation
     And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
@@ -270,26 +305,22 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the document's primary action reads "Write the plan"
     When I click the document's primary action
     Then the writer drafts the plan with the section "Order of work"
-    And the document's primary action reads "Accept the plan, create N issues and put them on the roadmap", disabled with the reason "1 open note", with "Apply 1 note" beside it
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
     When I choose "Apply" on the review note
     Then the review shows no open note
     And the changes by request show the change "Simulated note on the draft."
-    When I answer "Looks good" to the change under review
-    Then the sign-off lists the issues the accept will create, each with its title and its labels
-    And the sign-off shows in place of the document, under the heading "When you accept, these issues will be created", its band reading "score 5.5 · Needs changes"
+    And the sign-off lists the issues the accept will create, each with its title and its labels
+    And the sign-off shows in place of the document, under the heading "When you approve, these issues will be created", its band reading "score 5.5 · Needs changes"
     And the sign-off writes the issues in "English", offering the languages "Portuguese, English" in that order
     And the sign-off links the issues to "new epic: Export runs as CSV"
-    And the sign-off puts the issues in the roadmap stage "new", offering "next open" and "Don't put on the roadmap now"
-    And the sign-off's roadmap stage says "the issues enter after the current stage" and "Nothing starts by itself"
-    And the sign-off's accept reads "Accept the plan, create N issues and put them on the roadmap"
+    And the sign-off's accept reads "Approve the plan and create N issues"
     And the sign-off's accept is the gate's only accept, with no "Create epic and phase issues" nor "Start the Build"
-    When I choose "Don't put on the roadmap now" at the sign-off
-    Then the sign-off's accept reads "Accept the plan and create N issues"
-    When I choose "Accept the plan and create N issues" at the approval gate
+    When I choose "Approve the plan and create N issues" at the approval gate
     Then the sign-off says "Creating the issues…" with its progress until the issues are created
     And the sign-off shows the issues created, each with its number, and the link to their epic
-    And the sign-off's done state says "Plan accepted · N issues created" and offers "Put on the roadmap"
-    And the sign-off's done state says "out of the roadmap for now" and offers "Put on the roadmap"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
+    And the sign-off's done state says "Plan approved · N issues created" and offers "Put on the roadmap"
+    And the sign-off's done state says "Ready for the Roadmap" and offers "Put on the roadmap"
     When I choose "Put on the roadmap" at the sign-off
     Then the sign-off's done state says "In stage K of the Roadmap" and offers "Open the Roadmap"
     When I choose "Open the Roadmap" at the sign-off
@@ -328,21 +359,25 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # the next step is "Apply 1 note" (the sign-off once no note is open). The baseline 671-editor.png still shows the
   # editor before #366 and must be taken again on purpose (npm run test:e2e:update -- --grep @issue-366)
   # #332: the toolbar's EN / PT language switch is gone (the document shows in the documents language of Settings)
-  @issue-671 @issue-325 @issue-366 @issue-332 @visual
-  Scenario: The editor shows the item's six stages, the section list, the toolbar, the next step and the writer's drawer
+  # #566: the editor's top shows four steps, Intent · Spec · Plan · Roadmap (Build, Shipped and Maintain stay on the
+  # item's card and on the Roadmap); the main button is "Apply the 1 recommended"; the writer panel offers "Ask" (the
+  # old Send) and "Attach image", no "Apply now" / "Queue". The baseline 671-editor.png is taken again on purpose by
+  # the developer (npm run test:e2e:update -- --grep @issue-566); this scenario does not change it.
+  @issue-671 @issue-325 @issue-366 @issue-332 @issue-566 @visual
+  Scenario: The editor shows the item's four steps, the section list, the toolbar, the next step and the writer's drawer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
     When I open "Documents" in the sidebar
     And I choose "Open the intent" on the item "Export runs as CSV"
     And I click the document's primary action
     Then the writer drafts the spec with the section "Requirements"
-    And the document's stages are "Intent, Spec, Plan, Build, Shipped, Maintain" with "Spec" open
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open
     And the section list shows the sections "Requirements, Design, Areas of concern, Open questions", each with its review state
     And the toolbar offers the tabs "One at a time", "Whole document" and "Compare versions"
     And the editor offers no language tabs
-    And the document's primary action reads "Go to the Plan", disabled with the reason "1 open note", with "Apply 1 note" beside it and no "Send to review"
+    And the document's primary action reads "Apply the N recommended", with no "Send to review" beside it, its status "1 left"
     When I open the writer's drawer
-    Then the writer panel offers "Apply now", "Queue" and "Attach image"
+    Then the writer panel offers "Ask" and "Attach image"
     And the editor looks like the baseline "671-editor.png"
 
   # #329: the big sign-off panel over the document (baseline 671-signoff.png, mock-5) is gone: after the review the
@@ -350,8 +385,11 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # simulated note, which names no section), and the next step bar; the new baseline is taken on purpose
   # (npm run test:e2e:update -- --grep @issue-329). "Edit" puts the note's text in the writer's drawer to rework.
   # #366: the review comes with the draft, no "Send to review" before it (the same screen as the #329 baseline)
-  @issue-671 @issue-329 @issue-366 @visual
-  Scenario: After the review, the verdict and the open notes pinned to their sections lead the next step, and a note is edited in the writer's drawer
+  # #566: a note offers "Apply" and "Leave as it is" (one word per act); its "Edit" moved to the note's ⋯ (the step
+  # opens it, docs-note-more); the main button is "Apply the 1 recommended". The baseline 329-review.png is taken again
+  # on purpose by the developer (npm run test:e2e:update -- --grep @issue-566); this scenario does not change it.
+  @issue-671 @issue-329 @issue-366 @issue-566 @visual
+  Scenario: After the review, the score and the open notes pinned to their sections lead the next step, and a note is edited in the writer's drawer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
     When I open "Documents" in the sidebar
@@ -360,9 +398,9 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the writer drafts the spec with the section "Requirements"
     And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak"
     And the review shows 1 open note under "General"
-    And a review note offers "Apply", "Edit" and "Discard"
+    And a review note offers "Apply" and "Leave as it is"
     And the section "Requirements" shows 0 open notes in the section list
-    And the document's primary action reads "Go to the Plan", disabled with the reason "1 open note", with "Apply 1 note" beside it
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
     And the editor looks like the baseline "329-review.png"
     When I choose "Edit" on the review note
     Then the writer's drawer is open with the review note's text
@@ -374,7 +412,8 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # waits for me at its Intent stage, and a long title is still cut with an ellipsis
   # #352: one vocabulary across the Documents screens: the editor opened on the card's draft intent highlights
   # Intent (the old SDLC chain named intent.md "Plan", the track's third stage), its stages named like the track
-  @issue-696 @issue-319 @issue-352
+  # #566: the card keeps its five-stage track; the editor's top has the four steps Intent · Spec · Plan · Roadmap
+  @issue-696 @issue-319 @issue-352 @issue-566
   Scenario: A document's card shows its title, its summary, its badge, its five-stage track and its actions, its draft intent waiting for me
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent
@@ -384,7 +423,7 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     And the item "Export runs as CSV" shows "Spec, Plan, Build, Shipped" as "to do" on its track
     When I open the "Intents" tab of the Documents screen
     And I open the intent "Export runs as CSV"
-    Then the document's stages are "Intent, Spec, Plan, Build, Shipped, Maintain" with "Intent" open
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
 
   @issue-696 @issue-319
   Scenario: A long title is cut with an ellipsis on its card
@@ -404,8 +443,11 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # #261: the six stage steps keep one fixed size; the open one does not grow to fit its status, shown in the head
   # #325: a click on a section of the list shows it on the right, with its previous and next section links (the
   # last one has no next); the primary action is the next step bar's only filled button
-  @issue-650 @issue-264 @issue-263 @issue-261 @issue-325
-  Scenario: The Intents list opens an item's draft intent, its primary action accepts it without a run, and then it reads "accepted" and offers the spec
+  # #566: the four steps on top keep one size; the draft's main button is "Approve the intention and write the spec", with
+  # no confirmation (the button says what it does: "Grava status…" left the screen), and the approve writes the spec at
+  # once (the spec's writer drafts it; no "Write the spec" click). The list keeps the front matter's status, "accepted".
+  @issue-650 @issue-264 @issue-263 @issue-261 @issue-325 @issue-566
+  Scenario: The Intents list opens an item's draft intent, its main button approves it without a run and writes the spec, and then the list reads "accepted"
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent
     When I open "Documents" in the sidebar
@@ -413,7 +455,7 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the intents list shows the intent "Export runs as CSV" as "draft"
     When I open the intent "Export runs as CSV"
     Then the editor names the document's folder "docs/work/export-runs-as-csv/" and its status "Draft", without the front matter's comment
-    And the document's six stages have the same width, the open one included
+    And the document's four steps on top have the same width, the open one included
     And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints, Open questions", each with its review state
     And the section "Constraints" is shown in the section list as "to read"
     When I open the section "Constraints" from the section list
@@ -422,10 +464,10 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the section pane shows the section "Open questions" with its previous and next section links
     When I open the section "Constraints" with the previous section link
     Then the section pane shows the section "Constraints" with its previous and next section links
-    And the document's primary action reads "Go to the Spec"
-    When I click the document's primary action and confirm
-    Then the document is shown as "Accepted"
-    And the document's primary action reads "Write the spec"
+    And the document's primary action reads "Approve the intention and write the spec"
+    When I click the document's primary action
+    Then the writer drafts the spec with the section "Requirements"
+    And the document's stages show "Intent" as "done"
     When I open "Documents" in the sidebar
     And I open the "Intents" tab of the Documents screen
     Then the intents list shows the intent "Export runs as CSV" as "accepted"
@@ -459,7 +501,11 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # Spec" for an intent, off while decisions are open ("2 decisions have no answer yet", then "Record the decisions
   # first"). Budget (#384): none raised; "the decision card's step" merged into the primary-action and click steps,
   # "I answer the decision ... with its recommendation" into the open-section step
-  @issue-327 @issue-374 @issue-384
+  # #566: a writer's open decision is a question to answer like a note: its recommended option counts in the main
+  # button, "Apply the N recommended" ("Go to the Spec" off with its reason is gone), its status the questions left. Not
+  # changed here (open question for the owner): the proposal also drops "Record N decisions" and "Next: D2" (each answer
+  # recorded at once, notes and questions in one list); this walk keeps them until that is decided.
+  @issue-327 @issue-374 @issue-384 @issue-566
   Scenario: A draft's open decisions are answered one card at a time, the card's one filled step leading on, recorded in part and then the rest in one writer pass, the document's next step waiting for them
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent and its open decisions
@@ -471,7 +517,7 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the section list shows the decisions "D1, D2" as "to decide", and no decided group
     And the section pane shows only the decision card "D1", its options by their short labels "The runs shown on the Runs screen, Every run of the project, The runs of the last 30 days", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
     And the decision card's step reads "Next: D2", disabled with the reason "Choose an option"
-    And the document's primary action reads "Go to the Spec", disabled with the reason "2 decisions have no answer yet"
+    And the document's primary action reads "Apply the N recommended", its status "2 left"
     When I open the decision "D2" from the section list
     Then the section pane shows only the decision card "D2", its options by their short labels "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
     And the decision card's step reads "Next: D1", disabled with the reason "Choose an option"
@@ -481,7 +527,7 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     Then the section pane shows only the decision card "D2", its options by their short labels "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
     And the decision card's step reads "Record 1 decision"
     And the document's record button reads "Record 1 decision"
-    And the document's primary action reads "Go to the Spec", disabled with the reason "Record the decisions first"
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
     And the section list shows the decision "D2" as "to decide", and the decided group "Decided · 1", collapsed
     When I click the document's record button
     Then the decisions' record reads "Recording… · usually takes ~1 min" while the writer works, then "1 decision recorded in a single pass"
@@ -522,8 +568,14 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # The walk's slow turns (draft, its review, a request, a second review, the queued request, the accept and the issues)
   # take about 4 min on WSL, over the 180 s of a scenario (playwright.config.js): @timeout:300000 (playwright-bdd) gives
   # this scenario 5 min
-  @issue-328 @issue-320 @issue-366 @timeout:300000
-  Scenario: While the writer's run works, the editor shows each of its moments with the time taken and the usual time of past runs, and a request queued while the reviewer reads is sent once the run allows it
+  # #566: while the writer writes and while the reviewer reads there is no main button: the screen says what is
+  # happening and about how long ("The writer is writing the plan", "The reviewer is reading", with the usual time);
+  # "Queue", the queue's send and "Back to editing" left the screen: a request asked while the reviewer reads waits by
+  # itself in "Your requests" (its section and passage shown) and is applied once the review is over; the main button
+  # is then "Apply the 1 recommended" with the quiet "Review again" (the text changed after the review); the note is
+  # left as it is and "Approve the plan and create N issues" files the issues (no stage chosen before it).
+  @issue-328 @issue-320 @issue-366 @issue-566 @timeout:300000
+  Scenario: While the writer's run works, the editor offers no main button and shows each of its moments with the time taken and the usual time of past runs, and a request asked while the reviewer reads waits and is applied once the run allows it
     Given the app is open with slow simulated turns
     And the demo project has 2 past writer runs that recorded their first draft in 4 minutes, a request applied in 2, the review in 3 and the accept and merge in 1, and no issue creation
     And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
@@ -531,8 +583,8 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     And I choose "Open the spec" on the item "Export runs as CSV"
     Then the document's primary action reads "Write the plan"
     When I click the document's primary action
-    Then the writer's run shows the moment "first draft" with its elapsed time and the usual time of past runs, 4 min
-    And the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min
+    Then the writer's run shows the moment "first draft" with its elapsed time and the usual time of past runs, 4 min, with no main button meanwhile, the screen saying "The writer is writing the plan"
+    And the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min, with no main button meanwhile, the screen saying "The reviewer is reading"
     And the writer drafts the plan with the section "Order of work"
     When I select a passage of the "Order of work" section
     And I ask the writer "Split the work in two steps" about the selected passage, and the writer starts applying it
@@ -540,19 +592,17 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     And the changes by request show the change "Split the work in two steps"
     When I answer "Looks good" to the change under review
     And I choose "Review again" in the next step bar, and the reviewer starts reading
-    Then the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min
+    Then the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min, with no main button meanwhile, the screen saying "The reviewer is reading"
     When I select a passage of the "Risks" section
-    And I queue "Name the risk of a large file" for the selected passage
-    Then the writer's queue holds "Name the risk of a large file" on the section "Risks", with its passage
-    When I choose "Back to editing" at the approval gate
-    And I send the writer's queue
-    Then the changes by request show the change "Name the risk of a large file"
+    And I ask the writer "Name the risk of a large file" about the selected passage, and the request waits
+    Then my waiting requests hold "Name the risk of a large file" on the section "Risks", with its passage
+    And the changes by request show the change "Name the risk of a large file"
+    And my waiting requests no longer hold "Name the risk of a large file"
     When I close the writer's drawer
     And I answer "Looks good" to the change under review
-    Then the document's primary action reads "Accept the plan, create 1 issue and put it on the roadmap", disabled with the reason "1 open note", with "Apply 1 note" and "Review again" beside it
-    When I choose "Discard" on the review note
-    And I choose "Don't put on the roadmap now" at the sign-off
-    And I choose "Accept the plan and create N issues" at the approval gate
+    Then the document's primary action reads "Apply the N recommended", with "Review again" beside it, its status "1 left"
+    When I choose "Leave as it is" on the review note
+    And I choose "Approve the plan and create N issues" at the approval gate
     Then the writer's run shows the moment "accept and merge" with its elapsed time and the usual time of past runs, 1 min
     And the writer's run shows the moment "issue creation" with its elapsed time and no usual time, no past run having recorded it
 
@@ -583,8 +633,13 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
   # repository, the stepper's skipped stages, and Settings' "I open the ... settings tab" and "I choose ... as the ...
   # language" (reused from features/steps, new to this suite); the issues' language order replaces #331's language
   # step, the done state's "N" and the skipped seed go into existing steps.
-  @issue-12 @issue-369 @issue-376
-  Scenario: An item whose plan is accepted with no issue opens the plan on its sign-off from its card, and no card creates issues itself
+  # #566: the editor's top has the four steps Intent · Spec · Plan · Roadmap; the roadmap stage is no longer chosen
+  # before the approve (the Roadmap step comes after it, the #331 scenario above), so the preview's stage choice left
+  # this walk; the issues' language is in ⋯ › Details
+  # (the language step opens it when the choice is not on the screen); the accepted plan's own button is left to the
+  # developer (its plan is approved already: only the issues are left to create)
+  @issue-12 @issue-369 @issue-376 @issue-566
+  Scenario: An item whose plan is accepted with no issue opens the plan on its approve from its card, and no card creates issues itself
     Given the app is open
     And the demo project's repository has the item "Archive old runs" with a signed-off spec and no issue
     And the demo project's repository has the item "Export runs as CSV" with an accepted plan and no issue
@@ -595,13 +650,12 @@ Feature: Write an item's intent and spec with the writer, change by change, up t
     And the item "Export runs as CSV" links to no issue
     And the item "Export runs as CSV" has one button, "Open the plan", filled, and its line says "Next: create the issues and put them on the roadmap"
     When I choose "Open the plan" on the item "Export runs as CSV"
-    Then the document's stages are "Intent, Spec, Plan, Build, Shipped, Maintain" with "Plan" open
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
     And the sign-off lists the issues the accept will create, each with its title and its labels
     And the sign-off links the issues to "new epic: Export runs as CSV"
-    And the sign-off puts the issues in the roadmap stage "new", offering "next open" and "Don't put on the roadmap now"
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
-    Then the document's stages are "Intent, Spec, Plan, Build, Shipped, Maintain" with "Plan" open
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open
     And the document's stages show "Intent, Spec" as "skipped"
     When I open "Settings" in the sidebar
     And I open the "General" settings tab
