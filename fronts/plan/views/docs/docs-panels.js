@@ -72,14 +72,14 @@
   // before the one filled next step (frame C5a)
   // #328 `moment`: the run's moment as plain text (DocsRun.hintText, "<moment> · usually takes ~X"), in the status line
   // instead of "The writer is working"; the moment itself, with its elapsed time, is in the band under the header
-  // #374 `primary.status`: what the enabled step is about ("D1 · or choose another option above"), when no note says more
+  // #374 `primary.status`: what the enabled step is about ("2 left"; #567 `primary.warn`: a warning, the step still on), when no note says more
   function nextStepBar(primary, note = '', remaining = 0, secondaries = '', moment = '') {
     let status = primary?.disabled ? primary.why || '' : note || primary?.status || '';
     if (moment && (!status || status === t('docs.the_writer_is_working'))) status = moment;
     const left = remaining > 0 ? remainingText(remaining) : '';
     return `
       <div id="docs-next-step-bar" class="docs-next-step-bar" data-testid="docs-next-step-bar">
-        <p id="docs-next-step-status" class="muted small docs-next-step-status" data-testid="docs-next-step-status" role="status" title="${esc(status)}">${esc(status)}</p>
+        <p id="docs-next-step-status" class="${primary?.warn && status === primary.status ? 'warn' : 'muted'} small docs-next-step-status" data-testid="docs-next-step-status" role="status" title="${esc(status)}">${esc(status)}</p>
         ${left ? `<span id="docs-changes-remaining" class="badge warn docs-changes-remaining" data-testid="docs-changes-remaining">${esc(left)}</span>` : ''}
         ${secondaries}
         ${primaryButton(primary)}
@@ -155,16 +155,16 @@
   // #326 pending: { [id]: n } the changes a section still has to review, a badge (nothing at 0)
   // #329 notes: { [id]: n } the review's open notes pinned to a section (DocsReview.counts), a neutral badge (nothing at 0)
   const notesText = (n) => window.DocsReview.openText(n);
-  // #374 frame C2 decisions: { [section index]: { open: ['D1', …], decided: ['D4', …] } } and focus (the card shown):
-  // under its section one row per open decision ("D1 · to decide", a click shows its card: data-docs-decision-row, no
+  // #374 frame C2 decisions: { [section index]: { open: ['D1', …], decided: ['D4', …] } }:
+  // under its section one row per open decision ("D1 · to decide", a click goes to its question: data-docs-decision-row, no
   // data-docs-section) and the recorded ones in a collapsed "Decided · N" group
   // #374 (frame C2): a row is dot · "D1 · question" · its state on the right; the text keeps "D1 · to decide"
   // in order (the question after it, put before the state by CSS order); questions: { [id]: question } ({} : none)
-  function decisionRows(at, focus, questions = {}) {
+  function decisionRows(at, questions = {}) {
     if (!at) return '';
     const label = t('docs.decision_to_decide', { id: '\u0000' }).split('\u0000');
     const q = (id) => (questions[id] ? ` <span class="docs-decision-row-q" title="${esc(questions[id])}">${esc(questions[id])}</span>` : '');
-    const row = (id) => `<li><button type="button" class="docs-decision-row" data-testid="docs-decision-row" data-docs-decision="${esc(id)}" data-docs-decision-row="${esc(id)}"${id === focus ? ' aria-current="true"' : ''}><span class="docs-decision-row-dot" aria-hidden="true"></span><span class="docs-decision-row-id">${esc(`${label[0] || ''}${id}${(label[1] || '').replace(/[^·]*$/, '')}`.trim())}</span> <span class="docs-decision-row-state">${esc((label[1] || '').replace(/^[^·]*·/, '').trim())}</span>${q(id)}</button></li>`;
+    const row = (id) => `<li><button type="button" class="docs-decision-row" data-testid="docs-decision-row" data-docs-decision="${esc(id)}" data-docs-decision-row="${esc(id)}"><span class="docs-decision-row-dot" aria-hidden="true"></span><span class="docs-decision-row-id">${esc(`${label[0] || ''}${id}${(label[1] || '').replace(/[^·]*$/, '')}`.trim())}</span> <span class="docs-decision-row-state">${esc((label[1] || '').replace(/^[^·]*·/, '').trim())}</span>${q(id)}</button></li>`;
     const done = at.decided || [];
     const group = done.length ? `<li><details class="docs-decisions-decided" data-testid="docs-decisions-decided"><summary>${esc(t('docs.decisions_decided', { count: done.length }))}</summary><ul class="docs-decided-ids">${done.map((id) => `<li class="docs-decided-id"><span class="docs-decision-row-dot" aria-hidden="true"></span>${esc(id)}${questions[id] ? ` · <span class="docs-decision-row-q">${esc(questions[id])}</span>` : ''}</li>`).join('')}</ul></details></li>` : '';
     return (at.open || []).length || group ? `<li class="docs-decision-rows"><ul>${(at.open || []).map(row).join('')}${group}</ul></li>` : ''; // i18n-ignore
@@ -176,10 +176,10 @@
     const note = k > 0 ? ` <span class="badge docs-section-notes" data-testid="docs-section-notes" title="${esc(notesText(k))}" aria-label="${esc(notesText(k))}">${k}</span>` : '';
     return `${state}${pend}${note}`;
   }
-  function sectionList({ sections, states, current, pending = {}, notes = {}, decisions = {}, focus = null, questions = {} }) {
+  function sectionList({ sections, states, current, pending = {}, notes = {}, decisions = {}, questions = {} }) {
     const item = (s, i) => {
       const st = states[s.id] || null;
-      return `<li><button type="button" class="docs-section-item" data-testid="docs-section-item" data-docs-section="${esc(s.id)}"${st ? ` data-state="${st}"` : ''}${i === current ? ' aria-current="true"' : ''} title="${esc(sectionTitle(s))}"><span class="docs-section-dot" aria-hidden="true"></span><span class="docs-section-name">${esc(sectionTitle(s))}</span>${sectionTags(st, Number(pending[s.id] || 0), Number(notes[s.id] || 0))}</button></li>${decisionRows(decisions[i], focus, questions)}`;
+      return `<li><button type="button" class="docs-section-item" data-testid="docs-section-item" data-docs-section="${esc(s.id)}"${st ? ` data-state="${st}"` : ''}${i === current ? ' aria-current="true"' : ''} title="${esc(sectionTitle(s))}"><span class="docs-section-dot" aria-hidden="true"></span><span class="docs-section-name">${esc(sectionTitle(s))}</span>${sectionTags(st, Number(pending[s.id] || 0), Number(notes[s.id] || 0))}</button></li>${decisionRows(decisions[i], questions)}`;
     };
     return `<ol class="docs-section-items">${sections.map(item).join('')}</ol>`; // i18n-ignore
   }
@@ -193,9 +193,9 @@
   }
 
   // #325 the editor's frame: the section list (with the review) on the left, the section
-  // pane (toolbar, #326 the change to review, #327 the open decisions' cards, reader iframe, #362 the changes by request
+  // pane (toolbar, #326 the change to review, reader iframe, #362 the changes by request
   // and the Diff page of the git view, mocks, previous / next) on the right, #376 the plan's sign-off box (takes the
-  // body's place, docs.js), the writer's drawer (closed) and
+  // body's place, docs.js), #567 the one list to answer beside either (docs-answers.js), the writer's drawer (closed) and
   // the foot with the drawer's button and the next step bar (#docs-gate); docs.js fills each box; #333 the interview's
   // box (DocsInterview, over the list and the pane while an intent's interview asks)
   const editorHtml = () => `
@@ -205,18 +205,16 @@
         <p id="docs-editor-error" class="error small"></p>
         <div id="docs-verdict" class="docs-verdict-box hidden"></div>
         <div id="docs-run-band" class="docs-run-band" data-testid="docs-run-band" role="status" hidden></div>
+        <div class="docs-editor-main">
         <div id="docs-editor-body" class="docs-editor-body">
           <div id="docs-interview-box" class="docs-interview-box" hidden></div>
           <nav id="docs-section-list" class="docs-section-list" data-testid="docs-section-list" aria-label="${t('docs.sections')}">
             <div id="docs-section-items"></div>
-            <section id="docs-notes" class="docs-notes hidden"></section>
           </nav>
           <section id="docs-section-pane" class="docs-section-pane" data-testid="docs-section-pane" aria-label="${t('docs.the_document')}">
             <div id="docs-toolbar-box" class="docs-toolbar-box"></div>
             <div id="docs-change-box" class="docs-change-box"></div>
-            <div id="docs-decision-box" class="docs-decision-box"></div>
             <iframe id="docs-reader" class="docs-reader" sandbox="allow-same-origin" title="${t('docs.the_document')}"></iframe>
-            <div id="docs-note-float" class="docs-note-float hidden" data-testid="docs-note-float" role="region" aria-label="${t('docs.review_notes')}"></div>
             <section id="docs-changes" class="docs-changes" data-testid="doc-changes"></section>
             <section id="docs-diff" class="docs-diff" data-testid="doc-diff" aria-label="${t('docs.diff')}"></section>
             <section id="docs-mocks" class="docs-mocks hidden" data-testid="doc-mocks" aria-label="${t('docs.mocks')}"></section>
@@ -224,6 +222,8 @@
           </section>
         </div>
         <div id="docs-signoff-box" class="docs-signoff-box" hidden></div>
+        <aside id="docs-notes" class="docs-notes hidden" aria-label="${t('docs.answers_title')}"></aside>
+        </div>
         <section id="docs-writer-drawer" class="docs-writer-drawer" data-testid="docs-writer-drawer" aria-label="${t('docs.writer')}" hidden>
           <div class="docs-writer" data-testid="doc-writer-panel">
             <div id="docs-writer-head" class="docs-writer-head" data-testid="docs-writer-head"></div>
@@ -286,8 +286,8 @@
     const list = (o?.queue || []).filter((q) => !q.sending);
     return list.map((q) => `
       <div class="agent-chat-msg docs-chat-waiting" data-testid="docs-chat-waiting" data-role="user">
-        <div class="sup-wmsg user"><div class="sup-wmsg-meta">${t('agent_chat.you')} · ${t('docs.queue_count', { count: 1 })}</div><div>${esc(q.text)}</div>
-        <p class="muted small">${t('docs.queue_wait')}</p></div>
+        <div class="sup-wmsg user"><div class="sup-wmsg-meta">${t('agent_chat.you')}${q.error ? '' : ` · ${t('docs.queue_count', { count: 1 })}`}</div><div>${esc(q.text)}</div>
+        <p class="${q.error ? 'error' : 'muted'} small">${q.error ? esc(q.error) : t('docs.queue_wait')}</p></div>
       </div>`).join(''); // i18n-ignore
   }
 

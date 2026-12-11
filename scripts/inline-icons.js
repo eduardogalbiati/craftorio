@@ -25,7 +25,6 @@ const ILLUSTRATIONS = [
   'fronts/analyser/views/project/project-health.js',
   'fronts/build/views/backlog/backlog-roadmap-meters.js',
   'fronts/build/views/projects/project-import-diagrams.js',
-  'fronts/plan/views/docs/docs-review.js',
   'packages/shared/mockup-model.js',
   'packages/ui-kit/robots.js',
   'packages/ui-kit/setup.js',

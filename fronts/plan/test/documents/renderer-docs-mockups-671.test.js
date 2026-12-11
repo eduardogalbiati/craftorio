@@ -238,9 +238,9 @@ test('#671 the writer panel shows the writer, the selection, the placeholder, no
   const html = allMarkup(app);
   const all = everything(app);
   assert.equal(has(html, 'doc-writer-panel'), true, 'no doc-writer-panel');
-  // #328 frame C3: the drawer's header row (drawn into docs-writer-head) reads "Ask the writer" (pt-BR "Pedir ao writer")
+  // #328 frame C3: the drawer's header row (drawn into docs-writer-head) reads "Ask for a change" (#567; pt-BR "Pedir uma mudança")
   assert.equal(has(fragment(html, 'doc-writer-panel'), 'docs-writer-head'), true, 'the panel has no header row');
-  assert.equal(/class="docs-writer-title">Ask the writer</.test(html), true, 'the panel has no "Ask the writer" heading');
+  assert.equal(/class="docs-writer-title">Ask for a change</.test(html), true, 'the panel has no "Ask for a change" heading');
   assert.equal(text(html).includes('Selected:'), true, 'no "Selected:"');
   assert.equal(all.includes('Say what to change in the selection, or paste a screenshot…'), true, 'no placeholder');
   // #566: the Apply now / Queue toggle was removed (a request waits by itself while the writer is busy)
@@ -302,7 +302,7 @@ test('#671 the review shows its score, its rubric checks and each note anchored 
   const html = allMarkup(app);
   const verdict = fragment(html, 'docs-review-verdict');
   assert.equal(verdict.slice(0, verdict.indexOf('>')).includes('data-quality="acceptable"'), true, verdict.slice(0, 200));
-  assert.match(text(verdict), /8\.4 \/ 10\s*Good · with caveats\s*1 open note/);
+  assert.match(text(verdict), /Reviewer's score: 8\.4 of 10\s*Good · with caveats.*does not block/); // #567 one line, what is left is the list's
   const checks = fragments(html, 'doc-review-check').map(text);
   assert.equal(checks.length, 2, 'not two rubric checks');
   assert.equal(checks[0].includes('Every decision has options and a recommendation') && /\bpass\b/.test(checks[0]), true, checks[0]);

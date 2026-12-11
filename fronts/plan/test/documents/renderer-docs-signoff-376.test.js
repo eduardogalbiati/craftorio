@@ -294,17 +294,24 @@ test('#376 (edit gate) open decisions and no open note: their cards stay in view
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while decisions are open');
 });
 
-// #384 the bar's accept stays the next step while a review note is open (off, "Apply 1 note" a ghost beside it): the
-// open note keeps the document and its notes in view, at the approval gate and at the edit gate
+// #567 an optional note with no answer holds nothing: the issues the accept creates are in view at once, the list to
+// answer (out of the document's body) beside them; an important one keeps the document in view until it is answered
 for (const [where, gate] of [['approval gate', APPROVAL], ['edit gate', EDIT]]) {
-  test(`#384 (${where}) an open review note: the document and its notes stay in view, the accept the next step with "1 left"`, async () => {
+  const noted = (severity) => ({ ...REVIEW, output: { ...REVIEW.output, score: 8, notes: [{ severity, text: 'Name the changelog.' }] } });
+  test(`#567 (${where}) an open optional note: the issues in view with the note beside them, the accept on, the bar saying it stays as it is`, async () => {
     const app = await documents('en');
-    const noted = { ...REVIEW, output: { ...REVIEW.output, score: 8, notes: [{ severity: 'minor', text: 'Name the changelog.' }] } };
-    await open(app, PLANNED, 'plan', [noted, gate]);
-    assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden behind the sign-off while a note is open');
+    await open(app, PLANNED, 'plan', [noted('minor'), gate]);
+    assert.equal(isHidden(app.el('#docs-editor-body')), true, 'an optional note keeps the issues out of view');
+    assert.equal(isHidden(app.el('#docs-notes')), false, 'the note is out of view');
     const bar = pageHtml(app);
-    assert.match(fragment(bar, 'data-testid="docs-next-step"'), /data-docs-gate="accept"/); // #566: one main button per state; an optional (minor) note leaves the approve on, no "Apply 1 note" ghost
-    assert.match(text(fragment(bar, 'data-testid="docs-next-step-status"')), /1 left/); // #566: the open note is said as "1 left" in the bar's status, not as the button's off reason
+    assert.match(fragment(bar, 'data-testid="docs-next-step"'), /data-docs-gate="accept"/);
+    assert.equal(text(fragment(bar, 'data-testid="docs-next-step-status"')), '1 optional note with no answer stays as it is');
+  });
+  test(`#567 (${where}) an open important note: the document stays in view, "Apply the 1 recommended" the next step`, async () => {
+    const app = await documents('en');
+    await open(app, PLANNED, 'plan', [noted('major'), gate]);
+    assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document is hidden behind the sign-off while an important note is open');
+    assert.equal(text(fragment(pageHtml(app), 'data-testid="docs-next-step"')), 'Apply the 1 recommended');
   });
 }
 
