@@ -413,7 +413,7 @@ function main() {
   try {
     slot = machineSlot.acquireSlotSync(machineSlot.SCREENSHOT_SLOT, {
       holder: `npm run screenshot (${args.view})`,
-      onWait: (h) => console.log(`screenshot: waiting for the screenshot slot (held by pid ${h?.pid ?? '?'}${h?.holder ? `, ${h.holder}` : ''})`),
+      onWait: (h, queue) => console.log(`screenshot: waiting for the screenshot slot (held by pid ${h?.pid ?? '?'}${h?.holder ? `, ${h.holder}` : ''}): ${machineSlot.lineText(queue)}`),
     });
   } catch (e) {
     console.error(`screenshot: ${e.message}`);

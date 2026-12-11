@@ -50,6 +50,7 @@ const {
 const { suiteEnv } = require('../../engine/suite-step');
 const {
   acquireSlot,
+  lineText,
   slotDir,
   SUITE_MAX_HOLD_MS,
   SUITE_SLOT,
@@ -406,9 +407,9 @@ function runBaseCheck(ws, opts) {
     try {
       held = await acquireSlot(SUITE_SLOT, {
         dir: slot.dir || slotDir(), holder: slot.holder || `base-check ${projectId}`, pollMs: slot.pollMs, waitMs: 2 * SUITE_MAX_HOLD_MS,
-        onWait: (holder) => {
-          log('info', `base check waiting for the suite slot (run ${holder?.holder || '?'}, pid ${holder?.pid ?? '?'})`);
-          slot.onWait?.(holder);
+        onWait: (holder, queue) => {
+          log('info', `base check waiting for the suite slot (run ${holder?.holder || '?'}, pid ${holder?.pid ?? '?'}): ${lineText(queue)}`);
+          slot.onWait?.(holder, queue);
         },
       });
     } catch (e) {

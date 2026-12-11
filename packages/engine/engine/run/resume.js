@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const { checkAttachments, emptyUsage, seedClaudeTotal } = require('../providers');
 const { attemptSummary, noteToolCall } = require('./turns');
 const { unknownUsd } = require('@craftorio/shared/session-cost');
+const { slotAsksFromEvents } = require('../suite-slot');
 const { GATE } = require('./field-rules');
 const { prMonitorSeed } = require('./transitions');
 
@@ -342,6 +343,7 @@ const methods = {
       if (!this.machine.simulated && s.providerSessionId && s.cliTotalUsd != null) seedClaudeTotal(s.providerSessionId, s.cliTotalUsd);
     }
     for (const ev of events) if (ev.type !== 'session.stream') this.trail.apply(ev);
+    this.slotAsks = slotAsksFromEvents(events); // #645: its place in the line of the machine's suite slot
     Object.assign(this, { seq: state.seq, nSession: state.nSession, nApproval: state.nApproval, prevStepId: state.lastFinished });
     this.attachments = events.find((e) => e.type === 'workflow.started')?.attachments || {};
     this.recovered = { nextStep: state.nextStep, lostTurns: state.lostTurns, startedAt: state.startedAt, worktree: recover.worktree || null, from: state.seq, openGate: clock.openGate, keptGate: keptGateOf(this.wf, state) };

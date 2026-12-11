@@ -714,7 +714,7 @@ function writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, 
 // counts show more than the list (ignoredList; wholeTests: the run's whole suite's test count, 0
 // unknown) is reported as a whole run: scope `full`, `list_ignored`, and the why.
 // baseCommit (#403): the base commit the round tests on, named in the log's header.
-// slot (#455, suite-slot.js): { dir, holder, onWait(holder), pollMs }, the machine-wide `suite` slot of
+// slot (#455, suite-slot.js): { dir, holder, onWait(holder, queue), onEnd, pollMs, askedAt }, the machine-wide `suite` slot of
 // a whole-suite round (not focused, not simulated); without `slot`, nothing is taken.
 // onLog({ path, command, base? }) (#465): the log the command writes to (relative to runDir), called
 // once the log exists and before anything waits or runs, and again for the base check's log (base: true);

@@ -141,7 +141,7 @@ if (agent && !only.length && !process.env[machineSlot.SUITE_SLOT_ENV]) {
     const held = machineSlot.acquireSlotSync(machineSlot.SUITE_SLOT, {
       holder: 'npm test (agent)',
       waitMs: machineSlot.SUITE_MAX_HOLD_MS,
-      onWait: (h) => say(`waiting for the suite slot (run ${h?.holder || '?'}, pid ${h?.pid ?? '?'}): one whole suite at a time on this machine`),
+      onWait: (h, queue) => say(`waiting for the suite slot (run ${h?.holder || '?'}, pid ${h?.pid ?? '?'}): ${machineSlot.lineText(queue)}; one whole suite at a time on this machine`),
     });
     process.on('exit', () => held.release());
     // #528: the test files inherit the slot, so a test taking it (runBaseCheck) never waits on this suite

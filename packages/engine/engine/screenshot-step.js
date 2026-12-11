@@ -38,6 +38,7 @@ const { changedPages, pageRoute } = require('./project-pages');
 const { readChecks, screenChecks } = require('./ui-review-checks');
 const {
   acquireSlot,
+  lineText,
   SCREENSHOT_SLOT,
   SCREENSHOT_SLOT_ENV,
 } = require('./machine-slot');
@@ -172,7 +173,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // One Electron screenshot at a time on the machine (#199): each capture takes the machine-wide slot
 // (packages/engine/engine/machine-slot.js) and gives it to its `npm run screenshot` child (SCREENSHOT_SLOT_ENV),
-// which then does not wait for it. onSlotWait(holder) is called when a capture has to wait.
+// which then does not wait for it. onSlotWait(holder, queue) is called when a capture has to wait, and when its place changes (#645).
 async function withSlot({ signal, onSlotWait, slot }, fn) {
   let held;
   try {
@@ -181,6 +182,14 @@ async function withSlot({ signal, onSlotWait, slot }, fn) {
     return { code: null, output: `waiting for the screenshot slot: ${e.message}`, timedOut: false };
   }
   try { return await fn(held.token); } finally { held.release(); }
+}
+
+// A run's onSlotWait: its `screenshots.waiting` event and the log line with its place in the line (#645)
+function slotWaitTeller(run, stepId) {
+  return (holder, queue) => {
+    run.emitEvent('screenshots.waiting', { step_id: stepId, holder_pid: holder?.pid ?? null, holder: holder?.holder || null });
+    run.emitEvent('log', { level: 'info', kind: 'screenshot_slot', message: `${stepId}: waiting for the screenshot slot (held by pid ${holder?.pid ?? '?'}${holder?.holder ? `, ${holder.holder}` : ''}): ${lineText(queue)}` });
+  };
 }
 
 // #387: the deterministic checks of a screen's modified side (none when it was not taken), baselines
@@ -365,5 +374,6 @@ module.exports = {
   MAX_SCREENS,
   screenEntries,
   screenshotCommand,
+  slotWaitTeller,
   splitArgs,
 };

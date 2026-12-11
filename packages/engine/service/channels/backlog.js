@@ -195,8 +195,8 @@ module.exports = (ctx) => {
     // false = the watcher failed, the screen polls while visible
     { event: 'backlog:changed', method: 'onBacklogChanged' },
     // #465: the base check (#405) started or ended ({ projectId, status: waiting | running | green | red | error,
-    // commit, log, startedAt, endedAt, failures, error, message, holder }, areas/base-health.js; #527:
-    // waiting = for the machine's suite slot); its log opens in a 'base-check' terminal
+    // commit, log, startedAt, endedAt, failures, error, message, holder, place, ahead }, areas/base-health.js; #527:
+    // waiting = for the machine's suite slot, #645 at `place` in its line, after `ahead`); its log opens in a 'base-check' terminal
     { event: 'baseCheck:changed', method: 'onBaseCheckChanged' },
     {
       channel: 'baseCheck:state',

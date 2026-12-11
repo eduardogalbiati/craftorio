@@ -550,7 +550,8 @@
       e.badge || '',
       at ? '' : `<span data-status="${esc(sid)}" data-testid="status-label">${esc(StatusPill.statusLabel(sid))}</span>`,
       at && sid !== at.state ? esc(StatusPill.statusLabel(sid)) : '', // what the pill does not say: Interrupted, Cancelled, "Parked at a gate" (#395)
-      at?.state === 'running' && !v.round ? esc(t('backlog_roadmap.station_working', { worker: v.worker || t('backlog_roadmap.orchestrator') })) : '',
+      v?.run.suiteWait ? esc(window.BacklogLive?.slotWaitText(v.run.suiteWait) ?? '') // #645: its turn to test on this computer
+        : at?.state === 'running' && !v.round ? esc(t('backlog_roadmap.station_working', { worker: v.worker || t('backlog_roadmap.orchestrator') })) : '',
       v?.round ? `<span data-testid="roadmap-round">${esc(`${v.sender ? `${v.sender} ${stationWord('back')} · ` : ''}${t('backlog_roadmap.round_n', { round: v.round })}`)}</span>` : '',
       x.waiting && v?.run.gate ? esc(v.run.gate) : '',
       1 < attempt ? esc(t('backlog_roadmap.attempt_n', { n: attempt })) : '',
