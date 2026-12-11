@@ -309,7 +309,7 @@ async function readRequest(p, t, fields, read) {
       continue;
     }
     if (p.id !== github.id || !fields.includes('baseRefOid') || raw.baseRefOid) return raw;
-    const pull = await read({ cli: 'gh', args: ['api', `repos/${t.repo}/pulls/${t.id}`, ...p.apiHostArgs({ host: t.host })] }).catch(() => null);
+    const pull = await read(github.pullApiCommand(t)).catch(() => null);
     return pull?.base?.sha ? { ...raw, baseRefOid: pull.base.sha } : raw;
   }
 }
