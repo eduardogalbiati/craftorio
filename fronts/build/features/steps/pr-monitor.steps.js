@@ -33,7 +33,9 @@ const PR_FILE = 'pull-request.json'; // the file name roadmap-waiting-merge.step
 const MONITOR_TIMEOUT = 150000;
 const READ_TIMEOUT = 60000;
 
-const LINES = { CI: 'pr-monitor-ci', Review: 'pr-monitor-review', Conflicts: 'pr-monitor-conflicts', Comments: 'pr-monitor-comments', Result: 'pr-monitor-result' };
+// #621: NEW data-testid="pr-monitor-state", the line "State": the pull request's state, "draft, testing" or
+// "ready", and when it opened ready, why (no CI on pull requests: where it was tested, "tested on this computer")
+const LINES = { State: 'pr-monitor-state', CI: 'pr-monitor-ci', Review: 'pr-monitor-review', Conflicts: 'pr-monitor-conflicts', Comments: 'pr-monitor-comments', Result: 'pr-monitor-result' };
 
 const card = (page) => page.getByTestId('pr-monitor-card').filter({ visible: true }).first();
 
