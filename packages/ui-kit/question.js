@@ -318,7 +318,8 @@
     }
     function moveTo(opt) {
       for (const o of options()) o.setAttribute('tabindex', o === opt ? '0' : '-1');
-      opt.focus();
+      opt.focus({ preventScroll: true });
+      opt.scrollIntoView?.({ block: 'nearest' }); // focus never scrolls the page (#208): a card out of sight is brought in here
     }
     function toggleHow(btn, open) {
       const card = btn.closest(OPTION);
@@ -356,7 +357,7 @@
         filter.value = '';
         pickFilter(wrap);
         pickActive(wrap, wrap.querySelector('[aria-selected="true"]') || pickItems(wrap)[0] || null);
-        filter.focus();
+        filter.focus({ preventScroll: true });
       }
     }
     function pickFilter(wrap) {
@@ -375,7 +376,7 @@
       const btn = wrap.querySelector(tid('question-pick'));
       if (p?.label) btn.setAttribute('aria-label', `${p.label}: ${value}`);
       pickOpen(wrap, false);
-      btn.focus();
+      btn.focus({ preventScroll: true });
       p?.onPick?.(value);
     }
 
@@ -383,8 +384,8 @@
     function fieldOpen(box, on) {
       box.querySelector('.question-field-shown').hidden = on;
       box.querySelector('.question-field-form').hidden = !on;
-      if (on) box.querySelector(tid('question-field-input')).focus();
-      else box.querySelector(tid('question-field-add')).focus();
+      if (on) box.querySelector(tid('question-field-input')).focus({ preventScroll: true });
+      else box.querySelector(tid('question-field-add')).focus({ preventScroll: true });
     }
     function fieldSave(box) {
       const f = optionOf(spec, box.closest(OPTION)?.getAttribute('data-option-id'))?.field;
@@ -414,16 +415,16 @@
         for (const o of options()) o.setAttribute('aria-checked', 'false');
         chosen = null;
         if (main) main.disabled = true;
-        ownInput?.focus();
+        ownInput?.focus({ preventScroll: true });
       } else {
         if (before) select(before);
-        own?.focus();
+        own?.focus({ preventScroll: true });
       }
     }
     function ownDone() {
       const text = (ownInput?.value || '').trim();
       if (text) spec.ownAnswer?.onAnswer?.(text);
-      else ownInput?.focus();
+      else ownInput?.focus({ preventScroll: true });
     }
 
     async function sendTyped() {
@@ -485,11 +486,11 @@
     }
     function markOffered(offer) {
       const opt = options().find((o) => o.getAttribute('data-option-id') === offer.getAttribute('data-option-id'));
-      if (opt) { select(opt); opt.focus(); }
+      if (opt) { select(opt); opt.focus({ preventScroll: true }); }
     }
     function openTurn() {
       turn('open');
-      (readyList && !readyList.hidden ? [...readyList.children].find((b) => !b.hidden) : input)?.focus();
+      (readyList && !readyList.hidden ? [...readyList.children].find((b) => !b.hidden) : input)?.focus({ preventScroll: true });
     }
     // the buttons, by test id: what each one does
     const BUTTONS = {
@@ -520,7 +521,7 @@
     function keyPick(e, wrap) {
       const target = e.target;
       const pop = wrap.querySelector(tid('question-pick-pop'));
-      if (e.key === 'Escape' && !pop.hidden) { stop(e); pickOpen(wrap, false); wrap.querySelector(tid('question-pick'))?.focus(); return; }
+      if (e.key === 'Escape' && !pop.hidden) { stop(e); pickOpen(wrap, false); wrap.querySelector(tid('question-pick'))?.focus({ preventScroll: true }); return; }
       if (!target.matches?.(tid('question-pick-filter'))) {
         if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); // the button's own keys, not the option's
         return;
@@ -558,7 +559,7 @@
       const card = e.target.closest?.(OPTION);
       const open = card ? card.querySelector(`${HOW}[aria-expanded="true"]`) : null;
       // handled here: the hosting screen (a wizard, a dialog) must not also close on this Esc
-      if (open) { stop(e); toggleHow(open, false); open.focus(); }
+      if (open) { stop(e); toggleHow(open, false); open.focus({ preventScroll: true }); }
     }
     const onKey = (e) => {
       const target = e.target;
