@@ -101,10 +101,10 @@ for (const [name, { gate, on }] of Object.entries(FLOWS)) {
     assert.equal(route(name, out, { no_tests: 'ask' }).goto, gate);
   });
 
-  test(`#71 ${name}: the input no_tests offers continue and ask, continue by default`, () => {
+  test(`#71 ${name}: the input no_tests offers continue and ask, ask by default (#573)`, () => {
     const def = workflow(name).inputs.no_tests;
     assert.ok(def, 'the input exists');
-    assert.equal(def.default, 'continue');
+    assert.equal(def.default, 'ask');
     assert.deepEqual([...def.enum].sort(), ['ask', 'continue']);
   });
 

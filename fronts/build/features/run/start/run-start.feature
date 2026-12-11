@@ -179,7 +179,7 @@ Feature: The Start panel and what a run shows of its options and costs
   # ---- #71: a project with no tests ------------------------------------------------------------------
   # A simulated suite never looks at the project, so the runs are seeded finished: "not00071" went on from
   # a suite that was not run (the project has no tests); in "sup00071" the supervisor on call answered
-  # the test_failed gate. The policy input "A project with no tests" (Continue | Ask) defaults to Continue.
+  # the test_failed gate. The policy input "A project with no tests" (Continue | Ask) defaults to Ask (#573).
 
   @issue-71
   Scenario: A run on a project with no tests says nothing was tested, never that the tests failed
@@ -206,14 +206,15 @@ Feature: The Start panel and what a run shows of its options and costs
     Then the run shows a "Not tested: no test command" pill
     And the run's pill does not say "Not tested green"
 
-  @issue-71
-  Scenario: The Start panel of Feature goes on with a project with no tests by default, and can ask instead
+  # #573: the input now defaults to Ask.
+  @issue-71 @issue-573
+  Scenario: The Start panel of Feature asks about a project with no tests by default, and can go on instead
     Given the app is open
     When I open the Start panel
     And I choose the workflow "feature" in the Start panel
     Then the field "A project with no tests" offers "Continue"
     And the field "A project with no tests" offers "Ask"
-    And "Continue" is selected for "A project with no tests"
+    And "Ask" is selected for "A project with no tests"
 
   # ---- #465: a deterministic step's live terminal ----------------------------------------------------
   # A deterministic step (suite, check, e2e) has no agent session, so no session buttons: its card on

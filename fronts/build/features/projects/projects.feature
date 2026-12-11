@@ -230,7 +230,9 @@ Feature: Projects, a screen of the menu with a page per project
   # list becomes pills on top. Not merged with the scenario above: it needs that narrow window from the start.
   # #433: at that narrow window the Mode column's tiles still neither overlap nor spill out of their cells (they
   # wrap instead of shrinking).
-  @issue-267 @issue-433
+  # #573: a Local run keeps the merged base local unless the project turns the push on: "Push after the merge"
+  # defaults to "Keep it local" (no); the project picks "Push the local base" and the Start panel opens with yes.
+  @issue-267 @issue-433 @issue-573
   Scenario: A project's workflow parameter shows where its value comes from and only when it applies, and once saved is what the Start panel opens with
     Given the app is open in a 1100x800 window
     When I open "Projects" in the sidebar
@@ -241,20 +243,20 @@ Feature: Projects, a screen of the menu with a page per project
     When I open the "Workflow parameters" section of the project settings
     And I open the "Feature" tab of the project's workflow parameters
     Then the project's workflow parameter "mode" is "Local", from "workflow"
-    And the project's workflow parameter "push_after_merge" is "Push the local base", from "workflow"
+    And the project's workflow parameter "push_after_merge" is "Keep it local", from "workflow"
     When I pick "Remote (pull request)" for the project's workflow parameter "mode"
     Then the project's workflow parameter "mode" is "Remote (pull request)", from "this project"
     And the project's workflow parameter "push_after_merge" is not shown
     When I reset the project's workflow parameter "mode" to its default
     Then the project's workflow parameter "mode" is "Local", from "workflow"
-    When I pick "Keep it local" for the project's workflow parameter "push_after_merge"
+    When I pick "Push the local base" for the project's workflow parameter "push_after_merge"
     Then the project settings' save bar lists the unsaved change "Push after the merge"
     When I save the project settings
     Then the project settings have no unsaved changes
-    And the project's workflow parameter "push_after_merge" is "Keep it local", from "this project"
+    And the project's workflow parameter "push_after_merge" is "Push the local base", from "this project"
     When I choose Start workflow on the project page
     And I choose the workflow "Feature" in the Start panel
-    Then the Start panel's input "push_after_merge" defaults to "no"
+    Then the Start panel's input "push_after_merge" defaults to "yes"
 
   # #742: the Remove project dialog offers "Also delete the folder <path>", unticked. Unticked, Remove only takes
   # the project off the list (the folder stays, as before); ticked, it deletes the folder too. The demo project's

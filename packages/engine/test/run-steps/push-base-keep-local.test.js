@@ -40,9 +40,9 @@ test('push_after_merge yes: the local base is pushed as before', async () => {
   assert.deepEqual(f.calls, [{ repo: '/x/repo', base: 'main' }]);
 });
 
-test('feature.yaml: push_main reads push_after_merge, which defaults to yes', () => {
+test('feature.yaml: push_main reads push_after_merge, which defaults to no (#573)', () => {
   const wf = loadWorkflow(path.join(__dirname, '..', '..', '..', '..', 'workflows', 'feature.yaml'));
   assert.equal(wf.steps.find((s) => s.id === 'push_main').push, '{{ inputs.push_after_merge }}');
-  assert.equal(wf.inputs.push_after_merge.default, 'yes');
+  assert.equal(wf.inputs.push_after_merge.default, 'no');
   assert.deepEqual(wf.inputs.push_after_merge.enum, ['yes', 'no']);
 });
