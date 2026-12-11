@@ -3,6 +3,7 @@
 // Plain Node only: no Electron window is opened here.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 
 const load = () => require(path.join(__dirname, '..', 'scripts', 'screenshot', 'views', 'docs.js'));
@@ -11,10 +12,17 @@ test('#647 the docs screenshot view exports a seed function', () => {
   assert.equal(typeof load().seed, 'function');
 });
 
-// #319 adds `idea`: the New item composer with an idea typed and its title suggested
-// #327 adds `decisions`: a draft's open decisions as option cards
-// #328 adds `writer` and `queue` (frames C3, C3b) and one mode per run moment (frames C4a to C4d)
-// #333 adds the interview's understanding, question and ready cards (frames C7b, C7c)
-test('#647 #319 #327 #328 #333 the docs screenshot view has the modes list, idea, editor, changes, review, sign-off, decisions, the writer, its queue, the run moments and the interview', () => {
-  assert.deepEqual(load().modes, ['list', 'idea', 'editor', 'changes', 'review', 'sign-off', 'decisions', 'writer', 'queue', 'moment-draft', 'moment-applying', 'moment-reviewing', 'moment-merging', 'interview-understanding', 'interview-question', 'interview-ready']);
+// #661: the list of modes is not pinned (every new frame of the Documents screen added one); what must hold is that each
+// mode the view lists has a seed behind it: the view's code does something for it, and the list has no duplicate.
+test('#647 every mode of the docs screenshot view has a seed', () => {
+  const view = load();
+  assert.equal(Array.isArray(view.modes) && view.modes.length > 0, true);
+  assert.equal(new Set(view.modes).size, view.modes.length, 'no mode twice');
+  assert.equal(view.modes[0], 'list', 'the first mode is the screen as it opens');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'screenshot', 'views', 'docs.js'), 'utf8')
+    .split('\n').filter((line) => !/^\s*modes:/.test(line)).join('\n');
+  const handled = (mode) => ["'", '"', '`'].some((q) => code.includes(`${q}${mode}${q}`)) || code.includes(`${mode.split('-')[0]}-\${`)
+    || code.includes(`; ${mode}: `); // the default frame is described in the header comment, not branched on
+  const without = view.modes.filter((mode) => !handled(mode));
+  assert.deepEqual(without, [], 'modes the view lists but never handles');
 });

@@ -51,8 +51,6 @@ the simulated adapter gives every agent `{ type: 'mock' }`, its session records 
   provider is still refused by `providers.runTurn` (see the guard below).
 - A run built without its constructor (`Object.create(WorkflowRun.prototype)` or a plain object
   passed to a method) sets `machine` itself.
-- The events of a whole simulated software-development run are a snapshot
-  (`packages/engine/test/fixtures/events-software-development-353.json`, `packages/engine/test/slow/providers/simulation-adapters-353.slow.test.js`).
 - Its context grows 30k per turn of the same conversation (start 20k, peak +20k): `max_context`
   rotations are deterministic (`packages/engine/test/fixtures/handoff.yaml`).
 - E2E scenarios (#143): an output schema's `scenarios` array (items with a `status`) gets sample

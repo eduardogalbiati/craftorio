@@ -3,7 +3,6 @@
 // outputs with validation, resume), each documented by its header comment in the code map, with a
 // size cap per file; the public API of packages/engine/engine/workflow.js does not change.
 // Seams: the files on disk, scripts/docs.js's codeMap (the code map) and the module's exports.
-// The events of a mock run, before and after, are compared in test/slow/engine-run-split-250.slow.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -32,11 +31,10 @@ const AREAS = {
 
 // packages/engine/engine/workflow.js's 1,000-line cap is the rule of every source file (#334, file-size-ratchet-334.test.js).
 
-test('#250 the area modules live in packages/engine/engine/run/, none over 800 lines', () => {
+test('#250 packages/engine/engine/run/ holds one module per area', () => {
   const files = runModules();
   assert.ok(files.length >= 6, `packages/engine/engine/run/ holds one module per area (found: ${files.join(', ') || 'none'})`);
-  const big = files.map((f) => [f, lineCount(path.join(RUN_DIR, f))]).filter(([, n]) => n > 800);
-  assert.deepEqual(big, [], 'modules over 800 lines');
+  // the size of a module is the `file-size` rule's (scripts/file-size-ratchet.js, #661)
 });
 
 test('#250 the code map lists every packages/engine/engine/run/ module with its header comment', () => {

@@ -16,3 +16,4 @@ Read this before writing or changing tests, and before any check that could star
 - [Module contract tests](testing/module-contracts.md): How to write an engine module's contract test (#178, step 6 of #172), the module hashes and how the run's `scope: module` selection uses them.
 - [Running tests and where a new test goes](testing/running-and-placement.md): What `npm test` runs, CI, and the folder and file a new test belongs in.
 - [Whole simulated runs](testing/simulated-runs.md): The whole mock runs of the bundled workflows (#305, #306), their inventory and the production files no test reaches.
+- [What a test should check](testing/what-a-test-checks.md): A test checks an intent, never the size or the exact content of the live repository (#661); a rule of `npm run check` already holds that, and a count in a test fails whenever somebody changes the product on purpose.
