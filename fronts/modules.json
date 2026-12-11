@@ -1067,6 +1067,7 @@
         "architectureFacts",
         "architectureReport",
         "createOnboarding",
+        "envDetails",
         "getRepositoryPerformance",
         "installOnboardingDeps",
         "listProjectRuns",

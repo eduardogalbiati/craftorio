@@ -78,6 +78,12 @@ const {
   machinePushCheck,
   transportOf,
 } = require('../project-onboarding-push');
+const {
+  e2eAccessGit,
+  e2eCloneGit,
+  e2eGithubRepos,
+  e2eNoPush,
+} = require('../project-onboarding-simulated-repos');
 const { logTail } = require('../../domains/session/session-tail');
 const seedRuns = require('../seed-runs');
 const simulation = require('../../engine/simulation');
@@ -125,17 +131,6 @@ const refusedImport = (/** @type {any} */ access, /** @type {object | null} */ c
   jobs: { ...Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), clone: { status: 'skipped' } },
   cli,
 });
-
-// #107: the E2E hook of a simulated run (features/steps/onboarding.steps.js): CRAFTORIO_E2E_REPO_ACCESS=not-found |
-// no-access stands for git ls-remote on an http(s) URL, in git's own words (checkAccess names the cause from them)
-const E2E_ACCESS = {
-  'no-access': "remote: Invalid username or password.\nfatal: Authentication failed (The requested URL returned error: 403)",
-  'not-found': 'remote: Repository not found.\nfatal: repository not found',
-};
-function e2eAccessGit(repo) {
-  const answer = simulation.simulationOnly() && /^https?:\/\//i.test(repo) ? E2E_ACCESS[process.env.CRAFTORIO_E2E_REPO_ACCESS || ''] : null;
-  return answer ? async () => { throw new Error(`git ls-remote failed: ${answer}`); } : null;
-}
 
 // #725: a failed job's { code, reason, cli? } from its error: the known failures (refactor-priority.js's CLI
 // missing, invalid ranking and no folder, a profile job without a profile, a refused job, providers.js's
@@ -230,16 +225,6 @@ const machineCli = (provider) => toolSignIn(issues.PLATFORMS[provider].cli);
 const cliAccounts = (cli = accountsCli) => Promise.all(Platforms.PLATFORMS.filter((p) => p.cli)
   .map(async (p) => ({ provider: p.id, cli: p.cli, ...(await cli(p.id)) })));
 
-// #848: the E2E hook of a simulated run (features/steps/onboarding.steps.js): CRAFTORIO_E2E_GITHUB_REPOS=<JSON
-// array of { name, private, updatedAt }, newest first> stands for gh on the repository step: GitHub signed in as
-// e2e-owner and that list, without calling gh. null without the hook (or with no JSON array)
-function e2eGithubRepos() {
-  if (!simulation.simulationOnly() || !process.env.CRAFTORIO_E2E_GITHUB_REPOS) return null;
-  try {
-    const repos = JSON.parse(process.env.CRAFTORIO_E2E_GITHUB_REPOS);
-    return Array.isArray(repos) ? repos : null;
-  } catch { return null; }
-}
 const accountsCli = (provider) => (provider === E2E_REPOS_PLATFORM && e2eGithubRepos()
   ? { installed: true, signedIn: true, account: E2E_LOGIN }
   : machineCli(provider));
@@ -565,13 +550,14 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     // #107: a repository that cannot be imported creates nothing; the wizard words the cause. #640: a
     // folder of repos/ that already is its clone still imports (offline too)
     if (access && access.status !== 'reachable' && !cloneFolder(repo, reposDir).existing) return refusedImport(access, await refusedCli(repo));
-    const p = await projects.createProject(projectsDir, { name, repo }, { git, reposDir, fromFiles: !!plan, onStep: cloneStep });
+    const p = await projects.createProject(projectsDir, { name, repo }, { git: e2eCloneGit(repo, git), reposDir, fromFiles: !!plan, onStep: cloneStep });
     projects.updateProject(projectsDir, p.id, { onboarding: { step: 'repository', picks: {}, finished: false } });
     // #140: a new analysis log (a project removed then imported again under the same id starts an empty one)
     resetLog(p.id);
     states.set(p.id, { projectId: p.id, status: 'cloning', jobs: Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), readings: readingsOf(null), cli: null, logPath: logPathOf(p.id) });
-    // #738: read before the profile job, so its mode already says fork; #105: a folder's runs push to the folder
-    if (!p.source) await readPush(p.id, p.repo);
+    // #738: read before the profile job, so its mode already says fork; #105: a folder's runs push to the folder (the
+    // E2E hook that refuses the push refuses it for a local file:// repository too)
+    if (!p.source || e2eNoPush()) await readPush(p.id, p.repo || repo);
     checkCli(p.id, p.repo);
     cloning(p.id);
     return status(p.id);
