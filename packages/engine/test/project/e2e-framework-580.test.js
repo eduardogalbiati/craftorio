@@ -30,6 +30,27 @@ test('#580 the project\'s own e2e script still wins over its framework', (t) => 
   assert.equal(detectE2eCommand(dir), 'npm run e2e');
 });
 
+// #580: e2e_lanes 'all' (scripts/e2e.js's --all-lanes) is a run default only for Craftorio's own runner
+const lanesOf = (dir) => require('../../domains/project/project-run-defaults').runDefaultsWith({ project: { folder: dir } }).e2e_lanes;
+const OWN = { 'e2e-suites.json': '{"suites":[]}\n' };
+
+test('#580 a project whose test:e2e runs its own scripts/e2e.js, with e2e-suites.json, runs every lane', (t) => {
+  const dir = folder(t, { name: 'own', scripts: { 'test:e2e': 'node scripts/e2e.js' } }, OWN);
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.writeFileSync(path.join(dir, 'scripts', 'e2e.js'), '// runner\n');
+  assert.equal(lanesOf(dir), 'all');
+});
+
+test('#580 a project with e2e-suites.json but another E2E runner gets no all-lanes default', (t) => {
+  const dir = folder(t, { name: 'shop', scripts: { 'test:e2e': 'playwright test' }, devDependencies: { '@playwright/test': '^1.50.0' } }, OWN);
+  assert.notEqual(lanesOf(dir), 'all');
+});
+
+test('#580 a test:e2e naming scripts/e2e.js that the project does not have gets no all-lanes default', (t) => {
+  const dir = folder(t, { name: 'gone', scripts: { 'test:e2e': 'node scripts/e2e.js' } }, OWN);
+  assert.notEqual(lanesOf(dir), 'all');
+});
+
 test('#580 a project with no E2E framework and no script has no E2E command', (t) => {
   assert.equal(detectE2eCommand(folder(t, { name: 'lib', scripts: { test: 'node --test' } })), null);
 });

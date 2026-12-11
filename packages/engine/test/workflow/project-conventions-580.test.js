@@ -178,3 +178,21 @@ test('#580 a project whose history is Conventional Commits is still asked for th
   const { commitConvention } = require('../../engine/conventional-commits');
   assert.equal(commitConvention(history(t, THINGS.map((x) => `feat(app): improve the ${x}`))), 'conventional');
 });
+
+// the feature developer's role, rendered in a checkout with this history
+const developerRole = (dir) => {
+  const wf = load('feature');
+  return systemOf(wf, 'developer', scope(wf, dir, { issue: 'https://github.com/o/r/issues/9' }));
+};
+
+test('#580 feature: the developer of a project with a free commit history follows its style, no Conventional prefix', (t) => {
+  const role = developerRole(history(t, THINGS.map((x) => `Improve the ${x}`)));
+  assert.match(role, /style of the project's recent commits/);
+  assert.doesNotMatch(role, /Commit messages: `feature: <imperative subject>/);
+});
+
+test('#580 feature: the developer of a project with a Conventional history is given the commit prefix', (t) => {
+  const role = developerRole(history(t, THINGS.map((x) => `feat(app): improve the ${x}`)));
+  assert.match(role, /Commit messages: `feature: <imperative subject> \(#<n>\)`/);
+  assert.doesNotMatch(role, /style of the project's recent commits/);
+});

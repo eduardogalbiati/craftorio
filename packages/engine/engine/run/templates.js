@@ -216,6 +216,9 @@ tpl.addFilter('project_script', (dir, name) => {
   const script = packageScript(`npm run ${name}`, String(dir));
   return typeof script === 'string' && script.trim() ? `npm run ${name}` : '';
 });
+// - `script_args` on a command: '-- ' when it is a package script (npm/pnpm/yarn), whose own arguments follow `--`;
+//   '' for a command run as is (#580: `npx playwright test --grep …`, where a `--` makes `--grep` a file filter)
+tpl.addFilter('script_args', (command) => (/^(npm|pnpm|yarn)\s/.test(String(command || '').trim()) ? '-- ' : ''));
 // - `commit_style`: 'conventional' or 'free', the commit style the checkout keeps (conventional-commits.js
 //   commitConvention: declared, a commitlint config, else its history), 'conventional' without a folder;
 tpl.addFilter('commit_style', (dir) => (folderOf(dir) ? commitConvention(String(dir)) : 'conventional'));

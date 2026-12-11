@@ -2695,7 +2695,8 @@ steps:
   - id: e2e
     display: Run suite (E2E)
     type: suite
-    command: '{% if inputs.e2e_selection == "full" %}{{ inputs.e2e_command or "npm run test:e2e" }}{% else %}{{ inputs.e2e_command or "npm run test:e2e" }} -- {% if inputs.e2e_selection != "smoke" %}--changed "{{ inputs.base_branch or "main" }}" {% endif %}--grep "{% for n in inputs | issue_numbers %}@issue-{{ n }}(?![0-9])|{% endfor %}@smoke"{% endif %}'
+    # #580: `--` and `--changed` only for a package script; a framework's own command (`npx playwright test`) takes --grep as is
+    command: '{% set e2e = inputs.e2e_command or "npm run test:e2e" %}{% set args = e2e | script_args %}{% if inputs.e2e_selection == "full" %}{{ e2e }}{% else %}{{ e2e }} {{ args }}{% if args and inputs.e2e_selection != "smoke" %}--changed "{{ inputs.base_branch or "main" }}" {% endif %}--grep "{% for n in inputs | issue_numbers %}@issue-{{ n }}(?![0-9])|{% endfor %}@smoke"{% endif %}'
     # #571: a selection's message says "The selected E2E scenarios (37 of the 686 scenarios)"
     scenario_selection: "{{ inputs.e2e_selection }}"
     # #570: no `timeout`: a suite is never cut for its total time, only when nothing moved for 10 min
@@ -2754,7 +2755,7 @@ steps:
       - healed: a stale locator (a renamed role, name or test id for the same control) or a missing
         wait (the control appears after a load or an animation). Fix the step definition only:
         locate by role or `data-testid`, wait with a web-first assertion or for the state, never a
-        fixed sleep. Re-run only that scenario (`{{ inputs.e2e_command or "npm run test:e2e" }} -- --grep "<scenario name>"`),
+        fixed sleep. Re-run only that scenario (`{{ inputs.e2e_command or "npm run test:e2e" }} {{ (inputs.e2e_command or "npm run test:e2e") | script_args }}--grep "<scenario name>"`),
         then commit on the branch.
       - app: a product bug: the application does not do what the scenario checks (a control the
         issue asks for is missing, a wrong value, an error), or a visual check (`toHaveScreenshot`)
