@@ -101,8 +101,9 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 - **2026-11-25** (#69, #85, #87; #573 of 2026-12-10): what a new user did not choose stays off.
   #573 (replaces the push-by-default of the Local mode): a Local run merges into the local base and
   does not push unless the project turned it on. "Push after the merge" (`push_after_merge`) is one
-  choice for the whole project, off by default: every workflow that can push reads it (its own
-  kind's value, else Feature's, so a value saved for Feature before #573 is kept). The end of the
+  choice for the whole project, off by default: every workflow that can push reads the value saved
+  under Feature (so a value saved for Feature before #573 is kept). Craftorio's own
+  `.craftorio/project.yaml` turns it on explicitly. The end of the
   run and its notification say the change stayed on this computer, with the Push action. `no_tests`
   defaults to ask, also when test files exist but no command runs them. Why: a project just
   imported must not reach the team (or production) before anyone looked at it; a clearer place for

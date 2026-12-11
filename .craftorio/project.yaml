@@ -5,7 +5,9 @@
 # #790 `default`: the project's default development workflow (a clone takes it). #791 `kinds`: the
 # workflow of each kind of issue; `fix` in Remote mode because `main` is protected (a pull request).
 # Owner, 2026-12-03: features run on the bundled `feature` workflow, to try and improve the default other
-# people use: Local mode, merged into the local main and NOT pushed (push_after_merge: no; the owner pushes).
+# people use: Local mode, merged into the local main. #573 (owner, 2026-12-10): the push after a Local merge
+# is off by default for every project; this repository turns it on explicitly (push_after_merge: yes, one
+# choice for the whole project, read by every workflow that can push).
 # This repository's folders and commands go in as the kind's inputs.
 # #46 `products`: what is released apart, each with its own version, changelog and tag (docs/features/release.md).
 version: 1
@@ -24,7 +26,7 @@ kinds:
   feature:
     name: feature
     mode: local
-    push_after_merge: "no"
+    push_after_merge: "yes"
     e2e_command: "npm run test:e2e"
     whole_test_command: "npm run test:affected"
     ui_folders: [packages/ui-kit/, fronts/, apps/desktop/renderer/, apps/web/renderer/]

@@ -33,11 +33,11 @@ test('#790 this repository declares feature as its default', () => {
   assert.deepEqual([out.default, out.errors], ['feature', []]);
 });
 
-test('#791 this repository\'s Feature is the bundled feature in Local mode, merged and not pushed, with its folders', () => {
+test('#791 #573 this repository\'s Feature is the bundled feature in Local mode, pushed explicitly, with its folders', () => {
   const feature = manifest().kinds?.feature;
   assert.equal(feature?.name, 'feature');
   assert.equal(feature.inputs.mode, 'local');
-  assert.equal(feature.inputs.push_after_merge, 'no');
+  assert.equal(feature.inputs.push_after_merge, 'yes');
   assert.ok(feature.inputs.ui_folders.includes('fronts/'));
   assert.equal(feature.inputs.e2e_command, 'npm run test:e2e');
 });

@@ -41,7 +41,8 @@ test('#306 nothing lost: the default, the kinds and the products stay as they we
   const doc = require('yaml').parse(text);
   assert.equal(doc.kinds.feature.name, 'feature');
   assert.equal(doc.kinds.feature.mode, 'local');
-  assert.equal(String(doc.kinds.feature.push_after_merge), 'no');
+  // #573: Craftorio turns the project-wide push on explicitly (off by default elsewhere)
+  assert.equal(String(doc.kinds.feature.push_after_merge), 'yes');
   assert.equal(doc.kinds.feature.e2e_command, 'npm run test:e2e');
   assert.equal(doc.kinds.feature.whole_test_command, 'npm run test:affected');
   assert.deepEqual(doc.kinds.feature.ui_folders, ['packages/ui-kit/', 'fronts/', 'apps/desktop/renderer/', 'apps/web/renderer/']);
