@@ -100,12 +100,15 @@ function selection({ screens, changed }) {
     // and the smoke set, never a red step with no scenario failing
     try { files = changedFiles(changed, ROOT); } catch (e) { console.log(`E2E: warning: cannot list the files changed since "${changed}" (${String(e.message).split('\n')[0]}): no screen suite added`); }
   }
-  const sel = selectE2e({ root: ROOT, files, screens });
+  // the owner's choice (2026-12-11): a run tests the screens it touched, not every screen for a shared file
+  const everyScreen = JSON.parse(fs.readFileSync(path.join(ROOT, 'e2e-suites.json'), 'utf8')).everyScreenInRuns !== false;
+  const sel = selectE2e({ root: ROOT, files, screens, everyScreen });
   const known = readSuites(ROOT);
   const unknown = screens.filter((s) => !screenSuites(known, s).length);
   if (unknown.length) return { error: `e2e: --screens names no suite of e2e-suites.json: ${unknown.join(', ')}` };
   const names = sel.suites.map((s) => s.suite);
-  for (const line of suiteLines(sel.suites, names.length ? suiteSizes(ROOT, names) : {}, sel.wide)) console.log(line);
+  for (const line of suiteLines(sel.suites, names.length ? suiteSizes(ROOT, names) : {}, everyScreen ? sel.wide : [])) console.log(line);
+  if (!everyScreen && sel.wide.length) console.log(`E2E: ${sel.wide.join(', ')} reach every screen: the other suites run on main, in batches (e2e-suites.json "everyScreenInRuns": false)`);
   return { suites: sel.suites.map((s) => s.suite) };
 }
 

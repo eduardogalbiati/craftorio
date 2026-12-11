@@ -11,7 +11,9 @@
 // `suiteSizes`: the bound of 25 scenarios per suite is reached by the merges of the later steps).
 // A changed file every screen loads (#522: e2e-suites.json `everyScreen`, packages/engine/engine/e2e-wide.js,
 // e.g. packages/shared/) takes every suite, `wide` naming those files; a file a suite names stays narrow.
-//   selectE2e({ root, files, issues, screens }) → { grep, suites: [{ suite, files }], wide: [file] }
+//   selectE2e({ root, files, issues, screens, everyScreen }) → { grep, suites: [{ suite, files }], wide: [file] }
+//   everyScreen: false (a run of a project whose e2e-suites.json says `"everyScreenInRuns": false`): `wide` still
+//   names those files but takes no suite, only the screens touched and @smoke; every suite runs on main in batches
 //   screenSuites(suites, name)                   a --screens name → that suite, or its sub-suites (#221)
 //   suiteSizes(root, names)                      { <suite>: { scenarios, ms } } (ms null without times)
 //   changedFiles(base, root)                     the files changed since base (affected-tests.js's)
@@ -72,7 +74,7 @@ function screenSuites(known, name) {
  * `screens` names suites directly (`--screens`): kept when e2e-suites.json knows them, with no files;
  * the name of a split suite stands for its sub-suites (screenSuites).
  */
-function selectE2e({ root, files = [], issues = [], screens = [] } = {}) {
+function selectE2e({ root, files = [], issues = [], screens = [], everyScreen = true } = {}) {
   const known = readSuites(root);
   const chosen = new Map();
   const norm = files.map(slash);
@@ -86,7 +88,7 @@ function selectE2e({ root, files = [], issues = [], screens = [] } = {}) {
   }
   // #522: a file every screen loads (e2e-suites.json `everyScreen`) takes every suite
   const wide = everyScreenFiles(root, norm);
-  if (wide.length) {
+  if (wide.length && everyScreen) {
     for (const s of known) {
       const own = chosen.get(s.suite)?.files || [];
       chosen.set(s.suite, { suite: s.suite, files: [...new Set([...own, ...wide])] });
