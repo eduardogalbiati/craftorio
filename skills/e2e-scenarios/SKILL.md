@@ -103,7 +103,8 @@ In the step output's `scenarios`, one entry per scenario:
   (`Given`, `When`, `Then`, `And`, `But`);
 - `status`:
   - development run: `pending` (written and parsed, run at release), or `skipped` when it could
-    not be written or parsed here (no E2E framework can be added, a parse error you could not fix);
+    not be written or parsed here (the project has no E2E suite: nothing is installed, #577; a
+    parse error you could not fix);
   - release run: `passed`, `failed` or `skipped`;
 - `reason`: required for `failed` and `skipped`: what failed (the step and the error, one line) or
   why it did not run;

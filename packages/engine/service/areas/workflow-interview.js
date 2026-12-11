@@ -125,7 +125,8 @@ async function simulatedProfile(project, onGit = null) {
       ci: await ciOf(project, branches.base),
       tests,
       e2eCommand,
-      languages: (detectLanguage(folder) || '').split(',').filter(Boolean),
+      // #577: `other` (no marker file names a language) leaves the languages open, for the owner to answer
+      languages: (detectLanguage(folder) || '').split(',').filter((l) => l && l !== 'other'),
       // #735: backend / frontend / full-stack, from the UI folders, web frameworks and servers found
       kind: projectFacts(folder).kind,
       // #291: only when one is found (step 3 adjusts style)

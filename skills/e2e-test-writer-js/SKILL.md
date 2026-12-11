@@ -1,6 +1,6 @@
 ---
 name: e2e-test-writer-js
-description: Writes end-to-end BDD scenarios (Given/When/Then) for JavaScript/TypeScript projects with the E2E framework the project already uses (Cucumber.js, Playwright, playwright-bdd, Cypress + cucumber preprocessor); default Playwright + Cucumber.js. In a development run it checks that they parse and reports them as pending; the E2E release workflow runs the whole suite.
+description: Writes end-to-end BDD scenarios (Given/When/Then) for JavaScript/TypeScript projects with the E2E framework the project already uses (Cucumber.js, Playwright, playwright-bdd, Cypress + cucumber preprocessor); a project with no E2E suite gets none (nothing installed). In a development run it checks that they parse and reports them as pending; the E2E release workflow runs the whole suite.
 uses: [e2e-scenarios, long-commands]
 summary: "E2E/BDD framework detection, feature folder, the parse check of a development run and the release run's commands"
 used_by: "test writer, E2E runner"
@@ -21,11 +21,10 @@ Unset: leave the runner's default.
 | `@cucumber/cucumber` in devDependencies | Cucumber.js (+ Playwright if present) | `features/` (`cucumber.js` config) | `npx cucumber-js --dry-run --tags "@issue-<n>"` | `npx cucumber-js <file>.feature` |
 | `@badeball/cypress-cucumber-preprocessor` | Cypress + Cucumber | `cypress/e2e/` | read the feature against the step definitions (no dry run); say so in `e2e_note` | `npx cypress run --spec <file>.feature` |
 
-- **No E2E framework yet**: default to **Playwright + Cucumber.js** (`@cucumber/cucumber`,
-  `@playwright/test`), feature files in `features/`, step definitions in `features/steps/`.
-  Record the assumption in `e2e_note`. Adding the devDependencies is part of the tests: add them
-  with the package manager (`npm install -D …`) and commit `package.json` and the lockfile; the
-  engine installs the new lockfile into the shared dependency cache after your turn.
+- **No E2E suite in the project** (none of the frameworks above, #577): add no devDependency and
+  write no scenarios. Say so in `e2e_note` ("no E2E suite: none written"); each criterion is
+  `skipped` with that reason. Adding a framework is the owner's choice (an issue of its own), never
+  a side effect of a test.
 - An Electron app (#222): playwright-bdd with Playwright's `_electron`. Reuse the project's launch
   fixture and its existing steps before writing new ones. With an `e2e-suites.json`, the screen's
   feature files sit in its suite's `folder` (scenarios tagged `@screen-<suite>`): extend the

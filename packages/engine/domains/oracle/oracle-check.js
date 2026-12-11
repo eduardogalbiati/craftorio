@@ -27,38 +27,64 @@ const LONG_MS = 20 * 60e3;
 const TAIL_CHARS = 4000;
 const MAX_OUTPUT = 1e6; // what is kept of a long output to find the failing tests in
 const MAX_FAILURES = 20;
-// the test runners a check may start
+// the test runners a check may start; #577 the build and test tools of the workflows' `toolchains` anchor
+// (workflows/*.yaml), the ./gradlew and ./mvnw wrappers included
 const CHECK_PROGRAMS = [
+  './gradlew',
+  './mvnw',
+  'bundle',
+  'cargo',
+  'composer',
   'dotnet',
   'go',
   'gradle',
   'jest',
+  'make',
   'mocha',
   'mvn',
   'node',
   'npm',
   'pnpm',
+  'poetry',
   'pytest',
   'python',
   'python3',
+  'uv',
   'vitest',
   'yarn',
 ];
+// #577 the wrappers run from the checkout: ./gradlew and ./mvnw, gradlew.bat and mvnw.cmd on Windows
+const WRAPPERS = {
+  './gradlew': 'gradlew.bat',
+  './mvnw': 'mvnw.cmd',
+};
 // plain arguments only: what a shell would read as code is refused
 const SAFE_ARG = /^[A-Za-z0-9_@%+=:,./\\-]+$/;
 const INLINE_CODE = new Set(['-c', '-e', '-p', '--eval', '--print']);
 // the subcommands of the runners that could otherwise fetch and run a package (npm exec, go run
 // pkg@latest, python -m pip): only the repository's own tests and scripts
 const SUBCOMMANDS = {
+  bundle: ['exec'],
+  cargo: ['build', 'check', 'test'],
+  composer: ['run', 'run-script', 'test'],
   dotnet: ['build', 'test'],
   go: ['test', 'vet'],
   npm: ['run', 'run-script', 't', 'test'],
   pnpm: ['run', 'test'],
+  poetry: ['run'],
   python: ['-m'],
   python3: ['-m'],
+  uv: ['run'],
   yarn: ['run', 'test'],
 };
 const PYTHON_MODULES = ['pytest', 'unittest'];
+// #577 `bundle exec`, `poetry run` and `uv run` start one test runner of the project's own environment (a python
+// there runs `-m pytest / unittest` only), never a tool they would install
+const WRAPPED_RUNNERS = {
+  bundle: ['rake', 'rspec'],
+  poetry: ['pytest', 'python', 'python3'],
+  uv: ['pytest', 'python', 'python3'],
+};
 // options that load or start code from outside the repository's tests, in any runner, spaced or with
 // `=` (node loaders and preloads, npm's node options, go's exec wrappers and vet tools)
 const CODE_OPTIONS = new Set([
@@ -79,12 +105,27 @@ const CODE_OPTIONS = new Set([
   '-toolexec',
   '-vettool',
 ]);
+// #577 rake's options that run Ruby code given on the command line (case-sensitive: -E is not -e)
+const RAKE_CODE_OPTIONS = new Set([
+  '--execute',
+  '--execute-continue',
+  '--execute-print',
+  '-E',
+  '-e',
+  '-p',
+]);
 // node's short options that take code or a preload: refused alone or combined (-pe, -re)
 const NODE_CODE_FLAGS = /^-[A-Za-z]*[cepr][A-Za-z]*$/;
 // mvn and gradle run their test goals only (a groupId:artifactId:version:goal would download and run a plugin)
+// #577 the wrappers take the same goals; make its test and check targets (test, test-unit, check)
+const GRADLE_GOALS = /^(:[\w.-]+)*:?(build|check|clean|test)$/;
+const MVN_GOALS = /^(clean|compile|test|test-compile|verify)$/;
 const BUILD_GOALS = {
-  gradle: /^(:[\w.-]+)*:?(build|check|clean|test)$/,
-  mvn: /^(clean|compile|test|test-compile|verify)$/,
+  './gradlew': GRADLE_GOALS,
+  './mvnw': MVN_GOALS,
+  gradle: GRADLE_GOALS,
+  make: /^(check|test)([-_.:][\w.:-]+)?$/,
+  mvn: MVN_GOALS,
 };
 const BUILD_VALUE_OPTIONS = ['--activate-profiles', '--exclude-task', '--file', '--project-dir', '--projects', '--resume-from', '--tests', '--threads', '-P', '-T', '-f', '-p', '-pl', '-rf', '-x'];
 
@@ -98,11 +139,20 @@ function parseCheckCommand(command) {
   const program = argv[0].toLowerCase();
   const args = argv.slice(1);
   if (args.some((a) => /data:|:\/\//i.test(a))) throw new Error('A check runs the repository\'s own files, not a URL or a data: module.');
-  const inline = (a) => INLINE_CODE.has(a) || a.split('=').some((part) => CODE_OPTIONS.has(part.toLowerCase())) || (program === 'node' && NODE_CODE_FLAGS.test(a));
+  // #577 the runner a wrapper starts (bundle exec rake) is checked like the program itself
+  const runner = WRAPPED_RUNNERS[program] ? String(argv[2] || '').toLowerCase() : program;
+  const inline = (a) => INLINE_CODE.has(a) || a.split('=').some((part) => CODE_OPTIONS.has(part.toLowerCase()))
+    || (program === 'node' && NODE_CODE_FLAGS.test(a))
+    || (runner === 'rake' && RAKE_CODE_OPTIONS.has(a.split('=')[0]));
   if (args.some(inline)) throw new Error('A check runs the project\'s tests, not inline code, loaders or exec wrappers.');
   const sub = SUBCOMMANDS[program];
   if (sub && !sub.includes(argv[1])) throw new Error(`A check runs ${program} ${sub.join(' / ')} only.`);
   if (sub && argv[1] === '-m' && !PYTHON_MODULES.includes(argv[2])) throw new Error(`A check runs ${program} -m ${PYTHON_MODULES.join(' / ')} only.`);
+  const wrapped = WRAPPED_RUNNERS[program];
+  if (wrapped) {
+    if (!wrapped.includes(argv[2])) throw new Error(`A check runs ${program} ${argv[1]} ${wrapped.join(' / ')} only.`);
+    if (/^python3?$/.test(argv[2]) && (argv[3] !== '-m' || !PYTHON_MODULES.includes(argv[4]))) throw new Error(`A check runs ${program} ${argv[1]} ${argv[2]} -m ${PYTHON_MODULES.join(' / ')} only.`);
+  }
   const goals = BUILD_GOALS[program];
   if (goals) {
     const positional = args.filter((a, i) => !a.startsWith('-') && !BUILD_VALUE_OPTIONS.includes(args[i - 1]));
@@ -138,7 +188,9 @@ function runCommand(argv, cwd, timeoutMs) {
     // the suite's allowlisted environment (no NODE_TEST_CONTEXT: a check started from a node:test
     // process reports like a top-level run)
     const env = { ...childEnv(process.env), CRAFTORIO_SIMULATION_ONLY: '1', CI: process.env.CI || '1' };
-    const resolved = resolveCommand(argv[0]) || { file: argv[0], shell: false };
+    // #577 a wrapper is the checkout's own script, never one found relative to the app's folder
+    const wrapper = WRAPPERS[argv[0]] && path.join(cwd, process.platform === 'win32' ? WRAPPERS[argv[0]] : argv[0]);
+    const resolved = resolveCommand(wrapper || argv[0]) || { file: wrapper || argv[0], shell: false };
     const started = Date.now();
     let output = '';
     let timedOut = false;
