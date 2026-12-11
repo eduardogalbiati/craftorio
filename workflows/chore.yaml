@@ -490,7 +490,7 @@ steps:
         set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else '' }}" }
       - when: "inputs.mode != 'local'"
         goto: ci
-        set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
+        set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else ('awaiting CI' if inputs.tests_where == 'ci' else '') }}" }
       - when: "true"
         merge: local
         goto: push_main
