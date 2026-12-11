@@ -57,10 +57,9 @@ const stateOf = (ctx) => {
 };
 const key = (p, seedId) => `${p.id}/${seedId}`;
 
-// git in the project's folder → stdout trimmed, or null when it fails (not a repository, unknown commit)
-const git = (folder, argv) => new Promise((resolve) => {
-  execFile('git', withSafeGit(argv), { env: engineGitEnv(), cwd: folder, timeout: GIT_TIMEOUT_MS, windowsHide: true }, (err, out) => resolve(err ? null : String(out).trim()));
-});
+// git in the project's folder → stdout trimmed, or null when it fails (not a repository, unknown commit); #599: the
+// domain's, shared with the import's readings
+const { git } = require('../domains/project').gitHistory;
 
 /** The commits on the project's HEAD (#169: or on `ref`, e.g. origin's default branch) after `head` (a seed run's, an analysis' commit), or null when not known. */
 async function commitsSince(p, head, ref = 'HEAD') {

@@ -47,22 +47,14 @@ const { checkCommand } = require('../../engine/check-step');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const {
   detectLanguage,
-  listBranches,
   projectBaseBranch,
 } = require('../../domains/project/project-inputs');
 const {
-  branchRoles,
-  deployBranches,
-} = require('../../domains/releases');
-const {
-  detectE2eCommand,
-  folderFiles: folderFilesOf,
   GIT_PROFILE: GIT_ONLY,
   projectFacts,
-  testCommandOf,
+  testsKindOf,
   WAYS_OF_WORKING: SEED_ID,
 } = require('../../domains/project/project-run-defaults');
-const { hasTestFiles } = require('../../engine/test-paths');
 const { firstBuild } = require('@craftorio/shared/default-workflow');
 const { loadWorkflow } = require('../../engine/workflow');
 const {
@@ -73,7 +65,14 @@ const {
 const { inProjectDir } = require('@craftorio/shared/project-dir');
 const { clientError } = require('../common');
 
-const { git } = seedRuns;
+// #581 / #844: what git tells of the people and of how changes land (#599: shared with the import's readings)
+const {
+  gitHistory,
+  importReadings,
+} = require('../../domains/project');
+
+const { historyAnswersOf, shortlogOf, teamLandingOf } = gitHistory;
+
 const count = (out) => (out == null ? 0 : out.split('\n').filter((l) => l.trim()).length);
 
 // #630: what the project's CI checks: none (no CI files), release (main or tags only), pr+release
@@ -83,88 +82,6 @@ const count = (out) => (out == null ? 0 : out.split('\n').filter((l) => l.trim()
 const ciOf = async (project, base = null) => ciKindOf(project.folder, { base: str(project.runDefaults?.base_branch) || base || await projectBaseBranch(project) });
 
 const str = (v) => (v == null ? '' : String(v).trim());
-// `git shortlog -sne` lines ("  6\tName <e-mail>") → [{ identity, n }]
-const shortlogOf = (out) => String(out || '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map((m) => ({ identity: str(m[2]), n: Number(m[1]) }));
-
-// #844: the people behind git identities ("Name <e-mail>"): identities with the same name (any case) or the
-// same e-mail are one person → { personOf: Map(identity → person id), count, identities }
-function peopleOf(identities) {
-  const list = [...new Set(identities)];
-  const parent = list.map((_, i) => i);
-  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const seen = new Map(); // a name or an e-mail → its first identity
-  list.forEach((identity, i) => {
-    const m = /^(.*?)\s*<([^>]*)>$/.exec(identity) || [identity, identity, ''];
-    for (const k of [`n:${str(m[1]).toLowerCase()}`, `e:${str(m[2]).toLowerCase()}`]) {
-      if (k.length <= 2) continue;
-      if (seen.has(k)) parent[find(i)] = find(seen.get(k)); else seen.set(k, i);
-    }
-  });
-  const personOf = new Map(list.map((identity, i) => [identity, find(i)]));
-  return { personOf, count: new Set(personOf.values()).size, identities: list.length };
-}
-
-// #581: robots are not people: dependency and release bots, the platform itself ("Name <e-mail>" identities)
-const ROBOT = /\[bot\]|(^|[\s._-])bot\b|<noreply@github\.com>|^(dependabot|github-actions|release-please|renovate|semantic-release)\b/i;
-const person = (x) => !ROBOT.test(x.identity);
-// #581: a squash merge as the platform makes it: the pull request's number closing the subject, or committed by GitHub
-const SQUASH_SUBJECT = /\(#\d+\)\s*$/;
-const PLATFORM_COMMITTER = 'noreply@github.com';
-const WHERE_HISTORY = 'git history of the base branch, else of the checked-out one (merge commits, squashed pull requests, authors)';
-
-// #581: the first-parent commits that are no merge ("author\tcommitter e-mail\tsubject" lines, newest first), the root
-// commit (the last line) left out → the squashed pull requests (the number closing the subject), the commits the
-// platform committed without one (identities: a squash only when two or more people's, else a web edit) and the
-// straight pushes per identity ([{ identity, n }], as shortlogOf)
-function firstParentOf(out) {
-  let numbered = 0;
-  const byPlatform = [];
-  const straight = new Map();
-  for (const l of String(out || '').split('\n').filter((x) => x.trim()).slice(0, -1)) {
-    const [identity, committer = '', subject = ''] = l.split('\t');
-    if (SQUASH_SUBJECT.test(subject)) numbered += 1;
-    else if (str(committer).toLowerCase() === PLATFORM_COMMITTER) byPlatform.push(str(identity));
-    else straight.set(str(identity), (straight.get(str(identity)) || 0) + 1);
-  }
-  return { numbered, byPlatform, straight: [...straight].map(([identity, n]) => ({ identity, n })) };
-}
-
-// #581: the squashed pull requests of firstParentOf's answer: the numbered ones, and the platform's commits when they
-// are two or more people's (one person's are web edits: straight pushes) → { squashes, straight }
-function squashesOf({ numbered, byPlatform, straight }, personOf) {
-  if (new Set(byPlatform.map((x) => personOf.get(x) ?? x)).size >= 2) return { squashes: numbered + byPlatform.length, straight };
-  const all = new Map(straight.map((x) => [x.identity, x.n]));
-  for (const x of byPlatform) all.set(x, (all.get(x) || 0) + 1);
-  return { squashes: numbered, straight: [...all].map(([identity, n]) => ({ identity, n })) };
-}
-
-// #844: how changes land, weighed by who merges: merges whose mergers also push straight to main (first-parent
-// commits that are not merges, the root commit left out) at least as often as they merge are outside pull
-// requests on a local flow, not the owner's pull requests.
-// #581: squashed pull requests count as merges, weighed against every straight push (who merged a squash is not in
-// git); an `upstream` remote is a fork (pull requests to the original); several people and nothing that says pull
-// requests, or straight pushes outweighing a team's squashes, is a doubt, never Local (null: asked); no repository:
-// null. Each with its reason ({ seen, where }).
-function landingOf({ merges, squashes = 0, mergers, straight, personOf, people = 1, upstream = null, repo = true }) {
-  if (!repo) return { mode: null, ownerStraightCommits: 0, reason: { seen: 'no git repository: how changes land is not known', where: 'the project folder' } };
-  if (upstream) return { mode: 'fork', ownerStraightCommits: 0, reason: { seen: `an upstream remote (${upstream}): changes go to the original by pull request`, where: 'git remote upstream' } };
-  const prs = merges + squashes;
-  const doubt = (seen) => ({ mode: null, ownerStraightCommits: 0, reason: { seen: `${seen}: in doubt, a team is never read as Local; asked`, where: WHERE_HISTORY } });
-  if (!prs) {
-    return people > 1
-      ? doubt(`${people} people push straight, no merge commit and no pull request number`)
-      : { mode: 'local', ownerStraightCommits: 0, reason: { seen: 'one person, no merge commit and no pull request number: every change pushed straight', where: WHERE_HISTORY } };
-  }
-  const sum = (list) => list.reduce((s, x) => s + x.n, 0);
-  const mergedBy = new Set(mergers.map((x) => personOf.get(x.identity)));
-  const ownMerged = merges ? sum(straight.filter((x) => mergedBy.has(personOf.get(x.identity)))) : 0;
-  const own = Math.max(ownMerged, squashes ? sum(straight) : 0);
-  const what = `${merges} merge commit(s) and ${squashes} squashed pull request(s)`;
-  if (own < prs) return { mode: 'remote', ownerStraightCommits: own, reason: { seen: `${what}, ${own} straight push(es): changes land by pull request`, where: WHERE_HISTORY } };
-  // the merges' own weighing (#844) settles Local; squashes outweighed by a team's straight pushes do not
-  if (people > 1 && !(merges && ownMerged >= prs)) return { ...doubt(`${what} against ${own} straight pushes by ${people} people`), ownerStraightCommits: own };
-  return { mode: 'local', ownerStraightCommits: own, reason: { seen: `${what}, pushed straight at least as often (${own}): outside pull requests on a local flow`, where: WHERE_HISTORY } };
-}
 
 // #291: the formatter whose config the repository holds ('prettier': a .prettierrc*, a prettier.config.* or a
 // `prettier` key in package.json), or null; what step 3's style adjustment reads (domains/project/project-onboarding.js)
@@ -176,59 +93,23 @@ function formatterOf(folder, files) {
   } catch { return null; } // no package.json, or not JSON
 }
 
-// #581: the ref of the base branch read by branch-roles.js (local, else origin's), else HEAD
-async function landingRef(folder, base) {
-  if (!str(base)) return 'HEAD';
-  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
-    if (await git(folder, ['rev-parse', '--verify', '--quiet', ref]) != null) return ref;
-  }
-  return 'HEAD';
-}
-
 // The profile of a simulated analysis: what git and the project's files tell without a model; no release style.
 // #781: onGit({ commits, merges, tags, authors }) once git answered, before the files are read
 async function simulatedProfile(project, onGit = null) {
   const folder = project.folder;
   // #581: what the CI deploys from tells the production branch when the merges do not; a topic in checkout is no
   // default branch
-  const branches = await listBranches(folder, { checkout: false }).then(({ defaultBranch }) => branchRoles(folder, git, { defaultBranch, deploysFrom: deployBranches(folder) }));
+  const branches = await importReadings.branchRolesOf(folder);
   // #581: how changes land is read where work enters (the base branch: develop after a fast-forward release), else HEAD
-  const landed = await landingRef(folder, branches.base);
-  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream] = await Promise.all([
-    git(folder, ['shortlog', '-sne', 'HEAD']),
-    git(folder, ['rev-list', '--merges', '--count', landed]),
-    git(folder, ['rev-list', '--count', 'HEAD']),
-    git(folder, ['tag', '--list']),
-    git(folder, ['rev-parse', '--short', 'HEAD']),
-    git(folder, ['shortlog', '-sne', '--merges', landed]),
-    git(folder, ['log', '--first-parent', '--no-merges', '--format=%aN <%aE>%x09%cE%x09%s', landed]),
-    git(folder, ['ls-files']),
-    git(folder, ['remote', 'get-url', 'upstream']),
-  ]);
+  const { authors, merges, commits, tags, head, mergers, firstParent, files, upstream } = await historyAnswersOf(folder, branches.base);
   // #581: robots left out before people are counted
-  const authorList = shortlogOf(authors).filter(person);
-  const team = peopleOf(authorList.map((x) => x.identity));
+  const { authorList, team, merges: nMerges, squashes, landing } = teamLandingOf({ authors, merges, mergers, firstParent, upstream, repo: commits != null });
   const nAuthors = team.count;
-  const nMerges = Number(merges) || 0;
-  const read = firstParentOf(firstParent);
-  const { squashes, straight } = squashesOf({ ...read, byPlatform: read.byPlatform.filter((identity) => person({ identity })) }, team.personOf);
-  const landing = landingOf({
-    merges: nMerges,
-    squashes,
-    mergers: shortlogOf(mergers).filter(person),
-    straight: straight.filter(person),
-    personOf: team.personOf,
-    people: nAuthors,
-    upstream: str(upstream) || null,
-    repo: commits != null,
-  });
   const shas = head ? [head] : [];
   onGit?.({ commits: Number(commits) || 0, merges: nMerges, tags: count(tags), authors: nAuthors });
-  const e2eCommand = detectE2eCommand(folder);
-  // #581: a folder git cannot list is listed from its files; no python -m pytest guessed without a test file
-  const testCommand = testCommandOf(folder, files);
-  // #844: no test command and no test file: no tests, never an invented unit style
-  const noTests = !testCommand && !e2eCommand && !hasTestFiles(files ?? folderFilesOf(folder));
+  // #581: a folder git cannot list is listed from its files; no python -m pytest guessed without a test file; #844: no
+  // test command and no test file: no tests, never an invented unit style
+  const { tests, testCommand, e2eCommand } = testsKindOf(folder, files);
   const formatter = formatterOf(folder, files);
   return {
     // #630: the ways of working the set is composed from (mode, ci, tests, e2eCommand); who works on it
@@ -242,7 +123,7 @@ async function simulatedProfile(project, onGit = null) {
       testCommand,
       checkCommand: checkCommand(folder),
       ci: await ciOf(project, branches.base),
-      tests: e2eCommand ? 'unit+e2e' : noTests ? 'none' : 'unit',
+      tests,
       e2eCommand,
       languages: (detectLanguage(folder) || '').split(',').filter(Boolean),
       // #735: backend / frontend / full-stack, from the UI folders, web frameworks and servers found

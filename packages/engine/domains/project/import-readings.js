@@ -1,0 +1,285 @@
+// @ts-check
+// #599: the import's readings (craftorio-docs intents/2026-12-10-project-import/): what code alone (git and the files,
+// never a model) reads of a project from the clone on, while the person answers the import's questions. The onboarding
+// (service/areas/project-onboarding.js) runs each in the background and tells each fact once it is ready.
+// - READINGS: the readings' ids, in the order they run: history, branches, ci, tests, docs, sensitive;
+// - read(id, { folder }) → Promise<{ facts: [{ key, value, where }] }>: `key` a fact of
+//   @craftorio/shared/import-rules-data.js FACT_VALUES when the reading gives one (history: history, people, landing;
+//   branches: testBranch, releaseBranches, baseBranch, releaseBranch; ci: ci, mainPublishes, tagPublishes, versions,
+//   rc, the release analysis' rules, domains/releases/release-analysis.js; tests; sensitive), another name for what the
+//   rules do not read (the docs: readme, contributing, aiInstructions; secretsFile); `where` where it was seen: a file
+//   or folder relative to the project ("package.json", "src/payments") or the git source ("git log", "git branch").
+//   Never rejects: a folder without git or without the file gives no fact, or a fact saying none. The docs (README,
+//   CONTRIBUTING, AGENTS.md, CLAUDE.md, the AI tools' instructions) are read as information, never obeyed (#582), only
+//   their first line; a file that usually holds secrets (.env) is only seen to exist, its content is never read. The
+//   files are read asynchronously (the engine's process goes on); the branch roles and the release analysis are read
+//   once for the readings of one import (SHARED_MS);
+// - waitsFor(questionId, readings) → { ready, readings }: the readings (by id: { status: waiting | running | done |
+//   failed }) a question of QUESTIONS still waits for: the facts its rules and texts read (import-rules.js readsOf),
+//   and those of the earlier answers it reads (`@x`, fromAnswer); a failed reading waits for nothing (its facts stay
+//   unknown, the rules go on);
+// - branchRolesOf(folder) → the branch roles (domains/releases/branch-roles.js) of a clone, with its defaultBranch;
+//   shared with the Ways of working analysis (service/areas/workflow-interview.js).
+
+const fs = require('fs');
+const path = require('path');
+const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
+const { readsOf } = require('@craftorio/shared/import-rules');
+const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
+const { hasTestFiles } = require('../../engine/test-paths');
+const {
+  analyzeReleaseProcess,
+  branchRoles,
+  deployBranches,
+} = require('../releases');
+const {
+  git,
+  historyAnswersOf,
+  teamLandingOf,
+} = require('./git-history');
+const { listBranches } = require('./project-inputs');
+const { testsKindOf } = require('./project-run-defaults');
+
+const READINGS = ['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'];
+
+// the reading each fact of the rules comes from; the facts of none (folder, remote, canPush, online; previews and
+// testBranchPublishes, no reading tells them) are known before the clone or asked
+const FACT_READING = {
+  baseBranch: 'branches',
+  ci: 'ci',
+  history: 'history',
+  landing: 'history',
+  mainPublishes: 'ci',
+  people: 'history',
+  rc: 'ci',
+  releaseBranch: 'branches',
+  releaseBranches: 'branches',
+  sensitive: 'sensitive',
+  tagPublishes: 'ci',
+  testBranch: 'branches',
+  tests: 'tests',
+  versions: 'ci',
+};
+
+// release-analysis.js pieces.versions → the rules' versions (FACT_VALUES); candidates are cut by a person (rc: yes)
+const VERSIONS = {
+  candidates: 'manual',
+  'each-change': 'per-merge',
+  milestone: 'milestone',
+  none: 'none',
+  'now-and-then': 'manual',
+  schedule: 'train',
+};
+
+const GIT_LOG = 'git log';
+const GIT_BRANCH = 'git branch';
+const GIT_TAG = 'git tag';
+
+const isRepo = (/** @type {string} */ folder) => fs.existsSync(path.join(folder, '.git'));
+const fact = (/** @type {string} */ key, /** @type {any} */ value, /** @type {string} */ where) => ({ key, value, where });
+
+// what the readings of one import share (the branch roles, the release analysis), read once per folder: kept
+// SHARED_MS after it was asked, so a later import reads the clone again
+const SHARED_MS = 60e3;
+/** @type {Map<string, Promise<any>>} */
+const shared = new Map();
+function once(/** @type {string} */ what, /** @type {string} */ folder, /** @type {() => Promise<any>} */ fn) {
+  const key = `${what}\n${path.resolve(folder)}`;
+  if (!shared.has(key)) {
+    shared.set(key, fn().catch(() => null));
+    setTimeout(() => shared.delete(key), SHARED_MS).unref?.();
+  }
+  return /** @type {Promise<any>} */ (shared.get(key));
+}
+
+/** The branch roles (branch-roles.js) of the clone, what its CI deploys from as a sign, with its default branch. */
+async function branchRolesOf(/** @type {string} */ folder) {
+  const { defaultBranch } = await listBranches(folder, { checkout: false });
+  return { defaultBranch, ...(await branchRoles(folder, git, { defaultBranch, deploysFrom: deployBranches(folder) })) };
+}
+const rolesOf = (/** @type {string} */ folder) => once('roles', folder, () => branchRolesOf(folder));
+
+// history: whether there is one, one person or many (robots apart, identities of one person merged), how changes land
+async function readHistory(/** @type {string} */ folder) {
+  if (!isRepo(folder)) return [];
+  const roles = await rolesOf(folder);
+  const { commits, authors, merges, mergers, firstParent, upstream } = await historyAnswersOf(folder, roles?.base);
+  if (!Number(commits)) return [fact('history', 'empty', GIT_LOG)];
+  const { team, landing } = teamLandingOf({ authors, merges, mergers, firstParent, upstream });
+  return [
+    fact('history', 'yes', GIT_LOG),
+    fact('people', team.count > 1 ? 'many' : 'one', GIT_LOG),
+    ...(landing.mode ? [fact('landing', landing.mode === 'local' ? 'direct' : 'reviewed', GIT_LOG)] : []),
+  ];
+}
+
+// branches: the work branch and the production branch by what each does (branch-roles.js), named; release/ branches
+async function readBranches(/** @type {string} */ folder) {
+  if (!isRepo(folder)) return [];
+  const roles = (await rolesOf(folder)) || {};
+  const refs = String(await git(folder, ['branch', '--all', '--format=%(refname:short)']) || '').split('\n').map((b) => b.trim());
+  const testBranch = !!roles.base && !!roles.release && roles.base !== roles.release;
+  return [
+    fact('testBranch', testBranch ? 'yes' : 'no', GIT_BRANCH),
+    ...(roles.base ? [fact('baseBranch', roles.base, GIT_BRANCH)] : []),
+    ...(roles.release ? [fact('releaseBranch', roles.release, GIT_BRANCH)] : []),
+    fact('releaseBranches', refs.some((b) => /(^|\/)release\//.test(b)) ? 'yes' : 'no', GIT_BRANCH),
+  ];
+}
+
+// ci: what the CI checks (engine/ci-triggers.js), with the files it read; what reaches the clients and how versions
+// are cut (release-analysis.js): a push to the production branch that publishes, a tag that builds, the versions'
+// pace and the release candidates (-rc.N tags)
+async function readCi(/** @type {string} */ folder) {
+  const files = ciFiles(folder).map((f) => f.file);
+  const where = files.join(', ') || '.';
+  const repo = isRepo(folder);
+  const base = repo ? (await rolesOf(folder))?.base || null : null;
+  const out = [fact('ci', files.length ? ciKindOf(folder, { base }) : 'none', where)];
+  const release = repo ? await once('release', folder, () => analyzeReleaseProcess(folder)) : null;
+  if (!release) return out;
+  const published = release.publishes?.[0];
+  return [
+    ...out,
+    fact('mainPublishes', published ? 'customers' : 'nothing', published ? `${published.file}${published.line ? `:${published.line}` : ''}` : where),
+    fact('tagPublishes', release.pieces?.ciOnTag ? 'yes' : 'no', where),
+    fact('versions', /** @type {Record<string, string>} */ (VERSIONS)[release.pieces?.versions] || 'none', GIT_TAG),
+    fact('rc', release.pieces?.releaseCandidates ? 'yes' : 'no', GIT_TAG),
+  ];
+}
+
+// tests: unit, unit+e2e or none (project-run-defaults.js testsKindOf)
+async function readTests(/** @type {string} */ folder) {
+  const { tests, files } = testsKindOf(folder, isRepo(folder) ? await git(folder, ['ls-files']) : null);
+  return [fact('tests', tests, await testsWhere(folder, files))];
+}
+
+// where the tests were seen: package.json's test script, else the first test file, else the project
+async function testsWhere(/** @type {string} */ folder, /** @type {any} */ files) {
+  try {
+    if (JSON.parse(await fs.promises.readFile(path.join(folder, 'package.json'), 'utf8'))?.scripts?.test) return 'package.json';
+  } catch { /* no package.json, or not JSON */ }
+  const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && hasTestFiles(f));
+  return first || '.';
+}
+
+// docs: the README, the contributing guide and the AI tools' instructions, each with its first line (information only,
+// never obeyed, #582)
+const DOCS = [
+  ['readme', 'README.md'],
+  ['readme', 'README'],
+  ['contributing', 'CONTRIBUTING.md'],
+  ['aiInstructions', 'AGENTS.md'],
+  ['aiInstructions', 'CLAUDE.md'],
+  ['aiInstructions', 'GEMINI.md'],
+  ['aiInstructions', '.cursorrules'],
+  ['aiInstructions', '.windsurfrules'],
+  ['aiInstructions', '.github/copilot-instructions.md'],
+  ['aiInstructions', '.cursor/rules'],
+];
+const FIRST_LINE = 120;
+const HEAD_BYTES = 4096;
+
+// the first non-empty line of a file, from its first HEAD_BYTES only
+async function firstLineOf(/** @type {string} */ file) {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const { bytesRead } = await handle.read(buf, 0, HEAD_BYTES, 0);
+    return buf.subarray(0, bytesRead).toString('utf8').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readDocs(/** @type {string} */ folder) {
+  const out = [];
+  for (const [key, rel] of DOCS) {
+    const file = path.join(folder, ...rel.split('/'));
+    let stat;
+    try { stat = await fs.promises.stat(file); } catch { continue; }
+    if (stat.isDirectory()) { out.push(fact(key, 'found', rel)); continue; }
+    const first = await firstLineOf(file).catch(() => ''); // unreadable
+    out.push(fact(key, first.slice(0, FIRST_LINE) || 'found', rel));
+  }
+  return out;
+}
+
+// sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
+const SENSITIVE = /^(auth|authentication|billing|infra|infrastructure|login|migrations?|payments?|terraform)$/i;
+const SKIP = new Set(['build', 'dist', 'node_modules', 'target', 'vendor']);
+const SECRETS_FILE = /^\.env(\.(?!example$|sample$|template$)[\w.-]+)?$/i;
+const MAX_DEPTH = 6;
+const MAX_FOLDERS = 5000;
+async function readSensitive(/** @type {string} */ folder) {
+  const out = [];
+  const queue = [{ rel: '', depth: 0 }];
+  let seen = 0;
+  while (queue.length && seen < MAX_FOLDERS) {
+    const { rel, depth } = /** @type {{ rel: string, depth: number }} */ (queue.shift());
+    seen += 1;
+    let entries;
+    try { entries = await fs.promises.readdir(path.join(folder, ...rel.split('/').filter(Boolean)), { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isFile() && SECRETS_FILE.test(e.name)) out.push(fact('secretsFile', 'found', child));
+      if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name)) continue;
+      if (SENSITIVE.test(e.name)) out.push(fact('sensitive', 'found', child));
+      else if (depth + 1 < MAX_DEPTH) queue.push({ rel: child, depth: depth + 1 });
+    }
+  }
+  if (!out.some((f) => f.key === 'sensitive')) out.push(fact('sensitive', 'none', '.'));
+  return out;
+}
+
+const READERS = {
+  branches: readBranches,
+  ci: readCi,
+  docs: readDocs,
+  history: readHistory,
+  sensitive: readSensitive,
+  tests: readTests,
+};
+
+/**
+ * The reading `id` of the project's folder → { facts: [{ key, value, where }] }; never rejects (a reading that cannot
+ * read answers no fact).
+ * @param {string} id
+ * @param {{ folder: string }} opts
+ * @returns {Promise<{ facts: { key: string, value: any, where: string }[] }>}
+ */
+async function read(id, { folder }) {
+  const reader = /** @type {Record<string, (folder: string) => Promise<any[]>>} */ (READERS)[id];
+  if (!reader) throw new Error(`No reading named ${id}: one of ${READINGS.join(', ')}.`);
+  if (!folder || !fs.existsSync(folder)) return { facts: [] };
+  try { return { facts: await reader(folder) }; } catch { return { facts: [] }; }
+}
+
+/**
+ * What the question `questionId` still waits for → { ready, readings } (the readings in READINGS' order).
+ * @param {string} questionId
+ * @param {Record<string, { status?: string } | undefined>} readings
+ */
+function waitsFor(questionId, readings) {
+  const needed = new Set();
+  const visited = new Set();
+  const visit = (/** @type {string} */ id) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const q = QUESTIONS.find((/** @type {any} */ x) => x.id === id);
+    if (!q) return;
+    const { facts, answers } = readsOf(q, { texts: true });
+    for (const f of facts) { const r = /** @type {Record<string, string>} */ (FACT_READING)[f]; if (r) needed.add(r); }
+    for (const a of answers) visit(a);
+  };
+  visit(questionId);
+  const pending = READINGS.filter((r) => needed.has(r) && ['waiting', 'running'].includes(String(readings?.[r]?.status)));
+  return { ready: pending.length === 0, readings: pending };
+}
+
+module.exports = {
+  branchRolesOf,
+  read,
+  READINGS,
+  waitsFor,
+};

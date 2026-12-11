@@ -59,7 +59,7 @@ const {
   commitIdentity,
   identityNotice,
 } = require('../../domains/machine/git-identity');
-const { clientError, num } = require('../common');
+const { clientError, num, refuseConfiguring } = require('../common');
 
 // how often a child run waiting for a slot of Settings › Execution checks again (#175)
 const SLOT_POLL_MS = 1000;
@@ -555,13 +555,13 @@ module.exports = (ctx) => {
     try {
       // repo_path can be a git URL: clones (or updates) it into <workspace>/repos.
       const fromUrl = workspace.isGitUrl(inputs?.repo_path);
-      if (fromUrl) {
-        inputs = { ...inputs, repo_path: (await workspace.cloneRepo(inputs.repo_path, ws.repos)).dir };
-      }
+      if (fromUrl) inputs = { ...inputs, repo_path: (await workspace.cloneRepo(inputs.repo_path, ws.repos)).dir };
       const settings = workspace.readSettings(ws);
       // #259 docs_repo (a separate documents repository, itself a project) never names the run's project
       const folders = Object.entries(inputs || {}).filter(([k, v]) => k !== 'docs_repo' && typeof v === 'string' && /[\\/]/.test(v)).map(([, v]) => path.resolve(v).toLowerCase());
       const projectId = forcedProject || projects.listProjects(ws.projects).find((p) => p.folder && folders.includes(path.resolve(p.folder).toLowerCase()))?.id || null;
+      const project = projectId ? projects.listProjects(ws.projects).find((p) => p.id === projectId) : null;
+      if (!recover) refuseConfiguring(project); // #599: a project in configuration starts no run (a recovered one is that run)
       // the project is known now: its own limit applies (a child already waited with its parent's
       // project; one whose project only shows now waits again for a slot of that project)
       const projectChanged = projectId !== slot.projectId;
@@ -581,7 +581,6 @@ module.exports = (ctx) => {
       const baselineAt = Date.now();
       // the Oracle's and the Product Owner's spend (in no run folder) counts too
       const budget = usage.budgetBaseline({ runsDir: ws.runs, settings, local, extraRuns: ctx.agentUsageRuns() });
-      const project = projectId ? projects.listProjects(ws.projects).find((p) => p.id === projectId) : null;
       const wfFile = runWorkflowFile(project, file, settings, workspaceWorkflow);
       const notices = [...(startNotices || [])];
       if (wfFile.fallback) {

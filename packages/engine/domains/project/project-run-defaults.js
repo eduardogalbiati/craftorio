@@ -37,6 +37,8 @@
 //   #573: push_after_merge is one choice for the whole project: every workflow that can push reads
 //   the value saved under Feature (a value saved for Feature before #573 is kept), else the
 //   workflow's default "no" (the local merge is not pushed).
+// - testsKindOf(folder, files?) → { tests: unit+e2e | unit | none, testCommand, e2eCommand, files } (#844, #599):
+//   the kind of tests the Ways of working analysis and the import's tests reading both tell.
 // - savedProfile(root, projectId): the last ways-of-working analysis' profile (the seed's model
 //   answer under <workspace>/architecture), or null.
 // Where each input's project value comes from: docs/readme/040-workflows.md (Project run defaults).
@@ -290,6 +292,19 @@ function testCommandOf(folder, files = null) {
   return hasTestFiles(files ?? folderFiles(folder)) ? found : null;
 }
 
+/**
+ * #844 / #599 The project's kind of tests → { tests: unit+e2e | unit | none, testCommand, e2eCommand, files }: no test
+ * command and no test file is no tests, never an invented unit style; `files` as testCommandOf's (the folder's own
+ * when null, returned as read).
+ */
+function testsKindOf(folder, files = null) {
+  const listed = files ?? folderFiles(folder);
+  const e2eCommand = detectE2eCommand(folder);
+  const testCommand = testCommandOf(folder, listed);
+  const none = !testCommand && !e2eCommand && !hasTestFiles(listed);
+  return { tests: e2eCommand ? 'unit+e2e' : none ? 'none' : 'unit', testCommand, e2eCommand, files: listed };
+}
+
 /** projectRunDefaults with the repository's default branch already read (null: none); synchronous (scripts/run.js). */
 function runDefaultsWith({ project, profile = null, defaultBranch = null } = {}) {
   const folder = project?.folder || null;
@@ -356,6 +371,7 @@ module.exports = {
   runDefaultsWith,
   savedProfile,
   testCommandOf,
+  testsKindOf,
   WAYS_OF_WORKING,
   withAliases,
 };

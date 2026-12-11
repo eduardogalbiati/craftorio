@@ -22,6 +22,8 @@
 // #267: `workflowInputs` ({ <kind>: { <input>: value } }), the project's own workflow parameters (Settings), cleaned
 // against each kind's workflow (cleanWorkflowInputs: its `project: true` inputs) by updateProject's `workflowsOf`.
 // #741: `onboarding: { step, picks, finished }`, the new-project wizard's state (service/areas/project-onboarding.js).
+// #599: readProject's `active`: false while the onboarding is not finished (no run, roadmap or trigger starts on it),
+// true once finished and without an onboarding; `importReadings`, the import's readings done (project-onboarding.js).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readPush).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
@@ -111,8 +113,12 @@ function readProject(dir, id) {
   const p = JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8'));
   const orphan = p.status === 'cloning' && !jobs.has(jobKey(dir, id));
   const status = orphan ? 'failed' : (p.status || 'ready');
-  return { ...p, id, status, ...(orphan ? { cloneError: p.cloneError || INTERRUPTED } : {}), exists: isDir(p.folder), isGit: isDir(path.join(p.folder || '', '.git')) };
+  return { ...p, id, status, ...(orphan ? { cloneError: p.cloneError || INTERRUPTED } : {}), exists: isDir(p.folder), isGit: isDir(path.join(p.folder || '', '.git')), active: isActive(p) };
 }
+
+/** #599: a project is active (runs, roadmap and triggers start on it) once its onboarding is finished; one without
+ * an onboarding (the projects of before the import's wizard) is active. */
+const isActive = (/** @type {any} */ p) => !p?.onboarding || p.onboarding.finished === true;
 
 // #639: merges `patch` into the saved record (keeps what an edit changed meanwhile); null fields are dropped
 function patchMeta(dir, id, patch) {
@@ -431,8 +437,7 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   // #267: the project's own workflow parameters per kind, against its workflows (workflowKinds already patched)
   if (patch.workflowInputs !== undefined) next.workflowInputs = cleanWorkflowInputs(patch.workflowInputs, workflowsOf ? workflowsOf(next) : {});
   patchDocs(next, patch, dir, id);
-  // #741: the new-project wizard's state (its step, the owner's picks, finished), so an onboarding resumes
-  if (patch.onboarding !== undefined) next.onboarding = cleanOnboarding(patch.onboarding);
+  patchOnboarding(next, patch);
   // #633: the work model picked at onboarding (light / standard / full); any other value keeps the previous one
   if (WORK_MODELS.includes(patch.workModel)) next.workModel = patch.workModel;
   patchVisibility(next, patch);
@@ -533,6 +538,26 @@ function cleanOnboarding(v) {
   if (!v || typeof v !== 'object') return null;
   const picks = v.picks && typeof v.picks === 'object' && !Array.isArray(v.picks) ? JSON.parse(JSON.stringify(v.picks)) : {};
   return { step: String(v.step || 'start'), picks, finished: v.finished === true };
+}
+
+// #741: the new-project wizard's state (its step, the owner's picks, finished), so an onboarding resumes; #599: the
+// import's readings done, kept so a restart does not read them again
+function patchOnboarding(next, patch) {
+  if (patch.onboarding !== undefined) next.onboarding = cleanOnboarding(patch.onboarding);
+  if (patch.importReadings !== undefined) next.importReadings = cleanImportReadings(patch.importReadings);
+}
+
+// #599: the import's readings done, { <reading id>: { status: 'done', facts: [{ key, value, where }] } }; null: none
+function cleanImportReadings(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const [id, r] of Object.entries(v)) {
+    if (r?.status !== 'done') continue;
+    const facts = (Array.isArray(r.facts) ? r.facts : []).filter((f) => f && typeof f.key === 'string' && f.key)
+      .map((f) => ({ key: f.key, value: f.value ?? null, where: String(f.where ?? '') }));
+    out[id] = { status: 'done', facts };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // #486: a workflow's name without its .yaml suffix; null when empty

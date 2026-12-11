@@ -27,6 +27,8 @@
 // - toSettings(answers, facts?) → { mode, baseBranch, releaseBranch, push_after_merge, release, auto_merge:
 //   { enabled }, ask_first } (the answered ones; with the facts, not the hidden questions nor the unavailable
 //   options), fromSettings(settings) the answers back, with the answers a setting implies (`answersOf`);
+// - readsOf(question, { texts }?) → { facts, answers } (Sets): the facts and the earlier answers its rules read (#599,
+//   what a question waits for in the import), `texts` adding what its variants read;
 // - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead.
 // Browser: window.ImportRules; Node: module.exports.
 (function (root) {
@@ -308,19 +310,39 @@
     return problems;
   }
 
+  /**
+   * #599: what a question's rules read → { facts, answers } (Sets: the facts, the earlier questions' ids): appear,
+   * notAskedWhen, the options' appear, recommend's when, fromFact and fromAnswer, discouraged; `texts` adds what its
+   * texts' variants read (the question's and the options').
+   * @param {any} q
+   * @param {{ texts?: boolean }} [opts]
+   */
+  function readsOf(q, { texts = false } = {}) {
+    const facts = new Set();
+    const answers = new Set();
+    const scan = (/** @type {any} */ when) => {
+      for (const key of Object.keys(when || {})) (key.startsWith('@') ? answers.add(key.slice(1)) : facts.add(key));
+    };
+    scan(q.appear);
+    for (const x of q.notAskedWhen || []) scan(x);
+    for (const o of q.options || []) {
+      scan(o.appear);
+      if (texts) for (const v of o.variants || []) scan(v.when);
+    }
+    if (texts) for (const v of q.variants || []) scan(v.when);
+    for (const r of q.recommend || []) {
+      scan(r.when);
+      if (r.fromFact) facts.add(r.fromFact);
+      if (r.fromAnswer) answers.add(r.fromAnswer);
+    }
+    for (const d of q.discouraged || []) scan(d.when);
+    return { facts, answers };
+  }
+
   /** The questions a rule reads the answer of: only their answers can change a recommendation. */
   function readAnswers() {
     const read = new Set();
-    const scan = (/** @type {any} */ when) => {
-      for (const key of Object.keys(when || {})) if (key.startsWith('@')) read.add(key.slice(1));
-    };
-    for (const q of rulesOf()) {
-      scan(q.appear);
-      for (const x of q.notAskedWhen || []) scan(x);
-      for (const o of q.options || []) scan(o.appear);
-      for (const r of q.recommend) { scan(r.when); if (r.fromAnswer) read.add(r.fromAnswer); }
-      for (const d of q.discouraged || []) scan(d.when);
-    }
+    for (const q of rulesOf()) for (const id of readsOf(q).answers) read.add(id);
     return read;
   }
 
@@ -451,6 +473,7 @@
     },
     checkAll,
     fromSettings,
+    readsOf,
     recommend,
     toSettings,
     view,

@@ -122,6 +122,13 @@ function folderMatcher() {
 // never a TypeError from deep inside an area.
 const MAX_ID = 200;
 const clientError = (message) => Object.assign(new Error(message), { status: 400 });
+// #599: a project still in configuration (its import's onboarding not finished, projects.js `active` false) starts no
+// run nor roadmap: refused with a client error; a project removed or of before the import's wizard passes
+function refuseConfiguring(/** @type {any} */ project) {
+  if (project && project.active === false) {
+    throw clientError(`The project ${project.name || project.id} is still being configured: finish its import first.`);
+  }
+}
 // A value in an error message: short, on one line.
 const shown = (v) => {
   const s = typeof v === 'string' ? JSON.stringify(v.length > 60 ? `${v.slice(0, 60)}…` : v) : Array.isArray(v) ? 'a list' : v === null ? 'null' : typeof v;
@@ -196,6 +203,7 @@ module.exports = {
   gitOut,
   num,
   q,
+  refuseConfiguring,
   requireArgs,
   requireId,
   requireObject,

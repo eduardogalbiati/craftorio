@@ -17,10 +17,20 @@ module.exports = {
    */
   get docsLocation() { return require('./docs-location').docsLocation; },
   /**
+   * What git tells of a repository's people and of how its changes land (#581, #844, #599).
+   * @returns {typeof import('./git-history')}
+   */
+  get gitHistory() { return require('./git-history'); },
+  /**
    * The project panel's grades, A to E, from the analyses' facts, with three suggestions (#597).
    * @returns {typeof import('./project-grades').gradeProject}
    */
   get gradeProject() { return require('./project-grades').gradeProject; },
+  /**
+   * The import's readings by code and what each import question waits for (#599).
+   * @returns {typeof import('./import-readings')}
+   */
+  get importReadings() { return require('./import-readings'); },
   /**
    * The entries of a lock file's packages.
    * @returns {typeof import('./lock-entries').lockEntries}

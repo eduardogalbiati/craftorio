@@ -68,6 +68,7 @@ const projectMap = require('../../domains/project/project-map');
 const { withTypeAdjustments: withTypes } = require('../../domains/project/project-onboarding');
 const projects = require('../../domains/project/projects');
 const { createOnboardingLog } = require('../project-onboarding-log');
+const onboardingReadings = require('../project-onboarding-readings'); // #599: the state's `readings` and `questions`
 const {
   E2E_LOGIN,
   e2ePlatformCli,
@@ -333,13 +334,13 @@ const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
  * { code, output } runs the dependency install (default: deps-cache.js runCommand); #74: savedMap(project) →
  * { costUsd } | null, the project map an earlier process saved (default: none); #79: pushCheck(folder) → { ok, reason?,
  * fix?, setupGit? }, whether the clone can push (default: machinePushCheck); #98: folderLimitBytes, the largest folder
- * imported as a copy of its files (default: projects.FOLDER_IMPORT_LIMIT_BYTES).
+ * imported as a copy of its files (default: projects.FOLDER_IMPORT_LIMIT_BYTES). #599: readings, by id (default: by code).
  * @param {{ projectsDir: string, reposDir: string, git?: typeof execGit, cli?: typeof machineCli, jobs: any, slotsDir?: string,
  *   emit?: (event: string, state: any) => void, pollMs?: number, remote?: (provider: string, spec: { name: string, folder: string }) => Promise<RemoteAnswer>,
  *   platformCli?: typeof machinePlatformCli, install?: typeof depsCache.runCommand, savedMap?: (project: any) => any,
- *   pushCheck?: typeof machinePushCheck, folderLimitBytes?: number }} options
+ *   pushCheck?: typeof machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> }} options
  */
-function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES }) {
+function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings() }) {
   const states = new Map();
   // per project: { wanted (analyze was asked during the clone), asked (the paid part was started), facts (the
   // facts job's promise), free, paid (the running parts), cli }
@@ -358,16 +359,14 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     if (!quiet) emit('onboarding:changed', withWizard(snapshot(s), projectOf(id)));
   }
 
-  // #741: a state with the wizard saved on the project's record (`wizard`), when it has one
+  // #741: a state with the wizard saved on the project's record (`wizard`), when it has one; #599: with `questions`
   function withWizard(snap, p) {
     const o = p?.onboarding;
-    return o ? { ...snap, wizard: { step: o.step, picks: o.picks || {}, finished: o.finished === true } } : snap;
+    return { ...onboardingReadings.withQuestions(snap), ...(o ? { wizard: { step: o.step, picks: o.picks || {}, finished: o.finished === true } } : {}) };
   }
 
-  // the project, or null once it was removed
-  function projectOf(id) {
-    try { return projects.readProject(projectsDir, id); } catch { return null; }
-  }
+  const projectOf = (id) => { try { return projects.readProject(projectsDir, id); } catch { return null; } }; // null once removed
+  const { readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
 
   // an error outside the jobs (the project read, the clone's wait): the state is dropped when the project
   // was removed, else it ends failed with the error as its reason
@@ -427,6 +426,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
 
   // the free part: the facts, then the profile (#74: `profile` false: only the facts, a profile kept is not paid twice)
   function startFree(id, { profile = true } = {}) {
+    startReadings(id); // #599: the readings by code first (those not done nor running), each on its own
     const w = workOf(id);
     w.facts = runJob(id, 'facts', () => inputOf(id));
     w.free = w.facts.then((facts) => (profile ? runProfile(id, facts) : null))
@@ -569,7 +569,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     projects.updateProject(projectsDir, p.id, { onboarding: { step: 'repository', picks: {}, finished: false } });
     // #140: a new analysis log (a project removed then imported again under the same id starts an empty one)
     resetLog(p.id);
-    states.set(p.id, { projectId: p.id, status: 'cloning', jobs: Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), cli: null, logPath: logPathOf(p.id) });
+    states.set(p.id, { projectId: p.id, status: 'cloning', jobs: Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), readings: readingsOf(null), cli: null, logPath: logPathOf(p.id) });
     // #738: read before the profile job, so its mode already says fork; #105: a folder's runs push to the folder
     if (!p.source) await readPush(p.id, p.repo);
     checkCli(p.id, p.repo);
@@ -717,9 +717,9 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const transport = ready ? transportOf(p) : null;
     // #198: the push permission the onboarding saved (readPush): checkPush skips a repository without push and no fork
     const access = typeof p.pushAccess === 'boolean' ? { push: p.pushAccess } : null;
-    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
-    if (ready) checkPush(p.id).catch(() => {});
-    if (ready && !p.onboarding.finished) startFree(p.id);
+    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
+    // #599: a finished project reads by code what it has not read yet (no question waits for nothing)
+    if (ready) { checkPush(p.id).catch(() => {}); (p.onboarding.finished ? startReadings : startFree)(p.id); }
   }
 
   // #741: the wizard's state saved with the project (its step, the picks, finished kept)
@@ -843,7 +843,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
       facts: { status: 'skipped' },
       profile: { status: 'done', profile },
     };
-    states.set(p.id, { projectId: p.id, name: p.name, status: 'ready', jobs, cli: null });
+    states.set(p.id, { projectId: p.id, name: p.name, status: 'ready', jobs, readings: onboardingReadings.skippedReadings(), cli: null });
     change(p.id, {});
     if (provider) {
       const found = await Promise.resolve().then(() => cli(provider)).catch(() => null);

@@ -52,7 +52,10 @@ const DocModel = require('@craftorio/shared/doc-model');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
 const RunProgress = require('@craftorio/shared/run-progress-model');
 const { inputErrors } = require('@craftorio/shared/run-inputs');
-const { clientError } = require('../common');
+const {
+  clientError,
+  refuseConfiguring,
+} = require('../common');
 
 // #587: how often a running roadmap is looked at for a free slot an event missed (checkStillRoadmaps)
 const STILL_CHECK_MS = 60e3;
@@ -750,6 +753,7 @@ module.exports = (ctx) => {
   async function startRoadmap({ projectId, simulated = false, stage = null, baseChoice = null, ask = false }) {
     const { ws } = ctx;
     const id = path.basename(String(projectId));
+    refuseConfiguring(projectOf(id)); // #599: a project in configuration starts no roadmap
     const r = roadmaps.readRoadmap(ws.backlog, id);
     const stages = stage ? r.stages.filter((s) => s.id === stage) : r.stages;
     // a disabled stage (#284) starts nothing: its real items do not make this start a real one
