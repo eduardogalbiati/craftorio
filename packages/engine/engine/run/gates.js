@@ -212,9 +212,12 @@ const methods = {
   },
 
   // #588: the Ship gate's target branch and what goes up since the last version (never empty when a target is set)
+  // #613 `remote_moved`: what origin's work branch got while the suites ran (omitted when nothing)
   gateShip(step) {
     const target = step.ship_target ? this.gateText(step, step.ship_target) : '';
-    return target ? { target, goes_up: this.gateText(step, step.goes_up) || I18n.t('engine.release_ship_nothing_new') } : null;
+    if (!target) return null;
+    const moved = step.remote_moved ? this.gateText(step, step.remote_moved) : '';
+    return { target, goes_up: this.gateText(step, step.goes_up) || I18n.t('engine.release_ship_nothing_new'), ...(moved ? { remote_moved: moved } : {}) };
   },
 
   // Resolves to { answer, feedback }. `feedback: true | { label, placeholder, label_key?, placeholder_key? }` on the step asks the

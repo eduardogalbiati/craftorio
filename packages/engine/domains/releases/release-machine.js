@@ -12,6 +12,7 @@ const {
   closeLeftOpen,
   pushBase,
   shipRelease,
+  testResults,
   writeProductVersion,
   writeReleaseNotes,
   writeReleaseVersion,
@@ -27,8 +28,10 @@ function real({ runCommand }) {
   return {
     // #588: a two-branch project ships the work branch's commit up to its production branch (shipVersion)
     /** @param {any} opts */
-    ship: ({ repo, base, tag, expect, production, landing }) => (production && production !== base
-      ? shipVersion({ repo, base, production, tag, expect, landing })
+    // #613: `remote` (Remote and Fork modes) ships the run's commit on top of origin's work branch; `tests` and
+    // `language` write the version's pull request
+    ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en' }) => (production && production !== base
+      ? shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language })
       : shipRelease({ repo, base, tag, expect })),
     // #861: a Local run's push_main pushes the local base (a local-folder origin: fast-forwarded there)
     /** @param {any} opts */
@@ -53,7 +56,11 @@ function real({ runCommand }) {
 // the simulated adapter's operations: nothing ships, pushes or closes; the writes say what a real run would set
 function simulated() {
   return {
-    ship: () => Promise.resolve({ skipped: true, output: '[mock] release not pushed, not tagged' }),
+    // #613: a version going up by pull request waits for the team's approval (a fictitious link, nothing opened)
+    /** @param {any} [opts] */
+    ship: (opts = {}) => Promise.resolve(opts.production && opts.production !== opts.base && opts.landing === 'pull_request' && !opts.resumed
+      ? { skipped: true, waiting: 'pull_request', url: 'https://example.invalid/pull/1', landed: false, tagged: false, output: '[mock] release pull request not opened' }
+      : { skipped: true, output: '[mock] release not pushed, not tagged' }),
     pushBase: () => Promise.resolve({ skipped: true, pushed: false, commits: [], output: '[mock] local base not pushed' }),
     bringFix: () => Promise.resolve({ brought: false, commit: null, skipped: true }),
     closeLeftOpen: () => Promise.resolve({ closed: [], already: [], failed: [], skipped: '[mock] no issue closed' }),

@@ -273,6 +273,8 @@
     // #588: the Ship gate says to which branch the version goes and what goes up (both templates, shown on the card)
     entry('steps[].ship_target', GATE, 'text', 'ship_target must be a string (the branch the version goes to, a template), on a human_approval step.', { template: true }),
     entry('steps[].goes_up', GATE, 'text', 'goes_up must be a string (what goes up since the last version, a template), on a human_approval step.', { template: true }),
+    // #613: what origin's work branch got while the suites ran (a template; empty: not shown)
+    entry('steps[].remote_moved', GATE, 'text', 'remote_moved must be a string (what origin got while the suites ran, a template), on a human_approval step.', { template: true }),
     entry('steps[].save_to_issue', GATE, 'any', 'save_to_issue must be the id of one of the step\'s choices (e.g. accept), on a human_approval step.'),
     // #30: the check step whose environment failure ({ reason, dir }) the gate passes to the screens
     entry('steps[].environment', GATE, 'text', 'environment must be the id of a check step (e.g. rule_check), on a human_approval step.'),

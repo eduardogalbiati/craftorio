@@ -107,7 +107,7 @@ const methods = {
         // `merge: local`: the run's branch into the local base (no push, no PR); #467 this `set: { issue_stays_open }` counts
         if (t.merge === 'local') await this.mergeWorktreeLocally({ keepMerges: t.keep_merges === true, staysOpen: t.set?.issue_stays_open ? render(String(t.set.issue_stays_open), scope).trim() : null });
         // `ship: { tag }` (#260): the local base is pushed and tagged, after the merge when there is one
-        if (t.ship) await this.shipRelease(step, t.ship, scope);
+        if (t.ship) await this.shipRelease(step, t.ship, scope, t.goto);
       };
       try {
         // a merge (checked, or local) and a ship wait for the other runs' merges into the same repository

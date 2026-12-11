@@ -18,12 +18,17 @@ const shipMethods = {
   // local base must still be what the suites ran on: when it moved (another run merged meanwhile), the
   // release would hold commits nobody checked, so the transition fails (to its `on_error`).
   // A simulated run (its machine adapter) has no guard: nothing ships.
+  // #613: the version's pull request merged by the team (a pr_monitor step watching ctx.release.pr_url, which the
+  // owner's Ship opened) only puts the tag: that step ships with no gate answer. In Remote and Fork modes the version
+  // was made on origin's work branch, so the person's local base is not compared (shipRemoteVersion checks origin).
   shipGuard(step) {
     this.machine.guardShip(() => {
+      const afterMerge = step.type === 'pr_monitor' && !!this.ctx.release?.waiting;
       const by = this.ctx.steps[step.id]?.answeredBy;
-      if (by !== 'user') throw Object.assign(new Error(`ship: only the owner's own answer at the gate ships a release (${step.id} was answered by ${by || 'nobody'}); nothing was merged or pushed.`), { fatal: true });
+      if (by !== 'user' && !afterMerge) throw Object.assign(new Error(`ship: only the owner's own answer at the gate ships a release (${step.id} was answered by ${by || 'nobody'}); nothing was merged or pushed.`), { fatal: true });
       const wt = this.worktree;
       if (!wt) throw new Error('ship needs the run\'s git worktree (orchestrator.worktree on a git repository).');
+      if (wt.remote !== false) return;
       try {
         execFileSync('git', withSafeGit(['merge-base', '--is-ancestor', `refs/heads/${wt.base}`, 'HEAD']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, windowsHide: true, timeout: 10000, stdio: 'ignore' });
       } catch {
@@ -37,21 +42,36 @@ const shipMethods = {
   // (shipRelease in packages/engine/domains/releases/releases.js), which must be the worktree's (what the suites ran on). A
   // simulation pushes nothing. A failure (origin moved, the tag exists elsewhere) goes to the
   // transition's `on_error`, like a failed merge.
-  async shipRelease(step, ship, scope) {
+  async shipRelease(step, ship, scope, next = '') {
     const tag = render(String(ship.tag), scope).trim();
     // #588: `production:` the project's production branch (a template; empty or the base: one branch, as before)
     const production = ship.production ? render(String(ship.production), scope).trim() : '';
     // #588 `landing:` pull_request when the team takes a version up by pull request (else a merge)
     const landing = ship.landing ? render(String(ship.landing), scope).trim() : '';
     const wt = this.worktree;
-    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}) });
+    // #613: a remote run ships from its own copy (origin's work branch); the suites' counts and the repository's
+    // language write the version's pull request; a second Ship after the team's merge only tags (`resumed`)
+    const resumed = !!this.ctx.release?.waiting;
+    const remote = production ? { remote: wt?.remote !== false, steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {};
+    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}), ...remote });
+    // #613: the version's pull request is open: the run waits for the team (wait_approval, a pr_monitor on its link,
+    // which comes from the platform's CLI, never from an agent)
+    if (r.waiting) {
+      // a transition that does not wait (a protected production reached by a `landing: merge`): the #588 stop
+      if (this.wf.steps.find((s) => s.id === next)?.type !== 'pr_monitor') {
+        throw Object.assign(new Error(`the version waits for its pull request to ${production}${r.url ? `: ${r.url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed; nothing was tagged.`), { code: 'pull_request', url: r.url || '' });
+      }
+      this.emitEvent('log', { level: 'info', kind: 'release', step_id: step.id, message: `${step.id}: ${r.tag || tag} is waiting for the team to approve the version${r.url ? `: ${r.url}` : ''}` });
+      this.ctx.release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', commit: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
+      return;
+    }
     if (r.skipped) {
       this.emitEvent('action.executed', { command: `ship: ${tag}`, skipped: true, output: r.output });
       this.ctx.release = { tag, simulated: true, ...(production ? { production } : {}) };
       return;
     }
     const to = r.production ? { production: r.production } : {};
-    this.emitEvent('release.shipped', { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, commits: r.commits.length, issues: r.issues });
+    this.emitEvent('release.shipped', { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, commits: (r.commits || []).length, issues: r.issues });
     this.ctx.release = { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, issues: r.issues };
     // `build:` an optional command run once the release is out (a template; empty: none)
     const build = ship.build ? render(String(ship.build), scope).trim() : '';

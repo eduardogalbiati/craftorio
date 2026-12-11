@@ -291,6 +291,19 @@ module.exports = (ctx) => {
     };
   }
 
+  // #613: what the next version of a two-branch project takes to production (origin's work branch, already fetched
+  // by refreshLocal, against origin's production), the issues titled from the Backlog; null for one branch or no git
+  async function goesUpOf(project, base) {
+    if (!project.folder || !base || !fs.existsSync(path.join(project.folder, '.git'))) return null;
+    const branches = projectBranches(project, { manifest: readManifest(project.folder), base });
+    if (!branches.twoBranches) return null;
+    const up = await releases.whatGoesUp({ repo: project.folder, work: base, production: branches.production, fetch: false }).catch(() => null);
+    if (!up) return null;
+    const saved = (() => { try { return JSON.parse(fs.readFileSync(path.join(ctx.ws.backlog, `${project.id}.json`), 'utf8')); } catch { return null; } })();
+    const titles = new Map((saved?.issues || []).map((i) => [Number(i.number), i.title || '']));
+    return { commits: up.commits, issues: up.issues.map((n) => ({ number: n, title: titles.get(n) || '' })) };
+  }
+
   // #270: what the Releases screen draws → release-overview.js buildOverview's shape
   // when releasesOverview last fetched origin, per project (in memory: a restart fetches again)
   const lastFetch = new Map();
@@ -322,7 +335,8 @@ module.exports = (ctx) => {
     const ahead = last ? await readCommitsSinceTag(project.folder, last.tag, releaseBase, git) : null;
     // #280: the commits' prefixes and the pending changesets since that tag, for the version suggestion
     const intent = last ? await releases.intentSince(project.folder, last.tag, releaseBase) : null;
-    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase });
+    const goesUp = await goesUpOf(project, releaseBase);
+    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase, goesUp });
     // #274: a fork's upstream (no release run here) and a platform that could not be read (the tags still list)
     return { ...overview, upstream: list.upstream || null, importError: list.importError || null, platformLabel: list.platformLabel || null };
   }
@@ -568,6 +582,10 @@ module.exports = (ctx) => {
         // run's start reads it (runDefaultsNow: the owner's setting, the wizard's pick, the saved profile)
         const { mode } = runDefaultsNow(ctx, project);
         if (mode === 'remote' || mode === 'fork') inputs[k] = 'pull_request';
+      } else if (k === 'mode') {
+        // #613: Remote and Fork make the version from origin's work branch (release.yaml orchestrator.worktree.remote)
+        const { mode } = runDefaultsNow(ctx, project);
+        if (mode) inputs[k] = mode;
       } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
     }
     return inputs;
@@ -603,8 +621,10 @@ module.exports = (ctx) => {
     const own = releaseInputs(wf, project, name, from);
     // #588: production as origin has it now, so the run's first gate sees a production changed by hand
     // (best effort: offline, the Ship's own fetch says it)
+    // #613: and the work branch as origin has it, so the run's remote_ahead and Ship gates see the team's merges
     if (own.production_branch && !simulated && project.folder) {
-      await git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${own.production_branch}:refs/remotes/origin/${own.production_branch}`], project.folder, { timeout: 60e3, auth: true }).catch(() => null);
+      const refs = [own.production_branch, own.base_branch].filter(Boolean).map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`);
+      await git(['fetch', '--quiet', '--no-tags', 'origin', ...refs], project.folder, { timeout: 60e3, auth: true }).catch(() => null);
     }
     const computed = Object.keys(own).filter((k) => DETECTED_RELEASE_INPUTS.includes(k));
     const run = Object.fromEntries(Object.entries(own).filter(([k]) => !computed.includes(k)));

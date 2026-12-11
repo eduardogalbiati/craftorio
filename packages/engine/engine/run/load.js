@@ -263,9 +263,12 @@ function statusEndsRun(t, ctx) {
 function mergeNeedsWorktree(t, ctx) {
   if (t.merge !== undefined && !ctx.wf.orchestrator?.worktree) fail(ctx, 'merge: local needs orchestrator.worktree (the run\'s branch lives in its worktree).');
 }
-// `ship` (#260): only the answer a person gives at a decision gate ships a release
+// `ship` (#260): only the answer a person gives at a decision gate ships a release. #613: or a pr_monitor watching the
+// version's pull request that the owner's Ship opened (the team's merge only puts the tag; shipGuard refuses it
+// when no pull request of the run is waiting)
 function shipOnHumanGate(t, ctx) {
   const s = ctx.step;
+  if (s.type === 'pr_monitor') return;
   if (t.ship !== undefined && (s.type !== 'human_approval' || s.kind === 'escalation' || s.timeout !== undefined)) fail(ctx, 'ship belongs to a human gate nobody else answers (type: human_approval, no kind: escalation, no timeout).');
 }
 function shipNeedsWorktree(t, ctx) {
@@ -385,7 +388,7 @@ const STEP_CHECKS = resolveChecks('steps[].', [
   'goal.until', 'wait', waitOnLoop, 'wait.probe', 'wait.target', 'wait.output', outputNeedsProbe('output'),
   'wait.infra_output', outputNeedsProbe('infra_output'), 'wait.no_trigger_output', outputNeedsProbe('no_trigger_output'), 'wait.grace', 'wait.parent',
   'choices', 'full_suite', 'keep_merges', 'commit_tests', commitTestsSingleAgent, 'human_text', 'squash_history', 'wip_guard', 'base_worktree', baseWorktreeNeedsWorktree,
-  'local_preview', 'diff_base', 'ship_target', 'goes_up', 'save_to_issue', saveToIssueChoice, 'environment', 'dependencies', feedbackField,
+  'local_preview', 'diff_base', 'ship_target', 'goes_up', 'remote_moved', 'save_to_issue', saveToIssueChoice, 'environment', 'dependencies', feedbackField,
   'summary', 'recommend', 'approve_label', notWithChoices('approve_label'), 'reject_label', notWithChoices('reject_label'),
   'approve_help', notWithChoices('approve_help'), 'reject_help', notWithChoices('reject_help'), choiceHelp, choiceThen,
   'kind', escalationWithCheck, escalationOnEdit, 'check', checkProbe, checkOnFail, checkRecover,

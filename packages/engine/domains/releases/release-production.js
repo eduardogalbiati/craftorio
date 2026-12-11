@@ -18,6 +18,14 @@
 //   pushed as a fast-forward, never forced;
 // - bringFix: a Local hotfix merged into the local production branch brought to the local work branch (mergeCommit,
 //   then the branch moved as fastForwardBase moves a base; pushed when the run pushes), fix.yaml's push_main `bring_to`.
+// #613 a team's version comes from where the team's work is:
+// - whatGoesUp with the version's `commit`: origin/<production>..commit, the issues it closes and `notIncluded` (what
+//   origin/<work> has that the version has not); remoteMoved: what origin/<work> got while the suites ran;
+// - shipVersion `remote` (Remote and Fork modes): shipRemoteVersion ships the run's tested commit (made on top of the
+//   fetched origin/<work>) without the local work branch, which only fast-forwards when it has nothing of its own; a
+//   pull request opened is a wait ({ waiting: 'pull_request', url }), its description from releaseBody;
+// - closeDeliveredIssues: an issue delivered into a work branch that is not the default one is commented and closed
+//   (or kept open until the release), as the platform does not close it.
 // A version's pull request merged with a squash counts as landed (landedAt: one commit on what production had, with
 // exactly the tested commit's files).
 
@@ -25,8 +33,25 @@ const { git, identityArgs, tryGit } = require('../../engine/git-exec');
 const { runText } = require('../../engine/probes');
 const { classifyPushRefusal } = require('../../engine/push-refusal');
 const { fastForwardBase } = require('../../engine/worktree');
-const { findPlatform, parseRepoUrl, platformOfRepoUrl } = require('@craftorio/shared/platforms');
-const { pushBase } = require('../local/local-push');
+const {
+  findPlatform,
+  parseRepoUrl,
+  platformOfRepoUrl,
+  projectPlatform,
+} = require('@craftorio/shared/platforms');
+const I18n = require('@craftorio/shared/i18n');
+const fs = require('fs');
+const path = require('path');
+const {
+  closingCommits,
+  pushBase,
+} = require('../local/local-push');
+const {
+  execCli,
+  fetchIssue,
+  issueCloseCommand,
+  issueSaveCommand,
+} = require('../backlog/backlog');
 const { pushTag, tagName, tagsAt } = require('./releases');
 
 const PUSH_TIMEOUT_MS = 120e3;
@@ -58,14 +83,51 @@ async function divergence({ repo, work, production, fetch = true }) {
   return { diverged: commits.length > 0, commits };
 }
 
+// #613: the commits of a range (git log arguments), merges left out, oldest first, with the issues each closes
+const commitsIn = (repo, args) => closingCommits(repo, ['--no-merges', '--reverse', ...args]).catch(() => []);
+const issuesOf = (commits) => [...new Set(commits.flatMap((c) => c.issues || []))].sort((a, b) => a - b);
+const productionExcluded = async (repo, production) => (await remoteHead(repo, production) ? [`^refs/remotes/origin/${production}`] : []);
+
 /**
- * What a version takes up: the commits of the work branch not yet on production, and to which branch.
- * @param {{ repo: string, work: string, production: string, fetch?: boolean }} o
- * @returns {Promise<{ from: string, to: string, commits: { sha: string, subject: string }[] }>}
+ * What a version takes up: the commits of the work branch not yet on production, and to which branch. #613 with
+ * `commit` (the version's tested commit): the commits origin/<production>..commit, the issues they close and
+ * `notIncluded`, what origin/<work> has that the version has not; without it (no version yet), all of origin/<work>.
+ * @param {{ repo: string, work: string, production: string, commit?: string|null, fetch?: boolean }} o
+ * @returns {Promise<{ from: string, to: string, commits: { sha: string, subject: string, issues: number[] }[],
+ *   issues: number[], notIncluded: { sha: string, subject: string, issues: number[] }[] }>}
  */
-async function whatGoesUp({ repo, work, production, fetch = true }) {
+async function whatGoesUp({ repo, work, production, commit = null, fetch = true }) {
   if (fetch) await fetchBranches(repo, [work, production]);
-  return { from: work, to: production, commits: await onlyOn(repo, work, production) };
+  const head = commit || `refs/remotes/origin/${work}`;
+  const commits = await commitsIn(repo, [head, ...(await productionExcluded(repo, production))]);
+  const notIncluded = commit && await remoteHead(repo, work) ? await commitsIn(repo, [`refs/remotes/origin/${work}`, `^${commit}`]) : [];
+  return { from: work, to: production, commits, issues: issuesOf(commits), notIncluded };
+}
+
+/**
+ * #613: what origin/<base> got while the suites ran: its commits the tested commit has not (merges left out).
+ * @param {{ repo: string, base: string, tested: string, fetch?: boolean }} o
+ * @returns {Promise<{ moved: boolean, commits: { sha: string, subject: string, issues: number[] }[] }>}
+ */
+async function remoteMoved({ repo, base, tested, fetch = true }) {
+  if (fetch) await fetchBranches(repo, [base]);
+  if (!(await remoteHead(repo, base))) return { moved: false, commits: [] };
+  const commits = await commitsIn(repo, [`refs/remotes/origin/${base}`, `^${tested}`]);
+  return { moved: commits.length > 0, commits };
+}
+
+/**
+ * #613: the description of a version's pull request, in `language`: the changes and the issues since production and
+ * the suites' counts ({ unit: { passed, failed }, e2e }: releases.js testResults).
+ * @param {{ commits: { sha: string, subject: string }[], issues: number[], tests?: any, language?: string }} o
+ */
+function releaseBody({ commits, issues, tests = null, language = 'en' }) {
+  const t = (key) => I18n.t(key, null, language);
+  const lines = [`## ${t('engine.release_pr_body_changes')}`, ...commits.map((c) => `- ${c.subject} (${c.sha.slice(0, 8)})`)];
+  if (issues.length) lines.push('', `## ${t('engine.release_pr_body_issues')}`, ...issues.map((n) => `- #${n}`));
+  const suites = Object.entries(tests || {}).filter(([, r]) => r && (r.passed != null || r.failed != null));
+  if (suites.length) lines.push('', `## ${t('engine.release_pr_body_tests')}`, ...suites.map(([k, r]) => `- ${k}: ${r.passed ?? 0} passed, ${r.failed ?? 0} failed`));
+  return lines.join('\n');
 }
 
 /**
@@ -124,12 +186,14 @@ async function landingCommit(repo, work, production, commit) {
 /**
  * Takes the tested commit of the work branch to production, then tags it there.
  * @param {{ repo: string, work: string, production: string, tag: string, expect?: string|null,
- *   method?: 'pull_request'|'merge', openPullRequest?: ((o: { repo: string, head: string, base: string, title: string }) => Promise<any>)|null }} o
+ *   method?: 'pull_request'|'merge', openPullRequest?: ((o: { repo: string, head: string, base: string, title: string, body?: string }) => Promise<any>)|null,
+ *   body?: string, head?: string, workAhead?: boolean }} o
+ *   head (#613): the branch the pull request comes from (default: work); workAhead: origin/<work> may be past expect
  *   openPullRequest: with method pull_request, opens the pull request instead of pushing (the version lands when it
  *   is merged); with method merge, a push origin refuses (a protected production) opens it too
  * @returns {Promise<{ landed: boolean, tagged: boolean, resumed: boolean, commit: string, tag: string, from: string, to: string, pullRequest?: any, why?: string, alreadyTagged?: boolean }>}
  */
-async function shipToProduction({ repo, work, production, tag, expect = null, method = 'merge', openPullRequest = null }) {
+async function shipToProduction({ repo, work, production, tag, expect = null, method = 'merge', openPullRequest = null, body = '', head = work, workAhead = false }) {
   const name = tagName(tag);
   if (!name) throw new Error('A release needs a name or version to tag.');
   await git(['check-ref-format', `refs/tags/${name}`], repo).catch(() => { throw new Error(`"${name}" is not a valid tag name.`); });
@@ -142,14 +206,16 @@ async function shipToProduction({ repo, work, production, tag, expect = null, me
   const diverged = already ? null : await divergence({ repo, work, production, fetch: false });
   if (diverged?.diverged) throw divergedError(work, production, diverged.commits);
   // a version that landed already only gets its tag: the work branch may have moved on since
-  if (!already && workHead !== commit) throw fail(`origin/${work} is at ${workHead.slice(0, 8)}, not at the commit the release was checked on (${commit.slice(0, 8)}): check the release again. Nothing was pushed.`, 'moved');
+  // #613 workAhead: origin/<work> may hold more than the tested commit (it merged it with what the team pushed since)
+  if (!already && workHead !== commit && !(workAhead && await isAncestor(repo, commit, workHead))) throw fail(`origin/${work} is at ${workHead.slice(0, 8)}, not at the commit the release was checked on (${commit.slice(0, 8)}): check the release again. Nothing was pushed.`, 'moved');
   // the tag is checked before anything goes out: one that names another commit ships nothing
   const tags = await tagsAt(repo, name, already || commit);
   /** @param {string|null} [why] */
   const byPullRequest = async (why = null) => {
-    if (!openPullRequest) throw new Error(`No way to open a pull request from ${work} to ${production}.`);
-    const pullRequest = await openPullRequest({ repo, head: work, base: production, title: `Release ${name}` });
-    return { landed: false, tagged: false, resumed: false, commit, tag: name, from: work, to: production, pullRequest, ...(why ? { why } : {}) };
+    if (!openPullRequest) throw new Error(`No way to open a pull request from ${head} to ${production}.`);
+    // #613: its description tells what goes up (shipVersion's releaseBody)
+    const pullRequest = await openPullRequest({ repo, head, base: production, title: `Release ${name}`, ...(body ? { body } : {}) });
+    return { landed: false, tagged: false, resumed: false, commit, tag: name, from: head, to: production, pullRequest, ...(why ? { why } : {}) };
   };
   let target = already;
   if (!already) {
@@ -201,10 +267,13 @@ async function openProductionPullRequest({ repo, head, base, title, body = '' })
  * request (`landing` pull_request, or a protected production refusing the push). A pull request opened: code
  * `pull_request` with its URL; once merged, shipping again only tags.
  * @param {{ repo: string, base: string, production: string, tag: string, expect?: string|null, landing?: string,
- *   openPullRequest?: ((o: any) => Promise<any>)|null }} o
+ *   openPullRequest?: ((o: any) => Promise<any>)|null, remote?: boolean, tests?: any, language?: string }} o
  *   expect: the commit the release was checked on; a local work branch at another commit ships nothing
+ *   remote (#613, Remote and Fork modes): shipRemoteVersion, from the run's own copy, the local work branch not needed
+ *   tests, language (#613): the pull request's description (releaseBody)
  */
-async function shipVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest }) {
+async function shipVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, remote = false, tests = null, language = 'en' }) {
+  if (remote) return shipRemoteVersion({ repo, base, production, tag, expect, landing, openPullRequest, tests, language });
   const local = await tryGit(['rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`], repo);
   if (!local) throw new Error(`The local branch ${base} does not exist.`);
   if (expect && local !== expect) throw fail(`The local ${base} is at ${local.slice(0, 8)}, not at the commit the release was checked on (${String(expect).slice(0, 8)}): check the release again. Nothing was pushed.`, 'moved');
@@ -223,12 +292,115 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
   if (pushed.rejected) throw fail(`origin/${base} has commits the local ${base} has not: update the local ${base}, then ship again. ${production} and the tag were not touched.`, 'moved');
   if (!pushed.pushed && pushed.commands?.length) throw new Error(`${pushed.reason} Nothing was tagged.`);
   const method = landingMethod({ byPullRequest: landing === 'pull_request' });
-  const out = await shipToProduction({ repo, work: base, production, tag, expect: local, method, openPullRequest });
+  const goes = await whatGoesUp({ repo, work: base, production, commit: local, fetch: false }).catch(() => null);
+  const body = goes ? releaseBody({ commits: goes.commits, issues: goes.issues, tests, language }) : '';
+  const out = await shipToProduction({ repo, work: base, production, tag, expect: local, method, openPullRequest, body });
   if (out.pullRequest) {
     const url = out.pullRequest.url || '';
     throw fail(`${out.why ? `origin refused the push to ${production} (protected): ` : ''}the version waits for its pull request from ${base} to ${production}${url ? `: ${url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed. ${base} is pushed; nothing was tagged.`, 'pull_request', { url });
   }
   return { tag: out.tag, base, production, commit: out.commit, pushed: !!pushed.pushed, landed: out.landed, resumed: out.resumed, commits: pushed.commits || [], issues: pushed.issues || [] };
+}
+
+/**
+ * #613 Remote and Fork modes: the version was made in the run's own copy, on top of origin/<base> fetched at the
+ * run's start (`expect`, the tested commit); the person's local <base> is neither needed nor changed (a
+ * fast-forward to `expect` when it has nothing of its own). Production and the tag are checked first, then `expect`
+ * goes to origin/<base> (a fast-forward, never forced) and up to production. origin/<base> got changes since the
+ * suites ran (the owner chose to ship what was tested): <base> gets a merge of both, and production exactly
+ * `expect` (by pull request: from `release/<tag>`, a branch at `expect`). A pull request opened is a wait, not a
+ * failure: { waiting: 'pull_request', url } (the URL the platform's CLI answered); once merged, a second call
+ * only tags (`resumed`).
+ * @param {{ repo: string, base: string, production: string, tag: string, expect?: string|null, landing?: string,
+ *   openPullRequest?: ((o: any) => Promise<any>)|null, tests?: any, language?: string }} o
+ */
+async function shipRemoteVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, tests = null, language = 'en' }) {
+  const name = tagName(tag);
+  if (!name) throw new Error('A release needs a name or version to tag.');
+  await fetchBranches(repo, [base, production]);
+  const head = await remoteHead(repo, base);
+  if (!head) throw new Error(`origin has no branch ${base}. Nothing was pushed.`);
+  const commit = expect || head;
+  if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], repo))) throw new Error(`The tested commit ${String(commit).slice(0, 8)} is not in ${repo}. Nothing was pushed.`);
+  // said before anything goes out: production changed by hand, or a tag naming another commit
+  const landed = await remoteHead(repo, production) ? await landedAt(repo, production, commit) : null;
+  if (!landed && await remoteHead(repo, production)) {
+    const before = await onlyOn(repo, production, base).catch(() => []);
+    if (before.length && !(await isAncestor(repo, `refs/remotes/origin/${production}`, commit))) throw divergedError(base, production, before);
+  }
+  await tagsAt(repo, name, landed || commit);
+  const goes = await whatGoesUp({ repo, work: base, production, commit, fetch: false });
+  // the work branch on origin: the tested commit (a fast-forward), or a merge of it with what the team pushed since
+  let workAt = head;
+  if (!landed && !(await isAncestor(repo, commit, head))) {
+    const moved = !(await isAncestor(repo, head, commit));
+    workAt = moved ? await mergeCommit(repo, head, commit, `Merge release ${name} into ${base}`) : commit;
+    if (!workAt) throw fail(`origin/${base} got changes since the suites ran that touch the same lines as the version: test the release again. Nothing was pushed.`, 'conflict');
+    await pushRef(repo, workAt, base, `origin/${base} moved while shipping: test the release again. ${production} and the tag were not touched.`);
+  }
+  const byPullRequest = landing === 'pull_request';
+  // production must get exactly the tested commit: with the work branch ahead of it, the pull request comes from a
+  // branch of its own
+  const prHead = workAt !== commit && byPullRequest ? `release/${name}` : base;
+  if (prHead !== base && !landed) await pushRef(repo, commit, prHead, `origin/${prHead} exists at another commit: delete it, then ship again. ${production} and the tag were not touched.`);
+  const body = releaseBody({ commits: goes.commits, issues: goes.issues, tests, language });
+  const out = await shipToProduction({ repo, work: base, production, tag, expect: commit, method: landingMethod({ byPullRequest }), openPullRequest, body, head: prHead, workAhead: true });
+  // the person's local <base>: a fast-forward only when it has nothing of its own; none: none is created
+  const local = await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }));
+  const shape = { tag: out.tag, base, production, commit: out.commit, pushed: true, localMoved: !!local.moved, commits: goes.commits, issues: goes.issues };
+  if (out.pullRequest) return { ...shape, commit, waiting: 'pull_request', url: String(out.pullRequest.url || ''), landed: false, tagged: false, resumed: false, ...(out.why ? { why: out.why } : {}) };
+  return { ...shape, landed: out.landed, tagged: out.tagged, resumed: out.resumed };
+}
+
+// a commit pushed to origin's <branch>, never forced; origin moving meanwhile: code `moved` with `movedText`
+async function pushRef(repo, commit, branch, movedText) {
+  try {
+    await git(['push', 'origin', `${commit}:refs/heads/${branch}`], repo, { timeout: PUSH_TIMEOUT_MS, auth: true });
+  } catch (e) {
+    const why = classifyPushRefusal(e.message);
+    if (why.moved) throw fail(movedText, 'moved');
+    if (why.refused) throw fail(`origin refused the push to ${branch} (${[why.line, ...why.remote].filter(Boolean).join(' ')}). Nothing was tagged.`, 'push_refused');
+    throw e;
+  }
+}
+
+/**
+ * #613: the issues a run delivered into the work branch (its pull request merged there): GitHub/GitLab close an issue
+ * only from the default branch, so when <branch> is not it, each issue the platform still shows open gets a comment
+ * naming <branch> and <commit>, then is closed (`until` 'merge', the default), or is left open until the version goes
+ * up (`until` 'release': `kept`). On the default branch the platform closes them: nothing is called (`skipped`).
+ * Never throws: a read or a close that fails is in `failed`. Same loop as local-push.js closeLeftOpen.
+ * @param {{ repo: string, branch: string, defaultBranch?: string|null, issues?: number[], commit: string, dir: string,
+ *   exec?: (cli: string, args: string[]) => Promise<any>, until?: 'merge'|'release', platform?: string|null, language?: string }} o
+ * @returns {Promise<{ closed: { number: number, commit: string }[], already: number[], kept: number[], failed: { number: number, error: string }[], skipped?: string }>}
+ */
+async function closeDeliveredIssues({ repo, branch, defaultBranch = null, issues = [], commit, dir, exec = execCli, until = 'merge', platform = null, language = 'en' }) {
+  const out = { closed: [], already: [], kept: [], failed: [] };
+  const wanted = [...new Set(issues.map(Number))].filter((n) => n > 0);
+  if (!wanted.length) return out;
+  if (!branch || branch === defaultBranch) return { ...out, skipped: `${branch || 'the branch'} is the default branch: the platform closes the issues itself` };
+  if (until === 'release') return { ...out, kept: wanted };
+  const url = await tryGit(['remote', 'get-url', 'origin'], repo);
+  const p = url && projectPlatform({ repo: url, platform });
+  if (!p) return { ...out, skipped: `origin (${url || 'none'}) is not a GitHub or GitLab repository: nothing to close there` };
+  const text = `${I18n.t('engine.release_issue_delivered_comment', { branch, commit }, language)}\n`;
+  for (const number of wanted) {
+    try {
+      const issue = await fetchIssue({ platform: p.id, repo: url, number, exec });
+      if (issue?.state !== 'open') { out.already.push(number); continue; }
+      const file = path.join(dir, `delivered-issue-${number}.md`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, text);
+      const comment = issueSaveCommand({ platform: p.id, repo: url, number, mode: 'comment', file, text });
+      await exec(comment.cli, comment.args);
+      const close = issueCloseCommand({ platform: p.id, repo: url, number });
+      await exec(close.cli, close.args);
+      out.closed.push({ number, commit });
+    } catch (e) {
+      out.failed.push({ number, error: String(e?.message || e).split('\n')[0] });
+    }
+  }
+  return out;
 }
 
 /**
@@ -285,9 +457,12 @@ async function bringFix({ repo, from, to, push = false }) {
 module.exports = {
   bringBack,
   bringFix,
+  closeDeliveredIssues,
   divergence,
   landingMethod,
   openProductionPullRequest,
+  releaseBody,
+  remoteMoved,
   shipToProduction,
   shipVersion,
   whatGoesUp,
