@@ -263,6 +263,8 @@
       number: p.number, title: p.title, url: p.url, draft: !!p.isDraft, body: p.body, closing: (p[CLOSING_FIELD] || []).map((i) => i.number),
     })),
     // t: parseTargetUrl's { host, repo, id }; fields: gh's --json list
+    // #614 the PR as the REST API gives it ({ base: { ref, sha } ... }): what an older gh's `pr view` cannot say
+    pullApiCommand: (t) => cmd(['api', `repos/${t.repo}/pulls/${t.id}`, ...github.apiHostArgs({ host: t.host })]),
     requestViewCommand: (t, fields) => cmd(['pr', 'view', String(t.id), '--repo', `${t.host}/${t.repo}`, '--json', fields]),
     // #467: the description of a PR (read, then saved again from a file) → its text
     requestBodyCommand: (t) => github.requestViewCommand(t, 'body'),
