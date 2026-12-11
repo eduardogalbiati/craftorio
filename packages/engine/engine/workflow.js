@@ -42,6 +42,7 @@ const {
 const { ending } = require('@craftorio/shared/default-workflow');
 const chain = require('@craftorio/shared/chain-model');
 const { DOCS_FOLDER } = require('./work-item'); // #290
+const { contractMissingOf } = require('./issue-contract'); // #609
 const { breakingRun, commitPrefix } = require('./conventional-commits'); // #279, #288
 const { editsTestsOf, shownContract, workflowContract } = require('./refactor-contract'); // #495
 const Language = require('@craftorio/shared/language');
@@ -132,7 +133,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   // issues: [{ number, url, title }] the run implements (Backlog screen; several when a group of issues
   //   goes as one run), recorded the same way. `issue` (one issue, the option before groups) is still accepted.
   // resume: { runId, fromStep, steps: { id: { output, visits } }, sessions: { agent: providerSessionId }, handoffs: { agent: note },
-  //   instruction, worktree: { dir, branch }, lightPath: 'full' | null (#148, the light path given up) }
+  //   instruction, worktree: { dir, branch }, lightPath: 'full' | null (#148), issueContract: { passed, missing } (#609) }
   //   starts at fromStep with the previous run's step outputs, agent conversations and handoff notes
   //   (packages/engine/domains/supervisor/supervisor.js resumeSpec), in the previous run's worktree.
   // worktreesDir: where orchestrator.worktree creates the run's git worktree (<workspace>/worktrees);
@@ -469,6 +470,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       await this.setupWorktree();
       current = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
       await this.startResumed();
+      if (await this.checkIssueContract?.() === 'stop') current = 'end'; // #609 the issue's design is a precondition
       while (current !== 'end') {
         if (current === 'fail') throw new Error('Workflow routed to "fail" (retry limit reached).');
         if (++guard > 500) throw new Error('Limit of 500 transitions reached.');
@@ -927,6 +929,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       // #209: test files the engine committed for the test writer; #178: commands cut by the tool's timeout
       ...(this.testsAutocommitted.length ? { tests_autocommitted: this.testsAutocommitted } : {}),
       ...this.turnGuardCounts(),
+      ...contractMissingOf(this.ctx), // #609 what the issue names and the run went on without
       // step visits in order with their agents (runs list); this event's own update lands in it
       groups: this.progressGroups(), progress: this.trail.steps,
       ...(outputs ? { outputs } : {}),

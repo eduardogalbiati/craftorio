@@ -380,7 +380,14 @@ function resumeSpec(runDir, fromStep) {
   return { runId: path.basename(runDir), file: started.file, inputs: startedInputs(started), attachments: started.attachments || null, mock: !!started.mock, projectId: started.project_id || null, orchestrator: started.orchestrator_ai,
     // runs recorded before groups have a single `issue`
     issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, cliTotals, handoffs, worktree,
-    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
+    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: issueContractOf(events), agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
+}
+
+// #609: how the run passed the check of what its issue names as its design or contract (run/issue-preconditions.js):
+// passed once a step started after it; missing, what the person chose to go on without (its `contract_missing` log)
+function issueContractOf(events) {
+  const missing = events.findLast((e) => e.type === 'log' && e.kind === 'contract_missing' && Array.isArray(e.missing))?.missing || null;
+  return { passed: events.some((e) => e.type === 'step.started'), missing };
 }
 
 // #446: the earlier steps' outputs a resumed run carried in ({ id: { output, visits } }): its

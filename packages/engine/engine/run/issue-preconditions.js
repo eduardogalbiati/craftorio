@@ -1,0 +1,106 @@
+// @ts-check
+// #609 what an issue calls its design or its contract is a precondition, checked before any agent works (start of
+// the run, workflow.js `start`; never for a recovered run, nor for a resumed one whose previous run got past it, which
+// carries the choice instead: carryIssueContract). Methods (WorkflowRun, joined through run/steps.js):
+// - checkIssueContract(): brings the documents repository's clone (input docs_repo) up to date and says how it went
+//   (a `docs_refresh` log: updated, or from when its files are when it could not be); then looks for the files and
+//   folders the task and its issues name as their design or contract (engine/issue-contract.js, no model). One
+//   missing opens a gate (`issue_contract`): what is missing and where it was looked for; "Try again" fetches and
+//   looks again, "Go on without it" goes on and records it (the `contract_missing` log, ctx.contract_missing for
+//   the templates, summary.contract_missing, result.md), "Stop the run" ends it cancelled. Returns 'stop' when the run ends there, else null.
+// The documents clone is fetched in a simulated run too: it is the project's documents, not the run's work, and a
+// fast-forward never touches the person's changes there (refreshClone).
+
+'use strict';
+
+const I18n = require('@craftorio/shared/i18n');
+const { missingNamed, refreshClone } = require('../issue-contract');
+
+const CHOICES = ['retry', 'continue', 'stop'];
+
+const methods = {
+  // the text that names the run's design or contract: its task and its issues' bodies
+  issueContractText() {
+    const bodies = (this.issues || []).map((i) => (i && typeof i === 'object' ? String(i.body || '') : ''));
+    return [String(this.inputs?.task || ''), ...bodies].filter(Boolean).join('\n\n');
+  },
+
+  // the documents clone brought up to date, said in the run's log
+  async refreshDocsClone(docsRepo) {
+    const r = await refreshClone(docsRepo, String(this.inputs?.docs_branch || ''));
+    if (r.status === 'none') return r;
+    const message = r.status === 'updated'
+      ? `Documents: ${docsRepo} brought up to date (${String(r.from).slice(0, 7)} → ${String(r.to).slice(0, 7)}).`
+      : r.status === 'current'
+        ? `Documents: ${docsRepo} is up to date.`
+        : `Documents: ${docsRepo} could not be brought up to date (${r.reason}); its files are as of ${r.as_of || 'an unknown date'}.`;
+    this.emitEvent('log', { level: r.status === 'stale' ? 'warn' : 'info', kind: 'docs_refresh', status: r.status, ...(r.as_of ? { as_of: r.as_of } : {}), message });
+    return r;
+  },
+
+  // A resumed run whose previous run got past the check keeps what it chose (resume.issueContract) and never asks
+  // again: its agents have worked; one that stopped at the gate is checked again.
+  carryIssueContract() {
+    const prev = this.resume?.issueContract;
+    if (!prev?.passed) return false;
+    if (Array.isArray(prev.missing) && prev.missing.length) {
+      this.ctx.contract_missing = prev.missing;
+      const list = prev.missing.map((m) => `${m.path} (looked for in ${m.looked_in})`).join('; ');
+      this.emitEvent('log', { level: 'warn', kind: 'contract_missing', missing: prev.missing, message: `Goes on without what the issue names, as the person chose in the run it resumes: ${list}.` });
+    }
+    return true;
+  },
+
+  async checkIssueContract() {
+    if (this.recovered || this.carryIssueContract()) return null;
+    const docsRepo = String(this.inputs?.docs_repo || '').trim();
+    if (docsRepo) await this.refreshDocsClone(docsRepo);
+    const text = this.issueContractText();
+    const repo = this.ctx.worktree_dir || this.inputs?.repo_path || '';
+    for (;;) {
+      const missing = missingNamed({ text, docsRepo, repo });
+      if (!missing.length) return null;
+      const answer = await this.askMissingContract(missing);
+      if (answer === 'retry') {
+        if (docsRepo) await this.refreshDocsClone(docsRepo);
+        continue;
+      }
+      const list = missing.map((m) => `${m.path} (looked for in ${m.looked_in})`).join('; ');
+      if (answer === 'continue') {
+        this.ctx.contract_missing = missing;
+        this.emitEvent('log', { level: 'warn', kind: 'contract_missing', missing, message: `Went on without what the issue names, as the person chose: ${list}.` });
+        return null;
+      }
+      this.endStatus = { status: 'cancelled', message: `Stopped before any agent worked: the issue names what is not there: ${list}.` };
+      return 'stop';
+    }
+  },
+
+  // The gate: what is missing and where it was looked for, and the three answers. A yes (an auto-approve) goes on
+  // without it, a no or a timeout stops the run.
+  async askMissingContract(missing) {
+    const lines = missing.map((m) => `- \`${m.path}\`: not in ${m.where === 'docs' ? 'the documents repository' : 'the repository'} (${m.looked_in})`);
+    const choices = CHOICES.map((id) => ({ id, label: I18n.t(`engine.issue_contract_${id}`), help: I18n.t(`engine.issue_contract_${id}_help`) }));
+    const { answer } = await this.requestApproval({
+      id: 'issue_contract', raw: true,
+      message: [
+        `The issue names ${missing.length === 1 ? 'a file or folder' : `${missing.length} files or folders`} as its design or contract, and ${missing.length === 1 ? 'it is' : 'they are'} not there:`,
+        lines.join('\n'),
+        'Add it (push it to its repository), then try again; or go on without it, which the run\'s report records.',
+      ].join('\n\n'),
+      choices,
+      shape: {
+        what: I18n.t('engine.issue_contract_what', { count: missing.length, path: missing[0].path }),
+        recommend: { option: 'retry', reason: I18n.t('engine.issue_contract_recommend') },
+        options: choices.map((c) => ({ id: c.id, consequence: c.help })),
+        details: lines,
+      },
+    });
+    if (typeof answer === 'boolean') return answer ? 'continue' : 'stop';
+    return CHOICES.includes(answer) ? answer : 'stop';
+  },
+};
+
+module.exports = {
+  methods,
+};

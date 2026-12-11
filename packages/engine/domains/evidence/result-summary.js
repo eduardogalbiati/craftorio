@@ -3,7 +3,7 @@
 // the status, what was done per issue (the last step output with an `issues` list), the commits
 // (the worktree branch and head, the local merge and its push, #370), the tests (each suite step: pass/fail and
 // counts; the coverage summary), a secret scan that did not pass (#49), the screenshots (the final evidence set, new elements #185; #80: a run without UI folders says the screenshots and the UI review were skipped; #57: a change with UI files and none says "Screen not reviewed: <reason>") and
-// links to the key artifacts. It is the first artifact of the run (category `result`,
+// links to the key artifacts; #609: what the issue names as its design or contract and the run went on without. It is the first artifact of the run (category `result`,
 // packages/engine/domains/evidence/artifact-categories.js) and what the owner opens. No model call.
 const fs = require('fs');
 const path = require('path');
@@ -106,6 +106,14 @@ function screenshotsSection(runDir, summary) {
   return lines.length ? ['## Screenshots', '', ...lines, ''] : [];
 }
 
+// #609: the run went on without a design or contract its issue names, as the person chose at the gate
+function contractSection(summary) {
+  const missing = Array.isArray(summary?.contract_missing) ? summary.contract_missing : [];
+  if (!missing.length) return [];
+  const lines = missing.map((m) => `- \`${oneLine(m.path)}\`: not found in \`${oneLine(m.looked_in)}\``);
+  return ['## Went on without what the issue names', '', ...lines, ''];
+}
+
 function renderResultSummary(runDir, summary = {}) {
   const title = summary.workflow || 'Run';
   const head = [
@@ -120,6 +128,7 @@ function renderResultSummary(runDir, summary = {}) {
   const keys = ['decisions.tsv', 'evidence/manifest.json'].filter((rel) => exists(runDir, rel));
   return [
     ...head,
+    ...contractSection(summary),
     ...issuesSection(summary),
     ...commitsSection(summary),
     ...testsSection(runDir, summary),
