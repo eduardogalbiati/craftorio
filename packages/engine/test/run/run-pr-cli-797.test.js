@@ -62,7 +62,7 @@ test('#797 glab: a squashed MR is read through the CLI with its squash commit, o
 
 // #621: the ci wait's read of the checks says whether the PR/MR is still a draft (what marks it ready)
 test('#621 gh: the checks\' read asks whether the PR is a draft and says so', POSIX, async (t) => {
-  const pr = { state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', headRefOid: SHA, statusCheckRollup: [], comments: [], reviews: [] };
+  const pr = { state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', headRefOid: SHA, baseRefOid: SHA, statusCheckRollup: [], comments: [], reviews: [] };
   const args = fakeCli(t, 'gh', { stdout: JSON.stringify({ ...pr, isDraft: true }) });
   assert.equal((await runProbe({ probe: 'pr_checks', target: PR.url, snapshot: true })).draft, true);
   assert.ok(args()[args().indexOf('--json') + 1].split(',').includes('isDraft'), args().join(' '));
