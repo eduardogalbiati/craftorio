@@ -32,7 +32,7 @@ kind: Workflow
 metadata:
   name: fix
   version: 0.1.0
-  description: "Reproduces a bug, fixes it with its regression test, reviews, tests and verifies it. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Hotfix mode: from the last release tag, shipped as a patch."
+  description: "Reproduces a bug, fixes it with its regression test, reviews, tests and verifies it. Local: merged locally (push optional). Remote: a pull request and its CI. Hotfix: from the last release tag, shipped as a patch."
   tags: [fix, review, test, local, remote, worktree]
   category: build
 

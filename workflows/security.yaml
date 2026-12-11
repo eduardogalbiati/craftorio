@@ -53,7 +53,7 @@ kind: Workflow
 metadata:
   name: security
   version: 0.1.0
-  description: "Fixes a security finding (a dependency, a code finding, a leaked secret, a malicious package) and proves it with the tool that found it plus the dependency scanners. A major upgrade is tried apart and you decide; a leaked secret stops at the rotation and history gates. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Suggests a patch release."
+  description: "Fixes a security finding (a dependency, a code finding, a leaked secret, a malicious package) and proves it with the tool that found it plus the dependency scanners. A major upgrade is tried apart and you decide; a leaked secret stops at the rotation and history gates. Local: merged (push optional). Remote: a pull request and its CI. Suggests a patch release."
   tags: [security, fix, review, test, local, remote, worktree]
   category: build
 

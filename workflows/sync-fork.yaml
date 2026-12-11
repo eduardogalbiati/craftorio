@@ -28,7 +28,7 @@ metadata:
   name: sync-fork
   version: 0.1.0
   # kept short: list_workflows (the supervisor's tool) must stay under its MAX_CHARS
-  description: "Merges the original's base branch (upstream) into a fork, keeping the fork's commits; the developer resolves conflicts, then the suite runs and you approve. Local: merged, pushed to your fork only when Push after the merge is on. Remote: a pull request on your fork. Never pushes to the original."
+  description: "Merges the original's base branch (upstream) into a fork, keeping the fork's commits; the developer resolves conflicts, then the suite runs and you approve. Local: merged (push to your fork optional). Remote: a pull request on your fork. Never pushes to the original."
   tags: [fork, sync, merge, local, remote, worktree]
   category: build
 

@@ -62,7 +62,7 @@ kind: Workflow
 metadata:
   name: refactor
   version: 0.1.0
-  description: "One refactor, done safely, in any language: the test writer pins the current behaviour (characterization tests), the developer changes structure only, then the suite, the build audit and a before/after review. Local mode: merged into the local base branch. Remote mode: a pull request and its CI. Fork + PR: a pull request from your fork. By contract kind: keep (no test may change), move (tests may move and update their import paths) or change (the test writer migrates the callers' tests to the new contract)."
+  description: "One refactor, done safely, in any language: the test writer pins the current behaviour (characterization tests), the developer changes structure only, then the suite, the build audit and a before/after review. Local: merged locally. Remote: a pull request and its CI. Fork + PR: a pull request from your fork. By contract kind: keep (no test may change), move (tests may move and update their import paths) or change (the test writer migrates the callers' tests to the new contract)."
   tags: [dev, refactor, test, build, local, remote, worktree]
   # Dashboard category: plan (Plan & Design), build (Code & Build) or monitor (Monitor & Improve).
   category: build
@@ -132,7 +132,7 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
   # #184: what the project's CI runs on (the project's run default: the triggers of its CI files, else Ways of
   # working); none or release: a Remote / Fork + PR run opens the pull request with no CI wait (pr_open)
   ci:

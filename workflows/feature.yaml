@@ -166,7 +166,7 @@ kind: Workflow
 metadata:
   name: feature
   version: 0.3.0
-  description: "Tests first: the test writer writes the acceptance tests from the issue before any code, the developer implements until they pass (never editing them), then review, the suite, build and verification. Code first: the developer writes the code and its unit tests first, the test writer the acceptance tests after it. Local mode: the local merge, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Fork + PR mode: a pull request from your fork to the original."
+  description: "Tests first: the test writer writes the acceptance tests from the issue before any code, the developer implements until they pass (never editing them), then review, the suite, build and verification. Code first: the developer writes the code and its unit tests first, the test writer the acceptance tests after it. Local: merged locally (push optional). Remote: a pull request and its CI. Fork + PR: a pull request from your fork to the original."
   tags: [dev, review, test, tests-first, tdd, build, local, remote, worktree]
   # Dashboard category: plan (Plan & Design), build (Code & Build) or monitor (Monitor & Improve).
   category: build

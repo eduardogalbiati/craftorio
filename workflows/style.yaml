@@ -23,7 +23,7 @@ kind: Workflow
 metadata:
   name: style
   version: 0.1.0
-  description: "Formatting only, with no agent: the project's formatter, a proof that the diff is formatting only (a change of logic stops the run), the affected tests, then merged into the local base branch (pushed only when Push after the merge is on)."
+  description: "Formatting only, with no agent: the project's formatter, a proof that the diff is formatting only (a change of logic stops the run), the affected tests, then merged locally (push optional)."
   tags: [style, format, local, worktree]
   category: build
 

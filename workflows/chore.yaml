@@ -22,7 +22,7 @@ kind: Workflow
 metadata:
   name: chore
   version: 0.1.0
-  description: "Small maintenance with few steps and a cheap model: develop, the rule checks, a review only when production code changes, the test suite. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI."
+  description: "Small maintenance with few steps and a cheap model: develop, the rule checks, a review only when production code changes, the test suite. Local: merged locally (push optional). Remote: a pull request and its CI."
   tags: [chore, maintenance, local, remote, worktree]
   category: build
 

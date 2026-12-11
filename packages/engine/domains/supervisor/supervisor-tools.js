@@ -158,7 +158,9 @@ const compactOutputs = (outputs) => Object.fromEntries(Object.entries(outputs ||
 
 // Drops a tag that repeats the workflow's category or name (#285: ci.yaml and revert.yaml together pushed the list
 // over MAX_CHARS again): the item already says it.
-const compactTags = (tags, category, name) => (Array.isArray(tags) ? tags.filter((t) => t !== category && t !== name) : tags);
+// Nor a tag its `mode` input's values already list (#573: the push_after_merge input on eight workflows pushed the
+// list over MAX_CHARS again; 15 bundled workflows carry `local` and `remote` tags): `inputs.mode.enum` says it.
+const compactTags = (tags, category, name, inputs) => (Array.isArray(tags) ? tags.filter((t) => t !== category && t !== name && !(inputs?.mode?.enum || []).includes(t)) : tags);
 // An empty map reads as absent (undefined: JSON.stringify leaves the field out)
 const nonEmpty = (map) => (map && Object.keys(map).length ? map : undefined);
 
@@ -198,7 +200,7 @@ function supervisorTools(ctx) {
       // Nor an empty outputs map (#438: the gate-text skill on the agents pushed them over again): a workflow with no
       // outputs reads the same without the field.
       run: () => JSON.stringify(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
-        { file, origin, name, version, description, category, tags: compactTags(tags, category, name), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutUi(a, 'color', 'display', 'isolated', 'max_context', 'runs_on')), steps: compactSteps(steps) }))),
+        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutUi(a, 'color', 'display', 'isolated', 'max_context', 'runs_on')), steps: compactSteps(steps) }))),
     },
     {
       name: 'read_workflow',
