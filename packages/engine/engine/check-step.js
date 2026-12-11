@@ -262,12 +262,16 @@ function fixCommandsOf(text) {
 }
 
 // A rules failure → each named command once, then the check once more: pass → what the commands wrote is
-// committed; else the recheck's failure (or the first one, when a command fails or none is named)
+// committed; else the recheck's failure (or the first one, when a command fails or none is named).
+// Git works from the repository's root (the project may be a subfolder of it, checkout.js's workDir): the paths
+// localChanges gives are the root's; a folder outside a repository runs no command (nothing could be committed).
 async function fixGenerated(out, opts, message) {
   const commands = out.log ? fixCommandsOf(readLog(out.log)) : [];
   if (!commands.length) return out;
   const { dir, env = process.env, onLog = null, run = runCommand, signal, sweep = true, timeoutMs = DEFAULT_TIMEOUT_MS } = opts;
-  const before = new Set(await localChanges(dir).catch(() => []));
+  const root = await git(['rev-parse', '--show-toplevel'], dir).catch(() => null);
+  if (!root) return out;
+  const before = new Set(await localChanges(root).catch(() => []));
   const fixLog = out.log.replace(/(\.log)?$/, '-fix.log');
   for (const command of commands) {
     onLog?.({ command, logFile: fixLog });
@@ -275,13 +279,17 @@ async function fixGenerated(out, opts, message) {
     if (r.code !== 0) return { ...out, message: `${out.message}\n\`${command}\`, named by a finding, ${whyOf(r, timeoutMs)}: the findings stay the developer's.` };
   }
   const again = await runRuleChecks({ ...opts, logFile: out.log.replace(/(\.log)?$/, '-recheck.log') });
-  if (again.status !== 'pass') return again;
-  const files = (await localChanges(dir)).filter((f) => !before.has(f)).sort();
+  if (again.status !== 'pass') {
+    const left = (await localChanges(root).catch(() => [])).filter((f) => !before.has(f)).sort();
+    const wrote = left.length ? `, leaving ${left.join(', ')} uncommitted: commit them with your fix` : '';
+    return { ...again, message: `${again.message}\nThe engine ran ${quoted(commands)}, named by the findings${wrote}.` };
+  }
+  const files = (await localChanges(root)).filter((f) => !before.has(f)).sort();
   let commit = null;
   if (files.length) {
-    await git(['add', '-A', '--', ...files], dir);
-    await git([...(await identityArgs(dir)), '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', message], dir);
-    commit = await git(['rev-parse', 'HEAD'], dir);
+    await git(['add', '-A', '--', ...files], root);
+    await git([...(await identityArgs(root)), '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', message], root);
+    commit = await git(['rev-parse', 'HEAD'], root);
   }
   const done = `${quoted(commands)} rewrote what the check found${commit ? ` (committed ${commit.slice(0, 8)})` : ''}.`;
   return { ...again, fixed: commands, ...(commit ? { commit } : {}), message: `${done}\n${again.message}` };

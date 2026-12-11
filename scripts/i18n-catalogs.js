@@ -2,7 +2,8 @@
 // every key the code passes to t() exists in packages/shared/i18n/en.json; a catalog has only keys en.json
 // has, each value a text or a plural with an `other` form, the same {placeholders} as the English text, no
 // key twice (JSON.parse would keep only the last), status pill labels (status_pill.status_*) of at most 16
-// characters; every key's namespace (the prefix before its first dot) has an owner module in
+// characters; a translated catalog has every key of en.json (#330 d) and pt-BR.json says one word per thing
+// (#23: "Caixa de entrada" in the onboarding, "Jeito de trabalhar", "Oracle"); every key's namespace (the prefix before its first dot) has an owner module in
 // fronts/modules.json, and no module owns a namespace en.json lacks. One finding per line, saying what to
 // do. `npm run check` runs it (rule i18n-catalogs, scripts/check.js); the same code is asserted by
 // apps/desktop/test/i18n-catalog-check-329.test.js.
@@ -103,6 +104,20 @@ const staleNamespaces = (en, owners) => {
   return [...owners.keys()].filter((ns) => !present.has(ns)).sort();
 };
 
+// #330 (d): the keys of en.json a translated catalog lacks (the screen falls back to English)
+const untranslatedKeys = (en, cat) => Object.keys(en).filter((k) => !(k in cat));
+
+// #23: one word per thing in pt-BR: [{ word, scope(key), say }], `say` what to write instead
+const PT_BR_WORDS = [
+  { word: /\bInbox\b/, scope: (k) => k.startsWith('onboarding.'), say: 'the onboarding says "Caixa de entrada", never "Inbox"' },
+  { word: /Formas de trabalho/i, scope: () => true, say: 'the profile is "Jeito de trabalhar"' },
+  { word: /Oráculo/i, scope: () => true, say: 'the Oracle keeps its name, "Oracle"' },
+];
+const textsOf = (value) => (value && typeof value === 'object' ? Object.values(value) : [value]).map(String);
+// the keys of a catalog in `scope` whose text (any plural form) matches `re`
+const keysSaying = (cat, re, scope = () => true) => Object.keys(cat).filter((k) => scope(k) && textsOf(cat[k]).some((s) => re.test(s)));
+const ptBrWords = (pt) => PT_BR_WORDS.flatMap(({ word, scope, say }) => keysSaying(pt, word, scope).map((k) => `${k} says ${word.source.replace(/\\b/g, '')}: ${say}`));
+
 // [{ message }] for root's catalogs
 function checkI18nCatalogs(root = ROOT) {
   const files = catalogFiles(root);
@@ -115,6 +130,8 @@ function checkI18nCatalogs(root = ROOT) {
     for (const k of Object.keys(cat).filter((x) => !(x in en))) out.push(`${at}: ${k} is not in en.json: remove it or add it to en.json`);
     for (const [k] of Object.entries(cat).filter(([, v]) => badValue(v))) out.push(`${at}: ${k} is neither a text nor a plural with an "other" form`);
     if (f !== 'en.json') {
+      for (const k of untranslatedKeys(en, cat)) out.push(`${at}: ${k} has no translation: add it (en.json says ${JSON.stringify(en[k])})`);
+      if (f === 'pt-BR.json') for (const line of ptBrWords(cat)) out.push(`${at}: ${line}`);
       for (const k of Object.keys(cat).filter((x) => x in en && placeholders(cat[x]).join(',') !== placeholders(en[x]).join(','))) out.push(`${at}: ${k} uses other {placeholders} than en.json: use {${placeholders(en[k]).join('}, {')}}`);
     }
     for (const k of repeatedKeys(fs.readFileSync(path.join(catalogsDir(root), f), 'utf8'))) out.push(`${at}: ${k} is twice: keep one (JSON.parse keeps only the last)`);
@@ -138,12 +155,17 @@ module.exports = {
   badValue,
   catalogFiles,
   checkI18nCatalogs,
+  keysSaying,
   namespaceOf,
   namespaceOwners,
   orphanNamespaces,
   placeholders,
+  PT_BR_WORDS,
+  ptBrWords,
   repeatedKeys,
   staleNamespaces,
+  STATUS_LABEL_MAX,
   statusLabelsTooLong,
+  untranslatedKeys,
   usedKeys,
 };
