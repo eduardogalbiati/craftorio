@@ -136,9 +136,12 @@ Then('the stage card\'s conflicts are one muted line listing no building', async
   await expect(conflicts).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(conflicts.getByRole('listitem'), 'no building listed').toHaveCount(0);
   await expect(conflicts).toContainText(/\S/);
-  const lineHeight = await conflicts.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5);
-  const box = await conflicts.boundingBox();
-  expect(box.height, 'one line high').toBeLessThan(lineHeight * 1.8 + 8);
+  // the line is drawn again while the map loads: read on a detached element its style is empty (NaN)
+  await expect(async () => {
+    const { height, line } = await conflicts.evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5 }));
+    expect(height, 'one line high').toBeGreaterThan(0);
+    expect(height, 'one line high').toBeLessThan(line * 1.8 + 8);
+  }).toPass({ timeout: 15000 });
 });
 
 // red: a colour whose red channel dominates (the old conflicts box), checked on text, background and border
