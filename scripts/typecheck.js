@@ -317,6 +317,7 @@ const CHECKED = [
   'packages/ui-kit/lab-panel.js',
   'packages/ui-kit/page-boot.js',
   'packages/ui-kit/page-state.js',
+  'packages/ui-kit/question.js',
   'packages/ui-kit/release-banner.js',
   'packages/ui-kit/views/settings/settings-release.js',
   'packages/ui-kit/workflow-tiles.js',

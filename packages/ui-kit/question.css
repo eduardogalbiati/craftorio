@@ -1,0 +1,74 @@
+/* The question component (#591, question.js): the options as cards on the left, the Oracle beside them
+   (its face, its balloons, the ready questions, the line to write in), the main button below. Colours
+   and sizes come from style.css's tokens; the Oracle's face takes its size from .oracle-avatar
+   (oracle.css). Below 760 px of the component's own width (a container query) the Oracle's column
+   goes under the options. What was said (reason), asked and answered are balloons of their own look; what may still be
+   clicked are buttons. */
+.question { display: flex; flex-direction: column; gap: 12px; min-width: 0; container: question / inline-size; }
+.question [hidden] { display: none; }
+.question-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.question-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 16px; align-items: start; }
+.question-body.no-oracle { grid-template-columns: minmax(0, 1fr); }
+
+/* the options */
+.question-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.question-option {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; min-width: 0;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel); color: var(--text); cursor: pointer; transition: border-color .15s, background-color .15s;
+}
+.question-option:hover { border-color: var(--muted); }
+.question-option:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.question-option[aria-checked="true"] { border-color: var(--accent); background: var(--panel-2); }
+.question-option-icon { display: flex; align-items: flex-start; justify-content: center; padding-top: 2px; color: var(--muted); min-width: 0; }
+.question-option[aria-checked="true"] .question-option-icon { color: var(--accent); }
+.question-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.question-option-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.question-option-label { min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.question-recommended {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--accent); color: var(--accent); font-size: 11px; font-weight: 600;
+}
+.question-option-line { margin: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.question-usual-name { margin: 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.question-how { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 24px; font-size: 12px; }
+.question-how:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.question-how-body {
+  margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--panel-2);
+  border: 1px solid var(--border); font-size: 12px; color: var(--text); overflow-wrap: anywhere;
+}
+
+/* the Oracle */
+.question-oracle-col { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; min-width: 0; }
+.question-oracle-talk { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.question-balloons { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.question-balloon {
+  min-width: 0; padding: 8px 10px; border-radius: var(--radius); font-size: 12px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  animation: question-balloon-in .18s ease-out;
+}
+.question-balloon-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.question-balloon-head { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.question-balloon-reason { border-left: 3px solid var(--accent); }
+.question-balloon-asked { align-self: flex-end; max-width: 85%; background: transparent; color: var(--muted); border-style: dashed; }
+.question-balloon-answer { border-left: 3px solid var(--info); }
+.question-balloon-error { border-color: var(--red); color: var(--red); }
+.question-offer { margin-top: 6px; }
+.question-ready-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.question-ready { min-width: 0; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.question-ask { display: flex; gap: 6px; min-width: 0; }
+.question-ask-input { flex: 1; min-width: 0; }
+.question-ask-send { flex: none; }
+
+.question-foot { display: flex; justify-content: flex-end; }
+
+@keyframes question-balloon-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* the component's own width decides, not the window's: a narrow panel of a wide window stacks too */
+@container question (max-width: 760px) {
+  .question-body { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .question-option, .question-balloon { transition: none; animation: none; }
+}

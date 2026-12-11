@@ -15,7 +15,8 @@
 //   mainButton: { label }, onChoose(id) }. Every part may be left out. It knows nothing of the import.
 // - test ids: question, question-title, question-option (role=radio, data-option-id, aria-checked,
 //   inside a role=radiogroup), question-recommended, question-usual-name, question-how (button,
-//   aria-expanded), question-how-body, question-oracle (the face), question-balloons (the Oracle's
+//   aria-expanded; in the radio's card: the radio itself or a question-card holding the radio and it as
+//   siblings), question-how-body, question-oracle (the face), question-balloons (the Oracle's
 //   balloon area, aria-live), question-balloon (data-kind: reason | asked | answer | error),
 //   question-ready (a ready question, a button), question-ask-input, question-ask-send, question-main.
 const test = require('node:test');
@@ -70,8 +71,11 @@ function load() {
   const type = (el, text) => { el.value = text; el.dispatchEvent(new Event('input', { bubbles: true })); };
   const shown = (el) => { for (let n = el; n && n.getAttribute; n = n.parentNode) if (n.hidden || n.getAttribute('hidden') !== null) return false; return true; };
   const option = (id, root = doc) => all('question-option', root).find((o) => o.getAttribute('data-option-id') === id);
+  // the option's card: the radio itself, or (so How it works is no button inside a radio) a
+  // `question-card` holding the radio and, as its siblings, the How it works button and its body
+  const card = (id, root = doc) => { const o = option(id, root); return o?.closest('[data-testid="question-card"]') || o; };
   const balloons = (root = doc) => all('question-balloon', root).filter(shown).map((b) => ({ kind: b.getAttribute('data-kind'), text: b.textContent.replace(/\s+/g, ' ').trim() }));
-  return { sandbox, doc, Q, mount, within, all, one, click, key, type, shown, option, balloons };
+  return { sandbox, doc, Q, mount, within, all, one, click, key, type, shown, option, card, balloons };
 }
 
 test('#591 the component draws every part it is given: title, options, recommended mark, usual name, How it works, Oracle, ready questions, ask line, main button', () => {
@@ -79,10 +83,10 @@ test('#591 the component draws every part it is given: title, options, recommend
   p.mount(spec({ ask: async () => 'ok' }));
   assert.equal(p.one('question-title').textContent.trim(), 'Where does the project keep its tests?');
   assert.deepEqual(p.all('question-option').map((o) => o.getAttribute('data-option-id')), ['next', 'folder', 'none']);
-  const labels = p.all('question-option').map((o) => o.textContent);
+  const labels = spec().options.map((o) => p.card(o.id).textContent);
   assert.equal(labels.every((txt, i) => txt.includes(spec().options[i].label) && txt.includes(spec().options[i].line)), true, 'each card shows its label and its one line');
   assert.equal(p.all('question-usual-name').length, 3, 'each card shows its usual name');
-  assert.equal(p.one('question-usual-name', p.option('next')).textContent.trim(), 'colocated tests');
+  assert.equal(p.one('question-usual-name', p.card('next')).textContent.trim(), 'colocated tests');
   assert.equal(p.all('question-how').length, 3, 'each card has its How it works');
   assert.equal(p.one('question-oracle') !== null, true, "the Oracle's face is beside the options");
   assert.deepEqual(p.all('question-ready').map((b) => b.textContent.trim()), ['Why not next to the code?', 'Can I change it later?']);
@@ -95,7 +99,7 @@ test('#591 only the recommended option carries the recommended mark, with readab
   p.mount(spec());
   const marks = p.all('question-recommended');
   assert.equal(marks.length, 1);
-  assert.equal(p.one('question-recommended', p.option('folder')) !== null, true, 'the mark is in the recommended card');
+  assert.equal(p.one('question-recommended', p.card('folder')) !== null, true, 'the mark is in the recommended card');
   assert.notEqual(marks[0].textContent.trim(), '', 'a screen reader reads the mark (not an icon only)');
 });
 
@@ -134,7 +138,7 @@ test('#591 clicking an option selects it (one at a time) and the main button ret
 test('#591 How it works opens in place, inside its card, and closes again', () => {
   const p = load();
   p.mount(spec());
-  const card = p.option('next');
+  const card = p.card('next');
   const how = p.one('question-how', card);
   assert.equal(how.tagName.toLowerCase(), 'button');
   assert.equal(how.getAttribute('aria-expanded'), 'false');
@@ -259,7 +263,7 @@ test('#591 keyboard: arrows move between the options, Enter chooses the focused 
 test('#591 keyboard: Esc closes an open How it works', () => {
   const p = load();
   p.mount(spec());
-  const how = p.one('question-how', p.option('none'));
+  const how = p.one('question-how', p.card('none'));
   p.click(how);
   assert.equal(how.getAttribute('aria-expanded'), 'true');
   p.key(how, 'Escape');
@@ -310,12 +314,54 @@ test('#591 the component is loaded by both pages', () => {
 
 // ---- layout at two widths (test/css-layout.js: no browser, widths estimated) -------------------------
 const LONG = { ...spec(), options: spec().options.map((o) => ({ ...o, line: `${o.line} It also keeps the fixtures, the snapshots and the helpers the tests share with each other.`, usualName: `${o.usualName} (also known as a very long conventional name)` })) };
+// the @container rules are measured against the box's own width (css-layout's opts.container)
+const drawn = () => elements(parseHtml(require('../../question.js').markup(LONG)));
+const bodyColumns = (sheet, els) => sheet.computed(els.find((el) => el.classes.has('question-body'))).gridTemplateColumns.trim().split(/\s+(?![^(]*\))/).length;
 for (const [viewport, width] of [[1366, 1100], [1024, 760]]) {
   test(`#591 layout at ${viewport}px: the question with long texts fits its ${width}px box`, () => {
-    const Q = require('../../question.js');
-    const root = elements(parseHtml(Q.markup(LONG))).find((el) => el.attrs['data-testid'] === 'question');
+    const root = drawn().find((el) => el.attrs['data-testid'] === 'question');
     assert.ok(root, 'the component root is drawn');
-    const found = layoutOf(styleSheet(['style.css', 'question.css'], { viewport })).overflows(root, width);
+    const found = layoutOf(styleSheet(['style.css', 'question.css'], { viewport, container: width })).overflows(root, width);
     assert.deepEqual(found, [], `the question is wider than its box at ${viewport}px:\n${found.join('\n')}`);
   });
 }
+
+test('#591 layout: wide, the Oracle sits beside the options (two columns); narrow, it goes under them (one)', () => {
+  const els = drawn();
+  assert.equal(els.some((el) => el.classes.has('question-body')), true, 'the options and the Oracle share a .question-body');
+  assert.equal(bodyColumns(styleSheet(['style.css', 'question.css'], { viewport: 1366, container: 1100 }), els), 2, 'two columns in a 1100px box');
+  assert.equal(bodyColumns(styleSheet(['style.css', 'question.css'], { viewport: 1024, container: 600 }), els), 1, 'one column in a 600px box');
+});
+
+test('#591 screen reader: the recommended option says it is recommended and reads its line', () => {
+  const p = load();
+  p.mount(spec());
+  const o = p.option('folder');
+  const byIds = (attr) => (o.getAttribute(attr) || '').split(/\s+/).filter(Boolean).map((id) => p.doc.getElementById(id)?.textContent || '').join(' ');
+  const heard = `${o.getAttribute('aria-label') || ''} ${byIds('aria-labelledby')} ${byIds('aria-describedby')}`.replace(/\s+/g, ' ');
+  assert.match(heard, /In a test folder/, 'its name is its label');
+  assert.match(heard, new RegExp(p.sandbox.I18n.t('question.recommended')), 'its name or description says it is recommended');
+  assert.match(heard, /All tests live in one folder at the root\./, 'its description reads its one line');
+  const plain = p.option('next');
+  const plainHeard = (plain.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map((id) => p.doc.getElementById(id)?.textContent || '').join(' ');
+  assert.doesNotMatch(plainHeard, new RegExp(p.sandbox.I18n.t('question.recommended')), 'another option is not read as recommended');
+});
+
+test('#591 an answer that arrives while the question is off the page leaves the ask line alive when it comes back', async () => {
+  const p = load();
+  let answer;
+  const asked = [];
+  p.mount(spec({ ask: (text) => { asked.push(text); return new Promise((r) => { answer = r; }); } }));
+  const host = p.within('a');
+  const el = p.one('question', host);
+  p.type(p.one('question-ask-input', host), 'First?');
+  p.click(p.one('question-ask-send', host));
+  host.removeChild(el); // the screen hides it (another tab), it is not destroyed
+  answer('First answer.');
+  await tick(); await tick();
+  host.appendChild(el); // the screen shows it again
+  p.type(p.one('question-ask-input', host), 'Second?');
+  p.click(p.one('question-ask-send', host));
+  await tick();
+  assert.deepEqual(asked, ['First?', 'Second?'], 'the second question is sent');
+});

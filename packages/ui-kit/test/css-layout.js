@@ -174,10 +174,12 @@ function mediaMatches(cond, viewport) {
   return cond.split(',').some((q) => [...q.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g)]
     .every(([, side, v]) => (side === 'min' ? viewport >= Number(v) : viewport <= Number(v))));
 }
-function dropUnmatchedMedia(css, viewport) {
+// #591: the same for @container blocks (`@container <name>? (min|max-width: Npx)`), against the width of
+// the box being measured (opts.container); without it every @container rule counts as always on
+function dropUnmatchedMedia(css, viewport, atRule = 'media') {
   let out = '';
   let i = 0;
-  for (let m; (m = /@media([^{]*)\{/g.exec(css.slice(i)));) {
+  for (let m; (m = new RegExp(`@${atRule}([^{]*)\\{`).exec(css.slice(i)));) {
     const start = i + m.index;
     let depth = 0;
     let end = start + m[0].length - 1;
@@ -192,13 +194,15 @@ function dropUnmatchedMedia(css, viewport) {
 }
 
 // files: page-relative names ('style.css', 'views/run/run.css'), in the page's order, whichever layer holds them;
-// opts.viewport: the window's width in px, for the @media rules (#512)
+// opts.viewport: the window's width in px, for the @media rules (#512); opts.container: the measured
+// box's width in px, for the @container rules (#591)
 function styleSheet(files, opts = {}) {
   const rules = [];
   let order = 0;
   for (const f of files) {
     let css = fs.readFileSync(page(f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     if (opts.viewport) css = dropUnmatchedMedia(css, opts.viewport);
+    if (opts.container) css = dropUnmatchedMedia(css, opts.container, 'container');
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const decls = parseDecls(m[2]);
       for (const sel of m[1].split(/,(?![^(]*\))/)) {

@@ -7431,6 +7431,15 @@
   "pulls_preview.viewed_label": "Marcar {path} como visto",
   "pulls_preview.where_review": "revisão",
 
+  "question.ai_failed": "O Oráculo não conseguiu responder ({error}). As opções e as perguntas prontas continuam funcionando.",
+  "question.ask_placeholder": "Pergunte ao Oráculo sobre esta escolha",
+  "question.ask_send": "Perguntar",
+  "question.continue": "Continuar",
+  "question.how_it_works": "Como funciona",
+  "question.offer": "Marcar {option}",
+  "question.oracle_why": "Por que eu recomendo",
+  "question.recommended": "Recomendado",
+
   "refactor_cadence.waiting_suffix": "(aguardando seu OK)",
   "release.changelog": "Novidades",
   "release.download": "Baixar",

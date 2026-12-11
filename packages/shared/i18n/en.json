@@ -7431,6 +7431,15 @@
   "pulls_preview.viewed_label": "Mark {path} as viewed",
   "pulls_preview.where_review": "review",
 
+  "question.ai_failed": "The Oracle could not answer ({error}). The options and the ready questions still work.",
+  "question.ask_placeholder": "Ask the Oracle about this choice",
+  "question.ask_send": "Ask",
+  "question.continue": "Continue",
+  "question.how_it_works": "How it works",
+  "question.offer": "Mark {option}",
+  "question.oracle_why": "Why I recommend it",
+  "question.recommended": "Recommended",
+
   "refactor_cadence.waiting_suffix": "(waiting for your OK)",
   "release.changelog": "What's new",
   "release.download": "Download",
