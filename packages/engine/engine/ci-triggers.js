@@ -16,6 +16,7 @@
 //   (domains/project/project-run-defaults.js).
 // - ciFiles(folder) / githubEvents(doc) / BASE_BRANCHES: the CI files read once with their text, a GitHub workflow's
 //   `on:` normalised, main / master; shared with the release analysis (domains/releases/release-analysis.js, #286).
+//   WORK_BRANCHES (#581): develop, staging and the other names a work or test branch is known by.
 // - ciTriggerMethods.ciRunsOnPrs / noCheckYet: the engine's `ci` step asks them before its grace (run/transitions.js pollStep).
 
 'use strict';
@@ -29,6 +30,21 @@ const { parseDuration } = require('./run/load');
 const PR_EVENTS = ['pull_request', 'pull_request_target'];
 // a push filter naming only these runs on the base, not on a run's branch (no branch given)
 const BASE_BRANCHES = ['main', 'master'];
+// #581: the names a work or test branch is known by beside the production one (domains/releases/branch-roles.js
+// asks with a short history; the Ways of working's base-branch question defaults to one)
+const WORK_BRANCHES = [
+  'dev',
+  'develop',
+  'development',
+  'homolog',
+  'homologacao',
+  'integration',
+  'preprod',
+  'qa',
+  'stage',
+  'staging',
+  'uat',
+];
 const INVALID = Symbol('invalid');
 
 const readText = (/** @type {string} */ file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
@@ -223,4 +239,5 @@ module.exports = {
   GITLAB_CI_FILE,
   INVALID,
   runsOnPullRequests,
+  WORK_BRANCHES,
 };

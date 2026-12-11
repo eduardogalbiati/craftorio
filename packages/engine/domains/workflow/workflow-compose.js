@@ -25,6 +25,10 @@ const {
   suggestWorkflows,
 } = require('@craftorio/shared/onboarding-model');
 const { MANIFEST_FILE } = require('../project/project-manifest');
+const {
+  BASE_BRANCHES,
+  WORK_BRANCHES,
+} = require('../../engine/ci-triggers');
 
 const CRAFTORIO_DIR = path.posix.dirname(MANIFEST_FILE);
 
@@ -77,7 +81,18 @@ const RUNNERS = ['./gradlew', './mvnw', 'cargo', 'dotnet', 'go', 'gradle', 'mvn'
 // the workflow provider definition of the CLI the agents run on (its adapter's, as the Builder writes it)
 const PROVIDERS = { claude: registry.byId('claude').definition };
 // the profile's fields the owner may override with an answer of the same name
-const PROFILE_FIELDS = ['checkCommand', 'ci', 'e2eCommand', 'languages', 'mode', 'release', 'testCommand', 'tests'];
+const PROFILE_FIELDS = [
+  'baseBranch',
+  'checkCommand',
+  'ci',
+  'e2eCommand',
+  'languages',
+  'mode',
+  'release',
+  'releaseBranch',
+  'testCommand',
+  'tests',
+];
 const STRONG_MODEL = 'claude-opus-5-5';
 const FAST_MODEL = 'claude-sonnet-5-5';
 
@@ -108,7 +123,11 @@ const hasUi = (profile) => (profile?.languages || []).some((l) => LANGUAGE_KEYS[
  */
 // #847: every label, question and option label is an i18n key (ways_of_working.q_*, *_hint, the onboarding's
 // labels), never English prose
-function openQuestions(profile) {
+// #581: `evidence` (the interview's): with several people the mode's default is Remote (a team is never read as
+// Local in doubt); the work's base and the production branch are asked when git left them open and listed two or
+// more long-lived branches (evidence.branches.fixed, each option a branch name, not a key)
+/** @param {any} profile @param {any} [evidence] */
+function openQuestions(profile, evidence = null) {
   const remote = isRemote(profile);
   const choice = (values) => values.map(([value, label]) => ({ value, label }));
   const ask = (id, label, rest) => ({ id, label, question: `ways_of_working.q_${id}_hint`, ...rest });
@@ -125,7 +144,20 @@ function openQuestions(profile) {
   }
   if (!modeOf(profile)) {
     // #738: Fork + PR is the third way of working (the onboarding suggests it without push access)
-    out.push(ask('mode', 'ways_of_working.q_mode', { type: 'choice', options: profileChoices('mode'), default: 'local' }));
+    out.push(ask('mode', 'ways_of_working.q_mode', { type: 'choice', options: profileChoices('mode'), default: Number(evidence?.team?.numbers?.authors) > 1 ? 'remote' : 'local' }));
+  }
+  const fixed = (Array.isArray(evidence?.branches?.fixed) ? evidence.branches.fixed : []).map(str).filter(Boolean);
+  if (fixed.length >= 2) {
+    const branches = fixed.map((b) => ({ value: b, label: b }));
+    // the defaults: a known work-branch name (ci-triggers.js WORK_BRANCHES) for the base, main / master for
+    // production (BASE_BRANCHES), never the same branch for both
+    const known = fixed.filter((b) => WORK_BRANCHES.includes(b.toLowerCase()));
+    const main = fixed.filter((b) => BASE_BRANCHES.includes(b.toLowerCase()));
+    const base = str(profile?.baseBranch) || known[0] || fixed.find((b) => !main.includes(b)) || fixed[0];
+    const release = str(profile?.releaseBranch) || main.find((b) => b !== base) || fixed.find((b) => b !== base && !known.includes(b)) || fixed.find((b) => b !== base);
+    // named after the profile's fields (PROFILE_FIELDS): the answer overrides them
+    if (!str(profile?.baseBranch)) out.push(ask('baseBranch', 'ways_of_working.q_base_branch', { question: 'ways_of_working.q_base_branch_hint', type: 'choice', options: branches, default: base }));
+    if (!str(profile?.releaseBranch)) out.push(ask('releaseBranch', 'ways_of_working.q_release_branch', { question: 'ways_of_working.q_release_branch_hint', type: 'choice', options: branches, default: release }));
   }
   if (!CI_STYLES.includes(profile?.ci)) {
     out.push(ask('ci', 'ways_of_working.f_ci', { type: 'choice', options: profileChoices('ci'), default: 'none' }));
@@ -176,6 +208,9 @@ function settingsOf(profile = {}, answers = {}) {
     e2eCommand: str(a.e2eCommand) || str(p.e2eCommand),
     checkCommand: str(a.checkCommand) || str(p.checkCommand),
     platform: platformOfCi(platform).short,
+    // #581: where work enters and where a version goes (the person's answer, else git's); '' : the input's main
+    baseBranch: str(a.baseBranch) || str(p.baseBranch),
+    releaseBranch: str(a.releaseBranch) || str(p.releaseBranch),
   };
 }
 
@@ -229,6 +264,8 @@ const REPO_INPUTS = {
   repo_path: { label: 'Repository', type: 'string', required: true, description: 'Local repository path (a git repository).' },
   base_branch: { label: 'Base branch', type: 'string', default: 'main', description: 'The branch the work starts from and lands on.' },
 };
+// #581: the base branch's default, the profile's branch when known (`branch`: develop in Git Flow), else main
+const repoInputs = (branch) => (branch ? { ...REPO_INPUTS, base_branch: { ...REPO_INPUTS.base_branch, default: branch } } : REPO_INPUTS);
 // #738 Fork + PR: the worktree syncs the fork's base with upstream's first (worktree.js syncForkBase)
 const worktreeOf = (s) => ({ repo: '{{ inputs.repo_path }}', base: '{{ inputs.base_branch }}', ...(s.mode === 'local' ? { remote: false } : {}), ...(s.mode === 'fork' ? { fork: true } : {}) });
 // #738: a fork set tells pr-pipeline its mode (the fork block of its prompts) and takes a dependent
@@ -341,7 +378,7 @@ function featureWorkflow(s, facts) {
     tags: ['dev', 'review', 'test', s.mode],
     budget: s.budget,
     worktree: worktreeOf(s),
-    inputs: { ...CHANGE_INPUTS, ...REPO_INPUTS, ...modeInputs(s) },
+    inputs: { ...CHANGE_INPUTS, ...repoInputs(s.baseBranch), ...modeInputs(s) },
   });
   // spec D14: with E2E the scenarios come first; unit only: implement, then the unit tests
   const order = withE2e(s)
@@ -368,7 +405,7 @@ function fixWorkflow(s, facts) {
     inputs: {
       ...CHANGE_INPUTS,
       hotfix: { label: 'Hotfix', type: 'boolean', default: false, description: 'An urgent fix: branched from the last release tag and shipped as a patch release.' },
-      ...REPO_INPUTS,
+      ...repoInputs(s.baseBranch),
       ...modeInputs(s),
     },
   });
@@ -404,7 +441,7 @@ function releaseWorkflow(s, facts) {
     budget: Math.max(5, Math.round(s.budget / 2)),
     worktree: worktreeOf(s),
     inputs: {
-      ...REPO_INPUTS,
+      ...repoInputs(s.releaseBranch),
       scope: { label: style.scope, type: 'string', default: '', description: 'What this release covers (a milestone, a train, a version); empty: everything since the last tag.' },
     },
   });

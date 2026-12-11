@@ -52,12 +52,15 @@ function branchesFrom(list, originHead, current) {
   return { branches, defaultBranch };
 }
 
-/** The local branches of `folder` and its default branch; empty when it is not a git repository. */
-async function listBranches(folder) {
+/**
+ * The local branches of `folder` and its default branch; empty when it is not a git repository. #581 `checkout:
+ * false`: the checked-out branch is never the default one (a topic in checkout tells nothing about the branches' roles).
+ */
+async function listBranches(folder, { checkout = true } = {}) {
   const run = (args) => execGit(args, folder).then((s) => s, () => null);
   const list = await run(BRANCHES_ARGS);
   if (list == null) return branchesFrom(null);
-  return branchesFrom(list, await run(ORIGIN_HEAD_ARGS), await run(CURRENT_ARGS));
+  return branchesFrom(list, await run(ORIGIN_HEAD_ARGS), checkout ? await run(CURRENT_ARGS) : null);
 }
 
 const savedBase = (project) => String(project?.runDefaults?.base_branch ?? '').trim() || null;

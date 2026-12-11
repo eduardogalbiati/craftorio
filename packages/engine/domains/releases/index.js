@@ -13,6 +13,16 @@ module.exports = {
    */
   get analyzeReleaseProcess() { return require('./release-analysis').analyzeReleaseProcess; },
   /**
+   * What each long-lived branch does, read from the merges: where work enters, where a version goes (#581).
+   * @returns {typeof import('./branch-roles').branchRoles}
+   */
+  get branchRoles() { return require('./branch-roles').branchRoles; },
+  /**
+   * The branches the project's CI deploys from: a push to them runs a line that goes to the clients (#581).
+   * @returns {typeof import('./release-analysis').deployBranches}
+   */
+  get deployBranches() { return require('./release-analysis').deployBranches; },
+  /**
    * The release flow the analysis suggests, with its reasons.
    * @returns {typeof import('./release-analysis').flowSuggestion}
    */

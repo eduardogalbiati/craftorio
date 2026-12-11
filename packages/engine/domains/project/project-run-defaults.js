@@ -9,8 +9,9 @@
 //   ci (#184: the CI kind its CI files say, engine/ci-triggers.js ciKindOf, else the profile's; the
 //   bundled workflows open the PR with no CI wait when it is not pr+release),
 //   variant (#785: the wizard's pick, `*-code` is code_first, `*-e2e` e2e_first), language (#785:
-//   every detected one, comma-separated), base_branch (the repository's default branch),
-//   test_command, check_command, check_commands (#50: no workflow input, what the check runs without a
+//   every detected one, comma-separated), base_branch (#581: the profile's baseBranch, the branch work enters,
+//   develop in Git Flow; else the repository's default branch), test_command (#581: never `python -m pytest`
+//   guessed for a folder with no test file, testCommandOf), check_command, check_commands (#50: no workflow input, what the check runs without a
 //   check_command: the `check` script, else the linter and type checker found in the folder) and
 //   check_rewrites (those it does not run because they rewrite files: { name, why }), e2e_tests, e2e_command,
 //   e2e_selection (#571: always `full`, the whole suite; `changed` / `smoke` and suite_scope's `module` /
@@ -47,6 +48,7 @@ const { checkCommand, checkCommands } = require('../../engine/check-step');
 const { foundChecks } = require('../../engine/check-tools');
 const { workspaceFolders } = require('./npm-workspaces');
 const { detectTestCommand } = require('../../engine/suite-step');
+const { hasTestFiles } = require('../../engine/test-paths');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const {
   NON_UI_DIRS,
@@ -258,6 +260,36 @@ function e2eDefaults(suite, off) {
   };
 }
 
+// #581: the folder's file paths (relative, '/'), up to MAX_DEPTH, the dependencies and dot folders aside: what a
+// folder with no repository has, git ls-files' stand-in
+function folderFiles(folder) {
+  const out = [];
+  const walk = (rel, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(path.join(folder, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (depth < MAX_DEPTH) walk(child, depth + 1); } else out.push(child);
+    }
+  };
+  if (folder) walk('', 0);
+  return out;
+}
+
+// #581: python -m pytest is only a guess from a Python project file (suite-step.js detectTestCommand)
+const GUESSED_PYTEST = 'python -m pytest';
+
+/**
+ * #581 The project's test command from its files, never `python -m pytest` guessed for a folder with no test file;
+ * `files`: git ls-files' text or a list (read from the folder when null), or null.
+ */
+function testCommandOf(folder, files = null) {
+  const found = detectTestCommand(folder);
+  if (found !== GUESSED_PYTEST) return found;
+  return hasTestFiles(files ?? folderFiles(folder)) ? found : null;
+}
+
 /** projectRunDefaults with the repository's default branch already read (null: none); synchronous (scripts/run.js). */
 function runDefaultsWith({ project, profile = null, defaultBranch = null } = {}) {
   const folder = project?.folder || null;
@@ -270,16 +302,18 @@ function runDefaultsWith({ project, profile = null, defaultBranch = null } = {})
   // UI folder yet: the feature workflow's UI steps follow the UI files of the developer's change
   const noUi = kind === 'backend' || kind === 'docs';
   const variant = wizardVariant(project);
+  // #581: the branch work enters (the profile's, develop in Git Flow), else the repository's default branch
+  const base = str(p.baseBranch) || defaultBranch;
   const defaults = {
     kind,
     // #579: the CI's triggers read for the branch the project works on (its saved Base branch first)
-    ci: ciDefault(folder, p, str(project?.runDefaults?.base_branch) || defaultBranch),
+    ci: ciDefault(folder, p, str(project?.runDefaults?.base_branch) || base),
     variant,
     mode,
     test_order: variantTestOrder(variant),
     language: folder ? detectLanguage(folder) : null,
-    base_branch: defaultBranch,
-    test_command: str(p.testCommand) || detectTestCommand(folder) || '',
+    base_branch: base,
+    test_command: str(p.testCommand) || testCommandOf(folder) || '',
     check_command: str(p.checkCommand) || checkCommand(folder) || '',
     check_commands: checkCommands(folder),
     check_rewrites: checkCommand(folder) ? [] : foundChecks(folder).rewrites,
@@ -293,17 +327,25 @@ function runDefaultsWith({ project, profile = null, defaultBranch = null } = {})
   return defaults;
 }
 
-/** The profile of the project's last ways-of-working analysis, or null. */
+// #581: the profile fields only git answers (workflow-interview.js GIT_ONLY), kept in the saved run's run.json as `git`
+const GIT_PROFILE = ['baseBranch', 'releaseBranch'];
+
+/** The profile of the project's last ways-of-working analysis, or null; #581: git's branch fields over the model's. */
 function savedProfile(root, projectId) {
   try {
     const last = oracleSeeds.listSeedRuns(root, projectId, WAYS_OF_WORKING)[0];
-    const profile = last && oracleSeeds.readSeedRun(root, projectId, WAYS_OF_WORKING, last.date)?.model?.profile;
-    return profile && typeof profile === 'object' ? profile : null;
+    const saved = last && oracleSeeds.readSeedRun(root, projectId, WAYS_OF_WORKING, last.date);
+    const profile = saved?.model?.profile;
+    const fromGit = Object.fromEntries(GIT_PROFILE.filter((k) => saved?.git && k in saved.git).map((k) => [k, saved.git[k]]));
+    const model = profile && typeof profile === 'object' ? profile : null;
+    return model || Object.keys(fromGit).length ? { ...(model || {}), ...fromGit } : null;
   } catch { return null; }
 }
 
 module.exports = {
   detectE2eCommand,
+  folderFiles,
+  GIT_PROFILE,
   hasE2eSuites,
   KINDS,
   OVERRIDABLE,
@@ -313,6 +355,7 @@ module.exports = {
   resolveRunInputs,
   runDefaultsWith,
   savedProfile,
+  testCommandOf,
   WAYS_OF_WORKING,
   withAliases,
 };

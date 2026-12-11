@@ -25,6 +25,13 @@
 // #844: the free profile tells the truth: authors are people (identities with one name or one e-mail merged),
 // the mode is weighed by who merges (outside pull requests merged by an owner who pushes straight to main are a
 // local flow), and a repository with no test command and no test file has tests 'none'.
+// #581: how a team works: robots are not people; squashed pull requests (the number closing the subject, committed by
+// the platform) count as merges; an `upstream` remote is a fork; several people with no merge and no pull request are
+// a doubt (mode null, asked), never Local; profile.baseBranch / releaseBranch say where work enters and where a version
+// goes, by what each branch does (domains/releases/branch-roles.js), more than two long-lived branches listed in
+// evidence.branches.fixed; evidence.mode / baseBranch / releaseBranch carry their reason ({ seen, where }), null
+// values too. The branch fields never call the model. A folder with no repository: mode null, its files listed by
+// hand, no python -m pytest guessed (project-run-defaults.js testCommandOf).
 
 const fs = require('fs');
 const os = require('os');
@@ -38,13 +45,23 @@ const seeds = require('../../domains/seed/seeds');
 const simulation = require('../../engine/simulation');
 const { checkCommand } = require('../../engine/check-step');
 const { ciKindOf } = require('../../engine/ci-triggers');
-const { detectLanguage, projectBaseBranch } = require('../../domains/project/project-inputs');
+const {
+  detectLanguage,
+  listBranches,
+  projectBaseBranch,
+} = require('../../domains/project/project-inputs');
+const {
+  branchRoles,
+  deployBranches,
+} = require('../../domains/releases');
 const {
   detectE2eCommand,
+  folderFiles: folderFilesOf,
+  GIT_PROFILE: GIT_ONLY,
   projectFacts,
+  testCommandOf,
   WAYS_OF_WORKING: SEED_ID,
 } = require('../../domains/project/project-run-defaults');
-const { detectTestCommand } = require('../../engine/suite-step');
 const { hasTestFiles } = require('../../engine/test-paths');
 const { firstBuild } = require('@craftorio/shared/default-workflow');
 const { loadWorkflow } = require('../../engine/workflow');
@@ -61,8 +78,9 @@ const count = (out) => (out == null ? 0 : out.split('\n').filter((l) => l.trim()
 
 // #630: what the project's CI checks: none (no CI files), release (main or tags only), pr+release
 // (pull or merge requests too); #184: read from the triggers (engine/ci-triggers.js), not from words in the files;
-// #579: for the branch the project works on (projectBaseBranch), whatever its name (develop, trunk)
-const ciOf = async (project) => ciKindOf(project.folder, { base: await projectBaseBranch(project) });
+// #579: for the branch the project works on (projectBaseBranch), whatever its name (develop, trunk); #581: with no
+// saved one, the work branch the history says (`base`) before the default branch
+const ciOf = async (project, base = null) => ciKindOf(project.folder, { base: str(project.runDefaults?.base_branch) || base || await projectBaseBranch(project) });
 
 const str = (v) => (v == null ? '' : String(v).trim());
 // `git shortlog -sne` lines ("  6\tName <e-mail>") → [{ identity, n }]
@@ -86,15 +104,66 @@ function peopleOf(identities) {
   return { personOf, count: new Set(personOf.values()).size, identities: list.length };
 }
 
+// #581: robots are not people: dependency and release bots, the platform itself ("Name <e-mail>" identities)
+const ROBOT = /\[bot\]|(^|[\s._-])bot\b|<noreply@github\.com>|^(dependabot|github-actions|release-please|renovate|semantic-release)\b/i;
+const person = (x) => !ROBOT.test(x.identity);
+// #581: a squash merge as the platform makes it: the pull request's number closing the subject, or committed by GitHub
+const SQUASH_SUBJECT = /\(#\d+\)\s*$/;
+const PLATFORM_COMMITTER = 'noreply@github.com';
+const WHERE_HISTORY = 'git history of the base branch, else of the checked-out one (merge commits, squashed pull requests, authors)';
+
+// #581: the first-parent commits that are no merge ("author\tcommitter e-mail\tsubject" lines, newest first), the root
+// commit (the last line) left out → the squashed pull requests (the number closing the subject), the commits the
+// platform committed without one (identities: a squash only when two or more people's, else a web edit) and the
+// straight pushes per identity ([{ identity, n }], as shortlogOf)
+function firstParentOf(out) {
+  let numbered = 0;
+  const byPlatform = [];
+  const straight = new Map();
+  for (const l of String(out || '').split('\n').filter((x) => x.trim()).slice(0, -1)) {
+    const [identity, committer = '', subject = ''] = l.split('\t');
+    if (SQUASH_SUBJECT.test(subject)) numbered += 1;
+    else if (str(committer).toLowerCase() === PLATFORM_COMMITTER) byPlatform.push(str(identity));
+    else straight.set(str(identity), (straight.get(str(identity)) || 0) + 1);
+  }
+  return { numbered, byPlatform, straight: [...straight].map(([identity, n]) => ({ identity, n })) };
+}
+
+// #581: the squashed pull requests of firstParentOf's answer: the numbered ones, and the platform's commits when they
+// are two or more people's (one person's are web edits: straight pushes) → { squashes, straight }
+function squashesOf({ numbered, byPlatform, straight }, personOf) {
+  if (new Set(byPlatform.map((x) => personOf.get(x) ?? x)).size >= 2) return { squashes: numbered + byPlatform.length, straight };
+  const all = new Map(straight.map((x) => [x.identity, x.n]));
+  for (const x of byPlatform) all.set(x, (all.get(x) || 0) + 1);
+  return { squashes: numbered, straight: [...all].map(([identity, n]) => ({ identity, n })) };
+}
+
 // #844: how changes land, weighed by who merges: merges whose mergers also push straight to main (first-parent
 // commits that are not merges, the root commit left out) at least as often as they merge are outside pull
-// requests on a local flow, not the owner's pull requests
-function landingOf({ merges, mergers, straight, root, personOf }) {
-  if (!merges) return { mode: 'local', ownerStraightCommits: 0 };
+// requests on a local flow, not the owner's pull requests.
+// #581: squashed pull requests count as merges, weighed against every straight push (who merged a squash is not in
+// git); an `upstream` remote is a fork (pull requests to the original); several people and nothing that says pull
+// requests, or straight pushes outweighing a team's squashes, is a doubt, never Local (null: asked); no repository:
+// null. Each with its reason ({ seen, where }).
+function landingOf({ merges, squashes = 0, mergers, straight, personOf, people = 1, upstream = null, repo = true }) {
+  if (!repo) return { mode: null, ownerStraightCommits: 0, reason: { seen: 'no git repository: how changes land is not known', where: 'the project folder' } };
+  if (upstream) return { mode: 'fork', ownerStraightCommits: 0, reason: { seen: `an upstream remote (${upstream}): changes go to the original by pull request`, where: 'git remote upstream' } };
+  const prs = merges + squashes;
+  const doubt = (seen) => ({ mode: null, ownerStraightCommits: 0, reason: { seen: `${seen}: in doubt, a team is never read as Local; asked`, where: WHERE_HISTORY } });
+  if (!prs) {
+    return people > 1
+      ? doubt(`${people} people push straight, no merge commit and no pull request number`)
+      : { mode: 'local', ownerStraightCommits: 0, reason: { seen: 'one person, no merge commit and no pull request number: every change pushed straight', where: WHERE_HISTORY } };
+  }
+  const sum = (list) => list.reduce((s, x) => s + x.n, 0);
   const mergedBy = new Set(mergers.map((x) => personOf.get(x.identity)));
-  const own = straight.filter((x) => mergedBy.has(personOf.get(x.identity))).reduce((sum, x) => sum + x.n, 0)
-    - (mergedBy.has(personOf.get(str(root))) ? 1 : 0);
-  return { mode: own >= merges ? 'local' : 'remote', ownerStraightCommits: Math.max(0, own) };
+  const ownMerged = merges ? sum(straight.filter((x) => mergedBy.has(personOf.get(x.identity)))) : 0;
+  const own = Math.max(ownMerged, squashes ? sum(straight) : 0);
+  const what = `${merges} merge commit(s) and ${squashes} squashed pull request(s)`;
+  if (own < prs) return { mode: 'remote', ownerStraightCommits: own, reason: { seen: `${what}, ${own} straight push(es): changes land by pull request`, where: WHERE_HISTORY } };
+  // the merges' own weighing (#844) settles Local; squashes outweighed by a team's straight pushes do not
+  if (people > 1 && !(merges && ownMerged >= prs)) return { ...doubt(`${what} against ${own} straight pushes by ${people} people`), ownerStraightCommits: own };
+  return { mode: 'local', ownerStraightCommits: own, reason: { seen: `${what}, pushed straight at least as often (${own}): outside pull requests on a local flow`, where: WHERE_HISTORY } };
 }
 
 // #291: the formatter whose config the repository holds ('prettier': a .prettierrc*, a prettier.config.* or a
@@ -107,43 +176,72 @@ function formatterOf(folder, files) {
   } catch { return null; } // no package.json, or not JSON
 }
 
+// #581: the ref of the base branch read by branch-roles.js (local, else origin's), else HEAD
+async function landingRef(folder, base) {
+  if (!str(base)) return 'HEAD';
+  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
+    if (await git(folder, ['rev-parse', '--verify', '--quiet', ref]) != null) return ref;
+  }
+  return 'HEAD';
+}
+
 // The profile of a simulated analysis: what git and the project's files tell without a model; no release style.
 // #781: onGit({ commits, merges, tags, authors }) once git answered, before the files are read
 async function simulatedProfile(project, onGit = null) {
   const folder = project.folder;
-  const [authors, merges, commits, tags, head, mergers, straight, root, files] = await Promise.all([
+  // #581: what the CI deploys from tells the production branch when the merges do not; a topic in checkout is no
+  // default branch
+  const branches = await listBranches(folder, { checkout: false }).then(({ defaultBranch }) => branchRoles(folder, git, { defaultBranch, deploysFrom: deployBranches(folder) }));
+  // #581: how changes land is read where work enters (the base branch: develop after a fast-forward release), else HEAD
+  const landed = await landingRef(folder, branches.base);
+  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream] = await Promise.all([
     git(folder, ['shortlog', '-sne', 'HEAD']),
-    git(folder, ['rev-list', '--merges', '--count', 'HEAD']),
+    git(folder, ['rev-list', '--merges', '--count', landed]),
     git(folder, ['rev-list', '--count', 'HEAD']),
     git(folder, ['tag', '--list']),
     git(folder, ['rev-parse', '--short', 'HEAD']),
-    git(folder, ['shortlog', '-sne', '--merges', 'HEAD']),
-    git(folder, ['shortlog', '-sne', '--first-parent', '--no-merges', 'HEAD']),
-    git(folder, ['log', '-1', '--max-parents=0', '--format=%aN <%aE>', 'HEAD']),
+    git(folder, ['shortlog', '-sne', '--merges', landed]),
+    git(folder, ['log', '--first-parent', '--no-merges', '--format=%aN <%aE>%x09%cE%x09%s', landed]),
     git(folder, ['ls-files']),
+    git(folder, ['remote', 'get-url', 'upstream']),
   ]);
-  const authorList = shortlogOf(authors);
+  // #581: robots left out before people are counted
+  const authorList = shortlogOf(authors).filter(person);
   const team = peopleOf(authorList.map((x) => x.identity));
   const nAuthors = team.count;
   const nMerges = Number(merges) || 0;
-  const landing = landingOf({ merges: nMerges, mergers: shortlogOf(mergers), straight: shortlogOf(straight), root, personOf: team.personOf });
+  const read = firstParentOf(firstParent);
+  const { squashes, straight } = squashesOf({ ...read, byPlatform: read.byPlatform.filter((identity) => person({ identity })) }, team.personOf);
+  const landing = landingOf({
+    merges: nMerges,
+    squashes,
+    mergers: shortlogOf(mergers).filter(person),
+    straight: straight.filter(person),
+    personOf: team.personOf,
+    people: nAuthors,
+    upstream: str(upstream) || null,
+    repo: commits != null,
+  });
   const shas = head ? [head] : [];
   onGit?.({ commits: Number(commits) || 0, merges: nMerges, tags: count(tags), authors: nAuthors });
   const e2eCommand = detectE2eCommand(folder);
-  const testCommand = detectTestCommand(folder);
+  // #581: a folder git cannot list is listed from its files; no python -m pytest guessed without a test file
+  const testCommand = testCommandOf(folder, files);
   // #844: no test command and no test file: no tests, never an invented unit style
-  // (a file list git could not give, null, is not taken as no test file)
-  const noTests = !testCommand && !e2eCommand && files != null && !hasTestFiles(files);
+  const noTests = !testCommand && !e2eCommand && !hasTestFiles(files ?? folderFilesOf(folder));
   const formatter = formatterOf(folder, files);
   return {
     // #630: the ways of working the set is composed from (mode, ci, tests, e2eCommand); who works on it
     // and how it merged stay in the evidence (`team`, `merge`), as the seed says
     profile: {
       mode: landing.mode,
+      // #581: where work starts and enters, and where a version goes (branch-roles.js); null: not known, asked
+      baseBranch: branches.base,
+      releaseBranch: branches.release,
       release: null,
       testCommand,
       checkCommand: checkCommand(folder),
-      ci: await ciOf(project),
+      ci: await ciOf(project, branches.base),
       tests: e2eCommand ? 'unit+e2e' : noTests ? 'none' : 'unit',
       e2eCommand,
       languages: (detectLanguage(folder) || '').split(',').filter(Boolean),
@@ -154,9 +252,14 @@ async function simulatedProfile(project, onGit = null) {
     },
     evidence: {
       // #844: authors are people, their git identities apart
-      team: { numbers: { authors: nAuthors, identities: team.identities, commits: Number(commits) || 0 }, commits: shas },
-      merge: { numbers: { mergeCommits: nMerges }, commits: shas },
-      mode: { numbers: { authors: nAuthors, mergeCommits: nMerges, ownerStraightCommits: landing.ownerStraightCommits }, commits: shas },
+      // #581: robots apart (dependency and release bots)
+      team: { numbers: { authors: nAuthors, identities: team.identities, robots: shortlogOf(authors).length - authorList.length, commits: Number(commits) || 0 }, commits: shas },
+      merge: { numbers: { mergeCommits: nMerges, squashMerges: squashes }, commits: shas },
+      mode: { numbers: { authors: nAuthors, mergeCommits: nMerges, squashMerges: squashes, ownerStraightCommits: landing.ownerStraightCommits }, commits: shas, reason: landing.reason },
+      // #581: each branch answer with what was seen and where; `fixed`: the long-lived branches
+      baseBranch: { reason: branches.reason },
+      releaseBranch: { reason: branches.reason },
+      branches: { fixed: branches.fixed, reason: branches.reason },
       release: { numbers: { tags: count(tags) }, commits: [] },
     },
     simulated: true,
@@ -165,8 +268,10 @@ async function simulatedProfile(project, onGit = null) {
 
 // #640: a field git could not settle (null, or no language found)
 const open = (v) => v == null || (Array.isArray(v) && !v.length);
+// #581: the branches only git answers (GIT_ONLY, project-run-defaults.js GIT_PROFILE): left open (not known), the
+// person says them, never the model; kept in the saved run (`git`) for the run defaults (savedProfile)
 // #74: whether a run completes this free profile: git left a field open, outside a simulation
-const leftOpen = (free) => !simulation.simulationOnly() && Object.values(free.profile).some(open);
+const leftOpen = (free) => !simulation.simulationOnly() && Object.entries(free.profile).some(([k, v]) => !GIT_ONLY.includes(k) && open(v));
 
 // #630: evidence only, never a profile field (an older seed's answer may still give them)
 const EVIDENCE_ONLY = ['merge', 'team'];
@@ -176,7 +281,7 @@ function mergeProfile(free, model) {
   const profile = { ...free.profile };
   const evidence = { ...free.evidence };
   for (const k of new Set([...Object.keys(free.profile), ...Object.keys(model.profile)])) {
-    if (EVIDENCE_ONLY.includes(k) || !open(free.profile[k]) || open(model.profile[k])) continue;
+    if (EVIDENCE_ONLY.includes(k) || GIT_ONLY.includes(k) || !open(free.profile[k]) || open(model.profile[k])) continue;
     profile[k] = model.profile[k];
     if (model.evidence?.[k]) evidence[k] = model.evidence[k];
   }
@@ -201,8 +306,37 @@ module.exports = (ctx) => {
     if (!last) return null;
     const saved = oracleSeeds.readSeedRun(root(), p.id, SEED_ID, last.date);
     const model = saved?.model || {};
-    if (model.profile && typeof model.profile === 'object') return mergeProfile(free || await simulatedProfile(p), { profile: model.profile, evidence: model.evidence || {} });
-    return model.simulated ? free || simulatedProfile(p) : null;
+    const found = model.profile && typeof model.profile === 'object'
+      ? mergeProfile(free || await simulatedProfile(p), { profile: model.profile, evidence: model.evidence || {} })
+      : model.simulated ? free || await simulatedProfile(p) : null;
+    return found && withAnsweredBranches(found, saved?.git);
+  }
+
+  // #581: the branches git left open (not known) take the person's answer kept with the run (`git`, workflowCompose)
+  function withAnsweredBranches(found, kept) {
+    const answered = GIT_ONLY.filter((k) => open(found.profile[k]) && str(kept?.[k]));
+    if (!answered.length) return found;
+    return { ...found, profile: { ...found.profile, ...Object.fromEntries(answered.map((k) => [k, str(kept[k])])) } };
+  }
+
+  // #581: the branches the person answered, kept in the last run's `git` beside what git read: the run defaults
+  // read them there (project-run-defaults.js savedProfile), so a run starts from the answered base branch; also
+  // under `git.answered`, so a new analysis carries them over (gitOfRun)
+  function keepAnsweredBranches(p, answers) {
+    const answered = Object.fromEntries(GIT_ONLY.filter((k) => str(answers?.[k])).map((k) => [k, str(answers[k])]));
+    const last = oracleSeeds.listSeedRuns(root(), p.id, SEED_ID)[0];
+    if (!last || !Object.keys(answered).length) return;
+    const saved = oracleSeeds.readSeedRun(root(), p.id, SEED_ID, last.date);
+    const kept = saved?.git || {};
+    oracleSeeds.annotateSeedRun(root(), p.id, SEED_ID, last.date, { git: { ...kept, ...answered, answered: { ...(kept.answered || {}), ...answered } } });
+  }
+
+  // #581: the `git` a new run keeps: the branches git read, a field git leaves open taking the person's earlier
+  // answer (the previous run's `git.answered`), so a new analysis never drops it
+  function gitOfRun(free, previous) {
+    const answered = previous?.git?.answered || {};
+    const git = Object.fromEntries(GIT_ONLY.map((k) => [k, free.profile[k] ?? (str(answered[k]) || null)]));
+    return Object.keys(answered).length ? { ...git, answered } : git;
   }
 
   // #74: whether a run calls the model for this free profile: it is left open and no tool is recorded
@@ -237,19 +371,24 @@ module.exports = (ctx) => {
         const paid = await paidAnswer(p, free);
         at.oracle = { status: paid ? 'done' : 'pending' };
         const found = paid || { ...free, simulated: false, needsOracle: true };
-        return { ...found, questions: compose.openQuestions(found.profile) };
+        return { ...found, questions: compose.openQuestions(found.profile, found.evidence) };
       }
       const ask = leftOpen(free);
       at.oracle = { status: ask ? 'running' : 'not-needed' };
+      const before = oracleSeeds.listSeedRuns(root(), p.id, SEED_ID)[0];
+      const previous = before ? oracleSeeds.readSeedRun(root(), p.id, SEED_ID, before.date) : null;
       const out = await seedRuns.runSeed(ctx, { project: p, seed, mock: !ask, onItem });
       if (out.refused) {
         at.oracle = { status: 'failed' };
         return { refused: out.refused };
       }
+      // #581: the branches git read (and the person's earlier answers), kept with the run: the run defaults read them
+      // (project-run-defaults.js savedProfile)
+      oracleSeeds.annotateSeedRun(root(), p.id, SEED_ID, out.date, { git: gitOfRun(free, previous) });
       const found = await lastProfile(p, free);
       if (!found) throw new Error(`The ${SEED_ID} analysis answered no profile.`);
       if (ask) at.oracle = { status: 'done' };
-      return { ...found, questions: compose.openQuestions(found.profile), costUsd: out.costUsd ?? null };
+      return { ...found, questions: compose.openQuestions(found.profile, found.evidence), costUsd: out.costUsd ?? null };
     } catch (e) {
       // the phase it stopped at: the first one not ended
       const stopped = ['git', 'files'].find((id) => at[id].status === 'running') || 'oracle';
@@ -276,7 +415,7 @@ module.exports = (ctx) => {
     if (!last) return null;
     const found = await lastProfile(p);
     if (!found) return null;
-    return { ...found, questions: compose.openQuestions(found.profile), date: last.at || null, costUsd: last.costUsd ?? null };
+    return { ...found, questions: compose.openQuestions(found.profile, found.evidence), date: last.at || null, costUsd: last.costUsd ?? null };
   }
 
   /** #733: the interview in progress on the project → { running: { since, items, last } | null, error }; #781: and its phases, see the header. */
@@ -316,7 +455,9 @@ module.exports = (ctx) => {
     if (!found) throw clientError('Run the Ways of working analysis first.');
     const existing = readManifest(p.folder);
     if (existing.errors.length) throw clientError(`Fix ${MANIFEST_FILE} first: ${existing.errors.join(' ')}`);
-    const set = compose.composeWorkflowSet({ profile: found.profile, answers: answers || {}, existing });
+    // #581: a mode left open takes its question's default (a team: never Local)
+    const asked = Object.fromEntries(compose.openQuestions(found.profile, found.evidence).filter((q) => q.id === 'mode').map((q) => [q.id, q.default]));
+    const set = compose.composeWorkflowSet({ profile: found.profile, answers: { ...asked, ...(answers || {}) }, existing });
     const workflows = set.workflows.map((w) => ({ ...w, ...builderSpec(w.yaml) }));
     if (!write) return { workflows, manifest: set.manifest, written: false };
     const dir = projectDirOf(p.folder);
@@ -325,6 +466,7 @@ module.exports = (ctx) => {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, f.yaml);
     }
+    keepAnsweredBranches(p, answers);
     // the project's set: the composed workflows replace the ones of the same name
     const names = new Set(set.workflows.map((w) => w.name));
     const next = [...(p.workflows || []).filter((w) => !names.has(w.name)), ...set.workflows.map((w) => ({ name: w.name, origin: 'manifest', category: w.category }))];

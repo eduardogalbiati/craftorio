@@ -99,6 +99,14 @@ async function runSeed({ root, project, seed, oracle, mock, exec, tool, agent = 
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
+/** #581: `extra` kept in a saved run's run.json beside what runSeed wrote (e.g. what git read, not the model); false when the run is gone. */
+function annotateSeedRun(root, projectId, seedId, date, extra) {
+  const file = path.join(seedRunsDir(root, projectId, seedId), path.basename(String(date)), RUN_FILE);
+  if (!fs.existsSync(file)) return false;
+  fs.writeFileSync(file, `${JSON.stringify({ ...readJson(file), ...extra }, null, 2)}\n`);
+  return true;
+}
+
 /** The saved runs of a seed, newest first: { date, source, costUsd, tokens (#143, null before), simulated, head }. */
 function listSeedRuns(root, projectId, seedId) {
   const dir = seedRunsDir(root, projectId, seedId);
@@ -121,6 +129,7 @@ function readSeedRun(root, projectId, seedId, date) {
 }
 
 module.exports = {
+  annotateSeedRun,
   listSeedRuns,
   readSeedRun,
   runSeed,

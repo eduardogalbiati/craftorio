@@ -143,9 +143,11 @@ test('#487 in simulation a Go project without package.json gets go test and go i
   assert.equal(oracle.turns.length, 0);
   assert.equal(out.profile.testCommand, 'go test ./...');
   assert.deepEqual(out.profile.languages, ['go']);
-  assert.equal(out.profile.mode, 'local');
+  // #581: a folder with no repository says nothing about how changes land: not known, asked (never Local by guess)
+  assert.equal(out.profile.mode, null);
   assert.equal(out.profile.release, null);
   const ids = out.questions.map((q) => q.id);
+  assert.equal(ids.includes('mode'), true);
   assert.equal(ids.includes('release'), true);
   assert.equal(ids.includes('merge'), false);
   assert.equal(out.questions.find((q) => q.id === 'screenshots').default, 'off');

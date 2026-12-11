@@ -4,6 +4,8 @@
 //
 // CASES: [{ name, about, build(g), expected }], build(g) makes the repository with the helper of makeRepo;
 // makeCase(name, dir) builds one case into `dir` (an empty folder) and returns its case.
+// As on the platforms, a pull request's topic branch is deleted once merged (g.pr), and a CI file is written whole in
+// its commit (always valid YAML).
 //
 // expected (only the keys given are checked, see service-projects/workflow-interview-team-581.test.js):
 // - mode: the Ways of working profile's mode ('local' | 'remote' | 'fork'), null when not known;
@@ -82,18 +84,27 @@ function makeRepo(dir, { cfgDir } = {}) {
     merge(branch, who, message) { run(['merge', '-q', '--no-ff', branch, '-m', message], who); },
     tag(name) { run(['tag', name]); },
     remote(name, url) { run(['remote', 'add', name, url]); },
-    /** a pull request: commits on a topic branch off `into`, merged with a merge commit by `merger` */
-    pr(number, into, merger, commits, { prefix = 'feature/' } = {}) {
+    /** a fast-forward of the current branch up to `branch` (no merge commit) */
+    fastForward(branch) { run(['merge', '-q', '--ff-only', branch]); },
+    /**
+     * a pull request: commits on a topic branch off `into`, merged with a merge commit by `merger`; the topic branch
+     * is deleted afterwards, as the platforms do (`keep: true` leaves it)
+     */
+    pr(number, into, merger, commits, { prefix = 'feature/', keep = false } = {}) {
       const topic = `${prefix}pr-${number}`;
       g.checkout(into);
       g.branch(topic);
       for (const [who, msg, rel] of commits) g.commit(who, msg, { rel });
       g.checkout(into);
       g.merge(topic, merger, `Merge pull request #${number} from acme/${topic}`);
+      if (!keep) run(['branch', '-q', '-d', topic]);
     },
-    /** a squash merge as the platform makes it: one commit on `into`, by the author, committed by the platform */
-    squash(number, who, title, rel = 'src/app.js') {
-      g.commit(who, `${title} (#${number})`, { rel, committer: GITHUB });
+    /**
+     * a squash merge as the platform makes it: one commit on `into`, by the author, committed by the platform;
+     * `text` writes the file whole (a CI file stays valid YAML) instead of appending a line to it
+     */
+    squash(number, who, title, rel = 'src/app.js', text = null) {
+      g.commit(who, `${title} (#${number})`, { rel, text, committer: GITHUB });
     },
   };
   run(['init', '-q']);
@@ -206,6 +217,22 @@ function gitFlow(g, work, prod, ciFile, ciText) {
   g.checkout(prod);
 }
 
+// a release by fast-forward: pull requests into `work`, main moved up to it with `git merge --ff-only` (no merge
+// commit on main), then one more pull request into `work`
+function fastForwardFlow(g, work) {
+  g.commit(ANA, 'Initial commit', { rel: 'README.md', text: '# shop\n' });
+  g.commit(ANA, 'Add the package', { rel: 'package.json', text: PACKAGE('shop') });
+  g.commit(ANA, 'Add the CI', { rel: '.github/workflows/test.yml', text: TESTS_ON(work) });
+  g.branch(work);
+  g.pr(1, work, ANA, [[BRUNO, 'Add the cart', 'src/cart.js']]);
+  g.pr(2, work, ANA, [[CARLA, 'Add the payment', 'src/pay.js']]);
+  g.checkout('main');
+  g.fastForward(work);
+  g.tag('v1.0.0');
+  g.pr(3, work, ANA, [[BRUNO, 'Add the search', 'src/search.js']]);
+  g.checkout('main');
+}
+
 // GitHub Flow's history: pull requests by several people merged into main
 function githubFlow(g, { authors = [BRUNO, CARLA], merger = ANA, prs = 4, start = 10, files = ['src/a.js', 'src/b.js', 'src/c.js', 'src/d.js'] } = {}) {
   for (let i = 0; i < prs; i += 1) {
@@ -259,9 +286,8 @@ const CASES = [
     build(g) {
       g.commit(ANA, 'Initial commit', { rel: 'README.md', text: '# lib\n' });
       g.commit(ANA, 'Add the package', { rel: 'package.json', text: PACKAGE('@acme/lib') });
-      g.squash(1, ANA, 'ci: publish on main', '.github/workflows/publish.yml');
-      g.write('.github/workflows/publish.yml', NPM_PUBLISH_ON_MAIN);
-      g.squash(2, ANA, 'ci: publish the package on every push to main', '.github/workflows/publish.yml');
+      g.squash(1, ANA, 'ci: test on main', '.github/workflows/publish.yml', TESTS_ON('main'));
+      g.squash(2, ANA, 'ci: publish the package on every push to main', '.github/workflows/publish.yml', NPM_PUBLISH_ON_MAIN);
       g.squash(3, BRUNO, 'feat: parse dates', 'src/date.js');
       g.squash(4, CARLA, 'fix: empty input', 'src/parse.js');
       g.squash(5, BRUNO, 'feat: format numbers', 'src/number.js');
@@ -339,6 +365,18 @@ const CASES = [
       g.merge('staging', ANA, "Merge branch 'staging'");
     },
     expected: { mode: 'remote', baseBranch: null, fixedBranches: ['dev', 'main', 'staging'] },
+  },
+  {
+    name: 'fast-forward-release',
+    about: 'develop moved into main by fast-forward (no merge commit on main), then more work on develop',
+    build(g) { fastForwardFlow(g, 'develop'); },
+    expected: { mode: 'remote', baseBranch: 'develop', releaseBranch: 'main' },
+  },
+  {
+    name: 'fast-forward-other-name',
+    about: 'a fast-forward release from a work branch with a name not known (next)',
+    build(g) { fastForwardFlow(g, 'next'); },
+    expected: { mode: 'remote', baseBranch: 'next', releaseBranch: 'main' },
   },
   {
     name: 'release-train',

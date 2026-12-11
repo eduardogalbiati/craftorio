@@ -1,0 +1,36 @@
+// #178: the releases module's contract (packages/engine/domains/releases/index.js): the exports added with
+// #581 (branchRoles, deployBranches) called with a fixture, their result checked against their declared type
+// (helpers/module-contract.js); the older exports stay in the shrinking allowance (helpers/exports-without-contract.js).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { allowanceOf, checkContract } = require('../helpers/module-contract');
+
+const ENTRY = path.join(__dirname, '..', '..', 'domains', 'releases', 'index.js');
+
+test('#178 the releases entry keeps its contract', async (t) => {
+  const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'releases-contract-178-')));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 3 }));
+  fs.mkdirSync(path.join(repo, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.github', 'workflows', 'deploy.yml'), [
+    'on:',
+    '  push:',
+    '    branches: [main]',
+    'jobs:',
+    '  deploy:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - run: npm publish',
+    '',
+  ].join('\n'));
+  // the git boundary: a repository with no history to read
+  const noGit = async () => null;
+  const fixtures = {
+    branchRoles: { args: [repo, noGit, { defaultBranch: 'main', deploysFrom: ['main'] }] },
+    deployBranches: { args: [repo] },
+  };
+  const r = await checkContract({ entryFile: ENTRY, fixtures, allowance: allowanceOf('releases') });
+  assert.deepEqual(r.problems, []);
+});

@@ -15,11 +15,20 @@
 //                                       findings: [{ id, title, suggestion: { title, body } }], ids the FINDINGS keys:
 //                                       no-changelog | no-tag-build (no tag job, no CI publish, no release tool) |
 //                                       prerelease-latest | versions-out-of-sync.
+//                                       #581 pieces.schedule (a release job on a schedule) and pieces.releaseCandidates
+//                                       (-rc.N tags), both true for a train with candidates; publishes: [{ file, line,
+//                                       text, branch }] each CI line that goes to the clients on push to the production
+//                                       branch (publishing a package or a release, docker push, rsync / scp, a deploy
+//                                       command or step, a production environment; a docker build alone is not), the
+//                                       file relative with '/', the line 1-based. The production branch: main / master,
+//                                       or the one only receiving merges in the history (branch-roles.js),
+//                                       read only when a CI file publishes on push to another branch.
 //   The CI files are read by engine/ci-triggers.js (ciFiles, githubEvents, BASE_BRANCHES).
 //   flowSuggestion(flow)               → { title, body } of the "change flow" issue (a RELEASE_FLOWS flow)
 
 const fs = require('fs');
 const path = require('path');
+const yaml = require('js-yaml');
 const github = require('@craftorio/shared/platforms/github');
 const gitlab = require('@craftorio/shared/platforms/gitlab');
 const {
@@ -29,7 +38,12 @@ const {
   GITLAB_CI_FILE,
   INVALID,
 } = require('../../engine/ci-triggers');
-const { git } = require('../../engine/worktree');
+const { escapeRegExp } = require('../../engine/source-text');
+const {
+  defaultBase,
+  git,
+} = require('../../engine/worktree');
+const { branchRoles } = require('./branch-roles');
 const { readTags } = require('./release-import');
 const {
   newestStableSemver,
@@ -37,7 +51,21 @@ const {
 } = require('./semver');
 
 const RC_TAG = /-rc\.?\d+$/i;
-const PUBLISH = /\b(npm|pnpm|yarn)\s+publish\b|\bgh\s+release\s+create\b|\bgit\s+tag\b|changesets\/action|\bsemantic-release\b/;
+// #581: what "goes to the clients", one line each: publishing a package or a release, pushing an image, copying to a
+// server, a deploy command or step, a production environment (building an image alone is not)
+const PUBLISH_LINES = [
+  /\b(npm|pnpm|yarn)\s+publish\b|\bgh\s+release\s+create\b|\bgit\s+tag\b|changesets\/action|\bsemantic-release\b/,
+  /\b(docker|podman|buildah)\s+push\b|\bpush:\s*true\b/,
+  /\b(rsync|scp|sftp)\s|\baws\s+s3\s+(sync|cp)\b|appleboy\/scp-action/,
+  /\b(kubectl\s+(apply|rollout|set\s+image)|helm\s+(upgrade|install))\b/,
+  /\b(cdk|firebase|fly|flyctl|netlify|serverless|sls|vercel)\s+deploy\b|\bdeploy\.sh\b/,
+  /^\s*-\s*name:\s*['"]?deploy\b/i,
+  /^\s*environment:\s*['"]?(prod|production)\b/i,
+];
+// #581: the lines of a CI file that go to the clients → [{ line (1-based), text }]
+const publishLines = (text) => String(text || '').split(/\r?\n/)
+  .map((t, i) => ({ line: i + 1, text: t.trim() }))
+  .filter(({ text: t }) => !t.startsWith('#') && PUBLISH_LINES.some((re) => re.test(t)));
 const SIGNING = /\bsha256sum\b|SHA256SUMS|\bchecksums?\b|\bcosign\b|\bgpg\s+--detach-sign\b|\bminisign\b/i;
 const SEMANTIC_RELEASE_FILES = ['.releaserc', '.releaserc.json', '.releaserc.yaml', '.releaserc.yml', '.releaserc.js', '.releaserc.cjs', 'release.config.js', 'release.config.cjs', 'release.config.mjs'];
 const CHANGELOG_FILES = ['CHANGELOG.md', 'CHANGES.md', 'HISTORY.md'];
@@ -47,19 +75,40 @@ const exists = (file) => { try { return fs.statSync(file).isFile(); } catch { re
 const readJson = (file) => { try { return JSON.parse(readText(file) || ''); } catch { return null; } };
 const listOf = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
 
-/** The GitHub workflows' release facts (engine/ci-triggers.js reads the files): tags, schedule, publish on main. */
-function readGithub(files) {
+// #581: a workflow YAML cannot parse read again without its stray top-level lines (not a key, a list item, a comment
+// or a document marker, e.g. a line appended by a script): what the team meant it to do; INVALID when still unreadable
+const YAML_TOP_LINE = /^(\s|$|#|-|---|\.\.\.|[\w"'.-][^:]*:(\s|$))/;
+function tolerant(text) {
+  try {
+    const doc = yaml.load(String(text).split(/\r?\n/).filter((l) => YAML_TOP_LINE.test(l)).join('\n'));
+    return doc && typeof doc === 'object' ? doc : INVALID;
+  } catch { return INVALID; }
+}
+
+// #581: [{ file, line, text, branch }] of a CI file's lines that go to the clients on push to `branch`
+const publishesOf = (file, text, branch) => publishLines(text).map((p) => ({ file, ...p, branch }));
+
+/**
+ * The GitHub workflows' release facts (engine/ci-triggers.js reads the files): tags, schedule, publish on the
+ * production branch (`production`: main / master, or the one the history says), and the lines that publish.
+ */
+function readGithub(files, production) {
   const workflows = files.filter((f) => f.file !== GITLAB_CI_FILE);
   if (!workflows.length) return null;
-  const out = { onTag: false, schedule: false, mainPublish: false, releaseText: '' };
-  for (const { doc, text } of workflows) {
+  /** @type {{ onTag: boolean, schedule: boolean, mainPublish: boolean, releaseText: string, publishes: object[] }} */
+  const out = { onTag: false, schedule: false, mainPublish: false, releaseText: '', publishes: [] };
+  for (const { doc: read, text, file } of workflows) {
+    const doc = read === INVALID ? tolerant(text) : read;
     if (doc === INVALID) continue;
     const on = githubEvents(doc);
     const push = on.push && typeof on.push === 'object' ? on.push : {};
     const onTag = 'tags' in push || 'release' in on;
-    const schedule = 'schedule' in on && PUBLISH.test(text);
-    const mainPublish = listOf(push.branches).some((b) => BASE_BRANCHES.includes(b)) && PUBLISH.test(text);
+    const found = publishLines(text).length > 0;
+    const schedule = 'schedule' in on && found;
+    const branch = listOf(push.branches).find((b) => production.includes(b));
+    const mainPublish = !!branch && found;
     if (onTag || schedule || mainPublish) out.releaseText += `${text}\n`;
+    if (mainPublish) out.publishes.push(...publishesOf(file, text, branch));
     out.onTag ||= onTag;
     out.schedule ||= schedule;
     out.mainPublish ||= mainPublish;
@@ -68,16 +117,51 @@ function readGithub(files) {
 }
 
 /** .gitlab-ci.yml's release facts, from its text (rules and `only:` vary too much for a structural read). */
-function readGitlab(files) {
+function readGitlab(files, production) {
   const text = files.find((f) => f.file === GITLAB_CI_FILE)?.text;
   if (text == null) return null;
+  const found = publishLines(text).length > 0;
+  const onBranch = new RegExp(`\\$CI_DEFAULT_BRANCH\\b|\\$CI_COMMIT_BRANCH\\s*==\\s*["']?(${production.map(escapeRegExp).join('|')})\\b`).exec(text);
+  const mainPublish = !!onBranch && found;
   return {
     onTag: /\$CI_COMMIT_TAG\b|^\s*-\s*tags\s*$|only:\s*\[?\s*tags/m.test(text),
-    schedule: /\$CI_PIPELINE_SOURCE\s*==\s*["']schedule["']/.test(text) && PUBLISH.test(text),
-    mainPublish: /\$CI_DEFAULT_BRANCH\b|\$CI_COMMIT_BRANCH\s*==\s*["']?(main|master)/.test(text) && PUBLISH.test(text),
+    schedule: /\$CI_PIPELINE_SOURCE\s*==\s*["']schedule["']/.test(text) && found,
+    mainPublish,
     releaseText: text,
+    publishes: mainPublish ? publishesOf(GITLAB_CI_FILE, text, onBranch[1] || null) : [],
   };
 }
+
+// #581: the branches a version goes to: main / master, and the production branch the history says (branch-roles.js),
+// read only when a CI file publishes on push to another branch
+async function productionBranches(folder, files) {
+  const docOf = ({ doc, text }) => (doc === INVALID ? tolerant(text) : doc);
+  const named = files.filter((f) => f.file !== GITLAB_CI_FILE && docOf(f) !== INVALID).flatMap((f) => listOf(githubEvents(docOf(f)).push?.branches));
+  const gitlabOther = files.some((f) => f.file === GITLAB_CI_FILE && /\$CI_COMMIT_BRANCH\s*==/.test(f.text));
+  if (!gitlabOther && named.every((b) => BASE_BRANCHES.includes(b))) return BASE_BRANCHES;
+  const run = (dir, argv) => git(argv, dir).then((out) => String(out).trim(), () => null);
+  const { release } = await branchRoles(folder, run, { defaultBranch: await defaultBase(folder).catch(() => null), deploysFrom: deploysOf(files) });
+  return release && !BASE_BRANCHES.includes(release) ? [...BASE_BRANCHES, release] : BASE_BRANCHES;
+}
+
+// #581: the branches whose push runs a CI line that goes to the clients (GitHub `on: push: branches`, GitLab
+// `$CI_COMMIT_BRANCH == "x"`): what the CI deploys from, a sign of the production branch for branch-roles.js
+function deploysOf(files) {
+  const out = new Set();
+  for (const { file, doc, text } of files) {
+    if (!publishLines(text).length) continue;
+    if (file === GITLAB_CI_FILE) {
+      for (const m of String(text).matchAll(/\$CI_COMMIT_BRANCH\s*==\s*["']?([\w./-]+)/g)) out.add(m[1]);
+      continue;
+    }
+    const read = doc === INVALID ? tolerant(text) : doc;
+    if (read !== INVALID) for (const b of listOf(githubEvents(read).push?.branches)) if (!/[*?[]/.test(b)) out.add(b);
+  }
+  return [...out];
+}
+
+/** #581: the branches the project's CI deploys from (see deploysOf). */
+const deployBranches = (folder) => deploysOf(ciFiles(folder));
 
 /** The versioning tool configured: semantic-release, release-please, changesets or manual. */
 function versioningOf(folder, pkg) {
@@ -140,8 +224,9 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
   const names = Array.isArray(tags) ? tags.map(String) : (await readTags(folder, git)).map((t) => t.tag);
   const pkg = readJson(path.join(folder, 'package.json'));
   const files = ciFiles(folder);
-  const gh = readGithub(files);
-  const gl = readGitlab(files);
+  const production = await productionBranches(folder, files);
+  const gh = readGithub(files, production);
+  const gl = readGitlab(files, production);
   const ci = [gh, gl].flatMap((c) => (c ? [c] : []));
   const versioning = versioningOf(folder, pkg);
   const releaseText = `${gh?.releaseText || ''}${gl?.releaseText || ''}`;
@@ -157,10 +242,13 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
     changelog: versioning !== 'manual' ? versioning : changelogFile,
     signing: SIGNING.test(releaseText),
     tagger: toolTags(versioning) ? 'tool' : ciPublishes ? 'ci' : 'person',
+    // #581: both can be true (a weekly train that tags -rc.N candidates first)
+    schedule: ci.some((c) => c.schedule),
+    releaseCandidates: hasRc,
   };
-  const flow = detectedFlow({ hasRc, ciPublishes: ci.some((c) => c.mainPublish), scheduled: ci.some((c) => c.schedule), pieces });
+  const flow = detectedFlow({ hasRc, ciPublishes: ci.some((c) => c.mainPublish), scheduled: pieces.schedule, pieces });
   const findings = findingsOf({ pieces, hasCi: ci.length > 0, ciPublishes, hasRc, releaseText, version: releaseSemver(pkg?.version), newest: newestStableSemver(names) });
-  return { flow, pieces, findings };
+  return { flow, pieces, findings, publishes: ci.flatMap((c) => c.publishes) };
 }
 
 /** A release tool that tags and publishes by itself (no tag-triggered job needed). */
@@ -201,5 +289,6 @@ function flowSuggestion(flow) {
 
 module.exports = {
   analyzeReleaseProcess,
+  deployBranches,
   flowSuggestion,
 };
