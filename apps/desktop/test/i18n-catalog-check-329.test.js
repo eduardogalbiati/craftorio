@@ -90,7 +90,7 @@ test('#346 no catalog repeats a key (JSON.parse would keep only the last text)',
 // #437: a status pill's label (status_pill.status_*) of any language fits a pill on one line: at most
 // STATUS_LABEL_MAX characters, so pt-BR reads as short as English ("Rodando", not "Em execução"); #797:
 // status_pill.status_waiting_merge is the one exception (scripts/i18n-catalogs.js).
-const STATUS_LABEL_MAX = 16;
+const { STATUS_LABEL_MAX } = catalogRules;
 
 test('#437 the length rule itself: a status pill label over 16 characters is reported, 16 or fewer is not', () => {
   assert.deepEqual(statusLabelsTooLong({ 'status_pill.status_success': 'Concluído com sucesso', 'status_pill.status_running': 'Rodando', 'status_pill.status_waiting': 'Esperando você 16' }),

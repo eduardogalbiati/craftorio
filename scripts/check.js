@@ -18,7 +18,9 @@
 // that lived only as tests run here too, with the code their tests import: no page focus() without
 // { preventScroll: true } (#208, scripts/focus-scroll.js) and no platform literal outside the platform
 // adapters (#351, scripts/platform-literals.js), the bundled human gates' shape (#438,
-// scripts/gate-templates.js), the translation catalogs (#329, scripts/i18n-catalogs.js), the run's area
+// scripts/gate-templates.js), the translation catalogs (#329, #330 d, #23, scripts/i18n-catalogs.js), no
+// visible text outside t() and every static page text with its data-i18n hook (#329 c, #330 a,
+// scripts/i18n-screens.js), the run's area
 // modules (#250, scripts/run-modules.js), every engine module's contract test (#178,
 // scripts/module-contracts.js) and the typecheck lists sorted (#346, typecheck.js checkLists). `--times`
 // prints each rule's time, slowest first (#654: about 56 s here, typecheck and e2e-budget the slowest,
@@ -47,6 +49,7 @@ const { checkFrontTestFolders } = require('./front-test-folders');
 const { checkGateTemplates } = require('./gate-templates');
 const { checkGenerated } = require('./generated-files');
 const { checkI18nCatalogs } = require('./i18n-catalogs');
+const { checkI18nScreens } = require('./i18n-screens');
 const { checkInlineIcons } = require('./inline-icons');
 const { checkLayers, checkModuleCoverage } = require('./layers');
 const { lintFiles } = require('./lint-lists');
@@ -102,6 +105,7 @@ const RULES = [
   ['platform-literals', (root) => checkPlatformLiterals(root).map((p) => p.message)],
   ['gate-templates', (root) => checkGateTemplates(root).map((p) => p.message)],
   ['i18n-catalogs', (root) => checkI18nCatalogs(root).map((p) => p.message)],
+  ['i18n-screens', (root) => checkI18nScreens(root).map((p) => p.message)],
   ['run-modules', (root) => checkRunModules(root).map((p) => p.message)],
   ['module-contracts', (root) => checkModuleContracts(root).map((p) => p.message)],
   ['typecheck', async (root) => [

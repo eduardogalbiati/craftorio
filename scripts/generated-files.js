@@ -47,9 +47,12 @@ function checkGenerated(root = ROOT) {
       currentContract,
     } = require('./contract');
     const contract = currentContract();
-    problems.push(...[checkContract(contractFile, contract), checkPin(contract.hash)].filter(Boolean));
+    const contractProblems = [checkContract(contractFile, contract), checkPin(contract.hash)].filter(Boolean);
+    problems.push(...contractProblems);
+    // `npm run contract` rewrites contract.json and its pin too: with a contract finding (it needs a changeset)
+    // the hashes' finding has no [fix: …] either, so the engine never commits the contract without one
     const hashes = checkModuleHashes();
-    if (hashes) problems.push(withFix(hashes, 'npm run contract'));
+    if (hashes) problems.push(contractProblems.length ? hashes : withFix(hashes, 'npm run contract'));
   }
   // #520: the suite's module map is the layer rule's (scripts/layers.js moduleMap)
   const { checkModuleMap } = require('./layers');
