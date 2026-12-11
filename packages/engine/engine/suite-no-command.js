@@ -12,7 +12,8 @@
 const I18n = require('@craftorio/shared/i18n');
 const { folderHasTests } = require('./test-paths');
 
-const LOOKED_IN = 'package.json, go.mod, pom.xml, build.gradle, *.csproj, pyproject.toml';
+// #575: the root and its subfolders one level down (test-commands.js)
+const LOOKED_IN = 'package.json, go.mod, Cargo.toml, pom.xml, build.gradle, *.csproj, pyproject.toml, composer.json, Gemfile, a Makefile\'s test target';
 
 const noTests = () => ({ status: 'not_run', reason: I18n.t('engine.suite_no_tests') });
 

@@ -96,6 +96,7 @@ module.exports = [
   { channel: 'oracle:importMemory', reason: DESTRUCTIVE },
   { channel: 'oracle:nightWatch', reason: WIDE },
   { channel: 'oracle:propose', reason: AGENT },
+  { channel: 'oracle:question', reason: AGENT },
   { channel: 'oracle:requestAgent', reason: AGENT },
   { channel: 'oracle:reset', reason: DESTRUCTIVE },
   { channel: 'oracle:saveMemory', reason: DESTRUCTIVE },

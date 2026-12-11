@@ -361,7 +361,7 @@ test('#42 npm run serve with the setting off opens no channel; turned on while i
 const BINARY_NAME = WINDOWS ? 'craftorio-ctl.exe' : 'craftorio-ctl';
 const BINARY = path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'), 'release', BINARY_NAME);
 const hasCargo = () => spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
-const SKIP_RUST = !process.env.CI && !hasCargo() ? 'cargo is not installed: craftorio-ctl\'s cases are skipped (CI runs them)' : false;
+const SKIP_RUST = !process.env.GITHUB_ACTIONS && !hasCargo() ? 'cargo is not installed: craftorio-ctl\'s cases are skipped (CI runs them)' : false;
 
 let built = null;
 function rustBinary() {

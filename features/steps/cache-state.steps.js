@@ -98,6 +98,15 @@ Given('its {string} session is closed', async ({ e2e }, agent) => {
   append(e2e, [...events, { ts: events[2].ts, type: 'session.closed', session_id: events[1].session_id, status: 'success', session: closed }]);
 });
 
+// #562: an open run's card drops its Turns and Next turn columns first as it narrows (style.css .pr-sessions); beside the
+// side panel the app's own 1400 px already drop them
+Given('the window is wide enough for every column of an open run', async ({ e2e }) => {
+  const size = { width: 1920, height: 1000 };
+  const native = await e2e.app.browserWindow(e2e.window);
+  await native.evaluate((win, s) => win.setContentSize(s.width, s.height), size);
+  await expect.poll(() => e2e.window.evaluate(() => window.innerWidth), { message: 'the window is 1920 px wide' }).toBe(size.width);
+});
+
 // Workflows › Runs, after `I search the runs for`: expands the run's row until its agents table shows
 When('I open the row of the run {string} in the list', async ({ e2e }, fragment) => {
   const row = e2e.window.locator(`[data-testid="run-list-row"][data-run$="${fragment}"]`).filter({ visible: true }).first();

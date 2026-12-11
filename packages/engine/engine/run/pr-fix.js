@@ -69,8 +69,9 @@ const prFixMethods = {
   // #423: a read that turned the card red (a failed check) or conflicting, after one that was not (`before`, the card
   // before the read; prMonitorSeed's after a restart): the run has work again and queues a fix round by itself
   // (prFixFromApp: the rounds' limit and its gate apply), which the next poll runs once a run slot is free. A green
-  // or pending read queues nothing: no slot, no agent.
-  prNewsFix(before, card) {
+  // or pending read queues nothing: no slot, no agent. #611 `base`: the PR/MR's base branch (the step's `base`), named
+  // in the conflict note (a hotfix's second PR/MR: the work branch).
+  prNewsFix(before, card, base = '') {
     if (this.prFix || this.prFixAsking) return null;
     const red = (/** @type {any} */ c) => c?.ci?.status === 'failed';
     const conflict = (/** @type {any} */ c) => c?.conflicts?.status === 'conflict';
@@ -81,7 +82,7 @@ const prFixMethods = {
       // the developer reads the failed job's log itself (gh run view --log-failed / glab ci trace)
       notes.push(`The pull request's checks failed${failed}: read the failed jobs' logs (gh run view <run> --log-failed, or glab ci trace on GitLab; the links are below), fix the cause and push.`);
     }
-    if (conflict(card) && !conflict(before)) notes.push('The pull request has a merge conflict with its base branch: bring the base into the branch, resolve the conflict and push.');
+    if (conflict(card) && !conflict(before)) notes.push(`The pull request has a merge conflict with its base branch${base ? ` \`${base}\`` : ''}: bring the base into the branch, resolve the conflict and push (never force-push the base).`);
     if (!notes.length) return null;
     const checks = (Array.isArray(card.requests) ? card.requests : []).filter((r) => r?.kind === 'ci_failed');
     const ids = checks.map((r) => String(r.id));

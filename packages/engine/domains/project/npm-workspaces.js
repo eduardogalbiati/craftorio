@@ -53,7 +53,26 @@ function subfolders(dir, keep = () => true) {
     .sort();
 }
 
+// #575: dependency folders one level down that are not the project's own (dot folders and node_modules: subfolders)
+const NOT_PROJECTS = new Set(['vendor']);
+
+/**
+ * #575 The subfolders the project's own code lives in, one level down: subfolders() without the dependency folders
+ * (vendor/); read by the test commands, the Python dependencies and the language of a project with nothing at its root.
+ * @param {string} dir
+ * @param {(folder: string) => boolean} [keep] given each subfolder's full path
+ * @returns {string[]}
+ */
+function projectSubfolders(dir, keep = () => true) {
+  return subfolders(dir, (sub) => !NOT_PROJECTS.has(path.basename(sub)) && keep(sub));
+}
+
+/** #575 Whether a folder's name is a dependency folder, never the project's own (vendor/). */
+const isDependencyFolder = (/** @type {string} */ name) => NOT_PROJECTS.has(name);
+
 module.exports = {
+  isDependencyFolder,
+  projectSubfolders,
   subfolders,
   workspaceFolders,
 };

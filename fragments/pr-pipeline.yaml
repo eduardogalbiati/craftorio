@@ -193,6 +193,9 @@ steps:
          `Depends on` or `Builds on` line above ends `summary`; the `Closes` / `Refs` lines the engine writes itself. The
          engine writes the body from them (the repository's template filled, one `Closes #n` per issue of the run, `Refs #n`
          for one that stays open{% if inputs.issue %}, {{ inputs.issue }} included{% endif %}) and saves it once.
+         {# #616: the evidence section, by the engine from the evidence's manifest (run/pr-evidence.js) #}The engine also adds
+         the run's evidence (the screens before and after, the commands and their output) as a section of the body, and
+         replaces it on a later round: never paste an image, a screenshot link or the evidence's output yourself.
       {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}3. Check its mergeability first: a conflict with the base never starts CI, answer ci_status:
@@ -351,6 +354,9 @@ steps:
          `Depends on` or `Builds on` line above ends `summary`; the `Closes` / `Refs` lines the engine writes itself. The
          engine writes the body from them (the repository's template filled, one `Closes #n` per issue of the run, `Refs #n`
          for one that stays open{% if inputs.issue %}, {{ inputs.issue }} included{% endif %}) and saves it once.
+         {# #616: the evidence section, by the engine from the evidence's manifest (run/pr-evidence.js) #}The engine also adds
+         the run's evidence (the screens before and after, the commands and their output) as a section of the body, and
+         replaces it on a later round: never paste an image, a screenshot link or the evidence's output yourself.
       {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}{% if inputs.ci != 'pr+release' %}   The PR/MR body says "Not tested on CI: the repository's CI does not run on pull requests" (#184).
@@ -490,8 +496,96 @@ steps:
             Do not reply on the pull request, nor resolve its threads: the run replies with your commit.
             Report the commit hash; if you could not fix it, say why and push nothing.
         goto: pr_monitor
+      # #611: an urgent fix of a two-branch project (fix.yaml, Remote and Fork) went to production first: once merged,
+      # a second PR/MR brings it to the work branch (bring_pr), and the run ends only when that one merges too
+      - when: "output.state == 'merged' and inputs.hotfix and inputs.work_branch and inputs.work_branch != inputs.base_branch and inputs.mode != 'local'"
+        if_step: bring_pr
+        goto: bring_pr
       - when: "output.state == 'merged'"
         goto: end
       - when: "output.state == 'closed'"
         goto: end
         status: failed
+
+  # #611: the urgent fix merged into the production branch (inputs.base_branch, its first PR/MR) is brought to the
+  # work branch (inputs.work_branch) by a second PR/MR from the same branch, linked to the first one and to the issue
+  # (`Closes` too: only the one merged into the repository's default branch closes it). Never forced: a conflict is said
+  # (conflict: true) and bring_monitor queues a fix round of the run (#423). Refused with nothing to bring: ends well;
+  # no URL otherwise ends the run partial (production has the fix, the work branch does not), saying so.
+  bring_pr:
+    display: Pull request to the work branch
+    prompt: |
+      {% set dev = steps | developer_output %}{% set branch = run_branch or dev.branch %}{% set first = steps.ci.output.pr_url if steps.ci and steps.ci.output and steps.ci.output.pr_url else (steps.pr_open.output.pr_url if steps.pr_open and steps.pr_open.output else '') %}The urgent fix on branch `{{ branch }}` was merged into the production branch `{{ inputs.base_branch }}` by its first pull/merge request {{ first }}.
+      Now bring it to the work branch `{{ inputs.work_branch }}` with a second pull/merge request from the same branch:
+      {% if inputs.mode == 'fork' %}Fork + PR: `origin` is the owner's fork, `upstream` the original repository (no push access to it).
+      1. If the merge deleted the branch on the fork, push it again: `git push -u origin {{ branch }}`. Never push anything to `upstream`.
+      2. Make sure a pull request from the fork to the original's `{{ inputs.work_branch }}` is open (reuse it if it exists; else
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.work_branch }}`,
+         on GitLab `glab mr create` with the original as the target project and `--target-branch {{ inputs.work_branch }}`),
+      {% else %}1. If the merge deleted the branch on the remote, push it again: `git push -u origin {{ branch }}`.
+      2. Make sure a PR/MR to `{{ inputs.work_branch }}` is open (reuse it if it exists; else
+         `gh pr create --base {{ inputs.work_branch }} --head {{ branch }}`, on GitLab
+         `glab mr create --source-branch {{ branch }} --target-branch {{ inputs.work_branch }}`),
+      {% endif %}   titled like the first one with "→ {{ inputs.work_branch }}", its body saying it brings the hotfix {{ first }} to
+         `{{ inputs.work_branch }}`{% if inputs.issue and vars.issue_stays_open %} and linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and closing {{ inputs.issue }} with a line `Closes #<number>`, as the first one does (the platform closes it only by the one that merges into the repository's default branch, whichever of the two that is){% endif %}.
+      {# #427: the Craftorio footer, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   End the PR/MR body with one quiet line naming this run, exactly `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
+         with the project's own line just above it: {{ pr_footer.text }}{% endif %} (#612: no signature, no workflow name, no cost).
+      {% endif %}3. Check its mergeability: a conflict with `{{ inputs.work_branch }}` → conflict: true with what conflicts in
+         `detail`. Never resolve it by pushing to `{{ inputs.work_branch }}` nor by force: the run says the conflict, and
+         bring_monitor's fix round (its own, on the run's branch) resolves it there.
+      pr_number is the PR number (GitHub) or the MR iid (GitLab).
+    output_schema:
+      type: object
+      required: [pr_url, pr_number, conflict]
+      properties:
+        pr_url:    { type: string }
+        pr_number: { type: integer }
+        conflict:  { type: boolean }
+        detail:    { type: string }
+    transitions:
+      # pr_open's #208 rule: refused because the work branch already has the fix (a back-merge from production)
+      - when: "not output.pr_url and 'no commits between' in (output.detail | lower)"
+        goto: end
+        message: "Nothing to bring (already on {{ inputs.work_branch }}): {{ output.detail }}"
+      - when: "not output.pr_url"
+        goto: end
+        status: partial
+        message: "The fix is on {{ inputs.base_branch }}, but no pull/merge request to {{ inputs.work_branch }} was opened: {{ output.detail or 'bring_pr reported no URL and no reason' }}. Bring it to {{ inputs.work_branch }} yourself."
+      - when: "output.conflict"
+        goto: bring_monitor
+        message: "The pull/merge request {{ output.pr_url }} to {{ inputs.work_branch }} has a merge conflict: {{ output.detail }}. Nothing is forced: a fix round of this run resolves it on the run's branch."
+      - when: "true"
+        goto: bring_monitor
+
+  # #611: the second PR/MR (bring_pr's, to the work branch) watched as pr_monitor watches the first one (`base`: the
+  # branch its conflict note names, transitions.js pollPrMonitor). Merged: both branches have the fix, the run ends
+  # well; closed without merging: production has it and the work branch does not, the run ends partial saying so.
+  bring_monitor:
+    type: pr_monitor
+    display: Waiting for the work branch merge
+    target: "{{ steps.bring_pr.output.pr_url }}"
+    base: "{{ inputs.work_branch }}"
+    transitions:
+      - when: "output.fix"
+        delegate:
+          agent: developer
+          prompt: |
+            {% set dev = steps | developer_output %}{% set branch = run_branch or dev.branch %}The pull/merge request {{ output.url }} brings the urgent fix to the work branch `{{ inputs.work_branch }}` and is waiting for its merge; the owner asks you for a fix.
+
+            {{ output.fix_prompt }}
+
+            Work on the run's branch `{{ branch }}` (if the worktree is not on it:
+            `git fetch origin {{ branch }}` and check it out). A conflict: {% if inputs.mode == 'fork' %}`git fetch upstream`, merge
+            `upstream/{{ inputs.work_branch }}` (the original's work branch, the one the pull request targets){% else %}`git fetch origin`,
+            merge `origin/{{ inputs.work_branch }}`{% endif %} into it and resolve it there; never push to `{{ inputs.work_branch }}` nor `{{ inputs.base_branch }}`. Check it with a focused
+            test (only the tests that cover it, never the whole suite), commit, then push the branch
+            {% if inputs.mode == 'fork' %}to `origin` (`git push origin HEAD:{{ branch }}`): Fork + PR, `origin` is the owner's fork that holds the branch; never push to `upstream`.{% else %}(`git push origin HEAD:{{ branch }}`).{% endif %}
+            Do not reply on the pull request, nor resolve its threads: the run replies with your commit.
+            Report the commit hash; if you could not fix it, say why and push nothing.
+        goto: bring_monitor
+      - when: "output.state == 'merged'"
+        goto: end
+      - when: "output.state == 'closed'"
+        goto: end
+        status: partial
+        message: "The fix is on {{ inputs.base_branch }}, but its pull/merge request {{ output.url }} to {{ inputs.work_branch }} was closed without merging: {{ inputs.work_branch }} did not get it. Bring it there yourself."

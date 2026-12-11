@@ -31,6 +31,7 @@ const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeD
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
+const { monitorSeen, prMonitorSeed, prMonitorSeedMethods } = require('./pr-monitor-seed'); // #809, #611
 const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
 const { waitProbeMethods } = require('./wait-probe');
 
@@ -335,6 +336,7 @@ const methods = {
     const target = (step.target ? render(step.target, this.ctx).trim() : '') || s.ci?.output?.pr_url || s.pr_open?.output?.pr_url || '';
     const detail = target ? '' : (s.pr_open?.output?.detail || s.ci?.output?.detail || '');
     if (!target) { this.prMonitor = null; throw new Error(`${step.id}: no pull/merge request to wait for (no PR/MR URL${detail ? `: ${detail}` : ''}).`); }
+    this.startPrMonitorStep(step);
     this.prMonitor = step.id;
     this.prMonitorSince = t0; // #424: when this wait for the merge began (the run queue's "since")
     this.prMonitorUrl = target; // #810: what a merge or close from the app acts on
@@ -356,7 +358,8 @@ const methods = {
     if (r.state === 'merged' || r.state === 'closed') return this.endPrMonitor(step, st, r, card, target, t0);
     const next = await this.autoMergeStep(step, st, r, card, base, target, t0); // #422: its own CI fix round first
     if (next) return next;
-    this.prNewsFix(before, card); // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js)
+    // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js); #611: the conflict note names the base
+    this.prNewsFix(before, card, step.base ? render(step.base, this.ctx).trim() : '');
     return null;
   },
 
@@ -398,6 +401,9 @@ const methods = {
     if (!closed) await this.closeDeliveredIssues(step, commit);
     const next = await this.finishStep(step, st, output, { ...this.ctx, output }, t0);
     if (closed && this.endStatus?.status === 'failed') this.endStatus.message = said;
+    // #423, #611: the run waited without a slot; a merge that leads to more work (a hotfix's bring_pr) takes one
+    // again first, as runPrFix does (the service's waitForSlot)
+    if (!closed && next && next !== 'end') await this.waitForSlot?.();
     return next;
   },
 
@@ -743,8 +749,8 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 };
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
-// ../pr-watcher.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
+// ../pr-watcher.js, #611 a monitor's starting state in pr-monitor-seed.js (after the literal: `this` stays the run's in each)
+Object.assign(methods, prFixMethods, prAutoMergeMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)
@@ -761,32 +767,6 @@ function retargetHint(output, base) {
 // changed for a day (a PR waiting for days is not read 1440 times a day)
 function prMonitorIntervalMs(sinceChangeMs) {
   return sinceChangeMs > 24 * 36e5 ? 5 * 60e3 : 60e3;
-}
-
-// #809: a read's fingerprint (pollPrMonitor), a change of it is a change of the card (#811: with the head and the requests)
-const monitorSeen = (r) => JSON.stringify([r.state, r.ci, r.review, r.conflicts, r.comments, r.result, r.head || null, (r.requests || []).map((q) => [q.id, q.trusted])]);
-
-// #809: what a run recovered in its PR monitor (resume.js seedRecovery) knows before its first read, from
-// its log's `pr.monitor` events: it waits in the monitor (no run slot, areas/runs.js slotProblem), its last
-// card, and when the card last changed (the slower pace after a day survives a restart)
-function prMonitorSeed(events, stepId) {
-  /** @type {{ prMonitor: string, prMonitorCard: object | null, prMonitorSeen: string | undefined, prMonitorChangedAt: number | undefined, prFixRounds: number, prFixInterrupted: object | null }} */
-  const seed = { prMonitor: stepId, prMonitorCard: null, prMonitorSeen: undefined, prMonitorChangedAt: undefined, prFixRounds: 0, prFixInterrupted: null };
-  for (const ev of events || []) {
-    // #811: the fix rounds taken count towards the limit after a restart; a round the restart cut (its last
-    // `pr.fix` still `requested`) is told failed at the start (resume.js startRecovered), or the card keeps it running
-    if (ev.type === 'pr.fix' && ev.step_id === stepId && (Number(ev.round) || 0) >= seed.prFixRounds) {
-      seed.prFixRounds = Number(ev.round) || 0;
-      seed.prFixInterrupted = ev.status === 'requested' ? { url: ev.url, round: seed.prFixRounds, ids: ev.ids, note: ev.note, requests: ev.requests } : null;
-    }
-    if (ev.type !== 'pr.monitor' || ev.step_id !== stepId || ev.error) continue;
-    const seen = monitorSeen(ev);
-    if (seen !== seed.prMonitorSeen) seed.prMonitorChangedAt = Date.parse(ev.ts) || undefined;
-    seed.prMonitorSeen = seen;
-    const { state, detail, checked_at: checkedAt, ci, review, conflicts, comments, result, merge_options: mergeOptions, head, requests, auto_merge: autoMerge } = ev; // #422: and the auto-merge's state
-    seed.prMonitorCard = { state, detail, checked_at: checkedAt, ci, review, conflicts, comments, result, ...(mergeOptions ? { merge_options: mergeOptions } : {}), ...(head ? { head } : {}), ...(requests ? { requests } : {}), ...(autoMerge ? { auto_merge: autoMerge } : {}) };
-  }
-  return seed;
 }
 
 module.exports = {

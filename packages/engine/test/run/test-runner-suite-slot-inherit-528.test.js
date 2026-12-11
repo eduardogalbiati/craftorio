@@ -37,6 +37,8 @@ const RUNNER = [
   'packages/engine/domains/workspace/legacy-env.js',
   // #239: source-tree.js matches the fronts' globs with the shared helper
   'packages/shared/globs.js',
+  // #611: base-ref.js checks a branch name with the shared two-branch rule
+  'packages/shared/project-branches.js',
 ];
 // the packages the runner requires by name, linked as npm's workspace install does
 const PACKAGES = { engine: 'packages/engine', shared: 'packages/shared' };

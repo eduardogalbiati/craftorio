@@ -55,6 +55,7 @@ const {
   TEST_FILES_ENV,
 } = require('../../engine/suite-command-line');
 const { folderHasTests } = require('../../engine/test-paths');
+const { venvEnv } = require('../../engine/python-deps'); // #575
 const { splitCancelled } = require('../../engine/suite-counts');
 
 module.exports = (ctx) => {
@@ -134,6 +135,12 @@ module.exports = (ctx) => {
       write(`dependencies: installed in the checkout ${took()}`);
       return null;
     }
+    // #575: a Python .venv that could not be made is not the check's failure (it was never installed before):
+    // the suite runs and its log names the missing modules
+    if (r.status === 'failed' && r.manager === 'pip') {
+      write(`dependencies (${r.lockfile}): not installed in a .venv ${took()}: ${r.reason}`);
+      return null;
+    }
     if (r.status === 'failed') {
       write(`dependencies (${r.lockfile || '?'}): the install failed ${took()}: ${r.reason}`);
       return `dependencies: the install failed: ${r.reason}`;
@@ -164,7 +171,8 @@ module.exports = (ctx) => {
     const runs = cargoNoFailFast(command);
     fs.appendFileSync(logFile, `$ ${runs}\n`);
     // #570: no limit on the whole suite's total time; stopped only once nothing moved
-    const r = await runCommand({ command: runs, cwd, env, timeoutMs: null, stallMs: STALL_MS, logFile });
+    // #575: the checkout's own .venv when its install finished
+    const r = await runCommand({ command: runs, cwd, env: { ...env, ...venvEnv(cwd, env) }, timeoutMs: null, stallMs: STALL_MS, logFile });
     let log = '';
     try { log = fs.readFileSync(logFile, 'utf8'); } catch { /* no log */ }
     const { failures, cutShort } = redOf(log, cwd, 'the suite');
@@ -206,7 +214,7 @@ module.exports = (ctx) => {
     }
     fs.appendFileSync(logFile, `$ ${run}\n# ${files.length} file(s) re-run in the base check: they failed in the whole suite\n`);
     const timeoutMs = Math.min(FILE_TIMEOUT_MS * files.length, suiteTimeout(suiteDurations({ file: path.join(ctx.ws.cache, 'suite-durations.json'), key: `${project.folder}\n${command}` })));
-    const r = await runCommand({ command: run, cwd, env: { ...env, ...listEnv }, timeoutMs, logFile });
+    const r = await runCommand({ command: run, cwd, env: { ...env, ...venvEnv(cwd, env), ...listEnv }, timeoutMs, logFile });
     let log = '';
     try { log = fs.readFileSync(logFile, 'utf8'); } catch { /* no log */ }
     const { failures, cancelled, cutShort } = redOf(log, cwd, 'the re-run');

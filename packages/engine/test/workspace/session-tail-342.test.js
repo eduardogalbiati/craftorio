@@ -24,7 +24,7 @@ const BINARY_NAME = process.platform === 'win32' ? 'craftorio-tail.exe' : 'craft
 const BINARY = path.join(process.env.CARGO_TARGET_DIR || path.join(NATIVE, 'target'), 'release', BINARY_NAME);
 
 const hasCargo = () => spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
-const SKIP_BINARY = !process.env.CI && !hasCargo() ? 'cargo is not installed: craftorio-tail\'s cases are skipped (CI runs them)' : false;
+const SKIP_BINARY = !process.env.GITHUB_ACTIONS && !hasCargo() ? 'cargo is not installed: craftorio-tail\'s cases are skipped (CI runs them)' : false;
 
 let built = null;
 function buildBinary() {

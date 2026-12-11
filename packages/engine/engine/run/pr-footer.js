@@ -15,6 +15,7 @@
 //   prBodyUpdateArgs({ platform, repo, number, bodyFile, host? }) → the argv (the CLI first) of the REST call that
 //       sets the body from the file (`gh api` PATCH / `glab api` PUT: the CLI's own PR edit command fails on older gh).
 //   prTemplate(dir) → the repository's PR/MR template text, or null.
+// #616 `parsePrEvidence`: the project's `pr_evidence` choice (on | text | off) normalised (run/pr-evidence.js reads it).
 
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +35,19 @@ function parsePrFooter(v) {
   const given = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const text = typeof given.text === 'string' ? given.text.trim() : '';
   return { enabled: given.enabled !== false, ...(text ? { text } : {}), ...(given.cost === true ? { cost: true } : {}) };
+}
+
+/**
+ * #616: a pr_evidence value (.craftorio/project.yaml) → 'on' | 'text' | 'off' (true / false too), null when absent or
+ * unknown: the default by the repository's visibility (run/pr-evidence.js prEvidenceMode). Never an error.
+ * @param {*} v
+ * @returns {'on'|'text'|'off'|null}
+ */
+function parsePrEvidence(v) {
+  if (v === true) return 'on';
+  if (v === false) return 'off';
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return s === 'on' || s === 'text' || s === 'off' ? s : null;
 }
 
 /**
@@ -206,6 +220,7 @@ function prTemplate(dir) {
 module.exports = {
   buildPrBody,
   costLabel,
+  parsePrEvidence,
   parsePrFooter,
   prBodyUpdateArgs,
   prFooterOf,

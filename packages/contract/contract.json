@@ -1,5 +1,5 @@
 {
- "hash": "00054401c264",
+ "hash": "e82a49965f99",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -11050,6 +11050,161 @@
     }
    },
    "hash": "6e818b50b873392f"
+  },
+  {
+   "channel": "oracle:question",
+   "method": "askOracleQuestion",
+   "params": "opts",
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "subject": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "kind",
+        "id"
+       ]
+      },
+      "screen": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "options": {
+       "oneOf": [
+        {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "facts": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "answers": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "lang": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "ready": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "question": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "subject"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "text": {
+       "type": "string"
+      },
+      "offer": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "costUsd": {
+       "type": "number"
+      },
+      "durationMs": {
+       "type": "number"
+      },
+      "error": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "kind",
+      "text"
+     ]
+    }
+   },
+   "hash": "e93f611ecd4e1f33"
   },
   {
    "channel": "oracle:requestAgent",

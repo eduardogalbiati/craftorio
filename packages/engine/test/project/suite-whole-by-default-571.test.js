@@ -1,7 +1,7 @@
 // #571 (acceptance tests written before the code): new and imported projects run the whole test
 // suite by default, unit and E2E; selecting tests is an option a project turns on with a saved
-// setting, never because a map file (modules.json, e2e-suites.json) was found. Craftorio itself keeps
-// its selection (`module` and `changed`), in its versioned manifest.
+// setting, never because a map file (modules.json, e2e-suites.json) was found. Craftorio itself ran
+// a selection until 2026-12-11; its versioned manifest says `full` and `full` now (owner).
 //
 // Seams:
 // - loadWorkflow on workflows/{feature,fix,refactor,chore}.yaml (the inputs' defaults and options) and
@@ -13,7 +13,7 @@
 //
 // Assumptions: the whole E2E suite is the value `full` of `e2e_selection`; both inputs become project
 // settings (`project: true`), the only way a saved value can be kept per project; Craftorio's own
-// selection is versioned in its manifest's kinds (feature: module + changed, fix: module).
+// its own choice is versioned in its manifest's kinds (feature: full + full, fix: full).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -173,28 +173,28 @@ test('#571 a selection a repository versions in its manifest is respected', (t) 
 
 const ownManifest = () => require('../../domains/project/project-manifest').readManifest(ROOT);
 
-test('#571 Craftorio\'s own manifest says module and changed for its feature runs', () => {
+test('#571 Craftorio\'s own manifest says full and full for its feature runs', () => {
   const m = ownManifest();
   assert.deepEqual(m.errors, []);
   const inputs = m.kinds?.feature?.inputs || {};
-  assert.equal(inputs.suite_scope, 'module');
-  assert.equal(inputs.e2e_selection, 'changed');
+  assert.equal(inputs.suite_scope, 'full');
+  assert.equal(inputs.e2e_selection, 'full');
 });
 
-test('#571 Craftorio\'s own feature runs resolve to module and changed', () => {
+test('#571 Craftorio\'s own feature runs resolve to the whole suites', () => {
   const m = ownManifest();
   const { values, origins } = resolveProjectInputs({ workflow: workflow('feature'), kind: 'feature', repository: m.kinds, detected: detectedFor(ROOT), project: { id: 'craftorio', folder: ROOT } });
-  assert.equal(values.suite_scope, 'module');
-  assert.equal(values.e2e_selection, 'changed');
+  assert.equal(values.suite_scope, 'full');
+  assert.equal(values.e2e_selection, 'full');
   assert.equal(origins.suite_scope, 'repository');
   assert.equal(origins.e2e_selection, 'repository');
 });
 
 for (const kind of ['fix', 'chore', 'refactor']) {
-  test(`#571 Craftorio's own ${kind} runs keep selecting by module`, () => {
+  test(`#571 Craftorio's own ${kind} runs run the whole suite`, () => {
     const m = ownManifest();
     const { values, origins } = resolveProjectInputs({ workflow: workflow(kind), kind, repository: m.kinds, detected: detectedFor(ROOT), project: { id: 'craftorio', folder: ROOT } });
-    assert.equal(values.suite_scope, 'module');
+    assert.equal(values.suite_scope, 'full');
     assert.equal(origins.suite_scope, 'repository');
   });
 }

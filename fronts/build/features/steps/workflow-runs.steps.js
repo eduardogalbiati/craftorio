@@ -230,10 +230,12 @@ Then('the Queue above the runs lists {string} at position {int}, with its issue 
   await expect(item).toContainText(issue);
   await expect(item).toContainText(/slot/i);
   await expect(item.getByTestId('runs-queue-since')).toHaveText(/\S/);
-  // above the runs listing
-  const firstRow = (await listedRows(page)).first();
-  const [sectionBox, rowBox] = [await section.boundingBox(), await firstRow.boundingBox()];
-  expect(sectionBox.y, 'the Queue\'s top, above the first run of the list').toBeLessThan(rowBox.y);
+  // above the runs listing; the list is drawn again while the run goes on, and a box read in that moment is null
+  await expect(async () => {
+    const firstRow = (await listedRows(page)).first();
+    const [sectionBox, rowBox] = [await section.boundingBox(), await firstRow.boundingBox()];
+    expect(sectionBox?.y, 'the Queue\'s top, above the first run of the list').toBeLessThan(rowBox?.y ?? 0);
+  }).toPass({ timeout: LOAD_TIMEOUT });
 });
 
 // the queued item leaves the Queue once its run starts, while the screen stays open: no reload (a mark

@@ -29,11 +29,9 @@ suite, and its run had no E2E at all.
   runs the whole suite with no filter. The Fix workflow has no E2E step.
 - A project without `everyScreen` keeps the selection by `sources` only.
 
-## In this repository's own runs: `everyScreenInRuns: false`
+## An option: `everyScreenInRuns: false`
 
-Owner, 2026-12-11: nearly every run touched `packages/shared/` or a page, so nearly every run waited 32 minutes
-for ~680 scenarios; of twelve such rounds two found a fault, both in the screen that the change was about.
-With `"everyScreenInRuns": false` in `e2e-suites.json`, a run's `--changed` takes the suites of the screens it
-touched plus `@smoke`, and says which files reach every screen. Every suite runs on `main` in batches of four or
-five issues, at night and before a release; a red one is repaired before the next batch. CI (`e2e-affected.js`)
-does not change. Without the key everything is as above.
+With `"everyScreenInRuns": false` in `e2e-suites.json`, a run's `--changed` takes the suites of the screens it touched
+plus `@smoke`, and says which files reach every screen; every suite then has to run on the base from time to time.
+Without the key everything is as above. This repository used it for one morning. Owner, 2026-12-11: its runs and its
+pull requests take every suite, so that only what passed everything reaches `main` and a release has nothing left to find.

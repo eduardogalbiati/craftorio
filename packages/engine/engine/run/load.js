@@ -384,7 +384,7 @@ const STEP_CHECKS = resolveChecks('steps[].', [
   askHumanShape,
   // the step types without an agent, then the agent steps (one applies to a step)
   screenshotsFrom, 'folder', 'derive_views', 'push', 'bring_to', 'command', 'timeout', 'scope', 'files', filesWithoutScope, 'same_test_files', 'scenario_selection', 'expect', expectWithFiles, 'runs', runsWithFiles, 'checkout', 'compare',
-  childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'auto_merge', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,
+  childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'auto_merge', 'base', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,
   'goal.until', 'wait', waitOnLoop, 'wait.probe', 'wait.target', 'wait.output', outputNeedsProbe('output'),
   'wait.infra_output', outputNeedsProbe('infra_output'), 'wait.no_trigger_output', outputNeedsProbe('no_trigger_output'), 'wait.grace', 'wait.parent',
   'choices', 'full_suite', 'keep_merges', 'commit_tests', commitTestsSingleAgent, 'human_text', 'squash_history', 'wip_guard', 'base_worktree', baseWorktreeNeedsWorktree,

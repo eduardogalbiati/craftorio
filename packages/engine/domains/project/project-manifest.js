@@ -57,6 +57,9 @@
 // #613: an optional `close_issues_at: merge | release`: an issue delivered into a work branch that is not the
 // repository's default is closed by Craftorio at the feature's merge (the default), or kept open until the version
 // goes up (`release`); read by service/seed-runs.js overlayParams into the run's settings (runSettings.close_issues_at).
+// #616: an optional `pr_evidence: on | text | off` (true / false too): the run's evidence in its PR/MR body
+// (engine/run/pr-evidence.js), its screens and commands (on), only the commands (text) or nothing (off). Absent or
+// unknown: null, on in a private repository and text only in a public one. parsePrEvidence, never an error.
 // #588: an optional `branches: { work, production }`, the project's two fixed branches (any names, never inferred):
 // the work branch the runs land on and the production branch a version goes up to (parseBranches; read by
 // project-branches.js projectBranches when the project record sets no production branch).
@@ -153,7 +156,7 @@ function requiresProblem(appVersion, range) {
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
 const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
 const CLOSE_ISSUES_AT = ['merge', 'release'];
-const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), language: null });
+const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null });
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
@@ -192,7 +195,8 @@ function parsePrReview(v) {
   };
 }
 // #427: a pr_footer value → { enabled, text? } (engine/run/pr-footer.js, where the run reads it too)
-const { parsePrFooter } = require('../../engine/run/pr-footer');
+// #616: a pr_evidence value → on | text | off | null (engine/run/pr-footer.js, where the run reads it too)
+const { parsePrEvidence, parsePrFooter } = require('../../engine/run/pr-footer');
 /**
  * #425: the manifest's `merge_method` (how the PR/MR is merged: squash | merge | rebase), null when absent
  * or unknown. auto_merge without a method of its own follows it.
@@ -402,7 +406,7 @@ function parseBranches(doc, errors) {
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, language: string|null, branches?: { work: string|null, production: string|null } }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -430,6 +434,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.auto_merge = parseAutoMerge(doc.auto_merge, out.merge_method);
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
+  out.pr_evidence = parsePrEvidence(doc.pr_evidence);
   out.language = parseLanguage(doc, out.errors);
   // #588: only when declared (a manifest without `branches:` reads as before)
   const branches = parseBranches(doc, out.errors);
@@ -513,6 +518,14 @@ function projectPrFooter(project) {
 }
 
 /**
+ * #616: a project's pr_evidence, from its repository manifest; null when it says nothing (the default by visibility).
+ * @param {{ folder?: string }|null|undefined} project
+ */
+function projectPrEvidence(project) {
+  return project?.folder ? readManifest(project.folder).pr_evidence : null;
+}
+
+/**
  * #420: the settings with the repository's language as `language.repository` (what Language.issuesLanguage
  * and languageLine follow); the same settings when the repository sets none.
  * @param {object|null|undefined} settings
@@ -537,6 +550,7 @@ module.exports = {
   PR_REVIEW_DEFAULTS,
   projectAutoMerge,
   projectDirOf,
+  projectPrEvidence,
   projectPrFooter,
   projectPrReview,
   readManifest,

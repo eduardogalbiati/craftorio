@@ -11,7 +11,8 @@
 //   variant (#785: the wizard's pick, `*-code` is code_first, `*-e2e` e2e_first), language (#785:
 //   every detected one, comma-separated), base_branch (#581: the profile's baseBranch, the branch work enters,
 //   develop in Git Flow; else the repository's default branch), test_command (#581: never `python -m pytest`
-//   guessed for a folder with no test file, testCommandOf), check_command, check_commands (#50: no workflow input, what the check runs without a
+//   guessed for a folder with no test file, testCommandOf; #575: every command of the root, else of each subfolder,
+//   joined in one line that the suite step runs one by one), check_command, check_commands (#50: no workflow input, what the check runs without a
 //   check_command: the `check` script, else the linter and type checker found in the folder) and
 //   check_rewrites (those it does not run because they rewrite files: { name, why }), e2e_tests, e2e_command,
 //   e2e_selection (#571: always `full`, the whole suite; `changed` / `smoke` and suite_scope's `module` /
@@ -49,7 +50,7 @@ const oracleSeeds = require('../oracle/oracle-seeds');
 const { checkCommand, checkCommands } = require('../../engine/check-step');
 const { foundChecks } = require('../../engine/check-tools');
 const { workspaceFolders } = require('./npm-workspaces');
-const { detectTestCommand } = require('../../engine/suite-step');
+const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
 const { hasTestFiles } = require('../../engine/test-paths');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const {
@@ -279,17 +280,19 @@ function folderFiles(folder) {
   return out;
 }
 
-// #581: python -m pytest is only a guess from a Python project file (suite-step.js detectTestCommand)
-const GUESSED_PYTEST = 'python -m pytest';
-
 /**
  * #581 The project's test command from its files, never `python -m pytest` guessed for a folder with no test file;
- * `files`: git ls-files' text or a list (read from the folder when null), or null.
+ * `files`: git ls-files' text or a list (read from the folder when null), or null. #575: every command found (the
+ * root's, else each subfolder's) joined in one line (joinTestCommands), the guess checked per folder; null for none.
  */
 function testCommandOf(folder, files = null) {
-  const found = detectTestCommand(folder);
-  if (found !== GUESSED_PYTEST) return found;
-  return hasTestFiles(files ?? folderFiles(folder)) ? found : null;
+  const entries = detectTestCommands(folder);
+  if (!entries.some((e) => isGuessedPytest(e.command))) return joinTestCommands(entries) || null;
+  const listed = files ?? folderFiles(folder);
+  const all = Array.isArray(listed) ? listed : String(listed || '').split(/\r?\n/).filter(Boolean);
+  const inFolder = (f) => all.filter((p) => p.startsWith(`${f}/`)).map((p) => p.slice(f.length + 1));
+  const kept = entries.filter((e) => !isGuessedPytest(e.command) || hasTestFiles(e.folder === '.' ? listed : inFolder(e.folder)));
+  return joinTestCommands(kept) || null;
 }
 
 /**

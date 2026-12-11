@@ -29,7 +29,10 @@
 //   options), fromSettings(settings) the answers back, with the answers a setting implies (`answersOf`);
 // - readsOf(question, { texts }?) → { facts, answers } (Sets): the facts and the earlier answers its rules read (#599,
 //   what a question waits for in the import), `texts` adding what its variants read;
-// - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead.
+// - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead;
+// - matches(when, facts, answers), namesOf(facts), normalize(facts), say(key, names, team, lang) and known(value): a
+//   `when` holds, the names a text shows, the facts as the rules read them, a text in its plural form, a value given
+//   (#602, the Oracle's ready answers, oracle-ready-answers.js).
 // Browser: window.ImportRules; Node: module.exports.
 (function (root) {
   'use strict';
@@ -473,8 +476,13 @@
     },
     checkAll,
     fromSettings,
+    known,
+    matches,
+    namesOf,
+    normalize,
     readsOf,
     recommend,
+    say,
     toSettings,
     view,
     wayOfWorking,

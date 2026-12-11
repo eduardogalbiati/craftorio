@@ -7,13 +7,13 @@ name: CI
 # public repositories. The work runs in parallel jobs (#428: in one job the ~27-min unit suite pushed it past
 # its limit): `audit` (fast checks, Rust format and lints, production audit; Ubuntu), `unit` (npm test in 3
 # shards on Ubuntu, 6 on Windows and macOS), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and
-# `e2e-plan` + `e2e` (smoke + the touched screens, in shards when the selection is large, #563; Ubuntu).
+# `e2e-plan` + `e2e` (every screen, in shards, #563; Ubuntu).
 # The `test` job needs them all and is the stable check name
 # branch protection requires; a docs-only
 # PR plans no OS and is green without tests (scripts/ci-plan.js). A PR from a fork records no commit
 # status (its token is read-only), but its checks still run.
-# E2E (owner decision of 2026-12-07): a PR runs the smoke set and the E2E scenarios of the screens it
-# touched (the `e2e` job, on Ubuntu so the -linux visual baselines apply; scripts/e2e-affected.js, the
+# E2E (owner decision of 2026-12-11): a PR runs every E2E scenario of the default lanes, whatever it
+# touched, so a release finds nothing new (the `e2e` job, on Ubuntu so the -linux visual baselines apply; scripts/e2e-affected.js, the
 # mapping of #218), and `test` requires it; the full suite runs every night on main and by hand
 # (e2e-nightly.yml).
 on:
@@ -228,17 +228,14 @@ jobs:
           cache: npm
       # the selection only parses files (the feature files, e2e-suites.json): no install script needed
       - run: npm ci --ignore-scripts
-      - name: Screens the PR touched, in shards
+      - name: Every screen, in shards
         id: sel
         env:
           EVERY_SUITE: ${{ github.event_name == 'workflow_dispatch' && inputs.e2e_every_suite && '1' || '' }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then node scripts/e2e-affected.js --base HEAD^1 --head HEAD
+          if [ "${{ github.event_name }}" = "pull_request" ]; then node scripts/e2e-affected.js --all   # every suite (owner, 2026-12-11): only what passed everything reaches main
           elif [ -n "$EVERY_SUITE" ]; then node scripts/e2e-affected.js --all
           else node scripts/e2e-affected.js --files ""; fi
-      - name: No screen touched
-        if: github.event_name == 'pull_request' && steps.sel.outputs.count == '0'
-        run: echo "::notice title=E2E::No screen suite touched by this PR; the smoke set runs here and the full suite every night."
 
   # One shard of the E2E selection (e2e-plan's matrix): Ubuntu only, for the -linux visual baselines.
   # Shard 1 runs the smoke set and its suites; the others leave @smoke out, so no scenario runs twice.

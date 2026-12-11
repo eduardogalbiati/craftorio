@@ -244,6 +244,8 @@
     // #613: false = the run never merges that PR/MR itself, whatever the project's auto-merge (a version's pull request
     // waits for the team's approval)
     entry('steps[].auto_merge', ['pr_monitor'], 'boolean', 'auto_merge must be true or false, on a pr_monitor step.', { elsewhere: 'skip' }),
+    // #611 `type: pr_monitor`: the PR/MR's base branch its conflict note names (a template; empty: "its base branch")
+    text('base', ['pr_monitor']),
     // `type: measure` (#281): the gain the issue asks for, in percent (a template; empty: any significant gain)
     text('target', ['measure']),
     // `type: project_map` (#372): the project map's machine steps, `from` the step whose output they read

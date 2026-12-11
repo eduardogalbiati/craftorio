@@ -9,7 +9,6 @@
     "!*.md",
     "!packages/shared/i18n/**"
   ],
-  "everyScreenInRuns": false,
   "suites": [
     {
       "front": "ai",
@@ -316,7 +315,7 @@
       ],
       "budget": {
         "scenarios": 8,
-        "stepDefinitions": 85
+        "stepDefinitions": 88
       }
     },
     {
@@ -477,7 +476,7 @@
       ],
       "budget": {
         "scenarios": 21,
-        "stepDefinitions": 104
+        "stepDefinitions": 105
       }
     },
     {

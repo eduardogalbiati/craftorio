@@ -1,8 +1,11 @@
 // The `type: suite` step (#177): a step without an agent that runs the project's whole test suite
 // once per round in the run's worktree, so no agent turn stays open (and no context fills up) while
 // it runs. The command is the step's `command` (a template, e.g. "{{ inputs.test_command }}") or,
-// when it renders empty, the one the worktree's files give (`detectTestCommand`: package.json's test
-// script → `npm test`, go.mod → `go test ./...`, ...). The whole output goes to
+// when it renders empty, the ones the worktree's files give (test-commands.js: package.json's test
+// script → `npm test`, go.mod → `go test ./...`, ...). #575: every one of them, the root's else each subfolder's,
+// each run in its folder as one round (suite-commands.js; the joined default test_command too), one red making
+// the round red, `commands` saying which ran; a typed command runs as it is. A Python round gets the checkout's
+// .venv (python-deps.js) and, when only modules are missing, is `blocked` saying so. The whole output goes to
 // <run_dir>/logs/suite-<round>.log; the failing tests are read from it (`parseFailures`, suite-failures.js:
 // node:test spec and TAP, Jest, pytest, go test, cargo test, dotnet test, Maven) as { test, file, error }
 // (the error's first lines). Failures the run already knows fail on the base too (`preexisting`, the test
@@ -45,7 +48,8 @@
 // on a suite red only outside the change.
 // Output: { kind: 'suite', status: pass | fail | blocked | not_run (#71, suite-no-command.js), round, command, log, exit_code, duration_ms,
 // timed_out, timeout_ms, running, alone, failures, flaky, preexisting, preexisting_failures, base_check,
-// in_change, outside_change, reason, message }; `no_command: true` on a `not_run` with test files but
+// in_change, outside_change, reason, message, slot_waited_ms (#610: the wait for the machine's suite slot, when 1 s or
+// more) }; `no_command: true` on a `not_run` with test files but
 // no command found (#81). `blocked`: the suite could not run (no worktree, a folder git cannot list,
 // the command not found, or #400 the shell refused the command line: the log's last
 // line is a refusal of SHELL_REFUSALS and the log holds no test result, reason quoting that line).
@@ -109,6 +113,16 @@ const { runCommand, runningTestFiles } = require('./suite-run-command'); // #570
 const { generatedLines, generatedNote, splitMissingBaselines } = require('./visual-baselines');
 const { workerEnv } = require('../domains/machine/machine-profile');
 const { e2eSuiteDelay } = require('./simulation'); // #795
+const {
+  detectTestCommand,
+  detectTestCommands,
+  exists,
+  GRADLE_BUILD_FILES,
+  joinTestCommands,
+  PYTHON_PROJECT_FILES,
+} = require('./test-commands'); // #575
+const { detectedEntries, missingPythonDeps, runEach } = require('./suite-commands'); // #575
+const { venvEnv } = require('./python-deps'); // #575
 
 // a step `timeout:` that does not parse
 const SUITE_TIMEOUT_MS = 30 * 60e3;
@@ -137,38 +151,9 @@ const FILE_TIMEOUT_MS = 5 * 60e3;
 // what a shell prints when it refuses a command line (#400): no test ran
 const SHELL_REFUSALS = [/argument list too long/i, /command line is too long/i, /linha de comando muito longa/i];
 
-const exists = (dir, f) => { try { return fs.existsSync(path.join(dir, f)); } catch { return false; } };
-const someFile = (dir, re) => { try { return fs.readdirSync(dir).some((f) => re.test(f)); } catch { return false; } };
-
-// The files that make a folder a Gradle or a Python project (#82: the rule check's "Looked for" uses them too)
-const GRADLE_BUILD_FILES = ['build.gradle', 'build.gradle.kts'];
-const PYTHON_PROJECT_FILES = ['pyproject.toml', 'pytest.ini', 'setup.cfg', 'tox.ini', 'setup.py', 'requirements.txt'];
-
-// The project's whole-suite command from the files of its folder, or null.
-function detectTestCommand(dir) {
-  if (!dir || !fs.existsSync(dir)) return null;
-  try {
-    const test = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts?.test;
-    // npm init's placeholder is not a suite
-    if (typeof test === 'string' && test.trim() && !/no test specified/.test(test)) return 'npm test';
-  } catch { /* no package.json */ }
-  if (exists(dir, 'go.mod')) return 'go test ./...';
-  if (exists(dir, 'Cargo.toml')) return 'cargo test'; // #735: a Rust crate
-  if (exists(dir, 'pom.xml')) {
-    if (process.platform === 'win32' && exists(dir, 'mvnw.cmd')) return 'mvnw.cmd -B test';
-    return exists(dir, 'mvnw') ? './mvnw -B test' : 'mvn -B test';
-  }
-  if (GRADLE_BUILD_FILES.some((f) => exists(dir, f))) {
-    if (process.platform === 'win32' && exists(dir, 'gradlew.bat')) return 'gradlew.bat test';
-    return exists(dir, 'gradlew') ? './gradlew test' : 'gradle test';
-  }
-  if (someFile(dir, /\.(sln|csproj)$/i)) return 'dotnet test';
-  if (PYTHON_PROJECT_FILES.some((f) => exists(dir, f))) return 'python -m pytest';
-  return null;
-}
-
 // Is this command an agent ran the whole suite? `npm test`, `npm run test`, `pytest`, `go test ./...`,
-// `dotnet test`, `mvn test`, `gradle test` with no file, filter or pattern, or the suite's own command.
+// `dotnet test`, `mvn test`, `gradle test`, #575 `composer test`, `bundle exec rspec|rake test`, `make test`
+// with no file, filter or pattern, or the suite's own command.
 function isFullSuiteCommand(cmd, suiteCommand) {
   const c = String(cmd || '').trim().replace(/\s+2>&1.*$|\s*[|>].*$/, '').replace(/^cd\s+\S+\s*&&\s*/, '').trim();
   if (!c) return false;
@@ -179,6 +164,7 @@ function isFullSuiteCommand(cmd, suiteCommand) {
   if (/^dotnet test$/.test(c)) return true;
   if (/^(mvn|\.\/mvnw|mvnw\.cmd)(\s+-[qB])* test$/.test(c)) return true;
   if (/^(gradle|\.\/gradlew|gradlew\.bat) test$/.test(c)) return true;
+  if (/^(composer test|(bundle exec )?(rspec|rake test)|make test)$/.test(c)) return true;
   return false;
 }
 
@@ -186,7 +172,7 @@ function isFullSuiteCommand(cmd, suiteCommand) {
 // and Chromium's variables, npm's (the app started with `npm start`), the agents' CLI marker, a test
 // runner context, the app's own CRAFTORIO_* and their old names MULTIAGENT_* (the scratch workspace and user data every test process
 // would share, an inherited screenshot slot); inspector flags are cut from NODE_OPTIONS (node --test
-// runs one file at a time under an inspector). Set: CRAFTORIO_SIMULATION_ONLY=1, CRAFTORIO_AGENT_MODE=1
+// runs one file at a time under an inspector). Set: CI=true (#575), CRAFTORIO_SIMULATION_ONLY=1, CRAFTORIO_AGENT_MODE=1
 // (#219: a runner that knows it prints the failures-only JSON, packages/engine/engine/agent-test-report.js) and,
 // with locksDir, CRAFTORIO_LOCKS_DIR (the suite's own screenshot slot); with testWorkers, the run's
 // test workers (#367, packages/engine/domains/machine/machine-profile.js workerEnv), never an inherited value; with tmpDir, TMP,
@@ -214,6 +200,7 @@ function suiteEnv(env = {}, { locksDir, testWorkers, tmpDir, passthrough = [] } 
   if (locksDir) out.CRAFTORIO_LOCKS_DIR = locksDir;
   if (testWorkers) Object.assign(out, workerEnv({ testWorkers }));
   if (tmpDir) Object.assign(out, { TMP: tmpDir, TEMP: tmpDir, TMPDIR: tmpDir });
+  out.CI = 'true'; // #575: a runner that would watch for changes (vitest, jest --watch, react-scripts) ends
   const replaced = (k) => /^CRAFTORIO_(SIMULATION_ONLY|AGENT_MODE|LOCKS_DIR)$/i.test(k) || (!!testWorkers && /^CRAFTORIO_(TEST|E2E)_WORKERS$/i.test(k));
   return { env: out, removed: removed.filter((k) => !replaced(k)).sort() };
 }
@@ -655,7 +642,7 @@ async function suiteWorkersNow(testWorkers) {
 function writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, logPrefix = '', workers = null }) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const about = mock ? '' : `# engine: os.availableParallelism()=${os.availableParallelism()}, cpus=${os.cpus().length}; ${timeoutWhy}\n`
-    + `# env: removed ${childEnv.removed.join(', ') || 'nothing'}; set CRAFTORIO_SIMULATION_ONLY=1, CRAFTORIO_AGENT_MODE=1, CRAFTORIO_LOCKS_DIR=${childEnv.env.CRAFTORIO_LOCKS_DIR}, CRAFTORIO_TEST_HUMAN_LOG=${humanLog(logFile)}\n`
+    + `# env: removed ${childEnv.removed.join(', ') || 'nothing'}; set CI=true, CRAFTORIO_SIMULATION_ONLY=1, CRAFTORIO_AGENT_MODE=1, CRAFTORIO_LOCKS_DIR=${childEnv.env.CRAFTORIO_LOCKS_DIR}, CRAFTORIO_TEST_HUMAN_LOG=${humanLog(logFile)}\n`
     + (workers?.testWorkers ? `# workers: ${plural(workers.testWorkers, 'worker')} (${workers.reason})\n` : '');
   const onBase = baseCommit ? `# base: tested on top of ${baseCommit}\n` : '';
   fs.writeFileSync(logFile, `${logPrefix}$ ${out.command}${mock ? '   (simulated: nothing was run)' : ''}\n${about}${onBase}`);
@@ -697,7 +684,7 @@ function writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, 
 // lastGreenBase (#736): async () => { dir, commit }, the base's last green commit: a failure red there too stays pre-existing.
 // scenarioTotal (#571): the command runs a selection of the E2E scenarios: the project's scenario count
 // (-1 unknown); the message says "The selected E2E scenarios (37 of the 686 scenarios)", output `scenarios` { ran, total }.
-async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = 'pass', preexisting = [], signal, timeoutMs, stallMs = STALL_MS, history, base, lastGreenBase = null, baseCacheDir, run = runCommand, log = () => {}, files = null, selection = null, logName = null, coverage = false, changedFiles = null, onSpawn = null, testWorkers = null, sweep = true, platform = process.platform, baseCommit = null, slot = null, onLog = null, logPrefix = '', passthrough = [], confirmedOnBase = null, wholeTests, stepId = null, testsPaths = undefined, blockedScripts = [], scenarioTotal = null }) {
+async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = 'pass', preexisting = [], signal, timeoutMs, stallMs = STALL_MS, history, base, lastGreenBase = null, baseCacheDir, run = runCommand, log = () => {}, files = null, selection = null, logName = null, coverage = false, changedFiles = null, onSpawn = null, testWorkers = null, sweep = true, platform = process.platform, baseCommit = null, slot = null, onLog = null, logPrefix = '', passthrough = [], confirmedOnBase = null, wholeTests, stepId = null, testsPaths = undefined, blockedScripts = [], scenarioTotal = null, baseLogStem = null }) {
   const logFile = runDir ? path.join(runDir, 'logs', `${logName || `suite-${round}`}.log`) : null;
   const out = {
     kind: 'suite', status: 'blocked', round, scope: 'full', command: null, log: logFile ? path.relative(runDir, logFile).split(path.sep).join('/') : null,
@@ -713,6 +700,9 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
         : notRunMessage(out);
     return out;
   };
+  // #575: every test command of the project, each in its folder (suite-commands.js); a typed command runs as it is
+  const entries = mock || !runDir || !cwd ? null : detectedEntries(command, cwd);
+  if (entries) return runEach(entries, arguments[0], runSuite);
   out.command = String(command || '').trim() || (mock ? 'npm test' : detectTestCommand(cwd));
   if (!mock) {
     if (!runDir) out.reason = 'the run has no folder';
@@ -749,12 +739,13 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
   // #553: the selection over the command-line limit, for this command only
   const listEnv = writeFileList(out, { list, tmpDir, files, logName, round, runDir });
   const childEnv = mock ? null : suiteEnv(env || process.env, { locksDir: path.join(runDir, 'locks'), testWorkers, tmpDir, passthrough });
+  if (childEnv) Object.assign(childEnv.env, venvEnv(cwd, childEnv.env)); // #575: the checkout's Python .venv
   if (logFile) {
     writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, logPrefix, workers });
     onLog?.({ path: out.log, command: out.command, timeout_ms: out.timeout_ms, stall_ms: out.stall_ms });
   }
   // #455: a whole-suite round waits for the machine-wide suite slot; the wait is not the round's time
-  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run });
+  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run, out });
   const t0 = Date.now();
   let text = '';
   if (mock) {
@@ -774,6 +765,9 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     const report = parseAgentReport(clean(text));
     if (report?.files) out.file_counts = report.files;
     if (report && fs.existsSync(humanLog(logFile))) out.human_log = path.relative(runDir, humanLog(logFile)).split(path.sep).join('/');
+    // #575: Python modules that are not installed: the round says so, it is not the code's failure
+    const missing = r.timedOut ? null : missingPythonDeps(out.command, clean(text), r.code, cwd);
+    if (missing) { Object.assign(out, missing, { exit_code: r.code, duration_ms: Date.now() - t0 }); return finish(); }
     // the command itself is missing: the shell's exit code, or on Windows (any language, #67) its program exists nowhere
     if (r.code == null && r.error && !r.timedOut) { out.reason = `the command could not start: ${r.error}`; out.duration_ms = Date.now() - t0; return finish(); }
     if (isMissingCode(r.code, platform) ? !parseFailures(text, { cwd }).length : !testsRan(text, cwd) && programMissing(out.command, { ...r, cwd, env: childEnv.env, platform })) {
@@ -810,10 +804,11 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
   if (out.failures.length && (base || mock) && !signal?.aborted) {
     const where = (name) => ({ command: baseCommand, cwd, mock, signal, run, timeoutMs: out.timeout_ms, stallMs: out.stall_ms, runDir, cacheDir: baseCacheDir, log, platform, onLog, logFile: logFile ? path.join(runDir, 'logs', `${name}.log`) : null,
       env: childEnv ? { ...childEnv.env, CRAFTORIO_TEST_HUMAN_LOG: humanLog(path.join(runDir, 'logs', `${name}.log`)) } : undefined });
-    const { onBase: redOnBase, info } = await checkOnBase({ ...where(`suite-${round}-base`), failures: out.failures, base });
+    const baseStem = baseLogStem || `suite-${round}`; // #575: each detected command's own base logs
+    const { onBase: redOnBase, info } = await checkOnBase({ ...where(`${baseStem}-base`), failures: out.failures, base });
     out.base_check = info;
     // #527: confirmed alone by a base check; #736: and red on the base's last green commit too (suite-last-green.js)
-    const onBase = await excusedOnBase({ redOnBase, confirmedOnBase, lastGreenBase, sameTest, out, log, recheck: (failures, green) => checkOnBase({ ...where(`suite-${round}-last-green`), failures, base: green }) });
+    const onBase = await excusedOnBase({ redOnBase, confirmedOnBase, lastGreenBase, sameTest, out, log, recheck: (failures, green) => checkOnBase({ ...where(`${baseStem}-last-green`), failures, base: green }) });
     if (onBase.length) {
       const where = info.commit && !String(info.commit).startsWith('(') ? ` (${String(info.commit).slice(0, 8)})` : '';
       out.preexisting.push(...onBase);
@@ -922,11 +917,13 @@ module.exports = {
   checkoutEnv,
   coverageCommand,
   detectTestCommand,
+  detectTestCommands,
   FILE_TIMEOUT_MS,
   filteredCommand,
   GRADLE_BUILD_FILES,
   isFullSuiteCommand,
   isPlainCargoTest,
+  joinTestCommands,
   parseCounts,
   parseFailures,
   PYTHON_PROJECT_FILES,

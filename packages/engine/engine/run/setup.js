@@ -19,7 +19,7 @@ const {
 const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
 const { MACHINE_STEP_TYPES } = require('./load');
-const { parsePrFooter } = require('./pr-footer');
+const { parsePrEvidence, parsePrFooter } = require('./pr-footer');
 
 // `required_unless: <other input>` (#648, issue's request or spec): one of the two must be given
 function checkRequiredUnless(inputs, out) {
@@ -95,6 +95,9 @@ const methods = {
     if (footer && (!footer.enabled || footer.text || footer.cost)) out.pr_footer = footer;
     // #613: the project's `close_issues_at: release` (delivered issues kept open until the version goes up)
     if (raw?.close_issues_at === 'release') out.close_issues_at = 'release';
+    // #616: the project's evidence in the PR/MR body (on | text | off), only when it chose one
+    const evidence = parsePrEvidence(raw?.pr_evidence);
+    if (evidence) out.pr_evidence = evidence;
     return out;
   },
 

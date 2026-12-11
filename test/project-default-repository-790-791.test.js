@@ -42,9 +42,9 @@ test('#791 #573 this repository\'s Feature is the bundled feature in Local mode,
   assert.equal(feature.inputs.e2e_command, 'npm run test:e2e');
 });
 
-// #571: and Craftorio keeps its test selection (the bundled default is the whole suite)
+// owner, 2026-12-11 (decisions.md "Everything runs before the merge"): its Fix runs the whole suite too
 test('#791 this repository\'s Fix is fix in Remote mode', () => {
-  assert.deepEqual(manifest().kinds?.fix, { name: 'fix', inputs: { mode: 'remote', suite_scope: 'module' } });
+  assert.deepEqual(manifest().kinds?.fix, { name: 'fix', inputs: { mode: 'remote', suite_scope: 'full' } });
 });
 
 test('#790 no production source reads settings.defaultWorkflow but the migration', () => {
