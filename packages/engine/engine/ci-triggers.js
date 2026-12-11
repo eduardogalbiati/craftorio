@@ -226,11 +226,13 @@ const ciTriggerMethods = {
   },
   // pollStep's `none` state (no check on the head commit yet): with no PR trigger, wait.no_trigger_output at once
   // (no check can come); else polled until `grace` has passed since the agent's last turn (#447: or the end of a
-  // delegation, the developer's push: transitions.js finishStep), then the agent.
+  // delegation, the developer's push: transitions.js finishStep), then the agent. #621: a run recovered in this wait
+  // does not know its last turn's time: the grace starts at its first read without a check.
   /** @this {any} @param {any} w @param {any} st @param {string} grace @param {(key: string) => any} finishWith */
   noCheckYet(w, st, grace, finishWith) {
     if (w.no_trigger_output && !this.ciRunsOnPrs(st)) return { action: 'agent', output: finishWith('no_trigger_output') };
-    return { action: Date.now() - (st.lastAgentAt || 0) < parseDuration(grace, 600000) ? 'poll' : 'agent', output: null };
+    st.lastAgentAt ??= Date.now();
+    return { action: Date.now() - st.lastAgentAt < parseDuration(grace, 600000) ? 'poll' : 'agent', output: null };
   },
 };
 
