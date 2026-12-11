@@ -565,6 +565,7 @@ const MODULE_PATHS = {
     'engine/run/schema-text.js',
     'engine/run/sessions.js',
     'engine/run/setup.js',
+    'engine/run/ship-transition.js',
     'engine/run/start-then.js',
     'engine/run/step-registry.js',
     'engine/run/supervision.js',

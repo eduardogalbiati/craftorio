@@ -43,15 +43,15 @@ const { suiteSlotOption } = require('../suite-slot');
 const visualBaselines = require('../visual-baselines');
 const { render } = require('./templates');
 
-// push_base's output, its `push: no`, #370's rejected push and #467's issues left open: run/push-base-output.js
+// push_base's output, its `push: no`, #370's rejected push, #467's issues left open, #588's bring_to: run/push-base-output.js
 const {
+  bringFixAlong,
   closeLeftOpenIssues,
   keptLocalOutput,
+  pushesOn,
   pushOutput,
   pushRejected,
 } = require('./push-base-output');
-// #290 keepsMergeLocal's (push-base-output.js) sibling for push_docs, off by default: only "yes" (true/on) pushes the documents repository
-const pushesOn = (step, ctx) => step.push !== undefined && /^(yes|true|on)$/i.test(render(String(step.push), ctx).trim());
 const { parseDuration, renderFileList } = require('./load');
 const { pausedError } = require('./resume');
 const {
@@ -541,7 +541,7 @@ const methods = {
       this.emitEvent('action.executed', { command: 'push: local base', skipped: true, output: output.summary });
       return output;
     }
-    const kept = keptLocalOutput(this, step, wt.base, out);
+    const kept = await keptLocalOutput(this, step, wt, out);
     if (kept) return kept;
     let output;
     let noRemote = false;
@@ -554,7 +554,7 @@ const methods = {
       if (r.rejected) output = await pushRejected(this, wt, output);
       // #467: the run's issues the push should have closed and that are still open get closed
       output = await closeLeftOpenIssues(this, step, wt, r, output);
-      if (output.pushed) output = await this.bringPushedFix(step, wt, output);
+      if (output.pushed) output = await bringFixAlong(this, step, wt, output, { push: true });
     } catch (e) {
       // #370: auth, network, a protected branch: no rebase fixes it; `failed` ends the run as failed, never success
       output = out(false, `Could not push ${wt.base}: ${e.message.split('\n')[0].replace(/\.+$/, '')}. The run is merged locally; push it from the Backlog.`, { cause: 'error', failed: true });
@@ -563,30 +563,11 @@ const methods = {
     const movedOnto = output.moved ? output.onto : output.pushed ? null : rebasedOnto;
     this.ctx.local_push = { pushed: output.pushed, target: output.target, how: output.how, reason: output.reason, ...(movedOnto ? { moved_onto: movedOnto } : {}) };
     // the reason, then each command in a log line of its own: the run's chat clips a warning at 400 characters,
-    // and a long macOS path must not cut a command
-    // (#73: no remote is no warning, there is nothing to push to)
+    // and a long macOS path must not cut a command (#73: no remote is no warning, there is nothing to push to)
     const level = output.pushed || noRemote ? 'info' : 'warn';
     this.emitEvent('log', { level, kind: 'push_base', step_id: step.id, message: output.commands.length ? `${output.reason} To bring the commits over, run:` : output.summary });
     for (const command of output.commands) this.emitEvent('log', { level, kind: 'push_base', step_id: step.id, message: command });
     return output;
-  },
-
-  // #588: push_base's `bring_to` (fix.yaml, an urgent fix of a two-branch project): once the fix is pushed to the
-  // production branch (the worktree's base), it is brought to the work branch too (bringBack, a merge pushed as a
-  // fast-forward, never forced). It never fails the step: what could not be brought is said, with the reason.
-  async bringPushedFix(step, wt, output) {
-    const to = step.bring_to ? render(String(step.bring_to), this.ctx).trim() : '';
-    if (!to || to === wt.base) return output;
-    const log = (level, message) => this.emitEvent('log', { level, kind: 'push_base', step_id: step.id, message });
-    try {
-      const r = await this.machine.bringBack({ repo: wt.repo, from: wt.base, to });
-      log('info', r.brought ? `Brought ${wt.base} to ${to} (${String(r.commit).slice(0, 8)}).` : `${to} already has what ${wt.base} has: nothing to bring.`);
-      return { ...output, brought_to: to, brought: !!r.brought };
-    } catch (e) {
-      const reason = `Not brought to ${to}: ${String(e.message).split('\n')[0]}`;
-      log('warn', reason);
-      return { ...output, brought_to: to, brought: false, bring_error: reason };
-    }
   },
 
   // `type: push_docs` (#290, after the record's `merge: local`): pushes the documents repository's local base

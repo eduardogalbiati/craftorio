@@ -1,7 +1,7 @@
 // @ts-check
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
-// `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
+// `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
@@ -127,6 +127,10 @@ const gitOut = (dir, args) => {
     return execFileSync('git', withSafeGit(args), { env: engineGitEnv(), cwd: String(dir), encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch { return ''; }
 };
+// #588: what a ref has and the folder's checkout has not, one `<sha> <subject>` per line (merges left out: a
+// version landed by pull request leaves only a merge commit there), for a `when:` and a gate's message:
+// `{{ worktree_dir | git_only_on('origin/' ~ inputs.production_branch) }}`. '' without a folder or when git fails.
+tpl.addFilter('git_only_on', (dir, ref) => (ref ? gitOut(dir, ['log', '--oneline', '--no-decorate', '--no-merges', '-n', '30', `HEAD..${ref}`]) : ''));
 // `git log --stat` of a folder's checkout since a base ref (the files and lines each commit changed)
 tpl.addFilter('git_log_stat', (dir, base) => (base ? gitOut(dir, ['log', '--stat', '--no-decorate', '--format=%h %s', '-n', '30', `${base}..HEAD`]) : ''));
 // #208: how many commits a folder's checkout has ahead of the base (origin/<base>, else the local <base>), for a

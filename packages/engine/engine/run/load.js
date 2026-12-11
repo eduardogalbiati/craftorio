@@ -374,7 +374,7 @@ const AGENT_CHECKS = resolveChecks('agents.*.', [
 ]);
 const TRANSITION_CHECKS = resolveChecks('steps[].transitions[].', [
   precheck, transitionRecover, 'set', knownTargets, delegateAgent, 'status', statusEndsRun, 'message', 'missing_tasks', 'merge', 'keep_merges', mergeNeedsWorktree,
-  'ship.tag', 'ship.production', shipOnHumanGate, shipNeedsWorktree, shellSafeTemplates,
+  'ship.tag', 'ship.production', 'ship.landing', shipOnHumanGate, shipNeedsWorktree, shellSafeTemplates,
 ]);
 const STEP_CHECKS = resolveChecks('steps[].', [
   stepCapabilities, namedSchema, 'display', 'edits_tests', 'edits_code', 'protect_files', 'test_map', 'ask_human', 'agent', 'agents',

@@ -65,9 +65,17 @@ async function listBranches(folder, { checkout = true } = {}) {
 
 const savedBase = (project) => String(project?.runDefaults?.base_branch ?? '').trim() || null;
 
-/** #579 The branch the project works on: its saved Base branch, else its repository's default branch; null: neither. */
+// #588: the work branch the repository's manifest declares (`branches: { work }`), null: none (lazy: the manifest
+// module loads after this one)
+const manifestWork = (folder) => {
+  if (!folder) return null;
+  try { return require('./project-manifest').readManifest(folder).branches?.work || null; } catch { return null; }
+};
+
+/** #579 The branch the project works on: its saved Base branch, else the manifest's work branch (#588), else its
+ * repository's default branch; null: none. */
 async function projectBaseBranch(project) {
-  const saved = savedBase(project);
+  const saved = savedBase(project) || manifestWork(project?.folder);
   if (saved || !project?.folder) return saved;
   return (await listBranches(project.folder)).defaultBranch;
 }
@@ -77,7 +85,7 @@ async function projectBaseBranch(project) {
  * fails (service/common.js gitOut). `folder` (optional): the repository to read when it is not the project's folder.
  */
 function projectBaseBranchNow(project, git, folder = project?.folder) {
-  const saved = savedBase(project);
+  const saved = savedBase(project) || manifestWork(folder);
   if (saved || !folder) return saved;
   const list = git(folder, BRANCHES_ARGS);
   return list == null ? null : branchesFrom(list, git(folder, ORIGIN_HEAD_ARGS), git(folder, CURRENT_ARGS)).defaultBranch;

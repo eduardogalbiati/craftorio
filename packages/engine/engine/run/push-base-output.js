@@ -5,8 +5,6 @@
 //   ends merged and the owner pushes it when they want. #573: fragments/local-merge-pipeline.yaml's push_main
 //   reads the project's push_after_merge in every workflow that can push, "no" by default; a step with no `push`
 //   (a hand-written workflow) still pushes;
-// - keptLocalOutput(run, step, base, out): push_main's output when it does not push (the person kept a change whose
-//   secrets were not checked here, or keepsMergeLocal), else null;
 // - keptLocal(run, step, output): records that choice (ctx.local_push, an action.executed and an info log); a
 //   repository with no origin (#73, the machine's git) says so instead, with `no_remote`;
 // - pushOutput(r, base, rebasedOnto, out): the step's output from pushBase's result `r` (domains/local/local-push.js):
@@ -18,7 +16,15 @@
 //   `moved` + `onto` (push_main goes to resolve_merge), or `failed` when it cannot go back;
 // - closeLeftOpenIssues(run, step, wt, r, output) (#467): once the push landed, the run's issues of origin's repository
 //   (closing-issues.js) a pushed commit closes and still open are closed with a comment naming it (the machine adapter's closeLeftOpen →
-//   domains/local/local-push.js); the output gets `issues_closed` (and `issues_not_closed`), a log line each.
+//   domains/local/local-push.js); the output gets `issues_closed` (and `issues_not_closed`), a log line each;
+// - keptLocalOutput(run, step, wt, out): push_main's output when it does not push (the person kept a change whose
+//   secrets were not checked here, or keepsMergeLocal), else null;
+// - bringFixAlong(run, step, wt, output, { push }) (#588): push_base's `bring_to` (fix.yaml, a hotfix of a two-branch
+//   project): once the fix is merged into the local production branch (the worktree's base), it is brought to the
+//   local work branch too (the machine's bringFix, a fast-forward or a merge, never forced), and pushed with it when
+//   the run pushes; kept local, the work branch has it for the Backlog's Push. It never fails the step: what could
+//   not be brought is said, with the reason (`brought_to`, `brought`, `bring_error`);
+// - pushesOn(step, ctx) (#290): push_docs' `push`, off by default: only "yes" (true/on) pushes.
 'use strict';
 
 const path = require('path');
@@ -29,6 +35,7 @@ const {
 } = require('./closing-issues');
 
 const NO_REMOTE_SAID = 'Merged locally, this project has no remote.';
+const PUSH_OFF = 'Push after the merge is off';
 
 /** @param {any} step @param {any} ctx */
 const keepsMergeLocal = (step, ctx) => step.push !== undefined && /^(no|false|off)$/i.test(render(String(step.push), ctx).trim());
@@ -37,15 +44,25 @@ const keepsMergeLocal = (step, ctx) => step.push !== undefined && /^(no|false|of
  * @param {any} run @returns {Promise<boolean>} */
 const lacksOrigin = async (run) => typeof run.machine?.git === 'function' && !(await runOrigin(run));
 
+/** #290 keepsMergeLocal's sibling for push_docs, off by default: only "yes" (true/on) pushes the documents repository
+ * @param {any} step @param {any} ctx */
+const pushesOn = (step, ctx) => step.push !== undefined && /^(yes|true|on)$/i.test(render(String(step.push), ctx).trim());
+
 /**
  * The output of a push_main that does not push, or null: the person kept a change whose secrets were not checked on
- * this computer (run/secret-scan-step.js secretScanKeepsLocal, `secrets_not_checked`), or `push` says no (#573).
- * @param {any} run @param {any} step @param {string} base @param {(pushed: boolean, summary: string, extra?: object) => any} out
+ * this computer (run/secret-scan-step.js secretScanKeepsLocal, `secrets_not_checked`), or `push` says no (#573:
+ * keepsMergeLocal); the fix brought along (#588 bringFixAlong)
+ * @param {any} run @param {any} step @param {{ repo: string, base: string }} wt @param {(pushed: boolean, summary: string, extra?: object) => any} out
  */
-function keptLocalOutput(run, step, base, out) {
-  if (run.secretScanKeepsLocal?.()) return keptLocal(run, step, out(false, `Merged into the local ${base} on this computer, not pushed: its secrets were not checked, and the person chose to keep it here. Send it with Push in the Backlog when you want.`, { secrets_not_checked: true }));
-  if (keepsMergeLocal(step, run.ctx)) return keptLocal(run, step, out(false, `Merged into the local ${base} on this computer, not pushed: the change was not sent to the remote (Push after the merge is off). Send it with Push in the Backlog when you want.`));
-  return null;
+async function keptLocalOutput(run, step, wt, out) {
+  let kept = null;
+  let because = PUSH_OFF;
+  if (run.secretScanKeepsLocal?.()) {
+    kept = await keptLocal(run, step, out(false, `Merged into the local ${wt.base} on this computer, not pushed: its secrets were not checked, and the person chose to keep it here. Send it with Push in the Backlog when you want.`, { secrets_not_checked: true }));
+    because = 'its secrets were not checked here';
+  } else if (keepsMergeLocal(step, run.ctx)) kept = await keptLocal(run, step, out(false, `Merged into the local ${wt.base} on this computer, not pushed: the change was not sent to the remote (${PUSH_OFF}). Send it with Push in the Backlog when you want.`));
+  if (!kept) return null;
+  return bringFixAlong(run, step, wt, kept, { push: false, because });
 }
 
 /** @param {any} run @param {any} step @param {any} output */
@@ -107,11 +124,34 @@ async function closeLeftOpenIssues(run, step, wt, r, output) {
   return { ...output, issues_closed: (c.closed || []).map((x) => x.number), ...(c.failed?.length ? { issues_not_closed: c.failed } : {}) };
 }
 
+/**
+ * @param {any} run @param {any} step @param {{ repo: string, base: string }} wt @param {any} output the step's output
+ * @param {{ push?: boolean, because?: string }} [opts] because: why the run does not push (said in the log)
+ */
+async function bringFixAlong(run, step, wt, output, { push = false, because = PUSH_OFF } = {}) {
+  const to = step.bring_to ? render(String(step.bring_to), run.ctx).trim() : '';
+  if (!to || to === wt.base || !run.machine?.bringFix) return output;
+  const log = (/** @type {string} */ level, /** @type {string} */ message) => run.emitEvent('log', { level, kind: 'push_base', step_id: step.id, message });
+  try {
+    const r = await run.machine.bringFix({ repo: wt.repo, from: wt.base, to, push });
+    if (r.skipped) return output;
+    log('info', r.brought ? `Brought ${wt.base} to the local ${to} (${String(r.commit).slice(0, 8)})${push ? (r.pushed ? ', pushed' : '') : `, not pushed (${because})`}.` : `${to} already has what ${wt.base} has: nothing to bring.`);
+    if (r.reason) log('warn', `${to} not pushed: ${r.reason}`);
+    return { ...output, brought_to: to, brought: !!r.brought };
+  } catch (e) {
+    const reason = `Not brought to ${to}: ${String(e instanceof Error ? e.message : e).split('\n')[0]}`;
+    log('warn', reason);
+    return { ...output, brought_to: to, brought: false, bring_error: reason };
+  }
+}
+
 module.exports = {
+  bringFixAlong,
   closeLeftOpenIssues,
   keepsMergeLocal,
   keptLocal,
   keptLocalOutput,
+  pushesOn,
   pushOutput,
   pushRejected,
 };

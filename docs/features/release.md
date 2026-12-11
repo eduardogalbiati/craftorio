@@ -185,23 +185,45 @@ A project works one of two ways, set in Project settings › General › Branch:
 - **Runs, the roadmap and pull requests** start from and go to the work branch.
 - **A version goes up**: the release run tests the work branch as it is and writes the version and
   the notes there. Before Ship the gate card shows what goes up since the last version and the
-  branch it goes to (`ship-target-branch`, `ship-goes-up`). On Ship, Craftorio pushes the work
-  branch, then takes **exactly the tested commit** to production: a pull request from one branch to
-  the other when production is protected or the team works by pull request, else a fast-forward
-  push. The tag goes on production after the commit landed
-  (`domains/releases/release-production.js`).
-- **The project's own automation**: with `release_ci: wait`, the run waits for the CI run the tag
-  starts on production and tells its result; Craftorio does not publish again.
-- **An urgent fix** (`workflows/fix.yaml`, `urgent: true`, local mode) starts from production, lands
-  there, and is then brought to the work branch (`bring_to` on the push step: a merge, pushed as a
-  fast-forward, never forced; a failure is said and does not fail the run). A common fix starts from
-  the work branch. In Remote mode the pull request still targets the base branch.
-- **Diverged branches** (somebody changed production by hand): said before anything, with the
-  commits production has and the work branch has not, and the offer to bring them. Production is
-  never overwritten and a push is never forced.
+  branch it goes to (`ship-target-branch`, `ship-goes-up`). On Ship, Craftorio first checks
+  production and the tag (nothing is pushed when either is wrong), pushes the work branch, then
+  takes **exactly the tested commit** to production by the input `production_landing`:
+  - `merge` (the default in Local mode): a fast-forward push, or, when production only holds an
+    earlier version's pull request merge, a merge commit whose files are exactly the tested commit's.
+    A protected production that refuses the push gets a pull request instead.
+  - `pull_request` (the default in Remote and Fork modes, a team working by pull request): Craftorio
+    opens the pull request from the work branch to production with `gh` / `glab` and the run stops
+    at Ship failed with its link. Merge it, then **Try again**: production already holds the commit,
+    so only the tag is put. A pull request merged with a squash counts as landed too: one commit on
+    what production had, with exactly the tested commit's files.
+  The tag goes on production after the commit landed (`domains/releases/release-production.js`).
+- **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
+  to production and the tag start, and tells their result; Craftorio does not publish again.
+- **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`, Local mode) starts from production (the
+  run's `base_branch` becomes the production branch when it starts, `service/seed-runs.js`), lands
+  there, and is then brought to the work branch, local and pushed alike (`bring_to` on the push
+  step: a fast-forward or a merge, never forced; a conflict or uncommitted changes are said and do
+  not fail the run). With "Push after the merge" off, the local work branch gets it at once. A
+  common fix starts from the work branch. In Remote and Fork modes a hotfix still starts from and
+  targets the work branch, and the run log says so.
+- **Diverged branches** (somebody changed production by hand): the release run checks right after
+  the version step, before the suites, and stops at the **Production changed** gate with the
+  commits production has and the work branch has not. **Bring them** merges them into the release's
+  branch (refused on a conflict, never forced) and the suites run on the result; **Stop** ends the
+  run with nothing pushed. Ship checks again before pushing anything. The Ship and Try again merges
+  keep merge commits (`keep_merges: true`), so production's commits brought in stay ancestors even
+  when another run moved the local work branch meanwhile.
 - **Stopping halfway**: a work branch that moved since the check (`moved`), a refused push
-  (`push_refused`: production protected) or a diverged pair (`diverged`) leaves both branches as
-  they were and nothing tagged. A restart finds production already at the commit and only tags; a
-  second Ship does nothing.
+  (`push_refused`), a pull request waiting (`pull_request`) or a diverged pair (`diverged`) leaves
+  production as it was and nothing tagged. A restart finds production already at the commit and
+  only tags; a second Ship does nothing.
+
+```
+ Two branches, a version going up
+
+ 1 release run   ─► version + notes on work ─► suites ─► Ship gate: "N commits go up to <production>"
+ 2 Ship          ─► check production and the tag ─► push work ─► merge (or pull request) ─► tag
+ 3 pull request  ─► merged by the team ─► Try again ─► tag only
+```
 
 Full Git Flow (a `release/x` branch, its fixes going back) is not supported yet.

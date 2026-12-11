@@ -99,7 +99,7 @@ kind: Workflow
 metadata:
   name: Release
   version: 0.1.0
-  description: Checks what merged locally since the last release with the project's whole unit suite and whole E2E suite (no agent while they are green; a regression goes to the developer with the history since the last release), then you Ship (push the local base, tag, optional build) or Hold. Nothing is pushed without your Ship.
+  description: Checks what merged locally since the last release with the whole unit and E2E suites, then you Ship it to production or Hold.
   tags: [release, test, e2e, regression, local, worktree]
   # Dashboard category: plan (Plan & Design), build (Code & Build) or monitor (Monitor & Improve).
   category: build
@@ -110,7 +110,7 @@ inputs:
     label: "Task"
     type: string
     required: true
-    default: "Check the release: the whole unit suite and the whole E2E suite, then Ship or Hold."
+    default: "Check the release: whole unit and E2E suites, then Ship or Hold."
     description: What this release run is for (e.g. the release it checks). A roadmap's cut line fills it.
   version:
     label: "Version"
@@ -138,7 +138,14 @@ inputs:
     label: "Production branch"
     type: string
     default: ""
-    description: "#588: the project's production branch, when it has two (Project settings). On Ship the base branch is pushed, then exactly the checked commit goes up to this branch (never forced) and the tag is put there. Empty: one branch, as today."
+    description: "The project's production branch, when it has two (Project settings): Ship takes the checked commit up to it (never forced) and tags it there. Empty: one branch."
+  production_landing:
+    label: "Production landing"
+    type: string
+    enum: [merge, pull_request]
+    options: { merge: "Merge", pull_request: "Pull request" }
+    default: merge
+    description: "How a version goes up to the production branch: merge (a protected branch refusing the push gets a pull request) or pull_request (a team working by pull request). The tag goes on once it landed."
   unit_command:
     label: "Unit test command"
     group: Tests
@@ -363,7 +370,7 @@ agents:
 
 groups:
   - name: Regression
-    steps: [version, notes, unit, e2e, exploratory, suite_blocked, secret_scan, secret_found, secret_scan_error]
+    steps: [version, production_diverged, notes, unit, e2e, exploratory, suite_blocked, secret_scan, secret_found, secret_scan_error]
   - name: Fix
     steps: [triage, fix_tests, fix, regression_failed]
   - name: Ship
@@ -383,8 +390,40 @@ steps:
     product: "{{ inputs.product }}"
     branch: "release-fix-{{ run_id }}"
     transitions:
+      # #588: production changed by hand (commits on origin/<production> the run's branch lacks) is said before the
+      # suites
+      - when: "inputs.production_branch and inputs.production_branch != inputs.base_branch and (worktree_dir | git_only_on('origin/' ~ inputs.production_branch))"
+        goto: production_diverged
       - when: "true"
         goto: notes
+
+  # #588: the production branch has commits the work branch has not (somebody changed it by hand). Said before
+  # anything runs, never overwritten nor forced: bring them into the release (a merge on the run's branch, refused
+  # when it conflicts; the suites then run on it and Ship merges it into the local work branch), or stop.
+  - id: production_diverged
+    display: Production changed
+    type: human_approval
+    recommend: "bring: {% filter translated('engine.release_diverged_recommend') %}bring them, so the version holds what production already has.{% endfilter %}"
+    summary: "{% filter translated('engine.release_diverged_summary', { production: inputs.production_branch, base: inputs.base_branch }) %}{{ inputs.production_branch }} has commits {{ inputs.base_branch }} has not.{% endfilter %}"
+    message: |
+      {{ inputs.production_branch }} was changed outside the work branch: these commits are on origin/{{ inputs.production_branch }} and not on {{ inputs.base_branch }}.
+      {{ worktree_dir | git_only_on('origin/' ~ inputs.production_branch) }}
+      Bring them: merge origin/{{ inputs.production_branch }} into the release's branch (nothing is pushed now; a conflict changes nothing and says so), then the suites run on it and Ship takes it to {{ inputs.base_branch }} and {{ inputs.production_branch }}.
+      Stop: end the run; nothing is merged, pushed or tagged.
+    choices:
+      - { id: bring, label: "Bring them", label_key: engine.release_diverged_bring, help: "Merges them into the release's branch, never forced; the suites run on the result.", help_key: engine.release_diverged_bring_help }
+      - { id: stop, label: Stop, label_key: engine.release_diverged_stop, help: "Ends the run: nothing is merged, pushed or tagged.", help_key: engine.release_diverged_stop_help }
+    transitions:
+      - when: "choice == 'bring'"
+        action: "git merge-tree --write-tree HEAD origin/{{ inputs.production_branch | shell_quote }} && git merge --no-edit -m {{ ('Merge ' ~ inputs.production_branch ~ ' into ' ~ inputs.base_branch) | shell_quote }} origin/{{ inputs.production_branch | shell_quote }}"
+        goto: notes
+        on_error: production_diverged
+        max_visits: 3
+        on_exhausted: end
+        status: failed
+      - when: "choice == 'stop'"
+        goto: end
+        status: cancelled
 
   # #224: the product's release notes, a new section of each of its `changelog` files (the source and its
   # translations), drafted from what the version step read before its command consumed the changesets:
@@ -854,19 +893,22 @@ steps:
       Not on origin yet:
       {{ worktree_dir | git_commits('origin/' ~ inputs.base_branch) }}
       The release history's notes are in Code & Build › Releases: edit them there before you ship.{% if steps.notes.output.written %} The changelog section above is committed on `release-fix-{{ run_id }}`: to change it before it ships, Hold, commit your edit of {{ steps.notes.output.files | join(', ') }} on that branch and resume the run from this gate.{% endif %}
-      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take exactly that commit up to {{ inputs.production_branch }} (never forced: a {{ inputs.production_branch }} changed by hand is said, not overwritten){% endif %} and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %} on {{ inputs.production_branch }}{% endif %}{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
+      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}, open a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }} with exactly that commit (the run then waits: merge it and Try again){% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take exactly that commit up to {{ inputs.production_branch }} (never forced: a {{ inputs.production_branch }} changed by hand is said, not overwritten){% endif %} and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %} on {{ inputs.production_branch }}{% endif %}{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
       Hold: end the run; nothing is pushed or tagged{% if branch_has %} (the branch keeps {{ branch_has }}: resume the run from this gate to ship it later){% endif %}.
     diff_base: "{{ inputs.base_branch }}"
     choices:
-      - { id: ship, label: Ship, label_key: engine.release_ship_ship, help: "{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the local {{ inputs.base_branch }}, takes that commit up to {{ inputs.production_branch }} and tags it there; the release's issues become Released.{% else %}Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.{% endif %}", help_key: "{{ 'engine.release_ship_ship_production_help' if (inputs.production_branch and inputs.production_branch != inputs.base_branch) else 'engine.release_ship_ship_help' }}", help_params: { base: "{{ inputs.base_branch }}", production: "{{ inputs.production_branch }}" } }
+      - { id: ship, label: Ship, label_key: engine.release_ship_ship, help: "{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}Pushes the local {{ inputs.base_branch }} and opens a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }}; once it is merged, Try again tags {{ inputs.production_branch }}.{% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the local {{ inputs.base_branch }}, takes that commit up to {{ inputs.production_branch }} and tags it there; the release's issues become Released.{% else %}Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.{% endif %}", help_key: "engine.release_ship_ship_help{{ ('_pull_request' if inputs.production_landing == 'pull_request' else '_production') if (inputs.production_branch and inputs.production_branch != inputs.base_branch) else '' }}", help_params: { base: "{{ inputs.base_branch }}", production: "{{ inputs.production_branch }}" } }
       - { id: hold, label: Hold, label_key: releases.hold, help: "Ends the run: nothing is pushed or tagged. Stages after the roadmap's cut line keep waiting.", help_key: engine.release_ship_hold_help }
     transitions:
       # the worktree has commits the local base has not (a fix of any round): they are what the
       # suites passed on, so they merge before the push
       # #630: with release_ci wait, the run then waits for the release CI the tag starts (release_ci)
+      # #588 keep_merges: a local base that moved meanwhile is merged into the branch, never rebased:
+      # a rebase would replay the production commits "Bring them" merged as copies (diverged again)
       - when: "choice == 'ship' and inputs.release_ci == 'wait' and (worktree_dir | git_commits(inputs.base_branch))"
         merge: local
-        ship: &ship { tag: "{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}", build: "{{ inputs.build_command }}", production: "{{ inputs.production_branch }}" }
+        keep_merges: true
+        ship: &ship { tag: "{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}", build: "{{ inputs.build_command }}", production: "{{ inputs.production_branch }}", landing: "{{ inputs.production_landing }}" }
         goto: release_ci
         on_error: ship_failed
       - when: "choice == 'ship' and inputs.release_ci == 'wait'"
@@ -875,6 +917,7 @@ steps:
         on_error: ship_failed
       - when: "choice == 'ship' and (worktree_dir | git_commits(inputs.base_branch))"
         merge: local
+        keep_merges: true
         ship: *ship
         goto: end
         on_error: ship_failed
@@ -891,7 +934,8 @@ steps:
     display: Ship failed
     type: human_approval
     recommend: "retry: {% filter translated('engine.release_ship_failed_recommend') %}part of the release is out; trying again finishes the rest.{% endfilter %}"
-    summary: "{% filter translated('engine.release_ship_failed_summary') %}The release was not shipped completely.{% endfilter %}"
+    # #588: a version waiting for its pull request to production is an expected stop, said as such
+    summary: "{% if action_error and action_error.code == 'pull_request' %}{% filter translated('engine.release_ship_waits_pull_request_summary', { production: inputs.production_branch }) %}The version waits for its pull request to {{ inputs.production_branch }}: merge it, then Try again.{% endfilter %}{% else %}{% filter translated('engine.release_ship_failed_summary') %}The release was not shipped completely.{% endfilter %}{% endif %}"
     message: |
       The release was not shipped completely: {{ action_error.message if action_error else 'unknown error' }}
       Try again: {% if worktree_dir | git_commits(inputs.base_branch) %}merge the run's branch ({{ (['the version commit, ' ~ steps.version.output.change] if steps.version.output.written else []).concat(['the fix'] if steps.fix.visits else []) | join(' and ') or 'its commits' }}) into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }}{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take it up to {{ inputs.production_branch }}{% endif %} and the tag again (what already went out is kept: a {{ inputs.production_branch or inputs.base_branch }} already at the release's commit only gets the tag){% if inputs.build_command %}, then the build{% endif %}.
@@ -903,6 +947,7 @@ steps:
       # the fix is not merged yet (the merge itself failed)
       - when: "choice == 'retry' and inputs.release_ci == 'wait' and (worktree_dir | git_commits(inputs.base_branch))"
         merge: local
+        keep_merges: true
         ship: *ship
         goto: release_ci
         on_error: ship_failed
@@ -912,6 +957,7 @@ steps:
         on_error: ship_failed
       - when: "choice == 'retry' and (worktree_dir | git_commits(inputs.base_branch))"
         merge: local
+        keep_merges: true
         ship: *ship
         goto: end
         on_error: ship_failed
@@ -936,8 +982,8 @@ steps:
       interval: 1m
       max_duration: 1h
     prompt: |
-      Ship pushed the local {{ inputs.base_branch }} and the tag `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`.
-      Check the CI runs that tag (or that push) started on the remote: running or not started → pending;
+      Ship pushed the local {{ inputs.base_branch }}{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}, took that commit up to {{ inputs.production_branch }} (the project's own automation may publish on that push){% endif %} and the tag `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`.
+      Check the CI runs that tag (or those pushes) started on the remote: running or not started → pending;
       a failure → failed with failure_log (job, step, error, probable cause); every run passed → success;
       no CI at all for the tag → success with a failure_log saying so. Never push, tag or edit files.
     output_schema:

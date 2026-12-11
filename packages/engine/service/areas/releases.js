@@ -79,7 +79,10 @@ const { git } = require('../../engine/worktree');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const { withReleaseVersionBack } = require('../../domains/roadmap/roadmap-release-remove');
 const runs = require('../../domains/run/runs');
-const { withProjectParams } = require('../seed-runs');
+const {
+  runDefaultsNow,
+  withProjectParams,
+} = require('../seed-runs');
 const { isRelease } = require('@craftorio/shared/roadmap-model');
 
 const RELEASE_WORKFLOW = 'release.yaml';
@@ -544,15 +547,30 @@ module.exports = (ctx) => {
       // #46: the screen and the cut line release the main product
       ...(products.length > 1 ? { product: releases.mainProduct(products).id } : {}),
     };
+    Object.assign(inputs, projectReleaseInputs(wf, project, base, inputs));
+    return Object.fromEntries(Object.entries(inputs).filter(([k]) => wf.inputs?.[k]));
+  }
+
+  // releaseInputs' inputs read from the project: the base, the production branch and its landing (#588), the folder
+  function projectReleaseInputs(wf, project, base, taken) {
+    /** @type {Record<string, string>} */
+    const inputs = {};
     for (const [k, def] of Object.entries(wf.inputs || {})) {
-      if (k in inputs) continue;
+      if (k in taken) continue;
       if (/^base(_branch)?$/.test(k)) { if (base) inputs[k] = base; } else if (k === 'production_branch') {
-        // #588: a version of a two-branch project goes up to its production branch; one branch: as today
-        const branches = projectBranches(project, { manifest: readManifest(project.folder) });
+        // #588: a version of a two-branch project goes up to its production branch; one branch: as today. `base`:
+        // the work branch already resolved (an empty Base branch is the repository's default branch)
+        const branches = projectBranches(project, { manifest: readManifest(project.folder), base });
         if (branches.twoBranches) inputs[k] = branches.production;
+      } else if (k === 'production_landing') {
+        // #588: a team working by pull request (Remote or Fork mode) takes a version up by a pull request; else a
+        // merge (a protected production refusing it opens the pull request too, release-production.js); the mode as a
+        // run's start reads it (runDefaultsNow: the owner's setting, the wizard's pick, the saved profile)
+        const { mode } = runDefaultsNow(ctx, project);
+        if (mode === 'remote' || mode === 'fork') inputs[k] = 'pull_request';
       } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
     }
-    return Object.fromEntries(Object.entries(inputs).filter(([k]) => wf.inputs?.[k]));
+    return inputs;
   }
 
   // Starts the project's release run (one at a time). `simulated`: a simulation (nothing is run or
@@ -583,6 +601,11 @@ module.exports = (ctx) => {
     // #579: never the workflow's `main` by habit: with no branch set nor detected, the person is told
     if (!from && wf.inputs?.base_branch && project.folder && fs.existsSync(path.join(project.folder, '.git'))) throw clientError(noBaseBranch(project));
     const own = releaseInputs(wf, project, name, from);
+    // #588: production as origin has it now, so the run's first gate sees a production changed by hand
+    // (best effort: offline, the Ship's own fetch says it)
+    if (own.production_branch && !simulated && project.folder) {
+      await git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${own.production_branch}:refs/remotes/origin/${own.production_branch}`], project.folder, { timeout: 60e3, auth: true }).catch(() => null);
+    }
     const computed = Object.keys(own).filter((k) => DETECTED_RELEASE_INPUTS.includes(k));
     const run = Object.fromEntries(Object.entries(own).filter(([k]) => !computed.includes(k)));
     const inputs = withProjectParams(ctx, { file: RELEASE_WORKFLOW, inputs: own, projectId: project.id, run, computed, notices });

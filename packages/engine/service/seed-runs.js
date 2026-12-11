@@ -36,7 +36,12 @@ const runDefaults = require('../domains/project/project-run-defaults');
 const { samePath } = require('../domains/machine/platform-paths');
 const simulation = require('../engine/simulation');
 const { loadWorkflow } = require('../engine/workflow');
-const { noBaseBranch, projectBaseBranchNow, projectBranches } = require('../domains/project');
+const {
+  noBaseBranch,
+  projectBaseBranchNow,
+  projectBranches,
+  runBranches,
+} = require('../domains/project');
 const { clientError, gitOut, requireId } = require('./common');
 
 const TOOL_TIMEOUT_MS = 10 * 60e3;
@@ -193,9 +198,32 @@ function runDefaultsNow(ctx, project) {
 function runStartDefaults(ctx, project) {
   const defaultBranch = project?.folder ? projectBaseBranchNow(project, gitOut) : null;
   const out = runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id), defaultBranch });
-  // #588: a two-branch project's production branch, for a workflow that declares it (fix.yaml's urgent fix)
-  const branches = projectBranches(project, { manifest: project?.folder ? readManifest(project.folder) : null });
+  // #588: a two-branch project's production branch, for a workflow that declares it (fix.yaml's urgent fix); the
+  // work branch the run defaults found (the saved profile before the repository's default branch)
+  const base = out.base_branch || defaultBranch;
+  const branches = projectBranches(project, { manifest: project?.folder ? readManifest(project.folder) : null, base });
   return branches.twoBranches ? { ...out, production_branch: branches.production } : out;
+}
+
+const isOn = (v) => v === true || v === 'true' || v === 'yes';
+
+// #588: a hotfix of a two-branch project in Local mode (a workflow declaring `work_branch`, fix.yaml) starts from the
+// production branch: base_branch becomes it, so every step merges, rebases and pushes there, and the work branch
+// moves to `work_branch`, the branch push_main brings the fix to (runBranches). Remote and Fork modes keep the work
+// branch (their pull request goes there): the log says so. Anything else: the inputs unchanged.
+function urgentFixBranches(read, inputs, notices) {
+  if (!read.wf.inputs?.work_branch || !isOn(inputs.hotfix)) return inputs;
+  // the run's own branches (typed or the project's): projectBranches' rule on them
+  const branches = projectBranches({ productionBranch: inputs.production_branch }, { base: inputs.base_branch });
+  if (!branches.twoBranches) return inputs;
+  const { work, production } = branches;
+  if ((inputs.mode || read.wf.inputs.mode?.default) !== 'local') {
+    if (Array.isArray(notices)) notices.push({ level: 'warn', message: `A hotfix in ${inputs.mode || 'this'} mode starts from ${work} and its pull request goes there, as a common fix: ${production} gets it with the next version. Local mode starts it from ${production}.` });
+    return inputs;
+  }
+  const { from, bringTo } = runBranches(branches, { urgent: true });
+  if (Array.isArray(notices)) notices.push({ level: 'info', message: `Hotfix: the run starts from ${from}, lands there and is then brought to ${bringTo}.` });
+  return { ...inputs, base_branch: from, work_branch: bringTo };
 }
 
 // #579: the run's log tells the person when its workflow starts from a base branch nobody set or detected
@@ -226,7 +254,7 @@ function withProjectDefaults(ctx, { file, inputs, projectId, notices = null }) {
   const out = { ...inputs };
   for (const [k, v] of Object.entries(values)) if (sources[k] === 'project') out[k] = v;
   warnNoBase(read, out, detected, notices);
-  return overlayParams(read, { file, inputs: out, typed, detected, notices });
+  return urgentFixBranches(read, overlayParams(read, { file, inputs: out, typed, detected, notices }), notices);
 }
 
 /**

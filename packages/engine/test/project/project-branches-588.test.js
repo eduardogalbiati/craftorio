@@ -47,6 +47,14 @@ test('#588 projectBranches: a work branch named develop with no production setti
 
 // ---- runBranches ----------------------------------------------------------------------------------
 
+test('#588 projectBranches: an empty Base branch pairs the repository\'s default branch with the production setting', () => {
+  assert.deepEqual(load().projectBranches({ runDefaults: {}, productionBranch: 'prod' }, { base: 'trunk' }), { work: 'trunk', production: 'prod', twoBranches: true });
+});
+
+test('#588 projectBranches: an empty Base branch whose default branch is production is one branch', () => {
+  assert.deepEqual(load().projectBranches({ runDefaults: {}, productionBranch: 'main' }, { base: 'main' }), { work: 'main', production: 'main', twoBranches: false });
+});
+
 test('#588 runBranches: a normal run starts from and lands on the work branch', () => {
   assert.deepEqual(load().runBranches({ work: 'hml', production: 'prod', twoBranches: true }), { from: 'hml', to: 'hml', bringTo: null });
 });

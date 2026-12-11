@@ -221,6 +221,12 @@ async function withQuota(result, t, quota, visibility) {
 // a CLI's text output (#402: a job's log or trace; machine-actions.js prCommand: a merge, a close, a re-run) →
 // { exit_code, output (its last `keep` characters) }; never throws. The platform tokens pass (#470); a failed check's
 // log may be megabytes (#229): a large buffer, not execFile's 1 MB
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {{ cwd?: string, signal?: AbortSignal, timeout?: number, keep?: number }} [o]
+ * @returns {Promise<{ exit_code: number|null, output: string }>}
+ */
 function runText(cmd, args, { cwd, signal, timeout = 60000, keep = 8000 } = {}) {
   const { file } = resolveCommand(cmd) || {};
   if (!file) return Promise.resolve({ exit_code: 127, output: `${cmd} is not installed` });

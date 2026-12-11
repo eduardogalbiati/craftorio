@@ -248,6 +248,7 @@ const CHECKED = [
   'packages/engine/engine/run/secret-scan-step.js',
   'packages/engine/engine/run/sessions.js',
   'packages/engine/engine/run/setup.js',
+  'packages/engine/engine/run/ship-transition.js',
   'packages/engine/engine/run/start-then.js',
   'packages/engine/engine/run/step-registry.js',
   'packages/engine/engine/run/steps.js',

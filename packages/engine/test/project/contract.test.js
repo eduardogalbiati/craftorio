@@ -28,6 +28,8 @@ test('#178 the project entry keeps its contract', async (t) => {
     noBaseBranch: { args: [{ name: 'Demo' }] },
     projectBaseBranch: { args: [{ runDefaults: { base_branch: 'develop' }, folder: repo }] },
     projectBaseBranchNow: { args: [{ folder: repo }, () => null] },
+    projectBranches: { args: [{ runDefaults: { base_branch: 'develop' } }, { manifest: { branches: { work: 'develop', production: 'main' } } }] },
+    runBranches: { args: [{ work: 'develop', production: 'main', twoBranches: true }, { urgent: true }] },
     projectPlatformOf: { args: [{ repo: 'https://gitlab.com/o/r' }] },
     readManifest: { args: [repo] },
     readProject: { args: [projects, 'demo'] },

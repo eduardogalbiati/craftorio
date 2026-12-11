@@ -308,6 +308,8 @@
     entry('steps[].transitions[].ship.tag', 'all', 'non-blank value', 'transition ship needs a tag (ship: { tag: "{{ inputs.version }}" }).', { template: true, required: true }),
     // #588: the production branch a version goes up to after the work branch is pushed ('' : one branch, as today)
     entry('steps[].transitions[].ship.production', 'all', 'text', 'transition ship.production must be a string (the production branch, a template).', { template: true }),
+    // #588: how that version lands on production (release-production.js landingMethod; empty: merge)
+    entry('steps[].transitions[].ship.landing', 'all', 'one of', 'transition ship.landing must be merge or pull_request (a template).', { values: ['merge', 'pull_request'], template: true }),
     // #470 (SEC-5): variables passed to agents and commands beyond the allowlist (packages/engine/engine/child-env.js)
     entry('env.passthrough', WORKFLOW, 'variable names', 'env.passthrough must be a non-empty list of variable names.'),
     entry('orchestrator.limits.max_total_context', WORKFLOW, 'token count', 'orchestrator.limits.max_total_context must be a token count such as 20M.', { template: true, present: 'set' }),

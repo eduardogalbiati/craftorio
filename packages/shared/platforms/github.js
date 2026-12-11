@@ -254,6 +254,8 @@
     // #810: the merge from the app is always a merge commit (never --squash / --rebase / --auto); admin ignores
     // the branch protection (the account's permission is checked before), deleteBranch the project's setting
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`, '--merge', ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),
+    // #588: a version's pull request from the work branch to the production branch, run in the clone (its origin)
+    requestCreateCommand: ({ head, base, title, body = '' }) => cmd(['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body]),
     // #422: the run's auto-merge, with the project's method (squash | merge | rebase, anything else a squash);
     // native: the repository's own auto-merge (--auto, merges once the checks pass). Never --admin.
     autoMergeCommand: (t, { method = 'squash', native = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`,

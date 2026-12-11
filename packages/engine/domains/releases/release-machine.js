@@ -16,7 +16,10 @@ const {
   writeReleaseNotes,
   writeReleaseVersion,
 } = require('./releases');
-const { bringBack, shipVersion } = require('./release-production');
+const {
+  bringFix,
+  shipVersion,
+} = require('./release-production');
 
 // the real adapter's operations; runCommand: the adapter's command runner (a transition's action, #470)
 /** @param {{ runCommand: (cmd: string, opts?: any) => Promise<any> }} helpers */
@@ -24,15 +27,15 @@ function real({ runCommand }) {
   return {
     // #588: a two-branch project ships the work branch's commit up to its production branch (shipVersion)
     /** @param {any} opts */
-    ship: ({ repo, base, tag, expect, production }) => (production && production !== base
-      ? shipVersion({ repo, base, production, tag, expect })
+    ship: ({ repo, base, tag, expect, production, landing }) => (production && production !== base
+      ? shipVersion({ repo, base, production, tag, expect, landing })
       : shipRelease({ repo, base, tag, expect })),
     // #861: a Local run's push_main pushes the local base (a local-folder origin: fast-forwarded there)
     /** @param {any} opts */
     pushBase: ({ repo, base }) => pushBase({ repo, base }),
-    // #588: push_main's `bring_to`, an urgent fix pushed to production brought to the work branch
+    // #588: a Local hotfix merged into the local production branch brought to the local work branch (pushed with it)
     /** @param {any} opts */
-    bringBack: ({ repo, from, to }) => bringBack({ repo, from, to }),
+    bringFix: ({ repo, from, to, push }) => bringFix({ repo, from, to, push }),
     // #467: after that push, the run's issues still open closed with a comment naming the commit (the platform's own
     // close given 10 s first)
     /** @param {any} o */
@@ -52,7 +55,7 @@ function simulated() {
   return {
     ship: () => Promise.resolve({ skipped: true, output: '[mock] release not pushed, not tagged' }),
     pushBase: () => Promise.resolve({ skipped: true, pushed: false, commits: [], output: '[mock] local base not pushed' }),
-    bringBack: () => Promise.resolve({ brought: false, commit: null, skipped: true }),
+    bringFix: () => Promise.resolve({ brought: false, commit: null, skipped: true }),
     closeLeftOpen: () => Promise.resolve({ closed: [], already: [], failed: [], skipped: '[mock] no issue closed' }),
     // runs and writes nothing: say what a real run would set
     /** @param {any} opts */

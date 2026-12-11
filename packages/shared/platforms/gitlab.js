@@ -207,6 +207,8 @@
     // the approval rules (admin → null)
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => (admin ? null
       : cmd(['mr', 'merge', String(t.id), '--repo', `https://${t.host}/${t.repo}`, '--yes', ...(deleteBranch ? ['--remove-source-branch'] : [])])),
+    // #588: a version's merge request from the work branch to the production branch, run in the clone (its origin)
+    requestCreateCommand: ({ head, base, title, body = '' }) => cmd(['mr', 'create', '--source-branch', head, '--target-branch', base, '--title', title, '--description', body, '--yes']),
     // #422: the run's auto-merge, with the project's method (squash → --squash, rebase → --rebase, merge: neither;
     // anything else a squash); native: merge when the pipeline succeeds (--auto-merge)
     autoMergeCommand: (t, { method = 'squash', native = false } = {}) => cmd(['mr', 'merge', String(t.id), '--repo', `https://${t.host}/${t.repo}`, '--yes',

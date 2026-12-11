@@ -36,7 +36,8 @@ Feature: Releases
   # branch when the project sets one, else its work (base) branch. The demo project sets neither, so the release's
   # base is the workflow's default, "main" (workflows/release.yaml base_branch). Budget (build/releases): stepDefinitions
   # raised 96 -> 97 for #588, the suite was at its limit: +1 phrase no existing one says (what goes up and the
-  # target branch, one definition for both). Scenarios stay 22: this scenario was extended, none added.
+  # target branch, one definition for both). The scenarios budget (23) is unchanged and the suite still has 22: this
+  # scenario was extended, none added.
   @issue-260 @issue-588
   Scenario: A release run waits at the Ship gate offering Ship and Hold
     Given the app is open

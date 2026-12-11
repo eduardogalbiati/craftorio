@@ -12,9 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const I18n = require('@craftorio/shared/i18n');
-const { engineGitEnv, withSafeGit } = require('../engine-git');
 const { sleep } = require('../providers');
 const { parseTarget } = require('../probes');
 const { ciTriggerMethods } = require('../ci-triggers');
@@ -28,6 +26,7 @@ const { decisionKey } = require('./outputs');
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
+const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
 const { waitProbeMethods } = require('./wait-probe');
 
 // `wait:` on a /loop step: between the agent's turns the engine checks the PR/MR or the CI run itself
@@ -677,50 +676,6 @@ const methods = {
     return `${st.blocked.count} iterations in a row blocked (the agent ${why}, ${tools.denials} refused in the last one)`;
   },
 
-  // What a `ship:` transition needs before it does anything, its `merge: local` included (#260). Only
-  // the owner's own answer ships: a gate answered by anything else (the supervisor, a timeout,
-  // --auto-approve) ends the run as failed (`fatal`: no `on_error` gate to try it again). And the
-  // local base must still be what the suites ran on: when it moved (another run merged meanwhile), the
-  // release would hold commits nobody checked, so the transition fails (to its `on_error`).
-  // A simulated run (its machine adapter) has no guard: nothing ships.
-  shipGuard(step) {
-    this.machine.guardShip(() => {
-      const by = this.ctx.steps[step.id]?.answeredBy;
-      if (by !== 'user') throw Object.assign(new Error(`ship: only the owner's own answer at the gate ships a release (${step.id} was answered by ${by || 'nobody'}); nothing was merged or pushed.`), { fatal: true });
-      const wt = this.worktree;
-      if (!wt) throw new Error('ship needs the run\'s git worktree (orchestrator.worktree on a git repository).');
-      try {
-        execFileSync('git', withSafeGit(['merge-base', '--is-ancestor', `refs/heads/${wt.base}`, 'HEAD']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, windowsHide: true, timeout: 10000, stdio: 'ignore' });
-      } catch {
-        throw new Error(`ship: the local ${wt.base} has commits this run did not check (it moved since the suites ran). Stop this run and check the release again; nothing was merged or pushed.`);
-      }
-    });
-  },
-
-  // The `ship: { tag, build? }` transition (#260, the release workflow's Ship), after `shipGuard` and
-  // the transition's merge: pushes the local base to origin, never forced, and tags that commit
-  // (shipRelease in packages/engine/domains/releases/releases.js), which must be the worktree's (what the suites ran on). A
-  // simulation pushes nothing. A failure (origin moved, the tag exists elsewhere) goes to the
-  // transition's `on_error`, like a failed merge.
-  async shipRelease(step, ship, scope) {
-    const tag = render(String(ship.tag), scope).trim();
-    // #588: `production:` the project's production branch (a template; empty or the base: one branch, as before)
-    const production = ship.production ? render(String(ship.production), scope).trim() : '';
-    const wt = this.worktree;
-    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}) });
-    if (r.skipped) {
-      this.emitEvent('action.executed', { command: `ship: ${tag}`, skipped: true, output: r.output });
-      this.ctx.release = { tag, simulated: true, ...(production ? { production } : {}) };
-      return;
-    }
-    const to = r.production ? { production: r.production } : {};
-    this.emitEvent('release.shipped', { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, commits: r.commits.length, issues: r.issues });
-    this.ctx.release = { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, issues: r.issues };
-    // `build:` an optional command run once the release is out (a template; empty: none)
-    const build = ship.build ? render(String(ship.build), scope).trim() : '';
-    if (build) await this.runAction(build);
-  },
-
   // The `merge: local` transition (local workflows): fast-forwards the local base to the run's
   // branch, rebasing it first when the base moved; see mergeLocally in packages/engine/engine/worktree.js.
   // A failure (conflict, uncommitted changes where the base is checked out) fails the run with
@@ -761,7 +716,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods);
+Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods);
 
 // #809: how often the PR monitor reads its PR/MR: about once a minute, every 5 minutes once nothing
 // changed for a day (a PR waiting for days is not read 1440 times a day)

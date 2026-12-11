@@ -60,7 +60,7 @@ Agents: e2e_runner, developer, reviewer.
 
 ### Release
 
-Checks what merged locally since the last release with the whole unit suite and the whole E2E suite (no agent while they are green; a regression goes to the developer), then you Ship (push the local base, tag, optional build) or Hold. Nothing is pushed without your Ship.
+Checks what merged locally since the last release with the whole unit and E2E suites (no agent while they are green; a regression goes to the developer), then you Ship or Hold. Ship takes the version up to the production branch and tags it there (a project with one branch: pushes the local base and tags it). Nothing goes out without your Ship.
 
 Agents: developer, reviewer.
 

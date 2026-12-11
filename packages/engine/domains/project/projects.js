@@ -66,6 +66,7 @@ const {
   parsePrReview,
   readManifest,
 } = require('./project-manifest');
+const { cleanBranch } = require('./project-branches');
 const {
   fits,
   savedKind,
@@ -481,11 +482,6 @@ const cleanLocalPreview = (v) => cleanConfig(v);
 
 // #745: a known platform's id (github, gitlab), else null
 const cleanPlatform = (v) => findPlatform(v)?.id || null;
-// #588: a branch name git accepts, trimmed, else null
-const cleanBranch = (v) => {
-  const s = String(v ?? '').trim();
-  return s && require('../../engine/base-ref').validBranchName(s) ? s : null;
-};
 // #738: the owner's fork of the repository (Fork + PR): { url (origin), upstream (the original), dependentPr? },
 // null: none. dependentPr: how a dependent roadmap item's PR opens, 'wait-and-rebase' (default, not stored)
 // or 'depends-on' (at once, "Depends on #<parent's PR>")
