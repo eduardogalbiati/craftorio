@@ -33,7 +33,9 @@ Craftorio itself lives here, and Craftorio's own runs read it through `AGENTS.md
   in the scratch workspace; it waits for the machine's screenshot slot. Demo data at real scale comes
   from `largeProjectFixture` (`scripts/screenshot/helpers.js`). A UI smoke check: `scripts/smoke.js`.
 - E2E: `npm run test:e2e` runs `scripts/e2e.js`; a release passes `--all-lanes` to it (every lane of
-  `e2e-suites.json`). Mock runs: `npm run run -- --file <workflow> --mock --auto-approve …`
+  `e2e-suites.json`; the run defaults pick every lane for this runner, from any start). An E2E scenario
+  that starts a workflow names it from `features/support/workflows.js`, never a retired alias of
+  `packages/shared/default-workflow.js` (`packages/shared/test/e2e-workflow-names.test.js`). Mock runs: `npm run run -- --file <workflow> --mock --auto-approve …`
   (`scripts/run.js`).
 - The agent reporter for node:test: `node --test --test-reporter=./scripts/test-reporter-agent.js <path>`.
 

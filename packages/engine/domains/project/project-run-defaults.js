@@ -16,7 +16,8 @@
 //   check_command: the `check` script, else the linter and type checker found in the folder) and
 //   check_rewrites (those it does not run because they rewrite files: { name, why }), e2e_tests, e2e_command,
 //   e2e_selection (#571: always `full`, the whole suite; `changed` / `smoke` and suite_scope's `module` /
-//   `affected` only from a saved setting, never from a map file found in the project), ui_folders, screenshots, steps_folders and
+//   `affected` only from a saved setting, never from a map file found in the project), ui_folders, screenshots, steps_folders,
+//   e2e_lanes (#580: `all` only for Craftorio's own E2E runner, ownE2eRunner; the key is absent otherwise) and
 //   the project's kind (backend / frontend / full-stack; #84: docs, no code; #141: npm workspaces' package.json
 //   read too, a desktop shell (electron, tauri, nw) or a main/bin entry starting a Node http server is a server). No Node assumption: an `npm …` command only
 //   when the project's package.json has that script; no E2E unless an E2E suite was found (and the
@@ -54,6 +55,7 @@ const { foundChecks } = require('../../engine/check-tools');
 const { workspaceFolders } = require('./npm-workspaces');
 const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
 const { hasTestFiles } = require('../../engine/test-paths');
+const { packageScript } = require('../../engine/package-script');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
 const { findUiFolders, readSmall } = require('../../engine/project-pages');
@@ -91,6 +93,16 @@ const exists = (folder, rel) => { try { return fs.existsSync(path.join(folder, r
 
 /** #218: whether the project maps its screens to E2E suites (e2e-suites.json): its E2E command knows --changed / --all-lanes. */
 const hasE2eSuites = (folder) => !!folder && exists(folder, 'e2e-suites.json');
+
+// #218: --all-lanes is Craftorio's own E2E runner's option; #580: only a test:e2e script that runs that file, with
+// the file and an e2e-suites.json in the project, knows it: any other E2E command runs as is
+const OWN_E2E_RUNNER = 'scripts/e2e.js';
+const OWN_E2E_SCRIPT = new RegExp(`(^|\\s)node\\s+(\\./)?${OWN_E2E_RUNNER.replace('.', '\\.')}(\\s|$)`);
+/** #580: whether the project's E2E runner is Craftorio's own (scripts/e2e.js through test:e2e), the one that takes --all-lanes. */
+function ownE2eRunner(folder) {
+  if (!hasE2eSuites(folder) || !exists(folder, OWN_E2E_RUNNER)) return false;
+  return OWN_E2E_SCRIPT.test(String(packageScript('npm run test:e2e', folder) || ''));
+}
 
 // #141: desktop shells: their main process is the project's server side
 const DESKTOP_DEPS = [
@@ -288,6 +300,18 @@ function testsKindOf(folder, files = null) {
   return { tests: e2eCommand ? 'unit+e2e' : none ? 'none' : 'unit', testCommand, e2eCommand, files: listed };
 }
 
+/** runDefaultsWith's E2E, screenshot and UI folder defaults; no UI (backend, docs) turns them off. */
+function uiDefaults({ folder, facts, suite, noUi, unitOnly }) {
+  return {
+    ...e2eDefaults(suite, noUi || !suite || unitOnly),
+    ui_folders: noUi ? [] : facts.uiFolders,
+    screenshots: noUi ? 'off' : 'changed',
+    steps_folders: noUi ? [] : facts.stepsFolders,
+    // #580: every lane (release.yaml's e2e_lanes) only for Craftorio's own runner, from any start (run dialog, CLI)
+    ...(ownE2eRunner(folder) ? { e2e_lanes: 'all' } : {}),
+  };
+}
+
 /** projectRunDefaults with the repository's default branch already read (null: none); synchronous (scripts/run.js). */
 function runDefaultsWith({ project, profile = null, defaultBranch = null } = {}) {
   const folder = project?.folder || null;
@@ -315,10 +339,7 @@ function runDefaultsWith({ project, profile = null, defaultBranch = null } = {})
     check_command: str(p.checkCommand) || checkCommand(folder) || '',
     check_commands: checkCommands(folder),
     check_rewrites: checkCommand(folder) ? [] : foundChecks(folder).rewrites,
-    ...e2eDefaults(suite, noUi || !suite || p.tests === 'unit'),
-    ui_folders: noUi ? [] : facts.uiFolders,
-    screenshots: noUi ? 'off' : 'changed',
-    steps_folders: noUi ? [] : facts.stepsFolders,
+    ...uiDefaults({ folder, facts, suite, noUi, unitOnly: p.tests === 'unit' }),
   };
   const own = project?.runDefaults || {};
   for (const k of OVERRIDABLE) if (own[k] !== undefined && own[k] !== null) defaults[k] = own[k];
@@ -347,6 +368,7 @@ module.exports = {
   hasE2eSuites,
   KINDS,
   OVERRIDABLE,
+  ownE2eRunner,
   projectFacts,
   projectRunDefaults,
   resolveProjectInputs,

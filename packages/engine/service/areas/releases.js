@@ -61,7 +61,10 @@ const {
   projectBranches,
 } = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
-const { detectE2eCommand, hasE2eSuites } = require('../../domains/project/project-run-defaults');
+const {
+  detectE2eCommand,
+  ownE2eRunner,
+} = require('../../domains/project/project-run-defaults');
 const projects = require('../../domains/project/projects');
 const releases = require('../../domains/releases');
 const {
@@ -93,8 +96,6 @@ const CI_WORKFLOW = 'ci.yaml';
 const FETCH_EVERY_MS = 5 * 60 * 1000;
 // #267: the release inputs releaseInputs reads from the project's files (a detected value, not the run's own)
 const DETECTED_RELEASE_INPUTS = ['e2e_command', 'e2e_lanes', 'e2e_suite', 'exploratory_suite'];
-// #580 Craftorio's own E2E runner, the one command that knows --all-lanes
-const OWN_E2E_RUNNER = 'scripts/e2e.js';
 // #274: how often the screen's open reads the platform's releases again (a Refresh reads them at once), how long
 // it waits for them (then the tags alone, as offline), and how many merged PRs are looked for in the tags
 const PLATFORM_EVERY_MS = 10 * 60e3;
@@ -523,13 +524,11 @@ module.exports = (ctx) => {
     return listReleases({ projectId });
   }
 
-  // #218: --all-lanes is Craftorio's own runner's (scripts/e2e.js); #580: only a test:e2e script that runs that file,
-  // with the file and an e2e-suites.json in the project, gets every lane: any other E2E command runs as is
+  // #218: --all-lanes is Craftorio's own runner's; #580: only that runner gets every lane (ownE2eRunner, shared with
+  // the run defaults): any other E2E command runs as is
   function e2eLanesInput(wf, folder) {
     if (!wf.inputs?.e2e_lanes) return {};
-    const own = hasE2eSuites(folder) && fs.existsSync(path.join(folder, OWN_E2E_RUNNER))
-      && new RegExp(`(^|\\s)node\\s+(\\./)?${OWN_E2E_RUNNER.replace('.', '\\.')}(\\s|$)`).test(npmScript(folder, 'test:e2e') || '');
-    return { e2e_lanes: own ? 'all' : 'default' };
+    return { e2e_lanes: ownE2eRunner(folder) ? 'all' : 'default' };
   }
 
   // #500: the branch a release starts from: the project's default branch, as the project page and new runs read

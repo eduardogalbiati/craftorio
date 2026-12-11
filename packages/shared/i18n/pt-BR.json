@@ -11006,7 +11006,7 @@
   "workflow_texts.release_e2e_lanes_label": "Faixas E2E",
   "workflow_texts.release_e2e_lanes_opt_all": "Todas as faixas",
   "workflow_texts.release_e2e_lanes_opt_default": "Faixas padrão",
-  "workflow_texts.release_e2e_suite_desc": "Pule só num projeto sem suíte de ponta a ponta: aí a suíte unitária decide sozinha. A linha de corte de um roadmap a pula quando o projeto não tem o script test:e2e.",
+  "workflow_texts.release_e2e_suite_desc": "Pule só num projeto sem suíte de ponta a ponta: aí a suíte unitária decide sozinha. A linha de corte de um roadmap a pula quando o projeto não tem script E2E nem framework E2E (Playwright, Cypress).",
   "workflow_texts.release_e2e_suite_label": "Suíte E2E",
   "workflow_texts.release_e2e_suite_opt_run": "Rodar",
   "workflow_texts.release_e2e_suite_opt_skip": "Pular (o projeto não tem)",
