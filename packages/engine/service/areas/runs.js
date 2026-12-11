@@ -53,7 +53,7 @@ const { useRunComposition } = require('../../domains/run');
 const notifier = require('../../domains/workspace/notifications');
 const nightLimits = require('../../domains/night/night-limits');
 const machineProfile = require('../../domains/machine/machine-profile');
-const { createRunQueue } = require('../run-queue');
+const { createRunQueue, givesSlotBack } = require('../run-queue');
 const { createRunsOverview } = require('../runs-overview');
 const {
   commitIdentity,
@@ -691,9 +691,9 @@ module.exports = (ctx) => {
       const issues = ctx.withLocalRunIssues && Array.isArray(run.issues) ? ctx.withLocalRunIssues({ issues: run.issues }, run.projectId).issues : run.issues;
       ctx.notify(notifier.runNotice(ev, runInfo, { gateLink: ctx.phoneGateLink() }), { projectId: run.projectId, issue: issues?.map(issueLabel).join(', ') || null });
       if (ev.type === 'workflow.finished') afterRunFinished(run, ev);
-      // #423: a run that starts only waiting (its PR monitor, a human gate) gives its slot back: the roadmaps' next
+      // #423: a run that starts only waiting (run-queue.js givesSlotBack) gives its slot back: the roadmaps' next
       // items may start in its place, as after a run's end
-      if (ev.type === 'approval.requested' || (ev.type === 'step.started' && ev.step_type === 'pr_monitor')) dispatchSoon();
+      if (givesSlotBack(run, ev)) dispatchSoon();
     }
     adoptResumedRun(run, resume);
     run.start();

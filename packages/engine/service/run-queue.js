@@ -90,4 +90,15 @@ function createRunQueue({ active, onlyWaits, runLabel, ctx }) {
   };
 }
 
-module.exports = { createRunQueue };
+/**
+ * #423, #614: whether with this event the run starts only waiting and gives its slot back, so the roadmaps look for the
+ * next item: a human gate, its PR monitor, or the first read of its pull request's checks that keeps waiting (tests left
+ * to the pull request; `ciWait` is set right after it, transitions.js pollAgain, so it is empty only on the first one).
+ * @param {any} run
+ * @param {any} ev
+ */
+const givesSlotBack = (run, ev) => ev.type === 'approval.requested'
+  || (ev.type === 'step.started' && ev.step_type === 'pr_monitor')
+  || (ev.type === 'step.probe' && ev.probe === 'pr_checks' && ['poll', 'rerun'].includes(ev.action) && run.inputs?.tests_where === 'ci' && !run.ciWait);
+
+module.exports = { givesSlotBack, createRunQueue };
