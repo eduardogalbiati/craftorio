@@ -95,6 +95,13 @@ inputs:
     required: false
     default: docs/work
     description: The folder of the work items, relative to the documents repository (docs/work by default).
+  # #580 the Documents screen passes pt-BR when the person reads documents in it (Settings › Language › Documents)
+  docs_translation:
+    label: "Documents translation"
+    type: string
+    required: false
+    default: ""
+    description: pt-BR keeps a Português (Brasil) translation next to the document (also kept when the project's manifest declares it or the item has one).
   docs_branch:
     label: "Documents branch"
     type: string

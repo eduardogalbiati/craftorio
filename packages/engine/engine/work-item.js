@@ -11,7 +11,8 @@
 //   sdlc-record for an issue no plan path names, workflow.js); a local issue (L-12) never matches.
 // - listedIssues(text) (#290) → [{ repo, number }] a document's front matter lists (record-docs-step.js withStage).
 // - docsTranslation({ project, docs, folder, item, doc }) (#580) → the tag of the translation an item's documents keep
-//   (pt-BR, DOCS_TRANSLATION: declared in the manifest's `docs.translation`, or the item has one), else null.
+//   (pt-BR, DOCS_TRANSLATION: declared in the manifest's `docs.translation`, the person's documents language
+//   `wanted`, or the item has one), else null.
 // - issueKey(issue), sameIssue(a, b) (#312) → an issue's { repo, number } and findItemByIssue's matching rule
 //   (domains/releases/release-items.js: every initiative a shipped release holds an issue of).
 // @ts-check
@@ -109,14 +110,17 @@ const TRANSLATION = 'pt-BR';
  * manifest declares it (`docs: { translation: pt-BR }` in .craftorio/project.yaml) or the item already has a
  * `<name>.pt-BR.md` (`doc` given: that document's, else any of the item's). A project written in that language
  * keeps none. Read by write-doc's prompts (the `doc_translation` filter) and the Documents service (a new document).
- * @param {{ project?: string | null, docs?: string | null, folder?: string, item?: unknown, doc?: string }} where
- *   project: the product's checkout (its manifest); docs: the documents' repository (the project's own by default)
+ * @param {{ project?: string | null, docs?: string | null, folder?: string, item?: unknown, doc?: string, wanted?: unknown }} where
+ *   project: the product's checkout (its manifest); docs: the documents' repository (the project's own by default);
+ *   wanted: the documents language the person chose (Settings › Language › Documents): pt-BR keeps the translation
  * @returns {string | null}
  */
-function docsTranslation({ project = null, docs = null, folder = DOCS_FOLDER, item = null, doc = '' } = {}) {
+function docsTranslation({ project = null, docs = null, folder = DOCS_FOLDER, item = null, doc = '', wanted = null } = {}) {
   const manifest = projectDocument(project);
   // compared as Craftorio's language codes (Language.repositoryCode): `language: pt` is a pt-BR project
   if (Language.repositoryCode(String(manifest?.language || '')) === TRANSLATION) return null;
+  // the person reads documents in it (Settings › Language › Documents, the write-doc run's docs_translation input)
+  if (Language.repositoryCode(String(wanted || '')) === TRANSLATION) return TRANSLATION;
   const declared = manifest?.docs && typeof manifest.docs === 'object' ? /** @type {Record<string, unknown>} */ (manifest.docs).translation : null;
   if (Language.repositoryCode(String(declared || '')) === TRANSLATION) return TRANSLATION;
   const repo = docs || project;

@@ -169,9 +169,10 @@ module.exports = (ctx) => {
   // #580 how a new document of the project starts: with the pt-BR translation's skeleton only where the project keeps
   // one (docsTranslation: its manifest's docs.translation, or the item has one), else the source alone in the
   // project's language (pt-BR: the Portuguese section names)
-  function newDocShape(projectFolder, dir, { item, doc, folder }) {
+  // (`wanted`: the write-doc run's docs_translation input, the person's documents language)
+  function newDocShape(projectFolder, dir, { item, doc, folder, wanted = null }) {
     const project = projectFolder || dir;
-    const translated = !!docsTranslation({ project, docs: dir, folder, item });
+    const translated = !!docsTranslation({ project, docs: dir, folder, item, wanted });
     const lang = Language.repositoryCode(contentLanguage(project) || contentLanguage(dir) || '') || 'en';
     return { translated, lang };
   }
@@ -189,7 +190,7 @@ module.exports = (ctx) => {
     let fresh = false;
     try { docs.readDoc(dir, { item, doc, folder }); } catch {
       // #182 the run's prompts read <docs_folder>/<inputs.item>/: the folder is the item as given (whoever started the run dated it)
-      docs.createDoc(dir, { item, doc, title: r.inputs.title || item, exact: true, folder, ...newDocShape(r.inputs.project_path, dir, { item, doc, folder }) });
+      docs.createDoc(dir, { item, doc, title: r.inputs.title || item, exact: true, folder, ...newDocShape(r.inputs.project_path, dir, { item, doc, folder, wanted: r.inputs.docs_translation }) });
       fresh = true;
     }
     const base = gitOut(dir, ['rev-parse', 'HEAD']);
