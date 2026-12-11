@@ -232,7 +232,12 @@ Feature: Projects, a screen of the menu with a page per project
   # wrap instead of shrinking).
   # #573: a Local run keeps the merged base local unless the project turns the push on: "Push after the merge"
   # defaults to "Keep it local" (no); the project picks "Push the local base" and the Start panel opens with yes.
-  @issue-267 @issue-433 @issue-573
+  # #588: a project has a WORK branch (the runs' base, any name: hml here) and a PRODUCTION branch (where a release
+  # ships, any name: prod here); setting them is an unsaved change the save bar names ("Production branch") until
+  # Save, saved with the workflow parameter in the same Save. Budget (build/projects): stepDefinitions raised
+  # 84 -> 85 for #588: +1 phrase no existing one says (setting the two branch fields); the save bar, Save and the
+  # section steps reuse the suite's definitions. Scenarios stay 8: this scenario was extended, none added.
+  @issue-267 @issue-433 @issue-573 @issue-588
   Scenario: A project's workflow parameter shows where its value comes from and only when it applies, and once saved is what the Start panel opens with
     Given the app is open in a 1100x800 window
     When I open "Projects" in the sidebar
@@ -251,9 +256,13 @@ Feature: Projects, a screen of the menu with a page per project
     Then the project's workflow parameter "mode" is "Local", from "workflow"
     When I pick "Push the local base" for the project's workflow parameter "push_after_merge"
     Then the project settings' save bar lists the unsaved change "Push after the merge"
+    When I set the work branch to "hml" and the production branch to "prod" in the project settings
+    Then the project settings' save bar lists the unsaved change "Production branch"
     When I save the project settings
     Then the project settings have no unsaved changes
-    And the project's workflow parameter "push_after_merge" is "Push the local base", from "this project"
+    When I open the "Workflow parameters" section of the project settings
+    And I open the "Feature" tab of the project's workflow parameters
+    Then the project's workflow parameter "push_after_merge" is "Push the local base", from "this project"
     When I choose Start workflow on the project page
     And I choose the workflow "Feature" in the Start panel
     Then the Start panel's input "push_after_merge" defaults to "yes"

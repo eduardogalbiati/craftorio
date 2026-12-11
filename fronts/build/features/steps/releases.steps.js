@@ -145,6 +145,24 @@ Then('the gate card offers {string} and {string}', async ({ e2e }, a, b) => {
   for (const name of [a, b]) await expect(card.getByTestId('run-gate-choice').and(e2e.window.getByRole('button', { name, exact: true }))).toBeEnabled();
 });
 
+// #588: before Ship, the gate card says what goes up since the last version and to which branch: the project's
+// production branch when it has one, else its work (base) branch, by its real name. NEW (the developer adds them):
+// - data-testid="ship-target-branch": the branch the version goes to, its text the branch's name (e.g. "main");
+// - data-testid="ship-goes-up": what goes up since the last version (a list of commits / issues, or one line
+//   saying nothing new), never empty.
+// Both may sit in the card's collapsed Details (opened as the release summary's step does).
+Then('the gate card says what goes up since the last version and that it goes to the branch {string}', async ({ e2e }, branch) => {
+  const card = e2e.window.getByTestId('run-gate').first();
+  const target = card.getByTestId('ship-target-branch');
+  const goesUp = card.getByTestId('ship-goes-up');
+  await expect(target, 'the branch the version goes to').toBeAttached({ timeout: 60000 });
+  if (!(await target.isVisible())) await card.getByTestId('gate-details').locator(':scope > summary').click();
+  await expect(target).toBeVisible();
+  await expect(target).toHaveText(new RegExp(`^\\s*${escapeRe(branch)}\\s*$`));
+  await expect(goesUp, 'what goes up since the last version').toBeVisible();
+  await expect(goesUp).toHaveText(/\S/);
+});
+
 // ---- the release summary (#290) -----------------------------------------------------------------
 
 const SUMMARY_TIMEOUT = 120000;

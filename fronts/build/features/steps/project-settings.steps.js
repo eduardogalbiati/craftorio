@@ -202,6 +202,24 @@ Then('the project settings have no unsaved changes', async ({ e2e }) => {
   }
 });
 
+// #588: the project's two branches, in whichever section holds them (General's "Branch" group today; the step
+// reveals it). The WORK branch (the runs' base, today's "Base branch": develop, staging, hml…) is the text field
+// id="ps-base" (or data-testid="ps-base-branch" once it has one); the PRODUCTION branch (NEW: main, prod…, where
+// a release ships) is data-testid="ps-production-branch", a text input, empty by default (empty: everything as
+// with one branch). A change of either is an unsaved change the save bar names ("Production branch").
+When('I set the work branch to {string} and the production branch to {string} in the project settings', async ({ e2e }, work, production) => {
+  const page = e2e.window;
+  const base = settings(page).getByTestId('ps-base-branch').or(settings(page).locator('#ps-base')).first();
+  const prod = settings(page).getByTestId('ps-production-branch');
+  await revealInProjectSettings(page, base, LOAD_TIMEOUT);
+  await base.fill(work);
+  await revealInProjectSettings(page, prod, LOAD_TIMEOUT);
+  await expect(prod, 'the production branch field').toBeEditable({ timeout: LOAD_TIMEOUT });
+  await prod.fill(production);
+  await expect(base).toHaveValue(work);
+  await expect(prod).toHaveValue(production);
+});
+
 When("I discard the project settings' changes", async ({ e2e }) => {
   await saveBar(e2e.window).getByTestId('project-settings-discard').click();
 });
