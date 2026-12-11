@@ -638,12 +638,6 @@ Then("the app's log has no listener leak warning", async ({ e2e }) => {
   expect.soft(warnings.filter((w) => w.name === 'MaxListenersExceededWarning')).toEqual([]);
 });
 
-// channel: the one whose handler would have failed ("Error occurred in handler for '<channel>': …")
-Then("the app's log has no error from {string}", async ({ e2e }, channel) => {
-  const { errors } = await logOf(e2e);
-  expect.soft(errors.filter((text) => text.includes(`'${channel}'`))).toEqual([]);
-});
-
 When('I note how many listeners follow the runs', async ({ e2e }) => {
   e2e.runListeners = await runListeners(e2e);
 });

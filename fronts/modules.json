@@ -370,7 +370,7 @@
         "packages/ui-kit/term-dock.js",
         "packages/ui-kit/usage-widget.js",
         "packages/ui-kit/workflow-inputs.*",
-        "packages/ui-kit/workflow-tiles.js",
+        "packages/ui-kit/workflow-tiles.*",
         "packages/ui-kit/workflows-acceptance.js"
       ],
       "globals": [
@@ -936,29 +936,24 @@
     "build/project-wizard": {
       "layer": 4,
       "suites": [
-        "build/project-wizard-analysis",
         "build/project-wizard-import",
-        "build/project-wizard-new-project",
-        "build/project-wizard-next-steps",
-        "build/project-wizard-review",
-        "build/project-wizard-sources",
-        "build/project-wizard-workflows"
+        "build/project-wizard-next-steps"
       ],
       "tests": "fronts/build/test/project-wizard",
       "namespaces": [
-        "backlog",
         "onboarding",
-        "ways_of_working"
+        "project_import",
+        "question"
       ],
       "files": [
-        "fronts/build/views/projects/project-wizard*"
+        "fronts/build/views/projects/project-import*"
       ],
       "globals": [],
       "channels": [
         "analyzeOnboarding",
         "architectureEstimate",
+        "askOracleQuestion",
         "createDiscoveryCard",
-        "createFindingIssue",
         "createOnboarding",
         "finishOnboarding",
         "inspectOnboardingFolder",
@@ -970,8 +965,8 @@
         "onboardingRepos",
         "onboardingStatus",
         "pickFolder",
+        "projectInputHints",
         "projectManifest",
-        "releaseAnalysis",
         "retryOnboarding",
         "saveOnboardingWizard",
         "seedEstimate",
@@ -998,7 +993,7 @@
         "fronts/analyser/views/project/project.*",
         "fronts/build/views/projects/**",
         "!fronts/build/views/projects/project-triggers*",
-        "!fronts/build/views/projects/project-wizard*",
+        "!fronts/build/views/projects/project-import*",
         "!fronts/build/views/projects/project-workflows*"
       ],
       "globals": [
@@ -1021,6 +1016,7 @@
         "fileAndAddLabel",
         "hasInterface",
         "installNextStepDeps",
+        "languageNames",
         "loadNextStepAwaiting",
         "loadNextStepDeps",
         "loadNextStepIdeas",
@@ -1048,6 +1044,7 @@
         "pushNoticeMarkup",
         "pvRemember",
         "pvStored",
+        "questionsOffered",
         "readFacts",
         "refreshProjects",
         "rememberNextSteps",
@@ -1068,24 +1065,15 @@
         "addRefactorToRoadmap",
         "architectureFacts",
         "architectureReport",
-        "createOnboarding",
         "getRepositoryPerformance",
         "installOnboardingDeps",
         "listProjectRuns",
         "listProjects",
         "listSeeds",
-        "listWorkflows",
-        "onOnboardingChanged",
-        "onboardingAccounts",
-        "onboardingRepos",
-        "onboardingStatus",
         "openPath",
         "pickFolder",
         "projectInputHints",
         "removeProject",
-        "retryOnboarding",
-        "saveOnboardingWizard",
-        "startOnboarding",
         "startRun",
         "suggestLocalPreview",
         "switchToSshOnboarding",

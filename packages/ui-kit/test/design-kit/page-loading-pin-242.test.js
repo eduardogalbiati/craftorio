@@ -33,8 +33,10 @@ const ownScripts = () => scriptsOf(DESKTOP).filter((src) => !src.includes('node_
 // #602: one more, packages/shared/oracle-ready-answers.js
 // #611: one more, packages/shared/project-branches.js
 // #606: two more scripts and one more stylesheet, project-import-screens.js, project-import.js and project-import.css
-test('#242 the desktop page lists 299 scripts (5 of them vendor files) and 57 stylesheets', () => {
-  assert.equal(scriptsOf(DESKTOP).length, 299);
+// #607: the old dialog left: three fewer scripts (the project-wizard files out, the import's parts in), and
+// build/project-wizard (now the project-import files) loads before build/workflows
+test('#242 the desktop page lists 296 scripts (5 of them vendor files) and 57 stylesheets', () => {
+  assert.equal(scriptsOf(DESKTOP).length, 296);
   assert.equal(scriptsOf(DESKTOP).filter((src) => src.includes('node_modules/')).length, 5);
   assert.equal(stylesOf(DESKTOP).length, 57);
 });
@@ -42,7 +44,7 @@ test('#242 the desktop page lists 299 scripts (5 of them vendor files) and 57 st
 test('#242 the web page has the same stylesheets and the same scripts plus api-http.js', () => {
   assert.deepEqual(stylesOf(WEB), stylesOf(DESKTOP));
   const web = scriptsOf(WEB);
-  assert.equal(web.length, 300);
+  assert.equal(web.length, 297);
   assert.equal(web.filter((src) => src === 'api-http.js').length, 1);
   assert.equal(scriptsOf(DESKTOP).includes('api-http.js'), false);
   assert.deepEqual(web.filter((src) => src !== 'api-http.js'), scriptsOf(DESKTOP));
@@ -73,7 +75,7 @@ test('#242 the page loads 31 of the 33 modules, in this order of first script; p
     'shell/shell-and-home', 'shell/settings', 'shell/language', 'ai/home', 'ai/agents-and-oracle',
     'ai/night-watch', 'analyser/reports-and-analyses', 'build/product-owner', 'analyser/city-and-quality',
     'analyser/security', 'build/projects', 'build/home', 'build/artifacts', 'build/backlog', 'build/roadmap',
-    'build/workflows', 'build/project-wizard', 'build/run-pull-requests', 'build/releases', 'build/run',
+    'build/project-wizard', 'build/workflows', 'build/run-pull-requests', 'build/releases', 'build/run',
     'plan/home', 'plan/discovery', 'plan/documents', 'plan/inbox', 'plan/mockups',
   ]);
   assert.deepEqual(Object.keys(map.modules).filter((m) => !order.includes(m)).sort(), ['base/page-api', 'shell/composition']);
@@ -98,9 +100,9 @@ test('#242 the docs generator rewrites both committed pages byte for byte (their
   }
 });
 
-test('#242 pageScripts lists the 294 own scripts in page order, layer prefixes dropped, vendor files and api-http.js left out', () => {
+test('#242 pageScripts lists the 291 own scripts in page order, layer prefixes dropped, vendor files and api-http.js left out', () => {
   const names = pageScripts();
-  assert.equal(names.length, 294);
+  assert.equal(names.length, 291);
   assert.equal(names[0], '../../../packages/shared/platforms/github.js');
   assert.equal(names[names.length - 1], 'views/mockups/mockups.js');
   assert.equal(names.includes('toast.js'), true);

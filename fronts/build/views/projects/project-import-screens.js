@@ -1,24 +1,28 @@
 /* global esc, t */
 // @ts-check
 // #606: the markup of the new full-screen project import's screens (project-import.js holds the state and the events).
-// window.ProjectImportScreens({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, terminal }) gives the import,
+// window.ProjectImportScreens({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, stepsLeft, terminal }) gives the import,
 // over its state (`cur()`):
 // - header(): the <header> bar: import-back (aria-label), "New project" and the project's name once known,
-//   import-later ("Continue later", from the reading on, once the project exists);
+//   import-later ("Continue later", from the reading on, once the project exists) and, from "What I understood" on, the
+//   steps left (import-steps);
+// - factsOf(onboarding): the facts of the readings done, one per key; title(text): the screen's h1;
+// - question(ready): a question's place (#import-question, project-import-questions.js mounts it there), or import-question-
+//   waiting while what it needs is still being read;
 // - choose(): the GitHub / GitLab pills (import-provider-<id>, the picked one aria-pressed; GitHub first: the registry's
 //   order), #import-repo-filter over the slot #import-repo-slot (repoList()), #import-url + import-url-continue (any
 //   git address), import-error (the refusal in the interface language, git's own line under it), the notice of a
 //   project that exists already, import-use-folder and import-new-empty. A new project (cur().mode 'new') shows its
 //   name #import-name, the slot #import-name-note (nameNote(): the folder and import-name-taken) and #import-actions;
 // - repoList(): import-repo-list, one import-repo button per repository of the picked provider whose owner/name holds
-//   the filter (project-wizard-repos.js filterQuery: a pasted address keeps only that repository), data-repo =
+//   the filter (project-import-repos.js filterQuery: a pasted address keeps only that repository), data-repo =
 //   owner/name; a repository already in Craftorio is data-taken="true", disabled, "already in Craftorio";
 // - folder(): #import-folder-path (typed, or Choose…), import-folder-state data-state = git | no-git | missing with the
-//   engine's sentence (project-wizard-folder.js), #import-name and #import-actions;
+//   engine's sentence (project-import-folder.js), #import-name and #import-actions;
 // - actions(): the slot #import-actions: import-continue ("Continue" for a folder, "Create project" for a new one),
 //   disabled until it can go on;
 // - reading(): the Oracle (import-oracle: its face and introduction), import-clone-progress (data-status = the clone
-//   job's status) with the terminal toggle import-terminal (project-wizard-terminal.js), the fork offer (import-fork)
+//   job's status) with the terminal toggle import-terminal (project-import-terminal.js), the fork offer (import-fork)
 //   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
 //   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), import-no-ai, import-next;
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
@@ -27,7 +31,7 @@
 // Uses app.js globals (esc, t), window.OnboardingModel, window.Platforms, window.Robots and window.Icons.
 
 (function () {
-  // the engine's folder states (project-wizard-folder.js) as the import says them
+  // the engine's folder states (project-import-folder.js) as the import says them
   /** @type {Record<string, string>} */
   const FOLDER_STATES = { 'empty-repository': 'no-git', missing: 'missing', plain: 'no-git', repository: 'git', unreadable: 'missing' };
   // a refused import's cause (the engine's code) in the interface language
@@ -46,6 +50,7 @@
     history: 'project_import.fact_history',
     landing: 'project_import.fact_landing',
     mainPublishes: 'project_import.fact_main_publishes',
+    online: 'project_import.fact_online',
     people: 'project_import.fact_people',
     rc: 'project_import.fact_rc',
     releaseBranch: 'project_import.fact_release_branch',
@@ -59,8 +64,8 @@
   const AI_JOBS = ['profile', 'projectMap'];
   const MAX_REPOS = 8;
 
-  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, terminal: any }} deps */
-  window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, terminal }) {
+  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
+  window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, stepsLeft, terminal }) {
     const M = window.OnboardingModel;
     const icon = (/** @type {string} */ name) => window.Icons.icon(name);
     const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
@@ -97,11 +102,14 @@
     function header() {
       const c = cur();
       const name = String(shownName() || '').trim();
-      const later = c.projectId && ['reading', 'understood'].includes(c.screen);
+      const later = c.projectId && !['choose', 'folder'].includes(c.screen);
+      const steps = stepsLeft();
+      const left = steps ? steps.total - 1 - steps.at : 0;
+      const progress = steps ? `<span class="pi-steps" data-testid="import-steps"><span class="pi-dots" aria-hidden="true">${Array.from({ length: steps.total }, (_x, i) => `<i${i <= steps.at ? ' class="on"' : ''}></i>`).join('')}</span><span class="muted small">${esc(left ? t('project_import.steps_left', { count: left }) : t('project_import.last_step'))}</span></span>` : '';
       return `<header class="pi-header">
           <button type="button" class="btn ghost pi-back" data-act="back" data-testid="import-back" aria-label="${esc(t('project_import.back'))}">${icon('arrow-left')}</button>
           <p class="pi-crumb"><span class="muted">${esc(t('project_import.title'))}</span>${name ? `<span class="muted" aria-hidden="true">/</span><strong class="text-cut" title="${esc(name)}">${esc(name)}</strong>` : ''}</p>
-          ${later ? `<button type="button" class="btn ghost" data-act="later" data-testid="import-later">${esc(t('project_import.later'))}</button>` : ''}
+          ${progress}${later ? `<button type="button" class="btn ghost" data-act="later" data-testid="import-later">${esc(t('project_import.later'))}</button>` : ''}
         </header>`;
     }
 
@@ -362,6 +370,13 @@
         </div>`;
     }
 
-    return { actions, choose, folder: folderScreen, header, nameNote, reading, repoList, understood };
+    // ---- a question ------------------------------------------------------------------------------------------------
+
+    /** @param {boolean} ready */
+    const question = (ready) => (ready ? '<div id="import-question"></div>'
+      : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
+          <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
+
+    return { actions, choose, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
   };
 })();

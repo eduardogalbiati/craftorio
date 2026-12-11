@@ -70,3 +70,88 @@
   .project-import .pi-body { padding-top: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .project-import * { transition: none !important; animation: none !important; } }
+
+/* ---------- the questions and "All right?" (#607, layout.md) ----------
+   The question is the kit's component (question.css), which draws its own columns and its title's band: it is given the
+   whole width, its first option always at the same height. The gutter on both sides keeps the pair in the middle when
+   the screen scrolls. */
+.project-import .pi-asking { padding-top: 24px; scrollbar-gutter: stable both-edges; }
+.project-import .pi-steps { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; }
+.project-import .pi-dots { display: inline-flex; gap: 4px; }
+.project-import .pi-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--check-border); }
+.project-import .pi-dots i.on { background: var(--accent); }
+.project-import .pi-mini { display: block; max-width: 100%; }
+.project-import .pi-mini text { font: 10.5px var(--mono); fill: var(--muted); }
+.project-import .pi-mini text.on { fill: var(--text); }
+.project-import .pi-mini circle { fill: var(--muted); }
+.project-import .pi-mini circle.on { fill: var(--accent); }
+.project-import .pi-mini :is(path, rect) { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke: var(--check-border); }
+.project-import .pi-mini :is(path.way, rect.on) { stroke: var(--accent); }
+
+/* "All right?": one line per choice, the whole line its Change; the Oracle beside them (above them when narrow) */
+.project-import .pi-summary { container: question / inline-size; }
+.project-import .pi-sum-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 96px; max-width: 976px; margin: 0 auto 24px; }
+.project-import .pi-sum-body { display: grid; grid-template-columns: minmax(0, 624px) 320px; column-gap: 32px; align-items: start; max-width: 976px; margin: 0 auto; }
+.project-import .pi-sum-col { min-width: 0; }
+.project-import .pi-sums { list-style: none; margin: 0 -12px; padding: 0; }
+.project-import .pi-sum { position: relative; display: grid; grid-template-columns: 184px minmax(0, 1fr) 16px; column-gap: 12px; align-items: baseline; padding: 4px 12px; border-top: 1px solid var(--border); font-size: 13px; line-height: 20px; }
+.project-import .pi-sum:last-child { border-bottom: 1px solid var(--border); }
+.project-import .pi-sum:not(.fixed, .editing):hover { background: var(--panel); }
+.project-import .pi-sum-label { color: var(--muted); font-size: 12px; line-height: 16px; }
+.project-import .pi-sum-text { min-width: 0; overflow-wrap: anywhere; }
+.project-import .pi-way { margin-left: 8px; color: var(--muted); font-size: 12px; }
+.project-import .pi-sum-reason { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
+.project-import .pi-sum-reason.warn, .project-import .pi-sum[data-changed="true"] .pi-sum-reason { color: var(--amber); }
+.project-import .pi-sum code { font-size: .88em; }
+.project-import .pi-sum-change { align-self: center; display: grid; place-items: center; width: 16px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.project-import .pi-sum-change::after { content: ""; position: absolute; inset: 0; border-radius: 4px; }
+.project-import .pi-sum-change:focus-visible { outline: none; }
+.project-import .pi-sum-change:focus-visible::after { outline: var(--focus-ring); outline-offset: -2px; }
+.project-import .pi-sum.editing { grid-template-columns: 184px minmax(0, 1fr); padding: 12px; background: var(--panel); }
+.project-import .pi-sum-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
+.project-import .pi-sum-edit .pi-inline { align-self: stretch; }
+.project-import .pi-sum-edit input { min-height: 32px; font-family: var(--mono); font-size: 13px; }
+.project-import .pi-sum-edit select { max-width: 100%; }
+.project-import .pi-sum-filled { margin: 24px 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.project-import .pi-choices { display: grid; gap: 8px; align-self: stretch; }
+.project-import .pi-choice { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+.project-import .pi-choice strong { font-weight: 600; }
+.project-import .pi-choice:hover:not([disabled]) { border-color: var(--muted); }
+.project-import .pi-choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.project-import .pi-choice[disabled] { opacity: .6; cursor: default; }
+.project-import .pi-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-self: stretch; }
+.project-import .pi-type { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+.project-import .pi-cost { margin-top: 24px; }
+.project-import .pi-sum-col > .pi-note.error { margin-top: 12px; }
+.project-import .pi-activate { display: inline-flex; align-items: center; gap: 8px; margin-top: 24px; }
+
+@container question (max-width: 975px) {
+  .project-import .pi-sum-head { min-height: 56px; max-width: 624px; margin-bottom: 16px; }
+  .project-import .pi-sum-head .pi-title { font-size: 20px; line-height: 28px; }
+  .project-import .pi-sum-body { grid-template-columns: minmax(0, 1fr); max-width: 624px; }
+  .project-import .pi-sum-oracle { order: -1; }
+}
+@media (max-width: 1043px) { .project-import .pi-asking { padding-top: 16px; } }
+
+/* ---------- the terminal under the reading (project-import-terminal.js, #140) ---------- */
+.pi-terminal-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.pi-terminal { align-self: stretch; max-height: 220px; overflow: auto; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font-family: var(--mono); font-size: 11px; line-height: 16px; color: var(--text); }
+.pi-terminal[hidden] { display: none; }
+.pi-terminal:focus-visible { outline: var(--focus-ring); }
+.pi-term-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pi-term-clock { color: var(--muted); }
+
+/* ---------- the progress tray (project-import-tray.js) ---------- */
+.onboarding-tray:not([hidden]) { position: fixed; right: 16px; bottom: 16px; z-index: 61; width: 280px; max-height: 50vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* #846: an open drawer (Start, supervisor...) is modal: the tray steps under its backdrop instead of covering the drawer's foot */
+body:has(.drawer.open) .onboarding-tray:not([hidden]) { z-index: 4; }
+.tray-title { margin: 0; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+.tray-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tray-item { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.tray-head { display: flex; align-items: center; gap: 6px; }
+.tray-head .spinner { width: 12px; height: 12px; flex: none; }
+.tray-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-reason { margin: 0; color: var(--muted); }
+.tray-item .btn.small { align-self: flex-start; }
+.tray-dismiss { min-width: 24px; min-height: 24px; padding: 0 6px; }
+@media (prefers-reduced-motion: reduce) { .tray-head .spinner { animation-duration: 2.4s; } }

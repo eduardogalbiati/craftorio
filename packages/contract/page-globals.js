@@ -20,12 +20,16 @@ var ReleaseVersion;
 var displayName;
 /** @type {typeof import('../shared/i18n')} */
 var I18n;
+/** @type {typeof import('../shared/import-rules')} */
+var ImportRules;
 /** @type {typeof import('../shared/issue-types')} */
 var IssueTypes;
 /** @type {typeof import('../shared/mockup-model')} */
 var MockupModel;
 /** @type {typeof import('../shared/onboarding-model')} */
 var OnboardingModel;
+/** @type {typeof import('../shared/oracle-ready-answers')} */
+var OracleReadyAnswers;
 /** @type {typeof import('../shared/platforms/github')} */
 var PlatformGitHub;
 /** @type {typeof import('../shared/platforms/gitlab')} */
@@ -116,34 +120,32 @@ var api;
 /** @type {PageObject} */ var ProjectConflictMap;
 /** @type {PageObject} */ var ProjectHealth;
 /** @type {PageObject} */ var ProjectImport;
+/** @type {PageFunction} */ var ProjectImportAnswers;
+/** @type {PageFunction} */ var ProjectImportCosts;
+/** @type {PageObject} */ var ProjectImportDiagrams;
+/** @type {PageFunction} */ var ProjectImportDocs;
+/** @type {PageFunction} */ var ProjectImportFolder;
+/** @type {PageFunction} */ var ProjectImportNewFolder;
+/** @type {PageFunction} */ var ProjectImportQuestions;
+/** @type {PageFunction} */ var ProjectImportRepos;
 /** @type {PageFunction} */ var ProjectImportScreens;
+/** @type {PageFunction} */ var ProjectImportSummary;
+/** @type {PageFunction} */ var ProjectImportTerminal;
+/** @type {PageObject} */ var ProjectImportTray;
+/** @type {PageFunction} */ var ProjectImportWorkflows;
 /** @type {PageObject} */ var ProjectSecurity;
 /** @type {PageObject} */ var ProjectSecurityFile;
 /** @type {PageObject} */ var ProjectSecurityView;
 /** @type {PageObject} */ var ProjectSettingsTypes;
 /** @type {PageObject} */ var ProjectsView;
-/** @type {PageObject} */ var ProjectWizard;
-/** @type {PageFunction} */ var ProjectWizardTypes;
 /** @type {PageObject} */ var PullsActions;
 /** @type {PageObject} */ var PullsCraftorioReview;
 /** @type {PageObject} */ var PullsDiff;
 /** @type {PageObject} */ var PullsPreview;
 /** @type {PageObject} */ var PullsReviewAs;
 /** @type {PageObject} */ var PullsView;
-/** @type {PageFunction} */ var ProjectWizardActivity;
-/** @type {PageFunction} */ var ProjectWizardCli;
-/** @type {PageFunction} */ var ProjectWizardColumn;
-/** @type {PageFunction} */ var ProjectWizardCosts;
-/** @type {PageFunction} */ var ProjectWizardDocs;
-/** @type {PageFunction} */ var ProjectWizardFolder;
-/** @type {PageFunction} */ var ProjectWizardNewFolder;
-/** @type {PageFunction} */ var ProjectWizardRepos;
-/** @type {PageFunction} */ var ProjectWizardReview;
+/** @type {PageObject} */ var Question;
 /** @type {any} */ var SetupRows;
-/** @type {PageFunction} */ var ProjectWizardResume;
-/** @type {PageFunction} */ var ProjectWizardTerminal;
-/** @type {PageFunction} */ var ProjectWizardTray;
-/** @type {PageFunction} */ var ProjectWizardWorkModel;
 /** @type {PageFunction} */ var refreshBacklog;
 /** @type {PageObject} */ var ReleaseName;
 /** @type {PageObject} */ var ReleasesSource; // fronts/build/views/releases/releases-source.js (#270)

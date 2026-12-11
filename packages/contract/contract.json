@@ -1,5 +1,5 @@
 {
- "hash": "d922851d9911",
+ "hash": "e99eb282cbfb",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -10442,7 +10442,7 @@
       "step": {
        "type": "string",
        "maxLength": 20,
-       "description": "The wizard step: start, repository, analysis or review; the new import's reading or understood."
+       "description": "The import's screen (reading, understood, a question's id, summary), or a step of the wizard before it."
       },
       "picks": {
        "type": "object",
@@ -10458,7 +10458,7 @@
      "type": "object"
     }
    },
-   "hash": "b4a48c02abb277e0"
+   "hash": "98dda2b2b9601adc"
   },
   {
    "channel": "onboarding:setup-git",

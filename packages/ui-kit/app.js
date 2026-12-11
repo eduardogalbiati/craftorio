@@ -310,9 +310,6 @@ function applyDeveloperMode() {
   const changed = paintedDeveloperMode !== null && paintedDeveloperMode !== on;
   paintedDeveloperMode = on;
   window.ViewRegistry?.paintLabNav(on);
-  // #606: Settings › Advanced shows the new import's switch only with Developer mode on
-  const importRow = document.querySelector?.('[data-testid="settings-new-project-import-row"]');
-  if (importRow) importRow.hidden = !on;
   window.Findings?.refresh();
   if (!on && window.ViewRegistry?.isLabView(state.view)) showView('dashboard');
   // #388: turned on while a lab screen's panel shows (its button, or another window): the screen opens
