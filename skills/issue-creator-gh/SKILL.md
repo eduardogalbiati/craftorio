@@ -27,7 +27,9 @@ tool, no full paths, no `;`/`&&`/pipes, no files: long bodies go inline with `--
    Try two different keyword sets. If one covers the problem:
    - add what is new as a comment: `gh issue comment <n> --repo <r> --body "..."`;
    - or, when the task list itself changes, edit the body: `gh issue view <n> --repo <r> --json body --jq .body`,
-     then `gh issue edit <n> --repo <r> --body "<full new body>"` (keep the existing content).
+     then save the full new body inline through the REST API,
+     `gh api --method PATCH repos/<r>/issues/<n> -f body="<full new body>"` (keep the existing content;
+     the REST call works on every recent gh, #612).
 3. **Check the label exists**: `gh label list --repo <r> --json name --jq '.[].name'`. Use only
    existing labels (`bug`, `enhancement`, `documentation`…); don't create labels. Only exception:
    your task lists labels a person confirmed creating (the issue-tracker's review gate): create
@@ -43,7 +45,7 @@ tool, no full paths, no `;`/`&&`/pipes, no files: long bodies go inline with `--
 6. **Dependencies** (#381): when the issue must wait for another one (ask or infer it from the
    task, the order of work or the same expected files; record the assumption), write it in the
    body as `## Depends on` with `- #<n>` lines, and add `## Blocks` with `- #<new>` to the other
-   issue (`gh issue edit <n> --repo <r> --body "<full new body>"`). Also link it natively when the
+   issue (its full new body inline, `gh api --method PATCH repos/<r>/issues/<n> -f body="<full new body>"`). Also link it natively when the
    API answers: `gh api --method POST repos/<r>/issues/<new>/dependencies/blocked_by -F issue_id=<id>`,
    the id from `gh api repos/<r>/issues/<n> --jq .id`; a failure keeps the body sections only.
 

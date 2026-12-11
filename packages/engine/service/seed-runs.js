@@ -322,9 +322,10 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
     inputs.auto_merge = autoMerge;
     if (Array.isArray(notices)) notices.push({ level: 'info', message: `Project settings: auto-merge on (${autoMerge.method}) once every required check passes` });
   }
-  // #427: the repository's Craftorio PR footer (off, or its own line) reaches the PR steps (ctx.pr_footer); the default needs nothing
+  // #427: the repository's Craftorio PR footer (off, or its own line; #612 or the cost told) reaches the PR steps
+  // (ctx.pr_footer); the default needs nothing
   const prFooter = projectPrFooter(project);
-  if ((!prFooter.enabled || prFooter.text) && inputs.pr_footer == null) {
+  if ((!prFooter.enabled || prFooter.text || prFooter.cost) && inputs.pr_footer == null) {
     inputs.pr_footer = prFooter;
     if (!prFooter.enabled && Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: no Craftorio footer in the PR/MR body' });
   }

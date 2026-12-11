@@ -148,17 +148,12 @@ for (const [stepId, ci] of [['ci', 'pr+release'], ['pr_open', 'none']]) {
     assert.equal(prompt.includes(runId), true, `the footer names the run ${runId}`);
   });
 
-  test(`#427 ${stepId}: the Craftorio footer names the workflow, the run's cost and the issue it closes`, (t) => {
+  // #612: the run's cost and the workflow's name are no longer told in the body (the cost only when the
+  // project turns it on, test/run/pr-body-612.test.js); the issue it closes still is
+  test(`#427 ${stepId}: the PR/MR body closes the issue it implements`, (t) => {
     const { prompt } = prPrompt(t, stepId, { ci });
-    const footerAt = prompt.indexOf('Craftorio');
-    assert.notEqual(footerAt, -1, 'the prompt asks for a Craftorio footer');
-    // the footer's own lines (from "Craftorio" to the next numbered instruction), never the rest of the prompt
-    const footer = prompt.slice(footerAt).split(/\n\s*\d+\.\s/)[0];
-    assert.match(footer, /\bfeature\b/, `the footer names the workflow (feature): ${footer}`);
-    assert.match(footer, /\bcost\b/i, `the footer gives the run's cost: ${footer}`);
-    assert.match(footer, /\b0\.00\b/, `the footer gives the cost's value (nothing spent yet): ${footer}`);
-    assert.equal(footer.includes(ISSUE) || footer.includes('#12'), true, `the footer names the issue: ${footer}`);
-    assert.match(prompt, /Closes #/, 'the body closes the issue');
+    assert.equal(prompt.includes(ISSUE) || prompt.includes('#12'), true, 'the prompt names the issue');
+    assert.doesNotMatch(prompt, /cost so far/i, 'no cost in the body by default (#612)');
   });
 }
 

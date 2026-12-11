@@ -184,12 +184,26 @@
     parseIssueCount: (out) => (/^\d+$/.test(String(out).trim()) ? Number(out) : null),
     issueViewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--json', ISSUE_FIELDS]),
     issueCreateCommand: ({ target, title, labels, file }) => cmd(['issue', 'create', '--repo', target, '--title', title, '--body-file', file, ...labels.flatMap((l) => ['--label', l])]),
-    issueSaveCommand: ({ target, n, mode, file }) => cmd(['issue', mode === 'replace' ? 'edit' : 'comment', n, '--repo', target, '--body-file', file]),
+    // #612: a body replaced through the REST API (`gh issue edit` reads Projects (classic) and fails on gh 2.46), read
+    // from the file as written; a comment keeps `gh issue comment`
+    issueSaveCommand: ({ target, n, mode, file }) => (mode === 'replace'
+      ? github.issueApiCommand(target, n, ['--method', 'PATCH'], '', ['-F', `body=@${file}`])
+      : cmd(['issue', 'comment', n, '--repo', target, '--body-file', file])),
+    // #612 `gh api` on an issue of `target` (`owner/repo` or `host/owner/repo`, cliTarget): repos/<path>/issues/<n><sub>
+    issueApiCommand: (target, n, method, sub, fields) => {
+      const parts = String(target).split('/');
+      const host = parts.length > 2 ? parts[0] : OWN_HOST;
+      const repoPath = parts.length > 2 ? parts.slice(1).join('/') : String(target);
+      return cmd(['api', ...method, ...github.apiHostArgs({ host }), `repos/${repoPath}/issues/${n}${sub}`, ...fields]);
+    },
     // a comment on a pull request (#568: a trigger's report; `gh issue comment` may refuse a PR's number)
     prCommentCommand: ({ target, n, file }) => cmd(['pr', 'comment', n, '--repo', target, '--body-file', file]),
     issueCloseCommand: (target, n) => cmd(['issue', 'close', n, '--repo', target, '--reason', github.closeReason]),
     issueReopenCommand: (target, n) => cmd(['issue', 'reopen', n, '--repo', target]),
-    issueLabelCommand: ({ target, n, label, add }) => cmd(['issue', 'edit', n, '--repo', target, add ? '--add-label' : '--remove-label', label]),
+    // #612: through the REST API too (`gh issue edit` fails on gh 2.46): POST adds the label, DELETE removes it
+    issueLabelCommand: ({ target, n, label, add }) => (add
+      ? github.issueApiCommand(target, n, ['--method', 'POST'], '/labels', ['-f', `labels[]=${label}`])
+      : github.issueApiCommand(target, n, ['--method', 'DELETE'], `/labels/${encodeURIComponent(label)}`, [])),
     // `gh issue list|view --json` → the app's issue (packages/engine/domains/backlog/issues.js adds `tasks`)
     parseIssue: (i) => ({
       number: i.number,
@@ -250,7 +264,9 @@
     // #467: the description of a PR (read, then saved again from a file) → its text
     requestBodyCommand: (t) => github.requestViewCommand(t, 'body'),
     parseRequestBody: (out) => String(JSON.parse(out || '{}').body ?? ''),
-    requestBodySaveCommand: (t, { file }) => cmd(['pr', 'edit', String(t.id), '--repo', `${t.host}/${t.repo}`, '--body-file', file]),
+    // #612: saved through the REST API (`gh pr edit` reads Projects (classic) and fails on gh 2.46), the body read
+    // from the file as written (headings, lists, line breaks)
+    requestBodySaveCommand: (t, { file }) => cmd(['api', '--method', 'PATCH', ...github.apiHostArgs({ host: t.host || OWN_HOST }), `repos/${t.repo}/pulls/${t.id}`, '-F', `body=@${file}`]),
     // #810: the merge from the app is always a merge commit (never --squash / --rebase / --auto); admin ignores
     // the branch protection (the account's permission is checked before), deleteBranch the project's setting
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`, '--merge', ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),

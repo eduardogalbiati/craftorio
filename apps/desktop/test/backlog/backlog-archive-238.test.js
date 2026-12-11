@@ -62,6 +62,15 @@ function fakePlatform({ platform = 'github', labels = ['bug'], issues = {}, fail
     calls.push([cli, ...args]);
     const err = fail(cli, args);
     if (err) throw err;
+    // #612: GitHub labels go through the REST API: POST repos/o/r/issues/<n>/labels, DELETE …/labels/<name>
+    const rest = args[0] === 'api' ? args.find((a) => /^repos\/.+\/issues\/\d+\/labels/.test(a)) : null;
+    if (rest) {
+      const [, num, name] = rest.match(/\/issues\/(\d+)\/labels(?:\/(.+))?$/);
+      const s = of(Number(num));
+      if (args.includes('POST')) s.labels = [...new Set([...s.labels, flag(args, '-f').replace('labels[]=', '')])];
+      if (args.includes('DELETE')) s.labels = s.labels.filter((l) => l !== decodeURIComponent(name));
+      return '';
+    }
     const [what, verb, num] = args;
     const n = Number(num);
     if (what === 'label' && verb === 'list') return JSON.stringify(labels.map((name) => ({ name })));
@@ -87,10 +96,14 @@ function fakePlatform({ platform = 'github', labels = ['bug'], issues = {}, fail
 }
 
 const called = (calls, expected) => calls.some((c) => JSON.stringify(c) === JSON.stringify(expected));
-// any call that acts on issue `n` (issue close/edit/update/reopen/comment <n>)
-const touched = (calls, n) => calls.some((c) => c[1] === 'issue' && c[2] !== 'list' && c[2] !== 'view' && c[3] === String(n));
-const labelAdds = (calls, n) => calls.filter((c) => c[1] === 'issue' && c[3] === String(n) && (c.includes('--add-label') || (c[0] === 'glab' && c[2] === 'update' && c.includes('--label')))).length;
-const labelRemoves = (calls, n) => calls.filter((c) => c[1] === 'issue' && c[3] === String(n) && (c.includes('--remove-label') || c.includes('--unlabel'))).length;
+// #612: the gh REST calls that add / remove a label on issue `n` of o/r
+const ghLabelAdd = (n) => ['gh', 'api', '--method', 'POST', `repos/o/r/issues/${n}/labels`, '-f', 'labels[]=archived'];
+const ghLabelRemove = (n) => ['gh', 'api', '--method', 'DELETE', `repos/o/r/issues/${n}/labels/archived`];
+const isGhLabel = (c, n, method) => c[1] === 'api' && c.includes(method) && c.some((a) => a.startsWith(`repos/o/r/issues/${n}/labels`));
+// any call that acts on issue `n` (issue close/update/reopen/comment <n>, a label through gh api)
+const touched = (calls, n) => calls.some((c) => (c[1] === 'issue' && c[2] !== 'list' && c[2] !== 'view' && c[3] === String(n)) || isGhLabel(c, n, 'POST') || isGhLabel(c, n, 'DELETE'));
+const labelAdds = (calls, n) => calls.filter((c) => isGhLabel(c, n, 'POST') || (c[1] === 'issue' && c[3] === String(n) && c[0] === 'glab' && c[2] === 'update' && c.includes('--label'))).length;
+const labelRemoves = (calls, n) => calls.filter((c) => isGhLabel(c, n, 'DELETE') || (c[1] === 'issue' && c[3] === String(n) && c.includes('--unlabel'))).length;
 
 function archiveFn() {
   const { archiveIssues } = loadBacklog();
@@ -116,7 +129,7 @@ test('archiveIssues (GitHub): one issue is closed as not planned and labelled ar
 
   assert.deepEqual(res.results, [{ number: 12, ok: true }]);
   assert.ok(called(gh.calls, ['gh', 'issue', 'close', '12', '--repo', 'o/r', '--reason', 'not planned']), JSON.stringify(gh.calls));
-  assert.ok(called(gh.calls, ['gh', 'issue', 'edit', '12', '--repo', 'o/r', '--add-label', 'archived']), JSON.stringify(gh.calls));
+  assert.ok(called(gh.calls, ghLabelAdd(12)), JSON.stringify(gh.calls));
   assert.equal(touched(gh.calls, 13), false, 'the other issue is left alone');
   // the label existed: none is created
   assert.equal(gh.calls.filter((c) => c[1] === 'label' && c[2] === 'create').length, 0);
@@ -138,7 +151,7 @@ test('archiveIssues (GitHub): several issues each get closed and labelled; a mis
   assert.deepEqual(res.results, [{ number: 12, ok: true }, { number: 15, ok: true }]);
   for (const n of ['12', '15']) {
     assert.ok(called(gh.calls, ['gh', 'issue', 'close', n, '--repo', 'o/r', '--reason', 'not planned']), `close #${n}`);
-    assert.ok(called(gh.calls, ['gh', 'issue', 'edit', n, '--repo', 'o/r', '--add-label', 'archived']), `label #${n}`);
+    assert.ok(called(gh.calls, ghLabelAdd(n)), `label #${n}`);
   }
   const creates = gh.calls.filter((c) => c[0] === 'gh' && c[1] === 'label' && c[2] === 'create');
   assert.equal(creates.length, 1, 'the label is created once, not per issue');
@@ -151,7 +164,7 @@ test('archiveIssues (GitHub): several issues each get closed and labelled; a mis
   assert.ok(Math.max(r, g, b) - Math.min(r, g, b) <= 0x10, `a neutral (grey) colour, got #${color}`);
   // the label is created before an issue gets it
   const createdAt = gh.calls.indexOf(create);
-  const firstLabel = gh.calls.findIndex((c) => c.includes('--add-label'));
+  const firstLabel = gh.calls.findIndex((c) => c[1] === 'api' && c.includes('POST'));
   assert.ok(createdAt < firstLabel);
   assert.ok(hasArchived(cached(dir, 12)) && hasArchived(cached(dir, 15)));
 });
@@ -230,7 +243,7 @@ test('archiveIssues: a failure on one of three is reported for that issue, leave
   writeCache(dir, issues);
   const gh = fakePlatform({
     labels: ['archived'],
-    fail: (cli, args) => (args[0] === 'issue' && args[2] === '15' && ['close', 'edit'].includes(args[1])
+    fail: (cli, args) => ((args[0] === 'issue' && args[2] === '15' && args[1] === 'close') || isGhLabel(['gh', ...args], 15, 'POST')
       ? new Error('gh issue close failed: HTTP 403: Resource not accessible by integration') : null),
   });
 
@@ -275,7 +288,7 @@ test('archiveIssues: when the label fails after the close went through, the issu
   writeCache(dir, issues);
   const gh = fakePlatform({
     labels: ['bug', 'archived'],
-    fail: (cli, args) => (args[0] === 'issue' && args[1] === 'edit' && args.includes('--add-label') ? new Error('gh: HTTP 403: Resource not accessible by integration') : null),
+    fail: (cli, args) => (args[0] === 'api' && args.includes('POST') ? new Error('gh: HTTP 403: Resource not accessible by integration') : null),
   });
 
   const res = await archiveIssues({ platform: 'github', repo: GH_REPO, numbers: [12], issues, dir, projectId: 'demo', exec: gh.exec });
@@ -322,7 +335,7 @@ test('restoreIssues (GitHub): reopens the issue and removes the archived label; 
 
   assert.deepEqual(res.results, [{ number: 12, ok: true }]);
   assert.ok(called(gh.calls, ['gh', 'issue', 'reopen', '12', '--repo', 'o/r']), JSON.stringify(gh.calls));
-  assert.ok(called(gh.calls, ['gh', 'issue', 'edit', '12', '--repo', 'o/r', '--remove-label', 'archived']), JSON.stringify(gh.calls));
+  assert.ok(called(gh.calls, ghLabelRemove(12)), JSON.stringify(gh.calls));
   assert.equal(touched(gh.calls, 13), false);
   const c12 = cached(dir, 12);
   assert.equal(c12.state, 'open');

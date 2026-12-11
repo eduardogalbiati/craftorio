@@ -19,7 +19,8 @@ call**: `gh pr view 12 --json state`. Every other form is refused, and each refu
   `C:\PROGRA~1\...`): the orchestrator already put `gh` on the PATH;
 - no `PATH`/`$env:PATH` changes, no variables, no `;`, `&&`, `||` or pipes: one command per call
   (use `--json` + `--jq` to filter instead of piping);
-- long bodies go inline with `--body "..."` (no files, no `--body-file`, no heredocs).
+- a body goes inline with `--body "..."`, short and on one line (no files, no `--body-file`, no
+  heredocs): the engine writes the full body from your answer's parts (#612).
 
 If a bare `gh` call is refused, do not try other forms: answer with what you know and say that
 `gh` is refused in your answer. The orchestrator stops a loop whose agent stays blocked.
@@ -40,8 +41,10 @@ gh pr list --head <branch> --base <base> --state open --json number,url
 
 - Found → reuse it.
 - Not found → `gh pr create --base <base> --head <branch> --title "<title>" --body "<body>"`,
-  with the title and body written following the pr-description skill (pass the body inline:
-  you cannot write files, so no `--body-file`).
+  with the title following the pr-description skill and a short provisional body (the
+  `Closes #n` lines your prompt gives). Answer the text's parts in `pr_text` (pr-description
+  skill): the engine writes the full body, headings and lists included, and saves it through
+  the REST API.
 
 `pr_number` is the PR number; `pr_url` its URL.
 

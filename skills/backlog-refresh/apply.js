@@ -99,6 +99,7 @@ const count = (hay, needle) => (needle ? hay.split(needle).length - 1 : 0);
 /** The issue operations of one platform, on top of cli(cmd, args). */
 function platformApi(platform, target, cli) {
   const repo = repoArg(platform, target);
+  const hostArgs = target.host && target.host !== 'github.com' ? ['--hostname', target.host] : [];
   if (platform === 'gl') {
     return {
       view(n) {
@@ -127,11 +128,11 @@ function platformApi(platform, target, cli) {
       const j = JSON.parse(cli('gh', ['issue', 'view', String(n), '--repo', repo, '--json', 'body,updatedAt,state,labels']));
       return { body: j.body || '', updatedAt: j.updatedAt || '', open: j.state === 'OPEN', labels: (j.labels || []).map((l) => l.name) };
     },
-    setBody(n, body, file) { cli('gh', ['issue', 'edit', String(n), '--repo', repo, '--body-file', file]); },
+    // #612: body and labels through the REST API (gh's own issue editing reads Projects (classic) and fails on gh 2.46)
+    setBody(n, body, file) { cli('gh', ['api', '--method', 'PATCH', ...hostArgs, `repos/${repo}/issues/${n}`, '-F', `body=@${file}`]); },
     setLabels(n, add, remove) {
-      const args = ['issue', 'edit', String(n), '--repo', repo, '--add-label', add];
-      for (const o of remove) args.push('--remove-label', o);
-      cli('gh', args);
+      cli('gh', ['api', '--method', 'POST', ...hostArgs, `repos/${repo}/issues/${n}/labels`, '-f', `labels[]=${add}`]);
+      for (const o of remove) cli('gh', ['api', '--method', 'DELETE', ...hostArgs, `repos/${repo}/issues/${n}/labels/${encodeURIComponent(o)}`]);
     },
     close(n, comment, done) {
       cli('gh', ['issue', 'close', String(n), '--repo', repo, '--reason', done ? 'completed' : 'not planned', '--comment', comment]);

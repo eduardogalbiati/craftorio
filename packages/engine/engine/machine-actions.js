@@ -124,7 +124,7 @@ function real() {
     // no shell) → { exit_code, output }; the platform tokens pass, as for runAction (probes.js runText)
     prCommand: ({ cli, args }) => runText(cli, args, { timeout: 120000, keep: 4000 }).then((r) => ({ skipped: false, ...r })),
     // #467: the run's PR/MR description gets a `Closes #<n>` line per issue it does not close (pr-closing.js)
-    ensurePrCloses: ({ url, issues, dir }) => ensurePrCloses({ url, issues, dir, exec: (cli, args) => runCli(cli, args) }),
+    ensurePrCloses: ({ url, issues, dir, body }) => ensurePrCloses({ url, issues, dir, body, exec: (cli, args) => runCli(cli, args) }),
     // #402: the PR watcher re-runs an infrastructure failure's jobs once (probes.js rerunCommands) → { ok } or { error }
     async rerunJobs({ target, jobs = [] }) {
       const cmds = rerunCommands(target, jobs);

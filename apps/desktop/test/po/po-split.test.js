@@ -201,7 +201,7 @@ test('fileSplit: files each child with its tasks, then appends an umbrella task 
   const res = await poSplit.fileSplit({ platform: 'github', repo: 'https://github.com/o/r', parent: bigIssue(), split: SPLIT, dir, preview: false, exec });
   assert.deepEqual(res.children.map((c) => c.number), [101, 102]);
   assert.equal(res.parent.action, 'umbrella');
-  assert.ok(calls.some((c) => c[0] === 'gh' && c[1] === 'issue' && c[2] === 'edit' && c.includes('50')));
+  assert.ok(calls.some((c) => c[0] === 'gh' && c[1] === 'api' && c.includes('PATCH') && c.includes('repos/o/r/issues/50')));
   const umbrellaFile = fs.readdirSync(dir).find((f) => f.includes('umbrella'));
   const umbrellaText = fs.readFileSync(path.join(dir, umbrellaFile), 'utf8');
   assert.match(umbrellaText, /#101/);

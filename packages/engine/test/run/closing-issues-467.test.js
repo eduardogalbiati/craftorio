@@ -165,7 +165,7 @@ test('#467 ensurePrCloses (GitHub): reads the body, saves it from a file only wh
   const r = await ensurePrCloses({ url: 'https://github.com/o/r/pull/5', issues: [467], dir, exec });
   assert.deepEqual(r, { added: [467] });
   const file = path.join(dir, 'pr-5-body.md');
-  assert.deepEqual(calls, [['gh', 'pr', 'view', '5', '--repo', 'github.com/o/r', '--json', 'body'], ['gh', 'pr', 'edit', '5', '--repo', 'github.com/o/r', '--body-file', file]]);
+  assert.deepEqual(calls, [['gh', 'pr', 'view', '5', '--repo', 'github.com/o/r', '--json', 'body'], ['gh', 'api', '--method', 'PATCH', 'repos/o/r/pulls/5', '-F', `body=@${file}`]]); // #612 REST
   assert.equal(fs.readFileSync(file, 'utf8'), 'Fixes the crash.\n\nCloses #467\n');
 
   calls.length = 0;
@@ -174,12 +174,14 @@ test('#467 ensurePrCloses (GitHub): reads the body, saves it from a file only wh
   assert.equal(calls.length, 1, 'nothing saved when the description closes the issue already');
 });
 
-test('#467 ensurePrCloses (GitLab): glab mr update takes the description as an argument', async (t) => {
+test('#467 ensurePrCloses (GitLab): #612 the description is saved through glab api from the file', async (t) => {
   const f = fixture(t);
   const calls = [];
   const exec = async (cli, args) => { calls.push([cli, ...args]); return args[1] === 'view' ? JSON.stringify({ description: 'Fixes it.' }) : ''; };
   assert.deepEqual(await ensurePrCloses({ url: 'https://gitlab.com/g/r/-/merge_requests/3', issues: [9], dir: f.tmp, exec }), { added: [9] });
-  assert.deepEqual(calls[1], ['glab', 'mr', 'update', '3', '--repo', 'https://gitlab.com/g/r', '--description', 'Fixes it.\n\nCloses #9\n']);
+  const file = path.join(f.tmp, 'pr-3-body.md');
+  assert.deepEqual(calls[1], ['glab', 'api', 'projects/g%2Fr/merge_requests/3', '-X', 'PUT', '-F', `description=@${file}`]);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Fixes it.\n\nCloses #9\n');
 });
 
 // ---- the run's wiring (a plain run state with a fake machine adapter, as test/run/push-base-step-861.test.js)

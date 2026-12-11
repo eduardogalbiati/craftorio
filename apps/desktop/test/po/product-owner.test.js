@@ -943,7 +943,7 @@ test('"Add to #n instead" appends a dated section to the existing issue\'s body,
   assert.equal(res.filed.action, 'append');
   assert.equal(res.filed.number, 110);
   assert.doesNotMatch(res.command, /issue create/);
-  assert.match(res.command, /issue edit/);
+  assert.match(res.command, /api --method PATCH repos\/example\/repo\/issues\/110/); // #612: REST, not `gh issue edit`
   assert.match(res.body, /Original body\./); // the original text is kept
   assert.match(res.body, /## Update \(\d{4}-\d{2}-\d{2}\)/); // a dated section is appended, not a replacement
 });

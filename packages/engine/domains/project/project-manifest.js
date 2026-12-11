@@ -51,7 +51,9 @@
 // (issues, PR/MR titles and bodies, commit messages, branch names, the documents' source file), whatever the
 // person's interface language. Absent: null, the person's choice as before; not a language tag (any case), or a
 // language Craftorio does not write in (shared/language.js LANGUAGES, by primary subtag): null and an error
-// naming language. repositoryLanguage(folder) reads it for the runs and the channels (settings.language.repository).
+// naming language. repositoryLanguage(folder) reads it for the runs and the channels (settings.language.repository);
+// #612 without one, the language the repository's README and recent commits are written in (null when nothing says).
+// #612: `pr_footer: { cost: true }` tells the run's cost in the PR/MR body (off by default).
 // #588: an optional `branches: { work, production }`, the project's two fixed branches (any names, never inferred):
 // the work branch the runs land on and the production branch a version goes up to (parseBranches; read by
 // project-branches.js projectBranches when the project record sets no production branch).
@@ -197,12 +199,20 @@ function parseMergeMethod(v) {
   return AUTO_MERGE_METHODS.includes(v) ? v : null;
 }
 
-// #420: the content language's tag check and reader live in the engine layer (a run reads its worktree's)
+// #420: the content language's tag check and reader live in the engine layer (a run reads its worktree's); #612
+// contentLanguage: the saved one, else the one the README and recent commits are written in
 const {
+  contentLanguage,
   languageTag,
-  repositoryLanguage,
   supportedLanguage,
 } = require('../../engine/repository-language');
+/**
+ * #612: a repository's content language: its manifest's `language`, else the language of its README and recent
+ * commits, else null.
+ * @param {string|null|undefined} folder
+ * @returns {string|null}
+ */
+const repositoryLanguage = (folder) => contentLanguage(folder);
 const Language = require('@craftorio/shared/language');
 /**
  * #420: the manifest's `language`, the repository's content language as written; null when absent, or

@@ -429,14 +429,14 @@ test('issueSaveBody: CRLF is normalized', () => {
   assert.equal(body, 'Doc.\nLine 2.\n\n<details><summary>Original description</summary>\n\nOld.\nLine 2.\n\n</details>\n');
 });
 
-test('issueSaveCommand: GitHub replace/comment call gh with --body-file; Enterprise prepends the host', () => {
+test('issueSaveCommand: GitHub replace goes through gh api (#612), comment through --body-file; Enterprise passes the host', () => {
   const file = 'C:/run/issue-save.md';
   const replace = backlog.issueSaveCommand({ platform: 'github', repo: 'https://github.com/o/r', number: 29, mode: 'replace', file, text: 'x' });
-  assert.deepEqual(replace, { cli: 'gh', args: ['issue', 'edit', '29', '--repo', 'o/r', '--body-file', file], display: `gh issue edit 29 --repo o/r --body-file ${file}` });
+  assert.deepEqual(replace, { cli: 'gh', args: ['api', '--method', 'PATCH', 'repos/o/r/issues/29', '-F', `body=@${file}`], display: `gh api --method PATCH repos/o/r/issues/29 -F body=@${file}` });
   const comment = backlog.issueSaveCommand({ platform: 'github', repo: 'https://github.com/o/r', number: 29, mode: 'comment', file, text: 'x' });
   assert.deepEqual(comment.args, ['issue', 'comment', '29', '--repo', 'o/r', '--body-file', file]);
   const ghe = backlog.issueSaveCommand({ platform: 'github', repo: 'https://ghe.corp/o/r', number: 1, mode: 'replace', file, text: 'x' });
-  assert.ok(ghe.args.includes('ghe.corp/o/r'));
+  assert.deepEqual(ghe.args.slice(0, 6), ['api', '--method', 'PATCH', '--hostname', 'ghe.corp', 'repos/o/r/issues/1']);
 });
 
 test('issueSaveCommand: GitLab replace/comment pass the text as an argument; a self-hosted GitLab gives an https:// target', () => {
@@ -478,7 +478,7 @@ test('saveRunToIssue: preview never calls the CLI and returns the body and the c
   assert.equal(calls.length, 0);
   assert.match(out.body, /^# Enriched issue/);
   assert.match(out.body, /<details><summary>Original description<\/summary>\n\nOriginal\./);
-  assert.match(out.command, /^gh issue edit 29 --repo o\/r --body-file/);
+  assert.match(out.command, /^gh api --method PATCH repos\/o\/r\/issues\/29 -F body=@/);
   assert.equal(fs.existsSync(path.join(runDir, 'issue-saves.json')), false);
 });
 
@@ -507,7 +507,7 @@ test('saveRunToIssue: replace reads the issue again first (the kept original is 
   const run = { runDir, status: 'success', issues: [{ number: 29, url: 'https://github.com/o/r/issues/29', title: 'Backlog screen' }] };
   const out = await backlog.saveRunToIssue({ run, mode: 'replace', preview: false, platform: 'github', repo: 'https://github.com/o/r', cached: { body: 'A stale cached body.' }, exec });
   assert.ok(calls.some((c) => c[0] === 'gh' && c[1] === 'issue' && c[2] === 'view'));
-  assert.ok(calls.some((c) => c[0] === 'gh' && c[1] === 'issue' && c[2] === 'edit'));
+  assert.ok(calls.some((c) => c[0] === 'gh' && c[1] === 'api' && c.includes('repos/o/r/issues/29')));
   assert.match(out.body, /The current description\./); // the fresh body, not the stale cache
   assert.equal(out.saved.number, 29);
   assert.equal(out.saved.mode, 'replace');
@@ -536,7 +536,7 @@ test('saveRunToIssue: a successful save refreshes the project\'s cached issue (i
     issues: [{ number: 29, title: 'Old title', state: 'open', url: 'https://github.com/o/r/issues/29', body: 'old', pullRequests: [{ number: 5, title: 'A PR', url: 'u', draft: false }] }],
   }));
   const exec = async (cli, args) => {
-    if (args[0] === 'issue' && (args[1] === 'edit' || args[1] === 'view')) {
+    if ((args[0] === 'issue' && args[1] === 'view') || args[0] === 'api') {
       if (args[1] === 'view') return JSON.stringify({ number: 29, title: 'New title', state: 'OPEN', url: 'https://github.com/o/r/issues/29', labels: [], body: 'New body', assignees: [] });
       return '';
     }

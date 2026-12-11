@@ -19,7 +19,8 @@ call**: `glab mr view 12 --output json`. Every other form is refused, and each r
 - no PowerShell tool, no `cmd /c`, no full or 8.3 path to `glab.exe`: the orchestrator already
   put `glab` on the PATH;
 - no `PATH`/`$env:PATH` changes, no variables, no `;`, `&&`, `||` or pipes: one command per call;
-- long bodies go inline with `--description "..."` (no files, no heredocs).
+- a description goes inline with `--description "..."`, short and on one line (no files, no
+  heredocs): the engine writes the full description from your answer's parts (#612).
 
 If a bare `glab` call is refused, do not try other forms: answer with what you know and say that
 `glab` is refused in your answer. The orchestrator stops a loop whose agent stays blocked.
@@ -40,7 +41,10 @@ glab mr list --source-branch <branch> --target-branch <base> --output json
 
 - Found → reuse it.
 - Not found → `glab mr create --source-branch <branch> --target-branch <base> --title "<title>" --description "<body>" --yes`,
-  with the title and body written following the pr-description skill.
+  with the title following the pr-description skill and a short provisional description (the
+  `Closes #n` lines your prompt gives). Answer the text's parts in `pr_text` (pr-description
+  skill): the engine writes the full description, headings and lists included, and saves it
+  through the REST API.
 
 In the workflow output, `pr_number` is the MR **iid** and `pr_url` its `web_url`.
 

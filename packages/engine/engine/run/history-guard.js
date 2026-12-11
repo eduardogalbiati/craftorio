@@ -5,13 +5,17 @@
 // `runCommitRange` reads the run's own commits as the commit check does. The git work lives in
 // packages/engine/engine/worktree.js (cleanHistory, wipCommits) and history-clean.js.
 // #467 `ensureRunPrCloses`: once a `wip_guard` step answers with its pr_url, the PR/MR's description closes the run's
-// issues (packages/engine/engine/pr-closing.js).
+// issues (packages/engine/engine/pr-closing.js). #612 with the agent's `pr_text` parts the engine writes the whole
+// body itself (`runPrBody`, run/pr-footer.js buildPrBody) and sets it from a file through the platform's REST API.
 
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
+const Language = require('@craftorio/shared/language');
 const secretScan = require('../secret-scan');
 const { runClosingIssues } = require('./closing-issues');
+const { buildPrBody, prTemplate } = require('./pr-footer');
 
 const methods = {
   // #425 `squash_history: true` (the clean_history step, run by the merge agent): after its turn the engine
@@ -72,21 +76,92 @@ const methods = {
   // its pr_url: the engine makes sure the description closes the run's issues (pr-closing.js through the machine
   // adapter; none when the run keeps its issue open, closing-issues.js). A read or save that fails is a warning, never
   // the step's failure: the safety net is the issue, the PR stays as the agent wrote it.
+  // #612: with the parts of the text (`pr_text`), the engine writes the whole body (run/pr-footer.js buildPrBody: for
+  // the team, in the repository's language, its template filled, the issues closed) and sets it through the REST API;
+  // a body that could not be set is remembered (runDir/pr/failures.json, so a run resumed in another process keeps it)
+  // and said again at the end of the run; a later save of that PR/MR that works takes it off the list. The body is
+  // written once per PR/MR (runDir/pr/pr-body.md, kept after the save, is the mark): a later visit (a CI fix, a review
+  // comment) only adds the `Closes #n` lines it lacks, so what the team edited in the description stays.
   async ensureRunPrCloses(step, output) {
     const url = output && typeof output === 'object' ? String(output.pr_url || '').trim() : '';
+    if (!url || !step.wip_guard) return output;
     // the PR/MR's own repository: its `Closes #n` closes #n there (origin may be a fork)
-    const issues = url && step.wip_guard ? runClosingIssues({ issues: this.issues, inputs: this.inputs, vars: this.ctx.vars }, { repo: url }) : [];
-    if (!issues.length || !this.machine.ensurePrCloses) return output;
+    const issues = runClosingIssues({ issues: this.issues, inputs: this.inputs, vars: this.ctx.vars }, { repo: url });
+    // an issue the run keeps open (vars.issue_stays_open) is still linked, without closing it
+    const refs = this.ctx.vars?.issue_stays_open ? runClosingIssues({ issues: this.issues, inputs: this.inputs, vars: {} }, { repo: url }) : [];
+    const dir = path.join(this.runDir, 'pr');
+    const written = path.join(dir, 'pr-body.md');
+    const body = fs.existsSync(written) ? null : runPrBody(this, output, issues, refs);
+    if ((!issues.length && !body) || !this.machine.ensurePrCloses) return output;
     const log = (level, message) => this.emitEvent('log', { level, step_id: step.id, message: `${step.id}: ${message}` });
+    const ofUrl = (/** @type {string} */ m) => m.startsWith('could not ') && m.includes(` ${url}`);
     try {
-      const r = await this.machine.ensurePrCloses({ url, issues, dir: path.join(this.runDir, 'pr') });
-      if (r.added?.length) log('info', `the description of ${url} did not close ${r.added.map((n) => `#${n}`).join(', ')}: added ${r.added.map((n) => `"Closes #${n}"`).join(', ')}`);
+      const r = await this.machine.ensurePrCloses({ url, issues, dir, ...(body ? { body } : {}) });
+      if (body) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(written, body);
+      }
+      if (r.written) log('info', `the description of ${url} was written from the parts of its text`);
+      else if (r.added?.length) log('info', `the description of ${url} did not close ${r.added.map((n) => `#${n}`).join(', ')}: added ${r.added.map((n) => `"Closes #${n}"`).join(', ')}`);
+      prTextFailuresSave(this, prTextFailuresRead(this).filter((m) => !ofUrl(m)));
     } catch (e) {
-      log('warn', `could not check that ${url} closes ${issues.map((n) => `#${n}`).join(', ')}: ${String(e?.message || e).split('\n')[0]}`);
+      const what = body ? 'write the description of' : 'check that';
+      const message = `could not ${what} ${url}${issues.length ? ` (closing ${issues.map((n) => `#${n}`).join(', ')})` : ''}: ${String(e?.message || e).split('\n')[0]}`;
+      log('warn', message);
+      prTextFailuresSave(this, [...prTextFailuresRead(this).filter((m) => !ofUrl(m)), message]);
     }
     return output;
   },
+
+  // #612: at the end of the run, each PR/MR text or closing link that could not be set, logged again and kept in the
+  // summary (`pr_text_failures`); nothing when every one was set.
+  prTextSummary() {
+    const failures = prTextFailuresRead(this);
+    for (const message of failures) this.emitEvent('log', { level: 'warn', message: `not done before the end of the run: ${message}` });
+    return failures.length ? { pr_text_failures: failures } : {};
+  },
 };
+
+// #612 the PR/MR texts that could not be set, in the run's folder (runDir/pr/failures.json; [] when none)
+/** @param {any} run @returns {string[]} */
+function prTextFailuresRead(run) {
+  try {
+    const list = JSON.parse(fs.readFileSync(path.join(run.runDir, 'pr', 'failures.json'), 'utf8'));
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch { return []; }
+}
+
+/** @param {any} run @param {string[]} list */
+function prTextFailuresSave(run, list) {
+  const file = path.join(run.runDir, 'pr', 'failures.json');
+  try {
+    if (!list.length) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(list, null, 2));
+  } catch { /* the warning was logged already */ }
+}
+
+// #612: the PR/MR body from the agent's `pr_text` parts (the run's pr_footer choice, language, template), null without them
+/** @param {any} run @param {any} output @param {number[]} issues @param {number[]} refs */
+function runPrBody(run, output, issues, refs) {
+  const parts = output?.pr_text;
+  if (!parts || typeof parts !== 'object' || !String(parts.summary || '').trim()) return null;
+  const footer = run.ctx?.pr_footer || { enabled: true };
+  const on = footer.enabled !== false;
+  let costUsd = null;
+  try { costUsd = on && footer.cost === true ? run.runCostUsd() : null; } catch { costUsd = null; }
+  return buildPrBody({
+    parts,
+    issues,
+    refs,
+    language: Language.issuesLanguage({ language: run.languageSetting?.() || null }),
+    template: prTemplate(run.worktree?.dir || run.ctx?.worktree_dir),
+    runId: on ? run.runId : '',
+    footerText: on ? footer.text || '' : '',
+    showCost: on && footer.cost === true,
+    costUsd,
+  });
+}
 
 module.exports = {
   methods,

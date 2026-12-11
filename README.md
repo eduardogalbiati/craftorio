@@ -1667,7 +1667,8 @@ again) shows a preview of the text and the command, and saves only when you clic
   block (saving again keeps the first original, never nested);
 - **Add as a comment** (default for an RFC, PRD or design doc): the description stays as it is.
 
-It uses the Backlog's CLI: `gh issue edit <n> --body-file` / `gh issue comment <n> --body-file`, or
+It uses the Backlog's CLI: `gh api --method PATCH repos/<owner>/<repo>/issues/<n> -F body=@<file>` (the REST API:
+`gh issue edit` fails on older `gh`, #612) / `gh issue comment <n> --body-file`, or
 `glab issue update <iid> --description` / `glab issue note <iid> --message`. Then the Backlog reads the
 issue again (new body, task progress, labels), and the run records the save (`issue-saves.json`, the
 text sent in `issue-save.md`), shown in Details and Artifacts. A failure (no auth, issue closed or
@@ -2084,7 +2085,7 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `plan-writing` | write-doc (`document: plan`) | Plan structure (files that change, order of work, risks, proof) and scoring rubric |
 | `pr-babysitter-{gh,gl}` | PR babysitter | Mergeability signals, threads/discussions, replies |
 | `pr-comment-triage` | via `uses` | Actionable vs doubtful comments, durable fix requests, resume logic, AI marker on replies |
-| `pr-description` | via `uses` | PR/MR title and body: visual summary, evidence, merge danger |
+| `pr-description` | via `uses` | PR/MR title and text parts for the team: what changes, what was done, tests, care points |
 | `pr-screenshots` | via `uses` | `publish.js`: commits the PNGs to the `pr-screenshots` branch (one folder per PR/MR, closed ones pruned) without touching the checkout, then posts one original/modified comment |
 | `pr-screenshots-{gh,gl}` | CI pusher | Screenshots comment on the PR/MR (GitHub `blob/...?raw=true`, GitLab `-/raw/` URLs) |
 | `prd-writing` | arena, Write & Review (`document_skill`) | PRD structure (user stories, traceable requirements, testing decisions, questions with defaults) and scoring rubric |

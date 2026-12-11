@@ -2,26 +2,43 @@
 // The Craftorio footer of the PRs/MRs a run opens (#427, fragments/pr-pipeline.yaml `ci` / `pr_open`): the
 // `pr_footer` value of a project's .craftorio/project.yaml normalised (`parsePrFooter`, re-exported by
 // domains/project/project-manifest.js) and the run's template fields the footer reads (`prFooterOf` the
-// project's choice, `workflowName`, `costLabel` the run's cost when the prompt renders).
+// project's choice, `workflowName`, `costLabel` the run's cost when the project turns it on).
+// #612 the PR/MR text written for the team: the agent gives the parts as data (`pr_text`) and the engine writes the
+// body (history-guard.js ensureRunPrCloses):
+//   buildPrBody({ parts, issues, refs, platform, language, template, runId, showCost, costUsd, footerText })
+//       → Markdown: what changes (the summary as written), what was done (a list), how it was tested, what to look at
+//       with care (only when there is something), one `Closes #n` per issue (the English keyword, every platform) and
+//       `Refs #n` per issue the run keeps open, the cost only when the project turns it on, and one quiet last line
+//       saying an AI agent wrote it, with the run's id when the footer is on (the only Craftorio word).
+//       The repository's own template (its headings, in order) is filled instead of the body's own headings, which
+//       follow the repository's language (en, pt-BR, es; English for the others).
+//   prBodyUpdateArgs({ platform, repo, number, bodyFile, host? }) → the argv (the CLI first) of the REST call that
+//       sets the body from the file (`gh api` PATCH / `glab api` PUT: the CLI's own PR edit command fails on older gh).
+//   prTemplate(dir) → the repository's PR/MR template text, or null.
 
+const fs = require('fs');
 const path = require('path');
+const Language = require('@craftorio/shared/language');
+const { resolvePlatform } = require('@craftorio/shared/platforms');
+const { issueList } = require('../closing-trailer');
 
 /**
- * A pr_footer value → { enabled, text? }: on unless `false` or `enabled: false`, a non-empty `text` kept (the
- * project's own line). Any other value: the default. Never an error.
+ * A pr_footer value → { enabled, text?, cost }: on unless `false` or `enabled: false`, a non-empty `text` kept (the
+ * project's own line); #612 `cost: true` tells the run's cost in the body (off by default). Any other value: the
+ * default (`cost` only when on, so the default stays `{ enabled: true }`). Never an error.
  * @param {*} v
- * @returns {{ enabled: boolean, text?: string }}
+ * @returns {{ enabled: boolean, text?: string, cost?: boolean }}
  */
 function parsePrFooter(v) {
   if (v === false) return { enabled: false };
   const given = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   const text = typeof given.text === 'string' ? given.text.trim() : '';
-  return { enabled: given.enabled !== false, ...(text ? { text } : {}) };
+  return { enabled: given.enabled !== false, ...(text ? { text } : {}), ...(given.cost === true ? { cost: true } : {}) };
 }
 
 /**
  * ctx.pr_footer: the project's choice (setup.js resolveRunSettings), on by default.
- * @param {{ pr_footer?: { enabled: boolean, text?: string } }} runSettings
+ * @param {{ pr_footer?: { enabled: boolean, text?: string, cost?: boolean } }} runSettings
  */
 function prFooterOf(runSettings) {
   return runSettings.pr_footer || { enabled: true };
@@ -37,16 +54,161 @@ function workflowName(wf, file) {
 }
 
 /**
- * ctx.run_cost(): the run's cost so far, as the footer prints it.
+ * The run's cost, as the body prints it when the project turns it on.
  * @param {number} usd
  */
 function costLabel(usd) {
   return `US$ ${usd.toFixed(2)}`;
 }
 
+// #612 the body's own headings and lines, per repository language (English for a language without its own set)
+const PR_HEADINGS = {
+  en: { summary: '## Summary', changes: '## Changes', tests: '## How it was tested', care: '## Worth a careful look', cost: 'Cost of this change', ai: 'Written with an AI agent' },
+  'pt-BR': { summary: '## Resumo', changes: '## O que foi feito', tests: '## Como foi testado', care: '## Pontos de atenção', cost: 'Custo desta mudança', ai: 'Escrito com um agente de IA' },
+  es: { summary: '## Resumen', changes: '## Qué se hizo', tests: '## Cómo se probó', care: '## Puntos de atención', cost: 'Costo de este cambio', ai: 'Escrito con un agente de IA' },
+};
+
+/** @param {string|null|undefined} language */
+const prHeadings = (language) => PR_HEADINGS[/** @type {keyof PR_HEADINGS} */ (Language.repositoryCode(language) || 'en')] || PR_HEADINGS.en;
+
+/** @param {*} v @returns {string[]} */
+const textList = (v) => [].concat(v ?? []).map((x) => String(x ?? '').trim()).filter(Boolean);
+
+// a template heading's role, by its words (any language the headings table knows, plus the usual template words)
+const ROLES = /** @type {[string, RegExp][]} */ ([
+  ['issue', /\b(issues?|tickets?|related|relacionad[ao]s?|refer[eê]ncias?)\b/i],
+  ['tests', /\b(test|tests|tested|testing|teste|testes|testado|testada|qa|verifica|pruebas?|probado)/i],
+  ['care', /\b(care|risks?|attention|notes?|reviewers?|riscos?|aten[cç][aã]o|cuidado)\b/i],
+  ['summary', /\b(summary|description|what|changes?|changed|motivation|context|resumo|descri[cç][aã]o|mudan[cç]as?|o que|resumen|descripci[oó]n)/i],
+]);
+
+/**
+ * The template filled: its headings kept in order, the summary and the changes under the description heading (else
+ * the first), the tests under the test heading, the care points under theirs, the closing lines under the issue
+ * heading; HTML comments (the template's hints to the author) left out. What has no heading goes after it, under
+ * the body's own heading in the repository's language (the closing lines without one).
+ * @param {string} template
+ * @param {{ summary: string, changes: string[], tests: string, care: string[], closing: string[] }} parts
+ * @param {typeof PR_HEADINGS.en} h
+ */
+function filledTemplate(template, { summary, changes, tests, care, closing }, h) {
+  const text = String(template).replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
+  /** @type {{ heading: string|null, lines: string[], role?: string }[]} */
+  const sections = [{ heading: null, lines: [] }];
+  for (const line of text.split('\n')) {
+    if (/^#{1,6}\s+\S/.test(line)) sections.push({ heading: line.trimEnd(), lines: [] });
+    else sections[sections.length - 1].lines.push(line);
+  }
+  const used = new Set();
+  for (const [role, re] of ROLES) {
+    const s = sections.find((x) => x.heading && !x.role && re.test(x.heading));
+    if (s) { s.role = role; used.add(role); }
+  }
+  const first = sections.find((x) => x.heading);
+  if (!used.has('summary') && first && !first.role) { first.role = 'summary'; used.add('summary'); }
+  const fill = {
+    summary: [summary, changes.map((c) => `- ${c}`).join('\n')],
+    tests: [tests],
+    care: [care.map((c) => `- ${c}`).join('\n')],
+    issue: [closing.join('\n')],
+  };
+  const block = (/** @type {string[]} */ parts) => parts.filter((p) => p && p.trim()).join('\n\n');
+  const out = [];
+  for (const s of sections) {
+    const own = s.lines.join('\n').trim();
+    const added = s.role ? block(fill[/** @type {keyof typeof fill} */ (s.role)]) : '';
+    const content = block([added, own]);
+    if (!s.heading && !content) continue;
+    out.push(block([s.heading || '', content]));
+  }
+  /** @type {Record<string, string>} */
+  const ownHeading = { summary: h.summary, tests: h.tests, care: h.care, issue: '' };
+  const rest = /** @type {(keyof typeof fill)[]} */ (['summary', 'tests', 'care', 'issue']).filter((r) => !used.has(r)).map((r) => {
+    const content = block(fill[r]);
+    return content ? block([ownHeading[r], content]) : '';
+  });
+  return block([...out, ...rest]);
+}
+
+/**
+ * @param {{ parts: { summary?: string, changes?: string[], tests?: string, care?: string[] }, issues?: number[],
+ *   platform?: string, language?: string|null, template?: string|null, runId?: string, showCost?: boolean,
+ *   costUsd?: number|null, footerText?: string, refs?: number[] }} o
+ * @returns {string}
+ */
+function buildPrBody({ parts, issues = [], language = null, template = null, runId = '', showCost = false, costUsd = null, footerText = '', refs = [] }) {
+  const h = prHeadings(language);
+  const summary = String(parts?.summary ?? '').replace(/\r\n/g, '\n').trim();
+  const changes = textList(parts?.changes);
+  const tests = String(parts?.tests ?? '').replace(/\r\n/g, '\n').trim();
+  const care = textList(parts?.care);
+  // the English keyword on every platform and language: GitHub and GitLab close on it; an issue the run keeps open
+  // (`refs`) is linked without closing it
+  const closed = issueList(issues);
+  const closing = [...closed.map((n) => `Closes #${n}`), ...issueList(refs).filter((n) => !closed.includes(n)).map((n) => `Refs #${n}`)];
+  /** @type {string[]} */
+  let blocks;
+  if (template && String(template).trim()) {
+    blocks = [filledTemplate(template, { summary, changes, tests, care, closing }, h)];
+  } else {
+    blocks = [
+      summary ? `${h.summary}\n\n${summary}` : '',
+      changes.length ? `${h.changes}\n\n${changes.map((c) => `- ${c}`).join('\n')}` : '',
+      tests ? `${h.tests}\n\n${tests}` : '',
+      care.length ? `${h.care}\n\n${care.map((c) => `- ${c}`).join('\n')}` : '',
+      closing.join('\n'),
+    ];
+  }
+  if (footerText) blocks.push(footerText);
+  if (showCost && typeof costUsd === 'number' && Number.isFinite(costUsd)) blocks.push(`${h.cost}: ${costLabel(costUsd)}`);
+  // the line that says an AI wrote it, always the last one; the run's id only with the footer on
+  blocks.push(runId ? `<sub>🤖 Opened by Craftorio (run ${runId}) · ${h.ai}</sub>` : `<sub>🤖 ${h.ai}</sub>`);
+  return `${blocks.filter((b) => b && b.trim()).join('\n\n')}\n`;
+}
+
+/**
+ * @param {{ platform: string, repo: string, number: number|string, bodyFile: string, host?: string }} o
+ * @returns {string[]} the CLI and its arguments
+ */
+function prBodyUpdateArgs({ platform, repo, number, bodyFile, host }) {
+  const p = resolvePlatform(platform);
+  const save = p.requestBodySaveCommand({ platform, host, repo, id: number }, { file: bodyFile });
+  return [save.cli, ...save.args];
+}
+
+// the usual places of a repository's PR/MR template (GitHub's, GitLab's default)
+const TEMPLATE_FILES = [
+  '.github/pull_request_template.md',
+  '.github/PULL_REQUEST_TEMPLATE.md',
+  'pull_request_template.md',
+  'PULL_REQUEST_TEMPLATE.md',
+  'docs/pull_request_template.md',
+  'docs/PULL_REQUEST_TEMPLATE.md',
+  '.gitlab/merge_request_templates/Default.md',
+  '.gitlab/merge_request_templates/default.md',
+];
+
+/**
+ * @param {string|null|undefined} dir the repository's folder (the run's worktree)
+ * @returns {string|null}
+ */
+function prTemplate(dir) {
+  if (!dir) return null;
+  for (const rel of TEMPLATE_FILES) {
+    try {
+      const text = fs.readFileSync(path.join(dir, rel), 'utf8');
+      if (text.trim()) return text;
+    } catch { /* not there */ }
+  }
+  return null;
+}
+
 module.exports = {
+  buildPrBody,
   costLabel,
   parsePrFooter,
+  prBodyUpdateArgs,
   prFooterOf,
+  prTemplate,
   workflowName,
 };

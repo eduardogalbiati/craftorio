@@ -1,0 +1,233 @@
+// #612: the pull request's text is written for the team: short, in the project's language, linked to its
+// issues, without Craftorio's words nor the cost. Acceptance tests, written before the code.
+//
+// Seams (the interface these tests assume; nobody to ask, see Assumptions):
+//   const { buildPrBody, prBodyUpdateArgs, parsePrFooter } = require('../../engine/run/pr-footer');
+//   buildPrBody({ parts, issues, platform, language, template, runId, showCost, costUsd }) -> string (Markdown)
+//     parts: what the agent gives as data: { summary, changes: string[], tests, care: string[] }
+//     issues: the run's issue numbers ([3], [3, 5, 8]); platform: 'github' | 'gitlab'
+//     language: the project's language tag ('en', 'pt-BR'); template: the repository's PR template text or null
+//     runId: the run's id (one quiet last line); showCost/costUsd: the cost, only when the project turns it on
+//   prBodyUpdateArgs({ platform, repo, number, bodyFile }) -> argv of the REST call that sets the body
+//     (gh api / glab api, never `gh pr edit`), reading the body from bodyFile
+//   parsePrFooter(v).cost: true only when the project's pr_footer turns it on (`pr_footer: { cost: true }`)
+//   repositoryLanguage(dir) (domains/project/project-manifest.js): the saved setting, else the language of
+//     the repository's README and recent commits
+// Assumptions:
+// - the body has Markdown headings of its own when the repository has no template; with a template, the
+//   template's headings are kept, in order, and filled;
+// - the closing line keeps the English keyword on every platform and language ("Closes #3", GitLab too);
+// - the attribution line (the run's id) is the body's last non-empty line, and the only place naming Craftorio.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..', '..', '..');
+const footer = () => require('../../engine/run/pr-footer');
+const manifest = () => require('../../domains/project/project-manifest');
+
+const RUN_ID = '20261211-035708-22dcffb7';
+const PARTS = {
+  summary: 'The `total` now accepts the FRETEGRATIS coupon: shipping is free when it is applied.\n\n```js\ntotal({ items, coupon: \'FRETEGRATIS\' }) // shipping 0\n```',
+  changes: ['Apply the FRETEGRATIS coupon in total()', 'Show the free shipping line in the cart'],
+  tests: '11 of 11 focused tests pass',
+  care: [],
+};
+const body = (over = {}) => footer().buildPrBody({
+  parts: PARTS, issues: [3], platform: 'github', language: 'en', template: null, runId: RUN_ID, showCost: false, costUsd: 1.77, ...over,
+});
+const lines = (text) => text.split('\n');
+const lastLine = (text) => lines(text).filter((l) => l.trim()).pop() || '';
+const headings = (text) => lines(text).filter((l) => /^#{1,6}\s+\S/.test(l)).map((l) => l.trim());
+const count = (text, needle) => text.split(needle).length - 1;
+
+// ---- the body as a person of the team reads it ---------------------------------------------------
+
+test('#612 the body keeps headings, lists, line breaks and code as written', () => {
+  const text = body();
+  assert.equal(typeof text, 'string');
+  assert.equal(headings(text).length > 0, true, `a heading: ${text}`);
+  assert.equal(text.includes(PARTS.summary), true, `the summary with its code block, as written: ${text}`);
+  for (const change of PARTS.changes) assert.match(text, new RegExp(`^[-*] ${change.replace(/[()]/g, '\\$&')}$`, 'm'), `a list item per change: ${text}`);
+  assert.equal(text.includes('11 of 11'), true, `how it was tested, with the numbers: ${text}`);
+});
+
+test('#612 a care point the agent gives is in the body; none, no care section', () => {
+  const withCare = body({ parts: { ...PARTS, care: ['The coupon code is case-sensitive'] } });
+  assert.equal(withCare.includes('The coupon code is case-sensitive'), true, withCare);
+  const without = body();
+  assert.equal(headings(without).length < headings(withCare).length, true, `one heading less without a care point:\n${without}\n---\n${withCare}`);
+});
+
+test("#612 no word of Craftorio's inside the body, but in its one last line", () => {
+  const text = body();
+  const rest = lines(text).slice(0, lines(text).lastIndexOf(lastLine(text))).join('\n');
+  for (const word of [/Craftorio/i, /reuse pass/i, /warm ?up/i, /two-way door/i, /blast radius/i, /\bworkflow\b/i, /merge danger/i]) {
+    assert.doesNotMatch(rest, word, `"${word}" before the last line:\n${rest}`);
+  }
+});
+
+test("#612 the run's id is said once, in the quiet last line, and the AI signature once", () => {
+  const text = body();
+  assert.equal(count(text, RUN_ID), 1, text);
+  assert.equal(lastLine(text).includes(RUN_ID), true, `last line: ${lastLine(text)}`);
+  assert.equal(count(text, 'Opened by Craftorio') <= 1, true, text);
+  assert.equal(count(text.toLowerCase(), 'generated by an ai agent'), 0, text);
+});
+
+test('#612 the cost is not told by default', () => {
+  const text = body({ showCost: false, costUsd: 1.77 });
+  assert.doesNotMatch(text, /1\.77|US\$|\bcost\b/i, text);
+});
+
+test('#612 the cost is told when the project turns it on', () => {
+  const text = body({ showCost: true, costUsd: 1.77 });
+  assert.match(text, /1\.77/, text);
+});
+
+// ---- the issues it closes ----------------------------------------------------------------------
+
+for (const platform of ['github', 'gitlab']) {
+  test(`#612 ${platform}: the one issue of the run is closed by the merge`, () => {
+    const text = body({ platform, issues: [3] });
+    assert.match(text, /^Closes #3\b/im, text);
+  });
+
+  test(`#612 ${platform}: each of the run's three issues is closed by the merge`, () => {
+    const text = body({ platform, issues: [3, 5, 8] });
+    for (const n of [3, 5, 8]) assert.match(text, new RegExp(`\\bCloses #${n}\\b`, 'i'), `issue #${n}: ${text}`);
+  });
+}
+
+// ---- the project's language ----------------------------------------------------------------------
+
+test("#612 in Portuguese, the body's own headings are Portuguese and the closing keyword stays English", () => {
+  const en = headings(body({ language: 'en' }));
+  const pt = headings(body({ language: 'pt-BR' }));
+  assert.equal(pt.length > 0, true);
+  assert.deepEqual(pt.filter((h) => en.includes(h)), [], `no English heading in the Portuguese body: ${pt.join(' | ')}`);
+  assert.match(body({ language: 'pt-BR' }), /^Closes #3\b/m);
+});
+
+// ---- the repository's own template ---------------------------------------------------------------
+
+const TEMPLATE = '## Description\n\n<!-- What does this change? -->\n\n## Type of change\n\n- [ ] Bug fix\n- [ ] New feature\n\n## How has this been tested?\n\n';
+
+test("#612 the repository's template is filled: its headings in order, the summary under the first", () => {
+  const text = body({ template: TEMPLATE });
+  const at = ['## Description', '## Type of change', '## How has this been tested?'].map((h) => text.indexOf(h));
+  assert.equal(at.every((i) => i >= 0), true, `every heading of the template: ${text}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at, `in the template's order: ${text}`);
+  const summaryAt = text.indexOf('FRETEGRATIS');
+  assert.equal(summaryAt > at[0], true, `the summary after the first heading: ${text}`);
+  assert.equal(text.includes('11 of 11'), true, text);
+  assert.match(text, /\bCloses #3\b/, text);
+  assert.equal(lastLine(text).includes(RUN_ID), true, `the last line: ${lastLine(text)}`);
+});
+
+test("#612 with a template, the body's own default headings are not added on top of it", () => {
+  const own = headings(body()).filter((h) => !TEMPLATE.includes(h));
+  const text = body({ template: TEMPLATE });
+  assert.deepEqual(headings(text).filter((h) => own.includes(h)), [], text);
+});
+
+// ---- changing the body through the REST API ------------------------------------------------------
+
+test('#612 GitHub: the body is changed through gh api (REST), read from the file, never gh pr edit', () => {
+  const argv = footer().prBodyUpdateArgs({ platform: 'github', repo: 'acme/demo', number: 12, bodyFile: '/w/pr-body.md' });
+  assert.deepEqual(argv.slice(0, 2), ['gh', 'api'], argv.join(' '));
+  assert.equal(argv.includes('edit'), false, argv.join(' '));
+  assert.equal(argv.some((a) => /PATCH/.test(a)), true, argv.join(' '));
+  assert.equal(argv.some((a) => a.includes('repos/acme/demo/pulls/12')), true, argv.join(' '));
+  assert.equal(argv.some((a) => a === 'body=@/w/pr-body.md'), true, argv.join(' '));
+});
+
+test('#612 GitLab: the description is changed through glab api (REST), read from the file', () => {
+  const argv = footer().prBodyUpdateArgs({ platform: 'gitlab', repo: 'acme/demo', number: 12, bodyFile: '/w/pr-body.md' });
+  assert.deepEqual(argv.slice(0, 2), ['glab', 'api'], argv.join(' '));
+  assert.equal(argv.some((a) => /PUT/.test(a)), true, argv.join(' '));
+  assert.equal(argv.some((a) => a.includes('merge_requests/12')), true, argv.join(' '));
+  assert.equal(argv.some((a) => a === 'description=@/w/pr-body.md'), true, argv.join(' '));
+});
+
+test('#612 no workflow, fragment, skill or engine file runs gh pr edit or gh issue edit', () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (['node_modules', 'test', '.git'].includes(e.name)) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(js|ya?ml|md)$/.test(e.name) && /\bgh (pr|issue) edit\b/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(ROOT, p));
+    }
+  };
+  for (const d of ['packages/engine', 'fragments', 'workflows', 'skills']) walk(path.join(ROOT, d));
+  assert.deepEqual(found, []);
+});
+
+// ---- the project's choice: the cost --------------------------------------------------------------
+
+test('#612 pr_footer: the cost is off by default and on with cost: true', () => {
+  assert.equal(footer().parsePrFooter(undefined).cost === true, false);
+  assert.equal(footer().parsePrFooter({ cost: true }).cost, true);
+  const m = manifest().parseManifest('version: 1\nworkflows:\n  - name: feature\n    category: feature\npr_footer:\n  cost: true\n');
+  assert.equal(m.pr_footer.cost, true);
+});
+
+// ---- the workflow's prompts and the skill --------------------------------------------------------
+
+test('#612 the pr-description skill uses none of our words and no second AI signature', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'skills', 'pr-description', 'SKILL.md'), 'utf8');
+  for (const word of [/two-way door/i, /blast radius/i, /description generated by an AI agent/i]) assert.doesNotMatch(text, word);
+});
+
+test('#612 fragments/pr-pipeline.yaml no longer has the agent write the cost into the body', () => {
+  const text = fs.readFileSync(path.join(ROOT, 'fragments', 'pr-pipeline.yaml'), 'utf8');
+  assert.doesNotMatch(text, /cost so far/i);
+  assert.doesNotMatch(text, /run_cost\(\)/);
+});
+
+// ---- the repository's language when nothing is saved ---------------------------------------------
+
+function repo(t, { readme, commits, manifestLanguage }) {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-612-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd: dir, stdio: 'pipe' });
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, 'README.md'), readme);
+  git('add', '-A');
+  git('commit', '-q', '-m', commits[0]);
+  commits.slice(1).forEach((msg, i) => {
+    fs.writeFileSync(path.join(dir, `f${i}.txt`), msg);
+    git('add', '-A');
+    git('commit', '-q', '-m', msg);
+  });
+  if (manifestLanguage) {
+    fs.mkdirSync(path.join(dir, '.craftorio'));
+    fs.writeFileSync(path.join(dir, '.craftorio', 'project.yaml'), `version: 1\nlanguage: ${manifestLanguage}\n`);
+  }
+  return dir;
+}
+
+const PT = {
+  readme: '# Loja\n\nUma loja simples para vender camisetas. O carrinho calcula o frete e aplica os cupons de desconto.\n\n## Como rodar\n\nInstale as dependências e rode os testes antes de abrir um pedido de mudança.\n',
+  commits: ['adiciona o cálculo do frete', 'corrige o desconto do cupom quando o carrinho está vazio', 'atualiza a documentação da loja'],
+};
+const EN = {
+  readme: '# Shop\n\nA simple shop that sells t-shirts. The cart computes the shipping and applies the discount coupons.\n\n## How to run\n\nInstall the dependencies and run the tests before opening a pull request.\n',
+  commits: ['add the shipping calculation', 'fix the coupon discount when the cart is empty', 'update the shop documentation'],
+};
+
+test('#612 without a saved language, a repository whose README and commits are Portuguese is Portuguese', (t) => {
+  assert.match(String(manifest().repositoryLanguage(repo(t, PT))), /^pt\b/i);
+});
+
+test('#612 without a saved language, a repository whose README and commits are English is English', (t) => {
+  assert.match(String(manifest().repositoryLanguage(repo(t, EN))), /^en\b/i);
+});
+
+test("#612 the saved setting wins over the repository's content", (t) => {
+  assert.equal(manifest().repositoryLanguage(repo(t, { ...PT, manifestLanguage: 'en' })), 'en');
+});

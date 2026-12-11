@@ -63,8 +63,10 @@ for (const as of ['path', 'file-url']) {
     assert.equal(error, '');
     assert.deepEqual(result.results, [{ number: 5, result: 'updated', changes: ['body (1 edit)'] }]);
     assert.equal(result.repo, 'owner/finance-app');
-    assert.deepEqual(calls.map((c) => c[2]), ['view', 'edit']);
-    assert.deepEqual(repos(calls), ['owner/finance-app', 'owner/finance-app']);
+    assert.deepEqual(calls.map((c) => c[2]), ['view', '--method']);
+    // #612: the body is saved through gh api, on the issue of that same repository
+    assert.deepEqual(repos(calls.slice(0, 1)), ['owner/finance-app']);
+    assert.equal(calls[1].includes('repos/owner/finance-app/issues/5'), true, JSON.stringify(calls[1]));
   });
 
   test(`#63 apply: a local folder origin (${as}) with no platform remote behind it fails saying the project is not on GitHub/GitLab, nothing applied`, (t) => {

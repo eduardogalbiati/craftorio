@@ -40,7 +40,7 @@ const {
 } = require('../language-skills');
 const sessionCache = require('../../domains/session/session-cache');
 const { isUnder } = require('../worktree');
-const { repositoryLanguage } = require('../repository-language');
+const { contentLanguage } = require('../repository-language');
 const { editsTestsOf } = require('../refactor-contract');
 
 // #116: what a sandboxed writer (Codex) must write outside its folder to switch a branch and commit in a linked
@@ -367,12 +367,13 @@ const methods = {
     return repository ? { ...(chosen || {}), repository } : chosen;
   },
 
-  // #420: the content language the run's repository (its worktree, else repo_path) sets, or null
+  // #420: the content language the run's repository (its worktree, else repo_path) sets, or null; #612 without a
+  // saved one, the language its README and recent commits are written in
   repositoryLanguageCode() {
     const folder = this.ctx?.worktree_dir || this.inputs?.repo_path;
     if (!folder || typeof folder !== 'string') return null;
     if (this._repositoryLanguage?.folder !== folder) {
-      this._repositoryLanguage = { folder, code: repositoryLanguage(folder) };
+      this._repositoryLanguage = { folder, code: contentLanguage(folder) };
     }
     return this._repositoryLanguage.code;
   },

@@ -6,8 +6,10 @@
 //   withPrClosingLines(body, issues)  → { body, added }: the lines go before the Craftorio footer's `---` (#427), else
 //       at the end; `added` [] when every issue is closed already (closing-trailer.js closingIssues: close, fix and
 //       resolve only; "Implements #n" closes nothing on GitHub and nothing closes the issue after the merge)
-//   ensurePrCloses({ url, issues, dir, exec })  → { added, skipped? }: reads the description, saves it again only when
-//       a line is missing (idempotent). exec(cli, args) → stdout, rejects on a failure (backlog's execCli).
+//   ensurePrCloses({ url, issues, dir, exec, body? })  → { added, skipped?, written? }: reads the description, saves it
+//       again only when a line is missing (idempotent); #612 with `body` (the engine's own text) saves that one. The
+//       save goes through the platform's REST API from the file (`gh api` / `glab api`: the CLI's own PR edit command fails on older gh).
+//       exec(cli, args) → stdout, rejects on a failure (backlog's execCli).
 
 'use strict';
 
@@ -24,29 +26,36 @@ function withPrClosingLines(body, issues) {
   const added = issueList(issues).filter((n) => !closed.has(n));
   if (!added.length) return { body: text, added };
   const lines = added.map((n) => `Closes #${n}`).join('\n');
-  const footer = [...text.matchAll(/^---[ \t]*$/gm)].pop();
+  // the footer: a `---` line (#427), or the quiet last line the engine writes (#612 run/pr-footer.js buildPrBody)
+  const footer = [...text.matchAll(/^(?:---[ \t]*|<sub>🤖 .*)$/gm)].pop();
   if (!footer || footer.index === undefined) return { body: `${text.trimEnd()}${text.trim() ? '\n\n' : ''}${lines}\n`, added };
   const before = text.slice(0, footer.index).trimEnd();
   return { body: `${before}${before ? '\n\n' : ''}${lines}\n\n${text.slice(footer.index)}`, added };
 }
 
 /**
- * @param {{ url: string, issues: number[], dir: string, exec: (cli: string, args: string[]) => Promise<any> }} o
- * @returns {Promise<{ added: number[], skipped?: string }>}
+ * @param {{ url: string, issues: number[], dir: string, exec: (cli: string, args: string[]) => Promise<any>, body?: string }} o
+ *   body: #612 the body the engine wrote (run/pr-footer.js buildPrBody): saved as it is, without reading the PR's
+ * @returns {Promise<{ added: number[], skipped?: string, written?: boolean }>}
  */
-async function ensurePrCloses({ url, issues, dir, exec }) {
+async function ensurePrCloses({ url, issues, dir, exec, body }) {
   const t = parseTarget(url);
   if (!t || t.kind !== 'pr') return { added: [], skipped: `${url || '(none)'} is not a pull/merge request URL` };
   const p = resolvePlatform(t.platform);
-  const read = p.requestBodyCommand(t);
-  const next = withPrClosingLines(p.parseRequestBody(String(await exec(read.cli, read.args) || '')), issues);
-  if (!next.added.length) return { added: [] };
+  const given = typeof body === 'string' && body.trim() ? body : null;
+  let next;
+  if (given) next = withPrClosingLines(given, issues);
+  else {
+    const read = p.requestBodyCommand(t);
+    next = withPrClosingLines(p.parseRequestBody(String(await exec(read.cli, read.args) || '')), issues);
+    if (!next.added.length) return { added: [] };
+  }
   const file = path.join(dir, `pr-${t.id}-body.md`);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, next.body);
-  const save = p.requestBodySaveCommand(t, { file, text: next.body });
+  const save = p.requestBodySaveCommand(t, { file });
   await exec(save.cli, save.args);
-  return { added: next.added };
+  return { added: next.added, ...(given ? { written: true } : {}) };
 }
 
 module.exports = {

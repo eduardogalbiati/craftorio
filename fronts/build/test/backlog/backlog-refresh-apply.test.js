@@ -133,8 +133,8 @@ test('apply: safe mode applies an edit matching exactly once, writes the body fi
   const result = apply({ platform: 'gh', mode: 'safe', file, project, cli });
   assert.deepEqual(result.results, [{ number: 5, result: 'updated', changes: ['body (1 edit)'] }]);
   assert.equal(fs.readFileSync(path.join(runDir, 'bodies', '5.md'), 'utf8'), 'before new text after');
-  const editCall = calls.find((c) => c[1][1] === 'edit');
-  assert.deepEqual(editCall, ['gh', ['issue', 'edit', '5', '--repo', 'o/r', '--body-file', path.join(runDir, 'bodies', '5.md')]]);
+  const editCall = calls.find((c) => c[1].includes('PATCH'));
+  assert.deepEqual(editCall, ['gh', ['api', '--method', 'PATCH', 'repos/o/r/issues/5', '-F', `body=@${path.join(runDir, 'bodies', '5.md')}`]]);
   const applied = JSON.parse(fs.readFileSync(path.join(runDir, 'applied-safe.json'), 'utf8'));
   assert.equal(applied.repo, 'o/r');
   assert.deepEqual(applied.results, result.results);
@@ -204,7 +204,7 @@ test('apply: safe mode replaces an older refresh note and keeps the complexity l
   const result = apply({ platform: 'gh', mode: 'safe', file, project, cli, today: '2026-10-02' });
   assert.deepEqual(result.results, [{ number: 11, result: 'updated', changes: ['body (0 edits)'] }]);
   assert.equal(fs.readFileSync(path.join(runDir, 'bodies', '11.md'), 'utf8'), `Desc\n\n${MARKER}\n> **Backlog refresh** (2026-10-02): new note text\n`);
-  assert.ok(!calls.some((c) => c[1].includes('--add-label')), 'the complexity already matched: no label call');
+  assert.ok(!calls.some((c) => c[1].includes('POST')), 'the complexity already matched: no label call');
 });
 
 test('apply: safe mode adds a complexity label when the issue had none', (t) => {
@@ -219,8 +219,8 @@ test('apply: safe mode adds a complexity label when the issue had none', (t) => 
   };
   const result = apply({ platform: 'gh', mode: 'safe', file, project, cli });
   assert.deepEqual(result.results, [{ number: 4, result: 'updated', changes: ['no complexity -> complexity:3'] }]);
-  const labelCall = calls.find((c) => c[1].includes('--add-label'));
-  assert.deepEqual(labelCall, ['gh', ['issue', 'edit', '4', '--repo', 'o/r', '--add-label', 'complexity:3']]);
+  const labelCalls = calls.filter((c) => c[1][0] === 'api');
+  assert.deepEqual(labelCalls, [['gh', ['api', '--method', 'POST', 'repos/o/r/issues/4/labels', '-f', 'labels[]=complexity:3']]]);
 });
 
 test('apply: safe mode swaps the complexity label, removing the old one', (t) => {
@@ -235,8 +235,11 @@ test('apply: safe mode swaps the complexity label, removing the old one', (t) =>
   };
   const result = apply({ platform: 'gh', mode: 'safe', file, project, cli });
   assert.deepEqual(result.results, [{ number: 6, result: 'updated', changes: ['complexity:2 -> complexity:4'] }]);
-  const labelCall = calls.find((c) => c[1].includes('--add-label'));
-  assert.deepEqual(labelCall, ['gh', ['issue', 'edit', '6', '--repo', 'o/r', '--add-label', 'complexity:4', '--remove-label', 'complexity:2']]);
+  const labelCalls = calls.filter((c) => c[1][0] === 'api');
+  assert.deepEqual(labelCalls, [
+    ['gh', ['api', '--method', 'POST', 'repos/o/r/issues/6/labels', '-f', 'labels[]=complexity:4']],
+    ['gh', ['api', '--method', 'DELETE', 'repos/o/r/issues/6/labels/complexity%3A2']],
+  ]);
 });
 
 test('apply: safe mode reports "unchanged" and makes no label call when the requested complexity already matches', (t) => {
@@ -416,7 +419,7 @@ function fakeCliScript(dir) {
     "const args = process.argv.slice(3);",
     "if (args[1] === 'view') {",
     "  console.log(JSON.stringify({ body: 'before old after', description: 'before old after', updatedAt: '', updated_at: '', state: process.argv[2] === 'gh' ? 'OPEN' : 'opened', labels: [] }));",
-    "} else if (args[2] === '666') {",
+    "} else if (args[2] === '666' || args.some((a) => /\\/issues\\/666(\\/|$)/.test(a))) {",
     "  process.stderr.write('simulated CLI failure');",
     "  process.exit(1);",
     "} else {",

@@ -454,8 +454,7 @@ const methods = {
     const base = known || "the project's base branch";
     const parentBranch = String(this.ctx.inputs?.parent_branch).trim();
     const log = (level, message) => this.emitEvent('log', { level, step_id: step.id, message });
-    const own = String(st.output?.pr_url || st.output?.pr_number || '').trim();
-    const retarget = `move its PR/MR's base to ${base} (\`gh pr edit ${own || '<its PR>'} --base ${base}\`, \`glab mr update ${own || '<its MR>'} --target-branch ${base}\`) and push the branch (\`git push --force-with-lease origin HEAD\`)`;
+    const retarget = retargetHint(st.output, base);
     const onBase = async (why) => {
       st.parentMerged = true;
       stats.agent_calls++;
@@ -717,6 +716,15 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js (after the literal: `this` stays the run's in each)
 Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods);
+
+// #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
+// number and repository come from its URL (the REST path takes a number, never the URL)
+function retargetHint(output, base) {
+  const ownPr = parseTarget(String(output?.pr_url || '').trim());
+  const own = String(ownPr?.id || output?.pr_number || '').trim();
+  const ghHost = ownPr && ownPr.platform === 'gh' && ownPr.host !== 'github.com' ? ` --hostname ${ownPr.host}` : '';
+  return `move its PR/MR's base to ${base} (\`gh api --method PATCH${ghHost} repos/${ownPr?.repo || '<owner>/<repo>'}/pulls/${own || '<its PR number>'} -f base=${base}\`, \`glab mr update ${own || '<its MR>'} --target-branch ${base}\`) and push the branch (\`git push --force-with-lease origin HEAD\`)`;
+}
 
 // #809: how often the PR monitor reads its PR/MR: about once a minute, every 5 minutes once nothing
 // changed for a day (a PR waiting for days is not read 1440 times a day)

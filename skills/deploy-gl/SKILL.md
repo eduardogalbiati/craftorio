@@ -84,8 +84,8 @@ the log lines that prove it: a wrong `code` sends the developer after a problem 
 
 ## Evidence
 
-On success, report the preview/release URL so it can go in the PR/MR's Evidence section
-(pr-description), and state the merge danger you observed (e.g. the release includes a migration).
+On success, report the preview/release URL for the PR/MR's `tests` part (pr-description), and name
+what to look at with care as a `care` point (e.g. the release includes a migration).
 
 ## Never
 

@@ -184,10 +184,15 @@ steps:
          title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #427: the Craftorio footer, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   End the PR/MR body (when you open it and when you update it) with this Craftorio footer after a `---` line, keeping
-         its values as they are (its words in the content language):
-         `🤖 Opened by Craftorio · run {{ run_id }} (Craftorio › Runs) · workflow {{ workflow_name }}{% if inputs.issue %} · issue {{ inputs.issue }}{% endif %}{% if run_cost %} · cost so far {{ run_cost() }}{% endif %}`{% if pr_footer.text %}
-         followed by the project's own line: {{ pr_footer.text }}{% endif %}
+      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+         the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
+         `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
+         (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
+         `Depends on` or `Builds on` line above ends `summary`; the `Closes` / `Refs` lines the engine writes itself. The
+         engine writes the body from them (the repository's template filled, one `Closes #n` per issue of the run, `Refs #n`
+         for one that stays open{% if inputs.issue %}, {{ inputs.issue }} included{% endif %}) and saves it once.
+      {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
+         with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}3. Check its mergeability first: a conflict with the base never starts CI, answer ci_status:
          failed with a failure_log saying so.
       4. Check its CI: running or not started → pending; a failed job whose log is not ready yet →
@@ -209,6 +214,15 @@ steps:
         failure_log:   { type: string }
         failure_class: { type: string, enum: [code, infra, unknown] }
         ci_note:       { type: string }
+        # #612 the PR/MR text's parts: the engine writes the body from them (run/pr-footer.js buildPrBody)
+        pr_text:
+          type: object
+          properties:
+            title:   { type: string }
+            summary: { type: string }
+            changes: { type: array, items: { type: string } }
+            tests:   { type: string }
+            care:    { type: array, items: { type: string } }
     transitions:
       # #425: a branch that still has a WIP commit is never pushed (wip_guard: the engine's reading, not the agent's): back to the history step
       - when: "output.wip_commits"
@@ -321,10 +335,15 @@ steps:
          title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #427: the Craftorio footer, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   End the PR/MR body (when you open it and when you update it) with this Craftorio footer after a `---` line, keeping
-         its values as they are (its words in the content language):
-         `🤖 Opened by Craftorio · run {{ run_id }} (Craftorio › Runs) · workflow {{ workflow_name }}{% if inputs.issue %} · issue {{ inputs.issue }}{% endif %}{% if run_cost %} · cost so far {{ run_cost() }}{% endif %}`{% if pr_footer.text %}
-         followed by the project's own line: {{ pr_footer.text }}{% endif %}
+      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+         the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
+         `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
+         (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
+         `Depends on` or `Builds on` line above ends `summary`; the `Closes` / `Refs` lines the engine writes itself. The
+         engine writes the body from them (the repository's template filled, one `Closes #n` per issue of the run, `Refs #n`
+         for one that stays open{% if inputs.issue %}, {{ inputs.issue }} included{% endif %}) and saves it once.
+      {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
+         with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}{% if inputs.ci != 'pr+release' %}   The PR/MR body says "Not tested on CI: the repository's CI does not run on pull requests" (#184).
       {% endif %}3. Check its mergeability: a conflict with the base → conflict: true with what conflicts in
          `detail`. The project's CI does not run on pull requests: do not wait for checks.
@@ -337,6 +356,15 @@ steps:
         pr_number: { type: integer }
         conflict:  { type: boolean }
         detail:    { type: string }
+        # #612 the PR/MR text's parts: the engine writes the body from them (run/pr-footer.js buildPrBody)
+        pr_text:
+          type: object
+          properties:
+            title:   { type: string }
+            summary: { type: string }
+            changes: { type: array, items: { type: string } }
+            tests:   { type: string }
+            care:    { type: array, items: { type: string } }
     transitions:
       # #425: a branch that still has a WIP commit is never pushed (wip_guard: the engine's reading): back to the history step
       - when: "output.wip_commits"

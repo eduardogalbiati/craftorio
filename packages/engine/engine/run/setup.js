@@ -79,8 +79,9 @@ const methods = {
       out.auto_merge = { enabled: true, method: typeof am.method === 'string' && am.method ? am.method : 'squash', ...(typeof score === 'number' && Number.isFinite(score) ? { require_review_score: score } : {}) };
     }
     // #427: the project's PR footer (service/seed-runs.js overlayParams), kept only when it differs from the default
+    // (#612: the cost told is a difference too)
     const footer = raw?.pr_footer == null ? null : parsePrFooter(raw.pr_footer);
-    if (footer && (!footer.enabled || footer.text)) out.pr_footer = footer;
+    if (footer && (!footer.enabled || footer.text || footer.cost)) out.pr_footer = footer;
     return out;
   },
 
