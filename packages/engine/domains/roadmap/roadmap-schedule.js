@@ -20,7 +20,8 @@
 //   at work), the text naming them ('#415 waits for #413, planned in a later stage'); stageStart(roadmap, at, ...):
 //   roadmap.js stageStep's items to start, or the roadmap paused with that text.
 // #640 Files as they are now: an item's checked `fileMap` (roadmap-files.js) replaces its issues' lists, a running
-// item's `changedFiles` (what its run really changed) count too, a folder meets a file under it; an item with files to
+// item's `changedFiles` (what its run really changed) count too, a folder meets a file under it (#647: and a pattern the
+// files it matches; every path of an Expected files line counts, not only the first); an item with files to
 // review never starts beside another ('files to review: lost.js'); rebuildOrder(roadmap, previous): who waits for whom
 // and why, what changed since `previous`, the clashes with the order set by hand (sameOrder: nothing new);
 // freeLane(roadmap, { issues }): small or technical-debt issues that meet nothing at work, offered while an item waits.
@@ -96,7 +97,8 @@ const depsOf = (deps, n) => deps.get(n) || [];
 
 // #640: an issue's files: the checked map's (`files`, asIssue) else its body's list
 const filesOf = (i) => i.files || parseExpectedFiles(i.body);
-// #640: two entries meet: the same path, or a file under a folder entry (either side; `src/home/` never meets `src/home-page/x.js`)
+// #640: two entries meet: the same path, or a file under a folder entry (either side; `src/home/` never meets `src/home-page/x.js`);
+// #647: or a file a pattern entry matches (`src/*.js` meets `src/a.js`)
 const meet = (a, b) => a === b || touches(a, b) || touches(b, a);
 // the names a wait shows: each path's last part
 const baseNames = (files) => files.map((f) => path.posix.basename(f.replace(/\/$/, ''))).join(', ');

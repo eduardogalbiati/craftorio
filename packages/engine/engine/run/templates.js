@@ -370,7 +370,8 @@ tpl.addFilter('mockups', (text, folder) => uiReviewChecks.issueMockups(text, fol
 // The docs an issue's text lists under `## Expected files` (#757, packages/engine/engine/expected-files.js):
 // [] for a task without the section or without docs in it, whose run never visits docs_check.
 //   - when: "output.committed and inputs.task | expected_docs | length"
-tpl.addFilter('expected_docs', (text) => expectedFiles.docsEntries(expectedFiles.parseExpectedFiles(String(text ?? ''))));
+// #647: the first path of each line, as the docs check reads them
+tpl.addFilter('expected_docs', (text) => expectedFiles.expectedDocs(String(text ?? '')));
 
 // The open `- [ ]` items of an issue's task list (#548, packages/engine/engine/task-list.js): [] without one,
 // so the Refactor workflow's task check is skipped.
