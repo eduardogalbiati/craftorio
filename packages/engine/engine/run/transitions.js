@@ -704,15 +704,18 @@ const methods = {
   // transition's `on_error`, like a failed merge.
   async shipRelease(step, ship, scope) {
     const tag = render(String(ship.tag), scope).trim();
+    // #588: `production:` the project's production branch (a template; empty or the base: one branch, as before)
+    const production = ship.production ? render(String(ship.production), scope).trim() : '';
     const wt = this.worktree;
-    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead() });
+    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}) });
     if (r.skipped) {
       this.emitEvent('action.executed', { command: `ship: ${tag}`, skipped: true, output: r.output });
-      this.ctx.release = { tag, simulated: true };
+      this.ctx.release = { tag, simulated: true, ...(production ? { production } : {}) };
       return;
     }
-    this.emitEvent('release.shipped', { tag: r.tag, base: r.base, commit: r.commit, pushed: r.pushed, commits: r.commits.length, issues: r.issues });
-    this.ctx.release = { tag: r.tag, base: r.base, commit: r.commit, pushed: r.pushed, issues: r.issues };
+    const to = r.production ? { production: r.production } : {};
+    this.emitEvent('release.shipped', { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, commits: r.commits.length, issues: r.issues });
+    this.ctx.release = { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, issues: r.issues };
     // `build:` an optional command run once the release is out (a template; empty: none)
     const build = ship.build ? render(String(ship.build), scope).trim() : '';
     if (build) await this.runAction(build);

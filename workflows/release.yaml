@@ -134,6 +134,11 @@ inputs:
     type: string
     default: main
     description: The local branch the suites run on and Ship pushes.
+  production_branch:
+    label: "Production branch"
+    type: string
+    default: ""
+    description: "#588: the project's production branch, when it has two (Project settings). On Ship the base branch is pushed, then exactly the checked commit goes up to this branch (never forced) and the tag is put there. Empty: one branch, as today."
   unit_command:
     label: "Unit test command"
     group: Tests
@@ -813,6 +818,9 @@ steps:
     recommend: "ship: {% filter translated('engine.release_ship_recommend') %}the suites ran; ship once the notes read right.{% endfilter %}"
     # #290: the release summary leads the message (rendered apart on the screens)
     report: "{{ steps.review.output.release_summary }}"
+    # #588: to which branch the version goes (the production branch of a two-branch project) and what goes up
+    ship_target: "{{ inputs.production_branch or inputs.base_branch }}"
+    goes_up: "{{ (worktree_dir | git_commits('origin/' ~ (inputs.production_branch or inputs.base_branch))) or inputs.history }}"
     summary: |
       {% set release_name = steps.version.output.tag or inputs.version or ('The release' | translated('engine.release_ship_the_release')) %}{% set suites = ('the unit suite is green' | translated('engine.release_ship_suites_unit')) if inputs.e2e_suite == 'skip' else (('the suites are green' | translated('engine.release_ship_suites_all')) if steps.exploratory.output else ('both suites are green' | translated('engine.release_ship_suites_both'))) %}{% if steps.fix.visits %}{% filter translated('engine.release_ship_what_after', { release: release_name, suites: suites, base: inputs.base_branch, rounds: steps.fix.visits }) %}{{ release_name }}: {{ suites }} on the local {{ inputs.base_branch }} after {{ steps.fix.visits }} fix round(s).{% endfilter %}{% else %}{% filter translated('engine.release_ship_what', { release: release_name, suites: suites, base: inputs.base_branch }) %}{{ release_name }}: {{ suites }} on the local {{ inputs.base_branch }}.{% endfilter %}{% endif %}
       Unit: {{ steps.unit.output.message | one_line(160) }}
@@ -846,11 +854,11 @@ steps:
       Not on origin yet:
       {{ worktree_dir | git_commits('origin/' ~ inputs.base_branch) }}
       The release history's notes are in Code & Build › Releases: edit them there before you ship.{% if steps.notes.output.written %} The changelog section above is committed on `release-fix-{{ run_id }}`: to change it before it ships, Hold, commit your edit of {{ steps.notes.output.files | join(', ') }} on that branch and resume the run from this gate.{% endif %}
-      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
+      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take exactly that commit up to {{ inputs.production_branch }} (never forced: a {{ inputs.production_branch }} changed by hand is said, not overwritten){% endif %} and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %} on {{ inputs.production_branch }}{% endif %}{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
       Hold: end the run; nothing is pushed or tagged{% if branch_has %} (the branch keeps {{ branch_has }}: resume the run from this gate to ship it later){% endif %}.
     diff_base: "{{ inputs.base_branch }}"
     choices:
-      - { id: ship, label: Ship, label_key: engine.release_ship_ship, help: "Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.", help_key: engine.release_ship_ship_help, help_params: { base: "{{ inputs.base_branch }}" } }
+      - { id: ship, label: Ship, label_key: engine.release_ship_ship, help: "{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the local {{ inputs.base_branch }}, takes that commit up to {{ inputs.production_branch }} and tags it there; the release's issues become Released.{% else %}Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.{% endif %}", help_key: "{{ 'engine.release_ship_ship_production_help' if (inputs.production_branch and inputs.production_branch != inputs.base_branch) else 'engine.release_ship_ship_help' }}", help_params: { base: "{{ inputs.base_branch }}", production: "{{ inputs.production_branch }}" } }
       - { id: hold, label: Hold, label_key: releases.hold, help: "Ends the run: nothing is pushed or tagged. Stages after the roadmap's cut line keep waiting.", help_key: engine.release_ship_hold_help }
     transitions:
       # the worktree has commits the local base has not (a fix of any round): they are what the
@@ -858,7 +866,7 @@ steps:
       # #630: with release_ci wait, the run then waits for the release CI the tag starts (release_ci)
       - when: "choice == 'ship' and inputs.release_ci == 'wait' and (worktree_dir | git_commits(inputs.base_branch))"
         merge: local
-        ship: &ship { tag: "{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}", build: "{{ inputs.build_command }}" }
+        ship: &ship { tag: "{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}", build: "{{ inputs.build_command }}", production: "{{ inputs.production_branch }}" }
         goto: release_ci
         on_error: ship_failed
       - when: "choice == 'ship' and inputs.release_ci == 'wait'"
@@ -886,7 +894,7 @@ steps:
     summary: "{% filter translated('engine.release_ship_failed_summary') %}The release was not shipped completely.{% endfilter %}"
     message: |
       The release was not shipped completely: {{ action_error.message if action_error else 'unknown error' }}
-      Try again: {% if worktree_dir | git_commits(inputs.base_branch) %}merge the run's branch ({{ (['the version commit, ' ~ steps.version.output.change] if steps.version.output.written else []).concat(['the fix'] if steps.fix.visits else []) | join(' and ') or 'its commits' }}) into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} and the tag again (what already went out is kept){% if inputs.build_command %}, then the build{% endif %}.
+      Try again: {% if worktree_dir | git_commits(inputs.base_branch) %}merge the run's branch ({{ (['the version commit, ' ~ steps.version.output.change] if steps.version.output.written else []).concat(['the fix'] if steps.fix.visits else []) | join(' and ') or 'its commits' }}) into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }}{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take it up to {{ inputs.production_branch }}{% endif %} and the tag again (what already went out is kept: a {{ inputs.production_branch or inputs.base_branch }} already at the release's commit only gets the tag){% if inputs.build_command %}, then the build{% endif %}.
       Stop: end the run as failed; what was not pushed stays local.
     choices:
       - { id: retry, label: "Try again", label_key: engine.check_environment_retry, help: "Runs Ship again; safe to repeat: a push or a tag already on origin is left as it is.", help_key: engine.release_ship_failed_retry_help }

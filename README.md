@@ -1396,6 +1396,55 @@ check green on the last candidate's commit, it promotes it when the night permis
 release** is on (off by default), else proposes it for the morning; a red base check or a candidate
 on Hold holds it and says why. A cut line still starts the full release run above.
 
+### One branch or two: environment branches (#588)
+
+A project works one of two ways, set in Project settings › General › Branch:
+
+- **One branch** (the default, Production branch empty): runs land on the base branch, and Ship
+  pushes that branch and tags it, as above.
+- **Two branches** (GitLab Flow's environment branches): the work lands on the **work branch** (the
+  Base branch field: `develop`, `staging`, `hml`, `qa`… any name) and is deployed to a test
+  environment from there; the **production branch** (`main`, `master`, `prod`… any name) only moves
+  when a version goes up or an urgent fix lands. The names are the project's own: every screen and
+  message says them, and no code or prompt looks for a branch by its name (the settings,
+  else the repository manifest's `branches: { work, production }`; one name twice is one branch).
+
+```
+ feature runs ──┐  ┌── fix runs
+                ▼  ▼
+ work      ──●───●───●───●───────────●───●──▶   (develop, staging, hml…)
+                       │  release run │  ▲
+                       │ tests, notes │  │ urgent fix brought back
+                       ▼  Ship        │  │
+ production ───────────●──────────────┼──●──▶   (main, prod…)
+                      tag v1.2.0      │  ▲
+                                      │  └── urgent fix: starts from production, lands there
+```
+
+- **Runs, the roadmap and pull requests** start from and go to the work branch.
+- **A version goes up**: the release run tests the work branch as it is and writes the version and
+  the notes there. Before Ship the gate card shows what goes up since the last version and the
+  branch it goes to (`ship-target-branch`, `ship-goes-up`). On Ship, Craftorio pushes the work
+  branch, then takes **exactly the tested commit** to production: a pull request from one branch to
+  the other when production is protected or the team works by pull request, else a fast-forward
+  push. The tag goes on production after the commit landed
+  (`domains/releases/release-production.js`).
+- **The project's own automation**: with `release_ci: wait`, the run waits for the CI run the tag
+  starts on production and tells its result; Craftorio does not publish again.
+- **An urgent fix** (`workflows/fix.yaml`, `urgent: true`, local mode) starts from production, lands
+  there, and is then brought to the work branch (`bring_to` on the push step: a merge, pushed as a
+  fast-forward, never forced; a failure is said and does not fail the run). A common fix starts from
+  the work branch. In Remote mode the pull request still targets the base branch.
+- **Diverged branches** (somebody changed production by hand): said before anything, with the
+  commits production has and the work branch has not, and the offer to bring them. Production is
+  never overwritten and a push is never forced.
+- **Stopping halfway**: a work branch that moved since the check (`moved`), a refused push
+  (`push_refused`: production protected) or a diverged pair (`diverged`) leaves both branches as
+  they were and nothing tagged. A restart finds production already at the commit and only tags; a
+  second Ship does nothing.
+
+Full Git Flow (a `release/x` branch, its fixes going back) is not supported yet.
+
 ### Findings: report what is on screen (development)
 
 The **Findings** button (bottom-right corner, or **Ctrl+Shift+F**) is a tool for the people

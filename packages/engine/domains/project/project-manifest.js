@@ -52,11 +52,15 @@
 // person's interface language. Absent: null, the person's choice as before; not a language tag (any case), or a
 // language Craftorio does not write in (shared/language.js LANGUAGES, by primary subtag): null and an error
 // naming language. repositoryLanguage(folder) reads it for the runs and the channels (settings.language.repository).
+// #588: an optional `branches: { work, production }`, the project's two fixed branches (any names, never inferred):
+// the work branch the runs land on and the production branch a version goes up to (parseBranches; read by
+// project-branches.js projectBranches when the project record sets no production branch).
 
 const fs = require('fs');
 const path = require('path');
 const yaml = require('js-yaml');
 const { FLOW_OF } = require('../releases/release-overview');
+const { validBranchName } = require('../../engine/base-ref');
 const { compareSemver } = require('../releases/semver');
 const { WORKFLOW_CATEGORIES } = require('../workflow/workflow-categories');
 const { DOCS_FOLDER } = require('../../engine/work-item');
@@ -358,9 +362,33 @@ function parseKinds(doc, list, errors) {
 }
 
 /**
+ * #588: the manifest's `branches: { work, production }`, the project's two fixed branches (any names); null when
+ * absent. A name git would not accept is left out with an error naming it; production alone is not a pair.
+ * @param {object} doc
+ * @param {string[]} errors
+ * @returns {{ work: string, production: string }|null}
+ */
+function parseBranches(doc, errors) {
+  const v = doc.branches;
+  if (v == null) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) {
+    errors.push(`${MANIFEST_FILE}: branches must be a mapping { work, production }.`);
+    return null;
+  }
+  const out = {};
+  for (const key of ['work', 'production']) {
+    const name = str(v[key]);
+    if (!name) continue;
+    if (validBranchName(name)) out[key] = name;
+    else errors.push(`${MANIFEST_FILE}: branches.${key} "${name}" is not a branch name.`);
+  }
+  return out.work || out.production ? { work: out.work || null, production: out.production || null } : null;
+}
+
+/**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, language: string|null }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, language: string|null, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -389,6 +417,9 @@ function parseManifest(text, { appVersion } = {}) {
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.language = parseLanguage(doc, out.errors);
+  // #588: only when declared (a manifest without `branches:` reads as before)
+  const branches = parseBranches(doc, out.errors);
+  if (branches) out.branches = branches;
   if (doc.release_flow != null) {
     if (Object.hasOwn(FLOW_OF, String(doc.release_flow))) out.release_flow = String(doc.release_flow);
     else out.errors.push(`${MANIFEST_FILE}: release_flow must be one of ${Object.keys(FLOW_OF).join(', ')}.`);

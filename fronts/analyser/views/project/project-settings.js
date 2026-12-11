@@ -80,7 +80,7 @@
   const group = (label, rows, lead = '') => `<div class="ps-group">${label ? `<h4 class="ps-group-head">${esc(label)}</h4>` : ''}${lead}${rows}</div>`;
 
   const field = (id, label, value, opts = {}) => row(id, label,
-    `${opts.row ? `<div class="ps-inline">` : ''}<input type="text" id="${id}" value="${esc(value || '')}"${opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : ''} />${opts.row ? `${opts.row}</div>` : ''}`, opts);
+    `${opts.row ? `<div class="ps-inline">` : ''}<input type="text" id="${id}"${opts.testid ? ` data-testid="${opts.testid}"` : ''} value="${esc(value || '')}"${opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : ''} />${opts.row ? `${opts.row}</div>` : ''}`, opts);
 
   // an on / off setting: a checkbox drawn as a switch (project-settings.css), named by its label
   const check = (id, testid, label, hint, on) => row(id, label, `<input type="checkbox" class="ps-switch" id="${id}" data-testid="${testid}"${on ? ' checked' : ''} />`, { hint, tight: true });
@@ -462,6 +462,11 @@
       if (v && v !== (savedPick(p, kind) || (kind === 'release' ? 'milestone' : null))) out.push({ kind, text: `${kindLabel(kind)} · ${pickLabel(p, kind, v)}` });
     }
     if (loaded?.workflows) out.push(...window.ProjectSettingsTypes.changes(p, cur.types, loaded.workflows));
+    // #588: the production branch, named in the save bar by its label and the real names
+    const prod = $('#ps-production-branch');
+    if (prod && String(prod.value || '').trim() !== String(p.productionBranch || '')) {
+      out.push({ kind: null, text: `${t('project.settings_production_branch')}: ${p.productionBranch || '—'} → ${String(prod.value || '').trim() || '—'}` });
+    }
     if (cur.dirty) out.push({ kind: null, text: t('project.settings_change_fields') });
     return out;
   }
@@ -519,7 +524,8 @@
               ${field('ps-repo', t('projects.git_repository'), p.repo, { optional: true, placeholder: t('projects.https_github_com_owner_repo_git') })}
               ${field('ps-folder', t('projects.folder_2'), p.folder, { row: `<button type="button" id="ps-pick" class="btn sm" aria-label="${esc(t('project.settings_pick_folder'))}">${window.Icons.icon('folder')}</button>` })}`)}
             ${group(t('project.settings_group_branch'), `
-              ${field('ps-base', t('project.settings_base_branch'), p.runDefaults?.base_branch, { optional: true, hint: t('project.settings_base_branch_hint') })}
+              ${field('ps-base', t('project.settings_base_branch'), p.runDefaults?.base_branch, { optional: true, testid: 'ps-base-branch', hint: t('project.settings_base_branch_hint') })}
+              ${field('ps-production-branch', t('project.settings_production_branch'), p.productionBranch, { optional: true, testid: 'ps-production-branch', hint: t('project.settings_production_branch_hint') })}
               ${baseBehind(p.runDefaults?.base_behind)}`)}`)}
           ${section('advanced', `${group(t('projects.local_preview'), `
               ${field('ps-lp-install', t('project.settings_lp_install'), lp.install, { optional: true, placeholder: 'npm ci' })}
@@ -670,6 +676,7 @@
       ignoreInstallScripts: !!$('#ps-ignore-scripts')?.checked,
       preferRepositoryWorkflows: !!$('#ps-prefer-repo-workflows')?.checked,
       deleteBranchAfterMerge: !!$('#ps-delete-branch')?.checked,
+      productionBranch: val('#ps-production-branch') || null,
       ...autoMergePatch(p, val),
       docs: docsOf(val),
       runDefaults: { ...(p.runDefaults || {}), base_branch: base || null, base_behind: val('#ps-base-behind') || null, check_command: checkCommandOf(val) },
@@ -749,7 +756,7 @@
   }
 
   // the fields the page shows: the page redraws on run events, the form only when these change
-  const signature = (p) => JSON.stringify([p.name, p.description, p.repo, p.folder, p.localPreview, p.runDefaults?.base_branch, p.runDefaults?.base_behind, p.runDefaults?.check_command,
+  const signature = (p) => JSON.stringify([p.name, p.description, p.repo, p.folder, p.localPreview, p.runDefaults?.base_branch, p.runDefaults?.base_behind, p.runDefaults?.check_command, p.productionBranch || null,
     p.ignoreInstallScripts !== false, !!p.preferRepositoryWorkflows, !!p.deleteBranchAfterMerge, autoMergeOf(p), p.docs || null, p.workflowInputs || null, p.workflowKinds || null, p.workflows || null, p.workModel || null]);
 
   const hasChanges = () => !!cur && (cur.dirty || (loaded ? changes(cur.p).length > 0 : false));

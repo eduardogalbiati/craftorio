@@ -211,6 +211,12 @@ const methods = {
     a.resolve({ withdrawn: check });
   },
 
+  // #588: the Ship gate's target branch and what goes up since the last version (never empty when a target is set)
+  gateShip(step) {
+    const target = step.ship_target ? this.gateText(step, step.ship_target) : '';
+    return target ? { target, goes_up: this.gateText(step, step.goes_up) || I18n.t('engine.release_ship_nothing_new') } : null;
+  },
+
   // Resolves to { answer, feedback }. `feedback: true | { label, placeholder, label_key?, placeholder_key? }` on the step asks the
   // UI for an optional free text next to the choices; it is the gate's `output.feedback`, and every
   // non-empty one is appended to the run-wide `feedback` list the next prompts can include.
@@ -280,7 +286,9 @@ const methods = {
     // screens to say it in the interface language
     const environment = step.environment ? this.ctx.steps?.[step.environment]?.output?.environment : null;
     const dependencies = gateDependencies(step, this.ctx);
+    const ship = this.gateShip(step);
     const extra = {
+      ...(ship ? { ship } : {}),
       ...(dependencies ? { dependencies } : {}),
       ...(environment ? { environment } : {}),
       brief,

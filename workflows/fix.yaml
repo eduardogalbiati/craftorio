@@ -160,7 +160,21 @@ inputs:
     group: How it runs
     type: boolean
     default: false
-    description: "An urgent fix: the smallest change, meant for a patch release from the last tag. For now it guides the agents only: the run still starts from the base branch, and the patch is released with the release workflow."
+    description: "An urgent fix: the smallest change, meant for a patch release from the last tag. It guides the agents; where the run starts is Urgent's (a project with a production branch), else the base branch, and the patch is released with the release workflow."
+  # #588: a project with two branches (Project settings): an urgent fix starts from the production branch, lands
+  # there and is brought to the base branch (the work branch) too; a common fix starts from the base branch
+  urgent:
+    label: "Urgent (from production)"
+    group: How it runs
+    type: boolean
+    default: false
+    description: "Local mode, a project with a production branch: the fix starts from it, lands on it and is then brought to the base branch too (never forced). Off, or no production branch: the fix starts from the base branch, as always."
+  production_branch:
+    label: "Production branch"
+    group: How it runs
+    type: string
+    default: ""
+    description: "#588: the project's production branch, when it has two (Project settings). Only an urgent fix uses it. Empty: one branch, the base."
   # #634: a fix proposed by the Monitor waits for the owner before it lands
   approve_before_merge:
     label: "Approve before merge"
@@ -259,7 +273,8 @@ orchestrator:
   # #738: Fork + PR syncs the fork's <base> with upstream's first (or starts at origin/<parent_branch>)
   worktree:
     repo: "{{ inputs.repo_path }}"
-    base: "{{ inputs.base_branch }}"
+    # #588: an urgent fix of a two-branch project starts from (and lands on) the production branch
+    base: "{{ inputs.production_branch if (inputs.urgent and inputs.production_branch and inputs.mode == 'local') else inputs.base_branch }}"
     remote: "{{ inputs.mode != 'local' }}"
     fork: "{{ inputs.mode == 'fork' }}"
   supervisor:
@@ -532,7 +547,7 @@ steps:
   - id: breaking_gate
     fragment: breaking-pipeline
     display_key: workflow_texts.breaking_step_breaking_gate
-    diff_base: "{{ inputs.base_branch }}"
+    diff_base: "{{ inputs.production_branch if (inputs.urgent and inputs.production_branch and inputs.mode == 'local') else inputs.base_branch }}"
     transitions:
       - when: "approved"
         goto: clean_history
@@ -571,8 +586,10 @@ steps:
     agent: developer
   - id: merge_blocked
     fragment: local-merge-pipeline
+  # #588: an urgent fix pushed to the production branch is brought to the base branch too (never forced)
   - id: push_main
     fragment: local-merge-pipeline
+    bring_to: "{{ inputs.base_branch if (inputs.urgent and inputs.production_branch and inputs.production_branch != inputs.base_branch) else '' }}"
 
   # ============================ REMOTE MODE ==================================
   - id: ci

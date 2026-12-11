@@ -179,6 +179,8 @@
     // #237: no screen listed in `from`: capture the screens of its changed views/<view>/ folders (--view <view>)
     entry('steps[].derive_views', ['screenshots'], 'boolean', 'derive_views must be true or false, on a screenshots step.'),
     entry('steps[].push', ['push_base', 'push_docs'], 'one of', 'push must be yes or no (a template), on a push_base or push_docs step.', { values: ['yes', 'no'], template: true }),
+    // #588: an urgent fix pushed to the production branch is brought to this branch too (a template; empty: none)
+    entry('steps[].bring_to', ['push_base'], 'text', 'bring_to must be a string (the branch the pushed fix is brought to, a template), on a push_base step.', { template: true, elsewhere: 'skip' }),
     // `type: suite` (#177): the project's whole test suite, once per visit; `type: check` (#404): the
     // project's rule checks (empty = its package.json `check` script)
     entry('steps[].command', ['check', 'suite'], 'text', 'command must be a string (a template; empty = found from the project\'s files).', { template: true, elsewhere: 'skip' }),
@@ -268,6 +270,9 @@
     entry('steps[].wip_guard', AGENT_STEPS, 'one of', 'wip_guard must be true, on an agent step that pushes the run\'s branch (a branch with a work-in-progress commit skips the turn with output.wip_commits, #425).', { values: [true] }),
     entry('steps[].local_preview', GATE, 'boolean', 'local_preview must be true or false, on a human_approval step.'),
     entry('steps[].diff_base', GATE, 'non-blank text', 'diff_base must be a ref (e.g. "origin/{{ inputs.base_branch }}"), on a human_approval step.', { template: true }),
+    // #588: the Ship gate says to which branch the version goes and what goes up (both templates, shown on the card)
+    entry('steps[].ship_target', GATE, 'text', 'ship_target must be a string (the branch the version goes to, a template), on a human_approval step.', { template: true }),
+    entry('steps[].goes_up', GATE, 'text', 'goes_up must be a string (what goes up since the last version, a template), on a human_approval step.', { template: true }),
     entry('steps[].save_to_issue', GATE, 'any', 'save_to_issue must be the id of one of the step\'s choices (e.g. accept), on a human_approval step.'),
     // #30: the check step whose environment failure ({ reason, dir }) the gate passes to the screens
     entry('steps[].environment', GATE, 'text', 'environment must be the id of a check step (e.g. rule_check), on a human_approval step.'),
@@ -301,6 +306,8 @@
     entry('steps[].transitions[].keep_merges', 'all', 'boolean', 'transition keep_merges must be true or false.'),
     // `ship: { tag }` (#260): only the answer a person gives at a decision gate ships a release
     entry('steps[].transitions[].ship.tag', 'all', 'non-blank value', 'transition ship needs a tag (ship: { tag: "{{ inputs.version }}" }).', { template: true, required: true }),
+    // #588: the production branch a version goes up to after the work branch is pushed ('' : one branch, as today)
+    entry('steps[].transitions[].ship.production', 'all', 'text', 'transition ship.production must be a string (the production branch, a template).', { template: true }),
     // #470 (SEC-5): variables passed to agents and commands beyond the allowlist (packages/engine/engine/child-env.js)
     entry('env.passthrough', WORKFLOW, 'variable names', 'env.passthrough must be a non-empty list of variable names.'),
     entry('orchestrator.limits.max_total_context', WORKFLOW, 'token count', 'orchestrator.limits.max_total_context must be a token count such as 20M.', { template: true, present: 'set' }),

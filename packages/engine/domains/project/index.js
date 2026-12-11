@@ -37,6 +37,11 @@ module.exports = {
    */
   get projectBaseBranchNow() { return require('./project-inputs').projectBaseBranchNow; },
   /**
+   * A project's work and production branches, and whether they are two (#588).
+   * @returns {typeof import('./project-branches').projectBranches}
+   */
+  get projectBranches() { return require('./project-branches').projectBranches; },
+  /**
    * A project's platform: its linked repository's, else its `origin` host's, or null (#579).
    * @returns {typeof import('./project-inputs').projectPlatformOf}
    */
@@ -51,6 +56,11 @@ module.exports = {
    * @returns {typeof import('./projects').readProject}
    */
   get readProject() { return require('./projects').readProject; },
+  /**
+   * Where a run starts, lands and is brought afterwards: an urgent fix from and to production (#588).
+   * @returns {typeof import('./project-branches').runBranches}
+   */
+  get runBranches() { return require('./project-branches').runBranches; },
   /**
    * A project's id from its name.
    * @returns {typeof import('./projects').slugify}

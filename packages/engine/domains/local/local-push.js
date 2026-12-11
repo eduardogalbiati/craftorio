@@ -136,6 +136,7 @@ async function fastForwardLocalOrigin(before, origin) {
  * Pushes the local <base> to origin/<base> (fetched first, to report what goes). #861: when origin is the
  * person's own repository on this machine with <base> checked out, fastForwardLocalOrigin moves it instead.
  * #73: with no origin there is nowhere to push: `noRemote`, with the reason, never an error.
+ * @param {{ repo: string, base?: string|null }} o
  * @returns {Promise<{ pushed: boolean, rejected?: boolean, moved?: boolean, noRemote?: boolean, error?: string, how?: 'push'|'fast-forward',
  *   target?: string, reason?: string, commands?: string[], commits, issues, status }>}
  *   rejected (and moved, #370): origin/<base> has commits the local <base> has not (see updateAndPush; a refusal

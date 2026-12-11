@@ -868,6 +868,8 @@ module.exports = {
   // #861: the push of the local base a ship does, for a Local run's push_main (the machine adapter's one
   // way into the domains, scripts/layers.js EXCEPTIONS)
   pushBase,
+  // #588: the tag checks and push a ship to the production branch reuses (release-production.js)
+  pushTag,
   rcTag,
   readReleases,
   recordCandidate,
@@ -883,6 +885,7 @@ module.exports = {
   stableVersion,
   tagName,
   tagRelease,
+  tagsAt,
   testResults,
   writeProductVersion,
   writeReleaseNotes,

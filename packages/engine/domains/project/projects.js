@@ -421,6 +421,8 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   if (patch.platform !== undefined) next.platform = cleanPlatform(patch.platform);
   // #738: the owner's fork of the repository (Fork + PR, cleanFork)
   if (patch.fork !== undefined) next.fork = cleanFork(patch.fork, cur.repo);
+  // #588: the production branch a version goes up to (any name); empty or not a branch name: none (one branch)
+  if (patch.productionBranch !== undefined) next.productionBranch = cleanBranch(patch.productionBranch);
   patchPushAccess(next, patch);
   // #735: backend / frontend / full-stack as the owner confirmed it, and the run defaults edited on the project page
   if (patch.kind !== undefined) next.kind = cleanKind(patch.kind);
@@ -479,6 +481,11 @@ const cleanLocalPreview = (v) => cleanConfig(v);
 
 // #745: a known platform's id (github, gitlab), else null
 const cleanPlatform = (v) => findPlatform(v)?.id || null;
+// #588: a branch name git accepts, trimmed, else null
+const cleanBranch = (v) => {
+  const s = String(v ?? '').trim();
+  return s && require('../../engine/base-ref').validBranchName(s) ? s : null;
+};
 // #738: the owner's fork of the repository (Fork + PR): { url (origin), upstream (the original), dependentPr? },
 // null: none. dependentPr: how a dependent roadmap item's PR opens, 'wait-and-rebase' (default, not stored)
 // or 'depends-on' (at once, "Depends on #<parent's PR>")

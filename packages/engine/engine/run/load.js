@@ -374,18 +374,18 @@ const AGENT_CHECKS = resolveChecks('agents.*.', [
 ]);
 const TRANSITION_CHECKS = resolveChecks('steps[].transitions[].', [
   precheck, transitionRecover, 'set', knownTargets, delegateAgent, 'status', statusEndsRun, 'message', 'missing_tasks', 'merge', 'keep_merges', mergeNeedsWorktree,
-  'ship.tag', shipOnHumanGate, shipNeedsWorktree, shellSafeTemplates,
+  'ship.tag', 'ship.production', shipOnHumanGate, shipNeedsWorktree, shellSafeTemplates,
 ]);
 const STEP_CHECKS = resolveChecks('steps[].', [
   stepCapabilities, namedSchema, 'display', 'edits_tests', 'edits_code', 'protect_files', 'test_map', 'ask_human', 'agent', 'agents',
   askHumanShape,
   // the step types without an agent, then the agent steps (one applies to a step)
-  screenshotsFrom, 'folder', 'derive_views', 'push', 'command', 'timeout', 'scope', 'files', filesWithoutScope, 'same_test_files', 'scenario_selection', 'expect', expectWithFiles, 'runs', runsWithFiles, 'checkout', 'compare',
+  screenshotsFrom, 'folder', 'derive_views', 'push', 'bring_to', 'command', 'timeout', 'scope', 'files', filesWithoutScope, 'same_test_files', 'scenario_selection', 'expect', expectWithFiles, 'runs', runsWithFiles, 'checkout', 'compare',
   childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,
   'goal.until', 'wait', waitOnLoop, 'wait.probe', 'wait.target', 'wait.output', outputNeedsProbe('output'),
   'wait.infra_output', outputNeedsProbe('infra_output'), 'wait.no_trigger_output', outputNeedsProbe('no_trigger_output'), 'wait.grace', 'wait.parent',
   'choices', 'full_suite', 'keep_merges', 'commit_tests', commitTestsSingleAgent, 'human_text', 'squash_history', 'wip_guard', 'base_worktree', baseWorktreeNeedsWorktree,
-  'local_preview', 'diff_base', 'save_to_issue', saveToIssueChoice, 'environment', 'dependencies', feedbackField,
+  'local_preview', 'diff_base', 'ship_target', 'goes_up', 'save_to_issue', saveToIssueChoice, 'environment', 'dependencies', feedbackField,
   'summary', 'recommend', 'approve_label', notWithChoices('approve_label'), 'reject_label', notWithChoices('reject_label'),
   'approve_help', notWithChoices('approve_help'), 'reject_help', notWithChoices('reject_help'), choiceHelp, choiceThen,
   'kind', escalationWithCheck, escalationOnEdit, 'check', checkProbe, checkOnFail, checkRecover,

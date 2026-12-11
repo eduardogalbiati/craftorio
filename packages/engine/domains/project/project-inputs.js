@@ -110,4 +110,5 @@ module.exports = {
   projectBaseBranch,
   projectBaseBranchNow,
   projectPlatformOf,
+  savedBase,
 };

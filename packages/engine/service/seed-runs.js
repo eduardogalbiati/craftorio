@@ -30,12 +30,13 @@ const projects = require('../domains/project/projects');
 const {
   projectAutoMerge,
   projectPrFooter,
+  readManifest,
 } = require('../domains/project/project-manifest');
 const runDefaults = require('../domains/project/project-run-defaults');
 const { samePath } = require('../domains/machine/platform-paths');
 const simulation = require('../engine/simulation');
 const { loadWorkflow } = require('../engine/workflow');
-const { noBaseBranch, projectBaseBranchNow } = require('../domains/project');
+const { noBaseBranch, projectBaseBranchNow, projectBranches } = require('../domains/project');
 const { clientError, gitOut, requireId } = require('./common');
 
 const TOOL_TIMEOUT_MS = 10 * 60e3;
@@ -191,7 +192,10 @@ function runDefaultsNow(ctx, project) {
  * run's start: its base_branch and its CI's triggers follow the project's branch, never the workflow's `main`. */
 function runStartDefaults(ctx, project) {
   const defaultBranch = project?.folder ? projectBaseBranchNow(project, gitOut) : null;
-  return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id), defaultBranch });
+  const out = runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id), defaultBranch });
+  // #588: a two-branch project's production branch, for a workflow that declares it (fix.yaml's urgent fix)
+  const branches = projectBranches(project, { manifest: project?.folder ? readManifest(project.folder) : null });
+  return branches.twoBranches ? { ...out, production_branch: branches.production } : out;
 }
 
 // #579: the run's log tells the person when its workflow starts from a base branch nobody set or detected

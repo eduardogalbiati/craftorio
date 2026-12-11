@@ -240,11 +240,14 @@ window.gateNextTurnsHtml = gateNextTurnsHtml;
 function gateReportParts(g) {
   const message = String(g.message || '');
   const report = String(g.report || '');
-  if (!report) return { reportHtml: '', message };
+  // #588: the Ship gate says to which branch the version goes and what goes up, by the branch's real name
+  const shipHtml = g.ship?.target ? `<div class="gate-ship small" data-testid="gate-ship"><p><b>${esc(t('gate_panel.ship_goes_to'))}</b> <span class="badge mono" data-testid="ship-target-branch">${esc(g.ship.target)}</span></p>`
+    + `<pre class="gate-ship-commits" data-testid="ship-goes-up">${esc(g.ship.goes_up || '')}</pre></div>` : '';
+  if (!report) return { reportHtml: shipHtml, message };
   const html = typeof markdownHtml === 'function' ? markdownHtml(report) : `<pre>${esc(report)}</pre>`;
   return {
     // the only gate report today is the release summary: its test id names it
-    reportHtml: `<div class="gate-report md" data-testid="release-summary">${html}</div>`,
+    reportHtml: `<div class="gate-report md" data-testid="release-summary">${html}</div>${shipHtml}`,
     message: message.startsWith(report) ? message.slice(report.length).trim() : message,
   };
 }

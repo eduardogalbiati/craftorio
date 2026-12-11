@@ -53,7 +53,12 @@ const {
 } = require('../common');
 const { CLOSING_LOG_FORMAT, parseClosingLog } = require('../../domains/local/local-push');
 const night = require('../../domains/night/night-watch');
-const { docsLocation, noBaseBranch, projectBaseBranch } = require('../../domains/project');
+const {
+  docsLocation,
+  noBaseBranch,
+  projectBaseBranch,
+  projectBranches,
+} = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
 const { hasE2eSuites } = require('../../domains/project/project-run-defaults');
 const projects = require('../../domains/project/projects');
@@ -541,7 +546,11 @@ module.exports = (ctx) => {
     };
     for (const [k, def] of Object.entries(wf.inputs || {})) {
       if (k in inputs) continue;
-      if (/^base(_branch)?$/.test(k)) { if (base) inputs[k] = base; } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
+      if (/^base(_branch)?$/.test(k)) { if (base) inputs[k] = base; } else if (k === 'production_branch') {
+        // #588: a version of a two-branch project goes up to its production branch; one branch: as today
+        const branches = projectBranches(project, { manifest: readManifest(project.folder) });
+        if (branches.twoBranches) inputs[k] = branches.production;
+      } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
     }
     return Object.fromEntries(Object.entries(inputs).filter(([k]) => wf.inputs?.[k]));
   }
