@@ -25,7 +25,6 @@ const readline = require('readline');
 const {
   e2eCiNoPr,
   refuseReal,
-  refuseRealOracle,
 } = require('./simulation');
 const { AGENT_ENV } = require('./capabilities');
 const { childEnv } = require('./child-env');
@@ -918,8 +917,7 @@ async function runMock({ prompt, providerSessionId, model, hint, signal, onItem,
 // the limits before anything runs (checkAttachments); see "Image attachments" above.
 /** @param {any} opts the turn: { provider: { type }, prompt, model, onItem, attachments, ... } @returns {Promise<TurnResult & Record<string, any>>} */
 async function runTurn(opts) {
-  // #535: opts.oracleTurn, set by the Oracle's own turns only: an Oracle drill lets them through
-  if (opts.provider.type !== 'mock') (opts.oracleTurn ? refuseRealOracle : refuseReal)(`the ${opts.provider.type} provider`);
+  if (opts.provider.type !== 'mock') refuseReal(`the ${opts.provider.type} provider`);
   // #728: a caller without an onItem (the refactor ranking did) must never crash the turn
   opts = { ...opts, attachments: checkAttachments(opts.attachments), onItem: opts.onItem || (() => {}) };
   const adapter = registry.byType(opts.provider.type);

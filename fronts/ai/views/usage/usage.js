@@ -274,7 +274,7 @@ function renderUsageRuns() {
 
 registerView({
   id: 'usage',
-  nav: { label: 'Usage', area: 'automation', icon: window.Icons.icon('gauge') },
+  nav: { label: 'Usage', order: 90, group: 'ai', icon: window.Icons.icon('gauge') },
   markup: () => `
       <section id="view-usage" class="view hidden">
         <div class="page-head">

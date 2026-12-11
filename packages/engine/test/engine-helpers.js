@@ -47,8 +47,7 @@ async function runConditionalAction(t, cleanup) {
 // progressing fails at once, naming its step (helpers/run-watch.js), instead of at the test's timeout.
 const sharedTestMaps = new Map();
 const RUN_STALL_MS = 30000;
-// `onRun(run)`: the run before it starts, e.g. to script an agent's answer mockSequences cannot (#621: an empty URL).
-async function runSoftwareDevelopment({ mockSequences, answers = {}, feedback = {}, inputs = {}, issues, file = 'feature.yaml', onRun = null }) {
+async function runSoftwareDevelopment({ mockSequences, answers = {}, feedback = {}, inputs = {}, issues, file = 'feature.yaml' }) {
   const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'));
   const run = new WorkflowRun({
     file: path.join(root, 'workflows', file),
@@ -59,7 +58,6 @@ async function runSoftwareDevelopment({ mockSequences, answers = {}, feedback = 
     issues,
   });
   run.mockTestMaps = sharedTestMaps;
-  onRun?.(run);
   const events = [];
   run.on('event', (ev) => {
     events.push(ev);

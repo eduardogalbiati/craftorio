@@ -57,7 +57,7 @@ const { hasTestFiles } = require('../../engine/test-paths');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
 const { findUiFolders, readSmall } = require('../../engine/project-pages');
-const { detectLanguage, projectBaseBranch } = require('./project-inputs');
+const { detectLanguage, listBranches } = require('./project-inputs');
 const {
   modeOfPicks,
   modeOfVariant,
@@ -213,8 +213,7 @@ function ciDefault(folder, profile, base) {
 /** The project's run defaults (see the header); every key always present. */
 async function projectRunDefaults({ project, profile = null } = {}) {
   const folder = project?.folder || null;
-  // #613: the work branch the repository's manifest declares comes before its default branch, as at a run's start
-  const defaultBranch = folder && isDir(folder) ? await projectBaseBranch(project) : null;
+  const { defaultBranch } = folder && isDir(folder) ? await listBranches(folder) : { defaultBranch: null };
   return runDefaultsWith({ project, profile, defaultBranch });
 }
 

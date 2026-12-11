@@ -27,11 +27,9 @@ const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
 const { isLooping, loopConfig, parseDuration } = require('./load');
 const { decisionKey } = require('./outputs');
-const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeDeliveredIssues (after a PR/MR merged)
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
-const { prDraftMethods } = require('./pr-draft'); // #621
 const { monitorSeen, prMonitorSeed, prMonitorSeedMethods } = require('./pr-monitor-seed'); // #809, #611
 const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
 const { waitProbeMethods } = require('./wait-probe');
@@ -72,8 +70,6 @@ function goalLoopInstructions(step, st, scope) {
 // of polling for hours with an agent that cannot change anything.
 const DEFAULT_MAX_BLOCKED = 3;
 const maxBlocked = (step) => loopConfig(step).max_blocked ?? DEFAULT_MAX_BLOCKED;
-// #613: the least time between two reads of a simulated version's approval (two of them before the team's merge)
-const SIMULATED_APPROVAL_READ_MS = 1500;
 
 const methods = {
   // step.finished, the /goal check and the transitions of a step that has its output.
@@ -83,7 +79,6 @@ const methods = {
     this.notePreexistingFailures(step.id, output);
     this.recordEvidence(step, st, output);
     this.saveScenarios(step, output);
-    await this.readyAfterAgent(step, st, output, extra.probe); // #621
 
     if (step.goal) {
       const met = evalExpr(step.goal.until, scope);
@@ -103,8 +98,6 @@ const methods = {
       const action = t.action ? render(t.action, scope).trim() : '';
       // `precheck:` the PR/MR is checked right before the action (`true` = the gate's own `check:`)
       const precheck = t.precheck === true ? step.check : t.precheck || null;
-      /** @type {any} */
-      let shipped = null;
       const act = async () => {
         // `ship:` (#260): refused before anything happens (its merge included) unless the owner answered
         if (t.ship) this.shipGuard(step);
@@ -115,7 +108,7 @@ const methods = {
         // `merge: local`: the run's branch into the local base (no push, no PR); #467 this `set: { issue_stays_open }` counts
         if (t.merge === 'local') await this.mergeWorktreeLocally({ keepMerges: t.keep_merges === true, staysOpen: t.set?.issue_stays_open ? render(String(t.set.issue_stays_open), scope).trim() : null });
         // `ship: { tag }` (#260): the local base is pushed and tagged, after the merge when there is one
-        if (t.ship) shipped = await this.shipRelease(step, t.ship, scope, t.goto);
+        if (t.ship) await this.shipRelease(step, t.ship, scope);
       };
       try {
         // a merge (checked, or local) and a ship wait for the other runs' merges into the same repository
@@ -136,8 +129,6 @@ const methods = {
       // limits first: once max_visits / loop.max_iterations is reached the flow goes to
       // on_exhausted and the delegation is skipped (nothing would check that fix any more)
       let target = this.applyCounters(step, t, scope);
-      // #613: a Ship that did not wait (the version already landed) skips the monitor of its pull request
-      if (shipped && !shipped.waiting) target = this.afterLandedShip(target, scope);
       const delegated = t.delegate && target === t.goto ? await this.delegateTurn(step, t.delegate, scope) : null;
       // another agent acted: the next check is a fresh start; #447: its push starts the wait's "no check yet" grace
       // again (ci-triggers.js noCheckYet), not the step's last turn from before the delegation
@@ -186,10 +177,9 @@ const methods = {
     const state = this.comparedWithLastTurn(w, st, r);
     // finishKey (#402): the wait.* key the output came from, for the decision log
     const { action, output, finishKey } = await this.probeAction(step, st, r, state, { target }); // wait-probe.js, #402 ../pr-watcher.js
-    if (w.probe === 'pr_checks') await this.readyAfterChecks(step, r, target, finishKey); // #621: green → no draft any more (a stacked run too)
     st.probePolls = (st.probePolls || 0) + 1;
     this.emitEvent('step.probe', {
-      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}), ...(r.draft === true && action !== 'output' ? { draft: true } : {}) });
+      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}) });
     if (state === 'error') this.emitEvent('log', { level: 'warn', kind: 'probe_error', step_id: step.id, message: `${step.id}: ${r.detail}; calling the agent instead` });
 
     if (action === 'poll' || action === 'rerun') return this.pollAgain(step, st, stats);
@@ -270,11 +260,9 @@ const methods = {
     for (;;) {
       const next = await this.pollPrMonitor(step, st, t0);
       if (next) return next;
-      // simulation: at most 3s, scaled like the mock's delays (as loopWait); #613: a version's wait for the team lasts
-      // long enough to be read whatever the scale (nobody answers it: it is the only thing the screen says then)
+      // simulation: at most 3s, scaled like the mock's delays (as loopWait)
       const pace = prMonitorIntervalMs(Date.now() - (this.prMonitorChangedAt || Date.now()));
-      const scaled = Math.max(3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1), this.ctx.release?.waiting ? SIMULATED_APPROVAL_READ_MS : 0);
-      const interval = Math.min(pace, this.machine.simulated ? scaled : Infinity);
+      const interval = Math.min(pace, this.machine.simulated ? 3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1) : Infinity);
       if (interval !== this.prMonitorWait) this.emitEvent('step.waiting', { step_id: step.id, until: new Date(Date.now() + interval).toISOString(), interval_ms: interval });
       this.prMonitorWait = interval;
       this.setStatus(this.orchestrator, 'waiting');
@@ -363,7 +351,6 @@ const methods = {
     const card = this.notePrMonitorRead(r, base);
     if (this.prFix?.phase === 'sent') await this.prFixOutcome(step, r, base);
     if (r.state === 'merged' || r.state === 'closed') return this.endPrMonitor(step, st, r, card, target, t0);
-    await this.draftStep(step, st, r, card, base, target); // #621: a draft is marked ready once its pipeline passed
     const next = await this.autoMergeStep(step, st, r, card, base, target, t0); // #422: its own CI fix round first
     if (next) return next;
     // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js); #611: the conflict note names the base
@@ -378,8 +365,6 @@ const methods = {
     // #811: head (the PR's head commit) and requests (what the PR asks for, the card's "Ask for a fix")
     for (const k of ['ci', 'review', 'conflicts', 'comments', 'result', 'merge_options', 'head', 'requests']) if (r[k]) card[k] = r[k];
     if (r.state === 'merged' || r.state === 'closed') { delete card.merge_options; delete card.requests; }
-    // #613: a version's pull request: the card says it waits for the team's approval (shared/pr-card.js title)
-    if (this.ctx.release?.waiting) card.release = true;
     const seen = monitorSeen(r);
     const changed = seen !== this.prMonitorSeen;
     if (changed) this.prMonitorChangedAt = Date.now();
@@ -408,7 +393,6 @@ const methods = {
     if (closed) this.emitEvent('log', { level: 'warn', step_id: step.id, message: said }); // #810: closed from the app says who
     const commit = closed ? null : this.prMergedCommit || r.mergedCommit || null;
     const output = (st.output = { state: r.state, detail: card.detail, url: target, ...(commit ? { commit } : {}), ...(closed && this.prClosedBy ? { closed_by: this.prClosedBy } : {}), ...(card.auto_merge ? { auto_merge: closed ? card.auto_merge : { state: 'merged' } } : {}) });
-    if (!closed) await this.closeDeliveredIssues(step, commit);
     const next = await this.finishStep(step, st, output, { ...this.ctx, output }, t0);
     if (closed && this.endStatus?.status === 'failed') this.endStatus.message = said;
     // #423, #611: the run waited without a slot; a merge that leads to more work (a hotfix's bring_pr) takes one
@@ -617,8 +601,6 @@ const methods = {
       if (head) err.head = head;
     }
     this.ctx.action_error = err;
-    // #621: the version's pull request, a draft until its checks passed: followed while the gate waits for its merge
-    if (e.code === 'pull_request' && e.url) this.watchVersionDraft(step, e.url, { branch: this.worktree?.base }).catch(() => {});
     let target = route.on_error;
     const d = route.recover?.length ? await this.superviseActionError(step, route, e) : null;
     if (d?.action === 'goto') {
@@ -762,7 +744,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js, #611 a monitor's starting state in pr-monitor-seed.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
+Object.assign(methods, prFixMethods, prAutoMergeMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)

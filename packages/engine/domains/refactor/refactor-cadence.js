@@ -17,7 +17,7 @@
 
 const I18n = require('@craftorio/shared/i18n');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
-const { MANIFESTS } = require('../../engine/manifests');
+const { MANIFESTS } = require('../project/manifests');
 const {
   NPM_LOCKS,
   OSV_LOCKS,

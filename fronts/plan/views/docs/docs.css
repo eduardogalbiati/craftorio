@@ -139,15 +139,14 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-head-status { margin-left: auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
 .docs-version { white-space: nowrap; }
 .docs-more-box { flex-shrink: 0; } /* #566 the ⋯ at the title bar's right end */
-/* #518 the item's name and its steps share the line while both fit whole; a long name takes the first line and
-   the steps the next one (~640 px for the four of #566; the 860 px of the former six wrapped them beside #622's wider
-   menu at 1400 px, and the open writer's drawer then covered the document). A short
+/* #518 the item's name and its six steps share the line while both fit whole; a long name takes the first line and
+   the steps the next one (each step's name and file, "maintain.md" included, needs ~860 px for the six). A short
    name keeps its 240 px column (#671), so the steps start where they did (the editor's visual baselines) */
 .docs-itemhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
 .docs-itemhead-name { display: flex; flex-direction: column; gap: 2px; min-width: min(240px, 100%); max-width: 100%; flex: 0 1 auto; }
 .docs-itemhead-name b, .docs-itemhead-name span { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-itemhead-name span { font-size: 12px; }
-.docs-stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; flex: 1 1 640px; min-width: 0; overflow-x: auto; }
+.docs-stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; flex: 1 1 860px; min-width: 0; overflow-x: auto; }
 /* #261 the six steps share one width (they shrink equally on a narrow window): the current one is marked by its border and colour, never by growing */
 .docs-step { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); font-size: 12px; white-space: nowrap; flex: 1 1 0; min-width: 0; overflow: hidden; }
 .docs-step.done { color: var(--green); }

@@ -82,7 +82,7 @@
 #     the rebase in progress (#252). Then only what the resolution changed is checked again (`vars.recheck ==
 #     'resolution'`): code_review reviews the rebase against the last approved commit (git
 #     range-diff), test runs the tests related to the files the resolution touched plus a smoke
-#     check, the suite runs whatever the number of files (#578), build runs, evidence is kept, verify_change re-checks only the claims
+#     check (the full suite past 5 files), build runs, evidence is kept, verify_change re-checks only the claims
 #     whose files were touched, and the merge is attempted right after. A resolution that changes
 #     behaviour (`behaviour_changed`) goes through the full review, suite and verification. Merges of
 #     concurrent runs go one at a time. At most 3 rounds; only what the developer can't fix (e.g.
@@ -924,7 +924,7 @@ groups:
   - name: Validate
     steps: [test, suite, e2e, heal, check_failed, check_environment, test_failed, build, build_failed, evidence, verify_change, verify_failed, migration_notes, breaking_gate]
   - name: Merge
-    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor]
+    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor]
 
 # -----------------------------------------------------------------------------
 steps:
@@ -2489,8 +2489,8 @@ steps:
       ({{ steps.resolve_merge.output.summary }})
       Run only the tests related to those files (their own tests and the tests of what uses them),
       plus a fast smoke check of the whole project (the quickest command that loads it: a build,
-      a type check, or the test runner on one small file); the orchestrator runs the suite next.
-      Update a test only when the base's change made it obsolete (not a bug); no new tests. Say
+      a type check, or the test runner on one small file), NOT the full suite. Update a test only
+      when the base's change made it obsolete (not a bug); no new tests. Say
       which tests you ran in `summary`.
       {% elif vars.recheck == 'resolution' %}
       Your tests already passed on this change. Since then the developer rebased the branch onto
@@ -2569,7 +2569,12 @@ steps:
         goto: verify_change
       - when: "output.tests_status == 'pass' and inputs.unit_tests == 'off'"
         goto: build
-      # the orchestrator runs the suite (#177), after a conflict resolution of any size too (#578)
+      # a small conflict resolution: the related tests and a smoke check were enough, no whole suite
+      - when: "output.tests_status == 'pass' and vars.recheck == 'resolution' and (steps.resolve_merge.output.files_changed or []) | length <= 5 and (inputs | light_path(vars))"
+        goto: verify_change
+      - when: "output.tests_status == 'pass' and vars.recheck == 'resolution' and (steps.resolve_merge.output.files_changed or []) | length <= 5"
+        goto: build
+      # the orchestrator runs the whole suite (#177)
       - when: "output.tests_status == 'pass'"
         goto: suite
       - when: "output.tests_status == 'fail'"
@@ -2835,7 +2840,6 @@ steps:
     # previous_step (#71): a suite that did not run is told by the other steps that lead here
     summary: |
       {% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_could_not_run', { reason: steps.suite.output.reason | one_line(160) }) %}The project's test suite could not run: {{ steps.suite.output.reason | one_line(160) }}{% endfilter %}
-      {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}{{ steps.suite.output.message }}
       {% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_tests') %}The suite was not run: the project has no tests.{% endfilter %}
       {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_command') %}The suite was not run: no known command runs the project's test files, so nothing was tested.{% endfilter %}
       {% elif previous_step == 'suite' %}{% filter translated('engine.test_failed_suite_red', { rounds: steps.suite.visits, count: steps.suite.output.failures | length }) %}The test suite still fails after {{ steps.suite.visits }} round(s): {{ steps.suite.output.failures | length }} failing test(s) of this run.{% endfilter %}
@@ -2847,16 +2851,15 @@ steps:
       {% else %}{% filter translated('engine.test_failed_tests_red') %}Tests still fail after 3 rounds of fixes.{% endfilter %}
       - {{ steps.test.output.failure_report | one_line(120) }}
       {% endif %}
-    recommend: "{% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}stop: {% filter translated('engine.test_failed_recommend_blocked') %}set the workflow's test_command input, then resume the run.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_none_ran') %}only the owner answers (no_tests is set to ask). No test ran, so nothing was tested.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_tests') %}only the owner answers (they set no_tests to ask). The project has no tests, so nothing was tested.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_command') %}only the owner answers (they set no_tests to ask). No known command runs the project's test files, so nothing was tested.{% endfilter %}{% else %}stop: {% filter translated('engine.test_failed_recommend_red') %}the change is not tested green; look at the failures, then resume the run.{% endfilter %}{% endif %}"
+    recommend: "{% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}stop: {% filter translated('engine.test_failed_recommend_blocked') %}set the workflow's test_command input, then resume the run.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_tests') %}only the owner answers (they set no_tests to ask). The project has no tests, so nothing was tested.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_command') %}only the owner answers (they set no_tests to ask). No known command runs the project's test files, so nothing was tested.{% endfilter %}{% else %}stop: {% filter translated('engine.test_failed_recommend_red') %}the change is not tested green; look at the failures, then resume the run.{% endfilter %}{% endif %}"
     # named choices (#223), like build_failed: the same two answers as an Approve / Reject gate
     choices:
-      - { id: continue, label: "Continue to the build anyway", label_key: engine.test_failed_continue, help: "The build and the verification run; the change is reported as {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}not tested{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}not tested: the project has no tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}not tested: no test command{% else %}not tested green{% endif %}.", help_key: "engine.test_failed_continue_help{% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}{{ '_none_ran' }}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}_no_tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}{{ '_no_command' }}{% endif %}" }
+      - { id: continue, label: "Continue to the build anyway", label_key: engine.test_failed_continue, help: "The build and the verification run; the change is reported as {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}not tested: the project has no tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}not tested: no test command{% else %}not tested green{% endif %}.", help_key: "engine.test_failed_continue_help{% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}_no_tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}{{ '_no_command' }}{% endif %}" }
       - { id: stop,     label: "Stop the run", label_key: engine.test_failed_stop, help: "Ends the run as failed; nothing is merged and its branch keeps the work to resume it.", help_key: engine.test_failed_stop_help }
     message: |
       {% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_could_not_run', { reason: steps.suite.output.reason }) %}The project's test suite could not run:
       {{ steps.suite.output.reason }}{% endfilter %}
       {% filter translated('engine.test_failed_set_command') %}Set the workflow's `test_command` input (e.g. npm test) when the project's files do not give it.{% endfilter %}
-      {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}{{ steps.suite.output.message }}
       {% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_tests_ask') %}The suite was not run: the project has no tests, so nothing was tested (the input `no_tests: ask` asks you before the run goes on).{% endfilter %}
       {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_command_ask') %}The suite was not run: the project has test files but no known command to run them, so nothing was tested (the input `no_tests: ask` asks you before the run goes on). Set the workflow's `test_command` input to run them.{% endfilter %}
       {% elif previous_step == 'suite' %}{% filter translated('engine.test_failed_suite_details', { count: steps.suite.visits }) %}The project's test suite still fails after {{ steps.suite.visits }} round(s):{% endfilter %}
@@ -2868,7 +2871,7 @@ steps:
       {{ steps.test.output.failure_report }}
       {% endif %}
       {{ tests_plan | tests_plan_text(tests_plan_items) }}
-      {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_none_ran') %}Continue to the build anyway: the change is reported as not tested. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_tests') %}Continue to the build anyway: the change is reported as not tested: the project has no tests. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_command') %}Continue to the build anyway: the change is reported as not tested: no test command. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% else %}{% filter translated('engine.test_failed_answers') %}Continue to the build anyway: the change is reported as not tested green. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% endif %}
+      {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_tests') %}Continue to the build anyway: the change is reported as not tested: the project has no tests. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_command') %}Continue to the build anyway: the change is reported as not tested: no test command. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% else %}{% filter translated('engine.test_failed_answers') %}Continue to the build anyway: the change is reported as not tested green. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% endif %}
     transitions:
       # #81: a suite with test files but no test command, resumed at this gate: never "no tests"
       - when: "choice == 'continue' and steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] and (inputs | light_path(vars))"
@@ -2909,7 +2912,7 @@ steps:
       {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Never report the change as tested green; do not try to fix these tests.
       {% elif vars.tested == 'no tests' %}
-      {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }}{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here.{% endif %} Say so in your report; never
+      The suite was not run: the project has no tests (#71), so nothing was tested here. Say so in your report; never
       report the change as tested and write no tests.
       {% elif vars.tested == 'no test command' %}
       The suite was not run: the project has no test runner (#81, no test command), so nothing was tested here. Say so
@@ -3121,8 +3124,8 @@ steps:
       {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Say "not tested green" in your summary; these failures are not a reason for not_verified on their own.
       {% elif vars.tested == 'no tests' %}
-      {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }} Say "not tested: no test ran"{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here. Say "not tested:
-      the project has no tests"{% endif %} in your summary; it is not a reason for not_verified on its own.
+      The suite was not run: the project has no tests (#71), so nothing was tested here. Say "not tested:
+      the project has no tests" in your summary; it is not a reason for not_verified on its own.
       {% elif vars.tested == 'no test command' %}
       The suite was not run: the project has no test runner (#81), so nothing was tested here. Say "not tested:
       no test command" in your summary; it is not a reason for not_verified on its own.
@@ -3405,9 +3408,6 @@ steps:
   - id: stack_follow
     fragment: pr-pipeline
     agent: ci_pusher
-  # #621: the whole suite here, when the repository has no draft pull requests
-  - id: whole_suite
-    fragment: pr-pipeline
 
 outputs:
   branch:

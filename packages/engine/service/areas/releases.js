@@ -291,20 +291,6 @@ module.exports = (ctx) => {
     };
   }
 
-  // #613: what the next version of a two-branch project takes to production (origin's work branch against origin's
-  // production), the issues titled from the Backlog; null for one branch or no git. `fetch`: both branches fetched
-  // first (refreshLocal fetches only the base the local runs merge into); offline, the last reading
-  async function goesUpOf(project, base, fetch) {
-    if (!project.folder || !base || !fs.existsSync(path.join(project.folder, '.git'))) return null;
-    const branches = projectBranches(project, { manifest: readManifest(project.folder), base });
-    if (!branches.twoBranches) return null;
-    const read = (o) => releases.whatGoesUp({ repo: project.folder, work: base, production: branches.production, ...o }).catch(() => null);
-    const up = (fetch && await read({ fetch: true })) || await read({ fetch: false });
-    if (!up) return null;
-    const titles = new Map((backlog.readBacklog(ctx.ws.backlog, project.id)?.issues || []).map((i) => [Number(i.number), i.title || '']));
-    return { commits: up.commits, issues: up.issues.map((n) => ({ number: n, title: titles.get(n) || '' })) };
-  }
-
   // #270: what the Releases screen draws → release-overview.js buildOverview's shape
   // when releasesOverview last fetched origin, per project (in memory: a restart fetches again)
   const lastFetch = new Map();
@@ -312,10 +298,9 @@ module.exports = (ctx) => {
     // the commits the local base has that origin has not, read again from git (no fetch: quick), so work merged by
     // hand since the last push or release is counted (owner, 2026-12-04: it said "nothing to push" with 11 commits)
     // and, at most every FETCH_EVERY_MS per project, after fetching origin: a main that moved on GitHub shows as behind
-    let fetch = false;
     if (projectId && ctx.refreshLocal) {
       const id = idOf(projectId);
-      fetch = Date.now() - (lastFetch.get(id) || 0) >= FETCH_EVERY_MS;
+      const fetch = Date.now() - (lastFetch.get(id) || 0) >= FETCH_EVERY_MS;
       if (fetch) lastFetch.set(id, Date.now());
       await ctx.refreshLocal(id, { fetch }).catch(() => null);
     }
@@ -337,8 +322,7 @@ module.exports = (ctx) => {
     const ahead = last ? await readCommitsSinceTag(project.folder, last.tag, releaseBase, git) : null;
     // #280: the commits' prefixes and the pending changesets since that tag, for the version suggestion
     const intent = last ? await releases.intentSince(project.folder, last.tag, releaseBase) : null;
-    const goesUp = await goesUpOf(project, releaseBase, fetch);
-    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase, goesUp });
+    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase });
     // #274: a fork's upstream (no release run here) and a platform that could not be read (the tags still list)
     return { ...overview, upstream: list.upstream || null, importError: list.importError || null, platformLabel: list.platformLabel || null };
   }
@@ -584,10 +568,6 @@ module.exports = (ctx) => {
         // run's start reads it (runDefaultsNow: the owner's setting, the wizard's pick, the saved profile)
         const { mode } = runDefaultsNow(ctx, project);
         if (mode === 'remote' || mode === 'fork') inputs[k] = 'pull_request';
-      } else if (k === 'mode') {
-        // #613: Remote and Fork make the version from origin's work branch (release.yaml orchestrator.worktree.remote)
-        const { mode } = runDefaultsNow(ctx, project);
-        if (mode) inputs[k] = mode;
       } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
     }
     return inputs;
@@ -623,10 +603,8 @@ module.exports = (ctx) => {
     const own = releaseInputs(wf, project, name, from);
     // #588: production as origin has it now, so the run's first gate sees a production changed by hand
     // (best effort: offline, the Ship's own fetch says it)
-    // #613: and the work branch as origin has it, so the run's remote_ahead and Ship gates see the team's merges
     if (own.production_branch && !simulated && project.folder) {
-      const refs = [own.production_branch, own.base_branch].filter(Boolean).map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`);
-      await git(['fetch', '--quiet', '--no-tags', 'origin', ...refs], project.folder, { timeout: 60e3, auth: true }).catch(() => null);
+      await git(['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${own.production_branch}:refs/remotes/origin/${own.production_branch}`], project.folder, { timeout: 60e3, auth: true }).catch(() => null);
     }
     const computed = Object.keys(own).filter((k) => DETECTED_RELEASE_INPUTS.includes(k));
     const run = Object.fromEntries(Object.entries(own).filter(([k]) => !computed.includes(k)));
@@ -707,8 +685,7 @@ module.exports = (ctx) => {
     const { ws } = ctx;
     // a real release that went out (it has its commit) is shipped whatever the run did next (a build
     // that failed after the push and the tag); a simulated one only when its run succeeded
-    // #613: a version still waiting for its pull request (the run stopped during the wait) is not shipped
-    const shipped = summary.release && !summary.release.waiting && (summary.release.commit || summary.status === 'success') ? summary.release : null;
+    const shipped = summary.release && (summary.release.commit || summary.status === 'success') ? summary.release : null;
     const outcome = shipped ? 'shipped' : summary.status === 'cancelled' ? 'held' : 'failed';
     const line = roadmaps.readRoadmap(ws.backlog, projectId).stages.find((s) => isRelease(s) && s.runId === runId);
     if (shipped && !summary.mock) recordShipped(projectId, runId, summary, line);

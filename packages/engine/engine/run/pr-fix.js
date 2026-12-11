@@ -30,9 +30,6 @@ const prFixMethods = {
   prFixFromApp({ prompt = '', ids = [], note = '', by = /** @type {string | null} */ (null), requests = [], onQueued = null } = {}) {
     const target = this.prMonitorTarget();
     if (!target) return { queued: false, error: 'the run is not waiting in its PR monitor' };
-    // #613: a monitor that sends no fix to an agent (the release's wait_approval: the team fixes its own PR)
-    const monitor = this.wf?.steps?.find((/** @type {any} */ s) => s.id === target.stepId);
-    if (monitor && !(monitor.transitions || []).some((/** @type {any} */ t) => t.delegate)) return { queued: false, error: `the ${target.stepId} step sends no fix to an agent` };
     if (this.prFix || this.prFixAsking) return { queued: false, error: 'a fix is already running' };
     if (!String(prompt).trim()) return { queued: false, error: 'nothing to send' };
     const round = (this.prFixRounds || 0) + 1;

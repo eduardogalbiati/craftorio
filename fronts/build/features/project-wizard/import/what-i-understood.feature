@@ -7,7 +7,6 @@ Feature: New project import › what I understood: every line can be corrected, 
   @screen-project-wizard-import @issue-606
   Scenario: A corrected line keeps the correction after leaving the import and coming back
     Given the app is open
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open the new project import
     And I import the local repository by its address
@@ -23,23 +22,25 @@ Feature: New project import › what I understood: every line can be corrected, 
   @screen-project-wizard-import @issue-606
   Scenario: A repository with its own workflows offers to accept them in what the import understood
     Given the app is open
-    And the new project import is turned on
     And a local git repository whose manifest declares its own workflows "shop-feature" and "shop-fix" is ready to import
     When I open the new project import
     And I import the local repository by its address
     And I go on to what the import understood
     Then the import's understood workflows line offers to accept the repository's workflows "shop-feature" and "shop-fix"
 
-  @screen-project-wizard-import @issue-606
-  Scenario Outline: With <no AI>, the import goes on with what code read and says so plainly
+  @screen-project-wizard-import @issue-606 @issue-607
+  Scenario Outline: With <no AI>, the import goes on with what code read, says so plainly, and still recommends and answers
     Given <the app>
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open the new project import
     And I import the local repository by its address
     Then the import shows the fact "people" seen in "git log"
     When I go on to what the import understood
     Then the import says plainly that the AI did not help, and no line waits for it
+    When I confirm what the import understood
+    Then the new project import is open on its "changes" screen
+    And the import recommends "Alone", already marked, and says why
+    And the import's Oracle answers the ready question "What is a pull request?" with "a request to merge"
 
     Examples:
       | no AI                     | the app                                                     |

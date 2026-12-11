@@ -229,8 +229,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 14,
-        "stepDefinitions": 58
+        "scenarios": 20,
+        "stepDefinitions": 81
       }
     },
     {
@@ -343,8 +343,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 24,
-        "stepDefinitions": 103
+        "scenarios": 23,
+        "stepDefinitions": 97
       }
     },
     {
@@ -584,7 +584,7 @@
         "fronts/build/views/workflows/workflows.*"
       ],
       "budget": {
-        "scenarios": 16,
+        "scenarios": 17,
         "stepDefinitions": 92
       }
     },

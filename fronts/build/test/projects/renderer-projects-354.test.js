@@ -68,13 +68,14 @@ const headings = (app) => H.findAll(projectPage(app), (e) => /^h[1-3]$/.test(e.n
 
 // ---- the menu and Settings ----------------------------------------------------------------------
 
-// #622 Projects is an area of the bar of its own: All projects first, then the chosen project's settings
-test('#354 #622 the menu has "Projects" as an area, its first item the Projects screen', () => {
+test('#354 the menu has "Projects" in Code & Build, right before Backlog', () => {
   const app = loadApp();
   const entry = navEntries(app.defs).find((e) => text(e.label) === 'Projects');
   assert.ok(entry, 'no menu entry labelled "Projects"');
-  assert.deepEqual([entry.id, entry.area], ['projects', 'projects']);
-  assert.equal(navGroups().AREAS.find((a) => a.id === 'projects').items[0].view, 'projects');
+  assert.deepEqual([entry.id, entry.group], ['projects', 'build']);
+  const code = navGroups().navLayout(navEntries(app.defs)).find((b) => b.group === 'build');
+  const labels = code.items.map((i) => text(i.label));
+  assert.equal(labels.indexOf('Backlog') - labels.indexOf('Projects'), 1, `Code & Build: ${labels.join(', ')}`);
 });
 
 test('#354 Settings has no Projects page any more', () => {
@@ -94,10 +95,9 @@ test('#354 showView(\'projects\') opens the Projects screen (not Settings) and r
   assert.equal(app.callsTo('listProjects').length - before, 1);
 });
 
-test('#354 #622 a project\'s settings are items of the Projects area, its other tabs of Understand', () => {
-  const sections = navGroups().AREAS.find((a) => a.id === 'projects').items.filter((i) => i.view === 'project').map((i) => [i.tab, i.section]);
-  assert.deepEqual(sections, [['settings', 'workflows'], ['settings', 'general'], ['settings', 'advanced']]);
-  assert.equal(navGroups().AREAS.find((a) => a.id === 'understand').items.every((i) => i.view === 'project' && i.tab !== 'settings'), true);
+test('#354 a project\'s page lights the Projects menu entry', () => {
+  const app = loadApp();
+  assert.equal(app.defs.get('project').menu, 'projects');
 });
 
 test('#354 the project page\'s back link opens the Projects screen', async () => {

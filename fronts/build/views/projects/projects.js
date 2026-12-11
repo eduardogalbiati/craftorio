@@ -145,7 +145,7 @@ window.ProjectsView = {
 
 registerView({
   id: 'projects',
-  nav: { label: 'Projects', area: 'projects', title: 'Your projects: each one\'s runs, conflict map, architecture and refactors', icon: window.Icons.icon('folder') },
+  nav: { label: 'Projects', order: 38, group: 'build', title: 'Your projects: each one\'s runs, conflict map, architecture and refactors', icon: window.Icons.icon('folder') },
   markup: () => `
       <section id="view-projects" class="view hidden" data-testid="projects-screen">
         <div class="page-head">

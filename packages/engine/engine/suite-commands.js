@@ -9,7 +9,7 @@
 //   as before (a project with one command at its root too).
 // - runEach(entries, args, runSuite) → runSuite's output for all of them: status fail when one fails (one red makes
 //   the round red), else blocked when one could not run, else pass (not_run when none ran a test); `commands`
-//   [{ folder, command, status, log, note }] (note: countsNote) and the message say which ran and how each ended; failures, flaky and
+//   [{ folder, command, status, log }] and the message say which ran and how each ended; failures, flaky and
 //   pre-existing ones gathered (a subfolder's paths prefixed with it); passed / failed / durations summed. Each
 //   entry's log is suite-<round>-<n>.log, its base check runs in the same folder of the base checkout (its logs
 //   suite-<round>-<n>-base.log, its cached base results under the folder's name) and its failures are classed
@@ -22,7 +22,6 @@
 
 const path = require('path');
 const fs = require('fs');
-const { countsNote } = require('./suite-counts'); // #578
 const { detectTestCommands, joinTestCommands, splitTestCommands } = require('./test-commands');
 
 // quoted from an import ("No module named 'fastapi'"), bare from `python -m pytest` ("No module named pytest")
@@ -100,20 +99,18 @@ async function runEach(entries, args, runSuite) {
     });
     for (const k of ['failures', 'flaky', 'preexisting', 'preexisting_failures']) o[k] = (o[k] || []).map((f) => (f && typeof f === 'object' ? { ...f, file: prefixed(entry.folder, f.file) } : f));
     outs.push(o);
-    commands.push({ folder: entry.folder, command: o.command || entry.command, status: o.status, log: o.log, note: countsNote(o) });
+    commands.push({ folder: entry.folder, command: o.command || entry.command, status: o.status, log: o.log });
   }
   if (!outs.length) return runSuite({ ...args, command: entries[0].command, files: [] });
   const status = ['fail', 'blocked', 'pass'].find((s) => outs.some((o) => o.status === s)) || 'not_run';
   const worst = outs.find((o) => o.status === status) || outs[0];
   const all = (k) => outs.flatMap((o) => o[k] || []);
-  const ran = commands.map((c) => `\`${c.command}\`${c.folder === '.' ? '' : ` in ${c.folder}/`} ${ENDED[c.status] || c.status}${c.note}`).join(', ');
+  const ran = commands.map((c) => `\`${c.command}\`${c.folder === '.' ? '' : ` in ${c.folder}/`} ${ENDED[c.status] || c.status}`).join(', ');
   const others = outs.filter((o) => o.status !== 'pass' && o.message).map((o) => o.message).join(' ');
   return {
     ...worst,
     status,
     command: joinTestCommands(entries),
-    // #601: the joined line as given, not one entry's (each entry's own command is wrapped by runSuite)
-    step_command: joinTestCommands(entries),
     commands,
     exit_code: outs.find((o) => o.exit_code)?.exit_code ?? worst.exit_code,
     duration_ms: outs.reduce((n, o) => n + (o.duration_ms || 0), 0),

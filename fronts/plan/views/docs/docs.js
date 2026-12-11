@@ -927,7 +927,7 @@
   registerView({
     id: 'docs',
     nav: {
-      label: 'Documents', area: 'plan' /* #351: a regular screen, no longer lab (#215) */, title: 'Write the intent and the spec of a work item with the writer',
+      label: 'Documents', order: 112, group: 'plan' /* #351: a regular screen, no longer lab (#215) */, title: 'Write the intent and the spec of a work item with the writer',
       icon: window.Icons.icon('document'),
     },
     markup: () => `

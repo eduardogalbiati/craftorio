@@ -8,8 +8,7 @@
 // mini-dom, every page script loaded), a past run opened through openPastRun, its Events tab
 // clicked; then the rendered markup measured with no browser by packages/ui-kit/test/css-layout.js
 // (style.css and views/run/run.css cascaded onto it, a fixed width per character), as #443 does.
-// The window: 1366 px wide, the app's bar of areas and the area's menu (style.css `.nav-rail` and
-// `.sidebar`, #622) on the left; the Run screen's
+// The window: 1366 px wide, the app's sidebar (style.css `.sidebar`) on the left; the Run screen's
 // grid columns are resolved here from its grid-template-columns (px, fr and minmax(px, fr) tracks),
 // and the tab row's room is shared the way flexbox does once the items that may shrink are at their
 // minimum (the row is short of room at this width, so every one of them is).
@@ -95,16 +94,13 @@ const columnGap = (sheet, selector) => {
   return px(g.split(/\s+/).pop());
 };
 
-// the width of a column of the shell; a token (`var(--area-menu-width)`) is read from style.css `:root`
-const shellWidth = (sheet, cls) => {
-  const [el] = elements(parseHtml(`<nav class="${cls}"></nav>`));
-  const { width } = sheet.computed(el);
-  const token = /^var\((--[\w-]+)\)$/.exec(width);
-  const w = px(token ? declared(sheet, ':root', token[1]) : width);
-  assert.ok(w, `style.css .${cls} has a px width`);
+const sidebarWidth = (sheet) => {
+  const side = elements(parseHtml('<div class="app"><nav class="sidebar"></nav></div>')).find((e) => e.tag === 'nav');
+  const w = px(sheet.computed(side).width);
+  assert.ok(w, 'style.css .sidebar has a px width');
   return w;
 };
-const mainWidth = (sheet) => WINDOW - shellWidth(sheet, 'nav-rail') - shellWidth(sheet, 'sidebar');
+const mainWidth = (sheet) => WINDOW - sidebarWidth(sheet);
 
 // grid-template-columns resolved for `width` px: px tracks, fr tracks and minmax(<px>, <fr>) tracks
 function gridColumns(template, width, gap) {

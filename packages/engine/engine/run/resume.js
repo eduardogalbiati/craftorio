@@ -325,9 +325,6 @@ const methods = {
       if (this.ctx.steps[id]) Object.assign(this.ctx.steps[id], { output, outputs: output ? [output] : [], visits });
     }
     Object.assign(this.ctx.vars, state.vars);
-    // #613: a version waiting for its pull request (ship-transition.js shipRelease): the monitor's link and the
-    // guard's "after the merge" come back with it
-    if (state.vars.release_wait) this.ctx.release = structuredClone(state.vars.release_wait);
     this.restoreLightPath();
     for (const [agent, note] of Object.entries(state.handoffs)) this.handoffNotes.set(agent, note);
     for (const snap of Object.values(state.snapshots)) {

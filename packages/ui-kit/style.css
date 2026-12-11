@@ -18,10 +18,6 @@
   --amber: #d9a441;
   --info: #7dd3fc;
   --radius: 10px;
-  /* #622 the bar of areas, its buttons and the area's menu beside it */
-  --rail-width: 48px;
-  --rail-button: 40px;
-  --area-menu-width: 208px;
   --mono: "Cascadia Code", Consolas, "SF Mono", monospace;
   /* focus ring shared by buttons, switches, checkboxes and radios */
   --focus-ring: 2px solid var(--accent);
@@ -165,7 +161,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 /* ---------- shell: sidebar + content + right drawer ---------- */
 .shell { flex: 1; min-height: 0; display: flex; position: relative; overflow: clip; }
 .sidebar {
-  width: var(--area-menu-width); flex: none; background: var(--panel); border-right: 1px solid var(--border);
+  width: 200px; flex: none; background: var(--panel); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
 }
 /* #411 two parts: the menu scrolls, the footer (Keeping awake, Run, the runs) stays pinned at the bottom */
@@ -176,76 +172,29 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
   padding: 8px 10px; border-radius: 8px; border: none; background: none;
   color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; text-align: left;
 }
-/* #214 the label (.nav-label, or a class-less span) stays on one line, cut with "…"; the item's title carries the full text */
-.nav-item > .nav-label, .nav-item > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #214 the label (the class-less span) stays on one line, cut with "…"; the item's title carries the full text */
+.nav-item > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item svg { width: 17px; height: 17px; flex: none; }
 .nav-item:hover { background: var(--panel-2); color: var(--text); }
 .nav-item.active { background: rgba(124,156,255,.12); color: var(--text); }
 .nav-item.active svg { color: var(--accent); }
-.nav-item { flex: none; }
-/* #622 the bar of areas (view-registry.js draws its buttons from nav-groups.js): areas on top, its foot at the
-   bottom (what appears and goes, the live runs, first: the rest keeps its place) */
-.nav-rail {
-  width: var(--rail-width); flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 8px 0; background: var(--panel); border-right: 1px solid var(--border);
-}
-.nav-rail-areas, .nav-rail-foot { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.nav-rail-foot { margin-top: auto; }
-.rail-btn {
-  position: relative; width: var(--rail-button); height: var(--rail-button); display: grid; place-items: center; flex: none;
-  border: none; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
-}
-.rail-btn svg { width: 20px; height: 20px; }
-.rail-btn:hover { color: var(--text); background: var(--panel-2); }
-.rail-btn[aria-current="true"], .rail-btn[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
-.rail-btn[aria-current="true"] svg { color: var(--accent); }
-.rail-btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.rail-btn.hidden { display: none; }
-#rail-runs { color: var(--accent); }
-.rail-count {
-  position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
-  background: var(--panel-2); color: var(--text); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
-}
-.rail-count:empty { display: none; }
-.rail-count.warn { background: var(--orange); color: #1a1a1a; } /* #794 workflows waiting for acceptance */
-/* the chosen area's menu beside the bar (.sidebar, width --area-menu-width): its title, the project selector
-   (Plan, Build, Understand), its screens */
-.area-menu-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; }
-.area-menu-title { margin: 0; padding: 0 10px; font-size: 16px; font-weight: 600; }
-.area-list { display: flex; flex-direction: column; gap: 2px; }
-.area-list.hidden { display: none; }
-.area-project { position: relative; }
-.area-project.hidden { display: none; }
-.project-selector {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: var(--rail-button); padding: 0 10px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text);
-  font: inherit; font-weight: 600; text-align: left; cursor: pointer;
-}
-.project-selector:hover { border-color: var(--muted); }
-.project-selector:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.project-selector svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
-.project-selector-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-listbox {
-  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; max-height: 50vh; overflow-y: auto;
-  padding: 4px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 16px 40px rgba(0,0,0,.5);
-}
-.project-listbox.hidden { display: none; }
-.project-option {
-  padding: 8px 10px; border-radius: 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.project-option:hover, .project-option:focus { background: var(--panel); outline: none; }
-.project-option:focus-visible { outline: var(--focus-ring); }
-.project-option[aria-selected="true"] { color: var(--accent); font-weight: 600; }
-/* a group's title in an area's menu: Settings' App, Factory, System; Automation's Developer mode */
-.nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; flex: none; }
-.nav-group.hidden { display: none; }
+/* the menu's groups (#254, view-registry.js): a title that folds its entries (remembered) */
+.nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; flex: none; }
 .nav-group-title {
-  padding: 4px 10px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 10px; border: none; border-radius: 6px; background: none;
+  color: var(--muted); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  cursor: pointer; text-align: left;
 }
+.nav-group-title:hover { color: var(--text); }
+.nav-group-title svg { width: 12px; height: 12px; flex: none; transition: transform .12s; }
+.nav-group.collapsed .nav-group-title svg { transform: rotate(-90deg); }
+/* a folded group that holds the open screen */
+.nav-group.collapsed:has(.nav-item.active) .nav-group-title { color: var(--accent); }
+/* #794: a folded group carries its entries' count (workflows waiting for acceptance); open, the entry shows it */
+.nav-group:not(.collapsed) .nav-group-title .nav-badge { display: none; }
 .nav-group-items { display: flex; flex-direction: column; gap: 2px; }
-.nav-item:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.nav-group + .nav-item { margin-top: 8px; }
+.nav-item { flex: none; }
 .nav-run { border: 1px solid var(--border); }
 .nav-run .status-dot { margin: 0 4px; }
 /* gates waiting across runs (click: the oldest one) and the runs in progress under the Run item */

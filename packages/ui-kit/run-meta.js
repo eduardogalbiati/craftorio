@@ -149,14 +149,6 @@ function renderNavRuns() {
   count.classList.toggle('hidden', list.length < 2);
   count.textContent = String(list.length);
   count.title = t('app.length_runs_listed_below', { length: list.length });
-  // #622 the bar's foot: the live runs' button shows with the Run item, on top of the foot, with their count
-  const rail = document.getElementById?.('rail-runs');
-  if (rail) {
-    rail.classList.toggle('hidden', item.classList.contains('hidden'));
-    rail.title = sum.title;
-    const railCount = document.getElementById('rail-runs-count');
-    if (railCount) { railCount.textContent = list.length ? String(list.length) : ''; railCount.classList.toggle('hidden', !list.length); }
-  }
   const box = $('#nav-runs');
   box.classList.toggle('hidden', !list.length);
   if (!list.length) { box.innerHTML = ''; box.dataset.html = ''; return; }

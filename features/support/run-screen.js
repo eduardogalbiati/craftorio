@@ -23,7 +23,6 @@
 //   (owner, 2026-12-03); the panel's own Start button stays data-testid="start-workflow".
 
 const { expect } = require('@playwright/test');
-const { openScreen } = require('./area-menu');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -48,11 +47,13 @@ async function runAction(page, name) {
   return page.getByTestId('run-actions-menu').getByRole('menuitem', { name: re }).filter({ visible: true }).first();
 }
 
+const navItem = (page, name) => page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${escapeRe(name)}(\\s+\\d+)?$`) });
+
 // the demo project's card on Projects
 const demoProjectCard = (e2e) => e2e.window.getByTestId('project-card').filter({ hasText: e2e.project?.name || 'demo-app' }).first();
 
 async function openProjects(e2e) {
-  await openScreen(e2e.window, 'Projects');
+  await navItem(e2e.window, 'Projects').click();
   await expect(demoProjectCard(e2e)).toBeVisible({ timeout: LOAD_TIMEOUT });
 }
 

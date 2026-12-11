@@ -70,8 +70,7 @@ The steps without an agent besides the suite (the SDLC post-flow's `record_docs`
     `pass` = all green, `broken` = all broken.
   - **`expect: green`** (#355, `workflows/refactor.yaml`'s `green_check`): the listed tests pin the
     current behaviour and must pass on the unchanged code: a plain `pass | fail | blocked` status,
-    no base check (a pinned test that fails is never waved through as failing on the base). A listed file
-    missing from the worktree, or a command that ran no test in them (#578), is a `fail` for the test writer.
+    no base check (a pinned test that fails is never waved through as failing on the base).
     Simulation: default `pass`.
   - **`coverage: true`** on a suite step (#225; set on the bundled development workflows' `suite`):
     a `node --test` command runs with `--experimental-test-coverage` (`suiteStep.coverageCommand`);

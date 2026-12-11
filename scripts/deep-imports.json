@@ -33,7 +33,7 @@
   "po -> workspace": 1,
   "project -> releases": 2,
   "project -> workspace": 5,
-  "refactor -> project": 3,
+  "refactor -> project": 4,
   "refactor -> workspace": 2,
   "releases -> project": 2,
   "releases -> run": 1,

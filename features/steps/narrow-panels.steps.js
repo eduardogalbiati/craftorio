@@ -20,7 +20,6 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
-const { openScreen } = require('../support/area-menu');
 
 const LOAD_TIMEOUT = 30000;
 // the main window's minWidth / minHeight (apps/desktop/host/main.js), as arena.steps.js
@@ -135,7 +134,7 @@ Given('the demo project has a finished AI Development run {string} whose title i
 
 async function openRunsList(page) {
   const runs = await label(page, 'nav.workflows.runs');
-  await openScreen(page, runs);
+  await page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${escapeRe(runs)}(\\s+(☾\\s+)?\\d+)?$`) }).first().click();
   // simulated runs (the seeded ones) are hidden until "Show simulated" is ticked
   const showSim = page.getByRole('checkbox', { name: await label(page, 'workflows.show_simulated'), exact: true }).filter({ visible: true }).first();
   await showSim.check({ timeout: LOAD_TIMEOUT });

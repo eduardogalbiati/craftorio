@@ -238,13 +238,8 @@ function sinceLastKpi(last, now) {
 
 function queueKpis(next) {
   const issues = next?.issues.length || 0;
-  // #613: a two-branch project counts what goes up (the work branch's commits production lacks, the issues they close)
-  const up = next?.goesUp;
-  const queued = up
-    ? { id: 'queued', value: up.issues.length, unit: 'issues', hint: 'queued_hint_goes_up', hintParams: { count: up.commits } }
-    : { id: 'queued', value: issues, unit: 'issues', hint: 'queued_hint', hintParams: { count: next?.commits || 0 } };
   return [
-    queued,
+    { id: 'queued', value: issues, unit: 'issues', hint: 'queued_hint', hintParams: { count: next?.commits || 0 } },
     { id: 'cost', value: next?.cost || 0, unit: 'usd', hint: 'cost_hint', hintParams: { perIssue: issues ? round2(next.cost / issues) : 0, count: next?.runs.length || 0 } },
   ];
 }
@@ -306,30 +301,14 @@ function flowsOf({ list, roadmap, next, shipped, now }) {
   };
 }
 
-// The next release's facts beyond its issues: nothing to release, its version, intent, base and what goes up (#613)
-/** @param {any} next @param {{ list: any, latest: any, ahead: number | null, intent: any, base: string | null, goesUp: any }} o */
-function decorateNext(next, { list, latest, ahead, intent, base, goesUp }) {
-  // nothing since the last release (no commit since its tag, no issue, no release run): the screen says so and
-  // offers no release to start (owner, 2026-12-04)
-  if (latest && ahead === 0 && !next.issues.length && !list?.run) next.nothing = { version: latest.version, tag: latest.tag, date: latest.date };
-  // the last version as it was recorded (a leading "v" kept for the suggestion)
-  next.version = versionOf(next, String(latest?.name || ''), list.next?.version || list.line?.name || '', intent);
-  // #280: the same intent for the screen's Suggest version button (release-name.js suggest)
-  next.intent = { commits: intent?.commits || [], changesets: intent?.changesets || [] };
-  next.base = base;
-  if (goesUp) next.goesUp = { commits: (goesUp.commits || []).length, issues: (goesUp.issues || []).map((/** @type {any} */ i) => Number(i.number ?? i)) };
-}
-
 /**
  * What the redesigned Releases screen draws (fronts/build/views/releases/releases.js).
  * ahead: the commits on the base since the newest shipped tag (readCommitsSinceTag), null when unknown.
  * intent (#280): { commits, changesets } since that tag (releases.js intentSince), read by the version suggestion.
  * base (#500): the branch the release starts from (the project's default branch), shown before Run checks.
- * goesUp (#613): { commits: [{ sha, subject }], issues: [{ number, title }] }, what a two-branch project's next version
- * takes to production (release-production.js whatGoesUp); the queue counts it, also before the first version.
- * @param {{ list?: any, project?: any, roadmap?: any, code?: Record<string, any>, now?: number, ahead?: number | null, intent?: { commits?: any[], changesets?: any[] } | null, base?: string | null, goesUp?: { commits?: any[], issues?: any[] } | null }} [o]
+ * @param {{ list?: any, project?: any, roadmap?: any, code?: Record<string, any>, now?: number, ahead?: number | null, intent?: { commits?: any[], changesets?: any[] } | null, base?: string | null }} [o]
  */
-function buildOverview({ list, project = null, roadmap = null, code = {}, now = Date.now(), ahead = null, intent = null, base = null, goesUp = null } = {}) {
+function buildOverview({ list, project = null, roadmap = null, code = {}, now = Date.now(), ahead = null, intent = null, base = null } = {}) {
   // every release, newest first; the main product's ones (#46) make the latest, the indicators and the flows
   const all = (list?.releases || []).map((r) => releaseOf(r, code));
   // #274: a pre-release (v2.0.0-beta.1, v0.3.0-build.69) is never the latest while a stable release exists
@@ -338,7 +317,14 @@ function buildOverview({ list, project = null, roadmap = null, code = {}, now = 
   const shipped = stables.length ? stables : mains;
   if (shipped[0]) shipped[0].latest = true;
   const next = list ? nextOf(list) : null;
-  if (next) decorateNext(next, { list, latest: shipped[0], ahead, intent, base, goesUp });
+  // the last version as it was recorded (a leading "v" kept for the suggestion)
+  // nothing since the last release (no commit since its tag, no issue, no release run): the screen says so and
+  // offers no release to start (owner, 2026-12-04)
+  if (next && shipped[0] && ahead === 0 && !next.issues.length && !list?.run) next.nothing = { version: shipped[0].version, tag: shipped[0].tag, date: shipped[0].date };
+  if (next) next.version = versionOf(next, String(shipped[0]?.name || ''), list.next?.version || list.line?.name || '', intent);
+  // #280: the same intent for the screen's Suggest version button (release-name.js suggest)
+  if (next) next.intent = { commits: intent?.commits || [], changesets: intent?.changesets || [] };
+  if (next) next.base = base;
   return {
     projectId: list?.projectId || null,
     flow: flowOf(project),

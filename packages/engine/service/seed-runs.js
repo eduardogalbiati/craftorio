@@ -183,20 +183,9 @@ async function runSeed(ctx, { project: p, seed, mock, onItem: follow = null }) {
   }
 }
 
-// #588: a two-branch project's production branch, for a workflow that declares it (fix.yaml's urgent fix, release.yaml);
-// #613: and how a version lands there, by pull request for a team that works by pull request (Remote or Fork mode)
-function withProduction(project, defaults, base) {
-  const branches = projectBranches(project, { manifest: project?.folder ? readManifest(project.folder) : null, base });
-  if (!branches.twoBranches) return defaults;
-  const byRequest = defaults.mode === 'remote' || defaults.mode === 'fork';
-  return { ...defaults, production_branch: branches.production, ...(byRequest ? { production_landing: 'pull_request' } : {}) };
-}
-
-/** #735: a project's run defaults, from its last ways-of-working analysis' profile and its files (#613: and its
- * production branch, so the Start panel shows and sends what the run's start reads, runStartDefaults). */
-async function runDefaultsOf(ctx, project) {
-  const out = await runDefaults.projectRunDefaults({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
-  return withProduction(project, out, out.base_branch);
+/** #735: a project's run defaults, from its last ways-of-working analysis' profile and its files. */
+function runDefaultsOf(ctx, project) {
+  return runDefaults.projectRunDefaults({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
 }
 
 /** #735: runDefaultsOf without the git read of the default branch (base_branch null: the workflow's
@@ -211,8 +200,11 @@ function runDefaultsNow(ctx, project) {
 function runStartDefaults(ctx, project) {
   const defaultBranch = project?.folder ? projectBaseBranchNow(project, gitOut) : null;
   const out = runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id), defaultBranch });
-  // the work branch the run defaults found (the saved profile before the repository's default branch)
-  return withProduction(project, out, out.base_branch || defaultBranch);
+  // #588: a two-branch project's production branch, for a workflow that declares it (fix.yaml's urgent fix); the
+  // work branch the run defaults found (the saved profile before the repository's default branch)
+  const base = out.base_branch || defaultBranch;
+  const branches = projectBranches(project, { manifest: project?.folder ? readManifest(project.folder) : null, base });
+  return branches.twoBranches ? { ...out, production_branch: branches.production } : out;
 }
 
 // #588: a hotfix of a two-branch project (a workflow declaring `work_branch`, fix.yaml) starts from the production
@@ -342,12 +334,6 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
   if ((!prFooter.enabled || prFooter.text || prFooter.cost) && inputs.pr_footer == null) {
     inputs.pr_footer = prFooter;
     if (!prFooter.enabled && Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: no Craftorio footer in the PR/MR body' });
-  }
-  // #613: the issues a feature delivers into a work branch that is not the default stay open until the version goes up
-  const closeAt = project?.folder ? readManifest(project.folder).close_issues_at : null;
-  if (closeAt === 'release' && inputs.close_issues_at == null) {
-    inputs.close_issues_at = closeAt;
-    if (Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: delivered issues stay open until the version goes up' });
   }
   // #616: the repository's choice for the run's evidence in the PR/MR body (ctx.pr_evidence); none: by its visibility
   const prEvidence = projectPrEvidence(project);

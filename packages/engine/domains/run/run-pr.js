@@ -70,8 +70,7 @@ function ghPrDisplay(pr) {
   const state = github.pullState(pr);
   // #797: a merged PR's commit is what its roadmap item keeps
   if (state === 'merged') return { state, detail: s.detail, ...(pr.mergeCommit?.oid ? { mergedCommit: pr.mergeCommit.oid } : {}) };
-  // #621: the run's PR stays a draft while its pipeline is tested, then is marked ready (engine/run/pr-draft.js)
-  if (state === 'draft') return { state, detail: `draft, testing (${s.detail})` };
+  if (state === 'draft') return { state, detail: 'draft PR' };
   if (state === 'ready') return { state, detail: `ready to merge (${s.detail})` };
   if (state === 'open') return { state, detail: `open, ${s.detail}${pr.mergeStateStatus ? ` (${String(pr.mergeStateStatus).toLowerCase()})` : ''}` };
   return { state, detail: s.detail };
@@ -84,7 +83,7 @@ function glMrDisplay(mr) {
   // #797: a squashed MR has no merge commit of its own: its squash commit is what landed
   const commit = mr.merge_commit_sha || mr.squash_commit_sha;
   if (state === 'merged') return { state, detail: s.detail, ...(commit ? { mergedCommit: commit } : {}) };
-  if (state === 'draft') return { state, detail: `draft, testing (${s.detail})` };
+  if (state === 'draft') return { state, detail: 'draft MR' };
   if (state === 'ready') return { state, detail: `ready to merge (${s.detail})` };
   if (state === 'open') return { state, detail: `open, ${s.detail}` };
   return { state, detail: s.detail };

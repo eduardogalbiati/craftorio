@@ -254,23 +254,6 @@ test('list_workflows gives the steps as a map keyed by id in the workflow\'s ord
   assert.deepEqual(w.steps['#7'], { type: 'suite' });
 });
 
-test('list_workflows gives a step an earlier workflow gave under the same id as {"as":"<workflow>"}, only with its own next (#613)', async () => {
-  const steps = (gateNext) => [
-    { id: 'merge_gate', type: 'human_approval', next: gateNext },
-    { id: 'publish_the_branch', agent: 'a_long_agent_name', next: ['last'] },
-    { id: 'last', agent: 'a_long_agent_name', next: ['merge_gate', 'end'] },
-  ];
-  const workflow = (file, gateNext) => ({ file, origin: 'bundled', name: file, agents: {}, steps: steps(gateNext) });
-  const tools = supervisorTools({ listWorkflows: () => [workflow('one.yaml', ['last', 'end']), workflow('two.yaml', ['last', 'end']), workflow('three.yaml', ['end', 'last'])] });
-  const [one, two, three] = JSON.parse((await callTool(tools, 'list_workflows', {})).text);
-  // #621: an id that ends with its type (`merge_gate`) says it, so the type is left out
-  assert.deepEqual(one.steps.merge_gate, { next: ['last', 'end'] }, 'the first one is given whole');
-  assert.deepEqual(two.steps.merge_gate, { as: 'one' });
-  assert.deepEqual(two.steps.last, { as: 'one' });
-  assert.deepEqual(two.steps.publish_the_branch, { agent: 'a_long_agent_name' }, 'no next of its own: given whole');
-  assert.deepEqual(three.steps.merge_gate, { next: ['end', 'last'] }, 'a step that differs is given whole');
-});
-
 test('list_workflows drops a tag that repeats the workflow\'s name or category, keeps the others', async () => {
   const [w, untagged] = await listed([
     { file: 'perf.yaml', name: 'perf', category: 'build', tags: ['perf', 'build', 'benchmark'], agents: {}, steps: [] },

@@ -14,7 +14,6 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
-const { openScreen } = require('../support/area-menu');
 
 // ---- sending a request as the Oracle ------------------------------------------------------------------
 
@@ -84,7 +83,7 @@ async function openSupervisorFromWorkflows(page) {
 When('I open the Supervisor chat', async ({ e2e }) => {
   const page = e2e.window;
   if (!(await workflowsTabs(page).isVisible())) {
-    await openScreen(page, 'Runs');
+    await page.getByRole('navigation').getByRole('button', { name: /^Runs(\s+\d+)?$/ }).click();
     await expect(workflowsTabs(page)).toBeVisible();
   }
   await openSupervisorFromWorkflows(page);

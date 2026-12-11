@@ -36,7 +36,7 @@ const {
   refreshPlan,
 } = require('@craftorio/shared/city-model');
 
-const { MANIFESTS } = require('../../engine/manifests');
+const { MANIFESTS } = require('./manifests');
 
 const ROOT_FOLDER = '(root)';
 // the district edges the cartographer reads, heaviest first

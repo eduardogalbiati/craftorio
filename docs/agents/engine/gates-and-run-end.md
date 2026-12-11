@@ -224,18 +224,7 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   or pushed; and the local base must still be an ancestor of the worktree's HEAD (it did not move
   since the suites ran), else the transition fails. `shipRelease` gets the worktree's HEAD as
   `expect` and pushes nothing when the base is another commit. A failure goes to the transition's
-  `on_error` like a failed merge.
-  #613: `ship:` is also accepted on a `pr_monitor` step (release.yaml's `wait_approval`): the team's merge of the
-  version's pull request (`ctx.release.pr_url`, opened by the owner's Ship, `ctx.release.waiting`) only puts the
-  tag, so that step ships without a gate answer. In Remote and Fork modes (`wt.remote`) the local base is not
-  compared: the version was made on origin's work branch and goes up from the run's own copy. In Local mode
-  `shipGuard` refuses (code `origin_ahead`, before the merge) while origin/<base> has commits neither the version
-  nor the local base has; `ship_failed` then offers Test again. After the merge, a production that holds more than
-  the tested commit fails with code `landed_with_more` (nothing pushed or tagged: the owner decides). While the
-  version waits, `ctx.release` records `{ waiting, tested, pr_url }` (never `commit`), so a run that ends there is
-  not recorded as shipped. A gate's `remote_moved: <ref>` says what origin's work branch got since the run read it
-  (`vars.origin_at`); `ci_run: <ref>` reads the CI run of that ref from the platform (`release.ci_run`, its link
-  never an agent's answer); `auto_merge: false` on a `pr_monitor` step never uses the project's auto-merge. `base_check: false` on a `type: suite` step (release.yaml's
+  `on_error` like a failed merge. `base_check: false` on a `type: suite` step (release.yaml's
   suites, whose worktree is the base itself) skips the "fails on the base too" check (#211), so
   every failing test fails the step. Event
   `release.shipped`; `summary.release` = `{ tag, base, commit, pushed, issues }`. A simulation pushes
@@ -327,6 +316,6 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   `head`, `files_changed` (the resolved files only) and `behaviour_changed`; its transition sets
   `vars.recheck` (`resolution`, or empty when behaviour changed). With `resolution`: `code_review` gets
   `git range-diff <base> <approved> <branch>` (approved = `action_error.head`, else `previous_head`),
-  findings outside it non-blocking; `test` runs the related tests + a smoke check, then `suite` runs whatever the
-  number of files (#578); `build` unchanged; `evidence` is skipped (its earlier evidence is kept); `verify_change`
+  findings outside it non-blocking; `test` runs the related tests + a smoke check (full suite past 5
+  files); `build` unchanged; `evidence` is skipped (its earlier evidence is kept); `verify_change`
   re-checks only the claims whose files were touched.

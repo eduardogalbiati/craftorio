@@ -35,11 +35,11 @@ function prMonitorSeed(/** @type {any[]} */ events, /** @type {string} */ stepId
 
 const prMonitorSeedMethods = {
   // #611: a run with two monitors (a hotfix's PR/MR to production, then to the work branch) watches the second one
-  // afresh: the first one's card, merge commit, closer and draft state (#621) never leak into it. The first read after a restart keeps
+  // afresh: the first one's card, merge commit and closer never leak into it. The first read after a restart keeps
   // prMonitorSeed's card (nothing watched yet in this process).
   startPrMonitorStep(/** @type {{ id: string }} */ step) {
     if (this.prMonitorWatched && this.prMonitorWatched !== step.id) {
-      for (const k of ['prMonitorCard', 'prMonitorSeen', 'prMonitorChangedAt', 'prMergedCommit', 'prClosedBy', 'prMergeError', 'prCloseError', 'draftNoCheckSince', 'draftReady', 'draftReadyError', 'draftSaid']) this[k] = undefined;
+      for (const k of ['prMonitorCard', 'prMonitorSeen', 'prMonitorChangedAt', 'prMergedCommit', 'prClosedBy', 'prMergeError', 'prCloseError']) this[k] = undefined;
     }
     this.prMonitorWatched = step.id;
   },

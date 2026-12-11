@@ -42,6 +42,15 @@ Given('concurrent runs are on', async ({ e2e }) => {
   await e2e.window.waitForLoadState('domcontentloaded');
 });
 
+// opens every collapsed menu group (a group's title is a button with aria-expanded)
+When('every menu group is open', async ({ e2e }) => {
+  const page = e2e.window;
+  const collapsed = menu(page).getByRole('button', { expanded: false });
+  while (await collapsed.count()) await collapsed.first().click();
+  await expect(collapsed).toHaveCount(0);
+  expect(await menu(page).getByRole('button', { expanded: true }).count(), 'the menu groups, open').toBeGreaterThanOrEqual(4);
+});
+
 Then('the sidebar lists {int} runs, {int} of them waiting at a gate', async ({ e2e }, runs, gates) => {
   const page = e2e.window;
   await expect(runRows(page)).toHaveCount(runs, { timeout: LOAD_TIMEOUT });

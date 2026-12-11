@@ -31,7 +31,7 @@
     const openLabel = t(root.PrCard.kindOf(card.url) === 'MR' ? 'pr_card.open_in_pulls_mr' : 'pr_card.open_in_pulls');
     const open = card.url ? `<button type="button" class="btn sm ghost pr-open-pulls" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}">${esc(openLabel)}</button>` : '';
     return `<div class="pr-monitor" data-testid="pr-monitor-card"${item ? ` data-item="${esc(item)}"` : ''}>
-      <div class="pr-monitor-head"><b>${esc(root.PrCard.title(card.state, { release: !!card.release }))}</b>${link}<span class="pr-monitor-at muted small" data-testid="pr-monitor-read-at">${esc(at)}</span>${open}</div>
+      <div class="pr-monitor-head"><b>${esc(root.PrCard.title(card.state))}</b>${link}<span class="pr-monitor-at muted small" data-testid="pr-monitor-read-at">${esc(at)}</span>${open}</div>
       ${body}${error}${actions}${fixHtml(card, { runId })}</div>`;
   }
 
@@ -129,7 +129,7 @@
     const requests = root.PrCard.requests(ev?.requests);
     const fixes = fixEvents.reduce((list, f) => root.PrCard.foldFix(list, f), []);
     box.innerHTML = ev ? html({
-      url: ev.url, number: ev.number, state, release: !!ev.release, pr: ev, fork: !!ev.fork, lines: root.PrCard.lines(ev, { fork: !!ev.fork }), checkedAt: ev.checked_at, error: ev.error,
+      url: ev.url, number: ev.number, state, pr: ev, fork: !!ev.fork, lines: root.PrCard.lines(ev, { fork: !!ev.fork }), checkedAt: ev.checked_at, error: ev.error,
       requests, fixes, fixLimit: root.PrCard.fixLimit(fixes),
       buttons: root.PrCard.buttons(ev.merge_options, { fork: !!ev.fork, state, requests, fixes }), blocked: merged ? '' : root.PrCard.blocked(ev),
       mergeError: ended ? null : ev.merge_error || (merge ? merge.error || t('pr_card.merge_refused') : null),

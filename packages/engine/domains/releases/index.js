@@ -93,11 +93,6 @@ module.exports = {
    */
   get buildOverview() { return require('./release-overview').buildOverview; },
   /**
-   * #613: what a two-branch project's next version takes to production (commits, issues, what it leaves out).
-   * @returns {typeof import('./release-production').whatGoesUp}
-   */
-  get whatGoesUp() { return require('./release-production').whatGoesUp; },
-  /**
    * The release flow of each release workflow variant.
    * @returns {typeof import('./release-overview').FLOW_OF}
    */

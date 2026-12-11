@@ -778,7 +778,6 @@ module.exports = {
   nightMetrics,
   nightsOf,
   PARK_AFTER_MINUTES,
-  PERMISSION_IDS,
   permissionOf,
   PERMISSIONS,
   PROGRESS_EVENTS,

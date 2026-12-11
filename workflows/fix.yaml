@@ -709,9 +709,6 @@ steps:
   - id: stack_follow
     fragment: pr-pipeline
     agent: ci_pusher
-  # #621: the whole suite here, when the repository has no draft pull requests
-  - id: whole_suite
-    fragment: pr-pipeline
   # #611: a hotfix of a two-branch project, merged into production by its first PR/MR, is brought to the work branch
   # by a second one from the same branch (pr_monitor goes there once merged), watched until it merges too
   - id: bring_pr
@@ -728,7 +725,7 @@ groups:
   - name: Validate
     steps: [suite, e2e, check_failed, check_environment, verify_change, validate, verify_failed, migration_notes, breaking_gate]
   - name: Merge
-    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor, bring_pr, bring_monitor]
+    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor, bring_pr, bring_monitor]
 
 outputs:
   branch:

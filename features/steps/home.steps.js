@@ -15,7 +15,6 @@
 
 const { expect } = require('@playwright/test');
 const { When, Then } = require('./fixtures');
-const { openScreen } = require('../support/area-menu');
 
 // the stages in the order of the flow: label in the feature → data-stage
 const STAGES = [
@@ -51,7 +50,7 @@ When('I open the {string} tab of Home', async ({ e2e }, name) => {
   const page = e2e.window;
   // Home's tabs exist only on Home: from another screen (a scenario that just came from Agents), open Home first
   if (!(await homeTab(page, name).isVisible())) {
-    await openScreen(page, 'Home');
+    await page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true }).click();
   }
   await homeTab(page, name).click();
 });

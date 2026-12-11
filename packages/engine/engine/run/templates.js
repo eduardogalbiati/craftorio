@@ -1,7 +1,7 @@
 // @ts-check
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
-// `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
+// `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
@@ -20,13 +20,8 @@ const nunjucks = require('nunjucks');
 const I18n = require('@craftorio/shared/i18n');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const checkStep = require('../check-step');
-const {
-  closingIssues,
-  issueList,
-} = require('../closing-trailer');
 const { inputIssueRefs } = require('./closing-issues');
 const {
-  buildChange,
   e2eDue,
   wideChange,
 } = require('../e2e-wide');
@@ -45,7 +40,6 @@ const {
 } = require('../task-list');
 const testIds = require('../test-ids');
 const uiReviewChecks = require('../ui-review-checks');
-const { projectCommands } = require('./project-commands');
 
 // ---------------------------------------------------------------------------
 // Templates and expressions
@@ -140,30 +134,7 @@ const gitOut = (dir, args) => {
 // #588: what a ref has and the folder's checkout has not, one `<sha> <subject>` per line (merges left out: a
 // version landed by pull request leaves only a merge commit there), for a `when:` and a gate's message:
 // `{{ worktree_dir | git_only_on('origin/' ~ inputs.production_branch) }}`. '' without a folder or when git fails.
-// #613 `since`: a commit (the run's reading of that ref, `git_rev`) whose history is left out too: what the ref got after it
-const onlyOnRange = (ref, since) => [`HEAD..${ref}`, ...(since ? [`^${since}`] : [])];
-tpl.addFilter('git_only_on', (dir, ref, since = '') => (ref ? gitOut(dir, ['log', '--oneline', '--no-decorate', '--no-merges', '-n', '30', ...onlyOnRange(ref, since), '--']) : ''));
-// #613: how many commits git_only_on lists, without its 30-line cap (a gate's "The team has N changes"); 0 when git fails
-tpl.addFilter('git_count_only_on', (dir, ref, since = '') => (ref ? Number(gitOut(dir, ['rev-list', '--count', '--no-merges', ...onlyOnRange(ref, since), '--'])) || 0 : 0));
-// #613: the commit a ref names in the folder's checkout ('' when it does not resolve), e.g. the run's reading of
-// origin's work branch at its start, so a later gate says only what came after it
-tpl.addFilter('git_rev', (dir, ref) => (ref ? gitOut(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) : ''));
-// #613: what a version takes to production, for the Ship gate: the checkout's commits since `productionRef` (merges left
-// out, oldest first, `<sha> <subject>`), the issues their messages close ("Issues: #12, #13") and, when `workRef` has
-// commits the checkout has not, "N changes are not in this version." In the interface language; '' when git fails.
-//   {{ worktree_dir | git_goes_up('origin/' ~ inputs.production_branch, 'origin/' ~ inputs.base_branch) }}
-// `versionRef`: the version's commit when the folder's checkout is not it (a simulation, which has no worktree).
-tpl.addFilter('git_goes_up', (dir, productionRef, workRef = '', versionRef = 'HEAD') => {
-  if (!productionRef) return '';
-  const log = gitOut(dir, ['log', '--no-merges', '--reverse', '--no-decorate', '-n', '200', '--format=%h %s%x1f%B%x1e', `${productionRef}..${versionRef}`, '--']);
-  const entries = log.split('\x1e').map((e) => e.trim()).filter(Boolean).map((e) => e.split('\x1f'));
-  const lines = entries.map(([head]) => head);
-  const issues = issueList(entries.flatMap(([, body]) => closingIssues(body || '')));
-  if (issues.length) lines.push(I18n.t('engine.release_goes_up_issues', { issues: issues.map((n) => `#${n}`).join(', ') }));
-  const missing = workRef ? gitOut(dir, ['rev-list', '--count', '--no-merges', `${versionRef}..${workRef}`, '--']) : '';
-  if (/^\d+$/.test(missing) && Number(missing) > 0) lines.push(I18n.t('engine.release_not_in_version', { count: Number(missing) }));
-  return lines.join('\n');
-});
+tpl.addFilter('git_only_on', (dir, ref) => (ref ? gitOut(dir, ['log', '--oneline', '--no-decorate', '--no-merges', '-n', '30', `HEAD..${ref}`]) : ''));
 // `git log --stat` of a folder's checkout since a base ref (the files and lines each commit changed)
 tpl.addFilter('git_log_stat', (dir, base) => (base ? gitOut(dir, ['log', '--stat', '--no-decorate', '--format=%h %s', '-n', '30', `${base}..HEAD`]) : ''));
 // #208: how many commits a folder's checkout has ahead of the base (origin/<base>, else the local <base>), for a
@@ -186,11 +157,6 @@ tpl.addFilter('e2e_wide', (dir, base) => wideChange(dir, base));
 // #619: whether a green unit suite goes on to the E2E suite (e2e-wide.js e2eDue), for the `when:` of every
 // workflow that changes code and writes no scenario of its own: `inputs | e2e_due(worktree_dir)`
 tpl.addFilter('e2e_due', (inputs, dir) => e2eDue(inputs, dir));
-// #578: whether the checkout changed a build file or a dependency list since the base (e2e-wide.js buildChange; true in
-// doubt), and the command that builds it: the given one, else the one its files say ('' when none: project-commands.js)
-//   when: "worktree_dir | build_change(inputs.base_branch)"   command: "{{ worktree_dir | build_command(inputs.build_command) }}"
-tpl.addFilter('build_change', (dir, base) => buildChange(dir, base));
-tpl.addFilter('build_command', (dir, command) => String(command || '').trim() || (dir && fs.existsSync(String(dir)) ? projectCommands(String(dir)).build_command : ''));
 // the repository's last tags, newest first, one per line; with a `prefix` (#46), only that product's: the prefix, then a number
 tpl.addFilter('git_tags', (dir, n = 5, /** @type {string | null} */ prefix = null) => gitOut(dir, ['tag', '--sort=-creatordate', '--list']).split('\n').filter(Boolean)
   .filter((t) => prefix == null || (t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)))).slice(0, Number(n) || 5).join('\n'));

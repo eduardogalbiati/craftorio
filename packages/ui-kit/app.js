@@ -97,19 +97,13 @@ async function init() {
   $('nav.sidebar').addEventListener('click', (e) => {
     const b = e.target.closest('.nav-item');
     if (!b) return;
-    // #622 an item of the area's menu: its screen, on its tab and section
-    if (b._navItem) { window.ViewRegistry.openNavItem(b._navItem); return; }
     // a Workflows entry opens its tab (#254: Definitions, Runs, Builder, Pipelines)
     if (b.dataset.view === 'workflows') state.workflowsTab = b.dataset.tab || 'runs';
     // the Run item opens the run shown in the top bar in the remembered view
     if (b.dataset.view === 'run' && state.runs.has(state.runId)) { selectRun(state.runId); return; }
     viewRegistry.get(b.dataset.view)?.fromMenu?.();
-    showView(b.dataset.view, b.dataset.tab ? { tab: b.dataset.tab } : undefined);
+    showView(b.dataset.view);
   });
-  // #622 the bar's foot: the Oracle and the notices open the header's own panels; the live runs, the Run item
-  $('#rail-oracle').onclick = (e) => { e.stopPropagation(); $('#nav-oracle')?.click(); };
-  $('#rail-notices').onclick = (e) => { e.stopPropagation(); toggleNotificationCenter(); };
-  $('#rail-runs').onclick = () => $('#nav-run').click();
   refreshUnpushed();
   refreshWorkflowsAcceptance();
 
@@ -176,7 +170,6 @@ async function init() {
   // a Run App copy opens on the screen the change is about (#119)
   // (#215, #388: a lab screen while Developer mode is off shows its lab panel, showView)
   if (viewRegistry.has(appInfo.startView)) showView(appInfo.startView);
-  else paintNav(); // #622: the open screen's area and item, before the first click
   PageBoot.run('opened'); // #319: the first-run Setup (setup.js)
   PageBoot.run('ready'); // the Start drawer's CLI status (start-drawer.js loadCliStatus)
 }

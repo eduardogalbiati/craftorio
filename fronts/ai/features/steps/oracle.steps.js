@@ -10,7 +10,6 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
-const { rail } = require('../../../../features/support/area-menu');
 const { runTabRow, runScreenStatus } = require('../../../../features/support/run-screen');
 
 // the Oracle's panel in view: the Dashboard's dock or the drawer (a closed drawer is aria-hidden and
@@ -51,7 +50,7 @@ Then('the page has not scrolled sideways and the sidebar is visible', async ({ e
     return boxes.filter(Boolean).map((el) => ({ el: el.className || el.tagName, left: el.scrollLeft })).filter((x) => x.left !== 0);
   });
   expect.soft(shifted, 'boxes scrolled sideways').toEqual([]);
-  const sidebar = rail(e2e.window); // #622: the bar of areas, at the window's left edge
+  const sidebar = e2e.window.getByRole('navigation');
   await expect.soft(sidebar, 'the sidebar').toBeInViewport();
   const box = await sidebar.boundingBox();
   expect.soft(box?.x, 'the sidebar\'s left edge').toBeGreaterThanOrEqual(0);

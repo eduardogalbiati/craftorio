@@ -54,9 +54,6 @@
 // naming language. repositoryLanguage(folder) reads it for the runs and the channels (settings.language.repository);
 // #612 without one, the language the repository's README and recent commits are written in (null when nothing says).
 // #612: `pr_footer: { cost: true }` tells the run's cost in the PR/MR body (off by default).
-// #613: an optional `close_issues_at: merge | release`: an issue delivered into a work branch that is not the
-// repository's default is closed by Craftorio at the feature's merge (the default), or kept open until the version
-// goes up (`release`); read by service/seed-runs.js overlayParams into the run's settings (runSettings.close_issues_at).
 // #616: an optional `pr_evidence: on | text | off` (true / false too): the run's evidence in its PR/MR body
 // (engine/run/pr-evidence.js), its screens and commands (on), only the commands (text) or nothing (off). Absent or
 // unknown: null, on in a private repository and text only in a public one. parsePrEvidence, never an error.
@@ -155,7 +152,6 @@ function requiresProblem(appVersion, range) {
 
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
 const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
-const CLOSE_ISSUES_AT = ['merge', 'release'];
 const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null });
 
 // #422: the merge methods of auto_merge (the first is the default)
@@ -439,11 +435,6 @@ function parseManifest(text, { appVersion } = {}) {
   // #588: only when declared (a manifest without `branches:` reads as before)
   const branches = parseBranches(doc, out.errors);
   if (branches) out.branches = branches;
-  // #613: only when declared
-  if (doc.close_issues_at != null) {
-    if (CLOSE_ISSUES_AT.includes(String(doc.close_issues_at))) out.close_issues_at = String(doc.close_issues_at);
-    else out.errors.push(`${MANIFEST_FILE}: close_issues_at must be one of ${CLOSE_ISSUES_AT.join(', ')}.`);
-  }
   if (doc.release_flow != null) {
     if (Object.hasOwn(FLOW_OF, String(doc.release_flow))) out.release_flow = String(doc.release_flow);
     else out.errors.push(`${MANIFEST_FILE}: release_flow must be one of ${Object.keys(FLOW_OF).join(', ')}.`);

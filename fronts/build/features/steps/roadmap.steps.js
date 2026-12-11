@@ -1189,10 +1189,7 @@ When('I choose {string} on the gate card', async ({ e2e }, name) => {
   // clicked is gone when the card's own text changed or its choices are hidden
   const before = await card.innerText();
   await card.getByTestId('run-gate-choice').and(e2e.window.getByRole('button', { name, exact: true })).click();
-  // an answer against the gate's recommendation asks once (#213, confirmGateAnswer): its button repeats the choice
-  const confirm = e2e.window.getByTestId('confirm-modal').getByRole('button', { name, exact: true });
   await expect(async () => {
-    if (await confirm.isVisible()) await confirm.click({ timeout: 2000 });
     const choices = await card.getByTestId('run-gate-choice').count();
     const now = choices ? await card.innerText().catch(() => '') : '';
     expect(choices === 0 || now !== before).toBe(true);

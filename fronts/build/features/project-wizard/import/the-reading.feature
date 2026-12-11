@@ -6,10 +6,10 @@ Feature: New project import › the reading: the Oracle introduces itself while 
   push says so, offering to switch to SSH when SSH can push.
 
   # Opened from Projects › New project, the entry the person uses
-  @screen-project-wizard-import @issue-606 @smoke
+  # (#607: for everybody, with no switch to turn on)
+  @screen-project-wizard-import @issue-606 @issue-607 @smoke
   Scenario: A repository imported by its address opens the reading in the whole window, where the Oracle introduces itself and each fact says where it was seen
     Given the app is open
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open "Projects" in the sidebar
     And I choose New project in the Projects screen's header
@@ -28,7 +28,6 @@ Feature: New project import › the reading: the Oracle introduces itself while 
   @screen-project-wizard-import @issue-606
   Scenario: While the clone runs, the reading shows its progress and its terminal, and no fact yet
     Given the app is open where the clone of an import takes 20 seconds
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open the new project import
     And I import the local repository by its address
@@ -40,7 +39,6 @@ Feature: New project import › the reading: the Oracle introduces itself while 
   @screen-project-wizard-import @issue-606
   Scenario: Continue later leaves the clone running in the progress tray, and the project's Continue goes on from the same place
     Given the app is open where the clone of an import takes 30 seconds
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open the new project import
     And I import the local repository by its address
@@ -56,7 +54,6 @@ Feature: New project import › the reading: the Oracle introduces itself while 
   @screen-project-wizard-import @issue-606
   Scenario: A clone that cannot push over HTTPS but can over SSH is warned about, and switching to SSH clears the warning
     Given the app is open where git cannot push to the repositories I import over HTTPS but can over SSH
-    And the new project import is turned on
     And a local git repository is ready to import
     When I open the new project import
     And I import the local repository by its address

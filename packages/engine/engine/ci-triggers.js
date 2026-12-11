@@ -214,25 +214,19 @@ function ciKindOf(folder, { branch = '', base = null } = {}) {
 const ciTriggerMethods = {
   /** @this {any} @param {any} st @returns {boolean} */
   ciRunsOnPrs(st) {
-    if (st.ciOnPrs === undefined) st.ciOnPrs = this.ciRunsOnBranchPr(this.ctx?.run_branch || this.worktree?.branch || '');
-    return st.ciOnPrs;
-  },
-  // the same for a PR/MR of any branch (#621: the version's, from the work branch)
-  /** @this {any} @param {string} branch @returns {boolean} */
-  ciRunsOnBranchPr(branch) {
+    if (st.ciOnPrs !== undefined) return st.ciOnPrs;
     const dir = this.ctx?.worktree_dir || this.worktree?.workDir;
     const read = this.machine?.ciRunsOnPrs || runsOnPullRequests;
-    try { return dir ? read(dir, { branch: branch || '' }) !== false : true; } catch { return true; }
+    try { st.ciOnPrs = dir ? read(dir, { branch: this.ctx?.run_branch || this.worktree?.branch || '' }) !== false : true; } catch { st.ciOnPrs = true; }
+    return st.ciOnPrs;
   },
   // pollStep's `none` state (no check on the head commit yet): with no PR trigger, wait.no_trigger_output at once
   // (no check can come); else polled until `grace` has passed since the agent's last turn (#447: or the end of a
-  // delegation, the developer's push: transitions.js finishStep), then the agent. #621: a run recovered in this wait
-  // does not know its last turn's time: the grace starts at its first read without a check.
+  // delegation, the developer's push: transitions.js finishStep), then the agent.
   /** @this {any} @param {any} w @param {any} st @param {string} grace @param {(key: string) => any} finishWith */
   noCheckYet(w, st, grace, finishWith) {
     if (w.no_trigger_output && !this.ciRunsOnPrs(st)) return { action: 'agent', output: finishWith('no_trigger_output') };
-    st.lastAgentAt ??= Date.now();
-    return { action: Date.now() - st.lastAgentAt < parseDuration(grace, 600000) ? 'poll' : 'agent', output: null };
+    return { action: Date.now() - (st.lastAgentAt || 0) < parseDuration(grace, 600000) ? 'poll' : 'agent', output: null };
   },
 };
 

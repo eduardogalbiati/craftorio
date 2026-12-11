@@ -20,11 +20,26 @@
   const INDEX_FILE = 'index.db';
   const VOICE_COMMAND = 'whisper-cli';
 
-  // the menu: its captions and their sections, in order, and the sections' icons (the kit's, icons.js, #503):
-  // the Settings area's items (#622, nav-groups.js), so the app's menu and this one never differ
-  const ITEMS = window.NavGroups.AREAS.find((a) => a.id === 'settings').items;
-  const NAV = [...new Set(ITEMS.map((i) => i.group))].map((g) => [g, ITEMS.filter((i) => i.group === g).map((i) => i.tab)]);
-  const ICON = Object.fromEntries(ITEMS.map((i) => [i.tab, i.icon]));
+  // the menu: its captions and their sections, in order
+  const NAV = [
+    ['app', ['general', 'interface', 'notifications']],
+    ['factory', ['agents', 'execution', 'backlog', 'budget', 'oracle']],
+    ['system', ['data', 'advanced', 'about']],
+  ];
+  // the sections' icons: the kit's (icons.js, #503)
+  const ICON = {
+    about: 'info',
+    advanced: 'terminal',
+    agents: 'bot',
+    backlog: 'list',
+    budget: 'gauge',
+    data: 'folder',
+    execution: 'circle-play',
+    general: 'settings',
+    interface: 'desktop',
+    notifications: 'bell',
+    oracle: 'eye',
+  };
   const FIRST = NAV[0][1][0];
   const svg = (name) => window.Icons.icon(name);
   // a menu item, one line (#412): named by its label alone, its summary in the tooltip

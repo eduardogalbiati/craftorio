@@ -1,6 +1,6 @@
 @screen-projects
 Feature: Projects, a screen of the menu with a page per project
-  Projects is an area of the bar (#622), its first screen "All projects", and is no longer a page of Settings.
+  Projects is back in the menu (Code & Build, before Backlog) and is no longer a page of Settings.
   The Projects screen lists the project cards; a card opens the project's page, whose tabs are, since the
   project screen's tabs (the owner's redesign of 2026-11-28), Summary (a card per tab, the folder, repository
   and unpushed commits among them), Runs, Code (the City and the Conflict map, the files most runs edit, one
@@ -22,11 +22,11 @@ Feature: Projects, a screen of the menu with a page per project
   @issue-354 @issue-730 @issue-420
   Scenario: Projects opens from the menu, and a project's page has the Summary, Runs, Code, Quality, Security, Reports and Settings tabs in this order
     Given the app is open
+    Then "Backlog" comes right after "Projects" in the sidebar
     When I open "Settings" in the sidebar
     Then Settings has no "Projects" tab
     When I open "Projects" in the sidebar
-    Then "How it works" comes right after "All projects" in the sidebar
-    And the Projects screen offers "Open folder" and "New project"
+    Then the Projects screen offers "Open folder" and "New project"
     And the Projects screen lists the project "demo-app"
     When I open the project "demo-app" from the Projects screen
     Then the project page of "demo-app" has the tabs "Summary", "Runs", "Code", "Quality", "Security", "Reports" and "Settings"

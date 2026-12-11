@@ -35,18 +35,15 @@ Feature: Home, one overview of the flow
   # Assumes "Running" opens Workflows > Runs and "Backlog To do" opens the Backlog (each filtered on
   # its stage; the filter itself is checked by the unit tests). #415: each stage is a link card naming
   # its destination ("Open Backlog →") that opens the same place from the keyboard, and Home's
-  # "Start workflow" next to the title opens the Start panel. #622: a screen opened from elsewhere than
-  # the menu (here Home's stages, as a deep link or a notification would) selects its area in the bar.
-  @issue-255 @issue-415 @issue-622
+  # "Start workflow" next to the title opens the Start panel.
+  @issue-255 @issue-415
   Scenario: A stage opens its screen, by click or from the keyboard, and Home starts a workflow
     Given the app is open
     When I open the "Running" stage of the flow
     Then the Workflows screen is on its "Runs" tab
-    And the "Runs" screen is open in the "Automation" area
     When I open "Home" in the sidebar
     And I open the "Backlog To do" stage of the flow
     Then the Backlog screen is shown
-    And the "Backlog" screen is open in the "Build" area
     When I open "Home" in the sidebar
     Then the "Backlog To do" stage of the flow reads as a link to "Backlog"
     When I open the "Running" stage of the flow from the keyboard

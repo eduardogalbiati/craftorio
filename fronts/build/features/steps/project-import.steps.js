@@ -6,15 +6,13 @@
 // push-and-kind.steps.js: SSH), the local repositories and folders ("… is ready to import", whose file:// URL is left
 // in e2e.localRepo), the progress tray, the Projects screen and its card's Continue (projects.steps.js).
 //
-// The switch: the setting `newProjectImport` (Settings, shown in Developer mode only). The new import is used only
-// when Developer mode (on in the demo workspace, features/support/app.js) and the switch are both on; otherwise every
-// entry opens today's wizard (#project-wizard). "the new project import is turned on" saves the switch as Settings
-// does (window.api.setSettings) and reloads the window, so it combines with any "the app is open …" step.
+// Every New project entry opens this import, with no switch (#607): the old wizard (#project-wizard) is gone. The
+// questions, "All right?" and Activate are project-import-questions.steps.js's.
 //
 // What the screen exposes (the renderer's contract for these steps), roles, ids and data-testid only:
 //   project-import            #project-import, the whole window (not a dialog: no role="dialog", no aria-modal; a
 //                             role="main" or region with an accessible name), data-screen = choose | folder | reading
-//                             | understood; one visible h1 per screen; Escape never discards the import
+//                             | understood | a question's id | summary; one visible h1 per screen; Escape never discards the import
 //   header                    the screen's header bar (a <header> in the import): "New project" + the project's name
 //                             once known; import-back (aria-label), import-later ("Continue later", from reading on)
 //   choose                    #import-repo-filter, import-repo-list > import-repo (data-repo="owner/name";
@@ -86,20 +84,7 @@ function importTexts(code) {
 // a catalog text as a pattern: its {placeholders} stand for any words
 const textPattern = (text) => new RegExp(escapeRe(text).replace(/\\\{[^\\]*\\\}/g, '.+?'));
 
-// ---- the switch ---------------------------------------------------------------------------------------------------
-
-// Settings › the "New project import" switch, saved as Settings saves it; in a language too, when asked (as Settings ›
-// General › Language). The window reloads so every entry reads the switch from the start.
-Given(/^the new project import is turned on(?:, in "([^"]*)")?$/, async ({ e2e }, language) => {
-  const page = e2e.window;
-  if (!page) throw new Error('the app is not open: use "the app is open …" first');
-  const patch = { newProjectImport: true };
-  if (language) patch.language = { interface: languageCode(language) };
-  await page.evaluate(async (p) => { await window.api.setSettings(p); }, patch);
-  await page.reload();
-  await page.waitForLoadState('domcontentloaded');
-  if (language) await expect(page.locator('html')).toHaveAttribute('lang', languageCode(language), { timeout: LOAD_TIMEOUT });
-});
+// ---- the app ------------------------------------------------------------------------------------------------------
 
 Given('the app is open on a machine with no AI CLI', async ({ e2e }) => {
   await e2e.open({ env: { CRAFTORIO_E2E_CLI_MISSING: 'claude,codex,grok' } });
@@ -107,12 +92,12 @@ Given('the app is open on a machine with no AI CLI', async ({ e2e }) => {
 
 // ---- opening, the screen, leaving ------------------------------------------------------------------------------------
 
-// the page global every entry of today's wizard calls (Projects' New project, the empty state, a card's Continue)
+// the page global every entry calls (Projects' New project, the empty state, a card's Continue)
 When('I open the new project import', async ({ e2e }) => {
   const page = e2e.window;
   await expect(page.getByRole('navigation').first().getByRole('button').first()).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await page.waitForFunction(() => typeof window.ProjectWizard?.open === 'function', null, { timeout: LOAD_TIMEOUT });
-  await page.evaluate(() => window.ProjectWizard.open());
+  await page.waitForFunction(() => typeof window.ProjectImport?.open === 'function', null, { timeout: LOAD_TIMEOUT });
+  await page.evaluate(() => window.ProjectImport.open());
   await expect(screen(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(screen(page)).toHaveAttribute('data-screen', 'choose');
 });
@@ -120,7 +105,7 @@ When('I open the new project import', async ({ e2e }) => {
 Then('the new project import is open on its {string} screen', async ({ e2e }, name) => {
   await expect(screen(e2e.window)).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(screen(e2e.window)).toHaveAttribute('data-screen', name, { timeout: READING_TIMEOUT });
-  await expect(e2e.window.getByTestId('project-wizard').filter({ visible: true }), "today's wizard is not open too").toHaveCount(0);
+  await expect(e2e.window.getByTestId('project-wizard').filter({ visible: true }), 'the old wizard never opens').toHaveCount(0);
 });
 
 Then('the new project import is not shown', async ({ e2e }) => {

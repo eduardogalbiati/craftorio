@@ -564,7 +564,7 @@ Local mode:
 <!-- generated:local-hero -->
 - Each run still gets its own git worktree, started from your **local** `base_branch` (`origin/<base>` is fetched only to compare, so a run sees the local merges of earlier runs you haven't pushed).
 - **No merge approval**: once `verify_change` passes, the engine merges the run's branch into the local `base_branch` automatically: rebased onto it first if it moved (another run merged meanwhile), fast-forward only (linear history). The run's worktree and branch are then removed.
-- **Conflicts are resolved automatically**: a failed merge goes to `resolve_merge`, where the developer rebases onto the local base and resolves the conflicts (skill `merge-conflict-resolver`). Then only what the resolution changed is checked again: the review covers the rebase against the last approved commit (`git range-diff`), the tests are the ones related to the files the resolution touched plus a smoke check, the suite runs whatever the number of files (#578), the build runs, the verifier re-checks only the claims whose files were touched, and the merge is attempted right after. A resolution that changes behaviour (`behaviour_changed: true`) goes through the full review, suite and verification. Merges of concurrent runs go one at a time. At most 3 rounds; what the developer can't fix stops at the `merge_blocked` gate (retry / stop).
+- **Conflicts are resolved automatically**: a failed merge goes to `resolve_merge`, where the developer rebases onto the local base and resolves the conflicts (skill `merge-conflict-resolver`). Then only what the resolution changed is checked again: the review covers the rebase against the last approved commit (`git range-diff`), the tests are the ones related to the files the resolution touched plus a smoke check (the full suite when it touched more than 5 files), the build runs, the verifier re-checks only the claims whose files were touched, and the merge is attempted right after. A resolution that changes behaviour (`behaviour_changed: true`) goes through the full review, suite and verification. Merges of concurrent runs go one at a time. At most 3 rounds; what the developer can't fix stops at the `merge_blocked` gate (retry / stop).
 - **Merge conflicts in test files** (#380): a protected test file that only combines both sides is accepted; a test conflict that needs new or changed test lines is handed to the test writer, then the developer finishes the rebase.
 - **E2E scenarios** (#143): the test writer writes end-to-end BDD scenarios only when the issue has user-visible behaviour, extending the screen's existing scenarios first (#219: a new one only for a new path, within the suite's budget in `e2e-suites.json`), and runs only the run's ones by their issue tag (`@issue-<n>`); the full E2E suite belongs to the release workflow.
 - **Tests on or off** (#203): the same `unit_tests` / `e2e_tests` inputs and the same `suite` step (the orchestrator runs the run's selected tests each round, #177, #521) in both modes. With unit tests off nothing is reported as tested: `verify_failed` and the verifier say so, and the run's Details show it.
@@ -1080,12 +1080,9 @@ the smallest change, meant for a patch release from the last tag.
 
 Code & Build (#282). Small maintenance with few steps and a cheap model (every agent runs Sonnet, no
 verifier): develop → rule checks → secret scan and dependency check → suite → merge. No acceptance
-tests, no screenshots, no visual baselines. The code review runs when the developer says the change
-touches production code (`touches_production` in its output), or when the branch changes build files or
-dependencies (#578, read from the diff): those are then built too, with `build_command` or the command
-the project's files give, before the suite. With no build command the run says it was not built. A change
-to config, tooling or docs goes straight to the suite. After a merge conflict the suite runs again before
-the merge. `mode` works as in Fix: `local` merges into the local base and pushes
+tests, no screenshots, no visual baselines. The code review runs only when the developer says the
+change touches production code (`touches_production` in its output); a change to config, tooling or
+docs goes straight to the suite. `mode` works as in Fix: `local` merges into the local base and pushes
 it, `remote` and `fork` open a PR/MR and wait for its CI.
 
 ## Style (`workflows/style.yaml`)
@@ -1095,9 +1092,7 @@ Code & Build (#282). Formatting only, with no agent: the project's formatter (`f
 JavaScript and TypeScript compare their parsed code before and after, other files their text without
 whitespace and line endings) → the affected tests → merged into the local base and pushed. A proof
 that passes commits the formatter's change (`style: …`); one that fails stops the run as failed and
-names the files: a change of logic is a refactor (the refactor or chore workflow). When no test ran (no
-tests, or no command to run them) nothing merges by itself: the `not_tested` gate asks you (#578).
-A formatter that changes nothing ends the run there.
+names the files: a change of logic is a refactor (the refactor or chore workflow).
 
 ## Sync fork (`workflows/sync-fork.yaml`)
 
@@ -1197,20 +1192,6 @@ CI goes back to the developer with the job's log at most `max_ci_rounds` times, 
 the release gate, yours only: the release process before and after (who tags, when, what is published) and the
 secrets to add on the platform (listed, never written into a file). Approving merges the PR; after the merge a
 template run sets the project's release flow (Releases › "Change to release candidates" starts it).
-
-Every pull request a run opens in Remote or Fork mode (this workflow's, a feature's, a fix's, the version's) is a
-draft until its whole pipeline passed (#621). The run and the PRs screen show it "draft, testing", then "ready for
-review":
-
-- every check passed on its last commit: ready, and the auto-merge goes on from there;
-- the project's CI does not run on pull requests: ready at once, saying where it was tested;
-- a red check: back to the developer, still a draft;
-- a CI that never starts on drafts: noticed after 10 minutes and said, with what to do;
-- a repository with no drafts (private, on GitHub's free plan): the whole suite runs on this computer first, then the
-  pull request opens ready, and the run says so.
-
-The one exception is the sync of a fork: its pull request, from the fork to itself, opens ready after the suite ran
-here, because the run ends there.
 
 ## PR review (`workflows/pr-review.yaml`)
 
@@ -1450,38 +1431,11 @@ A project works one of two ways, set in Project settings › General › Branch:
     earlier version's pull request merge, a merge commit whose files are exactly the tested commit's.
     A protected production that refuses the push gets a pull request instead.
   - `pull_request` (the default in Remote and Fork modes, a team working by pull request): Craftorio
-    opens the pull request from the work branch to production with `gh` / `glab`; its description
-    lists the changes and issues since production, in the project's language, with the suites'
-    counts. In Remote and Fork modes the run then **waits** at `wait_approval` ("waiting for the
-    team to approve the version", with the link the platform's CLI returned, never one written by a
-    model), sees the merge by itself (a `pr_monitor`, as a feature's run does) and puts the tag; in
-    Local mode it stops at **Ship failed**: merge it, then Try again. A pull request
-    closed without merging stops at **Version's pull request closed** (Try again / Stop). A team
-    that merged more into the work branch while the version waited lands those changes too: the
-    run then puts no tag and says what production holds beyond the tested commit
-    (`landed_with_more`), for the owner to decide. A pull
-    request merged with a squash counts as landed too: one commit on what production had, with
-    exactly the tested commit's files.
+    opens the pull request from the work branch to production with `gh` / `glab` and the run stops
+    at Ship failed with its link. Merge it, then **Try again**: production already holds the commit,
+    so only the tag is put. A pull request merged with a squash counts as landed too: one commit on
+    what production had, with exactly the tested commit's files.
   The tag goes on production after the commit landed (`domains/releases/release-production.js`).
-- **Where the version comes from (#613)**: in Remote and Fork modes (input `mode`, filled by the
-  app) the version is made from **origin's work branch**, fetched at the start; the version's
-  commit is made on top of it in the run's own copy and goes up from there. The person's local
-  branch is not needed nor changed, except a fast-forward when it has nothing of its own. In
-  Local mode, a remote that is ahead is asked about before anything is tested (**The team has new
-  changes**: "the team has 2 changes you do not have here", **Bring them** recommended), never only
-  in the log. A project with one branch and no remote is unchanged.
-- **The remote moved while the suites ran**: the Ship gate says what is new (`remote_moved`) and
-  offers **Test again** (brings it into the release's branch and runs the suites again) or Ship
-  what was tested. In Local mode the push of the local branch is refused while origin has changes
-  the version has not: the gate says so, Ship stops before merging anything and **Ship failed**
-  offers Test again. The Ship gate also lists what goes up (changes and issues between production
-  and the version, in the person's language, the same list before the first version) and says
-  "N changes are not in this version" when origin has more.
-- **Issues delivered into the work branch**: GitHub and GitLab close an issue only when its pull
-  request enters the default branch. When a feature's pull request merges into a work branch that
-  is not the default one, Craftorio comments on each issue (naming the branch and the commit) and
-  closes it (the default, `close_issues_at: merge`). With `close_issues_at: release` in the project's
-  `.craftorio/project.yaml`, they stay open until the version goes up.
 - **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
   to production and the tag start, and tells their result; Craftorio does not publish again.
 - **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`) starts from production in every mode:
@@ -1511,7 +1465,7 @@ A project works one of two ways, set in Project settings › General › Branch:
   keep merge commits (`keep_merges: true`), so production's commits brought in stay ancestors even
   when another run moved the local work branch meanwhile.
 - **Stopping halfway**: a work branch that moved since the check (`moved`), a refused push
-  (`push_refused`) or a diverged pair (`diverged`) leaves
+  (`push_refused`), a pull request waiting (`pull_request`) or a diverged pair (`diverged`) leaves
   production as it was and nothing tagged. A restart finds production already at the commit and
   only tags; a second Ship does nothing.
 
@@ -1520,7 +1474,7 @@ A project works one of two ways, set in Project settings › General › Branch:
 
  1 release run   ─► version + notes on work ─► suites ─► Ship gate: "N commits go up to <production>"
  2 Ship          ─► check production and the tag ─► push work ─► merge (or pull request) ─► tag
- 3 pull request  ─► wait_approval (the run waits) ─► merged by the team ─► tag only
+ 3 pull request  ─► merged by the team ─► Try again ─► tag only
 ```
 
 Full Git Flow (a `release/x` branch, its fixes going back) is not supported yet.
@@ -1580,10 +1534,8 @@ the new unit test files on the current code (`green`, `expect: green`) and three
 with their own command (`stable_e2e`, input `e2e_command`, default `npm run test:e2e`). A file that
 passes in one run and fails in another (or only passes when rerun alone) is flaky and goes back to
 the test writer, fixed or dropped (at most `max_rounds`, then a human gate). An answer that lists no
-test file goes back once, then fails. Green and stable: the project's whole suite runs once with the new
-tests (`suite`, #578), and only its pass merges the branch into the local base. A failure goes back to
-the test writer; when no test ran (a project with scenarios only), you decide. It never pushes, tags or
-publishes.
+test file goes back once, then fails. Green and stable: the branch merges into the local base. It
+never pushes, tags or publishes.
 
 ## Refactor (`workflows/refactor.yaml`)
 

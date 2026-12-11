@@ -18,12 +18,8 @@
 
 // Opens a section of the page (settings-markup.js: general, interface, notifications, agents, execution,
 // backlog, budget, oracle, data, advanced, about); 'phone', the old Phone gates tab, is in notifications.
-// #622 the section open, which lights its item in the Settings area's menu (navTab)
-let settingsSection = 'general';
 function showSettingsTab(name) {
   const tab = name === 'phone' ? 'notifications' : name;
-  settingsSection = tab;
-  if (typeof paintNav === 'function' && state.view === 'settings') paintNav();
   document.querySelectorAll('.settings-tab').forEach((b) => {
     const on = b.dataset.stab === tab;
     b.classList.toggle('active', on);
@@ -843,8 +839,7 @@ async function changeWorkspace() {
 let settingsWatching = false;
 registerView({
   id: 'settings',
-  nav: { label: 'Settings', area: 'settings', icon: window.Icons.icon('settings') },
-  navTab: () => settingsSection,
+  nav: { label: 'Settings', order: 110, icon: window.Icons.icon('settings') },
   markup: () => window.SettingsMarkup(),
   mount() {
     document.querySelectorAll('.settings-tab').forEach((b) => (b.onclick = () => showSettingsTab(b.dataset.stab)));

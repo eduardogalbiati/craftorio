@@ -9,7 +9,6 @@
 
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
-const { railArea } = require('../support/area-menu');
 
 const banner = (page) => page.getByTestId('version-skew-banner');
 const VERSION_URL = '**/api/version';
@@ -51,7 +50,7 @@ When('I press the version banner\'s Reload button', async ({ e2e }) => {
 
 Then('no engine version banner shows', async ({ e2e }) => {
   // the UI is up first: an absent banner must not just be a page still loading
-  await expect(railArea(e2e.window, 'Home')).toBeVisible();
+  await expect(e2e.window.getByRole('navigation').getByRole('button', { name: /^Home\b/ })).toBeVisible();
   await expect(banner(e2e.window)).toHaveCount(0);
 });
 

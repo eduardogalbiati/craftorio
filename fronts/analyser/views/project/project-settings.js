@@ -761,20 +761,15 @@
 
   const hasChanges = () => !!cur && (cur.dirty || (loaded ? changes(cur.p).length > 0 : false));
 
-  // section (#622): the menu's item (How it works, General, Advanced) opens the form on that section
-  function show(p, box, { open = false, force = false, section = null } = {}) {
+  function show(p, box, { open = false, force = false } = {}) {
     if (!p || !box) return;
-    const asked = SECTIONS.includes(section) ? section : null;
     // unsaved changes of this project, or the same saved values, stay as they are (the focus too)
     const sig = signature(p);
     if (!force && cur?.id === p.id && (hasChanges() || cur.sig === sig) && box.querySelector?.('#ps-form')) {
-      if (asked && asked !== cur.section) openSection(asked);
       if (open) box.scrollIntoView?.({ block: 'start' });
       return;
     }
-    // another project keeps the open section (#622: the header's project changed on General stays on General)
-    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: cur?.section || 'workflows', kind: 'feature' };
-    if (asked) keep.section = asked;
+    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: 'workflows', kind: 'feature' };
     // saved fields changed (a kind's workflow picked in the list, a save): the workflows and hints are read again
     if (cur?.id === p.id && cur.sig !== sig && loaded?.id === p.id) loaded = null;
     cur = { id: p.id, p, dirty: false, detected: null, sig, ...keep, saved: clone(p.workflowInputs), draft: clone(p.workflowInputs), picks: {},

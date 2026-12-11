@@ -444,7 +444,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     const res = await runTurn({
       provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, prompt, cwd: dir(),
       extraArgs: dedupeFlags(flags, provider.args || []), timeoutMs, render,
-      hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal, oracleTurn: true,
+      hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal,
       onItem: (it) => { if (it?.kind === 'context' && Number(it.tokens)) contextTokens = Number(it.tokens); onItem?.(it); },
     });
     const u = res.usage || {};

@@ -126,8 +126,7 @@ const methods = {
       // #610: how it ended (step-outcome.js): could not run, a missing tool and nothing to run are not failures
       const outcome = last ? stepOutcome(s.type || 'agent', last) : null;
       const status = !st.visits || !outcome ? (copyFailed || stopped ? 'skipped' : 'not_asked') : outcome.status;
-      // #601: a suite's command as given (step_command), not the one the engine wrapped (--maxWorkers, --no-fail-fast)
-      const tries = outputs.map((o) => ({ command: o.step_command || o.command || '', status: o.status === 'pass' ? 'pass' : 'fail' }));
+      const tries = outputs.map((o) => ({ command: o.command || '', status: o.status === 'pass' ? 'pass' : 'fail' }));
       // #610: the time waited for the machine's suite slot is not the step's
       const waited = outputs.reduce((a, o) => a + (Number(o.slot_waited_ms) || 0), 0);
       const why = outcome?.why || (status === 'fail' && last?.message && s.type !== 'suite' ? String(last.message) : '');

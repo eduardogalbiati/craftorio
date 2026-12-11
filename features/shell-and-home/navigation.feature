@@ -1,59 +1,45 @@
 @screen-shell-and-home
 Feature: Menu by the flow
-  A thin bar of areas follows the work's flow: Home on top, then Plan, Build, Understand, Projects and
-  Automation, and at its foot the Oracle, the Terminals, the notices and Settings. Each area opens its
-  menu beside the bar, its screens in order; Plan, Build and Understand also show the one project
-  selector shared by the three. The header holds the app-wide project. The Supervisor has no screen
-  nor header button: its conversation is a drawer of the Workflows screen.
+  The sidebar follows the work's flow: Home on top, then Plan & Design, Code & Build, Workflows and
+  AI, then Monitor (Errors and Night watch), each a titled group that collapses (and stays
+  collapsed), then Settings. The header holds the app-wide project, the Oracle and the notifications
+  bell. The Supervisor has no screen nor header button: its conversation is a drawer of the
+  Workflows screen.
 
-  # #622: the bar replaces the grouped sidebar of #254/#634 (no more folding groups). The screens are
-  # checked in order, not as a closed list: Inbox and Discovery are lab screens (#215, off on the demo
-  # workspace), Understand also holds the project's tabs, and Automation a Developer-mode group.
-  # Assumption: the Settings menu lists the sections of today's Settings menu (App, Factory, System),
-  # by their labels. The bar's foot is checked with no run live (rail-runs shows only while one is).
-  @issue-254 @issue-622 @smoke
-  Scenario: The bar of areas opens each area's menu with its screens in the order of the flow
+  # #634: the Monitor group (Errors, then Night watch) comes after AI, before Settings
+  @issue-254 @smoke
+  Scenario: The sidebar groups the screens in the order of the flow, and a collapsed group stays collapsed
     Given the app is open
-    Then the bar of areas holds, top to bottom, "Home, Plan, Build, Understand, Projects, Automation, Oracle, Terminals, Notices, Settings"
-    And each area of the bar opens its menu:
-      | area       | screens                                                                                                  | project selector |
-      | Plan       | Documents, Mockups                                                                                       | yes              |
-      | Build      | Backlog, Roadmap, Pull requests, Releases                                                                | yes              |
-      | Understand | Security, Quality, Tests, Activity, Code map, Reports                                                    | yes              |
-      | Projects   | All projects, How it works, General, Advanced                                                            | no               |
-      | Automation | Runs, Workflows, Agents, Skills, Night watch, Usage                                                      | no               |
-      | Settings   | General, Interface, Notifications, Agents & CLIs, Execution, Backlog and roadmap, Budget, Oracle, Data and cache, Advanced, About | no |
-    And the Down arrow on the "Plan" area of the bar moves the focus to "Build"
-    And the Up arrow on the "Build" area of the bar moves the focus to "Plan"
+    Then "Home" is the top entry of the sidebar
+    And the sidebar reads, top to bottom:
+      | entry         | items                                   |
+      | Home          |                                         |
+      | Plan & Design | Documents                               |
+      | Code & Build  | Backlog, Roadmap, Sessions              |
+      | Workflows     | Definitions, Runs, Builder, Pipelines   |
+      | AI            | Agents, Skills, Usage                   |
+      | Monitor       | Errors, Night watch                     |
+      | Settings      |                                         |
     And the sidebar does not offer "Dashboard"
     And the sidebar does not offer "Supervisor"
     When I open "Pipelines" in the sidebar
     Then the Workflows screen is on its "Pipelines" tab
-    And the "Workflows" screen is open in the "Automation" area
+    When I collapse the "Workflows" menu group
+    And I reload the app
+    Then the "Workflows" menu group is collapsed, hiding "Runs"
 
-  # Assumes a second project can be added to the demo workspace (a project with its own synced backlog).
-  # #622: the project selector beside the menu changes the project and keeps the screen; the choice
-  # is kept when the area is opened again and after a reload. It is one choice for the whole app: the
-  # header's project follows it (the header's selector stays for the screens of the other areas).
-  @issue-254 @issue-622
-  Scenario: Choosing a project beside the menu shows that project's Backlog at once, and the choice is kept
+  # Assumes a second project can be added to the demo workspace (a project with its own synced backlog)
+  @issue-254
+  Scenario: Choosing a project in the header shows that project's Backlog at once
     Given the app is open
     And the workspace has a second project "billing-service" whose backlog has the open issue "Refund a failed payment"
     When I open "Backlog" in the sidebar
     And I open the Board as a list
-    Then the project beside the menu is "demo-app"
+    Then the header shows the project "demo-app"
     And the list shows the issue "Add a /health endpoint"
-    When I choose the project "billing-service" beside the menu
-    Then the "Backlog" screen is open in the "Build" area
-    And the list shows the issue "Refund a failed payment"
+    When I choose the project "billing-service" in the header
+    Then the list shows the issue "Refund a failed payment"
     And the list does not show the issue "Add a /health endpoint"
-    And the header shows the project "billing-service"
-    When I open "Usage" in the sidebar
-    And I open "Security" in the sidebar
-    Then the project beside the menu is "billing-service"
-    When I reload the app
-    And I open "Backlog" in the sidebar
-    Then the project beside the menu is "billing-service"
 
   # #417: the centre kept two items per run ("Run started", then "Run succeeded"), "#1" for a local issue
   # and an English-only "Roadmap finished"; now one item per run, updated in place with its final state,
@@ -108,10 +94,8 @@ Feature: Menu by the flow
   # turned on first, as it is off by default.
   # journey (#220), release lane: out of @quarantine, run with CRAFTORIO_E2E_SLOW=1 (release, night);
   # rewritten: the feature run stops at a human gate only in the "Validated" mode
-  # #622: no folding groups any more; the longest menu, Settings' (App, Factory, System), overflows the
-  # short window and its last section, About, is reached by scrolling
-  @issue-411 @issue-622 @slow
-  Scenario: In a short window with the longest area menu open, the runs stay pinned under the menu, and scrolling the menu reaches its last screen
+  @issue-411 @slow
+  Scenario: In a short window with every group open, the runs stay pinned under the menu, and scrolling the menu reaches Settings
     Given the app is open in a 1400x600 window
     And concurrent runs are on
     When I open the Start panel
@@ -121,11 +105,11 @@ Feature: Menu by the flow
     When I start a simulated run with the task "Write the changelog"
     And I click "Pause after current step" on the run
     Then the run's status is "Paused" with the id "paused"
-    When I open "Settings" in the sidebar
+    When every menu group is open
     Then the sidebar lists 2 runs, 1 of them waiting at a gate
     And the sidebar menu is taller than its space and scrolls
     And the runs in the sidebar are in view without scrolling
     And the runs footer is pinned to the bottom of the sidebar
     When I scroll the sidebar menu to its end
-    Then "About" in the sidebar is in view above the runs
+    Then "Settings" in the sidebar is in view above the runs
     And the runs in the sidebar have not moved

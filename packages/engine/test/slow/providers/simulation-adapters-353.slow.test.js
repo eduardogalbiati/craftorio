@@ -67,11 +67,6 @@
 // re-recorded, two runs gave the same events, the same number as before.
 // #612: the ci step's schema has an optional `pr_text` (the parts the engine writes the PR's body from), so its three
 // simulated answers carry one: re-recorded, 412 events.
-// #601: a suite's output gains `step_command` (the command as given, before the engine's wrapping; three suite
-// steps): re-recorded, 412 events, nothing else changed.
-// #621: the PR is a draft until its pipeline passed: marked ready when the ci wait ends green (one log) and its draft
-// state on the monitor's card (one more pr.monitor); the ci step's schema has an optional `drafts_unavailable`, so its
-// three simulated answers carry one: re-recorded, two runs gave 414 events.
 require('../../../domains/run').useRunComposition(); // #499: these tests start runs, so they hand the run its composition
 const test = require('node:test');
 const assert = require('node:assert/strict');

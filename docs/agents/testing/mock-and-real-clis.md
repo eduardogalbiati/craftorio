@@ -27,9 +27,6 @@ creates a commit needs its own `-c user.name/email`.
   and the `probe` option of `WorkflowRun` injects a fake (`test/run/probes.test.js`). A mock run never
   calls `gh`/`glab`.
 
-- One exception to simulation-only, for the Oracle drills alone ([oracle-drills.md](../oracle-drills.md), #535):
-  with `CRAFTORIO_ORACLE_DRILL=1` too, the Oracle's own turns call its model (paid). Never set it in a test.
-
 ## Simulated machine actions (#353)
 
 Simulation is an adapter given to the run, not a flag the engine checks. `packages/engine/engine/machine-actions.js`

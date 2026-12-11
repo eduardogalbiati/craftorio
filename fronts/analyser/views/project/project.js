@@ -429,13 +429,6 @@ function repoLanguageLine(p) {
   return `<p class="small muted" data-testid="project-repo-language">${t('project.repo_language', { language: esc(language), file: '.craftorio/project.yaml' })}</p>`;
 }
 
-// #622: a menu item of Understand or Projects opened before any project is chosen (a new workspace)
-function paintNoProject() {
-  $('#project-head').innerHTML = `<p class="muted" data-testid="project-none">${t('project.no_project_chosen')}</p>`;
-  $('#project-tabs').innerHTML = '';
-  for (const [id] of PV_TABS) $(`#project-panel-${id}`).classList.add('hidden');
-}
-
 function paintProjectHead(pv, p) {
   $('#project-head').innerHTML = `
     <div class="pr-head-info">
@@ -472,7 +465,7 @@ function paintProjectTabs(pv) {
 
 function renderProjectView() {
   const pv = state.pv;
-  if (!pv) { paintNoProject(); return; }
+  if (!pv) return;
   const p = pv.project;
   paintProjectHead(pv, p);
   paintProjectTabs(pv);
@@ -521,13 +514,9 @@ const PROJECT_TAB_PAINTERS = {
   reports(pv) { window.ProjectSeeds?.show(pv.id, $('#project-seeds')); },
   settings(pv, p) {
     // #741: the one editor of the project's own fields (project-settings.js), open the first time the tab shows
-    // a fresh page paints before its project is read: the asked section waits for it (#622)
-    if (p) {
-      window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown, section: pv.settingsSection });
-      pv.openSettings = false;
-      pv.settingsSection = null;
-      pv.settingsShown = true;
-    }
+    window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown });
+    pv.openSettings = false;
+    pv.settingsShown = true;
     // #487: the Ways of working interview (project-ways-of-working.js)
     const wow = $('#pv-ways-of-working');
     wow.disabled = !p?.exists;
@@ -577,7 +566,6 @@ function onProjectNavClick(e) {
   else if (code) selectCodeView(pv, code.dataset.pvCode);
   else return false;
   renderProjectView();
-  if (typeof paintNav === 'function') paintNav(); // #622: the menu lights the tab's item
   return true;
 }
 
@@ -609,8 +597,7 @@ function onProjectPageClick(e) {
 
 registerView({
   id: 'project',
-  // #622 the item lit in the menu: Understand's (a tab, the Conflict map of the Code tab) or Projects' (Settings)
-  navTab: () => (state.pv?.tab === 'code' && state.pv.codeView === 'conflicts' ? 'conflicts' : state.pv?.tab || null),
+  menu: 'projects',
   markup: () => `
       <section id="view-project" class="view hidden" data-testid="project-page">
         <button id="btn-project-back" class="link-btn back-link" type="button">${t('project.projects')}</button>
@@ -683,25 +670,11 @@ registerView({
       searchTimer = setTimeout(() => { if (state.pv) { state.pv.q = e.target.value.trim(); loadProjectRuns(); } }, 250);
     };
   },
-  // opts (#622): a menu item's `tab` (a project tab, or an old name: conflicts) and `section` (of its Settings)
-  show(opts) {
-    // the header's project changed while the page was open: the page switches to it, on the same tab
-    // and Code view (#622: the selector beside the menu stays on the same screen)
+  show() {
+    // the header's project changed while the page was open: the page switches to it
     const current = window.CurrentProject?.get();
-    const fresh = current && state.pv?.id !== current;
-    if (fresh) {
-      const before = state.pv;
-      state.pv = newProjectPage(current);
-      if (before && !opts?.tab) {
-        selectProjectTab(state.pv, before.tab);
-        selectCodeView(state.pv, before.codeView);
-      }
-    }
-    if (state.pv && opts?.tab) {
-      selectProjectTab(state.pv, opts.tab);
-      if (opts.section) { state.pv.openSettings = true; state.pv.settingsSection = opts.section; }
-    }
-    if (!fresh && state.pv) {
+    if (current && state.pv?.id !== current) state.pv = newProjectPage(current);
+    else if (state.pv) {
       state.pv.nextStepIdeas = undefined; // #22: the Inbox read again on the way back
       state.pv.nextStepKindRead = null; // #75: and the kind (a user interface may have been added)
       state.pv.nextStepAwaiting = undefined; // #40: and the acceptance (accepted on Definitions meanwhile)
