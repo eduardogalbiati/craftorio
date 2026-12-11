@@ -171,6 +171,7 @@ test('#591 a ready question is a button; its answer comes from the data and what
   assert.deepEqual(p.balloons().map((b) => b.kind), ['reason', 'asked', 'answer']);
   assert.match(p.balloons()[1].text, /Why not next to the code\?/);
   assert.match(p.balloons()[2].text, /no test beside them/);
+  p.click(p.one('question-open')); // "Another question" opens the person's turn again (the approved design)
   const still = p.all('question-ready').filter((b) => p.shown(b) && b.getAttribute('disabled') === null && b.getAttribute('aria-disabled') !== 'true').map((b) => b.textContent.trim());
   assert.deepEqual(still, ['Can I change it later?'], 'an asked ready question can no longer be clicked');
   const classOf = (kind) => p.all('question-balloon').find((b) => b.getAttribute('data-kind') === kind).getAttribute('class');

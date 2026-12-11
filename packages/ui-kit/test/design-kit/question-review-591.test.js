@@ -124,7 +124,7 @@ test('#591 the face draws the thinking Oracle while the answer is pending', asyn
   assert.match(p.one('question-oracle').innerHTML, /data-state="thinking"/);
   d.resolve('ok');
   await tick();
-  assert.match(p.one('question-oracle').innerHTML, /data-state="idle"/);
+  assert.doesNotMatch(p.one('question-oracle').innerHTML, /data-state="thinking"/, 'answered: the face no longer thinks (it speaks)');
 });
 
 test('#591 the Oracle may offer to mark an option: a button under its answer selects it, never chooses', async () => {

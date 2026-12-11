@@ -1,74 +1,244 @@
-/* The question component (#591, question.js): the options as cards on the left, the Oracle beside them
-   (its face, its balloons, the ready questions, the line to write in), the main button below. Colours
-   and sizes come from style.css's tokens; the Oracle's face takes its size from .oracle-avatar
-   (oracle.css). Below 760 px of the component's own width (a container query) the Oracle's column
-   goes under the options. What was said (reason), asked and answered are balloons of their own look; what may still be
-   clicked are buttons. */
-.question { display: flex; flex-direction: column; gap: 12px; min-width: 0; container: question / inline-size; }
-.question [hidden] { display: none; }
-.question-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.question-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 320px); gap: 16px; align-items: start; }
-.question-body.no-oracle { grid-template-columns: minmax(0, 1fr); }
+/* The question component (#591, question.js), as the approved design draws it (layout.md of the import's
+   design is the contract of every distance). The scale: 4 · 8 · 12 · 16 · 24 · 32 · 48; a padding counts
+   the 1 px border in (16 = 15 + 1). Text in pairs of size and line height: 12/16 (the end of a card's
+   line, notes), 13/20 (a card's line, the balloons), 16/24 (a card's label, the main button), 20/28 (the
+   title when narrow), 28/36 (the title). Colours are style.css's tokens only (mixes of them where the
+   design has a tone between two). Never a coloured border on one side only (a test refuses it).
+   Wide (976 px or more of the component's own width, a container query): the options (624) and the
+   Oracle (320) side by side, 32 apart; narrow: the Oracle above the options, its face at the left. */
+.question {
+  --question-hover-border: var(--check-border);
+  --question-pill-border: color-mix(in srgb, var(--border) 75%, var(--muted));
+  --question-said: color-mix(in srgb, var(--text) 50%, var(--muted));
+  --question-person: color-mix(in srgb, var(--accent) 30%, var(--panel));
+  --question-marked: color-mix(in srgb, var(--accent) 8%, transparent);
+  container: question / inline-size; min-width: 0; color: var(--text); font-size: 13px; line-height: 20px;
+}
+.question [hidden] { display: none !important; }
+/* resets at no specificity, so every rule below wins over them */
+:where(.question) :where(p) { margin: 0; }
+:where(.question) :where(button,input) { font: inherit; color: inherit; margin: 0; }
+:where(.question) :where(code) { font-family: var(--mono); font-size: .88em; line-height: 1; }
 
-/* the options */
-.question-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+/* the title: a band of fixed height, the title at its bottom, 24 above the options: the first option
+   stays in place from one question to the next */
+.question-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 96px; max-width: 976px; margin: 0 auto 24px; }
+.question-head > * { max-width: 624px; }
+.question-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.01em; color: var(--text); overflow-wrap: anywhere; }
+.question-before { margin-bottom: 4px; color: var(--muted); }
+.question-after, .question-note { margin-top: 4px; color: var(--muted); }
+
+/* two columns: the options (up to 624) and the Oracle (320), 32 apart, starting on the same line */
+/* the pair (or the options alone) sits in the middle of the component's width */
+.question-body { display: grid; grid-template-columns: minmax(0, 624px) 320px; column-gap: 32px; align-items: start; max-width: 976px; margin: 0 auto; }
+.question-body.no-oracle { grid-template-columns: minmax(0, 624px); }
+.question-col { min-width: 0; }
+
+/* the options: cards of 16 inside and 12 between. Three columns: the icon's box (24, the label's line
+   height), the text, the end of the line; the first line is aligned on its baseline */
+.question-options { display: grid; gap: 12px; min-width: 0; }
 .question-option {
-  display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; min-width: 0;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--panel); color: var(--text); cursor: pointer; transition: border-color .15s, background-color .15s;
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: baseline;
+  min-width: 0; padding: 15px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+  font-size: 16px; line-height: 24px; text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s;
 }
-.question-option:hover { border-color: var(--muted); }
+.question-option:hover { border-color: var(--question-hover-border); background: var(--panel-2); }
 .question-option:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.question-option[aria-checked="true"] { border-color: var(--accent); background: var(--panel-2); }
-.question-option-icon { display: flex; align-items: flex-start; justify-content: center; padding-top: 2px; color: var(--muted); min-width: 0; }
-.question-option[aria-checked="true"] .question-option-icon { color: var(--accent); }
-.question-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.question-option-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.question-option-label { min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-.question-recommended {
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
-  border: 1px solid var(--accent); color: var(--accent); font-size: 11px; font-weight: 600;
+.question-option[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--question-marked); }
+/* the icon: drawn at 20 in a box of 24 on the label's first line, its centre on the line's optical
+   centre (halfway between the centres of the small and the capital letters): never centred on the card */
+.question-option-icon { grid-column: 1; grid-row: 1; display: block; height: 1lh; text-align: center; color: var(--muted); white-space: nowrap; }
+.question-option-icon > svg { width: 20px; height: 20px; vertical-align: calc((1cap + 1ex) / 4 - 10px); }
+.question-option[aria-checked="true"] > .question-option-icon { color: var(--accent); }
+/* no icon of its own: the radio's dot, 18 round, filled with an 8 dot when marked */
+.question-dot { position: relative; display: inline-block; width: 18px; height: 18px; border: 1.5px solid var(--check-border); border-radius: 50%; vertical-align: calc((1cap + 1ex) / 4 - 9px); }
+.question-option[aria-checked="true"] .question-dot { border-color: var(--accent); }
+.question-option[aria-checked="true"] .question-dot::after { content: ""; position: absolute; left: 3.5px; top: 3.5px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.question-option-label { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+/* the end of the line: the recommended mark, the usual name, How it works, 12 apart, in 12/16, on the
+   label's baseline, its right edge on the card's padding */
+.question-option-end { grid-column: 3; display: inline-flex; align-items: baseline; gap: 12px; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.question-recommended { color: var(--accent); }
+/* everything else in the card starts at the label's left edge */
+.question-option > :not(.question-option-icon,.question-option-label,.question-option-end) { grid-column: 2 / -1; min-width: 0; }
+.question-option-line, .question-how-body { color: var(--muted); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.question-option-line.is-replaced { display: none; }
+.question-how-body { white-space: pre-line; }
+.question-how-slot { display: block; margin-top: 4px; }
+.question-option-line code, .question-how-body code { color: var(--text); }
+
+/* a quiet text button: How it works, a field's "add" and "change" */
+.question-link {
+  padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--check-border); text-underline-offset: 3px;
 }
-.question-option-line { margin: 0; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-.question-usual-name { margin: 0; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.question-how { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 24px; font-size: 12px; }
-.question-how:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.question-how-body {
-  margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--panel-2);
-  border: 1px solid var(--border); font-size: 12px; color: var(--text); overflow-wrap: anywhere;
+.question-link:hover, .question-link[aria-expanded="true"] { color: var(--text); }
+.question-link:focus-visible, .question-pick:focus-visible, .question-quiet:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+
+/* inside the marked card only: the warning line and the optional field */
+.question-option:not([aria-checked="true"]) > :is(.question-warning,.question-field) { display: none; }
+.question-warning { display: flex; align-items: center; gap: 8px; color: var(--amber); font-size: 12px; line-height: 16px; }
+.question-warning > svg { width: 12px; height: 12px; flex: none; }
+.question-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 24px; font-size: 12px; line-height: 16px; }
+.question-field-shown, .question-field-form { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.question-field-form { flex: 1; }
+.question-field-value { color: var(--muted); }
+.question .question-field-input {
+  flex: 1; min-width: 0; height: 32px; padding: 0 11px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg);
+  font-size: 13px; line-height: 20px; outline: none;
 }
 
-/* the Oracle */
-.question-oracle-col { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; min-width: 0; }
-.question-oracle-talk { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.question-balloons { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* the pick control inside the line: quiet, the value in the code font with a dashed underline and a small
+   chevron; only the marked card's answers */
+.question-pick-wrap { position: relative; display: inline-block; }
+.question-pick {
+  display: inline; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text); cursor: pointer;
+  text-decoration: underline dashed color-mix(in srgb, var(--muted) 50%, var(--border)); text-underline-offset: 3px;
+}
+.question-pick > svg { width: 12px; height: 12px; margin-left: 4px; color: var(--muted); vertical-align: -1px; }
+.question-pick:hover, .question-pick[aria-expanded="true"] { background: var(--panel-2); text-decoration-style: solid; }
+.question-option:not([aria-checked="true"]) .question-pick { text-decoration: none; pointer-events: none; cursor: inherit; }
+.question-option:not([aria-checked="true"]) .question-pick > svg { display: none; }
+.question-pick-pop {
+  position: absolute; z-index: 6; left: 0; top: calc(100% + 4px); display: block; width: 352px; overflow: hidden; cursor: default;
+  border-radius: var(--radius); background: var(--panel-2); box-shadow: 0 0 0 1px var(--check-border), 0 12px 32px rgba(0, 0, 0, .4);
+  color: var(--text); font-size: 13px; line-height: 20px;
+}
+.question-pick-filter { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; color: var(--muted); box-shadow: 0 1px 0 var(--border); }
+.question-pick-filter > svg { flex: none; }
+.question .question-pick-filter input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--text); }
+.question .question-pick-filter input::placeholder { color: var(--muted); }
+.question-pick-list { display: block; max-height: 240px; overflow-y: auto; }
+.question-pick-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; padding: 0 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.question-pick-value { color: var(--text); font-family: var(--mono); }
+.question-pick-meta { font-size: 12px; line-height: 16px; }
+.question-pick-suggested { color: var(--accent); }
+.question-pick-item:hover, .question-pick-item.is-active { background: var(--panel); }
+.question-pick-item[aria-selected="true"] { background: var(--question-marked); }
+.question-pick-empty { display: block; padding: 12px; color: var(--muted); }
+
+/* the main button: 48 high, 16/24, 24 on each side, its left edge on the cards' left edge, 24 under them;
+   beside it, 24 apart, only quiet actions */
+.question-foot { margin-top: 24px; }
+.question-foot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+.question-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel-2); color: var(--text); font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.question-btn:hover:not(:disabled) { border-color: var(--question-hover-border); }
+.question-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.question-btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.question-btn:disabled { opacity: .45; cursor: not-allowed; }
+.question-btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.question-main, .question-own-send { height: 48px; padding: 0 23px; border-radius: var(--radius); font-size: 16px; line-height: 24px; }
+.question-quiet { height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 24px; white-space: nowrap; cursor: pointer; }
+.question-quiet:hover { color: var(--text); }
+/* the person's own answer: the field 12 under the cards, the quiet Cancel 24 under it */
+.question-foot.is-own { margin-top: 12px; }
+.question-own { display: block; }
+.question-own-form { display: flex; gap: 12px; }
+.question-own > .question-foot-actions { margin-top: 24px; }
+.question .question-own-input {
+  flex: 1; min-width: 0; height: 48px; padding: 0 15px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+  font-size: 16px; line-height: 24px;
+}
+.question .question-own-input::placeholder { color: var(--muted); }
+.question .question-own-input:focus { outline: none; border-color: var(--accent); }
+
+/* the Oracle: its face of 64 centred over its balloon, 12 above it; the balloon and the field span the column */
+.question-oracle-col { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
+.question-oracle { display: flex; width: 64px; height: 64px; margin: 0 auto 12px; }
+.question-oracle svg { width: 100%; height: 100%; overflow: visible; }
+.question-balloons { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* what the Oracle said: one quiet shape, 8 above and below, 12 at the sides (with the border), 13/20 */
 .question-balloon {
-  min-width: 0; padding: 8px 10px; border-radius: var(--radius); font-size: 12px;
-  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  position: relative; min-width: 0; padding: 7px 11px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel); color: var(--question-said); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
   animation: question-balloon-in .18s ease-out;
 }
-.question-balloon-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.question-balloon-head { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
-.question-balloon-reason { border-left: 3px solid var(--accent); }
-.question-balloon-asked { align-self: flex-end; max-width: 85%; background: transparent; color: var(--muted); border-style: dashed; }
-.question-balloon-answer { border-left: 3px solid var(--info); }
-.question-balloon-error { border-color: var(--red); color: var(--red); }
-.question-offer { margin-top: 6px; }
-.question-ready-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.question-ready { min-width: 0; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
-.question-ask { display: flex; gap: 6px; min-width: 0; }
-.question-ask-input { flex: 1; min-width: 0; }
-.question-ask-send { flex: none; }
+.question-balloon-text { white-space: pre-wrap; }
+.question-balloon code { color: var(--text); }
+/* the first one is three lines at most, its tail (a square of 8 turned, its centre on the balloon's border)
+   pointing at the centre of the face */
+.question-balloon-reason .question-balloon-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.question-balloon-reason::before {
+  content: ""; position: absolute; left: calc(50% - 4px); top: -5px; width: 8px; height: 8px;
+  background: inherit; border: inherit; border-width: 1px 0 0 1px; border-radius: 2px 0 0 0; transform: rotate(45deg);
+}
+.question-balloon-thinking { color: var(--muted); }
+.question-balloon-error { color: var(--red); }
+/* what the person said: their own colour, filled, no border, the speaker's corner at the right */
+.question-balloon-asked {
+  align-self: flex-end; max-width: 100%; border-color: transparent; border-radius: 12px 12px 4px 12px;
+  background: var(--question-person); color: var(--text);
+}
+.question-balloon-asked .question-balloon-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* the person's turn, 8 under the balloons: what may be clicked closes to the right of the column */
+.question-talk { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; min-width: 0; }
+.question-ready-list { display: contents; }
+/* what may still be clicked: hollow pills of a control's height (32) */
+.question-pill {
+  flex: 0 1 auto; display: inline-flex; align-items: center; max-width: 100%; min-height: 32px; padding: 3px 11px;
+  border: 1px solid var(--question-pill-border); border-radius: 16px; background: none; color: var(--text);
+  font-size: 13px; line-height: 20px; text-align: left; cursor: pointer;
+}
+.question-pill:hover { border-color: var(--accent); background: var(--question-marked); }
+.question-pill:focus-visible, .question-open:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* the field that opens the conversation, and the line to write in: border to border */
+.question-open, .question-ask { flex: 1 1 100%; }
+.question-open, .question .question-ask-input {
+  display: block; width: 100%; height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--muted); font-size: 13px; line-height: 20px; text-align: left; cursor: text;
+}
+.question-open:hover { color: var(--text); border-color: var(--question-hover-border); }
+.question-ask { position: relative; display: block; }
+.question .question-ask-input { color: var(--text); }
+.question .question-ask-input::placeholder { color: var(--muted); }
+.question .question-ask-input:focus { outline: none; border-color: var(--accent); }
+.question .question-ask-input:not(:placeholder-shown) { padding-right: 35px; }
+/* Enter sends; the button shows once there is something to send, inside the field's right end */
+.question-ask-send {
+  position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 4px; background: var(--accent); color: var(--bg); cursor: pointer;
+}
+.question-ask-send:disabled { display: none; }
+.question-ask-send:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.question-no-ai { flex: 1 1 100%; color: var(--muted); font-size: 12px; line-height: 16px; }
 
-.question-foot { display: flex; justify-content: flex-end; }
-
+/* the Oracle's face (Robots.svg(..., { visor: true })), painted from the tokens */
+.rb-visor .rb-visor-ink { fill: var(--accent); }
+.rb-visor .rb-visor-stroke { stroke: var(--accent); }
+.rb-visor .rb-visor-line { stroke: color-mix(in srgb, var(--accent) 50%, var(--border)); fill: none; }
+.rb-visor .rb-visor-screen { fill: var(--panel); }
+.rb-visor .rb-visor-body, .rb-visor .rb-visor-eyes, .rb-visor .rb-visor-antenna { transform-box: fill-box; transform-origin: center; }
+.rb-visor .rb-visor-mouth { transform-box: fill-box; transform-origin: center; }
+.rb-visor-speaking .rb-visor-mouth { animation: question-speak 1.5s ease-in-out infinite; }
+:is(.rb-visor-idle,.rb-visor-speaking) .rb-visor-body { animation: question-breathe 6s ease-in-out infinite; }
+:is(.rb-visor-idle,.rb-visor-speaking) .rb-visor-eyes { animation: question-blink 5.6s ease-in-out infinite; }
+.rb-visor-thinking .rb-visor-eyes { animation: question-read 3.6s ease-in-out infinite; }
+.rb-visor-thinking .rb-visor-antenna { animation: question-pulse 2.8s ease-in-out infinite; }
+@keyframes question-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
+@keyframes question-blink { 0%, 93%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(.12); } }
+@keyframes question-read { 0%, 100% { transform: translateX(-2.2px); } 62%, 78% { transform: translateX(2.2px); } }
+@keyframes question-speak { 0%, 100% { transform: scaleX(.5); } 50% { transform: scaleX(1.1); } }
+@keyframes question-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes question-balloon-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-/* the component's own width decides, not the window's: a narrow panel of a wide window stacks too */
-@container question (max-width: 760px) {
-  .question-body { grid-template-columns: minmax(0, 1fr); }
+/* narrow (the component's own width, not the window's): the Oracle above the options in a block of 96, its
+   face of 28 at the left, 12 from the balloon, centred on the first line; the title in 20/28 */
+@container question (max-width: 975px) {
+  .question-head, .question-body { max-width: 624px; }
+  .question-head { min-height: 56px; margin-bottom: 16px; }
+  .question-title { font-size: 20px; line-height: 28px; }
+  .question-body, .question-body.no-oracle { grid-template-columns: minmax(0, 624px); }
+  .question-oracle-col { order: -1; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; min-height: 96px; margin-bottom: 16px; }
+  .question-oracle { width: 28px; height: 28px; margin: 4px 0 0; }
+  .question-oracle-col > :not(.question-oracle) { grid-column: 2; }
+  .question-balloon-reason::before { left: -5px; top: 13px; border-width: 0 0 1px 1px; border-radius: 0 0 0 2px; }
+  .question-open, .question-ask { flex: 0 0 320px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .question-option, .question-balloon { transition: none; animation: none; }
+  .rb-visor, .rb-visor * { animation: none; }
 }

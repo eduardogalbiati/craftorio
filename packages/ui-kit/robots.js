@@ -347,6 +347,7 @@ ${flip(v.overlay || '')}
   // for the visor glow (unless the state has its own, e.g. error red); the emblem and the plaque stay
   // the provider's.
   function svg(variant, state = 'idle', opts = {}) {
+    if (opts.visor) return visor(state);
     const v = look(variant, state, opts);
     v.mirror = !!opts.mirror;
     if (opts.plaque !== undefined) v.plaque = opts.plaque;
@@ -354,6 +355,22 @@ ${flip(v.overlay || '')}
     if (opts.bubble === false) delete v.overlay;
     else if (v.overlay) v.overlay = v.overlay.replace('__UNFLIP__', v.mirror ? ' scale(-1,1)' : '');
     return render(v, `rb${++uid}`);
+  }
+
+  // `visor: true` (#591, the question component's Oracle): only the robots' visor, flat and from the
+  // front, no body nor arms (who does the work has both). Its colours are classes (rb-visor-*) the page
+  // paints from its tokens (question.css), its motion the rb-visor-<state> classes; idle | thinking
+  // (the eyes read) | speaking (a mouth) | done (smiling eyes).
+  function visor(state) {
+    const s = ['idle', 'thinking', 'speaking', 'done'].includes(state) ? state : 'idle';
+    const lift = s === 'speaking' ? 19.5 : 21;
+    const eyes = s === 'done'
+      ? '<path class="rb-visor-eyes rb-visor-stroke" d="M14.5 27q3.5-5.5 7 0M26.5 27q3.5-5.5 7 0" fill="none" stroke-width="2.4" stroke-linecap="round"/>'
+      : `<g class="rb-visor-eyes rb-visor-ink"><rect x="16" y="${s === 'thinking' ? 24.5 : lift}" width="4" height="${s === 'thinking' ? 5 : 8}" rx="2"/><rect x="28" y="${s === 'thinking' ? 24.5 : lift}" width="4" height="${s === 'thinking' ? 5 : 8}" rx="2"/></g>`;
+    const mouth = s === 'speaking' ? '<rect class="rb-visor-mouth rb-visor-ink" x="19.5" y="32" width="9" height="2.4" rx="1.2"/>' : '';
+    return `<svg class="rb-visor rb-visor-${s}" data-illustration data-state="${s}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">`
+      + '<g class="rb-visor-body"><path class="rb-visor-line" d="M24 10.5V7" stroke-width="2" stroke-linecap="round"/><circle class="rb-visor-antenna rb-visor-ink" cx="24" cy="5.2" r="2.4"/>'
+      + `<rect class="rb-visor-screen rb-visor-line" x="6" y="11" width="36" height="30" rx="10" stroke-width="2"/>${eyes}${mouth}</g></svg>`;
   }
 
   // The look svg() draws, before it is drawn: the variant in the state, painted in `color` and with
