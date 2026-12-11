@@ -4,14 +4,16 @@
 // what the watcher kept from the earlier polls: the agent is woken only when something changed that needs it.
 // - snapshot: { state: open | merged | closed, head, base: { ref, head }, behind, conflict, jobs: [{ id, name, url?,
 //   status: queued | in_progress | completed, conclusion: success | failure | cancelled | skipped | null,
-//   log_available, log }], comments: [{ id, author, body, kind: comment | review | changes_requested }] }.
+//   log_available, log, log_tried? (#639: the ways tried when nothing was read) }],
+//   comments: [{ id, author, body, kind: comment | review | changes_requested }] }.
 // - observe(memory, snapshot) → { memory (JSON, kept by the run as st.prWatch), wake, status, event, events, reason,
 //   reason_key, action?, rerun_jobs?, failure_log?, failure_class? }. Wakes on: a job finished failed with its log
 //   and no job running (#397: a failure whose log is not there yet, or with jobs still running, is pending), a
 //   conflict that appears, a new review comment / change request, the base moved with the PR behind. The same event
 //   never wakes twice (keys in the memory); a new head starts over (the agent's fix: wait for its checks), and so do
 //   jobs that run again on the same head (a re-run). A failed job's log still missing once every job finished is
-//   waited for a few polls, then the agent is woken saying it could not be read (a commit status, an external CI).
+//   waited for a few polls, then the agent is woken saying it could not be read (a commit status, an external CI),
+//   with each way the engine tried and why it failed (#639).
 //   An infrastructure failure (classifyFailure) is re-run once per head and job (action 'rerun'), no agent.
 // - failedJob(job): whether a snapshot job failed (probes.js reads these jobs' logs).
 // - classifyFailure(log) → infra | code | unknown (the ci step's failure_class).
@@ -66,10 +68,14 @@ function ciWaiting(ci, newHead) {
   return { status: 'passed', reason: `all ${plural(jobs.length, 'check')} passed`, reason_key: null };
 }
 
+// #639: a job with nothing readable says each way the engine tried and why it failed, and what the agent does then
+/** @param {any} j */
+const unreadable = (j) => `${j.name}: the log could not be read (a commit status, an external CI or an expired log)${j.url ? `: ${j.url}` : ''}${
+  Array.isArray(j.log_tried) && j.log_tried.length
+    ? `\nWays tried:\n${j.log_tried.map((/** @type {any} */ x) => `- ${x.source}: ${x.why}`).join('\n')}\nRun this job's tests on this computer before asking the person.`
+    : ''}`;
 /** @param {any[]} jobs */
-const failureLog = (jobs) => jobs.map((j) => (j.log_available
-  ? `${j.name}:\n${String(j.log || '').trim()}`
-  : `${j.name}: the log could not be read (a commit status, an external CI or an expired log)${j.url ? `: ${j.url}` : ''}`)).join('\n\n');
+const failureLog = (jobs) => jobs.map((j) => (j.log_available ? `${j.name}:\n${String(j.log || '').trim()}` : unreadable(j))).join('\n\n');
 
 // what the watcher keeps between polls; a new head (the agent's fix) starts the CI and conflict keys over
 /** @param {any} prev @param {any} snap @param {boolean} newHead */
@@ -195,9 +201,13 @@ function observe(memory, snap) {
 // ---- the platforms' JSON → the snapshot ----------------------------------------------------------------
 const lower = (/** @type {any} */ s) => String(s || '').toLowerCase();
 /** @param {any} logs @param {string} name */
+// a job's read log: its text, or (#639, probes.js cachedLog) { log, tried: [{ source, why }] } with the ways that failed
 const logOf = (logs, name) => {
-  const log = logs && typeof logs[name] === 'string' && logs[name].trim() ? logs[name] : null;
-  return { log_available: !!log, log };
+  const read = logs ? logs[name] : null;
+  const text = typeof read === 'string' ? read : read && typeof read === 'object' ? read.log : null;
+  const log = typeof text === 'string' && text.trim() ? text : null;
+  const tried = read && typeof read === 'object' && Array.isArray(read.tried) ? read.tried : [];
+  return { log_available: !!log, log, ...(!log && tried.length ? { log_tried: tried } : {}) };
 };
 
 // `gh pr view --json state,mergeable,mergeStateStatus,headRefOid,baseRefName,baseRefOid,statusCheckRollup,comments,reviews`

@@ -195,6 +195,7 @@ const CHECKED = [
   'packages/engine/engine/check-findings.js',
   'packages/engine/engine/check-logs.js',
   'packages/engine/engine/check-tools.js',
+  'packages/engine/engine/ci-reports.js',
   'packages/engine/engine/ci-triggers.js',
   'packages/engine/engine/closing-trailer.js',
   'packages/engine/engine/conventional-commits.js',

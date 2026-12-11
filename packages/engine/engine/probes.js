@@ -27,7 +27,7 @@ const {
 } = require('./providers');
 const {
   checkRunOf,
-  readCheckLog,
+  readFailedJob,
   RUNNER_FAILURES,
   runnerFailure,
 } = require('./check-logs');
@@ -241,18 +241,21 @@ function runText(cmd, args, { cwd, signal, timeout = 60000, keep = 8000 } = {}) 
 const runCli = (cmd, args, opts = {}) => run(cmd, args, { ...opts, text: true });
 
 // #402: the failed jobs' logs already read, by head and job (a finished job's log does not change; a re-run is a new
-// job URL): the watcher polls every minute while a handed failure waits for the agent's push
+// job URL): the watcher polls every minute while a handed failure waits for the agent's push. #639: read by more than
+// one way (check-logs.js readFailedJob: the CLI's log, the API, the annotations, the test report artifact) →
+// { log, tried }; a job with nothing readable is tried again on the next poll (a log not ready yet)
 const LOG_CACHE = new Map();
 const LOG_CACHE_MAX = 100;
 async function cachedLog(t, head, j, text) {
   const key = `${t.host}/${t.repo}#${t.id}@${head}:${j.url || j.name}`;
   if (LOG_CACHE.has(key)) return LOG_CACHE.get(key);
-  const log = await readCheckLog(t, { url: j.url }, text);
-  if (log) {
-    LOG_CACHE.set(key, log);
+  const read = await readFailedJob(t, { url: j.url, name: j.name }, text, { artifacts: true });
+  const res = { log: read.log, tried: read.tried };
+  if (read.log) {
+    LOG_CACHE.set(key, res);
     if (LOG_CACHE.size > LOG_CACHE_MAX) LOG_CACHE.delete(LOG_CACHE.keys().next().value);
   }
-  return log;
+  return res;
 }
 
 // #402: pr_checks' snapshot for the PR watcher (pr-watcher.js): the PR/MR's JSON, the jobs (GitLab: the head
@@ -270,7 +273,7 @@ async function prSnapshot(p, t, raw, { read, cwd, signal }) {
     const first = build({});
     const failed = first.jobs.filter(failedJob);
     if (!failed.length || first.jobs.some((j) => j.status !== 'completed')) return first;
-    const text = (cli, args) => runText(cli, args, { cwd, signal });
+    const text = (cli, args, o = {}) => runText(cli, args, { cwd, signal, ...o });
     const logs = await Promise.all(failed.map((j) => cachedLog(t, first.head, j, text)));
     return build(Object.fromEntries(failed.map((j, i) => [j.name, logs[i]])));
   } catch {

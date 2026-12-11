@@ -252,6 +252,11 @@
     // (plain text: read through the runner, never parsed as JSON) and a job's retry (a write)
     pipelineJobsCommand: (t, pipeline) => gitlab.projectApiCommand(t, `pipelines/${Number(pipeline)}/jobs?per_page=100`),
     jobTraceCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}/trace`),
+    // #639: when a failed job's trace comes back empty (engine/check-logs.js readFailedJob): the job itself
+    // ({ name, failure_reason, pipeline: { id } }) and its pipeline's test report (the JUnit reports GitLab parsed from
+    // the jobs' artifacts: { test_suites: [{ name, test_cases: [{ status, name, classname, file, system_output }] }] })
+    jobCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}`),
+    pipelineTestReportCommand: (t, pipeline) => gitlab.projectApiCommand(t, `pipelines/${Number(pipeline)}/test_report`),
     jobRetryCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}/retry`, ['-X', 'POST']),
     // a job's status → its check bucket (pass | fail | pending | skipping): a manual job that was not played and a
     // skipped one did not run (skipping)

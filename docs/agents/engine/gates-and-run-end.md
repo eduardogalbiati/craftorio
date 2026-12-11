@@ -166,6 +166,19 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   (memory `st.prWatch`, kept across turns); a new head waits for its checks. An infrastructure failure (`classifyFailure`)
   is re-run once (`machine.rerunJobs`: `gh run rerun --failed` / the GitLab job retry), then `infra_output`. Every
   `step.probe` carries `reason` (+ `reason_key`, `wake`); the Merge station shows it while the step polls.
+- #639 how a run reads a red CI (`engine/check-logs.js readFailedJob`, `engine/ci-reports.js`): the engine, not the
+  agent, reads each failed job of the run's own PR/MR by more than one way and stops at the first that gives text.
+  GitHub: `gh run view --log-failed`, then the job's log through the REST API (`actions/jobs/<id>/logs`), then its
+  check run's annotations (Actions' bare "Process completed with exit code N" does not count), then the run's artifact
+  named after the job (same words, same numbers: `e2e (10/15)` → `e2e-results-10-of-15`, at most 200 MB, downloaded to
+  a temporary folder and removed) whose Playwright JSON or JUnit XML lists the failed tests. GitLab: the job's trace,
+  then its pipeline's test report (`pipelines/<id>/test_report`, the job's own suites). The text is data (parsed,
+  never run), the failed tests first (name, file:line, message), then the log's end, under 12,000 characters; a log
+  read another way names the ways that failed before it. When nothing is read, the snapshot job carries `log_tried`
+  and the agent's `failure_log` lists each way and why it failed, and tells it to run that job's tests on this
+  computer before it asks the person. A pushed correction is a new head: the older red wakes nobody.
+  The likely cause of #613's empty log (not confirmed): `gh` matches the job to the files of the run's log archive by
+  name, and a `/` in a shard's name is not kept in a file name.
 - How a run ends: a transition with `goto: end` may carry `status: success | failed | cancelled | partial`
   (default success; also valid with `on_exhausted: end`; `loadWorkflow` rejects other values).
   Rejecting a failure gate → `failed`; rejecting `human_review`/`approve_merge` → `cancelled`.

@@ -299,6 +299,14 @@
     // #229 #397: a failed job's log (its failed steps, plain text; ids: checkRunOf's) and the re-run of a run's
     // failed jobs; t: the PR's target
     jobLogCommand: (t, ids) => cmd(['run', 'view', String(ids.run), '--job', String(ids.job), '--log-failed', '--repo', `${t.host}/${t.repo}`]),
+    // #639: the other ways to a failed job's error when that log comes back empty (engine/check-logs.js readFailedJob):
+    // the job's whole log through the REST API (plain text), its check run's annotations (an Actions job id is its
+    // check run's id), the run's artifacts ({ artifacts: [{ name, size_in_bytes, expired }] }) and one of them
+    // downloaded into `dir` (gh unzips it). Each reads the PR's own run and job only (ids: checkRunOf's).
+    jobLogApiCommand: (t, ids) => cmd(['api', `repos/${t.repo}/actions/jobs/${Number(ids.job)}/logs`, ...github.apiHostArgs({ host: t.host })]),
+    jobAnnotationsCommand: (t, ids) => cmd(['api', `repos/${t.repo}/check-runs/${Number(ids.job)}/annotations?per_page=100`, ...github.apiHostArgs({ host: t.host })]),
+    runArtifactsCommand: (t, ids) => cmd(['api', `repos/${t.repo}/actions/runs/${Number(ids.run)}/artifacts?per_page=100`, ...github.apiHostArgs({ host: t.host })]),
+    artifactDownloadCommand: (t, ids, name, dir) => cmd(['run', 'download', String(Number(ids.run)), '--name', String(name), '--dir', dir, '--repo', `${t.host}/${t.repo}`]),
     runRerunCommand: (t, runId) => cmd(['run', 'rerun', String(runId), '--failed', '--repo', `${t.host}/${t.repo}`]),
     // #812: the open PRs of a repository (the PRs screen), each with what its card shows
     // #225: state open (the default) | merged | closed (without the merged ones: is:unmerged) | all; search: gh's
