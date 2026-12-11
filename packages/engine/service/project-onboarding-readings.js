@@ -32,7 +32,7 @@ const skippedReadings = () => Object.fromEntries(READINGS.map((r) => [r, { statu
 
 /**
  * @param {{ projectsDir: string, projects: { readProject: Function, updateProject: Function }, readings: Record<string, Function>,
- *   states: Map<string, any>, change: (id: string, patch: any) => void, projectOf: (id: string) => any }} options
+ *   states: Map<string, any>, change: (id: string, patch: any, jobPatch?: any, options?: { quiet?: boolean }) => void, projectOf: (id: string) => any }} options
  */
 function createReadings({ projectsDir, projects, readings, states, change, projectOf }) {
   // the readings of an onboarding that starts (all waiting), with the ones the record already saved done
@@ -41,10 +41,10 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     return Object.fromEntries(READINGS.map((r) => [r, saved[r]?.status === 'done' ? { status: 'done', facts: saved[r].facts || [] } : { status: 'waiting' }]));
   }
 
-  // one reading's state, pushed
-  function setReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {any} */ value) {
+  // one reading's state, pushed (quiet: kept in the state, not broadcast; a finished project's readings)
+  function setReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {any} */ value, quiet = false) {
     const s = states.get(id);
-    if (s) change(id, { readings: { ...s.readings, [reading]: value } });
+    if (s) change(id, { readings: { ...s.readings, [reading]: value } }, {}, { quiet });
   }
 
   // a reading done is saved on the project's record (a restart does not read it again)
@@ -56,26 +56,27 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
   }
 
   // one reading in the background: running, then done with its facts (saved) or failed; never rejects
-  async function runReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {string} */ folder) {
-    setReading(id, reading, { status: 'running' });
+  async function runReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {string} */ folder, quiet = false) {
+    setReading(id, reading, { status: 'running' }, quiet);
     try {
       const out = await readings[reading]({ projectId: id, folder });
       const facts = Array.isArray(out?.facts) ? out.facts : [];
       if (!states.get(id)) return;
       saveReading(id, reading, facts);
-      setReading(id, reading, { status: 'done', facts });
+      setReading(id, reading, { status: 'done', facts }, quiet);
     } catch (e) {
-      setReading(id, reading, { status: 'failed', error: e instanceof Error ? e.message : String(e) });
+      setReading(id, reading, { status: 'failed', error: e instanceof Error ? e.message : String(e) }, quiet);
     }
   }
 
-  // every reading not done yet starts, each on its own (none waits for another, a wizard step or analyze())
-  function startReadings(/** @type {string} */ id) {
+  // every reading not done yet starts, each on its own (none waits for another, a wizard step or analyze());
+  // quiet: a finished project restored at startup reads without telling an onboarding screen nobody has open (#198)
+  function startReadings(/** @type {string} */ id, /** @type {{ quiet?: boolean }} */ { quiet = false } = {}) {
     const s = states.get(id);
     const p = projectOf(id);
     if (!s || !p) return;
     for (const r of READINGS) {
-      if (!['done', 'running'].includes(s.readings?.[r]?.status)) runReading(id, r, p.folder);
+      if (!['done', 'running'].includes(s.readings?.[r]?.status)) runReading(id, r, p.folder, quiet);
     }
   }
 

@@ -719,7 +719,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const access = typeof p.pushAccess === 'boolean' ? { push: p.pushAccess } : null;
     states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
     // #599: a finished project reads by code what it has not read yet (no question waits for nothing)
-    if (ready) { checkPush(p.id).catch(() => {}); (p.onboarding.finished ? startReadings : startFree)(p.id); }
+    if (ready) { checkPush(p.id).catch(() => {}); if (p.onboarding.finished) startReadings(p.id, { quiet: true }); else startFree(p.id); }
   }
 
   // #741: the wizard's state saved with the project (its step, the picks, finished kept)
