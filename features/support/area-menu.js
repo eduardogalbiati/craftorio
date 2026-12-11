@@ -70,16 +70,36 @@ async function showArea(page, id) {
     `the menu beside the bar shows the area "${name}"`).toBe(true);
 }
 
-// the area menu's button of the screen `name`: the area shown first, then each area of the bar in turn
-// (null when no area holds it)
+// the menu's entry of the screen `name` ({ area, label, lab }, see menuEntries), null when no area holds it. Read
+// without opening an area, so a Then leaves the open screen as it is; Settings' items are sections of one screen
+// ("Notifications" is one), not screens. The menu redraws a moment after a settings or language change, so the
+// answer counts once it has stayed the same for SETTLE ms.
+const SETTLE = 1000;
 async function findScreen(page, name) {
-  const ids = await areaIds(page);
-  if (await areaItem(page, name).count()) return areaItem(page, name).first();
-  for (const id of ids) {
-    await showArea(page, id);
-    if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  const deadline = Date.now() + LOAD_TIMEOUT;
+  let last = null;
+  let since = 0;
+  while (Date.now() < deadline) {
+    const screens = (await menuEntries(page)).filter((e) => e.area !== 'settings');
+    const found = screens.find((e) => e.label === name) || null;
+    const now = JSON.stringify(found);
+    if (!screens.length || now !== last) {
+      last = screens.length ? now : null;
+      since = Date.now();
+    } else if (Date.now() - since >= SETTLE) return found;
+    await page.waitForTimeout(100);
   }
-  return null;
+  throw new Error(`the menu did not settle within ${LOAD_TIMEOUT} ms while looking for the screen "${name}"`);
+}
+
+// the menu's button of the screen `name`, its area shown (null when no area holds it)
+async function showScreen(page, name) {
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  const entry = await findScreen(page, name);
+  if (!entry) return null;
+  await showArea(page, `rail-${entry.area}`);
+  return areaItem(page, name).first();
 }
 
 // every entry the menu offers, whatever the area shown: [{ area, label, lab }], read without opening anything, so a
@@ -106,7 +126,7 @@ async function openScreen(page, name) {
     return;
   }
   const target = alias.item || name;
-  const screen = await findScreen(page, target);
+  const screen = await showScreen(page, target);
   if (!screen) throw new Error(`no area of the bar holds the screen "${target}"${alias.item ? ` (the old menu's "${name}")` : ''}`);
   await screen.click();
   if (alias.tab) await page.getByRole('tablist', { name: 'Workflows', exact: true }).getByRole('tab', { name: alias.tab, exact: true }).click();
@@ -150,4 +170,5 @@ module.exports = {
   rail,
   railArea,
   showArea,
+  showScreen,
 };

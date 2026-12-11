@@ -39,7 +39,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
-const { SIDEBAR_ALIASES, findScreen } = require('../support/area-menu');
+const { SIDEBAR_ALIASES, showScreen } = require('../support/area-menu');
 const { LOAD_TIMEOUT, escapeRe, runScreenId } = require('../support/run-screen');
 const { startedRuns } = require('../support/started-runs');
 const workflows = require('../support/workflows');
@@ -55,7 +55,7 @@ const entryName = (name) => new RegExp(`^${escapeRe(name)}(\\s+\\d+)?$`);
 // #622: the entry's label in the new menu ("PRs" → "Pull requests"), looked up in each area's menu
 const menuLabel = (name) => SIDEBAR_ALIASES[name]?.item || name;
 async function menuEntry(page, name) {
-  const entry = await findScreen(page, menuLabel(name));
+  const entry = await showScreen(page, menuLabel(name));
   expect(entry, `a screen "${menuLabel(name)}" in an area of the bar`).not.toBeNull();
   return entry;
 }
