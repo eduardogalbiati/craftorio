@@ -84,7 +84,7 @@ test('#179 a mock write-doc run walks scope, evidence, draft and review, then wa
     assert.equal(gate.step_id, 'edit');
     assert.deepEqual(gate.choices.map((c) => c.id), ['accept', 'review_again', 'stop']);
     assert.deepEqual(gate.edit, { agent: 'writer' });
-    assert.deepEqual(row.nextTurns.map((t) => [t.agent, t.turn.kind]), [['writer', 'warm'], ['reviewer', 'resume']]);
+    assert.deepEqual(row.nextTurns.map((t) => [t.agent, t.turn.kind]), [['writer', 'warm'], ['reviewer', 'warm']]); // #580: a Claude reviewer by default
 
     const events = await call('runs:events', { runId });
     assert.equal(events[0].type, 'workflow.started');
