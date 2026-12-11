@@ -172,9 +172,11 @@ const compactTags = (tags, category, name, inputs) => (Array.isArray(tags) ? tag
 // The agents keep their per-workflow dedupe: a skills or capabilities `as <agent>` names an agent of the same workflow.
 const stem = (file) => String(file || '').replace(/\.ya?ml$/, '');
 const shorter = (value, ref) => (JSON.stringify(ref).length < JSON.stringify(value).length ? ref : value);
-// Nor a step an earlier workflow already gave under the same id (#613: release.yaml's waits and gates pushed the list
-// over MAX_CHARS again; the push, merge and CI steps repeat across most bundled workflows), by the same rule. Only a step
-// with its own `next`: one without it goes on to the following step, which the other workflow may not share.
+// Nor a step an earlier workflow of the list already gave under the same id (#613: release.yaml's waits and gates, #619:
+// the E2E suite step on every workflow that changes code, pushed the list over MAX_CHARS again; the code workflows share
+// their gates, scans and checks step for step): it reads `{"as":"<workflow>"}` too, only when shorter. After
+// compactSteps: what is compared is what the list shows. Only a step with its own `next`: one without it goes on to the
+// following step, which the other workflow may not share. `field`: 'inputs' or 'steps'.
 const repeats = (field, value) => field !== 'steps' || value.next != null;
 function dedupeAcross(list, field) {
   const seen = new Map();
@@ -226,7 +228,7 @@ function supervisorTools(ctx) {
       // pushed them over again): read_workflow has it.
       // Nor an empty outputs map (#438: the gate-text skill on the agents pushed them over again): a workflow with no
       // outputs reads the same without the field.
-      // Nor an input (#598) or a step (#613) an earlier workflow already gave: `{"as":"<workflow>"}`.
+      // Nor an input (#598) or a step (#613, #619) an earlier workflow already gave: `{"as":"<workflow>"}`.
       run: () => JSON.stringify(dedupeAcross(dedupeAcross(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
         { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })), 'inputs'), 'steps')),
     },

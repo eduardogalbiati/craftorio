@@ -5,14 +5,17 @@
 # every agent runs Sonnet. Orchestrator AI (#97): on Codex, every Claude model is replaced by its counterpart
 # (packages/shared/orchestrator-models.js).
 #   develop ─► rule_check ─► secret_scan ─► dependency_check ─┬─ production code: code_review ─┐
-#                                                             └─ otherwise ───────────────────┴─► suite ─┬─ Local:  merge: local ─► push_main ─► end
-#                                                                                                        └─ Remote: ci (PR + CI) ─► pr_monitor ─► end
+#                                                             └─ otherwise ───────────────────┴─► suite ─► (e2e) ─┬─ Local:  merge: local ─► push_main ─► end
+#                                                                                                                 └─ Remote: ci (PR + CI) ─► pr_monitor ─► end
 #   - develop (the developer, Sonnet): the change and the tests it needs; it says whether the change touches
 #     production code (`touches_production`): build files, configs, docs and tests alone skip the review.
 #   - rule_check (no agent, #50), secret_scan (no agent, #49), dependency_check (no agent, #166): as fix.yaml's
 #     (fragments/check-pipeline.yaml, secret-scan-pipeline.yaml, dependency-check-pipeline.yaml).
 #   - code_review (Sonnet): only for a change of production code (fragments/dev-pipeline.yaml).
 #   - suite: the affected tests (fragments/dev-pipeline.yaml); no final verifier.
+#   - e2e (#619, no agent): after a green suite, the project's E2E suite, whole by default (e2e_selection), when
+#     E2E is on, the tests run here (not tests_where: ci) and the change is code, not documents only. A red in
+#     the change goes back to develop; a red only outside it (suite_red_outside_change, #396) takes no round.
 #   - Local mode: merged into the local base (resolve_merge / merge_blocked on a conflict), then push_main
 #     pushes it (no agent, #861). Remote and Fork + PR modes: fragments/pr-pipeline.yaml.
 # =============================================================================
@@ -183,6 +186,56 @@ inputs:
     project: true
     options: { continue: Continue, ask: Ask }
     description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on and lands the change, reported as not tested (the project has no tests, or no test command)."
+  # #619 (owner 2026-12-11): a chore runs the project's E2E suite before the merge, whole by default, with
+  # feature.yaml's settings (the same project values); nobody writes scenarios here, so Write runs none
+  e2e_tests:
+    type: string
+    enum: ["off", write, write_and_run]
+    default: write_and_run
+    label: E2E tests
+    label_key: workflow_texts.feature_e2e_tests_label
+    help_key: workflow_texts.code_e2e_tests_desc
+    options_key: workflow_texts.feature_e2e_tests_opt
+    group: Tests
+    project: true
+    options: { "off": "Off", write: Write, write_and_run: Write and run }
+    description: "Write and run: after a green unit suite the orchestrator runs the project's E2E suite (no agent while it passes); a change of documents only runs none. Write or Off: no E2E suite here."
+  e2e_command:
+    type: string
+    default: ""
+    label: E2E command
+    label_key: workflow_texts.feature_e2e_command_label
+    help_key: workflow_texts.code_e2e_command_desc
+    group: Tests
+    project: true
+    show_if: "e2e_tests == 'write_and_run'"
+    description: "The project's E2E command. Empty: the project's own (its run defaults), else npm run test:e2e."
+  e2e_selection:
+    type: string
+    enum: [full, changed, smoke]
+    default: full
+    label: E2E selection
+    label_key: workflow_texts.feature_e2e_selection_label
+    help_key: workflow_texts.code_e2e_selection_desc
+    options_key: workflow_texts.feature_e2e_selection_opt
+    group: Tests
+    project: true
+    show_if: "e2e_tests == 'write_and_run'"
+    options: { full: Whole suite, changed: Changed screens, smoke: Smoke only }
+    description: "Whole suite (the default): every scenario. Changed screens: @smoke and the suites of the screens the branch changed. Smoke only: no E2E suite here (it adds only an issue's own scenarios, which this workflow does not write)."
+  # #396, #619: set before the run, never changed by an agent while it runs
+  suite_red_outside_change:
+    type: string
+    enum: [ask, continue]
+    default: ask
+    label: Suite red outside the change
+    label_key: workflow_texts.feature_suite_red_outside_change_label
+    help_key: workflow_texts.code_suite_red_outside_change_desc
+    options_key: workflow_texts.feature_suite_red_outside_change_opt
+    group: Tests
+    project: true
+    options: { ask: Ask, continue: Continue }
+    description: "When the E2E suite fails only outside the change (every failing scenario fails or hangs on the base too): no round of fixes. Ask: the gate waits for you. Continue: the run goes on, reported as not tested green. A scenario that passes on the base and fails on the branch is the change's own."
 
 providers:
   claude:
@@ -391,6 +444,9 @@ steps:
         goto: develop
         max_visits: 2
         on_exhausted: verify_failed
+      # #619: the project's E2E suite (E2E on, the tests run here, a change of code: e2e-wide.js e2eDue)
+      - when: "output.status == 'pass' and (inputs | e2e_due(worktree_dir))"
+        goto: e2e
       - when: "inputs.mode != 'local' and inputs.ci != 'pr+release'"
         goto: pr_open
         set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else '' }}" }
@@ -402,6 +458,36 @@ steps:
         goto: push_main
         on_error: resolve_merge
         set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else '' }}" }
+  # #619: the project's E2E suite, no agent (fragments/dev-pipeline.yaml). A red in the change goes back to the
+  # developer (2 rounds); a red only outside the change (#396: in_change 0) takes no round: the owner's policy
+  - id: e2e
+    fragment: dev-pipeline
+    display_key: workflow_texts.code_step_e2e
+    transitions:
+      # nothing ran, or it stopped with no failing scenario (#570): nothing for the developer to repair
+      - when: "output.status == 'blocked' or (output.status == 'fail' and output.no_failed_test)"
+        goto: verify_failed
+      - when: "output.status == 'fail' and output.failure_kind == 'environment'"
+        goto: check_environment
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change != 'continue'"
+        goto: verify_failed
+        set: { tested: "not green" }
+      - when: "output.status == 'fail' and output.in_change != 0"
+        goto: develop
+        max_visits: 2
+        on_exhausted: verify_failed
+      # green, or red only outside the change with suite_red_outside_change: continue (not tested green)
+      - when: "inputs.mode != 'local' and inputs.ci != 'pr+release'"
+        goto: pr_open
+        set: { tested: "{{ 'not green' if output.status == 'fail' else '' }}" }
+      - when: "inputs.mode != 'local'"
+        goto: ci
+        set: { tested: "{{ 'not green' if output.status == 'fail' else '' }}" }
+      - when: "true"
+        merge: local
+        goto: push_main
+        on_error: resolve_merge
+        set: { tested: "{{ 'not green' if output.status == 'fail' else '' }}" }
   - id: verify_failed
     fragment: dev-pipeline
     transitions:
@@ -467,7 +553,7 @@ groups:
   - name: Review
     steps: [code_review]
   - name: Validate
-    steps: [suite, check_failed, check_environment, verify_failed]
+    steps: [suite, e2e, check_failed, check_environment, verify_failed]
   - name: Merge
     steps: [resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor]
 

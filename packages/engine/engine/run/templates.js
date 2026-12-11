@@ -2,7 +2,7 @@
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
 // `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
-// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
+// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
 // unit/E2E test inputs as the templates read them). Pure: no run state. nunjucks has no sandbox: the
@@ -25,7 +25,10 @@ const {
   issueList,
 } = require('../closing-trailer');
 const { inputIssueRefs } = require('./closing-issues');
-const { wideChange } = require('../e2e-wide');
+const {
+  e2eDue,
+  wideChange,
+} = require('../e2e-wide');
 const expectedFiles = require('../expected-files');
 const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
@@ -176,6 +179,9 @@ tpl.addFilter('commits_ahead', (dir, base) => {
 // e2e-suites.json `everyScreen`, e2e-wide.js), for the `when:` that runs feature's e2e step on them:
 // `(worktree_dir | e2e_wide(inputs.base_branch)) | length`. [] without a folder, a base or the list.
 tpl.addFilter('e2e_wide', (dir, base) => wideChange(dir, base));
+// #619: whether a green unit suite goes on to the E2E suite (e2e-wide.js e2eDue), for the `when:` of every
+// workflow that changes code and writes no scenario of its own: `inputs | e2e_due(worktree_dir)`
+tpl.addFilter('e2e_due', (inputs, dir) => e2eDue(inputs, dir));
 // the repository's last tags, newest first, one per line; with a `prefix` (#46), only that product's: the prefix, then a number
 tpl.addFilter('git_tags', (dir, n = 5, /** @type {string | null} */ prefix = null) => gitOut(dir, ['tag', '--sort=-creatordate', '--list']).split('\n').filter(Boolean)
   .filter((t) => prefix == null || (t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)))).slice(0, Number(n) || 5).join('\n'));
