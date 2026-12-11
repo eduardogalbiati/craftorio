@@ -213,6 +213,57 @@ inputs:
     description: "The project's fast rule checks (lint, types...) the orchestrator runs after each developer commit; failures go back to the developer. Empty: the project's `check` script (npm run check), else the linter and the type checker the project itself configures and has installed (only what the change added goes back); a project with none skips the step. off: no checks."
 
 # -----------------------------------------------------------------------------
+  # #619 (owner 2026-12-11): a refactor runs the project's E2E suite before the merge, whole by default, with
+  # feature.yaml's settings (the same project values); nobody writes scenarios here, so Write runs none
+  e2e_tests:
+    type: string
+    enum: ["off", write, write_and_run]
+    default: write_and_run
+    label: E2E tests
+    label_key: workflow_texts.feature_e2e_tests_label
+    help_key: workflow_texts.code_e2e_tests_desc
+    options_key: workflow_texts.feature_e2e_tests_opt
+    group: Tests
+    project: true
+    options: { "off": "Off", write: Write, write_and_run: Write and run }
+    description: "Write and run: after a green unit suite the orchestrator runs the project's E2E suite (no agent while it passes); a change of documents only runs none. Write or Off: no E2E suite here."
+  e2e_command:
+    type: string
+    default: ""
+    label: E2E command
+    label_key: workflow_texts.feature_e2e_command_label
+    help_key: workflow_texts.code_e2e_command_desc
+    group: Tests
+    project: true
+    show_if: "e2e_tests == 'write_and_run'"
+    description: "The project's E2E command. Empty: the project's own (its run defaults), else npm run test:e2e."
+  e2e_selection:
+    type: string
+    enum: [full, changed, smoke]
+    default: full
+    label: E2E selection
+    label_key: workflow_texts.feature_e2e_selection_label
+    help_key: workflow_texts.code_e2e_selection_desc
+    options_key: workflow_texts.feature_e2e_selection_opt
+    group: Tests
+    project: true
+    show_if: "e2e_tests == 'write_and_run'"
+    options: { full: Whole suite, changed: Changed screens, smoke: Smoke only }
+    description: "Whole suite (the default): every scenario. Changed screens: @smoke and the suites of the screens the branch changed. Smoke only: no E2E suite here (it adds only an issue's own scenarios, which this workflow does not write)."
+  # #396, #619: set before the run, never changed by an agent while it runs
+  suite_red_outside_change:
+    type: string
+    enum: [ask, continue]
+    default: ask
+    label: Suite red outside the change
+    label_key: workflow_texts.feature_suite_red_outside_change_label
+    help_key: workflow_texts.code_suite_red_outside_change_desc
+    options_key: workflow_texts.feature_suite_red_outside_change_opt
+    group: Tests
+    project: true
+    options: { ask: Ask, continue: Continue }
+    description: "When the E2E suite fails only outside the change (every failing scenario fails or hangs on the base too): no round of fixes. Ask: the gate waits for you. Continue: the run goes on, reported as not tested green. A scenario that passes on the base and fails on the branch is the change's own."
+
 providers:
   claude:
     type: claude-code
@@ -370,7 +421,7 @@ groups:
   - name: Refactor
     steps: [refactor, rule_check, migrate_tests]
   - name: Gates
-    steps: [dependency_check, dependency_found, dependency_gate, suite, build, check_failed, check_environment, tests_failed, build_failed]
+    steps: [dependency_check, dependency_found, dependency_gate, suite, e2e, build, check_failed, check_environment, tests_failed, build_failed]
   - name: Review
     steps: [task_check, task_check_incomplete, review, review_blocked, migration_notes, breaking_gate]
   - name: Merge
@@ -676,6 +727,10 @@ steps:
     # collected by the suite (packages/engine/engine/suite-test-files.js); keep and change: no check
     same_test_files: "{{ steps.pin_behaviour.output.commit if contract == 'move' else '' }}"
     transitions:
+      # #619: the project's E2E suite (E2E on, the tests run here, a change of code: e2e-wide.js e2eDue)
+      - when: "output.status == 'pass' and (inputs | e2e_due(worktree_dir))"
+        goto: e2e
+        set: { tested: "" }
       - when: "output.status == 'pass'"
         goto: build
         set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
@@ -709,6 +764,40 @@ steps:
         max_visits: 2
         on_exhausted: tests_failed
 
+  # #619: the project's E2E suite, no agent (fragments/dev-pipeline.yaml). A red in the change goes to the developer
+  # (2 rounds, then tests_failed); a red only outside the change (#396: in_change 0) takes no round: the owner's policy
+  - id: e2e
+    fragment: dev-pipeline
+    display_key: workflow_texts.code_step_e2e
+    transitions:
+      - when: "output.status == 'pass'"
+        goto: build
+      # nothing ran, or it stopped with no failing scenario (#570): nothing for the developer to repair
+      - when: "output.status == 'blocked' or (output.status == 'fail' and output.no_failed_test)"
+        goto: tests_failed
+      - when: "output.status == 'fail' and output.failure_kind == 'environment'"
+        goto: check_environment
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue'"
+        goto: build
+        set: { tested: "not green" }
+      - when: "output.status == 'fail' and output.in_change == 0"
+        goto: tests_failed
+        set: { e2e_outside: "1" }
+      - when: "output.status == 'fail'"
+        delegate:
+          agent: developer
+          prompt: |
+            The project's E2E suite fails after the refactor on branch `{{ steps.refactor.output.branch }}`:
+            {{ output | suite_failures }}
+            The whole log: {{ run_dir }}/{{ output.log }} (read only the failing scenarios' part).
+            The scenarios pin the behaviour: a failure means the refactor changed it. Fix the production code
+            only, structurally (never a scenario), run only the failing scenarios, commit and report the commit hash.
+        goto: suite
+        max_visits: 2
+        on_exhausted: tests_failed
+      - when: "true"
+        goto: build
+
   # #404: still failing after the developer's rounds. A decision: neither the supervisor nor a retry answers it
   - id: check_failed
     fragment: check-pipeline
@@ -730,18 +819,28 @@ steps:
 
   - id: tests_failed
     type: human_approval
-    recommend: "reject: {% filter translated('engine.refactor_tests_failed_recommend') %}the suite is red; the refactor is not tested green.{% endfilter %}"
+    recommend: "{% if vars.e2e_outside == '1' %}approve: {% filter translated('engine.verify_failed_recommend_e2e_outside') %}the E2E scenarios that fail are not this run's (red or hung on the base too); the change lands reported as not tested green.{% endfilter %}{% else %}reject: {% filter translated('engine.refactor_tests_failed_recommend') %}the suite is red; the refactor is not tested green.{% endfilter %}{% endif %}"
     kind: escalation   # the supervisor on call tries first
     summary: "{% filter translated('engine.gate_suite_red_summary') %}The project's test suite is not green with the change.{% endfilter %}"
     message: |
-      {% if steps.suite.output and steps.suite.output.status == 'blocked' %}The project's test suite could not run:
+      {% if vars.e2e_outside == '1' %}{% filter translated('engine.verify_failed_e2e_outside', { failed: steps.e2e.output.failed }) %}The E2E suite is red only outside the change: its {{ steps.e2e.output.failed }} failing scenario(s) fail or hang on the base too. They are not this run's red, so no round of fixes was spent on them.{% endfilter %}
+      {{ steps.e2e.output | suite_failures }}
+      Approve: the change goes on to the build, reported as not tested green. Reject: stop the run as failed (its branch keeps the work).
+      {% else %}{% if previous_step == 'e2e' %}The project's E2E suite is not green ({{ steps.e2e.output.status }}): {{ steps.e2e.output.message }}
+      {{ steps.e2e.output | suite_failures }}
+      {% elif steps.suite.output and steps.suite.output.status == 'blocked' %}The project's test suite could not run:
       {{ steps.suite.output.reason }}
       Set the workflow's `test_command` input (e.g. npm test) when the project's files do not give it.
       {% else %}The suite still fails after {{ steps.suite.visits }} round(s) of fixes:
       {{ steps.suite.output | suite_failures }}
       {% endif %}
       Approve: run the suite again (after you fixed the environment). Reject: stop the run as failed (its branch keeps the work).
+      {% endif %}
     transitions:
+      # #619: a red only outside the change, Approve: the change goes on, not tested green
+      - when: "approved and vars.e2e_outside == '1'"
+        goto: build
+        set: { tested: "not green", e2e_outside: "" }
       - when: "approved"
         goto: suite
       - when: "rejected"

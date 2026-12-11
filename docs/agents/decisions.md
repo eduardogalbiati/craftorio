@@ -9,6 +9,13 @@ appears once, in its latest form, naming what it replaced. The hard rules of
 own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 
 
+- **2026-12-11** (#619): every workflow that changes code (feature, fix, chore, refactor, perf, deps,
+  security) runs the project's E2E suite, whole by default, before the merge. Why: "only what has its
+  tests passing is merged; I prefer to pay before, so that the release is quick". A run of #562 (a fix)
+  turned two scenarios red on `main` that only a later feature met. Selecting the touched screens
+  stays the project's option (`e2e_selection`: `changed`, `smoke`); a docs-only change, a project with
+  no E2E and a project that leaves its tests to the pull request (`tests_where: ci`, #614) run none.
+  A scenario red or hung on the base too is said as such and takes no repair round (#396).
 - **2026-12-07** (#489 of 2026-10-22, the owner sessions of 2026-10-31 and 2026-12-07): releases are
   "rc + stable", and this repository's GitHub Actions run for a release, for pull requests to `main`
   and for the nightly E2E. Every merge into `main` is a
@@ -236,8 +243,8 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   facing a choice the owner would want to make (irreversible or costly) asks it itself instead of a
   wrong default found at the next gate or a stall diagnosed after the fact; nothing blocks waiting
   for a reply. Replaces "only Grill me may ask".
-- **2026-10-24** (#558, the reorganisation study `docs/reorganisation-study-2026-10.md`): the app
-  becomes an engine package plus modular fronts, in one git repository with npm workspaces (no
+  (2026-10-24, #558, the reorganisation study `docs/reorganisation-study-2026-10.md`, folded here to
+  keep the log short) The app becomes an engine package plus modular fronts, in one git repository with npm workspaces (no
   submodules, no separate repositories), by phases that each stop on their own: 0 these decisions,
   1 a tidy of `src/` (host files in `apps/desktop/host/`, the backend's loose files in `packages/engine/domains/<name>/`,
   tests following their modules), 2 the engine package, 3 the UI kit and the fronts, 4 vertical
