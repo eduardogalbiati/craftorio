@@ -564,7 +564,7 @@ Local mode:
 <!-- generated:local-hero -->
 - Each run still gets its own git worktree, started from your **local** `base_branch` (`origin/<base>` is fetched only to compare, so a run sees the local merges of earlier runs you haven't pushed).
 - **No merge approval**: once `verify_change` passes, the engine merges the run's branch into the local `base_branch` automatically: rebased onto it first if it moved (another run merged meanwhile), fast-forward only (linear history). The run's worktree and branch are then removed.
-- **Conflicts are resolved automatically**: a failed merge goes to `resolve_merge`, where the developer rebases onto the local base and resolves the conflicts (skill `merge-conflict-resolver`). Then only what the resolution changed is checked again: the review covers the rebase against the last approved commit (`git range-diff`), the tests are the ones related to the files the resolution touched plus a smoke check (the full suite when it touched more than 5 files), the build runs, the verifier re-checks only the claims whose files were touched, and the merge is attempted right after. A resolution that changes behaviour (`behaviour_changed: true`) goes through the full review, suite and verification. Merges of concurrent runs go one at a time. At most 3 rounds; what the developer can't fix stops at the `merge_blocked` gate (retry / stop).
+- **Conflicts are resolved automatically**: a failed merge goes to `resolve_merge`, where the developer rebases onto the local base and resolves the conflicts (skill `merge-conflict-resolver`). Then only what the resolution changed is checked again: the review covers the rebase against the last approved commit (`git range-diff`), the tests are the ones related to the files the resolution touched plus a smoke check, the suite runs whatever the number of files (#578), the build runs, the verifier re-checks only the claims whose files were touched, and the merge is attempted right after. A resolution that changes behaviour (`behaviour_changed: true`) goes through the full review, suite and verification. Merges of concurrent runs go one at a time. At most 3 rounds; what the developer can't fix stops at the `merge_blocked` gate (retry / stop).
 - **Merge conflicts in test files** (#380): a protected test file that only combines both sides is accepted; a test conflict that needs new or changed test lines is handed to the test writer, then the developer finishes the rebase.
 - **E2E scenarios** (#143): the test writer writes end-to-end BDD scenarios only when the issue has user-visible behaviour, extending the screen's existing scenarios first (#219: a new one only for a new path, within the suite's budget in `e2e-suites.json`), and runs only the run's ones by their issue tag (`@issue-<n>`); the full E2E suite belongs to the release workflow.
 - **Tests on or off** (#203): the same `unit_tests` / `e2e_tests` inputs and the same `suite` step (the orchestrator runs the run's selected tests each round, #177, #521) in both modes. With unit tests off nothing is reported as tested: `verify_failed` and the verifier say so, and the run's Details show it.
@@ -1080,9 +1080,12 @@ the smallest change, meant for a patch release from the last tag.
 
 Code & Build (#282). Small maintenance with few steps and a cheap model (every agent runs Sonnet, no
 verifier): develop → rule checks → secret scan and dependency check → suite → merge. No acceptance
-tests, no screenshots, no visual baselines. The code review runs only when the developer says the
-change touches production code (`touches_production` in its output); a change to config, tooling or
-docs goes straight to the suite. `mode` works as in Fix: `local` merges into the local base and pushes
+tests, no screenshots, no visual baselines. The code review runs when the developer says the change
+touches production code (`touches_production` in its output), or when the branch changes build files or
+dependencies (#578, read from the diff): those are then built too, with `build_command` or the command
+the project's files give, before the suite. With no build command the run says it was not built. A change
+to config, tooling or docs goes straight to the suite. After a merge conflict the suite runs again before
+the merge. `mode` works as in Fix: `local` merges into the local base and pushes
 it, `remote` and `fork` open a PR/MR and wait for its CI.
 
 ## Style (`workflows/style.yaml`)
@@ -1092,7 +1095,9 @@ Code & Build (#282). Formatting only, with no agent: the project's formatter (`f
 JavaScript and TypeScript compare their parsed code before and after, other files their text without
 whitespace and line endings) → the affected tests → merged into the local base and pushed. A proof
 that passes commits the formatter's change (`style: …`); one that fails stops the run as failed and
-names the files: a change of logic is a refactor (the refactor or chore workflow).
+names the files: a change of logic is a refactor (the refactor or chore workflow). When no test ran (no
+tests, or no command to run them) nothing merges by itself: the `not_tested` gate asks you (#578).
+A formatter that changes nothing ends the run there.
 
 ## Sync fork (`workflows/sync-fork.yaml`)
 
@@ -1534,8 +1539,10 @@ the new unit test files on the current code (`green`, `expect: green`) and three
 with their own command (`stable_e2e`, input `e2e_command`, default `npm run test:e2e`). A file that
 passes in one run and fails in another (or only passes when rerun alone) is flaky and goes back to
 the test writer, fixed or dropped (at most `max_rounds`, then a human gate). An answer that lists no
-test file goes back once, then fails. Green and stable: the branch merges into the local base. It
-never pushes, tags or publishes.
+test file goes back once, then fails. Green and stable: the project's whole suite runs once with the new
+tests (`suite`, #578), and only its pass merges the branch into the local base. A failure goes back to
+the test writer; when no test ran (a project with scenarios only), you decide. It never pushes, tags or
+publishes.
 
 ## Refactor (`workflows/refactor.yaml`)
 

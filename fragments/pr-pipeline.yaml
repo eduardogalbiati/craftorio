@@ -135,7 +135,8 @@ steps:
       {% endif %}
       {# #425: the engine checked the run's commits before this turn (wip_guard): no WIP commit is left #}{% if steps.clean_history and steps.clean_history.output and steps.clean_history.output.history and steps.clean_history.output.history.status == 'cleaned' %}The history was just tidied (same tree, clean commits): a PR/MR already open is updated with `git push --force-with-lease`, never a plain force push, with a comment saying the history was tidied.
       {% endif %}
-      {% if vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
+      {% if vars.tested == 'no tests' and steps.suite and steps.suite.output and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }} Say so in the PR/MR body ("Not tested: no test ran"); never write that the tests failed or passed.
+      {% elif vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
       {% elif vars.tested == 'no test command' %}Nothing was tested in this run: the project has no test runner (#81). Say so in the PR/MR body ("Not tested: no test command"); never write that the tests failed or passed.
       {% endif %}
       {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}
@@ -302,7 +303,8 @@ steps:
       {% endif %}
       {# #425: the engine checked the run's commits before this turn (wip_guard): no WIP commit is left #}{% if steps.clean_history and steps.clean_history.output and steps.clean_history.output.history and steps.clean_history.output.history.status == 'cleaned' %}The history was just tidied (same tree, clean commits): a PR/MR already open is updated with `git push --force-with-lease`, never a plain force push, with a comment saying the history was tidied.
       {% endif %}
-      {% if vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
+      {% if vars.tested == 'no tests' and steps.suite and steps.suite.output and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }} Say so in the PR/MR body ("Not tested: no test ran"); never write that the tests failed or passed.
+      {% elif vars.tested == 'no tests' %}Nothing was tested in this run: the project has no tests (#71). Say so in the PR/MR body ("Not tested: the project has no tests"); never write that the tests failed or passed.
       {% elif vars.tested == 'no test command' %}Nothing was tested in this run: the project has no test runner (#81). Say so in the PR/MR body ("Not tested: no test command"); never write that the tests failed or passed.
       {% endif %}
       {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}

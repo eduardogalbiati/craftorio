@@ -1,7 +1,7 @@
 // @ts-check
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
-// `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
+// `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
@@ -22,6 +22,7 @@ const { checksOff } = require('@craftorio/shared/run-inputs');
 const checkStep = require('../check-step');
 const { inputIssueRefs } = require('./closing-issues');
 const {
+  buildChange,
   e2eDue,
   wideChange,
 } = require('../e2e-wide');
@@ -40,6 +41,7 @@ const {
 } = require('../task-list');
 const testIds = require('../test-ids');
 const uiReviewChecks = require('../ui-review-checks');
+const { projectCommands } = require('./project-commands');
 
 // ---------------------------------------------------------------------------
 // Templates and expressions
@@ -157,6 +159,11 @@ tpl.addFilter('e2e_wide', (dir, base) => wideChange(dir, base));
 // #619: whether a green unit suite goes on to the E2E suite (e2e-wide.js e2eDue), for the `when:` of every
 // workflow that changes code and writes no scenario of its own: `inputs | e2e_due(worktree_dir)`
 tpl.addFilter('e2e_due', (inputs, dir) => e2eDue(inputs, dir));
+// #578: whether the checkout changed a build file or a dependency list since the base (e2e-wide.js buildChange; true in
+// doubt), and the command that builds it: the given one, else the one its files say ('' when none: project-commands.js)
+//   when: "worktree_dir | build_change(inputs.base_branch)"   command: "{{ worktree_dir | build_command(inputs.build_command) }}"
+tpl.addFilter('build_change', (dir, base) => buildChange(dir, base));
+tpl.addFilter('build_command', (dir, command) => String(command || '').trim() || (dir && fs.existsSync(String(dir)) ? projectCommands(String(dir)).build_command : ''));
 // the repository's last tags, newest first, one per line; with a `prefix` (#46), only that product's: the prefix, then a number
 tpl.addFilter('git_tags', (dir, n = 5, /** @type {string | null} */ prefix = null) => gitOut(dir, ['tag', '--sort=-creatordate', '--list']).split('\n').filter(Boolean)
   .filter((t) => prefix == null || (t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)))).slice(0, Number(n) || 5).join('\n'));
