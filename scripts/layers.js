@@ -562,6 +562,7 @@ const MODULE_PATHS = {
     'engine/run/pr-evidence.js',
     'engine/run/pr-fix.js',
     'engine/run/pr-footer.js',
+    'engine/run/pr-monitor-seed.js',
     'engine/run/rebase-guard.js',
     'engine/run/resume.js',
     'engine/run/schema-text.js',
