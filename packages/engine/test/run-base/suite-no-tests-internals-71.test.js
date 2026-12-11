@@ -119,7 +119,7 @@ test('#71 fix: verify_failed recommends what its case calls for', () => {
   const gate = workflow('fix').steps.find((s) => s.id === 'verify_failed');
   const say = (key, output) => render(gate[key], { previous_step: 'suite', inputs: {}, vars: {}, steps: { suite: { output } } });
   assert.match(say('recommend', { status: 'blocked', reason: 'no test command: set the workflow\'s test_command input' }), /^reject: .*test_command/);
-  assert.match(say('message', { status: 'not_run', message: 'm' }), /Approve to go on to the verification;/);
+  assert.match(say('message', { status: 'not_run', message: 'm' }), /Approve to go on without tests;/);
   assert.match(say('message', { status: 'fail', message: 'm' }), /Approve to let it land anyway;/);
   assert.equal(say('recommend', { status: 'fail' }).trim(), '');
   assert.match(say('message', { status: 'fail', message: 'm' }), /after the rounds of fixes/);

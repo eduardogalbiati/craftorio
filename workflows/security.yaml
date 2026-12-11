@@ -152,7 +152,7 @@ inputs:
     default: ask
     label: A project with no tests
     options: { continue: Continue, ask: Ask }
-    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on to the verification, reported as not tested (the project has no tests, or no test command)."
+    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on and lands the change, reported as not tested (the project has no tests, or no test command)."
   # the finding's data (security-workflow.js runInputsOf); a secret's value is never an input
   tool:
     label: "Tool"
@@ -897,14 +897,18 @@ steps:
       - when: "approved and inputs.mode != 'local' and inputs.ci != 'pr+release' and (worktree_dir | commits_ahead(inputs.base_branch)) == 0"
         goto: end
         message: "Nothing to merge (already on {{ inputs.base_branch }}): the run's branch has no commit ahead of it."
+      # #573: an Approve after a suite that did not run lands the change marked as not tested (as fix.yaml does)
       - when: "approved and inputs.mode != 'local' and inputs.ci != 'pr+release'"
         goto: pr_open
+        set: { tested: "{{ ('no test command' if steps.suite.output.no_command else 'no tests') if steps.suite.output and steps.suite.output.status == 'not_run' else vars.tested or '' }}" }
       - when: "approved and inputs.mode != 'local'"
         goto: ci
+        set: { tested: "{{ ('no test command' if steps.suite.output.no_command else 'no tests') if steps.suite.output and steps.suite.output.status == 'not_run' else vars.tested or '' }}" }
       - when: "approved"
         merge: local
         goto: push_main
         on_error: resolve_merge
+        set: { tested: "{{ ('no test command' if steps.suite.output.no_command else 'no tests') if steps.suite.output and steps.suite.output.status == 'not_run' else vars.tested or '' }}" }
       - when: "rejected"
         goto: end
         status: failed

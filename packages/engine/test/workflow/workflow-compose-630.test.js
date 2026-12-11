@@ -39,7 +39,7 @@ test('#726 openQuestions\' mode, ci and tests options are the model\'s i18n keys
   const qs = load().openQuestions({});
   const labels = (id) => qs.find((q) => q.id === id).options.map((o) => [o.value, I18n.t(o.label, undefined, 'en')]);
   // #738: the third way of working, Fork + PR
-  assert.deepEqual(labels('mode'), [['local', 'Local: merge, then push main'], ['remote', 'Remote: pull requests'], ['fork', 'Fork + PR: pull requests from your fork']]);
+  assert.deepEqual(labels('mode'), [['local', 'Local: merge, pushed only when you turn it on'], ['remote', 'Remote: pull requests'], ['fork', 'Fork + PR: pull requests from your fork']]);
   assert.deepEqual(labels('ci'), [['none', 'No CI: the local suite only'], ['release', 'On releases only'], ['pr+release', 'On pull requests and releases']]);
   // #844: 'none', no tests found
   assert.deepEqual(labels('tests'), [['unit', 'Unit tests'], ['unit+e2e', 'Unit and E2E'], ['none', 'No tests found']]);

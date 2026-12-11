@@ -40,11 +40,11 @@ async function resumedGate(t, name, gate, suite, stop) {
   return { message: asked.message, told };
 }
 
-test('#71 fix: verify_failed resumed after a suite with nothing to run says Approve goes on to the verification', async (t) => {
+test('#71 fix: verify_failed resumed after a suite with nothing to run says Approve goes on without tests', async (t) => {
   const { message, told } = await resumedGate(t, 'fix', 'verify_failed', NOT_RUN, false);
   assert.match(told, /only the owner answers/);
   assert.match(message, /no tests/i);
-  assert.match(message, /Approve to go on to the verification/);
+  assert.match(message, /Approve to go on without tests/);
   assert.doesNotMatch(message, /after the rounds of fixes/);
 });
 
