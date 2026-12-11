@@ -70,7 +70,7 @@
     return `<div class="pr-monitor-line" data-testid="${esc(testid)}" data-line="${esc(l.key)}"><span class="pr-monitor-label">${esc(l.label)}</span><span class="pill ${TONE_PILL[l.tone] || 'pill-idle'} pr-monitor-value" title="${esc(l.text)}">${esc(l.text)}</span></div>`;
   }
 
-  const title = (state, { release = false } = {}) => t(state === 'merged' ? 'pr_card.title_merged' : state === 'closed' ? 'pr_card.title_closed' : release ? 'engine.release_pr_waiting' : 'pr_card.title');
+  const title = (state, { release = false } = {}) => t(state === 'merged' ? 'pr_card.title_merged' : state === 'closed' ? 'pr_card.title_closed' : release ? 'pr_card.title_release' : 'pr_card.title');
 
   // #810: the card's merge choices (the engine's merge_options, run-pr.js mergeOptions) → its buttons, in order
   // Merge (a merge commit, no question), Merge ignoring protection (names what it ignores, asks first), Close

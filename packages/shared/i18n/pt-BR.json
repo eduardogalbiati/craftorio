@@ -6122,6 +6122,7 @@
   "pr_card.title": "Aguardando o merge",
   "pr_card.title_closed": "Fechado sem merge",
   "pr_card.title_merged": "Merge feito",
+  "pr_card.title_release": "Esperando o time aprovar a versão",
   "pr_card.untrusted": "não confiável (untrusted): sem permissão de escrita",
   "pr_card.waits_for_maintainers": "Aguarda os mantenedores",
   "pr_card.close_kind": "Fechar {kind}",
