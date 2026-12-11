@@ -1,0 +1,124 @@
+// The bar of areas and the menu beside it (#622), for every step file that walks the menu: find the area
+// that holds a screen, open it, then the screen. The menu keeps every area's items in the page and hides the
+// ones of the other areas, so a step that looked a screen up in the whole navigation no longer finds it:
+// it goes through openScreen / findScreen here (one place, so the old menu's names map in one table).
+//
+// The renderer's contract: <nav data-testid="nav-rail" aria-label="Areas">, one icon button per area
+// (data-testid="rail-<area id>", aria-label and title = the area's name; the current area aria-current="true"),
+// then its foot: rail-runs (only while runs are live), rail-oracle, rail-terminals, rail-notices,
+// rail-settings. Beside it <nav data-testid="area-menu" aria-label="<area name>">: a heading, the area's
+// screens as buttons named by their label (the open one aria-current="page") and, in Plan, Build and
+// Understand, the project selector (data-testid="project-selector").
+// Locators are roles and data-testid only (skills/ui-conventions). No test() or describe() here.
+
+const { expect } = require('@playwright/test');
+const { LOAD_TIMEOUT } = require('./run-screen');
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// a menu entry by its label; a count badge may follow it ("Backlog 2", or "Night watch ☾ 0" while a watch is
+// on), and a lab screen's LAB flag (#215, Developer mode on: "Errors LAB")
+const entryName = (name) => new RegExp(`^${escapeRe(name)}(\\s+LAB)?(\\s+(☾\\s+)?\\d+)?(\\s+LAB)?$`);
+const rail = (page) => page.getByTestId('nav-rail');
+const areaMenu = (page) => page.getByTestId('area-menu').filter({ visible: true });
+const railArea = (page, name) => rail(page).getByRole('button', { name, exact: true });
+const areaItem = (page, name) => areaMenu(page).getByRole('button', { name: entryName(name) });
+// the area's screens shown: its buttons but the project selector (a lab screen is hidden out of Developer mode)
+const areaScreens = (page) => areaMenu(page).locator('button:not([data-testid="project-selector"])').filter({ visible: true });
+// the bar's buttons that open a panel, not an area
+const NOT_AREAS = new Set(['rail-runs', 'rail-oracle', 'rail-notices']);
+
+// Names the scenarios gave the old sidebar's entries that are no screen of the new menu, and where they are
+// now (the scenarios keep their words):
+// - { area }: the area's own button in the bar (Home has no menu beside it);
+// - { area, first: true }: the area, then its first screen, whatever the language (Projects → "All
+//   projects", Settings → its first section, General);
+// - { item }: the screen's new label (PRs → "Pull requests", MRs → "Merge requests" on a GitLab project);
+// - { item, tab }: the Workflows screen, then its tab (Definitions, Builder and Pipelines were entries of
+//   the old Workflows group; Runs is a screen of Automation by that name).
+const SIDEBAR_ALIASES = {
+  Home: { area: 'home' },
+  'Início': { area: 'home' },
+  Projects: { area: 'projects', first: true },
+  Projetos: { area: 'projects', first: true },
+  Settings: { area: 'settings', first: true },
+  'Configurações': { area: 'settings', first: true },
+  PRs: { item: 'Pull requests' },
+  MRs: { item: 'Merge requests' },
+  Definitions: { item: 'Workflows', tab: 'Definitions' },
+  Builder: { item: 'Workflows', tab: 'Builder' },
+  Construtor: { item: 'Workflows', tab: 'Construtor' },
+  Pipelines: { item: 'Workflows', tab: 'Pipelines' },
+};
+
+// the bar's areas, top to bottom, by data-testid (rail-home … rail-settings)
+async function areaIds(page) {
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  const ids = await rail(page).locator('button[data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
+  return ids.filter((id) => !NOT_AREAS.has(id));
+}
+
+// opens an area by its button's data-testid and waits for its menu (an area without one, Home or Terminals,
+// may hide it)
+async function showArea(page, id) {
+  const button = rail(page).getByTestId(id);
+  await button.click();
+  const name = await button.getAttribute('aria-label');
+  const menu = page.getByTestId('area-menu');
+  await expect.poll(async () => !(await menu.isVisible()) || (await menu.getAttribute('aria-label')) === name,
+    `the menu beside the bar shows the area "${name}"`).toBe(true);
+}
+
+// the area menu's button of the screen `name`: the area shown first, then each area of the bar in turn
+// (null when no area holds it)
+async function findScreen(page, name) {
+  const ids = await areaIds(page);
+  if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  for (const id of ids) {
+    await showArea(page, id);
+    if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  }
+  return null;
+}
+
+// opens the area that holds the screen, then the screen (SIDEBAR_ALIASES for the old menu's names)
+async function openScreen(page, name) {
+  const alias = SIDEBAR_ALIASES[name] || {};
+  if (alias.area) {
+    await areaIds(page);
+    await showArea(page, `rail-${alias.area}`);
+    if (alias.first) await areaScreens(page).first().click();
+    return;
+  }
+  const target = alias.item || name;
+  const screen = await findScreen(page, target);
+  if (!screen) throw new Error(`no area of the bar holds the screen "${target}"${alias.item ? ` (the old menu's "${name}")` : ''}`);
+  await screen.click();
+  if (alias.tab) await page.getByRole('tablist', { name: 'Workflows', exact: true }).getByRole('tab', { name: alias.tab, exact: true }).click();
+}
+
+// every screen the menu opens: each area of the bar, then each screen of its menu (an area without screens,
+// Home or Terminals, is a screen itself); `check(where)` runs on each, opened. Returns how many it opened.
+async function eachScreen(page, check) {
+  let screens = 0;
+  for (const id of await areaIds(page)) {
+    await showArea(page, id);
+    const items = areaScreens(page);
+    const n = await items.count();
+    if (!n) {
+      screens++;
+      await check(`the area "${id}"`);
+    }
+    for (let i = 0; i < n; i++) {
+      const item = items.nth(i);
+      const name = (await item.innerText()).split('\n')[0].trim();
+      await item.click();
+      screens++;
+      await check(`"${name}" of "${id}"`);
+    }
+  }
+  return screens;
+}
+
+module.exports = {
+  SIDEBAR_ALIASES, areaIds, areaItem, areaMenu, areaScreens, eachScreen, entryName, escapeRe, findScreen, openScreen, rail, railArea, showArea,
+};

@@ -33,8 +33,8 @@ Feature: Menu by the flow
 
   # Assumes a second project can be added to the demo workspace (a project with its own synced backlog).
   # #622: the project selector beside the menu changes the project and keeps the screen; the choice
-  # is kept when the area is opened again and after a reload. The selector is the only one (no second
-  # one in the header).
+  # is kept when the area is opened again and after a reload. It is one choice for the whole app: the
+  # header's project follows it (the header's selector stays for the screens of the other areas).
   @issue-254 @issue-622
   Scenario: Choosing a project beside the menu shows that project's Backlog at once, and the choice is kept
     Given the app is open
@@ -47,6 +47,7 @@ Feature: Menu by the flow
     Then the "Backlog" screen is open in the "Build" area
     And the list shows the issue "Refund a failed payment"
     And the list does not show the issue "Add a /health endpoint"
+    And the header shows the project "billing-service"
     When I open "Usage" in the sidebar
     And I open "Security" in the sidebar
     Then the project beside the menu is "billing-service"
@@ -107,8 +108,10 @@ Feature: Menu by the flow
   # turned on first, as it is off by default.
   # journey (#220), release lane: out of @quarantine, run with CRAFTORIO_E2E_SLOW=1 (release, night);
   # rewritten: the feature run stops at a human gate only in the "Validated" mode
-  @issue-411 @slow
-  Scenario: In a short window with every group open, the runs stay pinned under the menu, and scrolling the menu reaches Settings
+  # #622: no folding groups any more; the longest menu, Settings' (App, Factory, System), overflows the
+  # short window and its last section, About, is reached by scrolling
+  @issue-411 @issue-622 @slow
+  Scenario: In a short window with the longest area menu open, the runs stay pinned under the menu, and scrolling the menu reaches its last screen
     Given the app is open in a 1400x600 window
     And concurrent runs are on
     When I open the Start panel
@@ -118,11 +121,11 @@ Feature: Menu by the flow
     When I start a simulated run with the task "Write the changelog"
     And I click "Pause after current step" on the run
     Then the run's status is "Paused" with the id "paused"
-    When every menu group is open
+    When I open "Settings" in the sidebar
     Then the sidebar lists 2 runs, 1 of them waiting at a gate
     And the sidebar menu is taller than its space and scrolls
     And the runs in the sidebar are in view without scrolling
     And the runs footer is pinned to the bottom of the sidebar
     When I scroll the sidebar menu to its end
-    Then "Settings" in the sidebar is in view above the runs
+    Then "About" in the sidebar is in view above the runs
     And the runs in the sidebar have not moved

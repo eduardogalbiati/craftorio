@@ -178,6 +178,31 @@ test('#794 the count hides when the project chosen has nothing waiting', async (
   assert.equal(shown(page.$(SIDEBAR)), null);
 });
 
+// ---- #622 the count on Automation's button in the bar, seen from every area -----------------------
+
+const RAIL = '[data-testid="rail-automation"] [data-testid="rail-automation-acceptance"]';
+
+test('#622 Automation\'s button in the bar counts the waiting workflows, with Home open (another area)', async () => {
+  const page = await open({ p1: [waiting('flow-alpha'), waiting('flow-beta'), accepted('kept-flow')] });
+  assert.equal(page.run('state.view') === 'workflows', false, 'the Workflows screen was not opened');
+  assert.equal(shown(page.$(RAIL)), '2');
+  const title = titleOf(page, RAIL);
+  assert.equal(title.includes('flow-alpha'), true, title);
+  assert.equal(title.includes('kept-flow'), false, title);
+});
+
+test('#622 the bar\'s count on Automation hides when the project chosen has nothing waiting', async () => {
+  const page = await open({ p1: [waiting('flow-alpha')], p2: [accepted('kept-flow', { projectId: 'p2' })] });
+  assert.equal(shown(page.$(RAIL)), '1', 'p1 first');
+  await chooseProject(page, 'p2');
+  assert.equal(shown(page.$(RAIL)), null);
+});
+
+test('#622 the bar shows no count on Automation when nothing waits', async () => {
+  const page = await open({ p1: NOT_COUNTED });
+  assert.equal(shown(page.$(RAIL)), null);
+});
+
 test('#794 a project change that draws nothing still updates the count', async () => {
   const page = await open({ p1: [waiting('flow-alpha')], p2: [waiting('flow-beta'), waiting('flow-gamma')] });
   assert.equal(shown(page.$(SIDEBAR)), '1', 'p1 first');

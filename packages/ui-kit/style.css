@@ -207,6 +207,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
   background: var(--panel-2); color: var(--text); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
 }
 .rail-count:empty { display: none; }
+.rail-count.warn { background: var(--orange); color: #1a1a1a; } /* #794 workflows waiting for acceptance */
 /* the chosen area's menu beside the bar (.sidebar, width --area-menu-width): its title, the project selector
    (Plan, Build, Understand), its screens */
 .area-menu-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; }
@@ -244,7 +245,6 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .nav-group-items { display: flex; flex-direction: column; gap: 2px; }
-.nav-item[aria-current="page"] { background: rgba(124,156,255,.12); color: var(--text); }
 .nav-item:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .nav-run { border: 1px solid var(--border); }
 .nav-run .status-dot { margin: 0 4px; }

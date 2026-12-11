@@ -81,21 +81,21 @@ The views, the first-run Setup dialog and one folder per screen (the sidebar, ad
   Mind the cascade when moving a rule: the views' stylesheets load after every top-level one, so a
   base rule another top-level file builds on (`.run-gate` under `.run-gate-wide`) stays top level.
   The script calls
-  `registerView({ id, nav: { label, icon, order, title, group, tab }, section, menu, markup, modals, mount, show })`
+  `registerView({ id, nav: { area, label, icon, title, tab, lab }, section, menu, navTab, markup, modals, mount, show })`
   (`view-registry.js`, loaded before `app.js`): `markup` is the screen's whole
   `<section id="view-<id>" class="view hidden">`, added to `main.content`; `modals` its own dialogs,
-  added to the body; `nav` its entry in the sidebar's menu, placed by `order` among the other entries'
-  `data-order` (20 = Home … 130 = AI Arena: pick a free number between two); `mount()` wires its
+  added to the body; `nav` its label, icon and tooltip in its area's menu (its place and order come from
+  `AREAS`, below); `navTab()` the tab it shows, which picks the item lit; `mount()` wires its
   controls once (and adds what `nav` can't: a badge); `show()` runs on each `showView(id)`.
   **The menu is a bar of areas and the chosen area's menu** (#622, replacing the folding groups of #254):
   the thin bar (`#nav-rail`, `data-testid="nav-rail"`, its area buttons in `nav-rail-areas`) holds Home,
   Plan, Build, Understand, Projects, Automation and, at its foot, the live runs (first, so what appears
   and goes moves nothing else), the Oracle, Terminals, the notices and Settings; beside it
-  `.sidebar-menu` (`sidebar-menu`) shows the chosen area's title, the project selector (Plan, Build
-  and Understand) and its screens. **`AREAS` in `packages/ui-kit/nav-groups.js` is the only list** of the
+  the chosen area's menu (`nav.sidebar`, `area-menu`): `.area-menu-head` holds its title and the project
+  selector (Plan, Build and Understand), `.sidebar-menu` (`sidebar-menu`) its screens. **`AREAS` in `packages/ui-kit/nav-groups.js` is the only list** of the
   areas, their screens and their order (a project's tabs under Understand, its settings under Projects,
   Settings' App / Factory / System sections, Automation's Developer-mode group); a view's `nav.area`
-  names its area and nothing else about the menu, `areaOf(view, tab)` finds it, and
+  names its area and nothing else about the menu, `areaOf(view)` finds it, and
   `renderer-nav-areas-622.test.js` fails for a registered view with no place. Sizes are tokens in
   `style.css` (`--rail-width`, `--rail-button`, `--area-menu-width`); names are i18n keys (`nav.area.*`,
   `nav.item.*`). `showView(id)` lights the area of the screen it opens, so deep links, notifications, the

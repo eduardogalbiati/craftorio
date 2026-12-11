@@ -6104,6 +6104,7 @@
   "project.conflict_map": "Mapa de conflitos",
   "project.folder": "pasta",
   "project.health": "Saúde",
+  "project.no_project_chosen": "Escolha um projeto ao lado do menu, ou adicione um em Projetos, para ver as páginas dele.",
   "project.no_workflows_have_run_in_this": "Nenhum workflow foi executado neste projeto ainda.",
   "project.not_found": " (não encontrado)",
   "project.not_pushed": "sem push",

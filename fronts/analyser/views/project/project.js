@@ -429,6 +429,13 @@ function repoLanguageLine(p) {
   return `<p class="small muted" data-testid="project-repo-language">${t('project.repo_language', { language: esc(language), file: '.craftorio/project.yaml' })}</p>`;
 }
 
+// #622: a menu item of Understand or Projects opened before any project is chosen (a new workspace)
+function paintNoProject() {
+  $('#project-head').innerHTML = `<p class="muted" data-testid="project-none">${t('project.no_project_chosen')}</p>`;
+  $('#project-tabs').innerHTML = '';
+  for (const [id] of PV_TABS) $(`#project-panel-${id}`).classList.add('hidden');
+}
+
 function paintProjectHead(pv, p) {
   $('#project-head').innerHTML = `
     <div class="pr-head-info">
@@ -465,7 +472,7 @@ function paintProjectTabs(pv) {
 
 function renderProjectView() {
   const pv = state.pv;
-  if (!pv) return;
+  if (!pv) { paintNoProject(); return; }
   const p = pv.project;
   paintProjectHead(pv, p);
   paintProjectTabs(pv);
@@ -514,10 +521,13 @@ const PROJECT_TAB_PAINTERS = {
   reports(pv) { window.ProjectSeeds?.show(pv.id, $('#project-seeds')); },
   settings(pv, p) {
     // #741: the one editor of the project's own fields (project-settings.js), open the first time the tab shows
-    window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown, section: pv.settingsSection });
-    pv.openSettings = false;
-    pv.settingsSection = null;
-    pv.settingsShown = true;
+    // a fresh page paints before its project is read: the asked section waits for it (#622)
+    if (p) {
+      window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown, section: pv.settingsSection });
+      pv.openSettings = false;
+      pv.settingsSection = null;
+      pv.settingsShown = true;
+    }
     // #487: the Ways of working interview (project-ways-of-working.js)
     const wow = $('#pv-ways-of-working');
     wow.disabled = !p?.exists;
@@ -567,6 +577,7 @@ function onProjectNavClick(e) {
   else if (code) selectCodeView(pv, code.dataset.pvCode);
   else return false;
   renderProjectView();
+  if (typeof paintNav === 'function') paintNav(); // #622: the menu lights the tab's item
   return true;
 }
 
@@ -674,10 +685,18 @@ registerView({
   },
   // opts (#622): a menu item's `tab` (a project tab, or an old name: conflicts) and `section` (of its Settings)
   show(opts) {
-    // the header's project changed while the page was open: the page switches to it
+    // the header's project changed while the page was open: the page switches to it, on the same tab
+    // and Code view (#622: the selector beside the menu stays on the same screen)
     const current = window.CurrentProject?.get();
     const fresh = current && state.pv?.id !== current;
-    if (fresh) state.pv = newProjectPage(current);
+    if (fresh) {
+      const before = state.pv;
+      state.pv = newProjectPage(current);
+      if (before && !opts?.tab) {
+        selectProjectTab(state.pv, before.tab);
+        selectCodeView(state.pv, before.codeView);
+      }
+    }
     if (state.pv && opts?.tab) {
       selectProjectTab(state.pv, opts.tab);
       if (opts.section) { state.pv.openSettings = true; state.pv.settingsSection = opts.section; }

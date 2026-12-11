@@ -6104,6 +6104,7 @@
   "project.conflict_map": "Conflict map",
   "project.folder": "folder",
   "project.health": "Health",
+  "project.no_project_chosen": "Choose a project beside the menu, or add one in Projects, to see its pages.",
   "project.no_workflows_have_run_in_this": "No workflows have run in this project yet.",
   "project.not_found": " (not found)",
   "project.not_pushed": "not pushed",

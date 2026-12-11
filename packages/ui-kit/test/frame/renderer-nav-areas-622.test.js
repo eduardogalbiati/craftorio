@@ -165,6 +165,139 @@ test('showView(\'sessions\') makes Terminals the current area in the bar, and no
   assert.deepEqual(currentRail(app), ['rail-terminals']);
 });
 
+// ---- review of #622: what the first round did not check ---------------------------------------------
+
+// the menu items the page drew (buttons of a view, a tab optional), and the one lit (aria-current page)
+const navButtons = (app) => app.created.filter((el) => el.classList.contains('nav-item') && el.dataset.view);
+const litItem = (app) => navButtons(app)
+  .filter((el) => el.getAttribute('aria-current') === 'page')
+  .map((el) => `${el.dataset.view}${el.dataset.tab ? `:${el.dataset.tab}` : ''}`);
+
+test('right after the start, with no screen opened by hand, Home is the current area and the menu beside the bar is Home\'s', async () => {
+  const app = loadApp();
+  await app.boot();
+  assert.deepEqual(currentRail(app), ['rail-home']);
+  assert.equal(app.el('nav.sidebar').getAttribute('aria-label'), 'Home');
+});
+
+test('a view\'s nav entry names the area that holds it (nav.area is areaOf of its view)', () => {
+  const { areaOf } = navGroups();
+  const app = loadApp();
+  const wrong = navEntries(app.defs)
+    .filter((e) => e.area !== areaOf(e.id))
+    .map((e) => `${e.id}${e.tab ? `:${e.tab}` : ''}: nav.area=${e.area}, areaOf=${areaOf(e.id)}`);
+  assert.deepEqual(wrong, []);
+});
+
+// two projects, the first chosen; the project page's calls answered empty (as the analyser's page tests do)
+const PROJECTS = [
+  { id: 'p1', name: 'Project One', repo: 'https://github.com/o/one', folder: 'C:/work/one', exists: true, isGit: true },
+  { id: 'p2', name: 'Project Two', repo: 'https://github.com/o/two', folder: 'C:/work/two', exists: true, isGit: true },
+];
+async function projectPage(tab) {
+  const app = loadApp({
+    storage: { 'craftorio.currentProject': 'p1' },
+    api: {
+      listProjects: async () => PROJECTS,
+      getSettings: async () => ({ lastProject: 'p1' }),
+      listProjectRuns: async (id) => ({ runs: [], project: PROJECTS.find((p) => p.id === id) || PROJECTS[0], local: null }),
+      getBacklog: async () => ({ platform: 'github', syncedAt: '2026-10-01T00:00:00Z', issues: [], epics: [] }),
+      getRepositoryPerformance: async () => ({ project: { isGit: true }, files: [], conflicts: [] }),
+      envDetails: async () => [],
+      architectureFacts: async () => ({ state: 'ok', model: null }),
+      architectureReport: async () => ({ report: null, findings: [], gone: [] }),
+      listArchitectureReports: async () => [],
+      architectureEstimate: async () => ({ estimate: null }),
+      listSeeds: async () => [],
+    },
+  });
+  await app.boot();
+  app.run(`openProjectView('p1', { tab: '${tab}' })`);
+  await app.settle(20);
+  return app;
+}
+
+test('changing the project on Understand › Security stays on Security: the same screen, its item still lit', async () => {
+  const app = await projectPage('security');
+  assert.deepEqual(litItem(app), ['project:security'], 'Security is lit before the change');
+  app.run("CurrentProject.set('p2')");
+  await app.settle(20);
+  assert.equal(app.state().view, 'project');
+  assert.deepEqual(litItem(app), ['project:security']);
+  assert.deepEqual(currentRail(app), ['rail-understand']);
+});
+
+test('a click on a tab of the project page lights that tab\'s item in Understand\'s menu', async () => {
+  const app = await projectPage('summary');
+  assert.deepEqual(litItem(app), ['project:summary'], 'Summary is lit before the click');
+  const section = app.el('#view-project');
+  const target = app.sandbox.document.createElement('button');
+  target.dataset.pvTab = 'security';
+  const ev = { type: 'click', target, currentTarget: section, preventDefault() {}, stopPropagation() {} };
+  await section.onclick?.(ev);
+  for (const fn of section.listeners.click || []) await fn(ev);
+  await app.settle();
+  assert.equal(app.state().pv?.tab, 'security', 'the click opened the Security tab');
+  assert.deepEqual(litItem(app), ['project:security']);
+});
+
+test('Understand › Security opened before any project is chosen shows the "no project chosen" state and no tab', async () => {
+  const app = loadApp({ api: { listProjects: async () => [], getSettings: async () => ({}) } });
+  await app.boot();
+  app.run("showView('project', { tab: 'security' })");
+  await app.settle(20);
+  assert.equal(app.state().view, 'project');
+  assert.match(String(app.el('#project-head').innerHTML), /data-testid="project-none"/);
+  assert.equal(String(app.el('#project-tabs').innerHTML).trim(), '');
+  assert.deepEqual(currentRail(app), ['rail-understand']);
+});
+
+// the lit item with its Settings section (Projects › How it works, General, Advanced share view and tab)
+const litWithSection = (app) => navButtons(app)
+  .filter((el) => el.getAttribute('aria-current') === 'page')
+  .map((el) => [el.dataset.view, el.dataset.tab, el.dataset.section].filter(Boolean).join(':'));
+
+test('changing the project on Projects › General keeps General: its item lit and its section open', async () => {
+  const app = await projectPage('summary');
+  const general = navButtons(app).find((el) => el.dataset.section === 'general');
+  assert.ok(general, 'no General item in the Projects menu');
+  app.sandbox.__pick622 = general._navItem;
+  app.run('ViewRegistry.openNavItem(__pick622)');
+  await app.settle(20);
+  assert.deepEqual(litWithSection(app), ['project:settings:general'], 'General is lit before the change');
+  app.run("CurrentProject.set('p2')");
+  await app.settle(20);
+  assert.equal(app.state().view, 'project');
+  assert.equal(app.state().pv?.id, 'p2', 'the page follows the project chosen');
+  assert.equal(app.state().pv?.tab, 'settings');
+  assert.deepEqual(litWithSection(app), ['project:settings:general']);
+  assert.deepEqual(currentRail(app), ['rail-projects']);
+  const box = String(app.el('#project-settings-box').innerHTML);
+  const open = /data-testid="project-settings-nav-(\w+)" aria-current="page"/.exec(box)?.[1] ?? null;
+  assert.equal(open, 'general', 'the open section of the project\'s settings');
+});
+
+test('a switch of the interface language repaints the bar\'s names and tooltips, the groups\' titles and the area menu\'s name', async (t) => {
+  const pt = catalog('pt-BR');
+  const key = (id) => areas().find((a) => a.id === id).label;
+  const app = loadApp();
+  t.after(() => app.run("I18n.setLanguage('en')"));
+  await app.boot();
+  app.run("showView('settings')");
+  await app.settle();
+  app.run("I18n.setLanguage('pt-BR'); ViewRegistry.relabelNav()");
+  await app.settle();
+  const plan = railButtons(app).find((el) => testidOf(el) === 'rail-plan');
+  assert.equal(plan?.getAttribute('aria-label'), pt[key('plan')]);
+  assert.equal(plan?.getAttribute('title'), pt[key('plan')]);
+  assert.equal(app.el('nav.sidebar').getAttribute('aria-label'), pt[key('settings')]);
+  const factory = app.created.find((el) => el.classList.contains('nav-group') && el.dataset.group === 'factory');
+  const factoryName = factory?.getAttribute('aria-label');
+  assert.equal(typeof factoryName, 'string', 'no Factory group in the Settings menu');
+  assert.notEqual(factoryName, 'Factory', 'the Factory group\'s title is still in English');
+  assert.ok(Object.values(pt).includes(factoryName), `"${factoryName}" is no pt-BR text`);
+});
+
 test('each area\'s button in the bar has a name (aria-label) and a tooltip (title)', async () => {
   const ids = areas().map((a) => a.id);
   const app = loadApp();

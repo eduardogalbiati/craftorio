@@ -772,7 +772,8 @@
       if (open) box.scrollIntoView?.({ block: 'start' });
       return;
     }
-    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: 'workflows', kind: 'feature' };
+    // another project keeps the open section (#622: the header's project changed on General stays on General)
+    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: cur?.section || 'workflows', kind: 'feature' };
     if (asked) keep.section = asked;
     // saved fields changed (a kind's workflow picked in the list, a save): the workflows and hints are read again
     if (cur?.id === p.id && cur.sig !== sig && loaded?.id === p.id) loaded = null;

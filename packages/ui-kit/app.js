@@ -176,6 +176,7 @@ async function init() {
   // a Run App copy opens on the screen the change is about (#119)
   // (#215, #388: a lab screen while Developer mode is off shows its lab panel, showView)
   if (viewRegistry.has(appInfo.startView)) showView(appInfo.startView);
+  else paintNav(); // #622: the open screen's area and item, before the first click
   PageBoot.run('opened'); // #319: the first-run Setup (setup.js)
   PageBoot.run('ready'); // the Start drawer's CLI status (start-drawer.js loadCliStatus)
 }

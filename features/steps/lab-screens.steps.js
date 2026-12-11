@@ -13,21 +13,21 @@
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
 
+const { findScreen, railArea } = require('../support/area-menu');
+
 const LOAD_TIMEOUT = 30000;
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const navItem = (page, name) => page.getByRole('navigation')
-  .getByRole('button', { name: new RegExp(`^${escapeRe(name)}(\\s+LAB)?(\\s+\\d+)?(\\s+LAB)?$`) });
 
 // a key set to undefined is dropped from settings.json when the launch merges the settings in (JSON.stringify)
 Given('the app is open on a workspace that never turned on Simulation mode nor Developer mode', async ({ e2e }) => {
   await e2e.open({ settings: { simulationMode: undefined, developerMode: undefined } });
-  await expect(navItem(e2e.window, 'Home')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(railArea(e2e.window, 'Home')).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
 // "with a LAB flag": a lab screen in Developer mode; "without" (#351): a regular screen such as Documents,
-// in the sidebar whatever Developer mode, with no LAB flag
+// in the sidebar whatever Developer mode, with no LAB flag. #622: the item is looked up in each area's menu
 Then(/^the sidebar offers "([^"]*)" (with|without) a LAB flag$/, async ({ e2e }, name, withOrWithout) => {
-  const item = navItem(e2e.window, name);
+  const item = await findScreen(e2e.window, name);
+  expect(item, `a screen "${name}" in an area of the bar`).not.toBeNull();
   await expect(item).toBeVisible({ timeout: LOAD_TIMEOUT });
   // the badge's data-testid (LAB_BADGE, packages/ui-kit/view-registry.js)
   const badge = item.getByTestId('nav-lab-badge');

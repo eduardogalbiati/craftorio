@@ -147,13 +147,14 @@ const page = () => {
 // 828 with SecurityFindingState (#597: the finding rules the Security tab and the project grades share);
 // 829 with OracleReadyAnswers (#602: the Oracle's ready answers beside a question);
 // 831 with ProjectBranches and renderHotfixBranches (#611: packages/shared/project-branches.js, the Start panel's hotfix note);
-// 838 with the bar of areas and their menu (#622: view-registry.js draws them, navGroupBox gone)
-test('#246 the whole page runs without errors and adds 838 globals to the window', () => {
+// 838 with the bar of areas and their menu (#622: view-registry.js draws them, navGroupBox gone);
+// 839 with paintNoProject (#622: the project page's state with no project chosen)
+test('#246 the whole page runs without errors and adds 839 globals to the window', () => {
   const full = page();
   assert.equal(full.errors.length, 0, full.errors.map((e) => `${e.script}: ${e.message}`).join('\n'));
   const before = new Set(Object.keys(loadApp({ only: () => false }).sandbox));
   const added = Object.keys(full.sandbox).filter((k) => !before.has(k));
-  assert.equal(added.length, 838);
+  assert.equal(added.length, 839);
 });
 
 for (const [mod, byType] of Object.entries(PAGE_GLOBALS)) {
