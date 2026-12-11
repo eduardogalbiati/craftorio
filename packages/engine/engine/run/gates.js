@@ -31,6 +31,7 @@ const {
   evalExpr,
   render,
 } = require('./templates');
+const { GATE } = require('./field-rules');
 const { parseDuration } = require('./load');
 const { extractJson, validateSchema } = require('./outputs');
 const { pausedError } = require('./resume');
@@ -133,7 +134,20 @@ function gateDependencies(step, ctx) {
 // never a human_edit gate (#647), which only the person ends
 const supervisedGate = (step, exhausted) => step.type === 'human_approval' && (step.kind === 'escalation' || !!exhausted);
 
+const stepAgentLabel = (s) => (s.agents ? s.agents.join(' · ') : s.agent || null);
+
 const methods = {
+  // A step's visit starts (runStep): counted and recorded → the gate a recovery kept open (#451: the visit its log
+  // started goes on, no second step.started), else null
+  startVisit(step, st) {
+    st.visits++;
+    st.firstVisitAt ??= Date.now();
+    this.noteRecoveredVisit(); // #10
+    const restored = GATE.includes(step.type) ? this.takeRestoredGate(step.id) : null;
+    if (!restored) this.emitEvent('step.started', { step_id: step.id, visit: st.visits, iteration: st.iteration, step_type: step.type || 'agent', agent: stepAgentLabel(step) });
+    return restored;
+  },
+
   // A gate step's visit (runStep, packages/engine/engine/workflow.js): `kind: escalation`, or a gate an exhausted loop
   // leads to: the supervisor on call tries first; else the gate opens with its diagnosis or the answer it may not take
   // alone (#124). A decision gate: it may only send the run back. A human_edit gate (#647) is the person's.
@@ -664,4 +678,5 @@ const methods = {
 module.exports = {
   answerEnds,
   methods,
+  stepAgentLabel,
 };

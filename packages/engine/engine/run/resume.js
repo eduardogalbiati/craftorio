@@ -342,6 +342,7 @@ const methods = {
       // #233: the CLI's running total of that conversation, so its next turn costs only its own part
       if (!this.machine.simulated && s.providerSessionId && s.cliTotalUsd != null) seedClaudeTotal(s.providerSessionId, s.cliTotalUsd);
     }
+    this.seedChecksWait(events);
     for (const ev of events) if (ev.type !== 'session.stream') this.trail.apply(ev);
     this.slotAsks = slotAsksFromEvents(events); // #645: its place in the line of the machine's suite slot
     Object.assign(this, { seq: state.seq, nSession: state.nSession, nApproval: state.nApproval, prevStepId: state.lastFinished });
@@ -350,6 +351,13 @@ const methods = {
     // #809: recovered in its PR monitor: it holds no run slot from the start (another recovered run may
     // start before its first read), with its last card and when it last changed
     if (this.wf.steps.find((s) => s.id === state.nextStep)?.type === 'pr_monitor') Object.assign(this, prMonitorSeed(events, state.nextStep));
+  },
+
+  // #646: a run that waited for its pull request's checks still says since when (wait-probe.js noteChecksWait)
+  seedChecksWait(events) {
+    const read = events.findLast((e) => ['step.probe', 'step.started', 'step.finished'].includes(e.type));
+    const st = read?.type === 'step.probe' && read.since ? this.ctx.steps[read.step_id] : null;
+    if (st) st.checksWait = { since: Date.parse(read.since) };
   },
 
   // #607: the start of a recovered run: `run.recovered` (never a second workflow.started: the run is

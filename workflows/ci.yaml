@@ -411,6 +411,14 @@ steps:
       {% if steps.ci.output and steps.ci.output.ci_status == 'untested' %}{% filter translated('engine.ci_gate_untested', { url: steps.ci.output.pr_url }) %}CI did not run on {{ steps.ci.output.pr_url }}: the repository's CI does not run on pull requests, so the pipeline change is not proven on the platform.{% endfilter %}
       {% filter translated('engine.ci_gate_untested_choices') %}Approve to go on to the release gate without CI proof; reject to stop the run as failed
       (the branch and the PR/MR keep the work).{% endfilter %}
+      {% elif steps.ci.output and steps.ci.output.pr_url and steps.ci.output.checks_not_started %}{% filter translated('engine.ci_failed_not_started', { url: steps.ci.output.pr_url, reason: steps.ci.output.failure_log }) %}No check started on {{ steps.ci.output.pr_url }}: nothing is red.
+      {{ steps.ci.output.failure_log }}{% endfilter %}
+      {% filter translated('engine.ci_failed_pr_choices') %}Approve to check CI again (after a re-run or a fix of yours); reject to stop the run as failed
+      (the branch and the PR/MR keep the work).{% endfilter %}
+      {% elif steps.ci.output and steps.ci.output.pr_url and steps.ci.output.ci_status == 'pending' %}{% set none_reported = '(none reported)' | translated('engine.ci_failed_none_reported') %}{% filter translated('engine.ci_failed_no_answer', { url: steps.ci.output.pr_url, reason: steps.ci.lastRead or none_reported }) %}The run could not follow the checks of {{ steps.ci.output.pr_url }}; it does not know whether they passed.
+      Last read: {{ steps.ci.lastRead or none_reported }}{% endfilter %}
+      {% filter translated('engine.ci_failed_pr_choices') %}Approve to check CI again (after a re-run or a fix of yours); reject to stop the run as failed
+      (the branch and the PR/MR keep the work).{% endfilter %}
       {% elif steps.ci.output and steps.ci.output.pr_url %}{% set none_reported = '(none reported)' | translated('engine.ci_failed_none_reported') %}{% filter translated('engine.ci_failed_pr', { url: steps.ci.output.pr_url, status: steps.ci.output.ci_status, error: steps.ci.output.failure_log or none_reported }) %}CI on {{ steps.ci.output.pr_url }} did not pass (status: {{ steps.ci.output.ci_status }}).
       Last error: {{ steps.ci.output.failure_log or none_reported }}{% endfilter %}
       {% filter translated('engine.ci_failed_pr_choices') %}Approve to check CI again (after a re-run or a fix of yours); reject to stop the run as failed

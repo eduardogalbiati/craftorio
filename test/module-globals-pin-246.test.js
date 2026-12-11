@@ -151,12 +151,13 @@ const page = () => {
 // 840 with the bar of areas and their menu (#622: view-registry.js draws them, navGroupBox gone);
 // 841 with paintNoProject (#622: the project page's state with no project chosen);
 // 838 once the old dialog left (#607: the ProjectWizard* globals out, the ProjectImport* parts in)
-test('#246 the whole page runs without errors and adds 838 globals to the window', () => {
+// 839 with runWaitText (#646: the run's header says what it waits for and since when)
+test('#246 the whole page runs without errors and adds 839 globals to the window', () => {
   const full = page();
   assert.equal(full.errors.length, 0, full.errors.map((e) => `${e.script}: ${e.message}`).join('\n'));
   const before = new Set(Object.keys(loadApp({ only: () => false }).sandbox));
   const added = Object.keys(full.sandbox).filter((k) => !before.has(k));
-  assert.equal(added.length, 838);
+  assert.equal(added.length, 839);
 });
 
 for (const [mod, byType] of Object.entries(PAGE_GLOBALS)) {

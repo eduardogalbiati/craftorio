@@ -115,6 +115,8 @@ steps:
       description: "{% set dev = steps | developer_output %}{% set branch = run_branch or dev.branch %}CI green on the PR/MR for branch {{ branch }}"
       until: "output.ci_status == 'success' or output.ci_status == 'untested'"
       on_exhausted: ci_failed
+    # #646: checks that are queued or running, or a pushed correction's, are waited for with no end: the hour counts only
+    # while the run cannot read them, or a red it handed over gets no push (transitions.js loopWait)
     loop:
       interval: 1m
       max_duration: 1h
@@ -288,26 +290,52 @@ steps:
         max_visits: 5
         on_exhausted: ci_failed
 
+  # #646: the question is about the commit the run last read, and it says which of these happened: a red (after how many
+  # corrections, what each one did), no check that ever started (output.checks_not_started), or checks the run could not
+  # follow (ci_status still pending: nothing is known to be red). Its first answer calls the developer with the person's
+  # text, gives ci its corrections back (reset_visits) and waits for the new commit's checks (workflow.js runStep).
   ci_failed:
     type: human_approval
-    recommend: "reject: {% filter translated('engine.pr_pipeline_ci_failed_recommend') %}CI is red on the PR; look at the failing checks.{% endfilter %}"
+    recommend: "{% if steps.ci.output.ci_status == 'failed' and steps.ci.output.failure_class != 'infra' and not steps.ci.output.checks_not_started %}correct: {% filter translated('engine.pr_pipeline_ci_failed_recommend') %}CI is red on the PR; look at the failing checks.{% endfilter %}{% else %}retry: {% filter translated('engine.ci_failed_recommend_retry') %}no code change fixes this; look at the platform first, then check again.{% endfilter %}{% endif %}"
     kind: escalation   # the supervisor on call tries first
     display: CI failed
+    feedback: { label: "What to correct (required with \"Correct it like this\")", label_key: engine.ci_failed_feedback }
+    choices:
+      - { id: correct, label: "Correct it like this", label_key: engine.ci_failed_correct, help: "The developer gets your text and corrects it; the run waits for the new checks and may correct by itself again.", help_key: engine.ci_failed_correct_help, feedback_required: true }
+      - { id: retry,   label: "Check again", label_key: engine.ci_failed_retry, help: "The run reads the checks again, or tries again to open the pull request, after you fixed what stopped it (a re-run on the platform, git's credentials).", help_key: engine.ci_failed_retry_help }
+      - { id: stop,    label: "Stop the run as failed (branch kept to resume)", label_key: engine.merge_blocked_stop, help: "Ends the run as failed; the branch and the PR/MR keep the work.", help_key: engine.ci_failed_stop_help }
     # #79: with no PR/MR opened (a push refused, no credentials) the message says so, never an empty link.
     # #110: in the interface language (engine.ci_failed_*); what CI or git said stays as it came.
     message: |
-      {% if steps.ci.output.pr_url %}{% set none_reported = '(none reported)' | translated('engine.ci_failed_none_reported') %}{% filter translated('engine.ci_failed_pr', { url: steps.ci.output.pr_url, status: steps.ci.output.ci_status, error: steps.ci.output.failure_log or none_reported }) %}CI on {{ steps.ci.output.pr_url }} did not pass (status: {{ steps.ci.output.ci_status }}).
-      Last error: {{ steps.ci.output.failure_log or none_reported }}{% endfilter %}
-      {% filter translated('engine.ci_failed_pr_choices') %}Approve to check CI again (after a re-run or a fix of yours); reject to stop the run as failed
-      (the branch and the PR/MR keep the work).{% endfilter %}
-      {% else %}{% set no_reason = '(no reason reported)' | translated('engine.ci_failed_no_reason') %}{% filter translated('engine.ci_failed_no_pr', { reason: steps.ci.output.failure_log or no_reason }) %}CI failed: no PR was opened: {{ steps.ci.output.failure_log or no_reason }}{% endfilter %}
-      {% filter translated('engine.ci_failed_no_pr_choices') %}Approve to try again (after fixing what stopped it, e.g. git's credentials: `gh auth setup-git` on GitHub); reject to stop
-      the run as failed (the run's branch keeps the work).{% endfilter %}
+      {% set ci = steps.ci.output %}{% if ci.pr_url %}{% set none_reported = '(none reported)' | translated('engine.ci_failed_none_reported') %}{% if ci.checks_not_started %}{% filter translated('engine.ci_failed_not_started', { url: ci.pr_url, reason: ci.failure_log or none_reported }) %}No check started on {{ ci.pr_url }}: nothing is red.
+      {{ ci.failure_log or none_reported }}{% endfilter %}
+      {% elif ci.ci_status == 'pending' %}{% filter translated('engine.ci_failed_no_answer', { url: ci.pr_url, reason: steps.ci.lastRead or none_reported }) %}The run could not follow the checks of {{ ci.pr_url }}; it does not know whether they passed.
+      Last read: {{ steps.ci.lastRead or none_reported }}{% endfilter %}
+      {% else %}{% set tried = steps.ci.corrections or [] %}{% if steps.ci.limitReached %}{% set count = (tried | length) or steps.ci.limitReached %}{% filter translated('engine.ci_failed_limit', { count: count }) %}CI is still red after {{ count }} corrections, the limit.{% endfilter %}
+      {% endif %}{% filter translated('engine.ci_failed_pr', { url: ci.pr_url, status: ci.ci_status, error: ci.failure_log or none_reported }) %}CI on {{ ci.pr_url }} did not pass (status: {{ ci.ci_status }}).
+      Last error: {{ ci.failure_log or none_reported }}{% endfilter %}
+      {% if steps.ci.limitReached %}{% for report in tried %}{% filter translated('engine.ci_failed_tried', { n: loop.index, report: report or none_reported }) %}Correction {{ loop.index }}: {{ report or none_reported }}{% endfilter %}
+      {% endfor %}{% endif %}{% endif %}{% if steps.ci.probeHead %}{% filter translated('engine.ci_failed_commit', { commit: steps.ci.probeHead }) %}Commit: {{ steps.ci.probeHead }}{% endfilter %}
+      {% endif %}{% else %}{% set no_reason = '(no reason reported)' | translated('engine.ci_failed_no_reason') %}{% filter translated('engine.ci_failed_no_pr', { reason: ci.failure_log or no_reason }) %}CI failed: no PR was opened: {{ ci.failure_log or no_reason }}{% endfilter %}
       {% endif %}
     transitions:
-      - when: "approved"
+      - when: "choice == 'correct'"
+        delegate:
+          agent: developer
+          prompt: |
+            {% set dev = steps | developer_output %}{% set branch = run_branch or dev.branch %}The run asked the owner about the CI of PR/MR {{ steps.ci.output.pr_url or '(none opened yet)' }}{% if steps.ci.output.failure_log %}. What it last said:
+            {{ steps.ci.output.failure_log }}{% endif %}
+
+            The owner asks you to correct it like this:
+            {{ output.feedback }}
+
+            Do it on branch `{{ branch }}`, check it with a focused test,
+            commit, then `git push`, and report the commit hash.
+        reset_visits: ci
         goto: ci
-      - when: "rejected"
+      - when: "choice == 'retry'"
+        goto: ci
+      - when: "choice == 'stop'"
         goto: end
         status: failed
 

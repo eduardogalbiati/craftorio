@@ -306,6 +306,8 @@
     entry('steps[].skip.message', 'all', 'text', 'skip.message must be a string (a template).', { template: true }),
     entry('steps[].transitions[].set', 'all', 'map', 'transition set must be a map of run variables.'),
     entry('steps[].transitions[].status', 'all', 'one of', `transition status must be one of ${END_STATUSES.join(', ')}.`, { values: END_STATUSES }),
+    // #646: the step whose counted visits (max_visits) start over, e.g. ci's corrections after the person's own instruction
+    entry('steps[].transitions[].reset_visits', 'all', 'non-blank text', 'transition reset_visits must be the id of a step.'),
     // #208: why the run goes on or ends (a log line; the end message of a failed end)
     entry('steps[].transitions[].message', 'all', 'non-blank value', 'transition message must be a non-blank text.', { template: true }),
     // #548: the tasks a partial end leaves undone (a template, one task per line), kept on the run's end

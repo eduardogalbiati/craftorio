@@ -103,7 +103,7 @@ const prAutoMergeMethods = {
     const head = card.head || null;
     if (head && this.autoMergeFixedHead === head) return null; // this head already had its round
     const round = (this.prFixRounds || 0) + 1;
-    if (round > MAX_FIX_ROUNDS) {
+    if (round - (this.prFixRoundsBack || 0) > MAX_FIX_ROUNDS) {
       this.emitEvent('log', { level: 'info', step_id: step.id, message: `Auto-merge: ${reason}; no fix round sent: the run already took ${MAX_FIX_ROUNDS} fix rounds. It keeps waiting for the merge.` });
       return null;
     }

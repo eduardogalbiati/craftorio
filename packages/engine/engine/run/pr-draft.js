@@ -141,7 +141,7 @@ const prDraftMethods = {
     const none = !r.ci?.status || r.ci.status === 'none';
     if (none) this.draftNoCheckSince = this.draftNoCheckSince || Date.now();
     else this.draftNoCheckSince = null;
-    const givenUp = r.ci?.status === 'failed' && (this.prFixRounds || 0) >= MAX_FIX_ROUNDS;
+    const givenUp = r.ci?.status === 'failed' && (this.prFixRounds || 0) - (this.prFixRoundsBack || 0) >= MAX_FIX_ROUNDS;
     return decideDraftPr(r, { ciOnPrs, waitedMs: none ? Date.now() - this.draftNoCheckSince : 0, givenUp });
   },
 

@@ -127,7 +127,7 @@
  * @typedef {EventEnvelope & { type: 'step.finished', step_id: string, visit: number, iteration: number, output: any, duration_ms: number, error?: true, probe?: object }} StepFinishedEvent
  * @typedef {EventEnvelope & { type: 'step.transition', from: string, to: string, when: string, status?: string }} StepTransitionEvent
  * @typedef {EventEnvelope & { type: 'step.goal', step_id: string, goal: string, met: boolean, iteration: number }} StepGoalEvent
- * @typedef {EventEnvelope & { type: 'step.probe', step_id: string, probe: string, target: string, state: string, detail: string, action: string, iteration?: number, polls?: number, reason?: string, reason_key?: string | null, wake?: boolean, draft?: true }} StepProbeEvent
+ * @typedef {EventEnvelope & { type: 'step.probe', step_id: string, probe: string, target: string, state: string, detail: string, action: string, iteration?: number, polls?: number, reason?: string, reason_key?: string | null, wake?: boolean, draft?: true, since?: string }} StepProbeEvent
  * @typedef {EventEnvelope & { type: 'step.waiting', step_id: string, until: string, interval_ms: number }} StepWaitingEvent
  * @typedef {EventEnvelope & { type: 'action.executed', command: string, output: string, skipped?: true, exit_code?: number }} ActionExecutedEvent
  * @typedef {EventEnvelope & { type: 'release.shipped', tag: string, base: string, commit: string, pushed: boolean, commits: number, issues: object[] }} ReleaseShippedEvent
@@ -279,6 +279,7 @@
  * @property {{ name?: string, max_iterations?: number, on_exhausted?: string }} [loop]
  * @property {number} [max_visits]
  * @property {string} [visits_per] a template max_visits counts per value of, e.g. the commit a rebase replays (issue 252)
+ * @property {string} [reset_visits] the step whose counted visits start over (issue 646)
  * @property {string} [on_exhausted]
  * @property {string} [on_error]
  * @property {string[]} [recover]

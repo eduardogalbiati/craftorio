@@ -19,11 +19,21 @@ function renderRunTabRow() {
   pill.className = `pill pill-${waiting ? 'warn' : st}`;
   pill.dataset.status = waiting ? 'waiting' : st;
   // #184: a step that names its wait (ci polling a PR with no check yet) says it instead of "Running"
-  const wait = st === 'running' && !waiting && !v?.past ? v?.trail?.steps?.at(-1)?.wait : null;
-  pill.textContent = wait ? t(wait) : StatusPill.statusLabel(st, { waiting });
+  const last = st === 'running' && !waiting && !v?.past ? v?.trail?.steps?.at(-1) : null;
+  pill.textContent = last?.wait ? runWaitText(last) : StatusPill.statusLabel(st, { waiting });
   $('#run-screen-id').textContent = r?.id || '';
   renderRunControls(r);
   renderRunProgressRow(v);
+}
+
+// #646: what a step waits for and, once the engine says it, since when ("the PR's checks are running, since 13:41";
+// with the date when it began on another day)
+function runWaitText({ wait, waitSince }) {
+  const at = waitSince ? new Date(waitSince) : null;
+  if (!at || Number.isNaN(at.getTime())) return t(wait);
+  const day = (d) => d.toLocaleDateString(uiLocale(), { timeZone: TimeZone.current() });
+  const time = at.toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', timeZone: TimeZone.current() });
+  return t('run.wait_since', { what: t(wait), time: day(at) === day(new Date()) ? time : `${day(at)} ${time}` });
 }
 
 // #423: a live run that only waits holds no run slot ("Waiting · out of the queue"): at an open human gate, or in its
@@ -99,7 +109,7 @@ function runStationsHtml(v) {
   const stepNames = window.runStepNames?.(v.run) ?? v.run?.stepNames;
   const nameOf = (st) => (st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, stepNames));
   // #621: while a station waits on its PR's checks, it says the PR is a draft when the engine's last read said so
-  const waitText = (st) => (st.draft ? `${t(st.wait)} · ${t('run.pr_draft_testing')}` : t(st.wait));
+  const waitText = (st) => (st.draft ? `${runWaitText(st)} · ${t('run.pr_draft_testing')}` : runWaitText(st));
   return list.map((st) => {
     const name = nameOf(st);
     const pill = RUN_STATION_PILL[st.state];

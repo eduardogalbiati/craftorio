@@ -154,7 +154,9 @@ const gateHint = '     waiting for approval: this terminal owns the run, so the 
 const t = () => new Date().toLocaleTimeString('en-US');
 const short = (s, n = 160) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
 // --auto-approve: with choices, the first option; an agent's question (#567), the agent's default
-const autoAnswer = (ev) => (ev.choices ? (ev.by === 'agent' && ev.default) || ev.choices[0].id : true);
+// (#646: the first one that needs no text: a choice with feedback_required is refused without it)
+const firstChoice = (choices) => (choices.find((c) => !c.feedback_required) || choices[0]).id;
+const autoAnswer = (ev) => (ev.choices ? (ev.by === 'agent' && ev.default) || firstChoice(ev.choices) : true);
 
 run.on('event', (ev) => {
   rec.write(ev);
@@ -211,7 +213,7 @@ run.on('child', function followChild(child) {
     if (ev.type === 'step.started') console.log(`${t()}   ${tag} ▶ ${ev.step_id}`);
     if (ev.type === 'approval.requested') {
       console.log(`${t()}   ${tag} ? ${short(ev.message, 200)}`);
-      if (args.autoApprove) setTimeout(() => child.resolveApproval(ev.approval_id, ev.choices ? ev.choices[0].id : true, 'auto'), 200);
+      if (args.autoApprove) setTimeout(() => child.resolveApproval(ev.approval_id, ev.choices ? firstChoice(ev.choices) : true, 'auto'), 200);
       else console.log(gateHint);
     }
     if (ev.type === 'workflow.finished') {

@@ -975,7 +975,7 @@ can change the outcome:
 |---|---|
 | `test_failed`, `verify_failed` | continue anyway / stop (`failed`) |
 | `build_failed` (also reached at once by an `infra` build failure, e.g. a file locked by a running process) | continue to verification anyway / build again (after fixing the environment) / stop (`failed`) |
-| `ci_failed` | one more fix round by the developer / check CI again (stuck or flaky pipeline) / stop (`failed`) |
+| `ci_failed` | correct it like this (your text goes to the developer, and the step gets its five corrections back) / check again / stop (`failed`) |
 | `preview_failed` | publish the same commit again (infrastructure) / send it to the developer (then CI, PR check, preview) / stop (`failed`) |
 | `merge_failed` (a merge that failed for another reason than a conflict, a blocked developer, or 2 conflict rounds) | merge now (checked right before) / send it to the developer to resolve / stop (`failed`) |
 | `deploy_failed` (after the merge) | new development cycle / track the deploy again (after re-running it yourself) / stop (`failed`) |
@@ -983,6 +983,13 @@ can change the outcome:
 
 Once a fix loop reaches its limit the engine goes to the gate without asking for yet another fix,
 and a gate never re-runs the same failed thing as the only way forward.
+
+Waiting for a pull request's checks has no time limit (#646): while a check is queued or running, or a
+pushed correction waits for its own, the run goes on waiting without an agent, and the Run screen says
+what it waits for and since when. `ci_failed` opens for a red that five corrections did not fix (it
+says what each one did), for checks that never started and for checks the run could not read for an
+hour; only the first is called a CI that did not pass. Checks that stay queued for an hour with
+nothing moving are reported in the run with their link, and the wait goes on.
 
 A suite red only outside the change (#396): every counted failure of the suite says whether it is
 **in the change** (its test file is changed or reaches a changed file through the import graph) or
@@ -1048,7 +1055,8 @@ wait:
   grace: 10m                               # no check registered this long after the agent's last turn: ask it
 ```
 
-- `pr_checks`: running checks → poll again; a failed check, a conflict with the base, a merged or
+- `pr_checks`: running checks → poll again, with no time limit (#646: `loop.max_duration` counts only
+  while the checks cannot be read, or a failure handed to the agent gets no push); a failed check, a conflict with the base, a merged or
   closed PR/MR, an unknown state → the agent; all passed → `output` (or the agent without it).
 - `pr_changes`: the agent is called again only when the PR/MR changed since its last turn (head
   commit, comments, reviews, review decision, checks, mergeability).
@@ -2889,6 +2897,8 @@ transitions:
 - `visits_per: "<template>"` (#252) counts `max_visits` per value of the template, rendered over the
   step's output: feature's `resolve_merge` hands a test conflict to the test writer at most twice per
   commit the rebase replays (`visits_per: "{{ output.rebase_commit }}"`), not twice per rebase.
+- `reset_visits: <step>` (#646) starts that step's `max_visits` counts over when the transition is taken:
+  `ci_failed`'s "Correct it like this" gives `ci` its five corrections back.
 
 ### Step groups: progress in the runs list
 
