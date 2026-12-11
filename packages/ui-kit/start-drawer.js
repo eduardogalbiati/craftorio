@@ -12,7 +12,7 @@
 // instead of the ChainPicker, and Start calls api.runPipeline.
 // An analysis workflow (ANALYSIS_WORKFLOWS, analyze-project.yaml, #378/#631) shows its model turn's
 // estimate from api.architectureEstimate (#wf-estimate) before the start; #846: its Start is refused
-// (#start-error) while the project's onboarding still runs (window.ProjectWizard.analyzing, the build front).
+// (#start-error) while the project's onboarding still runs (window.ProjectImportTray.analyzing, the build front).
 // #50: #start-checks (start-check-commands) shows, for a workflow with a check_command and a project, the rule checks
 // the run will use: the Check command field's, else those found in the project; `data-state="off"` when off.
 // #611: #start-hotfix-branches (renderHotfixBranches) says where an urgent fix of a two-branch project goes:
@@ -500,7 +500,7 @@ async function startRun({ keepOpen = false, baseChoice = null } = {}) {
   if (pathKeys.some((k) => wf.inputs[k].required !== false) && !project) return ($('#start-error').textContent = t('start_drawer.select_a_project_its_folder_is'));
   if (project && !project.exists) return ($('#start-error').textContent = t('start_drawer.the_project_folder_does_not_exist', { folder: project.folder }));
   // #846: the project's onboarding still clones or analyses it (the Imports tray): a second paid analysis is refused
-  if (project && window.ProjectWizard?.analyzing?.(project.id) && ANALYSIS_WORKFLOWS.includes(wf.file)) return ($('#start-error').textContent = t('start_drawer.analysis_already_running', { project: project.name }));
+  if (project && window.ProjectImportTray?.analyzing?.(project.id) && ANALYSIS_WORKFLOWS.includes(wf.file)) return ($('#start-error').textContent = t('start_drawer.analysis_already_running', { project: project.name }));
 
   const inputs = readInputs();
   // the main field is not remembered: the next run starts from an empty task
@@ -553,7 +553,7 @@ function initStartDrawer() {
   // #611: the Mode pills, the Hotfix switch and the branch fields change where an urgent fix goes
   $('#drawer').addEventListener('change', renderHotfixBranches);
   $('#drawer').addEventListener('input', renderHotfixBranches);
-  $('#btn-drawer-new-project').onclick = () => window.Actions.call('openProjectWizard'); // #741: the wizard only
+  $('#btn-drawer-new-project').onclick = () => window.Actions.call('openProjectWizard'); // #741: the project import only
   $('#btn-start').onclick = () => startRun();
   $('#btn-start-another').onclick = () => startRun({ keepOpen: true });
 }

@@ -2,7 +2,7 @@
 // (#header-project) and remembered. The Backlog, the Roadmap, Analytics and the Product Owner read
 // it (window.CurrentProject.get()); choosing another opens the current screen again for it. The
 // default is the last one chosen, else the last a run used (settings.lastProject), else the first
-// with a repository. "New project…" opens the new-project wizard (#741: openProjectWizard, project-wizard.js).
+// with a repository. "New project…" opens the project import (#741: openProjectWizard, project-import.js).
 // Uses app.js globals at call time (esc, state, showView).
 // Browser: window.CurrentProject; Node: module.exports (pickDefault, for a test).
 (function (root) {
@@ -61,7 +61,7 @@
     if (e.target.value !== NEW) { set(e.target.value); return; }
     // the selector keeps the current project; the new one is chosen once it is created
     render();
-    window.Actions.call('openProjectWizard'); // #741: creating a project is the wizard only
+    window.Actions.call('openProjectWizard'); // #741: creating a project is the import only
   };
 
   // #671 the header's project, also before the app's start has listed the projects (a screen opened

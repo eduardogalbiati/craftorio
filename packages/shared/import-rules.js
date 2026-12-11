@@ -12,7 +12,7 @@
 //   sentence } the ones advised against (recommend, never lock); a hidden question keeps its recommended option,
 //   which later rules read, and the person's answer to it is ignored, as is an answer that is unavailable; facts may
 //   carry the names the texts show (repo, platform, n, file, testFile, previewFile, day, ciName, next; the branches
-//   from releaseBranch and baseBranch);
+//   from releaseBranch and baseBranch, {test} from `test` when given: a work branch the person picked, production's too);
 // - view(facts, answers, lang?) → { <id>: { title, short?, name?, options: [{ id, icon?, label, line?, usualName?,
 //   now? }], recommended: { id, reason } } }: the texts of each question, its variants applied, only the options
 //   that exist for the project (the question component's spec, ui-kit question.js);
@@ -107,6 +107,7 @@
     for (const key of data().EXAMPLE_NAMES) if (known(f[key])) names[key] = f[key];
     if (known(f.releaseBranch)) names.main = f.releaseBranch;
     if (known(f.baseBranch) && f.baseBranch !== names.main) names.test = f.baseBranch;
+    if (known(f.test)) names.test = f.test;
     return names;
   }
 

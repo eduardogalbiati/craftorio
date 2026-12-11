@@ -23,7 +23,7 @@
 //   codes of a failed job the engine knows (failureOf in project-onboarding.js) and the wizard words; jobFailure(job,
 //   noReason) its words as { key, params }; CLONED (the statuses with the clone there), ONBOARDING_JOBS (the
 //   analysis jobs) and forkPending(state) (#738: a fork offer waiting) are the wizard's and #606's import's one rule;
-// - #606 IMPORT_STEPS: the new import's saved steps (reading, understood); SAVED_STEPS (STEPS' ids and them) is what the engine's saveWizard takes;
+// - #606 IMPORT_STEPS: the project import's saved steps (#607: its questions, import-rules.js's ids with a screen, and "All right?", summary); SAVED_STEPS (STEPS' ids and them) is what the engine's saveWizard takes;
 // - costSummary(analyses): { total, parts: [{ id, estimate }], unknown: [id] } for the checked
 //   [{ id, estimate, checked }]; a missing estimate is null (unknown), never $0;
 // - repoNameFromUrl(url): the clone's folder name under <workspace>/repos, owner-repo (the engine's
@@ -263,8 +263,8 @@
   const CLONED = ['ready', 'analyzing', 'analyzed'];
   const ONBOARDING_JOBS = ['facts', 'profile', 'projectMap'];
   const forkPending = (o) => ['suggested', 'failed'].includes(o?.fork?.status);
-  // #606: the new import's own saved steps (saveWizard takes them besides STEPS' ids)
-  const IMPORT_STEPS = ['reading', 'understood'];
+  // #606, #607: the import's own saved steps, in order (saveWizard takes them besides STEPS' ids, a project left before)
+  const IMPORT_STEPS = ['reading', 'understood', 'source', 'changes', 'test_environment', 'delivery', 'when_release', 'ai_merge', 'summary'];
   const SAVED_STEPS = [...STEPS.map((x) => x.id), ...IMPORT_STEPS];
 
   function workflowsColumnState(/** @type {{ mode?: string, profileJob?: any }} */ { mode, profileJob } = {}) {

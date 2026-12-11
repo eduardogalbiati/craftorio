@@ -369,7 +369,7 @@
         "packages/ui-kit/term-dock.js",
         "packages/ui-kit/usage-widget.js",
         "packages/ui-kit/workflow-inputs.*",
-        "packages/ui-kit/workflow-tiles.js",
+        "packages/ui-kit/workflow-tiles.*",
         "packages/ui-kit/workflows-acceptance.js"
       ],
       "globals": [
@@ -945,21 +945,22 @@
       ],
       "tests": "fronts/build/test/project-wizard",
       "namespaces": [
-        "backlog",
         "onboarding",
+        "project_import",
+        "question",
         "ways_of_working"
       ],
       "files": [
-        "fronts/build/views/projects/project-wizard*"
+        "fronts/build/views/projects/project-import*"
       ],
       "globals": [],
       "channels": [
-        "analyzeOnboarding",
         "architectureEstimate",
+        "askOracleQuestion",
         "createDiscoveryCard",
-        "createFindingIssue",
         "createOnboarding",
         "finishOnboarding",
+        "forkOnboarding",
         "inspectOnboardingFolder",
         "listProjects",
         "listWorkflows",
@@ -969,13 +970,16 @@
         "onboardingRepos",
         "onboardingStatus",
         "pickFolder",
+        "projectInputHints",
         "projectManifest",
-        "releaseAnalysis",
         "retryOnboarding",
         "saveOnboardingWizard",
         "seedEstimate",
+        "setupGitOnboarding",
         "startOnboarding",
-        "updateProject"
+        "switchToSshOnboarding",
+        "updateProject",
+        "workLocallyOnboarding"
       ]
     },
     "build/projects": {
@@ -997,7 +1001,7 @@
         "fronts/analyser/views/project/project.*",
         "fronts/build/views/projects/**",
         "!fronts/build/views/projects/project-triggers*",
-        "!fronts/build/views/projects/project-wizard*",
+        "!fronts/build/views/projects/project-import*",
         "!fronts/build/views/projects/project-workflows*"
       ],
       "globals": [

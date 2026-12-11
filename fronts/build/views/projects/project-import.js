@@ -1,43 +1,55 @@
-/* global api, developerMode, errMsg, loadCliStatus, showToast, state, t */
+/* global api, errMsg, loadCliStatus, showToast, state, t */
 // @ts-check
-// #606: the new project import, part 1 (craftorio-docs assets/issues/project-import/: mockup.html, layout.md): choosing
-// the project, the reading while the person waits (the Oracle along, #599's facts as they are read) and "What I
-// understood". window.ProjectImport = { close(), enabled(), isOpen(), open({ projectId? }) }.
-// - The switch: enabled() is Developer mode and the setting newProjectImport (Settings › Advanced) both on; then every
-//   New project entry (ProjectWizard.open: Projects › New project, a card's Continue, the Setup's First project) opens
-//   this import instead of today's wizard (project-wizard.js), which stays until the questions (the next part) are done.
+// #606, #607: the project import (craftorio-docs assets/issues/project-import/: mockup.html, layout.md), the one way a
+// project enters Craftorio: choosing it, the reading while the person waits (the Oracle along, #599's facts as they are
+// read), "What I understood", the questions, "All right?" and the project active. window.ProjectImport = { close(), isOpen(),
+// open({ projectId?, questions? }), projectId() }; the action openProjectWizard (actions.js) opens it for the kit (the header's project
+// menu, Home, the Start panel, the Setup's last step); projects.js for New project, a card's Continue and its questions.
 // - #project-import (data-testid="project-import"): a <section> named by its one h1 (#project-import-title) that takes
 //   the whole window under the title bar, not a dialog (no role="dialog", no aria-modal); data-screen = choose | folder
-//   | reading | understood, one thing at a time. Escape never discards it; import-back goes one screen back (from the
-//   reading: a new choice, the started import stays in the progress tray); import-later closes it while the onboarding
-//   goes on (the tray, project-wizard-tray.js, shows it: hidden while the import is open).
+//   | reading | understood | a question's id | tests_where | summary, one thing at a time. Escape never discards it;
+//   import-back goes one screen back (from the reading: a new choice, the started import stays in the progress tray);
+//   import-later closes it while the onboarding goes on (the tray, project-import-tray.js, hidden while the import is open).
 // - choose: GitHub first (api.onboardingAccounts, then api.onboardingRepos of each signed-in account), the filter, any
-//   git address, a folder, a new empty project (api.createOnboarding, its folder name taken: project-wizard-new-folder.js);
+//   git address, a folder, a new empty project (api.createOnboarding, its folder name taken: project-import-new-folder.js);
 //   api.startOnboarding({ name, repo }) answers: refused (no projectId) → import-error here, the address kept; a
 //   finished project of that repository → "already a project"; else the reading.
-// - reading → understood: the engine's state (api.onOnboardingChanged); the fork offer and the push warning call the
-//   wizard's channels (ProjectWizard.fork: forkOnboarding, workLocallyOnboarding, switchToSshOnboarding, setupGitOnboarding).
-// - Leaving and coming back: the screen and the picks (picks.corrections: { <fact key>: text }) are saved with the
-//   project at each change (api.saveOnboardingWizard, once the project exists); open({ projectId }) reads
-//   api.onboardingStatus(projectId).wizard and goes on from there (the engine takes OnboardingModel.IMPORT_STEPS; no
-//   step of its own saved: the reading, a new project's understood). A step of today's wizard (repository with picks |
-//   analysis | review) opens today's wizard; 'repository' with no picks is where the engine starts every onboarding.
-//   That's right (import-confirm) saves the picks and hands the project to today's wizard at its workflows step until
-//   the questions exist (its resume keeps picks.corrections).
+// - reading → understood: the engine's state (api.onOnboardingChanged); the fork offer and the push warning call FORK_CALLS.
+// - That's right (import-confirm) → the questions the rules ask of this project, in order (project-import-answers.js asked(),
+//   project-import-questions.js), each waiting only for what it needs; then "All right?" (project-import-summary.js). Change
+//   on one of its lines opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
+//   the project active, then opens its page with the Next steps card; a refusal stays here with its reason.
+// - An event of the engine never redraws a question or "All right?": what the person marked or typed stays.
+// - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types…) are
+//   saved with the project at each change (api.saveOnboardingWizard, once the project exists); open({ projectId }) reads
+//   api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a line changed from
+//   "All right?" is saved as that screen). An import left half done in the dialog before this one (its steps repository
+//   with picks | analysis | review) goes on at "What I understood", with the picks it had; 'repository' with no picks is
+//   where the engine starts every onboarding: the reading.
+// - A project of today (no onboarding on its record: open({ projectId, questions: true })) goes through the questions once, filled in with its settings
+//   (project-import-answers.js fromProject), and stays active all along (the engine's keepActive).
 // - The name shown (shownName()) is the repository's own ("loja-web") while the project has the name read from its
 //   address ("Loja Web", the record's, #739), else the name the person typed.
 // - No AI CLI ready on this computer (loadCliStatus, SetupModel.noAgentReady) is said as a failed AI job is (import-no-ai).
 // - Focus: a new screen moves it to its h1 (tabindex="-1"); a redraw of the same screen puts it back on the control
-//   that had it.
-// The markup: project-import-screens.js. Reused from the wizard: project-wizard-repos.js (the filter's rules),
-// project-wizard-folder.js (a folder's state), project-wizard-new-folder.js (a name taken), project-wizard-terminal.js.
-// Uses app.js globals (api, developerMode, errMsg, showToast, state, t), start-drawer.js's loadCliStatus,
-// window.OnboardingModel, window.Platforms and window.SetupModel.
+//   that had it; closing gives it back to what opened the import.
+// The markup: project-import-screens.js (the first four screens), project-import-summary.js; the rest of the modules:
+// project-import-costs.js, -diagrams.js, -docs.js, -folder.js, -repos.js, -terminal.js, -workflows.js.
+// Uses app.js globals (api, errMsg, showToast, state, t), start-drawer.js's loadCliStatus, window.OnboardingModel,
+// window.Platforms and window.SetupModel.
 
 (function () {
+  // the steps of the dialog before this import, still saved with a project left half done there
   const CLASSIC = ['repository', 'analysis', 'review'];
+  // #738 the fork offer's two choices; #79 #198 the push warning's
+  /** @type {Record<string, string>} */
+  const FORK_CALLS = { 'fork-create': 'forkOnboarding', 'push-fix': 'setupGitOnboarding', 'push-switch-ssh': 'switchToSshOnboarding', 'work-locally': 'workLocallyOnboarding' };
+  // the picks saved with the project as they are, and what each is while nothing was picked
+  const PICKS = ['answers', 'commands', 'corrections', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
 
   let root = null;
+  /** @type {any} */
+  let opener = null; // what had the focus when the import opened
   let shown = null; // the screen drawn last: a new one moves the focus to its title
   /** @type {any} the open import's state; null when closed */
   let cur = null;
@@ -46,25 +58,31 @@
   const sent = new Map(); // projectId → the last step and picks saved (JSON)
   const M = () => window.OnboardingModel;
   const saved = () => M().IMPORT_STEPS; // the import's own steps, saved with the project
-  // a step of today's wizard takes the project; the engine starts every onboarding at 'repository' with no picks,
-  // which is a new import's start, not a wizard's step
+  // the engine starts every onboarding at 'repository' with no picks, which is a new import's start, not that dialog's step
   const classic = (/** @type {any} */ w) => CLASSIC.includes(w?.step) && !(w.step === 'repository' && !Object.keys(w.picks || {}).length);
   const platformById = (/** @type {string} */ id) => window.Platforms?.findPlatform?.(id) || null;
   const repoUrl = (/** @type {string} */ name) => `https://${platformById(cur.provider)?.host || ''}/${name}`;
 
-  // the wizard's modules load after this file (the page's order): made at the first opening
+  // the import's modules load after this file (the page's order): made at the first opening
   function setup() {
     if (parts) return parts;
-    const repos = window.ProjectWizardRepos({ cur: () => cur, pickedProvider: () => cur.provider, platformById, repoUrl });
-    const folder = window.ProjectWizardFolder({ cur: () => cur, render: () => render() });
-    const newFolder = window.ProjectWizardNewFolder({ cur: () => cur });
-    const terminal = window.ProjectWizardTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render(), ids: { toggle: 'import-terminal', log: 'import-terminal-log' } });
-    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), terminal });
-    parts = { folder, newFolder, repos, screens, terminal };
+    const repos = window.ProjectImportRepos({ pickedProvider: () => cur.provider, platformById, repoUrl });
+    const folder = window.ProjectImportFolder({ cur: () => cur, render: () => render() });
+    const newFolder = window.ProjectImportNewFolder({ cur: () => cur });
+    const terminal = window.ProjectImportTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render() });
+    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
+    const answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
+    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), redraw: () => render(), repos });
+    const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
+    const docs = window.ProjectImportDocs({ cur: () => cur, project });
+    const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, icon: (/** @type {string} */ name) => window.Icons.icon(name), project, questions, title: screens.title, workflows });
+    parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }
 
-  const enabled = () => typeof developerMode === 'function' && developerMode() && !!state?.settings?.newProjectImport;
+  // the project's record, as the list last said it
+  const project = () => cur?.project || (state?.projects || []).find((/** @type {any} */ p) => p.id === cur?.projectId) || null;
   const isOpen = () => !!cur && !!root && !root.hidden;
 
   function fresh() {
@@ -73,13 +91,16 @@
       filter: '', url: '', submitted: '', model: { name: '', source: 'import', repository: '' }, nameTyped: false,
       projectId: null, onboarding: null, error: null, exists: null, busy: false, loading: false, folderPath: '', folderState: null,
       corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false, noAgent: false,
+      // the questions and "All right?" (#607)
+      activateError: null, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, editing: null, estimate: undefined, filling: false,
+      focusEdit: false, focusLine: null, hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
+      reads: null, readsDone: false, returnTo: null, seen: new Set(), today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
     };
   }
 
   // ---- what can go on -------------------------------------------------------------------------------------------
 
-  // a new project's name: its folder holds a clone (or the engine refused it), or a project already has it (today's
-  // wizard numbers the folder instead, #108)
+  // a new project's name: its folder holds a clone (or the engine refused it), or a project already has it
   const nameTaken = () => parts.newFolder.taken() || (!!cur.model.name.trim() && (cur.taken || []).includes(M().slugify(cur.model.name)));
 
   function shownName() {
@@ -116,20 +137,59 @@
     } catch { /* a control gone with the new screen */ }
   }
 
+  // "All right?" and a question's screen: the Oracle of a screen drawn again keeps its conversation
   function render() {
     if (!cur || !root) return;
-    const { screens, terminal } = parts;
-    const moved = shown !== cur.screen;
+    const { questions, screens, summary, terminal } = parts;
+    const asking = questions.has(cur.screen);
+    const last = cur.screen === 'summary';
+    const ready = !asking || questions.ready(cur.screen);
+    const name = ready ? cur.screen : `${cur.screen}:waiting`;
+    const moved = shown !== name;
     const mark = moved ? null : focusedMark();
-    shown = cur.screen;
+    const oracle = last && questions.mounted() === 'oracle:summary' ? document.getElementById('import-question') : null;
+    shown = name;
+    if (!asking && !oracle) questions.unmount();
     root.setAttribute('data-screen', cur.screen);
-    root.innerHTML = `${screens.header()}<div class="pi-body">${screens[cur.screen]()}</div>`;
+    const body = asking ? screens.question(ready) : last ? summary.html() : screens[cur.screen]();
+    root.innerHTML = `${screens.header()}<div class="pi-body${asking || last ? ' pi-asking' : ''}">${body}</div>`;
     paintSlots();
+    if (asking && ready) questions.mount(document.getElementById('import-question'), cur.screen, { keep: !moved });
+    if (last) {
+      const slot = document.getElementById('import-question');
+      if (oracle && slot) slot.replaceWith(oracle);
+      else questions.oracle(slot, 'summary');
+    }
     // a new screen: the focus on its title (a screen reader says where the person is); else back where it was
     if (moved) focus('project-import-title');
-    else refocus(mark);
+    else if (!focusLine()) refocus(mark);
+    Object.assign(cur, { focusEdit: false, focusLine: null });
     save();
     terminal.scroll();
+  }
+
+  // a line of "All right?" just opened or closed: its first control, or its Change again
+  function focusLine() {
+    const key = cur.focusEdit ? cur.editing : cur.focusLine;
+    if (!key) return false;
+    const line = root.querySelector(`[data-testid="import-summary-line"][data-key="${key}"]`);
+    const el = line?.querySelector(cur.focusEdit ? '[aria-pressed="true"], input, select, button' : '[data-testid="import-summary-change"]');
+    el?.focus?.();
+    return !!el;
+  }
+
+  // the estimates arrive after "All right?" is drawn: only their own part changes
+  function paintCost() {
+    const slot = cur?.screen === 'summary' ? document.getElementById('import-cost') : null;
+    if (slot) slot.innerHTML = parts.costs.html();
+  }
+
+  // the steps the person counts: from "What I understood" (a project of today: the first question) to "All right?"
+  function stepsLeft() {
+    if (!cur.readsDone || ['choose', 'folder', 'reading'].includes(cur.screen)) return null;
+    const path = [...(cur.today ? [] : ['understood']), ...parts.answers.asked(), 'summary'];
+    const at = cur.returnTo ? -1 : path.indexOf(cur.screen);
+    return { at: at < 0 ? path.length - 1 : at, total: path.length };
   }
 
   // the parts typing changes, written in place (the caret stays): the repository list, the name's note, the actions
@@ -150,13 +210,23 @@
 
   // ---- saving and coming back ---------------------------------------------------------------------------------------
 
-  const picks = () => ({ corrections: { ...cur.corrections }, name: cur.model.name, repository: cur.model.repository, source: cur.model.source });
+  // only what was picked: an empty one is left out
+  function picks() {
+    /** @type {Record<string, any>} */
+    const out = { corrections: {}, name: cur.model.name, repository: cur.model.repository, source: cur.model.source };
+    for (const key of PICKS) {
+      const v = cur[key];
+      if (v && (typeof v !== 'object' || Object.keys(v).length)) out[key] = typeof v === 'object' ? { ...v } : v;
+    }
+    return out;
+  }
 
-  const snapshot = () => ({ step: cur.screen, picks: picks() });
+  // a question opened from "All right?" is that screen's
+  const snapshot = () => ({ step: cur.returnTo || cur.screen, picks: picks() });
   const markSaved = () => sent.set(cur.projectId, JSON.stringify(snapshot()));
 
   function save() {
-    if (!cur?.projectId || cur.loading || !saved().includes(cur.screen)) return;
+    if (!cur?.projectId || cur.loading || !saved().includes(cur.returnTo || cur.screen)) return;
     const snap = snapshot();
     const key = JSON.stringify(snap);
     if (sent.get(cur.projectId) === key) return;
@@ -169,40 +239,52 @@
   /** the saved screen and picks onto the import @param {any} wizard */
   function apply(wizard) {
     const p = wizard?.picks && typeof wizard.picks === 'object' ? wizard.picks : {};
-    if (p.corrections && typeof p.corrections === 'object') cur.corrections = { ...p.corrections };
+    for (const key of PICKS) if (p[key]) cur[key] = typeof p[key] === 'object' ? { ...p[key] } : p[key];
+    const before = classic(wizard);
+    if (before) cur.answers = parts.answers.fromClassic(p);
     if (typeof p.name === 'string' && p.name) { cur.model.name = p.name; cur.nameTyped = true; }
     if (typeof p.repository === 'string' && p.repository) cur.model.repository = p.repository;
     if (p.source === 'new' || p.source === 'import') cur.model.source = p.source;
     // no step of its own saved: a new project has nothing to read (what it is goes on at once), an import reads
     const own = saved().includes(wizard?.step);
-    cur.screen = own ? wizard.step : cur.model.source === 'new' ? 'understood' : 'reading';
+    const read = cur.model.source === 'new' || (before && canNext());
+    cur.screen = own ? wizard.step : read ? 'understood' : 'reading';
     // only what the engine gave back counts as saved: a first screen is still to send (with the source it came from)
     if (own) markSaved();
     else sent.delete(cur.projectId);
   }
 
-  // today's wizard takes the project (a step of its own saved, or That's right)
-  function toWizard(projectId) {
-    close();
-    window.ProjectWizard?.open?.({ projectId, classic: true });
-  }
-
-  async function resume(projectId) {
+  /** @param {string} projectId @param {boolean} today a project from before the import's questions */
+  async function resume(projectId, today) {
     const mine = cur;
     cur.projectId = projectId;
     cur.loading = true;
     cur.screen = 'reading';
     render();
+    const record = (state?.projects || []).find((/** @type {any} */ p) => p.id === projectId) || null;
     let status = null;
-    try { status = await api.onboardingStatus(projectId); } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); }
+    try {
+      status = today ? await api.saveOnboardingWizard({ projectId, step: 'changes', picks: { today: true } }) : await api.onboardingStatus(projectId);
+    } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); }
     if (cur !== mine) return;
+    if (today && !status) { close(); return; } // nothing was started: the project stays as it is
     cur.loading = false;
     if (status && typeof status === 'object') cur.onboarding = { ...status, projectId };
-    if (classic(status?.wizard)) { toWizard(projectId); return; }
-    apply(status?.wizard);
-    if (!cur.model.name) cur.model.name = (state?.projects || []).find((/** @type {any} */ p) => p.id === projectId)?.name || '';
+    if (!cur.model.repository) cur.model.repository = record?.repo || '';
+    apply(today ? { step: 'changes', picks: { today: true } } : status?.wizard);
+    if (!cur.model.name) cur.model.name = record?.name || '';
     if (!status) markSaved(); // not read: the default screen never overwrites what the engine keeps
-    window.ProjectWizard?.tray?.name?.(projectId, shownName() || projectId);
+    window.ProjectImportTray.name(projectId, shownName() || projectId);
+    const fill = cur.today && !Object.keys(cur.answers).length;
+    cur.filling = fill;
+    afterScreen();
+    if (!fill) return;
+    // a project of today: the questions filled in with what it has
+    await loadReads();
+    if (cur !== mine) return;
+    cur.answers = parts.answers.fromProject(project(), cur.hints);
+    cur.filling = false;
+    cur.screen = parts.answers.asked()[0];
     afterScreen();
   }
 
@@ -213,6 +295,8 @@
     if (!cur || !s?.projectId || s.projectId !== cur.projectId || cur.loading) return;
     cur.onboarding = s;
     if (cur.correcting) return; // the line being corrected keeps its caret: Done or Cancel draws what came
+    // nor what the person marked, typed or asked on a question or on "All right?"
+    if (cur.screen === 'summary' || parts.questions.mounted() === cur.screen) return;
     if (cur.screen === 'understood') loadRepoWorkflows();
     render();
     parts.terminal.follow();
@@ -225,7 +309,7 @@
     try { remember(await fn()); } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); } finally { if (cur) { cur.busy = false; render(); } }
   }
 
-  // gh / glab's sign-in, then each signed-in account's repositories (as the wizard reads them)
+  // gh / glab's sign-in, then each signed-in account's repositories 
   async function loadAccounts() {
     const mine = cur;
     const accounts = await Promise.resolve().then(() => api.onboardingAccounts()).catch(() => null);
@@ -269,10 +353,44 @@
       .then((list) => { if (cur !== mine) return; cur.repoWorkflows = Array.isArray(list) ? list : []; if (!cur.correcting) render(); });
   }
 
+  // what the questions need besides the readings, read once the clone is there: the record, the input hints (the branches,
+  // the commands, the languages, the kind) and the repository's manifest
+  function loadReads() {
+    const mine = cur;
+    const projectId = cur.projectId;
+    if (!projectId) return Promise.resolve();
+    const get = (/** @type {() => any} */ fn) => Promise.resolve().then(fn).catch(() => null);
+    cur.reads ||= (async () => {
+      const list = await get(() => api.listProjects());
+      const all = Array.isArray(list) ? list : state?.projects || [];
+      const record = all.find((/** @type {any} */ p) => p.id === projectId) || null;
+      const target = record?.folder ? { folder: record.folder } : mine.model.repository ? { url: mine.model.repository } : null;
+      const [hints, manifest] = await Promise.all([get(() => api.projectInputHints(projectId)), target ? get(() => api.projectManifest(target)) : null]);
+      Object.assign(mine, { hints, manifest, project: record, readsDone: true, workspaceProjects: all });
+      if (cur === mine && !cur.correcting && !cur.loading) render();
+    })();
+    return cur.reads;
+  }
+
   function afterScreen() {
-    if (cur.screen === 'understood') loadRepoWorkflows();
+    const { costs, questions, terminal } = parts;
+    if (cur.screen === 'understood' || cur.screen === 'summary' || questions.has(cur.screen)) { loadRepoWorkflows(); loadReads(); }
+    if (cur.screen === 'summary') costs.readEstimates();
     render();
-    parts.terminal.follow();
+    terminal.follow();
+  }
+
+  function go(/** @type {string} */ screen) {
+    Object.assign(cur, { activateError: null, correcting: null, docsOther: false, draft: null, editing: null, screen });
+    afterScreen();
+  }
+
+  // the answer of the question `id` was given: the next one, or back to "All right?"
+  function goOn(/** @type {string} */ id) {
+    if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
+    const order = window.ImportRules.questions.map((/** @type {any} */ q) => q.id);
+    const next = parts.answers.asked().find((/** @type {string} */ q) => order.indexOf(q) > order.indexOf(id));
+    go(next || 'summary');
   }
 
   // ---- starting the import ----------------------------------------------------------------------------------------
@@ -285,8 +403,7 @@
     cur.projectId = answer.projectId;
     cur.onboarding = answer;
     cur.model.name = name;
-    window.ProjectWizard?.tray?.name?.(answer.projectId, shownName());
-    if (classic(answer.wizard)) { toWizard(answer.projectId); return; }
+    window.ProjectImportTray.name(answer.projectId, shownName());
     apply(answer.wizard);
     afterScreen();
   }
@@ -325,7 +442,7 @@
     }
   }
 
-  // a folder typed (and left) or chosen: what it is, read by the engine (its file:// URL, ProjectWizardFolder.fileUrl);
+  // a folder typed (and left) or chosen: what it is, read by the engine (its file:// URL, project-import-folder.js fileUrl);
   // its name follows unless one was typed
   function inspectFolder() {
     const path = cur.folderPath.trim();
@@ -340,8 +457,20 @@
 
   // ---- the person's clicks -------------------------------------------------------------------------------------------
 
+  // the screen before a question or "All right?": the question before it, else "What I understood"; a project of today
+  // has none before its first question
+  function backFrom(/** @type {string} */ screen) {
+    if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
+    const asked = parts.answers.asked();
+    const at = screen === 'summary' ? asked.length : asked.indexOf(screen);
+    if (at > 0) go(asked[at - 1]);
+    else if (cur.today) close();
+    else go('understood');
+  }
+
   function back() {
-    if (cur.screen === 'understood') { cur.screen = 'reading'; cur.correcting = null; afterScreen(); return; }
+    if (cur.screen === 'summary' || parts.questions.has(cur.screen)) { backFrom(cur.screen); return; }
+    if (cur.screen === 'understood') { go('reading'); return; }
     if (cur.screen === 'reading') { // a new choice: the started import goes on in the progress tray
       const { accounts, noAgent, repos, takenRepos, taken, takenFolders, recordFolders, provider } = cur;
       cur = { ...fresh(), accounts, noAgent, repos, takenRepos, taken, takenFolders, recordFolders, provider };
@@ -367,22 +496,35 @@
     render();
   }
 
-  // That's right: the picks saved, then today's wizard on its workflows step (until the questions, the next part)
+  // That's right: the first question, once what the questions need of the project was read
   async function confirm() {
-    const projectId = cur.projectId;
-    if (!projectId || cur.busy) return;
+    if (!cur.projectId || cur.busy) return;
     const mine = cur;
     cur.busy = true;
     render();
+    await loadReads();
+    if (cur !== mine) return;
+    cur.busy = false;
+    if (cur.screen === 'understood') go(parts.answers.asked()[0] || 'summary');
+  }
+
+  async function activate() {
+    if (!cur.projectId || cur.busy) return;
+    const mine = cur;
+    Object.assign(cur, { activateError: null, busy: true });
+    render();
     try {
-      await api.saveOnboardingWizard({ projectId, step: 'analysis', picks: picks() });
+      await parts.summary.activate();
     } catch (e) {
-      if (cur === mine) { cur.busy = false; render(); }
-      showToast(t('onboarding.action_failed'), errMsg(e));
+      if (cur !== mine) { showToast(t('project_import.activate_failed'), errMsg(e)); return; }
+      Object.assign(cur, { activateError: errMsg(e), busy: false });
+      render();
+      /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="import-activate"]'))?.focus?.();
       return;
     }
-    sent.delete(projectId);
-    if (cur === mine) toWizard(projectId);
+    sent.delete(mine.projectId);
+    if (cur === mine) close();
+    window.Actions.call('openProject', mine.projectId, { nextSteps: true });
   }
 
   // each data-act of the screens and what it does (btn is the clicked control)
@@ -393,18 +535,20 @@
     provider: (btn) => { cur.provider = btn.dataset.provider; render(); },
     'pick-repo': async (btn) => { const repo = repoUrl(btn.dataset.repo || ''); if (btn.dataset.taken !== 'true') await begin(repo, M().displayNameFromUrl(repo)); },
     'url-continue': async () => { const repo = parts.repos.typedRepo(cur.url); await begin(repo, M().displayNameFromUrl(repo)); },
-    'use-folder': () => { Object.assign(cur, { screen: 'folder', error: null, exists: null }); render(); focus('import-folder-path'); },
+    'use-folder': () => { Object.assign(cur, { screen: 'folder', error: null, exists: null, viaFolder: true }); render(); focus('import-folder-path'); },
     'new-empty': () => { cur.mode = 'new'; cur.error = null; cur.model = { ...cur.model, source: 'new', name: '' }; render(); focus('import-name'); },
     'pick-folder': async () => { const path = await api.pickFolder(); if (path && cur) { cur.folderPath = String(path); inspectFolder(); } },
     continue: async () => { if (cur.mode === 'new') await create(); else if (canContinue()) await begin(cur.model.repository, cur.model.name.trim()); },
     'open-existing': (btn) => { const id = btn.dataset.project; close(); window.Actions?.call('openProject', id); },
     retry: async () => { if (cur.projectId) await call(() => api.retryOnboarding(cur.projectId)); },
-    next: () => { if (canNext()) { cur.screen = 'understood'; afterScreen(); } },
+    next: () => { if (canNext()) go('understood'); },
     correct: (btn) => { const key = btn.dataset.key || ''; cur.correcting = { key, text: cur.corrections[key] ?? '' }; render(); focus('import-correct-input'); },
     'correct-done': () => finishCorrection(),
     'correct-cancel': () => { cur.correcting = null; render(); },
     'review-accept': (btn) => { const file = btn.dataset.file; close(); window.Actions?.call('showWorkflowDefinition', file); },
     confirm: () => confirm(),
+    activate: () => activate(),
+    'sum-change': (btn) => { cur.returnTo = 'summary'; go(btn.dataset.key || ''); },
   };
 
   async function onClick(e) {
@@ -412,7 +556,9 @@
     const btn = e.target?.closest?.('[data-act]');
     const act = btn?.dataset?.act;
     if (!act || parts.terminal.onClick(e)) return;
-    const fork = window.ProjectWizard?.fork?.[act];
+    const fork = FORK_CALLS[act];
+    const line = cur.screen === 'summary' && parts.summary.onClick(act, btn);
+    if (line) { if (line === 'draw') render(); return; }
     if (Object.prototype.hasOwnProperty.call(ACTIONS, act)) await ACTIONS[act](btn);
     else if (fork && cur.projectId) await call(() => api[fork](cur.projectId));
   }
@@ -421,6 +567,12 @@
   // its change event comes between the press and the release on a button, and a button drawn anew loses that click
   function onInput(e) {
     if (!cur) return;
+    if (cur.screen === 'summary') {
+      const done = parts.summary.onInput(e);
+      if (done === 'draw') render();
+      else if (done) save();
+      return;
+    }
     const id = e.target?.id || '';
     const value = String(e.target?.value ?? '');
     if (id === 'import-repo-filter') { if (value !== cur.filter) { cur.filter = value; paintSlots(); } }
@@ -436,6 +588,10 @@
   // Enter goes on from a field; the arrows walk the repository list; Escape leaves a correction, never the import
   function onKey(e) {
     if (!cur) return;
+    if (cur.screen === 'summary') {
+      if (parts.summary.onKey(e) === 'draw') { e.preventDefault?.(); e.stopPropagation?.(); render(); }
+      return;
+    }
     const id = e.target?.id || '';
     if (e.key === 'Enter' && id === 'import-url') { e.preventDefault?.(); onClick({ target: root.querySelector('[data-act="url-continue"]') }); }
     else if (e.key === 'Enter' && id === 'import-name') { e.preventDefault?.(); onClick({ target: root.querySelector('[data-act="continue"]') }); }
@@ -451,9 +607,10 @@
 
   // ---- opening and closing --------------------------------------------------------------------------------------------
 
-  /** @param {{ projectId?: string | null }} [opts] */
-  function open({ projectId = null } = {}) {
+  /** @param {{ projectId?: string | null, questions?: boolean }} [opts] questions: a project of today's, its first question */
+  function open({ projectId = null, questions = false } = {}) {
     setup();
+    opener = document.activeElement || null;
     if (!root) {
       root = document.createElement('section');
       root.setAttribute('id', 'project-import');
@@ -468,24 +625,30 @@
       document.body.appendChild(root);
     }
     window.Dialog?.closeOthers?.(null, { keep: '#setup-modal' });
+    // an opener inside a drawer that just closed: the focus the drawer gave back
+    if (opener?.closest?.('#drawer, #sup-drawer, #notification-center')) opener = document.activeElement || null;
     cur = fresh();
     shown = null;
     root.hidden = false;
     render();
-    window.ProjectWizard?.tray?.refresh?.(); // hidden while the import is open
+    window.ProjectImportTray.refresh(); // hidden while the import is open
     loadAccounts();
     loadAgents();
     loadProjects();
-    if (projectId) resume(projectId);
+    if (projectId) resume(projectId, questions);
     else focus('import-repo-filter');
   }
 
   function close() {
     cur = null;
     parts?.terminal.stop();
+    parts?.questions.unmount();
     if (root) { root.hidden = true; root.innerHTML = ''; }
-    window.ProjectWizard?.tray?.refresh?.(); // back with the import that goes on
+    window.ProjectImportTray.refresh(); // back with the import that goes on
     if (state?.view === 'projects') window.ProjectsView?.refresh?.()?.catch?.(() => {});
+    const back = opener;
+    opener = null;
+    if (back?.isConnected !== false) back?.focus?.();
   }
 
   if (typeof window.api?.onOnboardingChanged === 'function') window.api.onOnboardingChanged(remember);
@@ -493,8 +656,9 @@
 
   window.ProjectImport = {
     close,
-    enabled,
     isOpen,
     open,
+    projectId: () => cur?.projectId || null,
   };
+  window.Actions.register('openProjectWizard', (/** @type {any} */ opts) => open(opts || {}));
 })();

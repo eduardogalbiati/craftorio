@@ -24,6 +24,7 @@
    stays in place from one question to the next */
 .question-head { display: flex; flex-direction: column; justify-content: flex-end; min-height: 96px; max-width: 976px; margin: 0 auto 24px; }
 .question-head > * { max-width: 624px; }
+.question-title:focus { outline: none; }
 .question-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.01em; color: var(--text); overflow-wrap: anywhere; }
 .question-before { margin-bottom: 4px; color: var(--muted); }
 .question-after, .question-note { margin-top: 4px; color: var(--muted); }
@@ -32,6 +33,9 @@
 /* the pair (or the options alone) sits in the middle of the component's width */
 .question-body { display: grid; grid-template-columns: minmax(0, 624px) 320px; column-gap: 32px; align-items: start; max-width: 976px; margin: 0 auto; }
 .question-body.no-oracle { grid-template-columns: minmax(0, 624px); }
+/* the Oracle alone: it fills what its screen gives it and follows that screen's own container named question */
+.question-alone { container: none; }
+.question-alone .question-body { grid-template-columns: minmax(0, 1fr); }
 .question-col { min-width: 0; }
 
 /* the options: cards of 16 inside and 12 between. Three columns: the icon's box (24, the label's line

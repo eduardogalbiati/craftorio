@@ -145,6 +145,9 @@ function keepProjectsActive(dir) {
   return kept;
 }
 
+/** #607: the project stays active while its questions are answered (`keptActive`, isActive). @param {string} dir @param {string} id */
+const keepActive = (dir, id) => patchMeta(dir, id, { keptActive: true });
+
 // #639: merges `patch` into the saved record (keeps what an edit changed meanwhile); null fields are dropped
 function patchMeta(dir, id, patch) {
   const next = { ...JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8')), ...patch };
@@ -831,6 +834,7 @@ module.exports = {
   createProject,
   FOLDER_IMPORT_LIMIT_BYTES,
   folderChanges,
+  keepActive,
   keepProjectsActive,
   listProjects,
   localDocsDir,

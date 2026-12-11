@@ -12,6 +12,9 @@
 //     recommended: { id, reason, mark, selected }: `mark` is the text at the end of its line ("Recommended",
 //       "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already marked
 //       (one click per screen when the person agrees; without it nothing is marked);
+//     chosen: the id of the person's own earlier answer, marked when drawn instead of the recommended one (#607);
+//     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
+//       and the screen's id), which can then take the focus (tabindex -1) (#607);
 //     readyQuestions: [{ question, answer, offer? }], ask: async (text) → answer,
 //     mainButton: { label, labelOther }: `labelOther` once another option than the recommended one is marked;
 //     ownAnswer: { label, placeholder, button, onAnswer(text) }: a quiet action beside the main button
@@ -21,7 +24,8 @@
 //   <label>" pill under its answer that selects it (never chooses). onChoose and choice() give the
 //   option's own id (a number stays a number). Every part may be left out: no title, no recommended mark,
 //   no usual name, no "How it works", no Oracle (its column shows only with a reason, ready questions or
-//   `ask`), no line to write in (no `ask`: no AI connected), no main button.
+//   `ask`), no line to write in (no `ask`: no AI connected), no main button. With no option, no main button and no
+//   own answer, only the Oracle is drawn (beside a screen that asks nothing: the import's "All right?").
 // - The parts inside an option's card, general and so the component's (drawn by it, wired by it):
 //   `oracleSays`: what the Oracle says when that option is marked instead of the recommended one (what
 //     changes, never a judgement); the reason comes back with the recommended one;
@@ -73,8 +77,9 @@
 
   const hasOracle = (spec) => !!(spec.recommended?.reason || spec.readyQuestions?.length || typeof spec.ask === 'function');
   const recommendedId = (spec) => (spec.recommended?.id != null && (spec.options || []).some((o) => o.id === spec.recommended.id) ? spec.recommended.id : null);
-  // the option marked when the component is drawn: the recommended one, when the caller says so
-  const preselected = (spec) => (spec.recommended?.selected ? recommendedId(spec) : null);
+  // the option marked when the component is drawn: the person's earlier answer, else the recommended one, when the caller says so
+  const preselected = (spec) => (spec.chosen != null && (spec.options || []).some((o) => o.id === spec.chosen) ? spec.chosen
+    : spec.recommended?.selected ? recommendedId(spec) : null);
 
   // the option a data attribute names, with its original id (a number stays a number)
   const optionOf = (spec, attr) => (spec.options || []).find((o) => String(o.id) === String(attr));
@@ -91,17 +96,19 @@
   function pickHtml(o, uid, i, on) {
     const p = o.pick;
     const popId = `${uid}-pick-${i}`;
-    const items = (p.items || []).map((it, k) => `<span class="question-pick-item" role="option" id="${popId}-${k}" data-testid="question-pick-item" data-value="${esc(it.value)}" aria-selected="${String(it.value === p.value)}">`
-      + `<span class="question-pick-value">${esc(it.value)}</span><span class="question-pick-meta">`
-      + `${it.value === p.suggested ? `<span class="question-pick-suggested">${esc(p.suggestedLabel || t('question.pick_suggested'))}</span>${it.meta ? ' · ' : ''}` : ''}${esc(it.meta || '')}</span></span>`).join('');
     return '<span class="question-pick-wrap">'
       + `<button type="button" class="question-pick" data-testid="question-pick" aria-haspopup="listbox" aria-expanded="false" aria-controls="${popId}" tabindex="${on ? 0 : -1}"`
       + `${p.label ? ` aria-label="${esc(`${p.label}: ${p.value ?? ''}`)}"` : ''}><code class="question-pick-current">${esc(p.value ?? '')}</code>${icon('chevron-down')}</button>`
-      + `<span class="question-pick-pop" id="${popId}" data-testid="question-pick-pop" hidden>`
-      + `<label class="question-pick-filter">${icon('search')}<input type="text" autocomplete="off" data-testid="question-pick-filter" placeholder="${esc(p.filter || t('question.pick_filter'))}" aria-label="${esc(p.filter || t('question.pick_filter'))}" aria-controls="${popId}-list" /></label>`
+      + `<span class="question-pick-pop" id="${popId}" data-testid="question-pick-pop" hidden></span></span>`;
+  }
+  // the open list, in the page only while it is open: one list and one filter at a time
+  function pickListHtml(p, popId) {
+    const items = (p.items || []).map((it, k) => `<span class="question-pick-item" role="option" id="${popId}-${k}" data-testid="question-pick-item" data-value="${esc(it.value)}" aria-selected="${String(it.value === p.value)}">`
+      + `<span class="question-pick-value">${esc(it.value)}</span><span class="question-pick-meta">`
+      + `${it.value === p.suggested ? `<span class="question-pick-suggested">${esc(p.suggestedLabel || t('question.pick_suggested'))}</span>${it.meta ? ' · ' : ''}` : ''}${esc(it.meta || '')}</span></span>`).join('');
+    return `<label class="question-pick-filter">${icon('search')}<input type="text" autocomplete="off" data-testid="question-pick-filter" placeholder="${esc(p.filter || t('question.pick_filter'))}" aria-label="${esc(p.filter || t('question.pick_filter'))}" aria-controls="${popId}-list" /></label>`
       + `<span class="question-pick-list" id="${popId}-list" role="listbox"${p.label ? ` aria-label="${esc(p.label)}"` : ''}>${items}</span>`
-      + `<span class="question-pick-empty" data-testid="question-pick-empty" hidden>${esc(t('question.pick_empty'))}</span>`
-      + '</span></span>';
+      + `<span class="question-pick-empty" data-testid="question-pick-empty" hidden>${esc(t('question.pick_empty'))}</span>`;
   }
 
   function lineHtml(o, uid, i, on, lineId) {
@@ -207,8 +214,9 @@
 
   function markup(spec = {}, uid = 'question') {
     const options = spec.options || [];
-    const titleId = `${uid}-title`;
-    const title = spec.title ? `<h3 class="question-title" id="${titleId}" data-testid="question-title">${esc(spec.title)}</h3>` : '';
+    const titleId = spec.heading?.id || `${uid}-title`;
+    const tag = `h${spec.heading?.level || 3}`;
+    const title = spec.title ? `<${tag} class="question-title" id="${esc(titleId)}" data-testid="question-title"${spec.heading ? ' tabindex="-1"' : ''}>${prose(spec.title)}</${tag}>` : '';
     const head = title || spec.before || spec.after || spec.note
       ? '<div class="question-head">'
         + (spec.before ? `<p class="question-before">${esc(spec.before)}</p>` : '')
@@ -218,6 +226,8 @@
         + '</div>'
       : '';
     const full = { ...spec, options };
+    // nothing to choose nor to answer: the Oracle alone
+    if (!options.length && !spec.mainButton && !spec.ownAnswer) return `<section class="question question-alone" data-testid="question">${head}<div class="question-body">${oracleHtml(full)}</div></section>`;
     return `<section class="question" data-testid="question">${head}`
       + `<div class="question-body${hasOracle(spec) ? '' : ' no-oracle'}">`
       + '<div class="question-col">'
@@ -350,11 +360,11 @@
     function pickOpen(wrap, on) {
       const btn = wrap.querySelector(tid('question-pick'));
       const pop = wrap.querySelector(tid('question-pick-pop'));
-      const filter = wrap.querySelector(tid('question-pick-filter'));
       btn.setAttribute('aria-expanded', String(on));
       pop.hidden = !on;
+      pop.innerHTML = on ? pickListHtml(pickSpec(wrap), pop.id) : '';
       if (on) {
-        filter.value = '';
+        const filter = wrap.querySelector(tid('question-pick-filter'));
         pickFilter(wrap);
         pickActive(wrap, wrap.querySelector('[aria-selected="true"]') || pickItems(wrap)[0] || null);
         filter.focus({ preventScroll: true });
@@ -370,7 +380,7 @@
     function pickChoose(wrap, item) {
       const value = item.getAttribute('data-value');
       const p = pickSpec(wrap);
-      for (const x of wrap.querySelectorAll(tid('question-pick-item'))) x.setAttribute('aria-selected', String(x === item));
+      if (p) p.value = value; // the list opened again marks it
       const cur = wrap.querySelector('.question-pick-current');
       if (cur) cur.textContent = value;
       const btn = wrap.querySelector(tid('question-pick'));

@@ -45,7 +45,7 @@
 .ps-type-mode .ps-tiles { justify-content: flex-start; }
 /* #433: the Mode cell's tiles (feat's four, two elsewhere) never shrink under their words: at most two a row, each
    at least as wide as "Local merge" with its icon, so feat's four wrap into a 2×2 grid and a cell narrower than two
-   tiles stacks them, one a row. The wizard's four-a-row grid (project-wizard.css) is meant for a full-width step;
+   tiles stacks them, one a row. The four-a-row grid (packages/ui-kit/workflow-tiles.css) is meant for a full-width step;
    these selectors outweigh it and the .ps-content rules below. */
 .ps-type-table .ps-type-mode .wizard-workflow-tiles { grid-template-columns: repeat(auto-fit, minmax(max(min(148px, 100%), calc(50% - 4px)), 1fr)); }
 .ps-type-table .ps-type-mode .wizard-workflow-tile { min-width: 0; align-content: start; }

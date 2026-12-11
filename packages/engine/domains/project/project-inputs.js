@@ -11,6 +11,8 @@
 // - projectBaseBranch(project) / projectBaseBranchNow(project, git) (synchronous, with a sync git runner): the
 //   saved setting (`project.runDefaults.base_branch`, the project page's Base branch), else the repository's
 //   default branch (listBranches' rule); null when neither: the caller tells the person (noBaseBranch), never `main`.
+// - #607 inputHints' branchList: [{ name, lastCommitAt }], the clone's branches and origin's, each once, the one with the
+//   latest commit first (the project import's branch picker, which warns about an idle one); `branches` stays the local ones.
 // - projectPlatformOf(project): the platform of the linked repository (shared/platforms projectPlatform), else the
 //   one of the folder's `origin` host; null when neither names one.
 
@@ -109,10 +111,27 @@ async function projectPlatformOf(project) {
   return origin ? platformOfRepoUrl(origin) || projectPlatform({ repo: origin }) : null;
 }
 
-/** { language, branches, defaultBranch } of a project folder (nulls and [] when unknown). */
+const BRANCH_DATES_ARGS = ['for-each-ref', '--format=%(refname)%09%(committerdate:iso-strict)', 'refs/heads', 'refs/remotes/origin'];
+/** #607: every branch of the clone, its own and origin's, with the date of its last commit (the header). */
+async function branchDates(folder) {
+  const list = await execGit(BRANCH_DATES_ARGS, folder).then((s) => s, () => '');
+  /** @type {Map<string, string>} */
+  const found = new Map();
+  for (const line of String(list).split(/\r?\n/)) {
+    const [ref, lastCommitAt] = line.split('\t');
+    const name = String(ref || '').trim().replace(/^refs\/(heads|remotes\/origin)\//, '');
+    if (!name || name === 'HEAD' || !lastCommitAt) continue;
+    const at = found.get(name);
+    if (!at || Date.parse(lastCommitAt) > Date.parse(at)) found.set(name, lastCommitAt);
+  }
+  return [...found].map(([name, lastCommitAt]) => ({ name, lastCommitAt }))
+    .sort((a, b) => Date.parse(b.lastCommitAt) - Date.parse(a.lastCommitAt));
+}
+
+/** { language, branches, defaultBranch, branchList } of a project folder (nulls and [] when unknown, no branchList for a missing folder). */
 async function inputHints(folder) {
   if (!folder || !fs.existsSync(path.resolve(folder))) return { language: null, branches: [], defaultBranch: null };
-  return { language: detectLanguage(folder), ...(await listBranches(folder)) };
+  return { language: detectLanguage(folder), ...(await listBranches(folder)), branchList: await branchDates(folder) };
 }
 
 module.exports = {

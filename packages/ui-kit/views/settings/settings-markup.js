@@ -449,11 +449,6 @@
                   <div class="s-label"><b>${t('settings.execution.developer')}</b><span>${t('settings.execution.developer_help')}</span></div>
                   <label class="switch"><input type="checkbox" data-setting="developerMode" data-testid="settings-developer-mode" aria-label="${t('settings.execution.developer')}" /><span></span></label>
                 </div>
-                <!-- #606: the new project import, shown only with Developer mode on (settings.js, app.js applyDeveloperMode) -->
-                <div class="s-row" data-testid="settings-new-project-import-row" hidden>
-                  <div class="s-label"><b>${t('settings.execution.new_import')}</b><span>${t('settings.execution.new_import_help')}</span></div>
-                  <label class="switch"><input type="checkbox" data-setting="newProjectImport" data-testid="settings-new-project-import" aria-label="${t('settings.execution.new_import')}" /><span></span></label>
-                </div>
               </div>
               <h3 class="s-subtitle">${t('settings.group.automation')}</h3>
               <div class="s-group">
