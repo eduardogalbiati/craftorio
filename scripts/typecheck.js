@@ -455,6 +455,21 @@ function checkRatchet({ root = ROOT, checked = CHECKED, next = NEXT, unchecked =
   return problems;
 }
 
+// #654: CHECKED and NEXT are sorted, without duplicates, and no file is in both (the rule of
+// typecheck-346.test.js, run by the check command; a file that is gone is checkRatchet's):
+// [{ file, kind: 'list', message }]
+function checkLists({ checked = CHECKED, next = NEXT } = {}) {
+  const problems = [];
+  for (const [name, list] of [['CHECKED', checked], ['NEXT', next]]) {
+    const sorted = [...list].sort();
+    const at = list.findIndex((f, i) => f !== sorted[i]);
+    if (at >= 0) problems.push({ file: list[at], kind: 'list', message: `${name} in scripts/typecheck.js is not sorted at ${list[at]}: keep it sorted` });
+    for (const file of new Set(list.filter((f, i) => list.indexOf(f) !== i))) problems.push({ file, kind: 'list', message: `${file} is twice in ${name} in scripts/typecheck.js: remove one` });
+  }
+  for (const file of next.filter((f) => checked.includes(f))) problems.push({ file, kind: 'list', message: `${file} is in CHECKED and NEXT: remove it from NEXT in scripts/typecheck.js` });
+  return problems;
+}
+
 // What silences the checker on a line: a comment that is a @ts-ignore, @ts-expect-error or @ts-nocheck
 // directive, or a cast to any (`*` is any too). The reason is the text after the directive, or a // comment after the cast.
 const DIRECTIVE = /(?:^|\s|\*)(?:\/\/+|\/\*+|\*)\s*@ts-(?:ignore|expect-error|nocheck)\b(.*)$/;
@@ -554,6 +569,7 @@ if (require.main === module) (process.argv.includes('--next') ? printNext : main
 
 module.exports = {
   CHECKED,
+  checkLists,
   checkRatchet,
   checkSilenced,
   coverage,

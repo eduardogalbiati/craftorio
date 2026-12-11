@@ -16,7 +16,6 @@ const path = require('path');
 const { report, sourceFiles, untranslated } = require('./untranslated-text');
 
 const ROOT = path.join(__dirname, '..', '..', '..');
-const { sourceFiles: allSources } = require('../../../scripts/source-tree');
 const CATALOGS = path.join(ROOT, 'packages', 'shared', 'i18n');
 
 // The files whose visible text lives in the catalog (a folder: every .js in it). #330 grows this list.
@@ -25,37 +24,28 @@ const MOVED_FILES = [
   'packages/ui-kit/views/settings/',
 ];
 
-const PLURAL_CATEGORIES = ['zero', 'one', 'two', 'few', 'many', 'other'];
+// #654: the catalog rules live in scripts/i18n-catalogs.js, which the check command runs too
+const catalogRules = require('../../../scripts/i18n-catalogs');
+const { badValue, placeholders, repeatedKeys, statusLabelsTooLong } = catalogRules;
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const english = () => readJson(path.join(CATALOGS, 'en.json'));
 const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/');
 
+test('#654 the check command\'s i18n-catalogs rule finds nothing on this checkout', () => {
+  assert.deepEqual(catalogRules.checkI18nCatalogs(ROOT).map((p) => p.message), []);
+});
+
 // ---- (a) keys used in code ----------------------------------------------------------------------
-const KEY_CALL = /(?:\bI18n\.t|(?<![\w$.])t)\(\s*(['"`])([a-z][\w-]*(?:\.[\w-]+)+)\1/g;
-
-function usedKeys() {
-  const used = new Map(); // key → first 'file:line'
-  for (const file of allSources(ROOT).map((f) => path.join(ROOT, ...f.split('/')))) {
-    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
-    lines.forEach((line, i) => {
-      for (const m of line.matchAll(KEY_CALL)) if (!used.has(m[2])) used.set(m[2], `${rel(file)}:${i + 1}`);
-    });
-  }
-  return used;
-}
-
 test('#329 (a) every key the code passes to t() exists in en.json', () => {
   const en = english();
-  const used = usedKeys();
+  const used = catalogRules.usedKeys(ROOT);
   assert.ok(used.size > 0, 'the code uses the catalog through t()');
   const missing = [...used].filter(([k]) => !(k in en)).map(([k, where]) => `${k} (${where})`);
   assert.deepEqual(missing, [], `keys missing from en.json:\n${missing.join('\n')}`);
 });
 
 // ---- (b) the catalogs ---------------------------------------------------------------------------
-const catalogFiles = () => fs.readdirSync(CATALOGS).filter((f) => f.endsWith('.json'));
-const placeholders = (v) => [...new Set([...(typeof v === 'string' ? [v] : Object.values(v || {}))]
-  .flatMap((s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1])))].sort();
+const catalogFiles = () => catalogRules.catalogFiles(ROOT);
 
 test('#329 (b) every catalog has only keys en.json has (the extra ones listed)', () => {
   const en = english();
@@ -69,11 +59,7 @@ test('#329 (b) every catalog has only keys en.json has (the extra ones listed)',
 
 test('#329 (b) every value is a text or a plural with an "other" form', () => {
   for (const f of catalogFiles()) {
-    const bad = Object.entries(readJson(path.join(CATALOGS, f))).filter(([, v]) => {
-      if (typeof v === 'string') return false;
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return true;
-      return typeof v.other !== 'string' || Object.entries(v).some(([c, s]) => !PLURAL_CATEGORIES.includes(c) || typeof s !== 'string');
-    }).map(([k]) => k);
+    const bad = Object.entries(readJson(path.join(CATALOGS, f))).filter(([, v]) => badValue(v)).map(([k]) => k);
     assert.deepEqual(bad, [], `${f}: values that are neither a text nor a plural with "other":\n${bad.join('\n')}`);
   }
 });
@@ -88,29 +74,7 @@ test('#329 (b) a translation uses the same {placeholders} as its English text', 
 });
 
 // #346: JSON.parse keeps the last of two equal keys, so a repeated key silently drops a text. The raw
-// file is scanned: each top-level key (depth 1, outside strings) is counted.
-function repeatedKeys(text) {
-  const seen = new Map();
-  let depth = 0;
-  let expectKey = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-      if (depth === 1 && expectKey) {
-        const key = JSON.parse(text.slice(i, j + 1));
-        seen.set(key, (seen.get(key) || 0) + 1);
-        expectKey = false;
-      }
-      i = j;
-    } else if (c === '{' || c === '[') { depth++; expectKey = depth === 1; }
-    else if (c === '}' || c === ']') depth--;
-    else if (c === ',' && depth === 1) expectKey = true;
-  }
-  return [...seen].filter(([, n]) => n > 1).map(([k]) => k).sort();
-}
-
+// file is scanned: each top-level key (depth 1, outside strings) is counted (scripts/i18n-catalogs.js).
 test('#346 the repeated-key rule itself: a key twice at the top is reported, the same name inside a plural or a value is not', () => {
   assert.deepEqual(repeatedKeys('{\n  "a.b": "x",\n  "c": "y",\n  "a.b": "z"\n}'), ['a.b']);
   assert.deepEqual(repeatedKeys('{\n  "n": { "one": "1", "other": "{n}" },\n  "one": "\\"one\\": no",\n  "m": { "one": "x", "other": "y" }\n}'), []);
@@ -124,16 +88,9 @@ test('#346 no catalog repeats a key (JSON.parse would keep only the last text)',
 });
 
 // #437: a status pill's label (status_pill.status_*) of any language fits a pill on one line: at most
-// STATUS_LABEL_MAX characters, so pt-BR reads as short as English ("Rodando", not "Em execução").
+// STATUS_LABEL_MAX characters, so pt-BR reads as short as English ("Rodando", not "Em execução"); #797:
+// status_pill.status_waiting_merge is the one exception (scripts/i18n-catalogs.js).
 const STATUS_LABEL_MAX = 16;
-// #797: the one exception, its text set by the issue ("Aguardando merge do PR"); only the Roadmap's card
-// draws it, on a line of its own that wraps (.rm-status-line), and the pill still keeps one line
-const STATUS_LABEL_LONGER = new Set(['status_pill.status_waiting_merge']);
-const statusLabelsTooLong = (catalog) => Object.entries(catalog)
-  .filter(([k]) => k.startsWith('status_pill.status_') && !STATUS_LABEL_LONGER.has(k))
-  .flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : Object.values(v || {}).map((s) => [k, s])))
-  .filter(([, s]) => [...String(s)].length > STATUS_LABEL_MAX)
-  .map(([k, s]) => `${k}: "${s}" (${[...String(s)].length} > ${STATUS_LABEL_MAX})`);
 
 test('#437 the length rule itself: a status pill label over 16 characters is reported, 16 or fewer is not', () => {
   assert.deepEqual(statusLabelsTooLong({ 'status_pill.status_success': 'Concluído com sucesso', 'status_pill.status_running': 'Rodando', 'status_pill.status_waiting': 'Esperando você 16' }),
@@ -184,25 +141,13 @@ test('#329 (c) the files moved to the catalog show no visible text outside t()',
 // ---- (d) #243 every catalog namespace has an owner in fronts/modules.json ------------------------
 // A key's namespace is the prefix before its first dot; a module declares the namespaces it owns in
 // its `namespaces` list, the common ones under base/i18n (docs/agents/renderer/interface-language.md).
-const namespaceOf = (key) => key.split('.')[0];
-const owners = () => {
-  const { modules } = readJson(path.join(ROOT, 'fronts', 'modules.json'));
-  const out = new Map(); // namespace → [module]
-  for (const [name, m] of Object.entries(modules)) {
-    for (const ns of m.namespaces || []) out.set(ns, [...(out.get(ns) || []), name]);
-  }
-  return out;
-};
+const { namespaceOf } = catalogRules;
+const owners = () => catalogRules.namespaceOwners(ROOT); // namespace → [module]
 
 test('#243 (d) every key of en.json is in a namespace a module of fronts/modules.json owns', () => {
-  const byNs = owners();
-  const orphan = new Map(); // namespace → first key
-  for (const key of Object.keys(english())) {
-    const ns = namespaceOf(key);
-    if (!byNs.has(ns) && !orphan.has(ns)) orphan.set(ns, key);
-  }
-  const lines = [...orphan].map(([ns, key]) => `${key}: the namespace "${ns}" has no owner: add it to the \`namespaces\` of the module that uses it in fronts/modules.json (base/i18n when common)`);
+  const lines = catalogRules.orphanNamespaces(english(), owners());
   assert.deepEqual(lines, [], lines.join('\n'));
+  assert.equal(catalogRules.orphanNamespaces({ 'nobody.key': 'x' }, owners()).length, 1);
 });
 
 test('#243 (d) a namespace not common (base/i18n) has one to three owner modules, and backlog. is build/backlog\'s', () => {
@@ -275,8 +220,7 @@ test('#243 (d) engine_namespaces lists exactly the namespaces packages/engine na
 });
 
 test('#243 (d) fronts/modules.json declares no namespace en.json lacks', () => {
-  const present = new Set(Object.keys(english()).map(namespaceOf));
-  const stale = [...owners().keys()].filter((ns) => !present.has(ns)).sort();
+  const stale = catalogRules.staleNamespaces(english(), owners());
   assert.ok(owners().size > 0, 'no module of fronts/modules.json declares `namespaces`');
   assert.deepEqual(stale, [], `namespaces declared in fronts/modules.json without a key in en.json: ${stale.join(', ')}`);
 });
