@@ -10,7 +10,8 @@
 // Recovery (#607) is not a resume: a run the app died in continues in its own folder, with its own id,
 // at its last finished turn. `recoveryStateFromEvents` adds what that needs to the resume state (each
 // step's last output, each session's last snapshot, the turn the crash cut); `seedRecovery`
-// (constructor) puts it back in the engine, the gate clock included (`gateClockFromEvents`, #10),
+// (constructor) puts it back in the engine, the gate clock included (`gateClockFromEvents`, #10), and the wait clock
+// (`waitClockFromEvents`, `seedWaitClock`, #644: the pull request, a `wait:`'s polls, the engine off),
 // `startRecovered` (start) records the recovery and the lost turn, after reopening the gate the run waited at
 // as it was (#451, gates.js restoreGate). The service's start-up picks the runs (packages/engine/service/areas/recover.js). The worktree
 // reuse is in packages/engine/engine/run/checkout.js (setupWorktree); the dialog and its channels in packages/engine/domains/supervisor/supervisor.js.
@@ -167,6 +168,50 @@ function gateClockFromEvents(events) {
   return { total, since, gateWaits, openGate: open ? { step: open.step, requestedAt: open.requestedAt } : null };
 }
 
+// #644: the wait clock (costs.js syncWaitClock) of a run rebuilt from its log, from the events every log has (one
+// written before #644 too): between two events the run waited when a gate was open, when it was in a pr_monitor step
+// (`monitors`, the workflow's ids) with no agent turn running (a message_sent its message_received has not answered), when
+// a `wait:` step (`waitSteps`) slept between its polls (a step.waiting, until its interval ends or the next event), and
+// before a run.recovered (the engine off). Overlaps count once. → { total (ms, up to the log's last event), since (the
+// last event, ms: the engine is off from then on, until the recovery's own clock stops it), null for an empty log }
+/** @param {any[]} events @param {{ monitors?: string[], waitSteps?: string[] }} [steps] @returns {{ total: number, since: number | null }} */
+function waitClockFromEvents(events, { monitors = [], waitSteps = [] } = {}) {
+  const gates = { gates: new Map(), cursor: null };
+  const turns = new Map(); // `${session}\n${turn}` -> the open turn (noteTurnEvent)
+  let monitor = null;
+  let sleepUntil = null;
+  let total = 0;
+  /** @type {number | null} */
+  let prev = null;
+  for (const ev of events || []) {
+    const at = Date.parse(ev.ts);
+    if (!Number.isFinite(at)) continue;
+    if (prev != null && at > prev) total += idleBetween(prev, at, { gated: gates.gates.size > 0, off: ev.type === 'run.recovered', monitor: !!monitor && !turns.size, sleepUntil });
+    if (GATE_CLOCK_EVENTS.includes(ev.type)) RUN_STATE_REDUCERS[ev.type](gates, ev);
+    monitor = monitorAfter(monitor, ev, monitors);
+    // the agent turns running: noteTurnEvent's rule, and a recovery (the crash cut them) or the run's end closes them all
+    if (ev.type === 'run.recovered' || ev.type === 'workflow.finished') turns.clear();
+    else noteTurnEvent(turns, ev);
+    sleepUntil = ev.type === 'step.waiting' && waitSteps.includes(ev.step_id) ? at + (+ev.interval_ms || 0) : null;
+    prev = prev == null ? at : Math.max(prev, at);
+  }
+  return { total, since: prev };
+}
+
+// #644: the part of [from, to] the run waited (waitClockFromEvents)
+function idleBetween(from, to, { gated, off, monitor, sleepUntil }) {
+  if (gated || off || monitor) return to - from;
+  return sleepUntil == null ? 0 : Math.max(0, Math.min(to, sleepUntil) - from);
+}
+
+// #644: the pr_monitor step the run is in after one event (its step.started), null once another step starts or it ends
+function monitorAfter(monitor, ev, monitors) {
+  if (ev.type === 'step.started') return monitors.includes(ev.step_id) ? ev.step_id : null;
+  if ((ev.type === 'step.finished' && ev.step_id === monitor) || ev.type === 'workflow.finished') return null;
+  return monitor;
+}
+
+
 // #607: the resume state plus what a recovery continues with, a pure function of the run's log too:
 // - outputs: each step's last finished output (an errored visit's excepted). The same rule as
 //   resumeSpec's steps (packages/engine/domains/supervisor/supervisor.js): resumeSpec is meant to
@@ -321,6 +366,7 @@ const methods = {
     const clock = gateClockFromEvents(events);
     this.gateClock = { total: clock.total, since: clock.since };
     this.gateWaits = clock.gateWaits;
+    this.seedWaitClock(events, clock);
     for (const [id, visits] of Object.entries(state.visits)) {
       const output = state.outputs[id] ?? null;
       if (this.ctx.steps[id]) Object.assign(this.ctx.steps[id], { output, outputs: output ? [output] : [], visits });
@@ -351,6 +397,17 @@ const methods = {
     // #809: recovered in its PR monitor: it holds no run slot from the start (another recovered run may
     // start before its first read), with its last card and when it last changed
     if (this.wf.steps.find((s) => s.id === state.nextStep)?.type === 'pr_monitor') Object.assign(this, prMonitorSeed(events, state.nextStep));
+  },
+
+  // #644: a recovered run's wait clock (seedRecovery): the time it waited for its pull request or checks and at its gates,
+  // with the engine off from the log's last event to now (the recovery); it runs on only with a gate left open, as the
+  // gate clock does (`clock`, gateClockFromEvents; startRecovered's sync settles it)
+  seedWaitClock(events, clock) {
+    const ids = (pick) => this.wf.steps.filter(pick).map((s) => s.id);
+    const waited = waitClockFromEvents(events, { monitors: ids((s) => s.type === 'pr_monitor'), waitSteps: ids((s) => !!s.wait) });
+    const now = Date.now();
+    const off = waited.since == null ? 0 : Math.max(0, now - waited.since);
+    this.waitClock = { total: waited.total + off, since: clock.since != null ? now : null };
   },
 
   // #646: a run that waited for its pull request's checks still says since when (wait-probe.js noteChecksWait)
@@ -473,4 +530,5 @@ module.exports = {
   recoveryStateFromEvents,
   runIdFor,
   runStateFromEvents,
+  waitClockFromEvents,
 };

@@ -2,7 +2,8 @@
 // The state a PR monitor step starts from (#809, #611, split from transitions.js like pr-fix.js): `monitorSeen`
 // (a read's fingerprint, a change of it is a change of the card), `prMonitorSeed` (what a run recovered in its
 // monitor knows before its first read, resume.js seedRecovery) and `startPrMonitorStep` (a second monitor of the
-// same run, a hotfix's PR/MR to the work branch, starts afresh). transitions.js spreads `prMonitorSeedMethods`
+// same run, a hotfix's PR/MR to the work branch, starts afresh; #644: it opens the run's wait for the merge, which
+// `leavePrMonitor` closes, so max_total_duration leaves it out). transitions.js spreads `prMonitorSeedMethods`
 // into its methods and re-exports prMonitorSeed.
 
 'use strict';
@@ -42,6 +43,13 @@ const prMonitorSeedMethods = {
       for (const k of ['prMonitorCard', 'prMonitorSeen', 'prMonitorChangedAt', 'prMergedCommit', 'prClosedBy', 'prMergeError', 'prCloseError', 'draftNoCheckSince', 'draftReady', 'draftReadyError', 'draftSaid']) this[k] = undefined;
     }
     this.prMonitorWatched = step.id;
+    this.openWait?.(step.id); // #644: waiting for the merge is not work (an agent the watcher calls is: turns.js workingTurn)
+  },
+
+  // #644: the monitor's PR/MR merged or closed (transitions.js endPrMonitor): the run no longer waits in it
+  leavePrMonitor(/** @type {{ id: string }} */ step) {
+    this.prMonitor = null;
+    this.closeWait?.(step.id);
   },
 };
 

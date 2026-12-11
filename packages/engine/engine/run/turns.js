@@ -164,6 +164,17 @@ const methods = {
   // ```handoff block (res.handoff), with its tool calls (res.tools) and context size (res.context).
   // accountEnv: the session's account variable (#312), for the CLI process only
   // envPlatforms / envPassthrough (#470): the platform tokens and declared variables of the CLI's environment
+  // #644: invokeTurn counted as work while it runs (costs.js noteTurnRunning): an agent the PR watcher calls stops the
+  // wait clock of the run's pull request or checks until it answers
+  async workingTurn(call, turn, fullPrompt) {
+    this.noteTurnRunning(1);
+    try {
+      return await this.invokeTurn(call, turn, fullPrompt);
+    } finally {
+      this.noteTurnRunning(-1);
+    }
+  },
+
   async invokeTurn({ session, agentName, agent, provider, extraArgs, agentEnv, accountEnv, envPlatforms, envPassthrough, stepId, hint, attempts, attachments = [] }, turn, fullPrompt) {
     const timeoutMs = this.turnTimeout(agent);
     this.emitEvent('session.message_sent', { session_id: session.id, turn, step_id: stepId, prompt: fullPrompt, timeout_ms: timeoutMs, ...(attachments.length ? { attachments } : {}) });

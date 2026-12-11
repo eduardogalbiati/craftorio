@@ -615,7 +615,7 @@ const methods = {
     };
     let res;
     try {
-      res = await this.invokeTurn(call, turn, fullPrompt);
+      res = await this.workingTurn(call, turn, fullPrompt); // #644: work, even while the run waits for its PR
     } catch (e) {
       // #312 / #262: out of credits / past its usage limit: the next account of the provider, else the
       // fallback chain, else a wait for credits, each in a fresh session (packages/engine/engine/run/accounts.js)
@@ -664,7 +664,7 @@ const methods = {
     const { session } = call;
     if (!session.providerSessionId) return null;
     try {
-      const res = await this.invokeTurn({ ...call, hint: { ...call.hint, handoffOnly: true }, attempts: 1, attachments: [] }, ++session.turns, ask);
+      const res = await this.workingTurn({ ...call, hint: { ...call.hint, handoffOnly: true }, attempts: 1, attachments: [] }, ++session.turns, ask);
       rec.tokens += totalTokens(res.usage);
       rec.cost_usd += (res.costUsd || 0) + (res.stoppedCostUsd || 0);
       const plain = String(res.text || '').trim();

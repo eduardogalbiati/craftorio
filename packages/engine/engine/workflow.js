@@ -348,6 +348,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.ctx.local_preview = this.localPreview;
     this.gateWaits = {}; // gate step id -> { waits, wait_ms } (summary.timing.gates): owner time, not agent time
     this.gateClock = { total: 0, since: null }; // ms with a gate open, not counted by max_total_duration (#416); a recovered run's comes back from its log (seedRecovery, #10)
+    this.waitClock = { total: 0, since: null }; // #644: ms waiting (gates, the PR, a wait:'s polls, the engine off), overlaps once: left out of max_total_duration (costs.js syncWaitClock)
     this.preexisting = []; // [{ step, test, file, reason }] (notePreexistingFailures)
     this.stalls = []; // last stall signals [{ step, kind, detail, ts }] (recordStall), for the supervisor on call
     this.liveTurns = new Map(); // step id -> Set of stop(decision) of its running turns (a slow step's interrupt)
@@ -481,6 +482,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
         this.stepRunning = current;
         current = await this.runStep(this.stepById(current));
         this.stepRunning = null;
+        this.closeWait(); // #644: a step's waits end with it (a monitor that failed and was routed on)
       }
       // `goto: end` + `status: failed|cancelled` (e.g. a rejected gate): not a success
       if (this.endStatus) {

@@ -405,7 +405,7 @@ const methods = {
   // #809: the PR/MR merged (success) or closed without merging (failed, saying so): the monitor step ends. #341: a
   // merged one keeps its merge commit (`commit`: the app's merge, else the platform's): merged_commit falls back to it.
   async endPrMonitor(step, st, r, card, target, t0) {
-    this.prMonitor = null;
+    this.leavePrMonitor(step); // #644: and its wait
     const closed = r.state === 'closed';
     const said = `The pull/merge request ${target} was closed without merging${this.prClosedBy ? `: closed from the app (${this.prClosedBy})` : ''}.`;
     if (closed) this.emitEvent('log', { level: 'warn', step_id: step.id, message: said }); // #810: closed from the app says who
@@ -709,7 +709,7 @@ const methods = {
     const interval = Math.min(parseDuration(cfg.interval, 60000), this.machine.simulated ? 3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1) : Infinity);
     this.emitEvent('step.waiting', { step_id: step.id, until: new Date(Date.now() + interval).toISOString(), interval_ms: interval });
     this.setStatus(this.orchestrator, 'waiting');
-    await sleep(interval, this.abort.signal);
+    await this.asWait(step.wait ? `${step.id}:poll` : null, sleep(interval, this.abort.signal)); // #644: a wait:'s polls are not work
     this.setStatus(this.orchestrator, 'active');
     return step.id;
   },
