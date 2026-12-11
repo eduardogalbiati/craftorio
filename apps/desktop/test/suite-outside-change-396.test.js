@@ -15,7 +15,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { classifyFailures } = require('@craftorio/engine/engine/affected-tests');
 const { runSuite } = require('@craftorio/engine/engine/suite-step');
-const { loadWorkflow, evalExpr } = require('@craftorio/engine/engine/workflow');
+const { loadWorkflow, evalExpr, render } = require('@craftorio/engine/engine/workflow');
 const runs = require('@craftorio/engine/domains/run/runs');
 const { RunChatModel } = require('@craftorio/front-build/views/runchat/run-chat-model.js');
 
@@ -242,7 +242,9 @@ function suiteRoute({ output, policy = 'continue', e2e = 'off', scope = 'none', 
     output,
   };
   const tr = step.transitions.find((x) => x.when === undefined || evalExpr(x.when, ctx));
-  return { goto: tr?.goto ?? (tr?.delegate ? 'delegate' : null), tested: tr?.set?.tested };
+  // #614: `tested` is a template (awaiting CI when the tests run on the project's CI), rendered as the engine does
+  const tested = tr?.set?.tested;
+  return { goto: tr?.goto ?? (tr?.delegate ? 'delegate' : null), tested: typeof tested === 'string' ? render(tested, ctx) : tested };
 }
 const red = (extra) => ({ kind: 'suite', status: 'fail', failures: [{ test: 'x', file: 'test/x.test.js' }], ...extra });
 

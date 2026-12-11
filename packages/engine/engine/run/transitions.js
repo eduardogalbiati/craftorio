@@ -167,7 +167,7 @@ const methods = {
   async pollStep(step, st, t0) {
     const w = step.wait;
     const fixPushed = !!st.delegate_result && w.probe === 'pr_checks';
-    if ((st.delegate_result && !fixPushed) || st.supervisorNote || !st.output || st.output.error) return null;
+    if ((st.delegate_result && !fixPushed) || st.supervisorNote || !st.output || st.output.error) return this.leaveCiWait(null);
     const stats = (this.probeStats[step.id] ??= { polls: 0, agent_calls: 0, completed: 0, errors: 0 });
     const early = await this.parentStep(step, st, stats);
     if (early !== undefined) return early;
@@ -184,8 +184,12 @@ const methods = {
     if (action === 'poll' || action === 'rerun') return this.pollAgain(step, st, stats);
     if (action === 'output') {
       stats.completed++;
+      // #614: green (or nothing to wait for) goes on to the PR monitor, which holds no slot either: no wait for one
+      if (['success', 'untested'].includes(output?.ci_status)) this.ciWait = null;
+      else await this.leaveCiWait();
       return this.finishByProbe(step, st, t0, { r, target, state, output, finishKey }); // ../pr-watcher.js
     }
+    await this.leaveCiWait();
     stats.agent_calls++;
     st.probeNews = { detail: [r.detail || state, r.failure_log && `the failed jobs' logs:\n${r.failure_log}`].filter(Boolean).join('\n'), polls: st.probePolls };
     return null;
@@ -194,10 +198,25 @@ const methods = {
   // pollStep with nothing for the agent: wait the /loop interval and check again (the /loop limit may end it)
   async pollAgain(step, st, stats) {
     stats.polls++;
+    // #614: a run whose tests run on the project's CI waits for its checks without a slot of this machine
+    // (the service's onlyWaits reads `ciWait`, as it reads `prMonitor`, #423); work takes one again (leaveCiWait)
+    if (step.wait?.probe === 'pr_checks' && this.inputs?.tests_where === 'ci') this.ciWait = step.id;
     let next = await this.loopWait(step, st.output, { probed: true });
+    if (next !== step.id) await this.leaveCiWait();
     if (this.exhausted?.target === next && this.wf.steps.find((s) => s.id === next)?.type !== 'human_approval') next = await this.superviseExhausted(step, st, next);
     if (next !== step.id) this.emitEvent('step.transition', { from: step.id, to: next, when: `/loop limit (${loopConfig(step).max_duration})` });
     return next;
+  },
+
+  // #614: the end of a wait on the CI's checks with work to do (an agent turn, a fix, a gate): the run waits for a
+  // free slot like any run going back to work (the service's waitForSlot, #423); `ciWait` goes first, so the slot
+  // queue (slotQueued, set at once) never counts it twice. → `value`, for a caller's return
+  /** @param {any} [value] */
+  async leaveCiWait(value = undefined) {
+    if (!this.ciWait) return value;
+    this.ciWait = null;
+    await this.waitForSlot?.();
+    return value;
   },
 
   // #738 / #807: what pollStep does before its own probe when the step waits for a parent PR/MR

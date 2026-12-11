@@ -212,6 +212,8 @@ function supervisorTools(ctx) {
       // them over again): fields the description does not name; read_workflow has them.
       // Nor the inputs' label_key, help_key and options_key (#284: deps.yaml pushed them over again; #283: test.yaml
       // too): the i18n keys of the label, help line and options it already drops; read_workflow has them.
+      // Nor the inputs' refuse (#614: tests_where pushed them over again): the start says the reason itself;
+      // read_workflow has it.
       // Nor the inputs' project flag (#287: revert.yaml pushed them over again): that Settings › Workflow parameters
       // shows the field per project; the run report has the values a run resolved, read_workflow the flag.
       // Nor a tag that repeats the workflow's name or category (#281: revert.yaml and perf.yaml together pushed them
@@ -221,7 +223,7 @@ function supervisorTools(ctx) {
       // outputs reads the same without the field.
       // Nor an input an earlier workflow already gave (#598): `{"as":"<workflow>"}`.
       run: () => JSON.stringify(dedupeInputs(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
-        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })))),
+        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })))),
     },
     {
       name: 'read_workflow',

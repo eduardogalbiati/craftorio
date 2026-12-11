@@ -79,7 +79,7 @@ test('#177 backlog:get of a plain folder: a local, empty backlog with no base fa
   assert.deepEqual(b.releases, { releases: [] });
   assert.equal(b.roadmap.state, 'planned');
   assert.deepEqual(b.roadmap.stages, []);
-  assert.deepEqual(b.slots, { used: 0, max: SLOTS_MAX, waiting: 0 });
+  assert.deepEqual(b.slots, { used: 0, max: SLOTS_MAX, waiting: 0, onCi: 0 });
   assert.equal(await call('baseCheck:state', { projectId: 'fresh' }), null);
 });
 

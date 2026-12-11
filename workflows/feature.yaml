@@ -284,6 +284,24 @@ inputs:
     options: { "pr+release": "Runs on pull requests", release: "Main and tags only", none: "No CI" }
     show_if: "mode != 'local'"
     description: "Runs on pull requests: the run waits for the pull request's checks. Main and tags only, or No CI: the run opens the pull request, says it was not tested on CI and hands it over with no wait."
+  # #614 (owner 2026-12-11): where the tests run is a choice, and the limits are per machine. ci: the tests are
+  # written as always; here only the fast checks and the run's own test files (suite scope `changed`, no E2E);
+  # the whole suite runs on the pull request's checks, waited for with no run slot (transitions.js ciWait)
+  tests_where:
+    label: "Where the tests run"
+    group: Tests
+    project: true
+    type: string
+    enum: [local, ci]
+    default: local
+    options: { local: "On this computer", ci: "Leave the tests to the pull request" }
+    show_if: "mode != 'local'"
+    refuse:
+      - when: "tests_where == 'ci' and mode == 'local'"
+        reason: "The tests can be left to the pull request only in the Remote or Fork + PR mode: Local mode opens no pull request."
+      - when: "tests_where == 'ci' and ci != 'pr+release'"
+        reason: "The tests can be left to the pull request only when the project's CI runs on pull requests (CI on pull requests: Runs on pull requests)."
+    description: "On this computer (the default): every round runs the suite here. Leave the tests to the pull request (Remote and Fork + PR, a CI that runs on pull requests): the tests are written as always, but here only the fast checks and the test files this run wrote or changed run; the whole suite runs on the pull request's checks, a red check goes back to the developer, and waiting for them takes no run slot of this computer."
   # #738 Fork + PR: a dependent roadmap item (part 2 of a split) starts from its parent's branch on the
   # fork (set by the roadmap); depends_on names the parent's pull request for the PR's body
   parent_branch:
@@ -2369,7 +2387,7 @@ steps:
         goto: test
       - when: "output.results.reviewer.verdict == 'approved' and inputs.unit_tests == 'run_existing'"
         goto: suite
-      - when: "output.results.reviewer.verdict == 'approved' and inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
+      - when: "output.results.reviewer.verdict == 'approved' and inputs.e2e_tests == 'write_and_run' and inputs.tests_where != 'ci' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
         goto: e2e
       - when: "output.results.reviewer.verdict == 'approved' and (inputs | light_path(vars))"
         goto: verify_change
@@ -2403,7 +2421,7 @@ steps:
         goto: test
       - when: "approved and inputs.unit_tests == 'run_existing'"
         goto: suite
-      - when: "approved and inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
+      - when: "approved and inputs.e2e_tests == 'write_and_run' and inputs.tests_where != 'ci' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
         goto: e2e
       - when: "approved and (inputs | light_path(vars))"
         goto: verify_change
@@ -2594,7 +2612,8 @@ steps:
     display: Run suite (Unit)
     type: suite
     command: "{{ inputs.test_command }}"
-    scope: "{{ inputs.suite_scope }}"
+    # #614: tests on the project's CI run only the run's own test files here
+    scope: "{{ 'changed' if inputs.tests_where == 'ci' else inputs.suite_scope }}"
     # T6: its whole round (empty: `command` runs whole)
     whole_command: "{{ inputs.whole_test_command }}"
     # #225: node's coverage (an npm script's <name>:coverage, or a plain node --test) as a Tests artifact,
@@ -2603,16 +2622,16 @@ steps:
     transitions:
       # #223: the issue's scenarios, written first, run after the suite
       # (#396: a green suite clears an earlier "not tested green")
-      - when: "output.status == 'pass' and inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
+      - when: "output.status == 'pass' and inputs.e2e_tests == 'write_and_run' and inputs.tests_where != 'ci' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
         goto: e2e
-        set: { tested: "" }
+        set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
       # build: after a merge-conflict resolution it goes on to verify_change (evidence kept)
       - when: "output.status == 'pass' and (inputs | light_path(vars))"
         goto: verify_change
-        set: { tested: "" }
+        set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
       - when: "output.status == 'pass'"
         goto: build
-        set: { tested: "" }
+        set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
       # #81: test files but no test runner (a plain HTML site, a Markdown-only repository): a known gap,
       # not a gate; the build and the verification run, the change reported as not tested: no test command.
       # #573: unless `no_tests: ask` (the default): nothing was tested, test_failed asks
@@ -2640,7 +2659,7 @@ steps:
       # suite-step.js) goes on like a green one, recorded as not tested green (summary.json `tested`,
       # the build and verify prompts). Affected rounds only run files of the change, so such a red
       # comes from the whole-suite run, the step's last round. A failure in the change goes on below.
-      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue' and inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue' and inputs.e2e_tests == 'write_and_run' and inputs.tests_where != 'ci' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))"
         goto: e2e
         set: { tested: "not green" }
       - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue' and (inputs | light_path(vars))"

@@ -60,7 +60,7 @@ const EMPTY_LIST = { total: 0, nextOffset: 0, hasMore: false, counts: { all: 0, 
 
 test('#179 a fresh workspace has no active run, the free slot count of the machine profile and an empty queue', LIMIT, async () => {
   assert.deepEqual(await call('runs:active', null), []);
-  assert.deepEqual(await call('runs:slots', {}), { used: 0, max: SLOTS_MAX, waiting: 0 });
+  assert.deepEqual(await call('runs:slots', {}), { used: 0, max: SLOTS_MAX, waiting: 0, onCi: 0 });
   assert.deepEqual(await call('runs:queue', {}), { queued: [], waiting: [] });
   assert.deepEqual(await call('gates:interrupted', null), []);
 });
@@ -119,7 +119,7 @@ test('#179 backlog:get of a fresh local project: no issues, a planned roadmap, 3
   assert.equal(b.conflictMap, null);
   assert.deepEqual(b.baseFailures, []);
   assert.equal(b.baseCheck, null);
-  assert.deepEqual(b.slots, { used: 0, max: SLOTS_MAX, waiting: 0 });
+  assert.deepEqual(b.slots, { used: 0, max: SLOTS_MAX, waiting: 0, onCi: 0 });
 });
 
 test('#179 backlog:state is the light state; backlog:progress is null without a sync', LIMIT, async () => {

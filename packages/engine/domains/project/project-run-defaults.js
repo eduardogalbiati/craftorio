@@ -75,8 +75,8 @@ const WAYS_OF_WORKING = 'ways-of-working';
 
 // what the project page may override (`project.runDefaults`); #805 base_behind is no run input: what a
 // roadmap does when a local base is behind origin (service/areas/roadmap.js); #571 e2e_selection and
-// suite_scope: a selection the project saved
-const OVERRIDABLE = ['base_behind', 'base_branch', 'check_command', 'e2e_command', 'e2e_selection', 'e2e_tests', 'mode', 'screenshots', 'steps_folders', 'suite_scope', 'test_command', 'ui_folders'];
+// suite_scope: a selection the project saved; #614 tests_where: where the tests run (local, or ci)
+const OVERRIDABLE = ['base_behind', 'base_branch', 'check_command', 'e2e_command', 'e2e_selection', 'e2e_tests', 'mode', 'screenshots', 'steps_folders', 'suite_scope', 'test_command', 'tests_where', 'ui_folders'];
 
 const WEB_DEPS = ['@angular/core', '@sveltejs/kit', 'next', 'nuxt', 'preact', 'react', 'react-dom', 'solid-js', 'svelte', 'vue'];
 const SERVER_DEPS = ['@hapi/hapi', '@nestjs/core', 'express', 'fastify', 'hono', 'koa', 'next', 'nuxt'];

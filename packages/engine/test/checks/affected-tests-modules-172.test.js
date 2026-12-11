@@ -338,7 +338,7 @@ test('#175 feature.yaml\'s suite step can select by module, and runs the whole s
   const { loadWorkflow } = require('../../engine/workflow');
   const wf = loadWorkflow(path.join(REPO_ROOT, 'workflows', 'feature.yaml'));
   const suite = wf.steps.find((s) => s.id === 'suite');
-  assert.equal(suite.scope, '{{ inputs.suite_scope }}');
+  assert.equal(suite.scope, "{{ 'changed' if inputs.tests_where == 'ci' else inputs.suite_scope }}"); // #614: its own scope when the tests are left to the pull request
   const input = wf.inputs?.suite_scope;
   assert.equal(Boolean(input), true, 'the workflow has a suite_scope input');
   assert.equal(input.default, 'full');

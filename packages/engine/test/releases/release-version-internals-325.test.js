@@ -73,5 +73,5 @@ test('loadWorkflow: suite scope failed is accepted; a release_version step takes
   assert.doesNotThrow(() => loadWorkflow(write([{ id: 'v', type: 'release_version', version: '1.0.0', transitions: [{ when: 'true', goto: 'e2e' }] }, { id: 'e2e', type: 'suite', scope: 'failed' }])));
   assert.throws(() => loadWorkflow(write([{ id: 'v', type: 'release_version', agent: 'dev' }])), /no agent/);
   assert.throws(() => loadWorkflow(write([{ id: 'v', type: 'release_version', version: 1 }])), /version must be a string/);
-  assert.throws(() => loadWorkflow(write([{ id: 's', type: 'suite', scope: 'some' }])), /affected, failed, module or full/);
+  assert.throws(() => loadWorkflow(write([{ id: 's', type: 'suite', scope: 'some' }])), /affected, changed, failed, module or full/);
 });

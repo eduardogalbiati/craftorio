@@ -377,8 +377,8 @@ const methods = {
     let output;
     if (step.files !== undefined) {
       output = await this.listedFilesRound(step, st, once, mockResult, execution);
-    } else if (scope === 'affected' || scope === 'module') {
-      output = await this.affectedRound(step, st, once, tested, scope);
+    } else if (['affected', 'changed', 'module'].includes(scope)) {
+      output = scope === 'changed' ? await this.changedTestsRound(step, st, once) : await this.affectedRound(step, st, once, tested, scope);
     } else if (scope === 'failed') {
       output = await this.failedFirstRound(step, st, once, tested);
     } else {

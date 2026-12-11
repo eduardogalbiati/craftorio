@@ -1,5 +1,5 @@
 {
- "hash": "4a43c19b6c12",
+ "hash": "00054401c264",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -18397,6 +18397,9 @@
       },
       "waiting": {
        "type": "number"
+      },
+      "onCi": {
+       "type": "number"
       }
      },
      "required": [
@@ -18406,7 +18409,7 @@
      ]
     }
    },
-   "hash": "4db3555523366e7d"
+   "hash": "ecc95773bc246932"
   },
   {
    "channel": "security:acceptRisk",

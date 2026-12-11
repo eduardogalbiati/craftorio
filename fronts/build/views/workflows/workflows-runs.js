@@ -123,7 +123,7 @@
   const titleLine = (r, lead = '') => `<div class="rnb-title">${lead}<b class="rnb-title-text">${runTitleHtml(r, r.id)}</b>${StatusPill.resumedLink(r.resumedBy)} ${badges(r)}</div>`;
 
   // #423: "0/3 working · 1 waiting": the run slots in use (of the limit) vs the live runs that only wait and hold none
-  const slotsHtml = (slots) => (slots ? `<div class="small muted" data-testid="run-slots-summary" title="${esc(t('run_slots.hint'))}">${esc(t('run_slots.summary', { used: slots.used, max: slots.max, waiting: slots.waiting }))}</div>` : '');
+  const slotsHtml = (slots) => (slots ? `<div class="small muted" data-testid="run-slots-summary" title="${esc(t('run_slots.hint'))}">${esc(t('run_slots.summary', { used: slots.used, max: slots.max, waiting: slots.waiting }))}${slots.onCi ? esc(t('run_slots.on_ci', { count: slots.onCi })) : ''}</div>` : '');
 
   // #424: since when an entry of the queue or the waiting list waits ("2 min ago", the full time on hover)
   const sinceHtml = (iso, testid) => (iso ? `<span class="rnb-queue-since muted" data-testid="${testid}"${window.TimeZone ? ` title="${esc(TimeZone.titleOf(iso, TimeZone.current()))}"` : ''}>${esc(fmtRelative(iso) || dateOf(iso))}</span>` : '');

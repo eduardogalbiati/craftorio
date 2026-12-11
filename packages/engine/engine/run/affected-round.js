@@ -3,13 +3,14 @@
 // affectedRound uses both): `affectedRoundSelection` (the affected files since the run's whole suite, plus the
 // slow files the changes reach, #736) and `cratesFirstRound` (#200, cargo-affected.js: a Cargo workspace's
 // whole-suite round runs the crates the change reaches first).
+// #614: `changedTestsRound`, the round of a run whose tests are left to its pull request (docs/agents/engine/tests-on-ci.md).
 // #521: the selection is the run's gate; a selection that reaches most of the suite or none of the changed
 // code (mostOfSuite), or cannot be computed, runs the whole suite instead.
 
 'use strict';
 
 const path = require('path');
-const { isTest } = require('../affected-tests');
+const { isTest, selectionLines } = require('../affected-tests');
 const { render } = require('./templates');
 
 // #521: a selection listing more than this share of the project's test files runs the whole suite
@@ -41,6 +42,17 @@ function mostOfSuite(selection) {
 }
 
 const methods = {
+  // #614 `scope: changed` (tests on the project's CI): the test files the run wrote or changed plus the guards
+  // (machine.changedTests), never the whole suite; none to run is a pass that says the CI runs the suite.
+  async changedTestsRound(step, st, once) {
+    const base = this.worktree?.base || render(this.wf.orchestrator?.worktree?.base || '', this.ctx).trim();
+    let selection;
+    try { selection = this.machine.changedTests({ root: this.ctx.worktree_dir, base, remote: this.worktree?.remote !== false }); } catch (e) { selection = { mode: 'changed', files: [], reasons: {}, changed: [], why: `the changed files could not be listed (${String(e.message).split('\n')[0]})` }; }
+    this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${selectionLines(selection).slice(0, 6).join('\n')}` });
+    if (selection.files.length) return once({ files: selection.files, selection });
+    return { kind: 'suite', status: 'pass', round: st.visits, scope: 'files', command: null, log: null, exit_code: 0, duration_ms: 0, timed_out: false, failures: [], preexisting: [], passed: 0, failed: 0, selection, message: `No test file to run here (${selection.why}).` };
+  },
+
   // affectedRound's selection: the affected files (since the run's whole suite, when one ran) plus the
   // slow files the changes reach (#736); a failed listing falls back to the whole suite
   // #234 `red` ({ round, commit, failed }, newer than `whole`): the latest red round with a file list;
