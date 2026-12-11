@@ -38,14 +38,50 @@ Feature: Releases
   # raised 96 -> 97 for #588, the suite was at its limit: +1 phrase no existing one says (what goes up and the
   # target branch, one definition for both). The scenarios budget (23) is unchanged and the suite still has 22: this
   # scenario was extended, none added.
-  @issue-260 @issue-588
+  # #613: extended. A team release in Remote mode: the project works on develop and releases to main, with no
+  # version yet; develop holds #21 and #22, and origin/develop has 2 team changes (#31, #32) the local develop does
+  # not have. Before the first version the Releases screen counts what develop holds (never "0 commits" nor
+  # "0 issues"); the version is made from what the team has, so the Ship gate lists the team's #32 next to #21
+  # (production to the version); Ship opens the version's pull request to main, and waiting for its approval is a
+  # wait, not a failure. The seed replaces #588's one-branch demo (the base-as-production fallback is unit-tested).
+  # Budget (build/releases): see the scenario after this one.
+  @issue-260 @issue-588 @issue-613
   Scenario: A release run waits at the Ship gate offering Ship and Hold
     Given the app is open
+    And the demo project releases develop to main in "remote" mode with no version yet, develop holds the issues "#21" and "#22" main lacks, and origin/develop has 2 team changes not here
+    When I open "Releases" in the sidebar
+    Then the Releases screen counts the changes of the first version, not "0 commits" nor "0 issues"
     When I start a simulated run of the workflow "release.yaml"
     Then the run is running
     And a gate card waits for my approval
     And the gate card offers "Ship" and "Hold"
     And the gate card says what goes up since the last version and that it goes to the branch "main"
+    And the Ship gate lists what goes up to main with the issues "#21" and "#32"
+    When I choose "Ship" on the gate card
+    Then the run says "waiting for the team to approve the version" with the link to the version's pull request, not "The release was not shipped completely" nor "Try again"
+
+  # #613: a Local release whose origin is ahead asks first (a new path: a question before the suites, then origin
+  # moving again while the run works). The team's next change is pushed while the question waits: bringing takes
+  # what the question named, so at Ship the run says what is new, offers to test again or ship what was tested, and
+  # says what the version leaves out. Budget (build/releases): scenarios 23 -> 24 (this scenario: no scenario walks a
+  # question before the suites nor a remote that moves during the run); stepDefinitions 97 -> 105: the 7 #613
+  # phrases of releases.steps.js (the team seed, the team's push, the overview's counts, the question before the
+  # suites, origin moved at Ship, what goes up with its issues, the approval wait) say what no definition of the
+  # suite says, and "the gate card says {string}" (features/steps/run-environment.steps.js) is reused for the first time.
+  @issue-613
+  Scenario: A Local release whose origin is ahead asks to bring the team's changes first, and Ship says what moved since
+    Given the app is open
+    And the demo project releases develop to main in "local" mode with no version yet, develop holds the issues "#21" and "#22" main lacks, and origin/develop has 2 team changes not here
+    When I open "Releases" in the sidebar
+    And I click "Run the release checks" on the Releases screen
+    Then the run asks before any suite runs, recommending "Bring them"
+    And the gate card says "the team has 2 changes you do not have here"
+    When the team pushes the change "Tighten the login rate limit (#33)" to origin/develop
+    And I choose "Bring them" on the gate card
+    Then the Ship gate says the team pushed "Tighten the login rate limit (#33)" after the run started
+    And the gate card offers "Test again" and "Ship what was tested"
+    And the Ship gate lists what goes up to main with the issues "#21" and "#32"
+    And the gate card says "1 change is not in this version"
 
   # #290: a release run that needed a fix gets a "Release summary" step before the Ship gate. The
   # simulated run is started with its unit suite red on the first round (the fix, then both suites
