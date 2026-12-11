@@ -12,7 +12,7 @@
 // (run:request-edit's decisions); subject → the request's one line, "Record the chosen option for D1: …" (its commit
 // is a chosen option, DocsChanges.kindOf, and enters reviewed); openBySection(markdown) → { [section id]: n }.
 // Page part: cardsHtml({ decisions, answers, focus }) → the cards (one option per button, aria-pressed, the
-// recommended one badged, "Other" with its free text, the focused card aria-current) and Accept all recommendations;
+// recommended one badged, "Other" with its free text, the focused card aria-current) and Apply the recommended options;
 // create(ctx) → the editor's cards in #docs-decision-box (the chosen section's; read in PT, the translation's texts of
 // the same id), their clicks, "Other"'s typing, and the ONE writer turn (run:request-edit with the batch, then one
 // docs:apply-request: the source from the first decision to its section's end, the translation from its aligned
@@ -327,7 +327,7 @@
   // "Next: D3" (that one), off with a hint ("Choose an option", "Write your answer" while "Other" has no text) until the
   // shown decision has a valid answer; on the last open one the record button "Record N decisions" (N answered; off with
   // the hint while none is). The record button beside it, secondary, once an answer is kept and it is not the filled one. No
-  // "Accept the recommendation" here (an option's click answers; "Accept all recommendations" stays at the top)
+  // "Accept the recommendation" here (an option's click answers; "Apply the recommended options" stays at the top)
   /** @param {Decision[]} decisions @param {Answers} answers @param {Decision} shown @param {any} record */
   function footHtml(decisions, answers, shown, record) {
     const answered = valid(shown, answers);

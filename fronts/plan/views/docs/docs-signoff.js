@@ -518,15 +518,13 @@
     function click(el) {
       if (!s) return false;
       const lang = el('[data-docs-signoff-lang]');
-      const stage = el('[data-docs-signoff-stage]');
       const action = el('[data-docs-signoff-action]');
-      if (!lang && !stage) {
+      if (!lang) {
         if (!action) return false;
         act(action.dataset.docsSignoffAction);
         return true;
       }
-      if (lang && !lang.disabled) s.language = lang.dataset.docsSignoffLang; // #420 locked on the repository's
-      if (stage) s.stage = stage.dataset.docsSignoffStage;
+      if (!lang.disabled) s.language = lang.dataset.docsSignoffLang; // #420 locked on the repository's; #566 no stage choice
       ctx.render();
       return true;
     }

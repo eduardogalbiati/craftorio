@@ -36,8 +36,13 @@ const DRAFT_FINISHED = { ts: at(20000), type: 'step.finished', step_id: 'draft',
 const REVIEW_STARTED = { ts: at(10000), type: 'step.started', step_id: 'review', visit: 1 };
 const review = (notes = []) => ({ ts: at(5000), type: 'step.finished', step_id: 'review', output: { score: notes.length ? 5.5 : 9.5, summary: 'ok', checks: [], notes: notes.map((n) => ({ ...n })) } });
 const EDIT_GATE = { ts: at(4000), type: 'approval.requested', approval_id: 'a3', step_id: 'edit', edit: { agent: 'writer' }, choices: [{ id: 'accept' }, { id: 'review_again' }, { id: 'stop' }] };
-// the reviewer could not finish: the draft is untouched
-const REVIEW_FAILED = { ts: at(4000), type: 'step.failed', step_id: 'review', error: 'reviewer timed out' };
+// the reviewer could not finish: the draft is untouched. The engine's event for a step with `on_error`
+// (packages/engine/engine/workflow.js: step.finished with error: true and output.error, then the transition to
+// write-doc.yaml's `edit` gate), never a `step.failed`
+const REVIEW_FAILED = { ts: at(4500), type: 'step.finished', step_id: 'review', visit: 1, error: true, output: { error: 'reviewer timed out' } };
+const REVIEW_TO_EDIT = { ts: at(4400), type: 'step.transition', from: 'review', to: 'edit', when: 'on_error' };
+// how a run ends (workflow.finished's status): success, or failed ("Stop as failed" at merge_blocked), cancelled (paused)
+const runEnded = (status) => ({ ts: at(1000), type: 'workflow.finished', status, error: status === 'success' ? null : 'stopped' });
 // three important (major) notes and one optional (minor)
 const NOTES = [
   { anchor: 'problem', severity: 'major', text: 'Say who is hurt.' },
@@ -128,10 +133,30 @@ function buttons(app) {
   for (const m of html.matchAll(/<button\b[^>]*>/gi)) {
     const attrs = attrsOf(m[0]);
     if ('hidden' in attrs) continue;
-    out.push({ text: text(elementAt(html, m.index)).replace(/\s+/g, ' ').trim(), primary: String(attrs.class || '').split(/\s+/).includes('primary') });
+    out.push({ text: text(elementAt(html, m.index)).replace(/\s+/g, ' ').trim(), primary: String(attrs.class || '').split(/\s+/).includes('primary'), disabled: 'disabled' in attrs, attrs });
   }
   return out;
 }
+// a click on a drawn button: a fake element with its attributes, seen by the editor's click listeners
+let clicks = 0;
+async function clickButton(app, button) {
+  assert.equal(!!button, true, 'no such button drawn');
+  clicks += 1;
+  const dataset = {};
+  for (const [k, v] of Object.entries(button.attrs)) {
+    if (k.startsWith('data-')) dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  await app.click(`#t-button-${clicks}`, { dataset, attrs: button.attrs, within: ['#docs-toolbar-box', '#docs-gate', '#docs-editor-head', '#docs-editor'] });
+  await app.settle(20);
+}
+// every confirmation asked is recorded (title, message, button) and answered `answer`
+function stubConfirm(app, answer) {
+  app.sandbox.__confirms = [];
+  app.sandbox.__confirmAnswer = answer;
+  app.run('confirmDialog = function (...a) { window.__confirms.push(a.map(String)); return Promise.resolve(window.__confirmAnswer); };');
+  app.run('window.confirm = function (...a) { window.__confirms.push(a.map(String)); return window.__confirmAnswer; };');
+}
+const startedRuns = (app) => app.apiCalls.filter(([n]) => n === 'startRun').length;
 const mainButtons = (app) => buttons(app).filter((b) => b.primary).map((b) => b.text);
 const quietButtons = (app) => buttons(app).filter((b) => !b.primary).map((b) => b.text);
 // what the screen says about the run: the next step bar's status line and the band under the header
@@ -234,6 +259,136 @@ test('#566 in pt-BR when the review failed the screen says "O rascunho está int
   await open(app, 'intent', [DRAFT_STARTED, DRAFT_FINISHED, REVIEW_STARTED, REVIEW_FAILED]);
   assert.deepEqual(mainButtons(app), ['Revisar de novo']);
   assert.equal(editorText(app).includes('O rascunho está inteiro'), true, `a tela: "${editorText(app).slice(0, 400)}"`);
+});
+
+// the engine's real path: the failed review goes on to the edit gate (write-doc.yaml `on_error: edit`)
+test('#566 a failed review followed by the edit gate offers "Review again" enabled, which answers the gate, and "Go on without a review" enabled', async () => {
+  const app = await editorApp();
+  await open(app, 'intent', [DRAFT_STARTED, DRAFT_FINISHED, REVIEW_STARTED, REVIEW_FAILED, REVIEW_TO_EDIT, EDIT_GATE]);
+  const main = buttons(app).filter((b) => b.primary);
+  assert.deepEqual(main.map((b) => [b.text, b.disabled]), [['Review again', false]]);
+  const goOn = buttons(app).find((b) => !b.primary && /without a review/i.test(b.text));
+  assert.equal(goOn ? goOn.disabled : 'missing', false);
+  stubConfirm(app, true);
+  await clickButton(app, main[0]);
+  assert.deepEqual(app.apiCalls.filter(([n]) => n === 'resolveApproval').map(([, args]) => (Array.isArray(args) ? args[1] : args?.[1])), ['review_again']);
+});
+
+test('#566 going on without a review after a failed review leads to the approve, with no new review asked', async () => {
+  const app = await editorApp();
+  await open(app, 'intent', [DRAFT_STARTED, DRAFT_FINISHED, REVIEW_STARTED, REVIEW_FAILED, REVIEW_TO_EDIT, EDIT_GATE]);
+  const goOn = buttons(app).find((b) => !b.primary && /without a review/i.test(b.text));
+  await clickButton(app, goOn);
+  assert.deepEqual(mainButtons(app), ['Approve the intention and write the spec']);
+  assert.equal(app.apiCalls.some(([n]) => n === 'resolveApproval'), false);
+});
+
+// ---- approving writes the next document only when the run really ended well --------------------------------
+// the run ends with `status` (and an error when it did not succeed)
+async function endRun(app, status) {
+  await app.run(`DocsActions.follow('r1', ${JSON.stringify([runEnded(status)])})`);
+  await app.settle(30);
+}
+// approve the reviewed intent at the edit gate, then the run ends with `status`
+async function approveThenEnd(app, status) {
+  await open(app, 'intent', [review([]), EDIT_GATE]);
+  stubConfirm(app, true);
+  const [main] = buttons(app).filter((b) => b.primary);
+  assert.equal(main?.text, 'Approve the intention and write the spec');
+  await clickButton(app, main);
+  await endRun(app, status);
+}
+const listReads = (app) => app.apiCalls.filter(([n]) => n === 'listDocItems').length;
+// whether the editor's ⋯ menu offers "Pause this document" (the menu opened, read, closed again)
+async function pauseOffered(app) {
+  const toggle = { dataset: { docsMore: '' }, attrs: { 'data-docs-more': '', 'data-testid': 'docs-more-menu' }, within: ['#docs-toolbar-box', '#docs-editor-head', '#docs-editor'] };
+  clicks += 1;
+  await app.click(`#t-more-${clicks}`, toggle);
+  await app.settle(10);
+  const offered = editorHtml(app).includes('data-testid="docs-pause"');
+  clicks += 1;
+  await app.click(`#t-more-${clicks}`, toggle);
+  await app.settle(10);
+  return offered;
+}
+// after a run that ended stopped or failed the editor is out of the run: no Pause in the ⋯ menu, the list read
+// again, the bar's one main button the document's own action without a run, enabled
+async function assertLeftTheRun(app, readsBefore) {
+  assert.equal(await pauseOffered(app), false, 'the ⋯ menu still offers "Pause this document" after the run ended');
+  assert.equal(listReads(app) > readsBefore, true, 'the items were not read again after the run ended');
+  const main = buttons(app).filter((b) => b.primary);
+  assert.deepEqual(main.map((b) => b.disabled), [false], `the main buttons: ${main.map((b) => b.text).join(' | ')}`);
+}
+
+test('#566 approving the intention writes the spec once the run ends with success', async () => {
+  const app = await editorApp({ api: { startRun: async () => ({ runId: 'r2' }) } });
+  await approveThenEnd(app, 'success');
+  assert.equal(startedRuns(app) > 0, true, 'the spec\'s writer was not started');
+});
+
+for (const [status, how] of [['failed', 'the merge was blocked and stopped as failed'], ['cancelled', 'the document was paused during the merge']]) {
+  test(`#566 approving the intention does not write the spec when the run ends ${status} (${how}), and the editor leaves the run`, async () => {
+    const app = await editorApp({ api: { startRun: async () => ({ runId: 'r2' }) } });
+    await open(app, 'intent', [review([]), EDIT_GATE]);
+    assert.equal(await pauseOffered(app), true, 'during the run the ⋯ menu offers "Pause this document"');
+    stubConfirm(app, true);
+    const [main] = buttons(app).filter((b) => b.primary);
+    assert.equal(main?.text, 'Approve the intention and write the spec');
+    await clickButton(app, main);
+    const readsBefore = listReads(app);
+    await endRun(app, status);
+    assert.equal(startedRuns(app), 0);
+    await assertLeftTheRun(app, readsBefore);
+  });
+}
+
+test('#566 a draft paused while the writer writes (the run ends cancelled) leaves the run: no Pause, the list read again, the document\'s own action', async () => {
+  const app = await editorApp({ api: { startRun: async () => ({ runId: 'r2' }) } });
+  await open(app, 'intent', [DRAFT_STARTED]);
+  assert.equal(await pauseOffered(app), true, 'while the writer writes the ⋯ menu offers "Pause this document"');
+  const readsBefore = listReads(app);
+  await endRun(app, 'cancelled');
+  assert.equal(startedRuns(app), 0);
+  await assertLeftTheRun(app, readsBefore);
+});
+
+test('#566 approving the intention does not write the spec again when the item already has one', async () => {
+  const app = await editorApp({
+    api: {
+      startRun: async () => ({ runId: 'r2' }),
+      listDocItems: async () => [{
+        item: ITEM, stage: 'spec', title: 'Write doc',
+        docs: [{ doc: 'intent', file: `docs/work/${ITEM}/intent.md`, status: 'draft', translation: null }, { doc: 'spec', file: `docs/work/${ITEM}/spec.md`, status: 'draft', translation: null }],
+      }],
+    },
+  });
+  await approveThenEnd(app, 'success');
+  assert.equal(startedRuns(app), 0);
+});
+
+// ---- pausing: the confirmation speaks of pausing, not of stopping a run ---------------------------------------
+test('#566 "Pause this document" asks to pause, never "Stop the run?"', async () => {
+  const app = await editorApp();
+  await open(app, 'intent', [DRAFT_STARTED]);
+  stubConfirm(app, false);
+  await app.click('#t-pause', { dataset: { docsStop: '' }, attrs: { 'data-docs-stop': '', 'data-testid': 'docs-pause' }, within: ['#docs-toolbar-box', '#docs-editor-head', '#docs-editor'] });
+  await app.settle(20);
+  const asked = app.sandbox.__confirms.map((a) => Array.from(a).join(' | '));
+  assert.equal(asked.length, 1, `confirmations asked: ${asked.join(' ;; ')}`);
+  assert.match(asked[0], /\bpaus/i);
+  assert.doesNotMatch(asked[0], /stop the run/i);
+});
+
+test('#566 in pt-BR "Pausar este documento" asks to pause, never "Parar a execução?"', async () => {
+  const app = await editorApp({ lang: 'pt-BR' });
+  await open(app, 'intent', [DRAFT_STARTED]);
+  stubConfirm(app, false);
+  await app.click('#t-pause', { dataset: { docsStop: '' }, attrs: { 'data-docs-stop': '', 'data-testid': 'docs-pause' }, within: ['#docs-toolbar-box', '#docs-editor-head', '#docs-editor'] });
+  await app.settle(20);
+  const asked = app.sandbox.__confirms.map((a) => Array.from(a).join(' | '));
+  assert.equal(asked.length, 1, `confirmações: ${asked.join(' ;; ')}`);
+  assert.match(asked[0], /\bpaus/i);
+  assert.doesNotMatch(asked[0], /parar a execução/i);
 });
 
 // ---- the steps on top -------------------------------------------------------------------------------------

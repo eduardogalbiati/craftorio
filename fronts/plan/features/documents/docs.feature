@@ -88,6 +88,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the writer's drawer is closed
     When I open the writer's drawer
     Then the writer's drawer is open, its close control an × at the top right of its header with the tooltip "Close (Esc)"
+    And the writer's drawer is open, its text box clear of the next step bar
     And every disabled control of the editor says what it waits for, in its tooltip and in a visible line
     When I close the writer's drawer
     Then the writer's drawer is closed
@@ -203,7 +204,9 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # "no main button, the screen saying …", the main button reached by keyboard, the words that left the screen, the ⋯
   # menu, the document opened from Home and this failed review's seed (+7); removed with the old flow the selection's
   # "Apply now" / "Queue", the queued request's edit / remove, the bar's "changes left before the sign-off", the stage
-  # chosen before the accept and its note, and "no issue was filed and no build was started" (-6); the steps' state,
+  # chosen before the accept and its note, and "no issue was filed and no build was started" (-6): +1 in all, raised
+  # because none of these phrases is said by an existing definition and the six removed ones could not take them;
+  # the drawer's text box clear of the next step bar is a clause of the drawer step (no new definition); the steps' state,
   # "no toast over it", "not the run screen", the waiting request and the moments' "no main button" are merged into
   # the existing stages, primary-action, editor-opens, ask and moment steps.
   @issue-566
@@ -544,8 +547,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # state with the time it has taken and the usual time of that moment, read from past runs' recorded events (seeded
   # write-doc run folders, events.jsonl + summary.json) and left out when no past run recorded it (none filed issues).
   # The live run is the plan of an item with a signed-off spec (only an accepted plan files issues), with slow simulated
-  # turns so a request can be queued while the reviewer reads; it is sent once the run is back at the edit (assumed:
-  # by the queue's send control, or on its own). The accept-and-merge moment lasts a moment (a local merge): its state is
+  # turns so a request can be queued while the reviewer reads; #566: it is sent on its own once the run is back at the
+  # edit gate (the proposal: the screen queues requests by itself), with no click on a send control. The accept-and-merge moment lasts a moment (a local merge): its state is
   # read from what the editor showed, recorded as it changed. One scenario, not an outline: every moment is the next one
   # of the same run, an outline would start the app and repeat the walk once per moment.
   # Budget (#328): scenarios 17 → 18 (this new path) and step definitions 95 → 102: the moment's state, the past runs'

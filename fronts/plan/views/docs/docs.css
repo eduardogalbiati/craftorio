@@ -297,7 +297,9 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-change { cursor: pointer; }
 .docs-change-detail { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .docs-change-detail > p { margin: 0; font-size: 12px; }
-.docs-note-actions { gap: 6px; flex-wrap: wrap; }
+.docs-note-actions { gap: 6px; flex-wrap: wrap; position: relative; }
+/* #566 the note's ⋯: the shared menu (menu.css) under the note's buttons */
+.docs-note-actions .ui-menu { min-width: 140px; }
 .docs-queue-error { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the Diff tab's page of one change: the touched sections highlighted, their neighbours greyed out */
@@ -450,8 +452,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-notes-fold > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .docs-notes-fold[open] > summary { margin-bottom: 6px; }
 .docs-gate-details { flex: 0 1 auto; min-width: 0; max-width: 40%; }
-.docs-gate-details summary { cursor: pointer; }
-.docs-gate-details summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 
 .docs-gate-fm-line { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .docs-fm-new { color: var(--green); }

@@ -301,7 +301,7 @@
     const it = docs.items.find((i) => i.item === o.item);
     const title = it?.title || o.title || window.DocModel.itemLabel(o.item);
     const docOf = (doc) => (it?.docs || []).find((d) => d.doc === doc);
-    const roadmapDone = (o.doc === 'plan' && !!o.signoffFiled) || (!!it && (!!DocsList.issueOf(it) || (it.issues || []).length > 0));
+    const roadmapDone = (o.doc === 'plan' && !!o.signoffFiled) || DocsPrimary.hasIssues(it);
     // #566 Intention, Spec, Plan, Roadmap, each with its state (the open one's: DocsPrimary.stepState); #376 skipped ones
     const steps = DocsPanels.stepper({ current: o.doc, state: DocsPrimary.stepState(o, run.moment(o)), has: (doc) => !!docOf(doc) || doc === o.doc, approved: (doc) => DocsList.isAcceptedStatus(doc, docOf(doc)?.status), roadmapDone });
     const version = `${esc(docFile(o.doc))} · v${versionOf(o)}${o.gate?.edit ? ` · ${t('docs.pill_editing')}` : ''}`; // i18n-ignore
@@ -426,6 +426,7 @@
     const box = $('#docs-chip');
     const s = docs.open?.selection;
     if (!box) return;
+    if (docs.open) writer.syncMode(docs.open); // #566 the moment's mode first: the reason below reads it
     const why = sendWhy(docs.open);
     box.innerHTML = `<span class="muted small docs-chip-label">${t('docs.selected')}</span>${s ? `
       <span class="docs-chip" data-testid="doc-selection-chip" title="${esc(s.text)}">
@@ -621,7 +622,7 @@
   // keep the document in view (kept), and at a gate an open note (#384 the bar's accept waits, off) or decision, a writer's change to review or a request in flight (textLeft)
   const kept = (o) => drawerOpen() || !!language.readOnly(o);
   const textLeft = (o) => kept(o) || !!o.requesting || review.remaining() > 0 || DocsDecisions.parse(o.data?.source?.markdown || '').length > 0
-    || DocsReview.open(o.notes).length > 0 || DocsPrimary.primaryAction(o, docs.items, { left: review.remaining(), next: review.next() })?.action !== 'accept';
+    || DocsReview.open(o.notes).length > 0 || DocsPrimary.primaryAction(o, docs.items)?.action !== 'accept';
   const renderSignoff = (o) => signoff.render(o, textLeft, kept);
 
   function renderGate() {
@@ -632,7 +633,6 @@
     const g = o.gate;
     o.signoffAccept = signoff.acceptLabel(o); // #331 a plan's accept names its issues and the roadmap stage
     o.signoffFiled = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
-    o.changedSinceReview = DocsChanges.changedSince(liveChanges(o), o.reviewedChanges); // #366 Review again (DocsPrimary)
     let html = '';
     let note = ''; // #325 the next step bar's status line when the step is not off
     const moment = renderBand(o); // #328 the run's moment in the band under the header; its plain hint for the bar ('' when none)
@@ -665,7 +665,7 @@
     // #332 on the original (read-only) nothing writes: the next step and the writer's drawer are off, saying why; the
     // way back is the banner's filled button
     const readOnly = language.readOnly(o);
-    let primary = DocsPrimary.primaryAction(o, docs.items, { left: review.remaining(), next: review.next() });
+    let primary = DocsPrimary.primaryAction(o, docs.items);
     if (readOnly) { primary = primary && { ...primary, disabled: true, why: readOnly, secondary: null }; html = ''; note = readOnly; }
     renderSignoff(o);
     box.innerHTML = interview.bar(o, `<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(primary, note, review.remaining(), '', readOnly ? '' : moment)}`); // i18n-ignore; #333 the interview's bar while it asks
@@ -702,16 +702,16 @@
 
   // #263 what the primary action does (DocsPrimary.click)
   // #566 Apply the N recommended: the major notes and the decisions' recommended options; Go on without a review
-  const next = (o) => (DocsPrimary.NEXT_DOC[o.doc] ? () => startDoc(o.item, DocsPrimary.NEXT_DOC[o.doc], o.title) : null);
+  const next = (o) => () => writeNextDoc(o, DocsPrimary.NEXT_DOC[o.doc] || null);
   const applyRecommended = async (o) => { o.answers = DocsDecisions.acceptAll(DocsDecisions.parse(o.data?.source?.markdown || ''), o.answers || {}); decisions.render(); renderGate(); await notes.applyAll(); };
-  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), open: (doc) => openDoc(o.item, doc, DocsList.runOf(docs.items.find((i) => i.item === o.item), doc)), write: (doc) => startDoc(o.item, doc, o.title),
+  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
     applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
-  // #671 Stop at the sign-off gate: the run stops after a confirmation (nothing is signed off)
+  // #671 ⋯ › Pause this document: the run stops after a confirmation (nothing is approved); #566 one word: pause
   async function stopRun() {
     const o = docs.open;
     if (!o?.runId) return;
-    if (!(await confirmDialog(t('docs.stop_the_run'), t('docs.stop_the_run_message'), t('docs.stop')))) return;
+    if (!(await confirmDialog(t('docs.pause_document'), t('docs.pause_document_message'), t('docs.pause_document')))) return;
     try { await api.stopRun(o.runId); } catch (e) { editorError(errMsg(e)); }
   }
 
@@ -751,7 +751,7 @@
     if (reviewed) return markReviewed(reviewed.dataset.docsReviewed);
     const adjust = el('[data-docs-adjust]'); // #326 Ask for an adjustment
     if (adjust) return review.adjust(adjust.dataset.docsAdjust);
-    if (decisions.click(el)) return undefined; // #327 an option, "Other", Accept all recommendations
+    if (decisions.click(el)) return undefined; // #327 an option, "Other", Apply the recommended options
     const primary = el('[data-docs-gate], [data-docs-primary]');
     if (primary) return DocsPrimary.click(primary, primaryHandlers(o));
     if (el('[data-docs-stop]')) { o.moreOpen = false; renderToolbar(); return stopRun(); } // #566 ⋯ › Pause this document
@@ -794,13 +794,13 @@
     run.push(o, ev); run.sync(); // #328 the run's moment, from its events
     if (interview.event(o, ev)) return; // #333 the interview's step and gate
     if (ev.type === 'step.finished' && !ev.error) await onStepFinished(o, ev); // #566 a failed step (on_error) has no output
-    else if (ev.type === 'step.failed' || ev.error) { renderHead(); renderGate(); } // #566 the review failed: Review again
+    else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { renderHead(); renderGate(); } // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
     else if (ev.type === 'step.started' && !o.data) await reload(); // the new document's skeleton, written at the run's first step
     else if (ev.type === 'approval.requested') await onApprovalRequested(o, ev);
     else if (ev.type === 'approval.resolved') {
       if (o.gate?.approval_id === ev.approval_id) o.gate = null;
       renderGate();
-    } else if (DocsRun.RUN_ENDED.includes(ev.type)) await onRunEnded(o);
+    } else if (DocsRun.RUN_ENDED.includes(ev.type)) await onRunEnded(o, ev);
   }
 
   async function onStepFinished(o, ev) {
@@ -817,23 +817,33 @@
   async function onApprovalRequested(o, ev) {
     o.gate = ev;
     if (!ev.edit) setDrawer(false); // #325 the sign-off's answers and the next step lead, the chat waits
-    else writer.showQueue(o); // #328 the requests queued meanwhile, ready to apply
+    else writer.showQueue(o); // #328 the requests queued meanwhile
     renderGate();
     renderHead();
     renderNotes(); // #566 the verdict's quiet "Review again" needs the gate, which opens after the review
     if (!ev.edit) return;
+    if (o.queue?.length) await applyQueue(); // #566 the requests asked while the writer was busy, sent now that it waits
+    if (docs.open !== o || o.gate !== ev) return;
     // the review notes applied at the approval gate: sent now that the writer waits again
     if (o.pendingNotes.length) { const list = o.pendingNotes; o.pendingNotes = []; await notes.applyEach(o, list); }
     await decisions.flush(); // #327 the decisions recorded before the writer ran
   }
 
-  async function onRunEnded(o) {
+  async function onRunEnded(o, ev) {
     DocsPrimary.forgetRun(o, docs.items); // #263 and the list read again
     o.gate = null; o.pendingDecisions = null; // #327 ended before its edit gate: "Record N decisions" usable again
+    const nextDoc = DocsRun.endedWell(ev) ? o.writeNext : null; // #566 a failed or paused run writes nothing next
+    o.writeNext = null;
     renderGate();
     await refresh();
     await reload();
-    if (o.writeNext && docs.open === o) await startDoc(o.item, o.writeNext, o.title); // #566 approved: the next document is written
+    await writeNextDoc(o, nextDoc);
+  }
+
+  // #566 approved: the next document is written, unless the item already has it or a run for it
+  async function writeNextDoc(o, doc) {
+    if (!doc || docs.open !== o || DocsPrimary.nextTaken(docs.items.find((i) => i.item === o.item), doc)) return;
+    await startDoc(o.item, doc, o.title);
   }
 
   // #671 the writer panel of mock-2: the selection, Apply now or Queue and Attach image beside Send

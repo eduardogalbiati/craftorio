@@ -162,15 +162,17 @@
       if (o.requesting || o.answering) return { ok: false, why: 'docs.primary_wait_request' };
       return o.runId ? sendState(runOf(o)) : { ok: false, why: 'docs.queue_wait' };
     }
+    // #566 no Apply now / Queue choice: a request asked while the writer is busy (or the reviewer reads) waits in
+    // "Your requests" by itself and is applied when the writer waits again (docs.js onApprovalRequested)
+    /** @param {any} o */
+    function syncMode(o) { o.mode = sendState(runOf(o)).ok ? 'now' : 'queue'; }
     function render() {
       const o = ctx.docs.open;
       if (!o) return;
       const s = o.selection;
       const head = $('#docs-writer-head');
       if (head) head.innerHTML = headerHtml({ request: s ? { section: s.title, passage: s.text } : null, queueCount: o.queue.length, queueOpen: o.drawer?.panel === 'queue' });
-      // #566 no Apply now / Queue choice: a request asked while the writer is busy (or the reviewer reads) waits in
-      // "Your requests" by itself and is applied when the writer waits again (docs.js onApprovalRequested)
-      o.mode = sendState(runOf(o)).ok ? 'now' : 'queue';
+      syncMode(o);
       const acts = $('#docs-selection-box');
       if (acts) acts.innerHTML = '';
       const box = $('#docs-queue');
@@ -232,7 +234,7 @@
       ctx.setDrawer(true);
       render();
     }
-    return { click, closeDrawer, keydown, render, sendOf, showQueue };
+    return { click, closeDrawer, keydown, render, sendOf, showQueue, syncMode };
   }
 
   // the chip over a selected passage: "Apply now" or "Queue"

@@ -34,13 +34,6 @@
       </div>`; // i18n-ignore
   }
 
-  // the gate's accept per document (intent, spec, #633 plan; #331 a plan's names its issues, docs-signoff.js)
-  const GATE = {
-    intent: { accept: () => t('docs.accept_intent') },
-    spec: { accept: () => t('docs.sign_off_spec') },
-    plan: { accept: () => t('docs.accept_plan') },
-  };
-
   // #263 the label of an accepted document's primary action: the next stage (docs.js's primaryAction)
   const NEXT_STAGE = {
     intent: () => t('docs.write_the_spec'),
@@ -244,10 +237,9 @@
 
   // #566 the editor's steps on top: Intention, Spec, Plan, Roadmap (build, shipped and maintain stay on the item's card,
   // DocsList.SDLC). Each says its state in words (doc-step-state) and carries it in data-state.
-  const STEPS = [
-    { id: 'intent', name: () => t('docs.stage_intent'), file: 'intent.md' },
-    { id: 'spec', name: () => t('docs.stage_spec'), file: 'spec.md' },
-    { id: 'plan', name: () => t('docs.stage_plan'), file: 'plan.md' },
+  // the documents with a gate (DocModel.ACCEPTED's keys: intent, spec, plan)
+  const editorSteps = () => [
+    ...window.DocsList.SDLC.filter((s) => Object.hasOwn(window.DocModel.ACCEPTED, s.doc)).map((s) => ({ id: s.doc, name: s.name, file: s.file })),
     { id: 'roadmap', name: () => t('docs.stage_roadmap'), file: '' },
   ];
   // the words of each state; the open step's own (writing, reviewing, notes, …) come from docs.js (DocsPrimary.stepState)
@@ -260,6 +252,7 @@
   // step the item never had is skipped, not done. A step with its document (or the Roadmap once the issues are created)
   // other than the open one is a button that only shows it (data-docs-step-open).
   function stepper({ current, state, has, approved, roadmapDone = false }) {
+    const STEPS = editorSteps();
     const at = STEPS.findIndex((s) => s.id === current);
     const stateAt = (s, i) => {
       if (i === at) return state || 'draft';
@@ -280,9 +273,7 @@
   }
 
   window.DocsPanels = {
-    GATE,
     NEXT_STAGE,
-    STEPS,
     editorHtml,
     gateDetails,
     nextStepBar,

@@ -312,7 +312,7 @@ function openHomeStage(id) {
 function openHomeRun(runId) {
   const r = state.runs.get(runId)?.run;
   const inputs = r?.inputs || {};
-  if (/^write-doc(\.ya?ml)?$/.test(r?.workflow || '') && inputs.item && inputs.document && window.DocsActions) {
+  if (window.DocModel?.isWriteDocRun(r) && inputs.item && inputs.document && window.DocsActions) {
     return window.DocsActions.openDoc(inputs.item, inputs.document, { runId, projectId: r.projectId || null });
   }
   return state.runs.has(runId) ? openGateOf(runId) : showRun(runId);

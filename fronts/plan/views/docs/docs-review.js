@@ -137,7 +137,13 @@
   // `shown` the sections as the page shows them (the translation's in PT), matched by index for the group titles;
   // `locked` (#332) why no note can be acted on (the read-only original): Apply, Edit and Discard off, saying it
   // #566 a note answers Apply or "Leave as it is" (was Discard; data-docs-note-dismiss kept); its Edit sits in the
-  // note's ⋯ (docs-note-more), shown for `moreOpen` (the note's index in o.notes, null: none open)
+  // note's ⋯ (docs-note-more), shown for `moreOpen` (the note's index in o.notes, null: none open): the shared menu
+  // (Menu.menuHtml, bound by docs-notes.js), its entry hidden while closed; `locked` refuses it (aria-disabled)
+  function noteMenu(i, open, locked) {
+    const hidden = open ? '' : ' hidden';
+    const entry = { id: 'edit', label: t('docs.edit'), testid: 'docs-note-edit', disabledReason: locked || '', attrs: `data-docs-note-edit="${i}"${hidden}` };
+    return `<div class="docs-note-menu" data-docs-note-menu="${i}"${hidden}>${root.Menu.menuHtml([entry], { label: t('docs.note_more') })}</div>`;
+  }
   function notesHtml({ notes, sections, shown = sections, doc, index, canApply = true, why = '', locked = '', moreOpen = null }) {
     if (!notes.length) return '';
     const grouped = group(notes, sections, doc);
@@ -158,8 +164,8 @@
           <div class="row docs-note-actions">
             <button type="button" class="btn sm" data-testid="docs-note-apply" data-docs-note-apply="${i}"${off}>${t('docs.apply')}</button>
             <button type="button" class="btn sm ghost" data-testid="docs-note-discard" data-docs-note-dismiss="${i}"${lock}>${t('docs.leave_as_is')}</button>
-            <button type="button" class="btn sm ghost docs-note-more" data-testid="docs-note-more" data-docs-note-more="${i}" aria-haspopup="true" aria-expanded="${moreOpen === i}" aria-label="${esc(t('docs.note_more'))}" title="${esc(t('docs.note_more'))}">⋯</button>
-            <button type="button" class="btn sm ghost" data-testid="docs-note-edit" data-docs-note-edit="${i}"${lock}${moreOpen === i ? '' : ' hidden'}>${t('docs.edit')}</button>
+            <button type="button" class="btn sm ghost docs-note-more" data-testid="docs-note-more" data-docs-note-more="${i}" aria-haspopup="menu" aria-expanded="${moreOpen === i}" aria-label="${esc(t('docs.note_more'))}" title="${esc(t('docs.note_more'))}">⋯</button>
+            ${noteMenu(i, moreOpen === i, locked)}
           </div>
         </li>`;
     };

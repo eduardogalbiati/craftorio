@@ -28,7 +28,6 @@ function load(lang = 'en') {
     console,
     DocsList: { isAcceptedStatus: (doc, status) => !!DocModel.isAcceptedStatus(doc, status), runOf: () => null, issueOf: () => null, isDone: () => false },
     DocsPanels: {
-      GATE: { intent: { accept: () => i18n.t('docs.accept_intent') }, spec: { accept: () => i18n.t('docs.sign_off_spec') }, plan: { accept: () => i18n.t('docs.accept_plan') } },
       openLabel: (doc) => doc,
     },
   };

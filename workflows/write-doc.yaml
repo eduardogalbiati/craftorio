@@ -526,8 +526,9 @@ steps:
   - id: edit
     type: human_edit
     agent: writer
+    # #566 a failed review leaves { error } as its output: no score, the message says the draft is whole
     message: |
-      {% filter translated('engine.write_doc_edit_message', { document: inputs.document, item: inputs.item, score: steps.review.output.score if steps.review.output else '', summary: steps.review.output.summary if steps.review.output else '' }) %}The reviewer scored the {{ inputs.document }} of `{{ inputs.item }}` {{ steps.review.output.score if steps.review.output else '' }}/10: {{ steps.review.output.summary if steps.review.output else '' }} Edit it with the writer (select a passage, ask for a change, apply a note, undo what you do not want), review it again after your changes, then sign it off.{% endfilter %}
+      {% if steps.review.output.score is not defined %}{% filter translated('engine.write_doc_edit_message_unreviewed', { document: inputs.document, item: inputs.item }) %}The review of the {{ inputs.document }} of `{{ inputs.item }}` did not finish. The draft is whole: review it again, or go on without a review and approve it.{% endfilter %}{% else %}{% filter translated('engine.write_doc_edit_message', { document: inputs.document, item: inputs.item, score: steps.review.output.score if steps.review.output else '', summary: steps.review.output.summary if steps.review.output else '' }) %}The reviewer scored the {{ inputs.document }} of `{{ inputs.item }}` {{ steps.review.output.score if steps.review.output else '' }}/10: {{ steps.review.output.summary if steps.review.output else '' }} Edit it with the writer (select a passage, ask for a change, apply a note, undo what you do not want), review it again after your changes, then sign it off.{% endfilter %}{% endif %}
     # #327 "Record N decisions": the chosen option of each open decision, every one in this ONE request
     # (requestEdit's opts.decisions, rendered after the request's text)
     decisions_prompt: |

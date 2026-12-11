@@ -366,7 +366,7 @@ test('#319 each card has the actions of its state, none twice, and each document
 
 test('#319 badges say the real data: the reviewer\'s score, the PR and its CI; no CI word when CI is unknown', async () => {
   const app = await documents();
-  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.badge || '', /Aguarda seu aceite[\s\S]*8,5/);
+  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.badge || '', /Aguarda sua aprovação[\s\S]*8,5/); // #566: "aceite" became "aprovação"
   assert.match(cardOf(app, '2026-12-01-orcamento')?.badge || '', /PR #12 aguarda merge[\s\S]*CI verde/);
   assert.doesNotMatch(cardOf(app, '2026-12-01-orcamento-sem-ci')?.badge || '', /CI/);
 });

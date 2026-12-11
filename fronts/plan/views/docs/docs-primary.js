@@ -26,6 +26,11 @@
   // the next stage's label: Write the spec / Write the plan / Create the issues
   const nextLabel = (doc) => (NEXT_DOC[doc] ? DocsPanels.NEXT_STAGE[doc]() : DocsPanels.NEXT_STAGE.plan());
 
+  // #566 the item's plan has its issues: its issue or the issues docs:list knows (the Roadmap step done, docs.js)
+  const hasIssues = (it) => !!it && (!!DocsList.issueOf(it) || (Array.isArray(it.issues) && it.issues.length > 0));
+  // #566 the next document is there or on its way (its run): approving never writes it again
+  const nextTaken = (it, next) => (it?.docs || []).some((d) => d.doc === next) || !!DocsList.runOf(it, next);
+
   // the last stage: an accepted plan whose item has its issue already (or is done), a signed-off spec of a done item without a plan
   function atLastStage(o, items) {
     if (o.gate || o.runId || o.starting || !isAccepted(o)) return false;
@@ -34,7 +39,7 @@
     if (o.doc === 'plan' && o.signoffFiled) return true;
     const it = items.find((i) => i.item === o.item);
     if (!it) return false;
-    if (o.doc === 'plan') return !!DocsList.issueOf(it) || DocsList.isDone(it) || (Array.isArray(it.issues) && it.issues.length > 0);
+    if (o.doc === 'plan') return hasIssues(it) || DocsList.isDone(it);
     return o.doc === 'spec' && !it.docs.some((d) => d.doc === 'plan') && DocsList.isDone(it);
   }
 
@@ -84,11 +89,13 @@
   }
   const leftText = (n) => (n ? t('docs.left', { count: n }) : '');
 
-  // "Apply the N recommended" (null when none is recommended)
-  function applyAction(o, busy, wait) {
+  // "Apply the N recommended" (null when none is recommended); with no run (`notes` false) the notes cannot be sent to a
+  // writer: only the decisions count
+  function applyAction(o, busy, wait, notes = true) {
     const r = toResolve(o);
-    if (!r.recommended) return null;
-    return { action: 'apply_recommended', label: t('docs.apply_recommended', { count: r.recommended }), disabled: busy || !!o.recordingDecisions, why: busy ? wait : decisionsWhy(o), status: leftText(r.left) };
+    const count = notes ? r.recommended : r.recommended - r.majors.length;
+    if (!count) return null;
+    return { action: 'apply_recommended', label: t('docs.apply_recommended', { count }), disabled: busy || !!o.recordingDecisions, why: busy ? wait : decisionsWhy(o), status: leftText(r.left) };
   }
 
   // #566 the review failed: "Review again" (answered at the edit gate; with no gate to answer, off saying why) and the
@@ -127,11 +134,11 @@
   function noGateAction(o, it, busy, wait) {
     // a run writes this document (opened here without it too): none, the status line says the moment
     if (o.starting || o.runId || DocsList.runOf(it, o.doc)) return o.runId && window.DocsRun?.reviewFailed(o.events) ? failedAction(o, busy, wait) : none();
-    if (!isAccepted(o)) return applyAction(o, busy, wait) || waitDecisions(o, { action: 'accept_without_run', label: approveLabel(o), disabled: busy, why: wait });
+    if (!isAccepted(o)) return applyAction(o, busy, wait, false) || waitDecisions(o, { action: 'accept_without_run', label: approveLabel(o), disabled: busy, why: wait });
     const next = NEXT_DOC[o.doc];
     if (!next) return { action: 'issues', label: nextLabel(o.doc), disabled: busy, why: wait };
     // #566 approved, the next document there or on its way: shown only (the steps on top lead on)
-    if ((it?.docs || []).some((d) => d.doc === next) || DocsList.runOf(it, next)) return none(t(`docs.doc_approved_${o.doc}`));
+    if (nextTaken(it, next)) return none(t(`docs.doc_approved_${o.doc}`));
     return { action: `write_${next}`, label: nextLabel(o.doc), disabled: busy, why: wait };
   }
 
@@ -148,7 +155,7 @@
   }
 
   // a click on a gate answer (data-docs-gate) or on a bar's button (data-docs-primary): the handler docs.js gives
-  // { answer(choice), accept(), write(doc), open(doc), issues(), applyRecommended(), skipReview() }
+  // { answer(choice), accept(), write(doc), issues(), applyRecommended(), skipReview() }
   function click(el, on) {
     if (el.dataset.docsGate) return on.answer(el.dataset.docsGate);
     const action = el.dataset.docsPrimary || '';
@@ -157,7 +164,7 @@
     if (action === 'accept_without_run') return on.accept();
     if (action === 'issues') return on.issues();
     const [verb, doc] = action.split('_');
-    if (verb === 'write' || verb === 'open') return on[verb](doc);
+    if (verb === 'write') return on.write(doc);
     return undefined;
   }
 
@@ -197,7 +204,9 @@
     atLastStage,
     click,
     forgetRun,
+    hasIssues,
     isAccepted,
+    nextTaken,
     primaryAction,
     signoffGate,
     stepState,

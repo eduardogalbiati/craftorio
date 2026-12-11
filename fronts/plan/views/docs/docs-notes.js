@@ -52,7 +52,29 @@
       const html = inner ? `<details class="docs-notes-fold"${wasOpen ? ' open' : ''}><summary class="docs-notes-fold-title">${esc(t('docs.review_notes'))}${open.length ? ` · ${open.length}` : ''}</summary>${inner}</details>` : ''; // i18n-ignore
       box.classList.toggle('hidden', !html);
       box.innerHTML = html;
-      renderFloat();
+      renderFloat(); // binds the note's open ⋯ too
+    }
+
+    // #566 the note's open ⋯ (Menu.bindLater: its Edit focused, Esc or a click outside closes it, the focus back on the ⋯);
+    // the notes over the reader first (where the ⋯ is seen), else the list's
+    /** @type {any} */
+    let noteMenu = null;
+    function bindNoteMenu(o) {
+      noteMenu?.close(); noteMenu = null;
+      const i = o.noteMore;
+      if (i == null) return;
+      const sel = `[data-docs-note-menu="${i}"]:not([hidden]) [role="menu"]`;
+      const menu = $('#docs-note-float')?.querySelector?.(sel) || $('#docs-notes')?.querySelector?.(sel);
+      if (!menu) return;
+      const holder = menu.closest('.docs-note-actions');
+      const anchor = () => holder?.querySelector?.('[data-docs-note-more]');
+      const opened = root.Menu.bindLater(menu, { anchor, onClose: (why) => {
+        if (docs.open !== o || noteMenu !== opened || o.noteMore !== i) return;
+        o.noteMore = null;
+        changed();
+        if (why === 'escape') (holder?.isConnected ? anchor() : $(`[data-docs-note-more="${i}"]`))?.focus?.();
+      } }, (/** @type {any} */ h) => noteMenu === h);
+      noteMenu = opened;
     }
 
     // ---- #374: the current section's open notes over the reader, their passages underlined;
@@ -85,7 +107,7 @@
       const list = sectionNotes(o);
       const visible = !!(o && frame && frame.offsetParent !== null && list.length);
       box.classList.toggle('hidden', !visible);
-      if (!visible) { box.innerHTML = ''; markReader(); return; }
+      if (!visible) { box.innerHTML = ''; markReader(); if (o) bindNoteMenu(o); return; }
       box.style.top = `${(Number(frame.offsetTop) || 0) + 8}px`;
       const hidden = notesHidden();
       box.classList.toggle('collapsed', hidden);
@@ -103,6 +125,7 @@
         toggleHidden();
       };
       markReader();
+      bindNoteMenu(o);
     }
 
     // the passages of the shown section's notes underlined in the reader (<mark class="note-ref">): a note's quote when
@@ -231,7 +254,7 @@
     // #566 "Apply the N recommended": the open `major` notes only (an optional one is applied or left one by one)
     async function applyAll() {
       const o = docs.open;
-      const list = openNotes(o).filter((n) => n?.severity === 'major');
+      const list = root.DocsPrimary.toResolve(o).majors; // the N the button names
       if (!list.length || !o.runId || !o.gate) return undefined;
       if (o.gate.edit) return applyEach(o, list);
       return queue(o, list);

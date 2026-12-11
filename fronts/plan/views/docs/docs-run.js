@@ -17,8 +17,9 @@
 // #566 'reading' (scope, evidence: the writer only reads the code, never said "writing"); the first draft names its
 // document; hintText falls back on TYPICAL_MS ("~2 min") with no past run; a failed step ends its moment and
 // reviewFailed(events) says the last review failed (step.failed, or step.finished with `error` through on_error).
-// Browser: window.DocsRun; Node: module.exports (RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, reviewFailed,
-// stretches, usual).
+// endedWell(ev): a run-ending event of a run that succeeded (#566 the next document is written only then).
+// Browser: window.DocsRun; Node: module.exports (RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, endedWell,
+// reviewFailed, stretches, usual).
 (function (root) {
   'use strict';
 
@@ -50,6 +51,9 @@
   // the events that end a run: nothing runs after them (docs.js reads DocsRun.RUN_ENDED too)
   const RUN_ENDED = ['run.cancelled', 'run.failed', 'run.finished', 'run.interrupted', 'workflow.finished'];
   const ENDED = new Set(RUN_ENDED);
+  // #566 the run ended well (its work merged): only then the approved document's next one is written (docs.js)
+  /** @param {any} ev */
+  const endedWell = (ev) => ['run.finished', 'workflow.finished'].includes(ev?.type) && (ev.status ?? 'success') === 'success' && !ev.error;
 
   /** @param {any} ev */
   const msOf = (ev) => Date.parse(String(ev?.ts || ''));
@@ -168,12 +172,12 @@
   }
 
   // not named api: load() reads the preload's window.api (g.api)
-  const pure = { RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, reviewFailed, stretches, usual };
+  const pure = { RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, endedWell, reviewFailed, stretches, usual };
   if (typeof module === 'object' && module.exports) { module.exports = pure; return; }
 
   // the moment's words; #566 the first draft names the document ("The writer is writing the plan")
   /** @param {string} id @param {string} [doc] */
-  const labelOf = (id, doc) => t(`docs.run_moment_${id.replace(/-/g, '_')}`, { document: t(`docs.run_document_${['intent', 'spec', 'plan'].includes(String(doc)) ? doc : 'intent'}`) });
+  const labelOf = (id, doc) => t(`docs.run_moment_${id.replace(/-/g, '_')}`, { document: t(`docs.run_document_${Object.hasOwn(g.DocModel.ACCEPTED, String(doc)) ? doc : 'intent'}`) }); // DocModel.ACCEPTED's keys: intent, spec, plan
 
   // the run's moment, its elapsed time and the usual duration of that moment ('' without a moment)
   /** @param {{ moment: { id: string, elapsedMs: number } | null, usualMs?: number | null, doc?: string }} args */
@@ -265,7 +269,7 @@
           // a simulated run's seconds are no usual duration of a real run; a simulated run reads the real ones too (its
           // E2E and screenshots show the durations recorded by real runs)
           const real = !rows.find((/** @type {any} */ r) => r.runId === o.runId)?.mock;
-          const mine = rows.filter((/** @type {any} */ r) => /^write-doc(\.ya?ml)?$/.test(r.file || r.workflow || '') && r.projectId === ctx.docs.projectId && r.runId !== o.runId && !(real && r.mock));
+          const mine = rows.filter((/** @type {any} */ r) => g.DocModel?.isWriteDocRun(r) && r.projectId === ctx.docs.projectId && r.runId !== o.runId && !(real && r.mock));
           got = await Promise.all(mine.slice(0, PAST_RUNS).map((/** @type {any} */ r) => api.runEvents(r.runId).catch(() => [])));
         } catch { got = []; }
         if (o.pastRuns === reading) o.pastRuns = got;

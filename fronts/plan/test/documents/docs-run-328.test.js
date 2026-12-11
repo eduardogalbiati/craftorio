@@ -247,7 +247,8 @@ test('#328 duration: "12 s", "1 min 12 s", "2 min", seconds floored', () => {
 const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 function page(lang = 'en') {
   const I18n = require('@craftorio/shared/i18n');
-  const sandbox = { t: (k, p) => I18n.t(k, p, lang), esc: escHtml, console };
+  // the page loads DocModel before docs-run.js (#566: the documents named by DocModel.ACCEPTED's keys)
+  const sandbox = { t: (k, p) => I18n.t(k, p, lang), esc: escHtml, console, DocModel: require('@craftorio/shared/doc-model') };
   sandbox.window = sandbox;
   const f = path.join(DIR, 'docs-run.js');
   vm.runInNewContext(fs.readFileSync(f, 'utf8'), sandbox, { filename: path.basename(f) });

@@ -298,13 +298,6 @@ Then('the changes by request show the change {string}', async ({ e2e }, request)
   });
 });
 
-// #362 the count in words ("1 change to review", "2 changes to review"), never "N unreviewed"
-Then('the document has {int} unreviewed change(s)', async ({ e2e }, n) => {
-  await inGitView(e2e.window, async () => {
-    await expect(editor(e2e.window).getByTestId('doc-unreviewed-count')).toHaveText(`${n} ${n === 1 ? 'change' : 'changes'} to review`, { timeout: RUN_TIMEOUT });
-  });
-});
-
 // the undo of the unreviewed queue (#647) left E2E with its stale scenario (#220, see docs.feature)
 
 // ---- review and the gates ---------------------------------------------------------------------------
@@ -1504,8 +1497,26 @@ Then('the section {string} is shown in the section list as {string}', async ({ e
 // #328 "back on the panel the queue was opened from": what the drawer showed before "I open the writer's queue" (its
 // chat, the run's moment) is shown again and the queue is collapsed; ", its close control an × …": the close control
 // (docs-writer-close) sits in the drawer's header row at its top right, reads ×, its tooltip the given text
-Then(/^the writer's drawer is (open|closed)(?:( with the passage of the change)|( with the review note's text)|( back on the panel the queue was opened from)|, its close control an × at the top right of its header with the tooltip "([^"]*)")?$/, async ({ e2e }, state, withPassage, withNote, back, tooltip) => {
+// #566 ", its text box clear of the next step bar": the drawer's request box (agent-chat-input) is visible, inside the
+// window and not covered by the next step bar (docs-next-step-bar), e.g. at 1366×768 where it sat behind the bar
+Then(/^the writer's drawer is (open|closed)(?:( with the passage of the change)|( with the review note's text)|( back on the panel the queue was opened from)|, its close control an × at the top right of its header with the tooltip "([^"]*)")?(, its text box clear of the next step bar)?$/, async ({ e2e }, state, withPassage, withNote, back, tooltip, clearOfBar) => {
   const page = e2e.window;
+  if (clearOfBar) {
+    const input = chat(page).getByTestId('agent-chat-input');
+    const box = await boxOf(input, 'the drawer\'s text box');
+    const bar = await boxOf(nextStepBar(page), 'the next step bar');
+    const view = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    expect(box.y + box.height, 'the text box sits in the window').toBeLessThanOrEqual(view.height + 1);
+    const overlaps = box.x < bar.x + bar.width && bar.x < box.x + box.width && box.y < bar.y + bar.height && bar.y < box.y + box.height;
+    expect(overlaps, 'the next step bar covers the drawer\'s text box').toBe(false);
+    // the box is the one on top where its middle is: nothing (the bar, a toast) drawn over it
+    const onTop = await input.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !!hit && (hit === el || el.contains(hit));
+    });
+    expect(onTop, 'something is drawn over the drawer\'s text box').toBe(true);
+  }
   if (withNote) {
     expect(e2e.docNoteText, 'a review note was edited before').toBeTruthy();
     await expect(drawer(page)).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -1775,25 +1786,6 @@ Then('the change shows its passage before and after as text, only the changed wo
     return copy.textContent;
   }));
   if (shared.length) expect(unmarked.length, `the words kept ("${shared.slice(0, 5).join(' ')}") are not marked (marked: "${marked}")`).toBeGreaterThan(0);
-});
-
-// the three answers as buttons named in the interface language; the git-like view a discreet link, not a filled button
-// #362 (frame C1) the answers in view with the change (the window is 1440×900), and the hint "Enter = looks good"
-Then('the change offers {string}, {string} and {string} in view, the Enter hint and a discreet link to the git-like view', async ({ e2e }, a, b, c) => {
-  const panel = changeReview(e2e.window);
-  for (const label of [a, b, c]) {
-    expect(CHANGE_ANSWERS[label], `"${label}" is an answer to a change`).toBeTruthy();
-    const button = panel.getByTestId(CHANGE_ANSWERS[label]);
-    await expect(button).toBeVisible({ timeout: RUN_TIMEOUT });
-    await expect(button).toHaveAccessibleName(label);
-    await expect(button).toBeEnabled();
-    await expect(button, `"${label}" is in view with the change`).toBeInViewport({ ratio: 1 });
-  }
-  await expect(panel.getByTestId('docs-change-keys')).toHaveText(/Enter = looks good/i);
-  const link = e2e.window.getByTestId('docs-change-git-view');
-  await expect(link).toBeVisible();
-  const background = await link.evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(background, 'the git-like view is a discreet link, not a filled button').toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
 });
 
 // "Looks good" | "Undo" | "Ask for a change" (#566) on the change under review; with "and the focus moves to the next

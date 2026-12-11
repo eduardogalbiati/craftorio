@@ -36,6 +36,30 @@ test('#566 no en docs.* string says sign-off, queue, verdict, accept the intenti
   assert.deepEqual(found, []);
 });
 
+// #566 one word per act: the act of approving is "approve" everywhere, also in its past forms and the badges
+// ("Intent accepted", "Spec signed off", "Waiting for your acceptance" read "approved" / "approval")
+test('#566 no en docs.* string names the approval "signed off", "accepted" or "acceptance"', () => {
+  const found = offending('en', [/\bsigned[- ]off\b/i, /\baccepted\b/i, /\bacceptance\b/i]);
+  assert.deepEqual(found, []);
+});
+
+// #566 the verb too: "Open the draft to accept it" is the act of approving (pt-BR already says "aprová-lo"), and
+// proposta.md renames "Accept all recommendations" / "Aceitar todas as recomendações" to "Apply the N recommended"
+test('#566 no en docs.* string asks to "accept" a draft or the recommendations (approve / apply)', () => {
+  const found = offending('en', [/\baccept (it|them|the (draft|intent(ion)?|spec|plan|recommendations?))\b/i, /\baccept all\b/i]);
+  assert.deepEqual(found, []);
+});
+
+test('#566 no pt-BR docs.* string says "Aceitar todas as recomendações" (aplicar as recomendadas)', () => {
+  const found = offending('pt-BR', [/\baceitar todas\b/i, /\baceitar (as )?recomenda/i]);
+  assert.deepEqual(found, []);
+});
+
+test('#566 no pt-BR docs.* string names the approval "aceito", "aceite", "aceitação" or "assinada"', () => {
+  const found = offending('pt-BR', [/\baceit[oe]s?\b/i, /\baceitaç/i, /\bassinad[oa]s?\b/i]);
+  assert.deepEqual(found, []);
+});
+
 test('#566 no pt-BR docs.* string says sign-off, fila, veredito, Aceitar intenção or Assinar spec, nor queue, verdict or Details', () => {
   const found = offending('pt-BR', [/sign[- ]?off/i, /\bfilas?\b/i, /\bveredito/i, /aceitar intenção/i, /assinar (a )?spec/i, /\bqueue/i, /\bverdict/i, /\bDetails\b/]);
   assert.deepEqual(found, []);

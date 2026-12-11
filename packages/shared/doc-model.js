@@ -58,6 +58,8 @@
 // - #319 itemState(item), filterCounts(items): a work item's state on the Documents cards (doc-item-state.js).
 // - #376 scoreQuality(score) and VERDICT_KEYS: the reviewer's score as good / acceptable / weak and its words' keys
 //   (the editor's verdict and the plan's sign-off band read them from here).
+// - #566 isWriteDocRun(run): a run row of the write-doc workflow (the Home's way back to the document, docs-run.js's
+//   past runs).
 // Browser: window.DocModel; Node: module.exports.
 (function (root) {
   'use strict';
@@ -573,6 +575,11 @@
   }
   const VERDICT_KEYS = Object.freeze({ good: 'docs.verdict_good', acceptable: 'docs.verdict_acceptable', weak: 'docs.verdict_weak' });
 
+  // #566 a run of the write-doc workflow (its row's `file` or `workflow`: `write-doc`, `write-doc.yaml`)
+  function isWriteDocRun(run) {
+    return [run?.file, run?.workflow].some((v) => /^write-doc(\.ya?ml)?$/.test(String(v || '')));
+  }
+
   const api = {
     ACCEPTED,
     VERDICT_KEYS,
@@ -586,6 +593,7 @@
     isDecisionRow,
     isItemName,
     issueRef,
+    isWriteDocRun,
     itemDate,
     itemFor,
     itemLabel,
