@@ -3,7 +3,8 @@
 // requests start from and land (the project's Base branch, `runDefaults.base_branch`), and the PRODUCTION branch a
 // version goes up to (`project.productionBranch`, else the manifest's `branches:`). Any names: they come from the
 // project's settings only, never guessed from a branch's name. One branch set (or both the same): everything as with
-// one branch.
+// one branch. The rule itself (pairBranches, runBranches, cleanBranch) lives in packages/shared/project-branches.js,
+// shared with the Start panel (#611); this module only names the project's sources.
 // - projectBranches(project, { manifest, base }) → { work, production, twoBranches }; `base`: the work branch the
 //   caller already resolved (projectBaseBranch: the saved Base branch, the manifest's, else the repository's default),
 //   so an empty Base branch still pairs the repository's default branch with the production setting
@@ -14,13 +15,11 @@
 'use strict';
 
 const { savedBase } = require('./project-inputs');
-const { validBranchName } = require('../../engine/base-ref');
-
-/** @param {unknown} v @returns {string|null} */
-const cleanBranch = (v) => {
-  const s = String(v ?? '').trim();
-  return s && validBranchName(s) ? s : null;
-};
+const {
+  cleanBranch,
+  pairBranches,
+  runBranches,
+} = require('@craftorio/shared/project-branches');
 
 /**
  * @param {any} project the project record
@@ -31,20 +30,7 @@ const cleanBranch = (v) => {
  */
 function projectBranches(project, { manifest = null, base = null } = {}) {
   const declared = manifest?.branches || {};
-  const work = cleanBranch(savedBase(project)) || cleanBranch(declared.work) || cleanBranch(base);
-  const production = cleanBranch(project?.productionBranch) || cleanBranch(declared.production) || work;
-  return { work, production, twoBranches: !!(work && production && production !== work) };
-}
-
-/**
- * @param {{ work: string|null, production: string|null, twoBranches: boolean }} branches projectBranches'
- * @param {{ urgent?: boolean }} [o] urgent: a fix that cannot wait for the next version
- * @returns {{ from: string|null, to: string|null, bringTo: string|null }}
- */
-function runBranches(branches, { urgent = false } = {}) {
-  const { work, production, twoBranches } = branches;
-  if (urgent && twoBranches) return { from: production, to: production, bringTo: work };
-  return { from: work, to: work, bringTo: null };
+  return pairBranches([savedBase(project), declared.work, base], [project?.productionBranch, declared.production]);
 }
 
 module.exports = {

@@ -32,6 +32,8 @@
 //   input (an enum compared strictly, a `multiple` enum, a boolean; throws the start's words), the given
 //   inputs under the names it reads (#630 an old `mode: auto | validated` moved to `validation`, #631 an
 //   input given by its `was:` old name);
+// - isOn(v): #611: a yes/no value that is on (toBoolean's words), false for anything else, never throws
+//   (seed-runs.js's urgent fix and the Start panel's note on its two branches);
 // - refusal(k, def, v): #133: what the start would say of the value `v` of input `k` (startValue's
 //   words), or null when it takes it; a blank value: null (the start puts the default there);
 // - inputErrors(inputs, defs): #133: one such line per given input (after startNames) the workflow
@@ -155,6 +157,9 @@
     throw new Error(`Input "${key}" must be true or false, got "${String(v)}"`);
   }
 
+  /** #611: a yes/no value that is on; anything else (off, blank, unknown): false. */
+  const isOn = (v) => v === true || (typeof v === 'string' && TRUE_WORDS.includes(v.trim().toLowerCase()));
+
   /** What a run's start makes of value `v` of input `k` (a yes/no, a `multiple` enum, an enum), or throws its words. */
   function startValue(k, def, v) {
     if (def.type === 'boolean' && v !== undefined) v = toBoolean(k, v);
@@ -208,6 +213,7 @@
     chosen,
     fits,
     inputErrors,
+    isOn,
     keptOption,
     projectValue,
     refusal,

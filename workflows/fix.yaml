@@ -5,6 +5,7 @@
 # model replaced by its counterpart (packages/shared/orchestrator-models.js, the one mapping table).
 #   reproduce ─► develop ─► rule_check ─► secret_scan ─► code_review ─► suite ─► verify_change ─► clean_history ─┬─ Local:  merge: local ─► push_main ─► end
 #                                                                                                 └─ Remote: ci (PR + CI) ─► pr_monitor ─► end
+#                                                                             (#611, a two-branch hotfix: pr_monitor ─► bring_pr ─► bring_monitor ─► end)
 #   - reproduce (the developer): one command that shows the bug for the reported reason, a failing
 #     regression test when it can; no production code yet (fragments/fix-pipeline.yaml).
 #   - develop: the fix of the root cause, with the regression test that failed before it.
@@ -21,7 +22,8 @@
 #   - Fork + PR mode (#738, no push access to the original): the same pr-pipeline, the branch pushed
 #     to the owner's fork (origin) and the PR opened against the original (upstream).
 #   - Hotfix mode (input `hotfix`): the urgent lane; the fix starts from the last release tag and ships
-#     as a patch (spec R7: with tags, a hotfix branches from the last tag).
+#     as a patch (spec R7: with tags, a hotfix branches from the last tag). A two-branch project's hotfix starts
+#     from production and is brought to the work branch (#588 Local: push_main; #611 Remote and Fork: a second PR/MR).
 #   - Approval before merge (input `approve_before_merge`, #634: the Monitor's "Propose fix" sets it):
 #     verify_change ─► validate (your approval) ─► the Local or Remote lane; a rejection goes back to
 #     develop with your note.
@@ -178,10 +180,11 @@ inputs:
     group: How it runs
     type: boolean
     default: false
-    description: "An urgent fix: the smallest change, for a patch release. Local mode with a production branch: it starts from that branch, lands on it and is brought to the base branch too (never forced). Otherwise it starts from the base branch."
-  # #588: a project with two branches (Project settings). A hotfix in Local mode starts from the production branch:
-  # the run's start (service/seed-runs.js urgentFixBranches) makes base_branch the production branch and moves the
-  # work branch to work_branch, the branch push_main brings the fix to; a common fix starts from the base branch
+    description: "An urgent fix: the smallest change, for a patch release. With a production branch: it starts from that branch and lands on it (Local: merged; Remote and Fork + PR: its pull request goes there), then it is brought to the work branch too (Local: merged; Remote and Fork + PR: a second pull request once the first one is merged; never forced). Otherwise it starts from the base branch."
+  # #588: a project with two branches (Project settings). A hotfix starts from the production branch: the run's start
+  # (service/seed-runs.js urgentFixBranches) makes base_branch the production branch and moves the work branch to
+  # work_branch, the branch the fix is brought to: push_main in Local, #611 bring_pr + bring_monitor (a second PR/MR)
+  # in Remote and Fork + PR; a common fix starts from the base branch
   production_branch:
     label: "Production branch"
     group: How it runs
@@ -193,7 +196,7 @@ inputs:
     group: How it runs
     type: string
     default: ""
-    description: "Set at the start of a Local hotfix of a two-branch project: the work branch the fix is brought to once it landed. Empty: nothing to bring."
+    description: "Set at the start of a hotfix of a two-branch project: the work branch the fix is brought to once it landed on production (Local: merged; Remote and Fork + PR: a second pull request). Empty: nothing to bring."
   # #634: a fix proposed by the Monitor waits for the owner before it lands
   approve_before_merge:
     label: "Approve before merge"
@@ -292,8 +295,8 @@ orchestrator:
   # #738: Fork + PR syncs the fork's <base> with upstream's first (or starts at origin/<parent_branch>)
   worktree:
     repo: "{{ inputs.repo_path }}"
-    # #588: a Local hotfix of a two-branch project starts from (and lands on) the production branch (its start already
-    # made base_branch that branch, so every step merges and pushes there)
+    # #588: a hotfix of a two-branch project starts from (and lands on) the production branch (its start already
+    # made base_branch that branch, so every step merges and pushes there, or its first PR/MR goes there, #611)
     base: "{{ inputs.production_branch if (inputs.hotfix and inputs.work_branch and inputs.production_branch) else inputs.base_branch }}"
     remote: "{{ inputs.mode != 'local' }}"
     fork: "{{ inputs.mode == 'fork' }}"
@@ -626,6 +629,13 @@ steps:
   - id: stack_follow
     fragment: pr-pipeline
     agent: ci_pusher
+  # #611: a hotfix of a two-branch project, merged into production by its first PR/MR, is brought to the work branch
+  # by a second one from the same branch (pr_monitor goes there once merged), watched until it merges too
+  - id: bring_pr
+    fragment: pr-pipeline
+    agent: ci_pusher
+  - id: bring_monitor
+    fragment: pr-pipeline
 
 groups:
   - name: Develop
@@ -635,7 +645,7 @@ groups:
   - name: Validate
     steps: [suite, check_failed, check_environment, verify_change, validate, verify_failed, migration_notes, breaking_gate]
   - name: Merge
-    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor]
+    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor, bring_pr, bring_monitor]
 
 outputs:
   branch:

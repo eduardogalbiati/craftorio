@@ -61,6 +61,11 @@ for (const mode of ['remote', 'fork']) {
   });
 }
 
+test('#611 a fork hotfix says at the start that its first pull request goes to the original\'s production branch', async (t) => {
+  const { log } = await startFix(t, TWO, { hotfix: true, mode: 'fork' });
+  assert.ok(log.some((l) => /original's prod/.test(l)), `a log line names the original's prod: ${log.join(' | ')}`);
+});
+
 test('#611 a common remote fix of a two-branch project starts from the work branch, with one pull request', async (t) => {
   const { inputs, log } = await startFix(t, TWO, { mode: 'remote' });
   assert.equal(inputs.base_branch, 'hml');
