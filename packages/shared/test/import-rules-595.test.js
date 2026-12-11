@@ -1,14 +1,17 @@
 // #595: project import, the rules that recommend an option for each question, with their reason
 // (packages/shared/import-rules.js, its rules as data next to it).
 // Acceptance tests written before the code. The contract they fix:
-// - `questions`: [{ id, text, options? }] in the order they are asked; the settings questions are
+// - `questions`: [{ id, asked, options? }] in the order they are asked; the settings questions are
 //   changes, work_branch, production_branch, push, release, ai_merge, ask_first, plus
 //   test_environment (an online project) or delivery ("How do people receive a new version?").
 // - `FACTS`: { <fact>: [values] }, the facts the rules read (tests, online, baseBranch, …).
-// - `recommend(facts, answers)` → { <questionId>: { option, reason, hidden, options?, discouraged } }.
+// - `recommend(facts, answers, lang?)` → { <questionId>: { option, reason, hidden, options?, discouraged } };
+//   `view(facts, answers, lang?)` the texts of each question and of its options (the catalogs').
+// (Rewritten after the approved design arrived: ai_merge has regras.json's three options, what changed says the
+// earlier answer that caused it; import-rules-approved-595.test.js compares everything with the design's engine.)
 // - `checkAll({ sample })` → { checked, problems }: every combination has one recommendation per
 //   question; a sample with the tests, all of them on demand.
-// - `whatChanged(facts, before, after)` → [{ question, before, after, reason }].
+// - `whatChanged(facts, before, after, lang?)` → [{ question, before, after, cause, note }].
 // - `toSettings(answers)` / `fromSettings(settings)`: the answers as the project's settings and back.
 // The module is loaded inside each test: it does not exist before the change.
 const test = require('node:test');
@@ -76,9 +79,9 @@ test('#595 the questions cover every setting of the import, each once', () => {
   for (const id of SETTINGS_QUESTIONS) assert.equal(all.includes(id), true, `missing question ${id}`);
   assert.equal(all.includes('test_environment'), true);
   assert.equal(all.includes('delivery'), true);
-  const delivery = rules.questions.find((q) => q.id === 'delivery');
-  assert.equal(delivery.text, 'How do people receive a new version?');
-  assert.deepEqual(optionIds(rules.questions.find((q) => q.id === 'ai_merge')).sort(), ['no', 'yes']);
+  assert.equal(rules.view({ online: false }, {}, 'en').delivery.title, 'How do people receive a new version?');
+  assert.equal(rules.view({ online: false }, {}, 'pt-BR').delivery.title, 'Como as pessoas recebem uma versão nova?');
+  assert.deepEqual(optionIds(rules.questions.find((q) => q.id === 'ai_merge')).sort(), ['always', 'ask_when_unsure', 'see_first']);
   assert.deepEqual(optionIds(rules.questions.find((q) => q.id === 'push')).sort(), ['no', 'yes']);
   assert.deepEqual(optionIds(rules.questions.find((q) => q.id === 'release')).sort(), RELEASE_STYLES);
 });
@@ -179,22 +182,26 @@ test('#595 with no tests, merging alone is discouraged with one sentence, never 
   const rules = load();
   const recs = rules.recommend({ tests: 'none' }, {});
   const merge = recs.ai_merge;
-  assert.equal(merge.option, 'no');
-  const offered = (merge.options || ['no', 'yes']).map((o) => (typeof o === 'string' ? o : o.id));
-  assert.equal(offered.includes('yes'), true, 'the AI merging alone was removed for lack of tests');
-  const why = merge.discouraged && merge.discouraged.yes;
-  assert.equal(typeof why, 'string', 'merging alone with no tests carries no reason');
-  assert.notEqual(why.trim(), '');
-  assert.equal(/[.!?]\s+\S/.test(why.trim()), false, `more than one sentence: ${why}`);
+  assert.equal(merge.option, 'see_first');
+  for (const alone of ['ask_when_unsure', 'always']) {
+    assert.equal(merge.options.includes(alone), true, 'the AI merging alone was removed for lack of tests');
+    assert.equal((merge.unavailable || []).includes(alone), false, 'the AI merging alone was locked for lack of tests');
+    const why = merge.discouraged && merge.discouraged[alone];
+    assert.equal(typeof why, 'string', 'merging alone with no tests carries no reason');
+    assert.notEqual(why.trim(), '');
+    assert.equal(/[.!?]\s+\S/.test(why.trim()), false, `more than one sentence: ${why}`);
+  }
+  assert.equal(rules.view({ tests: 'none' }, {}).ai_merge.options.length, 3);
 });
 
 test('#595 with no tests, the person may still choose that the AI merges alone', () => {
   const rules = load();
-  const recs = rules.recommend({ tests: 'none' }, { ai_merge: 'yes' });
+  const recs = rules.recommend({ tests: 'none' }, { ai_merge: 'always' });
   assert.equal(typeof recs.ai_merge.reason, 'string');
-  const settings = rules.toSettings({ ai_merge: 'yes' });
+  const settings = rules.toSettings({ ai_merge: 'always' }, { tests: 'none' });
   assert.equal(settings.auto_merge && settings.auto_merge.enabled, true);
-  assert.equal(rules.fromSettings(settings).ai_merge, 'yes');
+  // the setting only has on and off: either "yes" reads back as the recommended one
+  assert.equal(rules.fromSettings(settings).ai_merge, 'ask_when_unsure');
 });
 
 test('#595 a project that is not online is asked how people receive a new version, not the test environment', () => {
@@ -215,7 +222,7 @@ test('#595 what changed: the same answers change nothing', () => {
   assert.deepEqual(rules.whatChanged(facts, answers, { ...answers }), []);
 });
 
-test('#595 what changed: an answer lists the later recommendations it changed, with their reason', () => {
+test('#595 what changed: an answer lists the later recommendations it changed, with the note that says why', () => {
   const rules = load();
   const order = ids(rules);
   let found = 0;
@@ -229,16 +236,15 @@ test('#595 what changed: an answer lists the later recommendations it changed, w
         const recBefore = rules.recommend(facts, before);
         const recAfter = rules.recommend(facts, after);
         const changes = rules.whatChanged(facts, before, after);
-        const expected = order
-          .slice(order.indexOf(q.id) + 1)
-          .filter((id) => recBefore[id].option !== recAfter[id].option || recBefore[id].hidden !== recAfter[id].hidden);
-        assert.deepEqual(changes.map((c) => c.question), expected, `${q.id} ${base[q.id].option} → ${option}`);
         for (const c of changes) {
           assert.equal(order.indexOf(c.question) > order.indexOf(q.id), true, `${c.question} is not after ${q.id}`);
+          // the answer a rule read: this one, or a later one it changed in turn
+          const cause = order.indexOf(c.cause);
+          assert.equal(cause >= order.indexOf(q.id) && cause < order.indexOf(c.question), true, `${c.question} changed by ${c.cause}`);
           assert.equal(c.before, recBefore[c.question].option);
           assert.equal(c.after, recAfter[c.question].option);
-          assert.equal(typeof c.reason, 'string');
-          assert.notEqual(c.reason.trim(), '');
+          assert.notEqual(c.before, c.after);
+          assert.match(c.note, /^Changed because now .+\.$/);
         }
         found += changes.length;
       }
@@ -259,7 +265,9 @@ test('#595 the answers become the project settings, and the settings read back a
         const back = rules.fromSettings(rules.toSettings(answers));
         const kept = {};
         for (const id of SETTINGS_QUESTIONS) kept[id] = back[id];
-        assert.deepEqual(kept, answers, `${q.id}=${option} did not survive settings`);
+        // auto_merge is on or off: "Sim, sempre" reads back as "Sim, e chama na dúvida" (engine-gaps 2.3)
+        const expected = { ...answers, ...(answers.ai_merge === 'always' ? { ai_merge: 'ask_when_unsure' } : {}) };
+        assert.deepEqual(kept, expected, `${q.id}=${option} did not survive settings`);
       }
     }
   }
@@ -275,7 +283,7 @@ test('#595 the settings use the project names: branches, push, release, auto mer
     production_branch: 'main',
     push: 'yes',
     release: 'train',
-    ai_merge: 'no',
+    ai_merge: 'see_first',
   });
   const settings = rules.toSettings(answers);
   assert.equal(settings.baseBranch, 'develop');
@@ -320,7 +328,7 @@ test('#595 use case: a library with no tests, one branch, published to a store',
   const recs = assertOneRecommendationEach(rules, facts, {});
   assert.equal(recs.work_branch.option, 'main');
   assert.equal(recs.production_branch.option, 'main');
-  assert.equal(recs.ai_merge.option, 'no');
+  assert.equal(recs.ai_merge.option, 'see_first');
   assert.equal(recs.delivery.hidden, false);
   assert.equal(recs.test_environment.hidden, true);
   const answers = {};

@@ -28,7 +28,7 @@ test('#595 example "alone, only main, no tests": nothing goes out alone', () => 
   assert.equal(r.test_environment, 'none');
   assert.equal(r.when_release, 'decide');
   assert.equal(r.push, 'no');
-  assert.equal(r.ai_merge, 'no');
+  assert.equal(r.ai_merge, 'see_first');
   assert.equal(r.test_order, 'after');
 });
 
@@ -47,7 +47,7 @@ test('#595 example "a team with stage to test and main in production"', () => {
   assert.equal(r.promote, 'direct');
   assert.equal(r.publisher, 'automation');
   assert.equal(r.ask_first, 'marked');
-  assert.equal(r.ai_merge, 'yes');
+  assert.equal(r.ai_merge, 'ask_when_unsure');
   assert.match(recs.changes.reason, /4 people/);
 });
 
@@ -55,16 +55,17 @@ test('#595 example "open source with a fork": the AI never merges, merging alone
   const facts = { ...BASE, canPush: 'no', people: 'many', landing: 'reviewed', tests: 'unit+e2e', ci: 'pr+release', versions: 'milestone', rc: 'yes', tagPublishes: 'yes' };
   const recs = rules.recommend(facts, {});
   assert.equal(recs.changes.option, 'fork');
-  assert.equal(typeof recs.changes.unavailable.remote, 'string');
+  assert.deepEqual(recs.changes.unavailable, ['remote']);
   assert.equal(recs.test_environment.hidden, true);
-  assert.equal(recs.ai_merge.option, 'no');
-  assert.equal(typeof recs.ai_merge.unavailable.yes, 'string');
-  assert.deepEqual(recs.ai_merge.options, ['no', 'yes']);
+  assert.equal(recs.ai_merge.option, 'see_first');
+  assert.deepEqual(recs.ai_merge.unavailable, ['ask_when_unsure', 'always']);
+  assert.deepEqual(recs.ai_merge.options, ['see_first', 'ask_when_unsure', 'always']);
+  assert.deepEqual(rules.view(facts, {}).ai_merge.options.map((o) => o.id), ['see_first']);
 });
 
 test('#595 a tests fact left null with no test command reads as no tests (onboarding-model noTests)', () => {
   const recs = rules.recommend({ tests: null }, {});
-  assert.equal(typeof recs.ai_merge.discouraged.yes, 'string');
+  assert.equal(typeof recs.ai_merge.discouraged.always, 'string');
   assert.equal(rules.recommend({ tests: null, testCommand: 'npm test' }, {}).ai_merge.discouraged, undefined);
 });
 
@@ -74,14 +75,26 @@ test('#595 with online unknown, the test environment is asked and delivery is no
   assert.equal(recs.delivery.hidden, true);
 });
 
-test('#595 a hidden question ignores the person\'s answer and says why it is hidden', () => {
-  const recs = rules.recommend({ remote: 'platform' }, { changes: 'remote', push: 'yes' });
+test('#595 a hidden question ignores the person\'s answer and keeps its recommended option', () => {
+  const recs = rules.recommend({ remote: 'platform', tests: 'unit', mainPublishes: 'nothing' }, { changes: 'remote', push: 'no' });
   assert.equal(recs.push.hidden, true);
-  assert.equal(recs.push.option, 'no');
-  const changes = rules.whatChanged({ remote: 'platform' }, { changes: 'local' }, { changes: 'remote' });
-  const push = changes.find((c) => c.question === 'push');
-  assert.deepEqual(push.hidden, { before: false, after: true });
-  assert.match(push.reason, /working alone/);
+  assert.equal(recs.push.option, 'yes');
+});
+
+test('#595 what changed says once which earlier answer changed a recommendation, in the screen\'s words', () => {
+  const facts = { remote: 'platform', canPush: 'yes', people: 'many', landing: 'reviewed', tests: 'unit', ci: 'pr+release' };
+  const changes = rules.whatChanged(facts, {}, { changes: 'local' }, 'pt-BR');
+  const merge = changes.find((c) => c.question === 'ai_merge');
+  assert.deepEqual({ ...merge }, {
+    question: 'ai_merge', before: 'ask_when_unsure', after: 'see_first', cause: 'changes', note: 'Mudou porque agora você trabalha sozinho.',
+  });
+  assert.equal(rules.whatChanged(facts, {}, { changes: 'local' }, 'en').find((c) => c.question === 'ai_merge').note, 'Changed because now you work alone.');
+});
+
+test('#595 the way of working is said by its usual name', () => {
+  assert.equal(rules.wayOfWorking({ canPush: 'no', remote: 'platform' }, {}, 'en'), 'Fork');
+  assert.equal(rules.wayOfWorking({ releaseBranch: 'main' }, {}, 'pt-BR'), 'direto na `main`');
+  assert.equal(rules.wayOfWorking({ people: 'many', testBranch: 'yes', baseBranch: 'stage', releaseBranch: 'main' }, {}, 'en'), '`stage` and `main`');
 });
 
 test('#595 with the facts, a hidden question\'s answer is not a setting', () => {

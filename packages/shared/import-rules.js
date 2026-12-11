@@ -1,26 +1,33 @@
 // @ts-check
 // #595: the project import's recommendations (part of #594): for each question the recommended option, its reason
-// and whether it is shown, from the facts the analysis found and the answers given so far. Pure: no disk, no
-// network, no model, no clock; the rules are data (import-rules-data.js, from the approved regras.json), the option
-// lists come from onboarding-model.js (PROFILE.mode, PROFILE.tests, PROFILE.ci, the release styles), and so does
-// noTests (a `tests: null` with no test command reads as no tests).
-// - questions: [{ id, text, options?, asked }] in the order they are asked; FACTS: { <fact>: [values] };
-// - recommend(facts, answers) → { <id>: { option, reason, hidden, asked, options?, discouraged?, unavailable? } }:
-//   always one option per question, with no facts too; options are all the question's options (recommend, never
-//   forbid), discouraged { <option>: one sentence } the ones advised against, unavailable { <option>: reason } the
-//   ones that do not exist for this project (regras.json's option `aparece` and rule `esconde`); a hidden question
-//   (`aparece`) carries why in its reason and keeps its recommended option, which later rules read (the person's
-//   answer to a hidden question is ignored); facts may carry the names a reason shows (repo, platform, n, file, …);
-// - whatChanged(facts, before, after) → [{ question, before, after, hidden: { before, after }, reason }]: the later
-//   questions whose recommendation (option or shown/hidden) changed, after the first answer that differs;
+// and whether it is shown, from the facts the analysis found and the answers given so far, as the approved
+// regras.json says them (its engine, motor.js, gives the same: import-rules-approved-595.test.js). Pure: no network,
+// no model, no clock; the rules are data (import-rules-data.js), the texts the interface catalogs' (I18n.t, in `lang`
+// or the current language), the tests fact as onboarding-model.js reads it (noTests: a `tests: null` with no test
+// command is no tests).
+// - questions: [{ id, asked, options?, setting? }] in the order they are asked; FACTS: { <fact>: [values] };
+// - recommend(facts, answers, lang?) → { <id>: { option, reason, hidden, asked, options?, unavailable?, discouraged? } }:
+//   always one option per question, with no facts too; options are all the question's options, unavailable the ones
+//   that do not exist for this project (an option's `appear`, a rule's `unavailable`), discouraged { <option>: one
+//   sentence } the ones advised against (recommend, never lock); a hidden question keeps its recommended option,
+//   which later rules read, and the person's answer to it is ignored, as is an answer that is unavailable; facts may
+//   carry the names the texts show (repo, platform, n, file, testFile, previewFile, day, ciName, next; the branches
+//   from releaseBranch and baseBranch);
+// - view(facts, answers, lang?) → { <id>: { title, short?, name?, options: [{ id, icon?, label, line?, usualName?,
+//   now? }], recommended: { id, reason } } }: the texts of each question, its variants applied, only the options
+//   that exist for the project (the question component's spec, ui-kit question.js);
+// - wayOfWorking(facts, answers, lang?) → the usual name of the way of working (regras.json `jeitos`);
+// - whatChanged(facts, before, after, lang?) → [{ question, before, after, cause, note }]: each question whose
+//   recommended option the new answers changed, the earlier answer a rule read that caused it, and the screen's note
+//   ("Changed because now you work alone.");
 // - checkAll({ sample }?) → { checked, problems: [{ facts, answers, question, problem }] }: each combination of the
-//   facts that can happen (regras.json's `impossivel` skipped), with the recommended answers and with each option of
-//   each answer a rule reads, gives one valid recommendation per question and none that SAFE forbids; `sample`
-//   checks that many, spread evenly (the tests), none checks them all (CRAFTORIO_IMPORT_RULES_ALL=1);
+//   facts that can happen (`impossivel` skipped), with the recommended answers and with each option of each answer a
+//   rule reads, gives one valid recommendation per question and none that SAFE forbids; `sample` checks that many,
+//   spread evenly (the tests), none checks them all (CRAFTORIO_IMPORT_RULES_ALL=1);
 // - toSettings(answers, facts?) → { mode, baseBranch, releaseBranch, push_after_merge, release, auto_merge:
 //   { enabled }, ask_first } (the answered ones; with the facts, not the hidden questions nor the unavailable
 //   options), fromSettings(settings) the answers back, with the answers a setting implies (`answersOf`);
-// - a reason never states example data (EXAMPLE_NAMES) the facts did not give: the rule's `general` text instead.
+// - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead.
 // Browser: window.ImportRules; Node: module.exports.
 (function (root) {
   'use strict';
@@ -30,26 +37,20 @@
   const data = () => (node ? require('./import-rules-data') : root.ImportRulesData);
   /** @returns {any} */
   const onboarding = () => (node ? require('./onboarding-model') : root.OnboardingModel);
+  /** @returns {any} */
+  const i18n = () => (node ? require('./i18n') : root.I18n);
 
   /** @param {string} name @returns {any[]} a named list of onboarding-model.js */
   function listOf(name) {
     const m = onboarding();
-    if (name === 'PROFILE.mode') return m.PROFILE.mode.slice();
     if (name === 'PROFILE.tests') return m.PROFILE.tests.slice();
     if (name === 'PROFILE.ci') return m.PROFILE.ci.slice();
-    if (name === 'release_styles') return Object.keys(m.CHOICES.release);
     throw new Error(`import-rules: unknown list ${name}`);
   }
 
-  /** @type {any[]} */
-  const cachedQuestions = [];
-  /** @returns {any[]} the data's questions with their options resolved */
-  function rulesOf() {
-    if (!cachedQuestions.length) {
-      for (const q of data().QUESTIONS) cachedQuestions.push({ ...q, options: q.optionsFrom ? listOf(q.optionsFrom) : q.options });
-    }
-    return cachedQuestions;
-  }
+  /** @returns {any[]} */
+  const rulesOf = () => data().QUESTIONS;
+  const idsOf = (/** @type {any} */ q) => (q.options ? q.options.map((/** @type {any} */ o) => o.id) : null);
 
   /** @type {Record<string, any[]>} */
   const cachedFacts = {};
@@ -68,7 +69,7 @@
 
   /** A value fits a question: one of its options, or any non-empty text when it has none. */
   function fits(/** @type {any} */ q, /** @type {any} */ value) {
-    if (q.options) return q.options.includes(value);
+    if (q.options) return idsOf(q).includes(value);
     return typeof value === 'string' && value.trim() !== '';
   }
 
@@ -94,21 +95,26 @@
     return f;
   }
 
-  /** The names a reason shows: the facts' own, else regras.json's defaults ({main} the production branch). */
+  /** The names a text shows: the facts' own, the branches from releaseBranch and baseBranch, else DATA's. */
   function namesOf(/** @type {Record<string, any>} */ f) {
     /** @type {Record<string, any>} */
     const names = { ...data().DATA };
-    for (const key of Object.keys(names)) if (known(f[key])) names[key] = f[key];
+    for (const key of data().EXAMPLE_NAMES) if (known(f[key])) names[key] = f[key];
     if (known(f.releaseBranch)) names.main = f.releaseBranch;
     if (known(f.baseBranch) && f.baseBranch !== names.main) names.test = f.baseBranch;
     return names;
   }
 
-  /** {name} from the names (a function replacement: `$&` in a value stays as it is), [one|team] by `changes`. */
-  function fill(/** @type {string} */ text, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team) {
-    return text
-      .replace(/\[([^|\]]*)\|([^\]]*)\]/g, (_m, one, many) => (team ? many : one))
-      .replace(/\{(\w+)\}/g, (m, name) => (known(names[name]) ? String(names[name]) : m));
+  /** A catalog text, its {name}s filled and its plural form for one person or a team. */
+  function say(/** @type {string} */ key, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team, /** @type {string} */ lang) {
+    return i18n().t(key, { ...names, count: team ? 2 : 1 }, lang);
+  }
+
+  /** A rule's reason, or its `general` text when the reason names a name the facts did not give. */
+  function reasonOf(/** @type {any} */ rule, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team, /** @type {string} */ lang) {
+    const text = say(rule.reason, names, team, lang);
+    const guessed = [...text.matchAll(/\{(\w+)\}/g)].some((m) => data().EXAMPLE_NAMES.includes(m[1]));
+    return guessed && rule.general ? say(rule.general, names, team, lang) : text;
   }
 
   /** The value a recommend rule gives, or undefined when it gives none. */
@@ -121,106 +127,160 @@
     return known(value) && fits(q, value) ? value : undefined;
   }
 
-  /** A rule's reason, or its `general` text when it names example data (EXAMPLE_NAMES) the facts did not give. */
-  function reasonOf(/** @type {any} */ entry, /** @type {Record<string, any>} */ f) {
-    const examples = data().EXAMPLE_NAMES;
-    const names = [...String(entry.reason).matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
-    const guessed = names.some((name) => examples.includes(name) && !known(f[name]));
-    return guessed && entry.general ? entry.general : entry.reason;
-  }
-
-  /** The reason of the first entry of a list whose `when` holds. */
-  function firstReason(/** @type {any[]} */ list, /** @type {Record<string, any>} */ f, /** @type {Record<string, any>} */ effective) {
-    const hit = (list || []).find((r) => matches(r.when, f, effective));
-    return hit ? reasonOf(hit, f) : 'It does not apply to this project.';
-  }
-
-  /** @param {Record<string, any>} f normalized facts @param {Record<string, any>} a answers */
-  function evaluate(f, a) {
+  /**
+   * Every question in order, as regras.json's engine walks them: the winning rule, shown or hidden, the options that
+   * exist, and the answer later rules read (the person's while it is shown and exists, else the recommended one).
+   * @param {Record<string, any>} f normalized facts @param {Record<string, any>} a answers
+   */
+  function walk(f, a) {
     const names = namesOf(f);
     /** @type {Record<string, any>} */
     const effective = {};
     /** @type {Record<string, any>} */
-    const out = {};
+    const steps = {};
     for (const q of rulesOf()) {
-      const team = effective.changes === 'remote';
-      /** @type {any} */
       let option;
-      /** @type {any} */
-      let chosen = null;
-      for (const rule of q.recommend) {
-        if (!matches(rule.when, f, effective)) continue;
-        const value = valueOf(rule, q, f, effective, names);
-        if (value === undefined) continue;
-        option = value;
-        chosen = rule;
+      let rule = q.recommend[q.recommend.length - 1];
+      for (const r of q.recommend) {
+        if (!matches(r.when, f, effective)) continue;
+        option = valueOf(r, q, f, effective, names);
+        if (option === undefined) continue;
+        rule = r;
         break;
       }
-      const ctx = names;
-      ctx.value = option;
       const hidden = q.appear ? !matches(q.appear, f, effective) : false;
-      const chosenReason = reasonOf(chosen, f);
-      const reason = fill(hidden ? firstReason(q.hiddenReason, f, effective) : chosenReason, ctx, team);
       const asked = !!q.asked && !hidden && !(q.notAskedWhen || []).some((/** @type {any} */ w) => matches(w, f, effective));
-      /** @type {any} */
-      const rec = { option, reason, hidden, asked };
-      if (q.options) rec.options = q.options.slice();
-      for (const d of q.discouraged || []) {
-        if (matches(d.when, f, effective)) rec.discouraged = { ...rec.discouraged, [d.option]: fill(d.reason, ctx, team) };
-      }
-      /** @type {Record<string, string>} */
-      const unavailable = {};
-      for (const [opt, spec] of Object.entries(q.optionAppear || {})) {
-        if (!matches(spec.when, f, effective)) unavailable[opt] = fill(spec.reason, ctx, team);
-      }
-      for (const opt of chosen.unavailable || []) unavailable[opt] = fill(chosenReason, ctx, team);
-      if (Object.keys(unavailable).length) rec.unavailable = unavailable;
-      out[q.id] = rec;
-      // the person's answer counts when the question is shown and the option exists for the project
-      effective[q.id] = !hidden && fits(q, a[q.id]) && !(a[q.id] in unavailable) ? a[q.id] : option;
+      const unavailable = (q.options || [])
+        .filter((/** @type {any} */ o) => !matches(o.appear, f, effective) || (rule.unavailable || []).includes(o.id))
+        .map((/** @type {any} */ o) => o.id);
+      const answer = a[q.id];
+      const given = !hidden && fits(q, answer) && !unavailable.includes(answer);
+      steps[q.id] = { q, rule, option, hidden, asked, unavailable, before: { ...effective } };
+      effective[q.id] = given ? answer : option;
     }
-    return { recs: out, effective };
+    return { steps, effective, names, team: effective.changes === 'remote' };
   }
 
-  /**
-   * @param {Record<string, any>} [facts]
-   * @param {Record<string, any>} [answers]
-   * @returns {Record<string, any>}
-   */
-  function recommend(facts, answers) {
-    return evaluate(normalize(facts || {}), answers || {}).recs;
+  /** The recommendations of one walk, their texts in `lang`. */
+  function recsOf(/** @type {any} */ w, /** @type {Record<string, any>} */ f, /** @type {string} */ lang) {
+    /** @type {Record<string, any>} */
+    const out = {};
+    for (const [id, s] of Object.entries(w.steps)) {
+      const names = { ...w.names, value: s.option };
+      /** @type {any} */
+      const rec = { option: s.option, reason: reasonOf(s.rule, names, w.team, lang), hidden: s.hidden, asked: s.asked };
+      if (s.q.options) rec.options = idsOf(s.q);
+      if (s.unavailable.length) rec.unavailable = s.unavailable.slice();
+      for (const d of s.q.discouraged || []) {
+        if (!matches(d.when, f, w.effective)) continue;
+        for (const option of d.options) rec.discouraged = { ...rec.discouraged, [option]: say(d.reason, names, w.team, lang) };
+      }
+      out[id] = rec;
+    }
+    return out;
   }
+
+  /** @typedef {(facts?: Record<string, any>, answers?: Record<string, any>, lang?: string) => any} Reading */
+
+  /** The normalized facts and the walk over them with the answers. */
+  function walkFrom(/** @type {Record<string, any> | undefined} */ facts, /** @type {Record<string, any> | undefined} */ answers) {
+    const f = normalize(facts || {});
+    return { f, w: walk(f, answers || {}) };
+  }
+
+  /** @type {Reading} */
+  const recommend = (facts, answers, lang) => {
+    const { f, w } = walkFrom(facts, answers);
+    return recsOf(w, f, /** @type {string} */ (lang));
+  };
+
+  /** A question's or an option's texts, the first of its variants that holds applied (regras.json `com`). */
+  function withVariant(/** @type {any} */ x, /** @type {Record<string, any>} */ f, /** @type {Record<string, any>} */ effective) {
+    const v = (x.variants || []).find((/** @type {any} */ y) => matches(y.when, f, effective));
+    if (!v) return x;
+    const { when, ...fields } = v;
+    return { ...x, ...fields };
+  }
+
+  /** An option's texts in `lang`, its variants applied. */
+  function optionTexts(/** @type {any} */ o, /** @type {Record<string, any>} */ f, /** @type {any} */ w, /** @type {string} */ lang) {
+    const x = withVariant(o, f, w.effective);
+    const text = (/** @type {string | null | undefined} */ key) => (key ? say(key, w.names, w.team, lang) : undefined);
+    /** @type {any} */
+    const out = { id: x.id, label: text(x.title) };
+    if (x.icon) out.icon = x.icon;
+    for (const [field, key] of [['line', x.line], ['usualName', x.name], ['now', x.now]]) if (key) out[field] = text(key);
+    return out;
+  }
+
+  /** @type {Reading} */
+  const view = (facts, answers, lang) => {
+    const { f, w } = walkFrom(facts, answers);
+    const l = /** @type {string} */ (lang);
+    const recs = recsOf(w, f, l);
+    /** @type {Record<string, any>} */
+    const out = {};
+    for (const [id, s] of Object.entries(w.steps)) {
+      const q = withVariant(s.q, f, w.effective);
+      /** @type {any} */
+      const v = { title: say(q.title, w.names, w.team, l) };
+      if (q.short) v.short = say(q.short, w.names, w.team, l);
+      if (q.name) v.name = say(q.name, w.names, w.team, l);
+      v.options = (q.options || []).filter((/** @type {any} */ o) => !s.unavailable.includes(o.id)).map((/** @type {any} */ o) => optionTexts(o, f, w, l));
+      v.recommended = { id: recs[id].option, reason: recs[id].reason };
+      out[id] = v;
+    }
+    return out;
+  };
+
+  /** @type {Reading} */
+  const wayOfWorking = (facts, answers, lang) => {
+    const { f, w } = walkFrom(facts, answers);
+    const way = data().WAYS.find((/** @type {any} */ x) => matches(x.when, f, w.effective));
+    return say(way.name, w.names, w.team, /** @type {string} */ (lang));
+  };
+
+  /** The answers a step's winning rule read (its `@` conditions and the answer it copies). */
+  const readBy = (/** @type {any} */ rule) => [
+    ...Object.keys(rule.when || {}).filter((k) => k.startsWith('@')).map((k) => k.slice(1)),
+    ...(rule.fromAnswer ? [rule.fromAnswer] : []),
+  ];
 
   /**
    * @param {Record<string, any>} [facts]
    * @param {Record<string, any>} [before]
    * @param {Record<string, any>} [after]
+   * @param {string} [lang]
    */
-  function whatChanged(facts, before, after) {
-    const b = before || {};
-    const a = after || {};
-    const order = rulesOf().map((q) => q.id);
-    const first = order.findIndex((id) => b[id] !== a[id]);
-    if (first < 0) return [];
-    const recBefore = recommend(facts, b);
-    const recAfter = recommend(facts, a);
-    return order
-      .slice(first + 1)
-      .filter((id) => recBefore[id].option !== recAfter[id].option || recBefore[id].hidden !== recAfter[id].hidden)
-      .map((id) => ({
-        question: id,
-        before: recBefore[id].option,
-        after: recAfter[id].option,
-        hidden: { before: recBefore[id].hidden, after: recAfter[id].hidden },
-        // a question that became hidden says why it is no longer asked (its reason is the hidden one)
-        reason: recAfter[id].reason,
-      }));
+  function whatChanged(facts, before, after, lang) {
+    const f = normalize(facts || {});
+    const l = /** @type {string} */ (lang);
+    const wb = walk(f, before || {});
+    const wa = walk(f, after || {});
+    /** @type {any[]} */
+    const out = [];
+    for (const q of rulesOf()) {
+      const b = wb.steps[q.id];
+      const a = wa.steps[q.id];
+      if (b.option === a.option) continue;
+      // the mockup's note: the first answer read by the rule that won before or the one that wins now that differs
+      const cause = [...readBy(b.rule), ...readBy(a.rule)].find((id) => b.before[id] !== a.before[id]);
+      if (!cause) continue;
+      const causeQ = rulesOf().find((x) => x.id === cause);
+      const option = (causeQ.options || []).find((/** @type {any} */ o) => o.id === wa.effective[cause]);
+      const now = option ? withVariant(option, f, wa.effective).now : null;
+      if (!now) continue;
+      const note = say(data().CHANGED, { now: say(now, wa.names, wa.team, l) }, wa.team, l);
+      out.push({ question: q.id, before: b.option, after: a.option, cause, note });
+    }
+    return out;
   }
 
   /** The problems of one combination: what the tests check, per question, and SAFE. */
   function problemsOf(/** @type {Record<string, any>} */ facts, /** @type {Record<string, any>} */ answers) {
     const f = normalize(facts);
-    const { recs, effective } = evaluate(f, answers);
+    const w = walk(f, answers);
+    const recs = recsOf(w, f, 'en');
     /** @type {any[]} */
     const problems = [];
     const add = (/** @type {string} */ question, /** @type {string} */ problem) => problems.push({ facts, answers, question, problem });
@@ -229,18 +289,18 @@
       const rec = recs[q.id];
       if (!rec) { add(q.id, 'no recommendation'); continue; }
       if (typeof rec.option !== 'string' || rec.option === '') add(q.id, 'no option');
-      else if (q.options && !q.options.includes(rec.option)) add(q.id, `${rec.option} is not one of its options`);
+      else if (q.options && !idsOf(q).includes(rec.option)) add(q.id, `${rec.option} is not one of its options`);
       if (typeof rec.reason !== 'string' || rec.reason.trim() === '') add(q.id, 'no reason');
       else if (/\{\w+\}/.test(rec.reason)) add(q.id, `a name left unfilled in "${rec.reason}"`);
       if (typeof rec.hidden !== 'boolean') add(q.id, 'neither shown nor hidden');
-      if (q.options && (rec.options || []).length !== q.options.length) add(q.id, 'an option was removed');
+      if (q.options && (rec.unavailable || []).length >= q.options.length) add(q.id, 'no option exists');
       for (const [option, why] of Object.entries(rec.discouraged || {})) {
         if (/[.!?]\s+\S/.test(String(why).trim())) add(q.id, `${option} is discouraged in more than one sentence`);
       }
     }
     if (Object.keys(recs).length !== qs.length) add('', 'a recommendation for no question');
     const safe = data().SAFE;
-    if (safe.noTests.some((/** @type {any} */ w) => matches(w, f, effective))) {
+    if (safe.noTests.some((/** @type {any} */ x) => matches(x, f, w.effective))) {
       for (const [id, options] of Object.entries(safe.forbidden)) {
         if (recs[id] && /** @type {any[]} */ (options).includes(recs[id].option)) add(id, `recommends ${recs[id].option} with no tests`);
       }
@@ -256,8 +316,8 @@
     };
     for (const q of rulesOf()) {
       scan(q.appear);
-      for (const w of q.notAskedWhen || []) scan(w);
-      for (const spec of Object.values(q.optionAppear || {})) scan(spec.when);
+      for (const x of q.notAskedWhen || []) scan(x);
+      for (const o of q.options || []) scan(o.appear);
       for (const r of q.recommend) { scan(r.when); if (r.fromAnswer) read.add(r.fromAnswer); }
       for (const d of q.discouraged || []) scan(d.when);
     }
@@ -292,7 +352,7 @@
     const read = readAnswers();
     for (const q of rulesOf()) {
       if (!read.has(q.id)) continue;
-      for (const option of q.options || []) variants.push({ [q.id]: option });
+      for (const option of idsOf(q) || []) variants.push({ [q.id]: option });
     }
     const combos = dims.reduce((n, d) => n * d.values.length, 1);
     const factsAt = (/** @type {number} */ index) => {
@@ -322,7 +382,7 @@
     for (let factIndex = 0; factIndex < combos; factIndex++) {
       const f = factsAt(factIndex);
       if (impossible(f)) continue;
-      const base = recommend(f, {});
+      const base = walk(normalize(f), {}).steps;
       for (const answers of variants) {
         // an answer that is the recommended one, or to a hidden question, gives the recommended answers again
         const [id, option] = Object.entries(answers)[0] || [];
@@ -335,6 +395,8 @@
   }
 
   const AUTO_MERGE = 'auto_merge.enabled';
+  // ai_merge's options as the setting: only on and off exist, so both "yes" read back as the recommended one
+  const MERGE_ON = 'ask_when_unsure';
 
   /**
    * @param {Record<string, any>} [answers]
@@ -347,10 +409,10 @@
     /** @type {Record<string, any>} */
     const settings = {};
     for (const q of rulesOf()) {
-      if (!q.setting || !known(a[q.id])) continue;
+      if (!q.setting || !known(a[q.id]) || !fits(q, a[q.id])) continue;
       // with the facts: not a hidden question's answer, nor an option that does not exist for the project
-      if (recs && (recs[q.id].hidden || a[q.id] in (recs[q.id].unavailable || {}))) continue;
-      if (q.setting === AUTO_MERGE) settings.auto_merge = { enabled: a[q.id] === 'yes' };
+      if (recs && (recs[q.id].hidden || (recs[q.id].unavailable || []).includes(a[q.id]))) continue;
+      if (q.setting === AUTO_MERGE) settings.auto_merge = { enabled: a[q.id] !== 'see_first' };
       else settings[q.setting] = a[q.id];
     }
     return settings;
@@ -364,7 +426,7 @@
     for (const q of rulesOf()) {
       if (!q.setting) continue;
       if (q.setting === AUTO_MERGE) {
-        if (s.auto_merge && typeof s.auto_merge.enabled === 'boolean') answers[q.id] = s.auto_merge.enabled ? 'yes' : 'no';
+        if (s.auto_merge && typeof s.auto_merge.enabled === 'boolean') answers[q.id] = s.auto_merge.enabled ? MERGE_ON : 'see_first';
       } else if (known(s[q.setting])) answers[q.id] = s[q.setting];
     }
     // a setting's value also reads back as the other answers that made it (release per-merge → when_release each)
@@ -380,12 +442,19 @@
       return factsOf();
     },
     get questions() {
-      return rulesOf().map((q) => ({ id: q.id, text: q.text, asked: !!q.asked, ...(q.options ? { options: q.options.slice() } : {}) }));
+      return rulesOf().map((q) => ({
+        id: q.id,
+        asked: !!q.asked,
+        ...(q.options ? { options: idsOf(q) } : {}),
+        ...(q.setting ? { setting: q.setting } : {}),
+      }));
     },
     checkAll,
     fromSettings,
     recommend,
     toSettings,
+    view,
+    wayOfWorking,
     whatChanged,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

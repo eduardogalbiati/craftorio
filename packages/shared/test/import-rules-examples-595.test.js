@@ -27,7 +27,7 @@ const EXAMPLES = [
     options: {
       changes: 'local', test_environment: 'none', work_branch: 'main', when_release: 'decide', promote: 'direct',
       release_candidate: 'off', release: 'milestone', publisher: 'ai', test_order: 'after', ask_first: 'none',
-      push: 'no', ai_merge: 'no',
+      push: 'no', ai_merge: 'see_first',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'source'],
     settings: { mode: 'local', releaseBranch: 'main', baseBranch: 'main', release: 'milestone', push_after_merge: 'no', auto_merge: { enabled: false } },
@@ -41,7 +41,7 @@ const EXAMPLES = [
     options: {
       changes: 'local', test_environment: 'local', work_branch: 'develop', when_release: 'decide', promote: 'direct',
       release_candidate: 'off', release: 'milestone', publisher: 'ai', test_order: 'after', ask_first: 'none',
-      push: 'yes', ai_merge: 'yes',
+      push: 'yes', ai_merge: 'ask_when_unsure',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'source'],
     settings: { mode: 'local', releaseBranch: 'main', baseBranch: 'develop', release: 'milestone', push_after_merge: 'yes', auto_merge: { enabled: true } },
@@ -55,7 +55,7 @@ const EXAMPLES = [
     options: {
       changes: 'remote', test_environment: 'none', work_branch: 'main', when_release: 'decide', promote: 'direct',
       release_candidate: 'off', release: 'milestone', publisher: 'automation', test_order: 'after', ask_first: 'none',
-      push: 'yes', ai_merge: 'yes',
+      push: 'yes', ai_merge: 'ask_when_unsure',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'push', 'source'],
     settings: { mode: 'remote', releaseBranch: 'main', baseBranch: 'main', release: 'milestone', auto_merge: { enabled: true } },
@@ -69,7 +69,7 @@ const EXAMPLES = [
     options: {
       changes: 'remote', test_environment: 'preview', work_branch: 'main', when_release: 'each', promote: 'direct',
       release_candidate: 'off', release: 'per-merge', publisher: 'ai', test_order: 'after', ask_first: 'none',
-      push: 'no', ai_merge: 'yes',
+      push: 'no', ai_merge: 'ask_when_unsure',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'push', 'release_candidate', 'source'],
     settings: { mode: 'remote', releaseBranch: 'main', baseBranch: 'main', release: 'per-merge', auto_merge: { enabled: true } },
@@ -84,7 +84,7 @@ const EXAMPLES = [
     options: {
       changes: 'remote', test_environment: 'branch', work_branch: 'stage', when_release: 'decide', promote: 'direct',
       release_candidate: 'off', release: 'milestone', publisher: 'automation', test_order: 'after', ask_first: 'marked',
-      push: 'yes', ai_merge: 'yes',
+      push: 'yes', ai_merge: 'ask_when_unsure',
     },
     hidden: ['delivery', 'push', 'source'],
     settings: { mode: 'remote', releaseBranch: 'main', baseBranch: 'stage', release: 'milestone', auto_merge: { enabled: true }, ask_first: 'marked' },
@@ -99,7 +99,7 @@ const EXAMPLES = [
     options: {
       changes: 'remote', test_environment: 'local', work_branch: 'develop', when_release: 'decide', promote: 'release-branch',
       release_candidate: 'on', release: 'rc-stable', publisher: 'automation', test_order: 'after', ask_first: 'none',
-      push: 'yes', ai_merge: 'yes',
+      push: 'yes', ai_merge: 'ask_when_unsure',
     },
     hidden: ['ask_first', 'delivery', 'push', 'source'],
     settings: { mode: 'remote', releaseBranch: 'main', baseBranch: 'develop', release: 'rc-stable', auto_merge: { enabled: true } },
@@ -113,7 +113,7 @@ const EXAMPLES = [
     options: {
       changes: 'fork', test_environment: 'none', work_branch: 'main', when_release: 'milestone', promote: 'direct',
       release_candidate: 'on', release: 'rc-stable', publisher: 'automation', test_order: 'before', ask_first: 'none',
-      push: 'yes', ai_merge: 'no',
+      push: 'yes', ai_merge: 'see_first',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'push', 'release_candidate', 'source', 'test_environment', 'when_release'],
     settings: { mode: 'fork', releaseBranch: 'main', baseBranch: 'main', release: 'rc-stable', auto_merge: { enabled: false } },
@@ -124,7 +124,7 @@ const EXAMPLES = [
     options: {
       changes: 'local', test_environment: 'none', work_branch: 'main', when_release: 'decide', promote: 'direct',
       release_candidate: 'off', release: 'milestone', publisher: 'ai', test_order: 'after', ask_first: 'none',
-      push: 'no', ai_merge: 'no',
+      push: 'no', ai_merge: 'see_first',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'source'],
     settings: { mode: 'local', releaseBranch: 'main', baseBranch: 'main', release: 'milestone', push_after_merge: 'no', auto_merge: { enabled: false } },
@@ -183,7 +183,7 @@ test('#595 an answer that does not exist for the project never becomes a setting
   const canPush = rules.toSettings({ changes: 'fork' }, { remote: 'platform', canPush: 'yes' });
   assert.notEqual(canPush.mode, 'fork');
   // contributing through a fork, the AI never merges by itself
-  const fork = rules.toSettings({ changes: 'fork', ai_merge: 'yes' }, { remote: 'platform', canPush: 'no' });
+  const fork = rules.toSettings({ changes: 'fork', ai_merge: 'ask_when_unsure' }, { remote: 'platform', canPush: 'no' });
   assert.equal(fork.mode, 'fork');
   assert.notEqual(fork.auto_merge && fork.auto_merge.enabled, true);
 });
