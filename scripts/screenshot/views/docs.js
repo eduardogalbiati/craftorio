@@ -7,10 +7,10 @@
 // - annual-report: started at the spec, its intent skipped (the dashed stage, #319).
 // --mode list (default): the New item composer over the item cards (#319); idea: an idea typed in the
 // composer; editor: write-doc's spec in the editor; changes: the same with
-// the changes by request in view; review: the spec with a simulated reviewer's anchored notes and the
-// Sign off spec gate (DocsActions.follow); sign-off: the signed-off spec offering Create epic and
+// the changes by request in view; review: the spec scored 5.5 by a simulated reviewer, its two
+// notes (one important, one optional) to answer, at the edit gate (DocsActions.follow; #567); sign-off: the signed-off spec offering Create epic and
 // phase issues and Start the Build; decisions: offline-mode's intent at its Open questions, the
-// decision cards and "Record N decisions" (#327).
+// two in the list to answer (#327, #567).
 // #328 (frames C3, C3b, C4a-f) writer: write-doc's spec with two requests queued on their passages and a third passage
 // selected, the writer's drawer open; queue: the same with the queue open; moment-draft, moment-applying,
 // moment-reviewing (with the drawer and its queue, as C4c), moment-merging: a followed run in that moment, past runs
@@ -88,7 +88,7 @@ async function selectIn(section, { click, js, pause }) {
 }
 
 // #328 a request queued on a section's passage: the request typed and sent. #566: no Queue on the selection any more;
-// with no run waiting at its edit gate the request waits in "Your requests" by itself (docs-writer.js syncMode)
+// with no run waiting at its edit gate the request waits in "Your requests" by itself (docs-requests.js)
 async function queueOn(section, text, page) {
   await selectIn(section, page);
   await page.js(`const i = document.querySelector('#docs-writer-drawer [data-testid="agent-chat-input"]');
@@ -187,14 +187,14 @@ async function open({ args, click, js, pause }) {
   if (mode === 'changes') await js('document.querySelector(\'[data-testid="doc-changes"]\')?.scrollIntoView();');
   if (mode === 'review') {
     await js(`await window.DocsActions.follow('demo-write-doc-run', [
-      { type: 'step.finished', step_id: 'review', output: { score: 7, summary: 'Clear requirements; the design is missing.', checks: [
+      { type: 'step.finished', step_id: 'review', output: { score: 5.5, summary: 'Clear requirements; the design is missing.', checks: [
         { name: 'Every requirement is testable', result: 'pass' },
         { name: 'Every decision has options and a recommendation', result: 'note' },
       ], notes: [
         { anchor: 'spec-design', severity: 'major', quote: 'To be written', text: 'The design section is still empty: say where the editor lives.' },
         { anchor: 'spec-r1', severity: 'minor', quote: 'with their stage', text: 'R1 could name the stage values.' },
       ] } },
-      { type: 'approval.requested', approval_id: 'a1', step_id: 'approval', message: 'The reviewer scored the spec 7/10: clear requirements; the design is missing.', choices: [{ id: 'accept' }, { id: 'revise' }, { id: 'stop' }] },
+      { type: 'approval.requested', approval_id: 'a1', step_id: 'edit', edit: { agent: 'writer' }, message: 'The reviewer scored the spec 5.5/10: clear requirements; the design is missing.', choices: [{ id: 'accept' }, { id: 'review_again' }, { id: 'stop' }] },
     ]);`);
   }
   await pause(800);

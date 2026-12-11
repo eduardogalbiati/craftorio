@@ -66,7 +66,7 @@
     }
 
     // #374 { [section index]: { open: ids, decided: ids } } the source's decisions by the index of their section; an
-    // answered one (answers: o.answers, kept until recorded) is decided, not "to decide"
+    // answered one (answers: o.answers, on their way to the writer) is decided, not "to decide"
     function decisionsAt(md, src, list, answers = {}) {
       /** @type {Record<number, { open: string[], decided: string[] }>} */
       const out = {};
@@ -112,7 +112,7 @@
       // #374 frame C2: the open decisions' rows and the "Decided · N" group under their section (matched by index in PT);
       // none over the Markdown source
       const decisions = open && !o.source ? decisionsAt(md, src, list, o.answers || {}) : {};
-      box.innerHTML = `<p class="docs-kicker">${esc(ctx.kicker(o))}</p>${DocsPanels.sectionList({ sections: list, states, current: i, pending, notes, decisions, focus: o.decisionFocus || null, questions: open ? questionsOf(o, md) : {} })}`; // i18n-ignore
+      box.innerHTML = `<p class="docs-kicker">${esc(ctx.kicker(o))}</p>${DocsPanels.sectionList({ sections: list, states, current: i, pending, notes, decisions, questions: open ? questionsOf(o, md) : {} })}`; // i18n-ignore
       const nav = $('#docs-section-nav');
       if (nav) nav.innerHTML = i < 0 || o.source ? '' : DocsPanels.sectionNav({ prev: list[i - 1] || null, next: list[i + 1] || null });
     }

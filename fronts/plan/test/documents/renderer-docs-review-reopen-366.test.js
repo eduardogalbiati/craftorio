@@ -56,10 +56,10 @@ function labelsOf(source, mark) {
 
 test('#366 a document reopened at the edit gate shows the recorded verdict: its score and the note pinned to its section', async () => {
   const app = await reopened({ changes: [{ commit: 'c1', subject: 'Shorten the problem' }], reviewed: ['c1'] });
-  // with #329 the verdict is drawn in #docs-verdict ("7 / 10"), the notes grouped by the section they are pinned to
+  // with #329 the verdict is drawn in #docs-verdict (#567 "7 of 10"), the notes grouped by the section they are pinned to
   const verdict = html(app, '#docs-verdict');
   assert.match(verdict, /data-testid="docs-review-verdict"/);
-  assert.match(text(verdict), /(^|[^\d.])7(\.0)?\s*\/\s*10/, 'the score 7 / 10 is not shown');
+  assert.match(text(verdict), /(^|[^\d.])7(\.0)? of 10/, 'the score 7 of 10 is not shown');
   const notes = html(app, '#docs-notes');
   assert.equal(text(notes).includes('Name who exports the file.'), true, 'the note is not shown');
   assert.match(notes, /data-docs-notes-group="problem"/, 'the note is not grouped under its section');

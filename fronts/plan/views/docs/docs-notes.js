@@ -1,18 +1,23 @@
 // @ts-check
-// Documents screen (#329, views/docs/docs.js): the reviewer's open notes in the editor. create(ctx) → { applyAll,
-// applyEach, bySection, changed, onNote, render, restore }: render draws the verdict (#docs-verdict) and the open notes
-// grouped by section with the rubric checks (#docs-notes) from DocsReview's markup (the group titles as the page shows
-// them, PT included); bySection(o, list) → { [shown section id]: n } for the section list (grouped on the source,
-// matched by index in PT); onNote(action, i): Apply (sent to the writer; at the approval gate, back to editing first:
-// the note waits, queued, until the writer answers it; a revise that does not go through opens it again), Edit (its
-// text in the writer's drawer, on its section's first block; #566 from the note's ⋯) and Leave as it is (#566, was
-// Discard: immediate, with Undo putting it back at its place); applyAll: the bar's "Apply the N recommended" (#566 the
-// major notes); applyEach(o, list): the notes sent one by one while `o` is open at its
-// edit gate, the rest handed back (listed again, or kept for this document's next opening, restore(o)): a note is
-// never lost nor sent to another document. A queued note is no longer open (DocsReview.open).
-// ctx: docs, outline, sectionsOf, matchesNote, noteKey, renderSections, renderGate, renderChip, setDrawer,
-// sendFromView, answerGate, yesNoGate, editorError, stale(o) (#366 the text changed since the verdict), readOnly(o) (#332
-// why nothing writes on the original: the notes' buttons off). Uses app.js globals ($, t, showToast). Browser: window.DocsNotes.
+// Documents screen (#329, views/docs/docs.js): the reviewer's notes in the editor, #567 questions with two answers in the
+// ONE list beside the document (#docs-notes, its markup docs-answers.js's) with the writer's own questions
+// (ctx.questions, docs-decisions.js). create(ctx) → { answered, applyAll, bySection, handBack, markReader, next, onNote,
+// recall, render, reopen, restore, stopEditing, undo }. A note stays in o.notes once answered: `answer` 'applied' (with
+// the `commit` of its change) | 'left'; on its way to the writer it is `queued` (o.pendingNotes, the next jobs of
+// DocsRequests, one at a time; at the approval gate the run goes back to editing first).
+// - render: the score's line (#docs-verdict), the list and the rubric checks (folded); nothing drawn again when nothing
+//   changed, the keyboard's focus kept (DocsAnswers.keepFocus);
+// - onNote(action, i): apply, dismiss ("Leave as it is": nothing is sent), more (its ⋯), edit (its text in the writer's
+//   drawer, o.editing: asked, it is the note's answer; the drawer closed without asking opens the note again, stopEditing);
+// - undo('note:<i>' | 'question:<i>'): the note left is open again; an applied answer's change is taken back (ctx.undo);
+// - applyAll: "Apply the N recommended"'s notes, the major ones;
+// - bySection(o, list) → { [shown section id]: n } for the section list (grouped on the source, matched by index in PT);
+// - recall(o): the document opened again: the notes of this review applied since (by their change's subject) and left as
+//   they were (kept for the session) are answered; handBack / restore: a note not sent when its document was left is open
+//   again, in this document only; markReader: the open notes' passages underlined in the reader.
+// ctx: docs, outline, sectionsOf, sectionAt, matchesNote, noteKey, changed, renderChip, setDrawer, answerGate, yesNoGate,
+// editorError, stale(o) (#366 the text changed since the verdict), readOnly(o) (#332 why nothing writes on the original),
+// questions, liveChanges(o), send, wake, undo. Uses app.js globals ($, t, showToast). Browser: window.DocsNotes.
 (function (root) {
   'use strict';
 
@@ -24,6 +29,10 @@
     /** @type {Map<string, any[]>} */
     const left = new Map();
     const keyOf = (o) => `${o.item}/${o.doc}`;
+    // the texts of the notes left as they were, by review, for the session
+    /** @type {Map<string, Set<string>>} */
+    const leftTexts = new Map();
+    const reviewOf = (o) => `${keyOf(o)}/${o.runId || ''}/${o.reviewVisit ?? ''}`;
 
     function bySection(o, list) {
       const src = sourceSections(o);
@@ -33,103 +42,104 @@
       return out;
     }
 
+    // ---- the list ------------------------------------------------------------------------------------
+    // the passage a note is about, in the language read: its quote; in PT the translation's block of the same place;
+    // without a quote the block its section names (none for a note about the whole document)
+    function passageOf(o, n, place) {
+      const tr = o.lang === 'pt' && o.data?.translation ? o.data.translation.markdown : '';
+      if (n.quote && !tr) return n.quote;
+      if (!n.quote && place === root.DocsReview.GENERAL) return '';
+      const sel = selection(o, n);
+      const found = sel && (!n.quote || root.DocsReview.holds(sel.text, n.quote));
+      const plain = root.DocsReview.flat;
+      if (!found) return n.quote || '';
+      if (!tr) return plain(sel.text);
+      const lines = root.DocModel.alignedLines(o.data.source.markdown, tr, { start: Number(sel.src.split('-')[0]) });
+      return lines ? plain(tr.split('\n').slice(lines.start - 1, lines.end).join('\n')) : n.quote || '';
+    }
+
+    function entriesOf(o) {
+      const src = sourceSections(o);
+      const shown = ctx.sectionsOf(o);
+      const place = (id) => {
+        const k = src.findIndex((s) => s.id === id);
+        return k < 0 ? { id: root.DocsReview.GENERAL, title: t('docs.notes_general') } : { id, title: shown[k]?.title || src[k].title || t('docs.section_intro') };
+      };
+      const mine = (o.notes || []).map((note, index) => {
+        const at = place(root.DocsReview.placeOf(note, src, o.doc));
+        const state = note.answer ? 'done' : o.editing?.note === note ? 'editing' : note.queued ? 'pending' : 'open';
+        return { kind: 'note', state, index, note, place: at, passage: state === 'open' ? passageOf(o, note, at.id) : '' };
+      });
+      return [...mine, ...ctx.questions.entries(o, place)];
+    }
+
+    /** @type {{ open: any, band: string, list: string }} */
+    let drawn = { open: null, band: '', list: '' };
     function render() {
       const o = docs.open;
       const box = $('#docs-notes');
       const band = $('#docs-verdict');
       if (!o || !box) return;
-      const open = openNotes(o);
-      if (band) {
-        const verdict = root.DocsReview.verdictHtml({ score: o.score, open: open.length, stale: !!ctx.stale?.(o), again: !!o.gate?.edit && !o.answering && !o.requesting }); // #366; #566 Review again beside it
+      takenBack(o);
+      const was = drawn.open === o ? drawn : { open: o, band: null, list: null };
+      const busy = root.DocsPrimary.isBusy(o);
+      const whenOpen = !!band?.querySelector?.('details.docs-verdict-when')?.open;
+      const verdict = root.DocsReview.verdictHtml({ score: o.score, missing: o.summary, stale: !!ctx.stale?.(o), again: !!o.gate?.edit && !busy, whenOpen: was.band !== null && whenOpen }); // #366; #566 Review again beside it
+      if (band && verdict !== was.band) {
         band.classList.toggle('hidden', !verdict);
         band.innerHTML = verdict;
       }
-      const notes = root.DocsReview.notesHtml({ notes: open, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '', moreOpen: o.noteMore ?? null }); // #332 locked: the read-only original; #566 the note's ⋯
-      const inner = `${notes}${root.DocsPanels.review({ checks: o.checks })}`;
-      // #374 frame C2: the frames' section list has no notes block (the shown section's notes float over the text):
-      // the whole list stays reachable (General notes too) in a collapsed "Reviewer notes · N", kept open once opened
-      const wasOpen = !!box.querySelector('details.docs-notes-fold')?.open;
-      const html = inner ? `<details class="docs-notes-fold"${wasOpen ? ' open' : ''}><summary class="docs-notes-fold-title">${esc(t('docs.review_notes'))}${open.length ? ` · ${open.length}` : ''}</summary>${inner}</details>` : ''; // i18n-ignore
+      const entries = entriesOf(o);
+      const { left: count } = root.DocsPrimary.toResolve(o);
+      const total = count + entries.reduce((n, e) => n + (e.state !== 'done' ? 0 : e.items ? e.items.length : 1), 0);
+      // an approved document's answers stay as they were given (its run only merges now)
+      const approved = root.DocsPrimary.isAccepted(o) && !o.gate?.edit ? t(`docs.doc_approved_${o.doc}`) : '';
+      const waits = o.runId && o.gate ? '' : t('docs.the_writer_is_not_waiting');
+      const list = root.DocsAnswers.listHtml({ entries, left: count, total, locked: ctx.readOnly?.(o) || approved, why: waits, busy: busy ? t('docs.primary_wait_request') : waits, moreOpen: o.noteMore ?? null }); // #332 locked: the read-only original
+      const checks = root.DocsPanels.review({ checks: o.checks });
+      const foldOpen = was.list !== null && !!box.querySelector?.('details.docs-checks-fold')?.open;
+      const fold = checks ? `<details class="docs-checks-fold"${foldOpen ? ' open' : ''}><summary>${t('docs.review_checks')}</summary>${checks}</details>` : ''; // i18n-ignore
+      const html = list || fold ? `${list || `<p class="muted small">${t('docs.notes_open_none')}</p>`}${fold}` : ''; // i18n-ignore
+      drawn = { open: o, band: verdict, list: html };
+      if (html === was.list) return;
       box.classList.toggle('hidden', !html);
-      box.innerHTML = html;
-      renderFloat(); // binds the note's open ⋯ too
+      root.DocsAnswers.keepFocus(box, () => { box.innerHTML = html; });
+      box.oninput = ctx.questions.onInput;
+      markReader();
+      bindNoteMenu(o, box);
     }
 
-    // #566 the note's open ⋯ (Menu.bindLater: its Edit focused, Esc or a click outside closes it, the focus back on the ⋯);
-    // the notes over the reader first (where the ⋯ is seen), else the list's
+    // #566 the note's open ⋯ (Menu.bindLater: its Edit focused, Esc or a click outside closes it, the focus back on the ⋯)
     /** @type {any} */
     let noteMenu = null;
-    function bindNoteMenu(o) {
+    function bindNoteMenu(o, box) {
       noteMenu?.close(); noteMenu = null;
       const i = o.noteMore;
       if (i == null) return;
-      const sel = `[data-docs-note-menu="${i}"]:not([hidden]) [role="menu"]`;
-      const menu = $('#docs-note-float')?.querySelector?.(sel) || $('#docs-notes')?.querySelector?.(sel);
+      const menu = box.querySelector?.(`[data-docs-note-menu="${i}"]:not([hidden]) [role="menu"]`);
       if (!menu) return;
-      const holder = menu.closest('.docs-note-actions');
-      const anchor = () => holder?.querySelector?.('[data-docs-note-more]');
+      const anchor = () => $(`#docs-notes [data-docs-note-more="${i}"]`);
       const opened = root.Menu.bindLater(menu, { anchor, onClose: (why) => {
         if (docs.open !== o || noteMenu !== opened || o.noteMore !== i) return;
         o.noteMore = null;
-        changed();
-        if (why === 'escape') (holder?.isConnected ? anchor() : $(`[data-docs-note-more="${i}"]`))?.focus?.();
+        ctx.changed();
+        if (why === 'escape') anchor()?.focus?.();
       } }, (/** @type {any} */ h) => noteMenu === h);
       noteMenu = opened;
     }
 
-    // ---- #374: the current section's open notes over the reader, their passages underlined;
-    // "Hide notes" / "Show notes" kept for the session (sessionStorage); the left list stays as it is
-    const HIDE_KEY = 'craftorio.docs.notesHidden';
-    const notesHidden = () => { try { return root.sessionStorage?.getItem(HIDE_KEY) === '1'; } catch { return false; } };
-    function toggleHidden() {
-      try { root.sessionStorage?.setItem(HIDE_KEY, notesHidden() ? '0' : '1'); } catch { /* no storage: nothing kept */ }
-      renderFloat();
-    }
-
-    // the open notes pinned to the section shown (matched by index in PT), [] outside "One at a time"
-    function sectionNotes(o) {
-      if (!o || o.tab !== 'edit' || o.source) return [];
-      const shown = ctx.sectionsOf(o);
-      if (!shown.length) return [];
-      const i = ctx.sectionAt ? ctx.sectionAt(o, shown) : Math.min(Math.max(0, o.section || 0), shown.length - 1);
+    // ---- the reader ----------------------------------------------------------------------------------
+    // the open notes of the text shown: the chosen section's (matched by index in PT), all of them in the whole document
+    function shownNotes(o) {
+      if (o.source || o.tab === 'diff') return [];
+      if (o.tab === 'preview') return openNotes(o);
+      const i = ctx.sectionAt(o, ctx.sectionsOf(o));
       const src = sourceSections(o);
-      if (!src[i]) return [];
-      return root.DocsReview.group(openNotes(o), src, o.doc)[src[i].id] || [];
+      return src[i] ? root.DocsReview.group(openNotes(o), src, o.doc)[src[i].id] || [] : [];
     }
 
-    function renderFloat() {
-      const o = docs.open;
-      const box = $('#docs-note-float');
-      const frame = $('#docs-reader');
-      if (!box) return;
-      // drawn again once the reader's page is in (the boxes above it drawn since, the passages to underline)
-      if (frame && !frame.dataset.noteFloat) { frame.dataset.noteFloat = '1'; frame.addEventListener('load', () => renderFloat()); }
-      const list = sectionNotes(o);
-      const visible = !!(o && frame && frame.offsetParent !== null && list.length);
-      box.classList.toggle('hidden', !visible);
-      if (!visible) { box.innerHTML = ''; markReader(); if (o) bindNoteMenu(o); return; }
-      box.style.top = `${(Number(frame.offsetTop) || 0) + 8}px`;
-      const hidden = notesHidden();
-      box.classList.toggle('collapsed', hidden);
-      const label = hidden ? `${t('docs.notes_show')} (${list.length})` : t('docs.notes_hide');
-      const toggle = `<button type="button" class="btn sm ghost docs-note-float-toggle" data-testid="docs-notes-toggle" data-docs-notes-toggle aria-pressed="${hidden}">${esc(label)}</button>`;
-      const title = hidden ? '' : `<b class="docs-note-float-title">${esc(t('docs.review_notes'))}</b><span class="muted small">${esc(root.DocsReview.openText(list.length))}</span>`;
-      const body = hidden ? '' : root.DocsReview.notesHtml({ notes: list, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '', moreOpen: o.noteMore ?? null })
-        .replace(/data-testid="docs-/g, 'data-testid="docs-float-').replace(/data-testid="doc-/g, 'data-testid="docs-float-'); // the left list keeps the page's test ids
-      box.innerHTML = `<div class="docs-note-float-head">${title}${toggle}</div>${body}`; // i18n-ignore
-      // a view toggle (the read-only original too): handled here, not by the editor's clicks; the notes' Apply / Edit /
-      // Discard go on to the editor's handler like the list's
-      box.onclick = (e) => {
-        if (!e.target?.closest?.('[data-docs-notes-toggle]')) return;
-        e.stopPropagation();
-        toggleHidden();
-      };
-      markReader();
-      bindNoteMenu(o);
-    }
-
-    // the passages of the shown section's notes underlined in the reader (<mark class="note-ref">): a note's quote when
-    // it has one, else the block its anchor names (a requirement, a subheading); nothing while the notes are hidden
+    // their passages underlined in the reader (<mark class="note-ref">): a note's quote when it has one, else the block
+    // its anchor names (a requirement, a subheading)
     const REF_CSS = 'mark.note-ref{background:rgba(245,158,11,.14);color:inherit;text-decoration:underline wavy #f59e0b;text-decoration-thickness:1.5px;text-underline-offset:3px}'
       + '.note-ref-block{text-decoration:underline wavy #f59e0b;text-decoration-thickness:1.5px;text-underline-offset:3px}'; // i18n-ignore
     function markReader() {
@@ -150,8 +160,8 @@
       });
       doc.querySelectorAll('.note-ref-block').forEach((el) => el.classList.remove('note-ref-block'));
       const o = docs.open;
-      if (!o || notesHidden()) return;
-      for (const n of sectionNotes(o)) {
+      if (!o) return;
+      for (const n of shownNotes(o)) {
         if (n.quote && wrapQuote(doc, String(n.quote).trim())) continue;
         const a = ctx.noteKey(n.anchor).toLowerCase();
         const el = a ? doc.getElementById(a) || doc.getElementById(`${o.doc}-${a}`) : null;
@@ -187,38 +197,168 @@
       return false;
     }
 
-    // the selection a review note points to: the first block of its section, its quote when it is there; a note
-    // pinned by a requirement's or a decision's section (DocsReview), else (General) the document's first section with text
+    // the selection a note points to: the block that holds its quote (its section's first, #567), else the first block of
+    // its section; a note about the whole document with no quote, the document's first section with text
     function selection(o, n) {
       const md = o?.data?.source?.markdown;
       const list = ctx.outline(md || '', o?.doc);
-      const pinned = sourceSections(o).find((s) => s.id === root.DocsReview.sectionOf(n.anchor, sourceSections(o), o?.doc));
-      const sec = list.find((s) => ctx.matchesNote(s, o.doc, n.anchor))
-        || (pinned && list.find((s) => s.first && s.first.start >= pinned.start && s.first.start <= pinned.end && s.blocks.some((b) => b.heading === null)))
-        || list.find((s) => s.blocks.some((b) => b.heading === null));
-      if (!sec) return null;
-      const b = sec.blocks.find((x) => x.heading === null) || sec.first;
-      const text = md.split('\n').slice(b.start - 1, b.end).join('\n');
-      return { file: o.data.source.file, src: `${b.start}-${b.end}`, text: n.quote && text.includes(n.quote) ? n.quote : text, title: sec.title || sec.text };
+      const src = sourceSections(o);
+      const place = root.DocsReview.placeOf(n, src, o?.doc);
+      const pinned = src.find((s) => s.id === place);
+      const within = (b) => b.start >= pinned.start && b.start <= pinned.end;
+      const textOf = (b) => md.split('\n').slice(b.start - 1, b.end).join('\n');
+      const blocks = list.flatMap((sec) => sec.blocks.filter((b) => b.heading === null).map((b) => ({ sec, b })));
+      const quoted = blocks.filter((x) => root.DocsReview.holds(textOf(x.b), n.quote));
+      const hit = (pinned && quoted.find((x) => within(x.b))) || quoted[0]
+        || blocks.find((x) => ctx.matchesNote(x.sec, o.doc, n.anchor)) || (pinned && blocks.find((x) => within(x.b))) || blocks[0];
+      if (!hit) return null;
+      const text = textOf(hit.b);
+      return { file: o.data.source.file, src: `${hit.b.start}-${hit.b.end}`, text: n.quote && text.includes(n.quote) ? n.quote : text, title: hit.sec.title || hit.sec.text };
     }
 
+    // ---- the answers ---------------------------------------------------------------------------------
     const request = (n) => `Apply the review note on #${ctx.noteKey(n.anchor)}: ${n.text}`;
+    // the subject docs:apply-request gives that request's commit (one rule, DocModel.requestSubject)
+    const subjectOf = (n) => root.DocModel.requestSubject(request(n));
+    const isOpen = (n) => root.DocsReview.open([n]).length > 0;
 
-    // the list of notes redrawn, the section counts and the next step bar with it
-    function changed() {
-      render();
-      ctx.renderSections();
-      if (docs.open?.gate) ctx.renderGate();
+    // a note's request answered by the writer; a failed one is open again, saying why
+    function answered(o, n, res) {
+      n.queued = false;
+      o.pendingNotes = (o.pendingNotes || []).filter((x) => x !== n);
+      if (o.editing?.note === n) o.editing = null;
+      n.error = res?.ok === false ? res.error || '' : '';
+      if (res?.ok !== false) { n.answer = 'applied'; n.commit = res?.commit || null; }
+      if (docs.open !== o) return;
+      // #569 a change that left the text as it was closes the note as already covered, and the person is told
+      if (res?.covered) showToast(t('docs.note_already_covered'), n.text);
+      ctx.changed();
     }
 
-    // notes not sent (their document left, or no longer at its edit gate): open again, in the document shown when it
-    // is the same one, else kept for its next opening
-    function handBack(o, rest) {
-      for (const n of rest) n.queued = false;
+    // the next job of DocsRequests: the oldest note on its way
+    function next(o) {
+      const n = (o.pendingNotes || [])[0];
+      if (!n) return null;
+      return async () => {
+        const res = await ctx.send(o, { text: request(n), said: n.text, selection: selection(o, n), reviewed: true });
+        answered(o, n, res);
+        if (res?.ok === false && docs.open === o) ctx.editorError(res.error);
+      };
+    }
+
+    // the notes given to the writer: sent at the edit gate, one at a time; at the approval gate the run goes back to
+    // editing first (a revise that does not go through opens them again)
+    async function give(o, list) {
+      for (const n of list) { n.queued = true; n.error = ''; }
+      o.pendingNotes = [...(o.pendingNotes || []), ...list];
+      ctx.changed();
+      const g = o.gate;
+      if (!g || g.edit) { await ctx.wake(o); return; }
+      if (ctx.yesNoGate(g)) return;
+      await ctx.answerGate('revise');
+      if (o.gate !== g) return;
+      for (const n of list) n.queued = false;
+      o.pendingNotes = o.pendingNotes.filter((x) => !list.includes(x));
+      if (docs.open === o) ctx.changed();
+    }
+
+    // #566 "Apply the N recommended": the open `major` notes only (an optional one is applied or left one by one)
+    async function applyAll() {
+      const o = docs.open;
+      const list = root.DocsPrimary.toResolve(o).majors; // the notes of the N the button names
+      if (list.length && o.runId && o.gate) await give(o, list);
+    }
+
+    async function onNote(action, i) {
+      const o = docs.open;
+      const n = o?.notes[i];
+      if (!n || !isOpen(n)) return undefined;
+      if (action === 'more') { o.noteMore = o.noteMore === i ? null : i; return ctx.changed(); } // #566 the note's ⋯ (Edit)
+      o.noteMore = null;
+      if (action === 'apply') return o.runId && o.gate ? give(o, [n]) : undefined;
+      if (action === 'dismiss') {
+        n.answer = 'left';
+        n.error = '';
+        leftTexts.set(reviewOf(o), new Set([...(leftTexts.get(reviewOf(o)) || []), n.text]));
+        return ctx.changed();
+      }
+      // edit: its text in the writer's drawer, on its passage
+      stopEditing();
+      n.queued = true;
+      o.selection = selection(o, n);
+      o.editing = { note: n, selection: o.selection };
+      ctx.setDrawer(true); // #325 the text box is in the drawer, closed by default
+      if (docs.chat?.input) { docs.chat.input.value = n.text; docs.chat.input.focus?.(); }
+      ctx.renderChip();
+      if (o.gate && !o.gate.edit && !ctx.yesNoGate(o.gate)) await ctx.answerGate('revise');
+      return ctx.changed();
+    }
+
+    // the drawer closed, or another note edited, before the reworded note was asked: it is open again
+    function stopEditing() {
+      const o = docs.open;
+      if (!o?.editing) return;
+      const { note } = o.editing;
+      o.editing = null;
+      note.queued = false;
+      if (docs.chat?.input && docs.chat.input.value === note.text) docs.chat.input.value = '';
+      ctx.changed();
+    }
+
+    // an answer taken back: 'note:<index in o.notes>' or 'question:<index in o.answeredQuestions>'
+    async function undo(key) {
+      const o = docs.open;
+      const [kind, i] = String(key).split(':');
+      const n = kind === 'note' ? o?.notes[Number(i)] : null;
+      const commit = n ? n.commit : o?.answeredQuestions?.[Number(i)]?.commit;
+      if (!o || (n ? !n.answer : !commit)) return;
+      const open = () => { if (n) { if (n.answer === 'left') leftTexts.get(reviewOf(o))?.delete(n.text); n.answer = null; n.commit = null; } else ctx.questions.undone(o, (c) => c === commit); };
+      if (!commit) { open(); ctx.changed(); return; } // left as it was, or already covered: no change to take back
+      if (root.DocsPrimary.isBusy(o)) return;
+      o.answering = true; // nothing is sent nor approved while the text goes back
+      ctx.changed();
+      let done = false;
+      try { done = await ctx.undo(commit); } finally { o.answering = false; }
+      if (done) open(); // else refused, the toast says why: the answer stays
+      if (docs.open !== o) return;
+      ctx.changed();
+      await ctx.wake(o);
+    }
+
+    // a change undone elsewhere (Compare versions): its answer is open again
+    function takenBack(o) {
+      const undone = (commit) => (o.changes || []).some((c) => c.commit === commit && c.undone);
+      for (const n of o.notes || []) if (n.commit && undone(n.commit)) { n.answer = null; n.commit = null; }
+      ctx.questions.undone(o, undone);
+    }
+
+    // this review's notes answered before: applied since it (the change's subject names the note), or left as they were
+    function recall(o) {
+      const since = ctx.liveChanges(o).filter((c) => !(o.reviewedChanges || []).includes(c.commit));
+      const texts = leftTexts.get(reviewOf(o));
+      for (const n of o.notes) {
+        if (!isOpen(n)) continue;
+        const c = since.find((x) => String(x.subject || '').trim() === subjectOf(n).trim());
+        if (c) { n.answer = 'applied'; n.commit = c.commit; } else if (texts?.has(n.text)) n.answer = 'left';
+      }
+    }
+
+    // the notes on their way open again (no writer will come)
+    function reopen(o) {
+      for (const n of o.pendingNotes || []) n.queued = false;
+      o.pendingNotes = [];
+    }
+
+    // notes not sent because their document was left: open again, in the document shown when it is the same one, else
+    // kept for its next opening
+    function handBack(o) {
+      const rest = [...(o.pendingNotes || [])];
+      reopen(o);
+      if (!rest.length) return;
       const shown = docs.open && keyOf(docs.open) === keyOf(o) ? docs.open : null;
-      if (!shown) { left.set(keyOf(o), [...(left.get(keyOf(o)) || []), ...rest]); return; }
-      shown.notes = [...shown.notes, ...rest.filter((n) => !shown.notes.includes(n))];
-      changed();
+      if (!shown) { left.set(keyOf(o), rest); return; }
+      shown.notes = [...shown.notes, ...rest.filter((n) => !shown.notes.some((x) => x.text === n.text))];
+      ctx.changed();
     }
 
     // a document opened again: the notes handed back while it was closed
@@ -229,92 +369,20 @@
       o.notes = [...kept];
     }
 
-    // queued at the approval gate: sent once the writer waits again (docs.js onRunEvent); a revise that does not go
-    // through (it failed, or another answer is on its way) opens them again
-    async function queue(o, list) {
-      for (const n of list) { n.queued = true; o.pendingNotes.push(n); }
-      changed();
-      const g = o.gate;
-      if (!g || ctx.yesNoGate(g)) return;
-      await ctx.answerGate('revise');
-      if (o.gate !== g) return;
-      for (const n of list) n.queued = false;
-      o.pendingNotes = o.pendingNotes.filter((x) => !list.includes(x));
-      if (docs.open === o) changed();
-    }
-
-    // one by one while `o` is the open document at its edit gate (the writer answers one request at a time)
-    async function applyEach(o, list) {
-      for (let k = 0; k < list.length; k += 1) {
-        if (docs.open !== o || !o.gate?.edit) { handBack(o, list.slice(k)); return; }
-        await apply(o, list[k]);
-      }
-    }
-
-    // #566 "Apply the N recommended": the open `major` notes only (an optional one is applied or left one by one)
-    async function applyAll() {
-      const o = docs.open;
-      const list = root.DocsPrimary.toResolve(o).majors; // the N the button names
-      if (!list.length || !o.runId || !o.gate) return undefined;
-      if (o.gate.edit) return applyEach(o, list);
-      return queue(o, list);
-    }
-
-    async function onNote(action, i) {
-      const o = docs.open;
-      const n = o?.notes[i];
-      if (!n || n.queued) return undefined;
-      if (action === 'more') { o.noteMore = o.noteMore === i ? null : i; return changed(); } // #566 the note's ⋯ (Edit)
-      o.noteMore = null;
-      if (action === 'apply') {
-        if (o.gate?.edit) return apply(o, n);
-        return o.runId ? queue(o, [n]) : undefined;
-      }
-      const at = o.notes.indexOf(n);
-      o.notes = o.notes.filter((x) => x !== n);
-      if (action === 'dismiss') {
-        // #566 "Leave as it is", Undo puts it back
-        showToast(t('docs.note_left_as_is'), n.text, null, null, { action: { label: t('common.undo'), run: () => {
-          if (docs.open !== o || o.notes.includes(n)) return;
-          o.notes = [...o.notes.slice(0, at), n, ...o.notes.slice(at)];
-          changed();
-        } } });
-      }
-      if (action === 'edit') {
-        o.selection = selection(o, n);
-        ctx.setDrawer(true); // #325 the text box is in the drawer, closed by default
-        if (docs.chat?.input) { docs.chat.input.value = n.text; docs.chat.input.focus?.(); }
-        ctx.renderChip();
-        if (o.gate && !o.gate.edit && !ctx.yesNoGate(o.gate)) await ctx.answerGate('revise');
-      }
-      return changed();
-    }
-
-    // one note as a request on `o`; it leaves the list once the change is in; #569 a change that left the text as it
-    // was closes it as already covered, and the person is told
-    async function apply(o, n) {
-      o.mode = 'now';
-      o.selection = selection(o, n);
-      ctx.renderChip();
-      const res = await ctx.sendFromView(request(n));
-      n.queued = false;
-      if (res?.ok === false) ctx.editorError(res.error);
-      else o.notes = o.notes.filter((x) => x !== n);
-      if (res?.covered) showToast(t('docs.note_already_covered'), n.text);
-      changed();
-    }
-
     return {
+      answered,
       applyAll,
-      applyEach,
       bySection,
-      changed,
+      handBack,
       markReader,
+      next,
       onNote,
+      recall,
       render,
-      renderFloat,
+      reopen,
       restore,
-      toggleHidden,
+      stopEditing,
+      undo,
     };
   }
 

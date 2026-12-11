@@ -8,13 +8,13 @@ const { loadApp } = require('@craftorio/ui-kit/test/renderer-app-harness');
 const { localDay } = require('../../../../packages/shared/doc-model');
 
 // startRun answers, in order (the last one repeats): e.g. an ended run's kept work, then a run
-async function docsApp({ answers = [{ runId: 'r9' }] } = {}) {
+async function docsApp({ answers = [{ runId: 'r9' }], documents = null } = {}) {
   let n = 0;
   const app = loadApp({
     storage: { 'craftorio.currentProject': 'p1' },
     api: {
       listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo' }],
-      getSettings: async () => ({ lastProject: 'p1', developerMode: true }),
+      getSettings: async () => ({ lastProject: 'p1', developerMode: true, ...(documents ? { language: { documents } } : {}) }),
       listDocItems: async () => [],
       readDoc: async (projectId, item, doc) => ({ item, doc, status: 'draft', source: { file: `docs/work/${item}/${doc}.md`, markdown: '# Doc\n' }, translation: null }),
       listDocChanges: async () => ({ changes: [], unreviewed: [], base: 'abc123' }),
@@ -87,6 +87,16 @@ test('#648 a new item with "Several writers" off sends no writers input (the wor
   const starts = app.callsTo('startRun');
   assert.equal(starts.length, 1);
   assert.equal('writers' in starts[0][0].inputs, false, JSON.stringify(plain(starts[0][0].inputs)));
+});
+
+// #580 (lost once in a merge, #567): documents read in Português (Brasil) ask the writer to keep their translation
+test('#580 a new item read in pt-BR starts write-doc with docs_translation pt-BR; read in English, without it', async () => {
+  const pt = await docsApp({ documents: 'pt-BR' });
+  await startNewItem(pt, 'Export runs as CSV');
+  assert.equal(pt.callsTo('startRun')[0]?.[0].inputs.docs_translation, 'pt-BR', JSON.stringify(plain(pt.callsTo('startRun')[0]?.[0].inputs)));
+  const en = await docsApp({ documents: 'en' });
+  await startNewItem(en, 'Export runs as CSV');
+  assert.equal('docs_translation' in en.callsTo('startRun')[0][0].inputs, false, JSON.stringify(plain(en.callsTo('startRun')[0][0].inputs)));
 });
 
 // ---- an ended run of the item kept work (#112/#170): from scratch, or nothing --------------------------
