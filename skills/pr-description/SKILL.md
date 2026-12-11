@@ -38,6 +38,11 @@ The engine fills the repository's own PR/MR template when it has one (its headin
 order), adds one `Closes #n` line per issue of the run, and saves the body through the
 platform's REST API.
 
+The engine also writes the run's evidence section (#616) from the evidence step's manifest:
+the screens before and after, the commands and requests with their output. Never paste an
+image, a screenshot link or the evidence's output into the body or the parts yourself; say
+in `tests` what you ran, the section shows it.
+
 ## Rules
 
 - No word of the tool that produced it: no run, workflow, step, agent or session names, no

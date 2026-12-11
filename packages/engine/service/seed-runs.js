@@ -31,6 +31,7 @@ const oracleSeeds = require('../domains/oracle/oracle-seeds');
 const projects = require('../domains/project/projects');
 const {
   projectAutoMerge,
+  projectPrEvidence,
   projectPrFooter,
   readManifest,
 } = require('../domains/project/project-manifest');
@@ -334,6 +335,9 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
     inputs.pr_footer = prFooter;
     if (!prFooter.enabled && Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: no Craftorio footer in the PR/MR body' });
   }
+  // #616: the repository's choice for the run's evidence in the PR/MR body (ctx.pr_evidence); none: by its visibility
+  const prEvidence = projectPrEvidence(project);
+  if (prEvidence && inputs.pr_evidence == null) inputs.pr_evidence = prEvidence;
   return inputs;
 }
 

@@ -4,7 +4,7 @@
 //   never merged, and the body links them by commit (`evidenceImageUrl(t, { commit, file })`), a link that shows to
 //   a signed-in person on a private repository too (never raw.githubusercontent.com, which needs a token there),
 //   GitHub Enterprise included (its own host);
-// - GitLab uploads each image to the project (`evidenceUploadCommand(t, { file })`, `glab api` POST
+// - GitLab uploads each image to the project (`evidenceUploadCommand(t, { file, form, boundary })`, `glab api` POST
 //   projects/<path>/uploads, the company's GitLab through --hostname) and links what the upload answered
 //   (`parseEvidenceUpload(out, t)`, null for an answer without a link).
 // t is the request's target, as requestBodySaveCommand's: { host, repo }.
@@ -31,21 +31,28 @@ test('#616 GitHub Enterprise links an evidence image on its own host', () => {
   assert.equal(url.includes(SHA), true, url);
 });
 
-test('#616 GitLab uploads an evidence image to the project with glab api', () => {
-  const c = gitlab().evidenceUploadCommand({ host: 'gitlab.com', repo: 'acme/app' }, { file: '/run/evidence/x.modified.png' });
+// the upload endpoint takes a multipart file: the caller writes the multipart/form-data body (`form`) with its
+// `boundary`, and the command sends that body (--input) with the matching Content-Type
+test('#616 GitLab uploads an evidence image to the project with glab api, as a multipart body', () => {
+  const c = gitlab().evidenceUploadCommand({ host: 'gitlab.com', repo: 'acme/app' }, { file: '/run/evidence/x.modified.png', form: '/run/pr/x.modified.png.form', boundary: 'b-616-xyz' });
   assert.equal(c.cli, 'glab');
   assert.equal(c.args[0], 'api');
   assert.equal(c.args.includes(`projects/${encodeURIComponent('acme/app')}/uploads`), true, c.args.join(' '));
   assert.equal(c.args.some((a) => /POST/.test(a)), true, c.args.join(' '));
-  assert.equal(c.args.some((a) => a.includes('/run/evidence/x.modified.png')), true, c.args.join(' '));
+  const input = c.args.indexOf('--input');
+  assert.notEqual(input, -1, c.args.join(' '));
+  assert.equal(c.args[input + 1], '/run/pr/x.modified.png.form');
+  assert.equal(c.args.some((a) => /^Content-Type: multipart\/form-data; boundary=b-616-xyz$/.test(a)), true, c.args.join(' '));
   assert.equal(c.args.includes('--hostname'), false, 'gitlab.com needs no host');
 });
 
 test('#616 a company GitLab uploads to its own host', () => {
-  const c = gitlab().evidenceUploadCommand({ host: 'gitlab.acme.com', repo: 'team/app' }, { file: '/run/a.png' });
+  const c = gitlab().evidenceUploadCommand({ host: 'gitlab.acme.com', repo: 'team/app' }, { file: '/run/a.png', form: '/run/pr/a.png.form', boundary: 'b-acme' });
   const at = c.args.indexOf('--hostname');
   assert.notEqual(at, -1, c.args.join(' '));
   assert.equal(c.args[at + 1], 'gitlab.acme.com');
+  assert.equal(c.args[c.args.indexOf('--input') + 1], '/run/pr/a.png.form');
+  assert.equal(c.args.some((a) => a.endsWith('boundary=b-acme')), true, c.args.join(' '));
 });
 
 test('#616 GitLab reads the link of an uploaded image, and nothing from an answer without one', () => {

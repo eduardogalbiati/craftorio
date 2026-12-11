@@ -559,6 +559,7 @@ const MODULE_PATHS = {
     'engine/run/orchestrator-choice.js',
     'engine/run/outputs.js',
     'engine/run/pr-auto-merge.js',
+    'engine/run/pr-evidence.js',
     'engine/run/pr-fix.js',
     'engine/run/pr-footer.js',
     'engine/run/pr-monitor-seed.js',
