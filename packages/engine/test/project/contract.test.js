@@ -25,6 +25,9 @@ test('#178 the project entry keeps its contract', async (t) => {
     detectLanguage: { args: [repo] },
     docsLocation: { args: [projects, 'demo'] },
     gradeProject: { args: [{ security: null, quality: null, tests: null, probe: null, activity: null }, { now: new Date() }] },
+    // #599: whole modules, checked against their declared type (each export of the file).
+    gitHistory: {},
+    importReadings: {},
     lockEntries: { args: [{ '': { name: 'repo' }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', hasInstallScript: true } }] },
     noBaseBranch: { args: [{ name: 'Demo' }] },
     projectBaseBranch: { args: [{ runDefaults: { base_branch: 'develop' }, folder: repo }] },

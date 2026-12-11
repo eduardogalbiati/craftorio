@@ -1,7 +1,7 @@
 // Service area: the open workspace ({ root, runs, repos, projects, skills, workflows, worktrees,
 // settings }, see packages/engine/domains/workspace/workspace.js). Opening one seeds the bundled skills, workflows, pipelines,
 // analysis seeds (#360) and its AGENTS.md (#43), opens its index, moves a leftover Backlog queue into the roadmap once (#446),
-// moves an old global default workflow to the projects once (#790) and lets started roadmaps continue.
+// moves an old global default workflow to the projects once (#790), keeps the projects of before #599 active once and lets started roadmaps continue.
 // `ctx.ws` is read at call time: it changes with the workspace.
 
 const fs = require('fs');
@@ -73,6 +73,9 @@ module.exports = (ctx) => {
     // #790: the global default workflow became each project's: a project with no default of its own
     // and no manifest default takes the old setting's value, once; the key leaves settings.json
     try { migrateDefaultWorkflow(); } catch (e) { console.error('default workflow migration:', e); }
+    // #599: the projects that exist when this version first opens the workspace stay active (an old wizard closed
+    // before Finish too), once; the projects created later are active once their import's questions end
+    try { projects.keepProjectsActive(ws.projects); } catch (e) { console.error('projects kept active:', e); }
     // after an app update's restart (#279, areas/app-update.js): the roadmaps it paused run again,
     // before the dispatch below starts their stage
     ctx.appUpdateAfterRestart?.();

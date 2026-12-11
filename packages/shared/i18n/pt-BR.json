@@ -6254,6 +6254,8 @@
   "project.sync_fork_roadmap_warning": { "one": "O roadmap deste projeto tem {count} item planejado: as próximas etapas partem da base sincronizada. Sincronizar agora?", "other": "O roadmap deste projeto tem {count} itens planejados: as próximas etapas partem da base sincronizada. Sincronizar agora?" },
   "project.sync_fork_run_in_progress": "Há uma execução deste projeto em andamento: sincronize quando ela terminar",
   "project.sync_fork_started": "Sincronização com o original iniciada: você aprova antes de ela ser aplicada",
+  "project.triggers.configuring": "Aguardando configuração",
+  "project.triggers.configuring_help": "Nada começa até a configuração do projeto terminar: Projetos › Continuar.",
   "project.triggers.event_ci_failed": "CI falho em {branch}",
   "project.triggers.event_ci_failed_any": "CI falho em qualquer branch",
   "project.triggers.event_config_changed": "as configurações ou os arquivos de CI do projeto mudaram",

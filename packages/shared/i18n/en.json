@@ -6254,6 +6254,8 @@
   "project.sync_fork_roadmap_warning": { "one": "The roadmap of this project has {count} planned item: its next stages start from the synced base. Sync now?", "other": "The roadmap of this project has {count} planned items: its next stages start from the synced base. Sync now?" },
   "project.sync_fork_run_in_progress": "A run of this project is in progress: sync once it ends",
   "project.sync_fork_started": "Started Sync with the original: you approve before it lands",
+  "project.triggers.configuring": "Waiting for setup",
+  "project.triggers.configuring_help": "Nothing starts until the project's setup is finished: Projects › Continue.",
   "project.triggers.event_ci_failed": "failed CI on {branch}",
   "project.triggers.event_ci_failed_any": "failed CI on any branch",
   "project.triggers.event_config_changed": "the project's settings or CI files changed",

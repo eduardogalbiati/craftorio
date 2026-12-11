@@ -23,7 +23,8 @@
 // against each kind's workflow (cleanWorkflowInputs: its `project: true` inputs) by updateProject's `workflowsOf`.
 // #741: `onboarding: { step, picks, finished }`, the new-project wizard's state (service/areas/project-onboarding.js).
 // #599: readProject's `active`: false while the onboarding is not finished (no run, roadmap or trigger starts on it),
-// true once finished and without an onboarding; `importReadings`, the import's readings done (project-onboarding.js).
+// true once finished, without an onboarding and with `keptActive` (keepProjectsActive: the projects that existed when
+// this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readPush).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
@@ -117,8 +118,32 @@ function readProject(dir, id) {
 }
 
 /** #599: a project is active (runs, roadmap and triggers start on it) once its onboarding is finished; one without
- * an onboarding (the projects of before the import's wizard) is active. */
-const isActive = (/** @type {any} */ p) => !p?.onboarding || p.onboarding.finished === true;
+ * an onboarding, or kept active by keepProjectsActive (it existed before this version), is active. */
+const isActive = (/** @type {any} */ p) => !p?.onboarding || p.onboarding.finished === true || p.keptActive === true;
+
+// #599: the file (in the projects folder, not a record: no .json) saying keepProjectsActive ran in this workspace
+const KEPT_ACTIVE_FILE = '.kept-active-599';
+
+/**
+ * #599: once per workspace, the first time a version with the import's readings opens it: every project that exists
+ * then stays active (`keptActive: true` in its record), its old wizard finished or not, with or without runs; the
+ * projects created later are active only once their onboarding is finished. Recorded in KEPT_ACTIVE_FILE, never again.
+ * @param {string} dir the projects folder
+ * @returns {string[]} the ids of the projects kept active (none after the first time)
+ */
+function keepProjectsActive(dir) {
+  const marker = path.join(dir, KEPT_ACTIVE_FILE);
+  if (fs.existsSync(marker)) return [];
+  const kept = [];
+  for (const p of listProjects(dir)) {
+    if (p.error) continue;
+    if (p.keptActive !== true) patchMeta(dir, p.id, { keptActive: true });
+    kept.push(p.id);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(marker, JSON.stringify({ at: new Date().toISOString(), projects: kept }, null, 2));
+  return kept;
+}
 
 // #639: merges `patch` into the saved record (keeps what an edit changed meanwhile); null fields are dropped
 function patchMeta(dir, id, patch) {
@@ -806,6 +831,7 @@ module.exports = {
   createProject,
   FOLDER_IMPORT_LIMIT_BYTES,
   folderChanges,
+  keepProjectsActive,
   listProjects,
   localDocsDir,
   ownedFolder,

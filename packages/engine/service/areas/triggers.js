@@ -18,7 +18,8 @@
 // CRAFTORIO_SIMULATION_ONLY=1 the platform is never read nor written and a run would be a mock one.
 // The state (seen event ids, the last event, the runs started) is <workspace>/backlog/triggers/<id>.json;
 // the project page reads it with the rules through triggers:status (channels/triggers.js).
-// #599: a project still in configuration (projects.js `active` false) gets no watcher until its import finishes.
+// #599: a project still in configuration (projects.js `active` false) gets no watcher until its import finishes;
+// triggers:status says it (`configuring`), so the card shows why nothing starts.
 
 const fs = require('fs');
 const path = require('path');
@@ -267,7 +268,8 @@ module.exports = (ctx) => {
     const { enabled, intervalMs } = triggerSettings();
     const { triggers: rules, refused, problems } = project ? rulesOf(project) : { triggers: [], refused: [], problems: [] };
     const state = triggers.readTriggerState(stateDir(), plain(projectId));
-    return { enabled: !!enabled[projectId], intervalMs, rules, refused, problems, lastEvent: state.lastEvent, lastError: state.lastError, runs: state.runs.slice().reverse() };
+    // #599: `configuring`, the project's setup is not finished: its watcher waits (the card says so, with the way on)
+    return { enabled: !!enabled[projectId], configuring: project?.active === false, intervalMs, rules, refused, problems, lastEvent: state.lastEvent, lastError: state.lastError, runs: state.runs.slice().reverse() };
   }
 
   return {

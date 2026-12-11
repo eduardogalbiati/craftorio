@@ -47,3 +47,16 @@ test('#568 the card says the triggers are off when the interval is 0', async () 
   const html = await render(base({ intervalMs: 0 }));
   assert.match(html, /data-testid="project-triggers-state" data-state="off"/);
 });
+
+test('#599 the card says it waits for the setup, and how to finish it, while the project is being configured', async () => {
+  const html = await render(base({ configuring: true }));
+  assert.match(html, /data-testid="project-triggers-state" data-state="configuring"/);
+  assert.equal(html.includes('Waiting for setup'), true, html);
+  assert.equal(html.includes('Projects › Continue'), true, html);
+});
+
+test('#599 the card no longer waits once the project is set up', async () => {
+  const html = await render(base({ configuring: false }));
+  assert.match(html, /data-testid="project-triggers-state" data-state="on"/);
+  assert.equal(html.includes('Waiting for setup'), false);
+});

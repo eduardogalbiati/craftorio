@@ -158,3 +158,68 @@ test('#599 every question is ready once every reading is done', () => {
 test('#599 a failed reading waits for nothing: the question goes on with what code read', () => {
   assert.deepEqual(load().waitsFor('ai_merge', state({ tests: 'failed' })), { ready: true, readings: [] });
 });
+
+// ---- the CI reading: how versions are cut (release-analysis.js) -----------------------------------
+
+const { execFileSync } = require('child_process');
+
+function tag(folder, name) {
+  execFileSync('git', ['tag', name], { cwd: folder, stdio: 'ignore' });
+}
+
+const valuesOf = (facts, keys) => Object.fromEntries(keys.map((k) => [k, facts.find((f) => f.key === k)?.value]));
+
+test('#599 the CI reading finds release candidates in -rc.N tags, seen in git tag', async (t) => {
+  const folder = repo(t, 'alone');
+  tag(folder, 'v1.2.0');
+  tag(folder, 'v1.3.0-rc.1');
+  const facts = await factsOf('ci', folder);
+  assert.deepEqual(valuesOf(facts, ['rc', 'versions']), { rc: 'yes', versions: 'manual' });
+  assert.equal(facts.find((f) => f.key === 'rc').where, 'git tag');
+});
+
+test('#599 the CI reading with stable tags only: versions are cut by hand, no release candidates', async (t) => {
+  const folder = repo(t, 'alone');
+  tag(folder, 'v1.0.0');
+  assert.deepEqual(valuesOf(await factsOf('ci', folder), ['rc', 'versions']), { rc: 'no', versions: 'manual' });
+});
+
+test('#599 the CI reading with no tag and no release workflow: no versions', async (t) => {
+  assert.deepEqual(valuesOf(await factsOf('ci', repo(t, 'alone')), ['rc', 'versions']), { rc: 'no', versions: 'none' });
+});
+
+test('#599 the CI reading finds a release train in a scheduled workflow that publishes', async (t) => {
+  const folder = repo(t, 'alone');
+  fs.mkdirSync(path.join(folder, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(folder, '.github', 'workflows', 'release.yml'),
+    'name: release\non:\n  schedule:\n    - cron: "0 9 * * 1"\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n');
+  const facts = await factsOf('ci', folder);
+  assert.equal(valuesOf(facts, ['versions']).versions, 'train');
+  assert.equal(wheres(facts).some((w) => w.includes('.github/workflows/release.yml')), true, JSON.stringify(wheres(facts)));
+});
+
+test('#599 the CI reading: release candidates win over a schedule (a person cuts them)', async (t) => {
+  const folder = repo(t, 'alone');
+  fs.mkdirSync(path.join(folder, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(folder, '.github', 'workflows', 'release.yml'),
+    'name: release\non:\n  schedule:\n    - cron: "0 9 * * 1"\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm publish\n');
+  tag(folder, 'v2.0.0-rc.1');
+  assert.deepEqual(valuesOf(await factsOf('ci', folder), ['rc', 'versions']), { rc: 'yes', versions: 'manual' });
+});
+
+test('#599 the CI reading finds a version per merge when a release tool is configured', async (t) => {
+  const folder = repo(t, 'alone');
+  fs.writeFileSync(path.join(folder, '.releaserc.json'), '{ "branches": ["main"] }\n');
+  assert.equal(valuesOf(await factsOf('ci', folder), ['versions']).versions, 'per-merge');
+});
+
+test('#599 the CI reading answers only values the import rules know', async (t) => {
+  const { FACT_VALUES } = require('@craftorio/shared/import-rules-data.js');
+  const folder = repo(t, 'git-flow');
+  tag(folder, 'v1.0.0-rc.2');
+  const bad = (await factsOf('ci', folder))
+    .filter((f) => Array.isArray(FACT_VALUES[f.key]?.values) && !FACT_VALUES[f.key].values.includes(f.value))
+    .map((f) => `${f.key}=${f.value}`);
+  assert.deepEqual(bad, []);
+});
+

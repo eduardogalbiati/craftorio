@@ -126,7 +126,7 @@ const clientError = (message) => Object.assign(new Error(message), { status: 400
 // run nor roadmap: refused with a client error; a project removed or of before the import's wizard passes
 function refuseConfiguring(/** @type {any} */ project) {
   if (project && project.active === false) {
-    throw clientError(`The project ${project.name || project.id} is still being configured: finish its import first.`);
+    throw clientError(`The project ${project.name || project.id} is still being configured: finish its setup first (Projects › ${project.name || project.id} › Continue).`);
   }
 }
 // A value in an error message: short, on one line.

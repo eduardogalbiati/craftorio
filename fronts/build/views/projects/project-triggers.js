@@ -4,6 +4,7 @@
 // packages/engine/domains/triggers/triggers.js), read with api.triggersStatus (service/areas/triggers.js)
 // with the owner's switch (Settings › Execution › Platform triggers), the last event seen and the runs the
 // triggers started. A refused rule (an unknown workflow, a missing label...) is listed apart as ignored.
+// #599: a project whose setup is not finished (`configuring`) shows its triggers waiting, with the way to finish it.
 // The card is hidden when the repository declares no trigger. Uses app.js globals ($, esc, t).
 
 window.ProjectTriggers = (() => {
@@ -35,13 +36,17 @@ window.ProjectTriggers = (() => {
 
   function cardHtml(s) {
     const on = !!s.enabled && s.intervalMs > 0;
+    // #599: a project whose setup is not finished: its triggers wait, the card says how to go on
+    const state = s.configuring ? 'configuring' : on ? 'on' : 'off';
+    const badge = { configuring: ' warn', on: ' ok', off: '' }[state];
+    const help = s.configuring ? t('project.triggers.configuring_help') : t(on ? 'project.triggers.on_help' : 'project.triggers.off_help', { minutes: Math.round(s.intervalMs / 60000) });
     const rules = s.rules.map((r) => `<li data-testid="project-trigger-rule">${esc(eventText(r))} → <span class="mono">${esc(r.workflow)}</span></li>`).join('');
     const refused = (s.refused || []).map((r) => `<li class="warn-text small" data-testid="project-trigger-invalid" title="${esc(r.problem)}">${esc(t('project.triggers.invalid', { event: eventText(r), workflow: r.workflow || '?', problem: r.problem }))}</li>`).join('');
     return `
       <div class="pj-wf" data-testid="project-triggers-card">
         <div class="pj-wf-head"><span class="pj-wf-title">${t('project.triggers.title')}</span>
-          <span class="badge${on ? ' ok' : ''}" data-testid="project-triggers-state" data-state="${on ? 'on' : 'off'}">${t(on ? 'project.triggers.on' : 'project.triggers.off')}</span>
-          <span class="muted small">${esc(t(on ? 'project.triggers.on_help' : 'project.triggers.off_help', { minutes: Math.round(s.intervalMs / 60000) }))}</span></div>
+          <span class="badge${badge}" data-testid="project-triggers-state" data-state="${state}">${t(`project.triggers.${state}`)}</span>
+          <span class="muted small">${esc(help)}</span></div>
         ${rules ? `<ul class="pj-trig-rules">${rules}</ul>` : ''}
         ${refused ? `<ul class="pj-trig-rules">${refused}</ul>` : ''}
         <dl class="kv">
