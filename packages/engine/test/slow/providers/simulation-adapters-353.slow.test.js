@@ -63,6 +63,8 @@
 // re-recorded, two runs gave 412 events.
 // #571: the whole suite became the default; the run keeps the former selection (module, changed) and
 // the selected e2e round's message says "N of the M scenarios" (M masked: this checkout's features).
+// The secret scan's output says which of three it is (`result`, `not_checked`) and whether the run `sends` the change:
+// re-recorded, two runs gave the same events, the same number as before.
 require('../../../domains/run').useRunComposition(); // #499: these tests start runs, so they hand the run its composition
 const test = require('node:test');
 const assert = require('node:assert/strict');

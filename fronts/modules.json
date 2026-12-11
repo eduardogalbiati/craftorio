@@ -1407,6 +1407,7 @@
       ],
       "tests": "fronts/plan/test/documents",
       "namespaces": [
+        "agent_chat",
         "docs"
       ],
       "files": [
@@ -1440,6 +1441,9 @@
     "plan/home": {
       "layer": 4,
       "tests": "fronts/plan/test/home",
+      "namespaces": [
+        "docs"
+      ],
       "files": [
         "fronts/plan/plan-home.js"
       ],
