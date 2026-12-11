@@ -48,7 +48,8 @@
 // on a suite red only outside the change.
 // Output: { kind: 'suite', status: pass | fail | blocked | not_run (#71, suite-no-command.js), round, command, log, exit_code, duration_ms,
 // timed_out, timeout_ms, running, alone, failures, flaky, preexisting, preexisting_failures, base_check,
-// in_change, outside_change, reason, message }; `no_command: true` on a `not_run` with test files but
+// in_change, outside_change, reason, message, slot_waited_ms (#610: the wait for the machine's suite slot, when 1 s or
+// more) }; `no_command: true` on a `not_run` with test files but
 // no command found (#81). `blocked`: the suite could not run (no worktree, a folder git cannot list,
 // the command not found, or #400 the shell refused the command line: the log's last
 // line is a refusal of SHELL_REFUSALS and the log holds no test result, reason quoting that line).
@@ -744,7 +745,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     onLog?.({ path: out.log, command: out.command, timeout_ms: out.timeout_ms, stall_ms: out.stall_ms });
   }
   // #455: a whole-suite round waits for the machine-wide suite slot; the wait is not the round's time
-  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run });
+  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run, out });
   const t0 = Date.now();
   let text = '';
   if (mock) {

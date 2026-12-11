@@ -114,6 +114,8 @@ async function runEach(entries, args, runSuite) {
     commands,
     exit_code: outs.find((o) => o.exit_code)?.exit_code ?? worst.exit_code,
     duration_ms: outs.reduce((n, o) => n + (o.duration_ms || 0), 0),
+    // #610: each command's wait for the suite slot
+    ...(outs.some((o) => o.slot_waited_ms) ? { slot_waited_ms: outs.reduce((n, o) => n + (o.slot_waited_ms || 0), 0) } : {}),
     timed_out: outs.some((o) => o.timed_out),
     passed: sum(outs, 'passed'),
     failed: sum(outs, 'failed'),

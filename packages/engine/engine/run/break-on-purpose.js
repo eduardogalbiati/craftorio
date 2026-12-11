@@ -12,7 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { TEST_FILE } = require('../filtered-command');
 
-const SOURCE = /\.(c|m)?[jt]sx?$|\.(py|go|rb|java|kt|cs|rs|php|swift|scala)$/;
+// #610: the languages the rest of the engine knows (security-tools.js CODE_EXTENSIONS) and the web components'
+const SOURCE = /\.(c|m)?[jt]sx?$|\.(vue|svelte|py|go|rb|java|kt|cs|rs|php|swift|scala|c|cc|cpp|dart|ex|exs)$/;
 const IS_TEST = new RegExp(TEST_FILE.source);
 const SKIPPED_DIRS = new Set(['.git', '__tests__', 'build', 'coverage', 'dist', 'doc', 'docs', 'e2e', 'examples', 'fixtures', 'node_modules', 'out', 'spec', 'target', 'test', 'tests', 'vendor']);
 const CONFIG = /(^|\/)\.|\.config\.[cm]?[jt]s$|(^|\/)(setup|conftest|manage)\.py$|\.d\.ts$/;

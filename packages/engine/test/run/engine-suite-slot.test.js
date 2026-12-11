@@ -160,6 +160,21 @@ test('runSuite: while another run holds the slot, the whole round waits, tells w
   assert.equal(calls[0].timeoutMs, 120e3);
   assert.equal(out.timeout_ms, 120e3);
   assert.ok(out.duration_ms < 700, `duration ${out.duration_ms} ms leaves out the ~800 ms wait`);
+  assert.equal(out.slot_waited_ms, undefined, 'a wait under a second is not told (#610)');
+});
+
+test('runSuite: a wait of a second or more for the slot is in the round\'s output, apart from its time (#610)', async (t) => {
+  const dir = tmp(t);
+  const cwd = project(t);
+  const runDir = tmp(t);
+  hold(dir, { holder: 'run-a' });
+  const timer = setTimeout(() => fs.rmSync(slotPath(dir), { force: true }), 1200);
+  t.after(() => clearTimeout(timer));
+  const { run } = fakeRun(dir);
+  const out = await suiteStep.runSuite({ command: 'npm test', cwd, runDir, round: 1, run, slot: { dir, holder: 'run-b', pollMs: 50 } });
+  assert.equal(out.status, 'pass');
+  assert.ok(out.slot_waited_ms >= 1000, `slot_waited_ms ${out.slot_waited_ms}`);
+  assert.ok(out.duration_ms < out.slot_waited_ms, 'the round\'s time leaves the wait out');
 });
 
 test('runSuite: a focused round (a list of test files) never waits for the suite slot (#455)', async (t) => {
