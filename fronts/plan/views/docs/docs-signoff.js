@@ -537,6 +537,7 @@
       cancel,
       choose,
       click,
+      creatingNow,
       feedback,
       filed,
       html,

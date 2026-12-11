@@ -177,6 +177,12 @@
     }).join('');
   }
 
+  // #566 Maintain left the editor's steps on top and stays on the item's card: a quiet button, once the item has its
+  // maintain.md (#650 `maintain`, the incidents of the Monitor and the Night watch), opens it in the editor
+  const maintainHtml = (it) => (it.maintain
+    ? `<button type="button" class="btn sm ghost" data-testid="docs-open-maintain" data-docs-open="maintain" data-item="${esc(it.item)}" title="${esc(t('docs.open_maintain_help'))}">${t('docs.step_maintain')}</button>`
+    : '');
+
   function cardHtml(it, project) {
     const s = window.DocModel.itemState(it);
     const tone = s.state === 'failed' ? ' failed' : s.waitsForOwner ? ' waits' : '';
@@ -198,6 +204,7 @@
           <span class="docs-item-detail" data-testid="docs-item-detail">${detailText(it, s)}</span>
           ${issueLink(it, project)}
           ${isDone(it) ? `<span class="badge docs-done" data-testid="docs-item-done">${t('docs.item_done')}</span>` : ''}
+          ${maintainHtml(it)}
           <div class="row docs-item-actions">${actionsHtml(it, s)}</div>
         </div>
       </article>`;
@@ -264,6 +271,10 @@
   // "checkout" of `../checkout/maintain.md`
   const fromItem = (from) => String(from || '').split('/').filter((s) => s && s !== '..')[0] || from;
 
+  // #650 the Intents tab lists the front matter as written: the intent's status word itself ("draft",
+  // "accepted"), like its file name; the screen's own word for it (#566 "Approved") is the tooltip
+  const intentStatusBadge = (status) => `<span class="badge mono${status === 'draft' ? '' : ' docs-done'}" title="${statusLabel(status)}">${esc(status || '')}</span>`;
+
   // #650 the Intents tab: every item's intent, its status and its link back
   function intentsHtml(intents, projectId) {
     if (!projectId) return noProject();
@@ -278,7 +289,7 @@
           <span class="mono muted small docs-intent-file">${esc(i.file)}</span>
         </span>
         ${back}
-        ${statusBadge(i.status)}
+        ${intentStatusBadge(i.status)}
       </button>`;
     }).join('');
   }

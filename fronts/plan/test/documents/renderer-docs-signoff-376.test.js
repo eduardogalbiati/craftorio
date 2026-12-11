@@ -26,9 +26,9 @@
 //   like the gate's (`#docs-editor-body` hidden); once its issues are filed, the done state read from the record
 //   (`signoff-done`, on reopen) keeps the accepted plan readable: `#docs-editor-body` shown.
 // - (review 3) the plan's sign-off at the writer's `edit` gate (#366, choices with accept): with nothing left on the text
-//   the preview replaces the document as at `approval`; a writer's change to review (`docs-change-review`), the writer's
-//   drawer opened by Back to editing (data-docs-gate="revise") or open decisions (`docs-decision-card`) keep
-//   `#docs-editor-body` shown.
+//   the preview replaces the document as at `approval`; the writer's drawer opened by Back to editing
+//   (data-docs-gate="revise") or open decisions (`docs-decision-card`) keep `#docs-editor-body` shown; #566 a writer's
+//   change to review no longer does: ⋯ › Compare versions shows the document with it (`doc-change`).
 // - (review 4) read in the DOM (the harness does not apply docs.css, which hides the sign-off while the writer's drawer is
 //   open): accepted at the edit gate with the drawer open, `signoff-creating` is drawn and `#docs-writer-drawer` is
 //   hidden; the read-only original (#332, `docs-original-back` in its banner) at the plan's gate keeps
@@ -259,15 +259,22 @@ test('#376 (edit gate) nothing left on the text: the preview takes the document\
   assert.equal(isHidden(app.el('#docs-editor-body')), true, 'the document (#docs-editor-body) is still shown beside the sign-off');
 });
 
-test('#376 (edit gate) the note applied, the writer\'s change to review: the document stays in view with the change\'s card', async () => {
+// #566 (proposal: approving marks the writer's changes as reviewed; "Compare versions" goes to the ⋯): a writer's change
+// to review no longer holds the sign-off, which takes the document's place at once; the change is still seen, by the
+// editor's ⋯ › Compare versions (data-docs-versions), which brings the document back on the change's card
+test('#376 #566 (edit gate) the note applied, the writer\'s change to review: the sign-off shows, and ⋯ › Compare versions shows the document with the change', async () => {
   const CHANGE = { commit: 'c1aaaaaaaa', messageId: 'req-1', subject: 'Apply the review note: name the changelog.', files: [PLAN_FILE], undone: false };
   const app = await atPlanEditGate({
     listDocChanges: async () => ({ changes: [CHANGE], unreviewed: ['c1aaaaaaaa'], base: 'abc123' }),
     readDocAt: async (_p, item, d, commit) => ({ item, doc: d, commit, file: PLAN_FILE, before: PLAN_MD, after: PLAN_MD_AFTER, translation: null }),
     readDoc: async (p, item, d) => (item === PLANNED && d === 'plan' ? { ...(await readDoc(p, item, d)), source: { file: PLAN_FILE, markdown: PLAN_MD_AFTER } } : readDoc(p, item, d)),
   });
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="docs-change-review"'), '', 'no card of the writer\'s change to review (docs-change-review)');
-  assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while a writer\'s change waits for review');
+  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'no plan sign-off (signoff-preview) while a change waits for review');
+  assert.equal(isHidden(app.el('#docs-editor-body')), true, 'the document (#docs-editor-body) is still shown beside the sign-off');
+  await app.click('#docs-editor', { dataset: { docsVersions: '' } });
+  await app.settle(20);
+  assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while Compare versions is open');
+  assert.match(fragment(pageHtml(app), 'data-testid="doc-change"'), /c1aaaaaaaa/, 'Compare versions does not list the writer\'s change');
 });
 
 test('#376 (edit gate) the writer\'s drawer opened: the document is in view, never the empty area', async () => {

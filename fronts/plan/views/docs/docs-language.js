@@ -92,7 +92,16 @@
       if (why) toggle.setAttribute?.('title', why); else toggle.removeAttribute?.('title');
     }
 
-    return { bindMore, blocks, click, lag, lockToggle, more, preferred, readOnly, show };
+    // #566 the ⋯ menu into its box in the title bar (DocsPanels.moreMenu), then bound: Compare versions (not on maintain.md,
+    // which has no writer), View the original (a translation shown), `quiet` { pause, details } docs.js's
+    /** @param {any} box @param {any} o @param {{ pause: boolean, details: boolean }} quiet */
+    function renderMore(box, o, quiet) {
+      if (!box) return;
+      box.innerHTML = g.DocsPanels.moreMenu({ more: more(o), moreOpen: o.moreOpen, versions: o.doc !== 'maintain', ...quiet });
+      bindMore(box, o);
+    }
+
+    return { bindMore, blocks, click, lag, lockToggle, more, preferred, readOnly, renderMore, show };
   }
 
   g.DocsLanguage = { create };

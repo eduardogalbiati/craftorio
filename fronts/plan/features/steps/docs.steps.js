@@ -276,16 +276,24 @@ When(/^I ask the writer "([^"]*)" about the selected passage(?:(, and the writer
 
 // ---- the changes by request and the unreviewed queue ------------------------------------------------
 
-// #362 (frame C1) the changes by request are the git view's, behind the "Compare versions" tab (doc-versions), no
-// longer under the sections: the check opens it, then goes back to the tab that was open
+// #362 (frame C1) the changes by request are the git view's, behind "Compare versions" (doc-versions), no longer under
+// the sections: the check opens it, then goes back to the tab that was open.
+// #566 (proposal: "Compare versions" goes to the ⋯) the plan's sign-off takes the document's place, the view tabs with
+// it: the check opens Compare versions the way a person has in every state, the editor's ⋯ › "Compare versions"
+// (docs-more-versions), which brings the document back on that view while it is open
 async function inGitView(page, check) {
   const tabs = editor(page).getByTestId('doc-toolbar').getByRole('tab');
   const versions = editor(page).getByTestId('doc-versions');
-  await expect(versions).toBeVisible({ timeout: RUN_TIMEOUT });
+  const menu = editor(page).getByTestId('docs-more-menu');
+  await expect(menu).toBeVisible({ timeout: RUN_TIMEOUT });
   const was = tabs.and(page.locator('[aria-selected="true"]'));
-  const back = (await was.count()) && (await was.getAttribute('data-testid')) !== 'doc-versions' ? await was.getAttribute('data-docs-tab') : null;
-  await versions.click();
+  // the tab to go back to: the one open, none when Compare versions already was, One at a time under the sign-off
+  const shown = await was.isVisible();
+  const back = !shown ? 'edit' : (await was.getAttribute('data-testid')) === 'doc-versions' ? null : await was.getAttribute('data-docs-tab');
+  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+  await page.getByTestId('docs-more-items').getByRole('menuitem', { name: 'Compare versions', exact: true }).click();
   await expect(versions).toHaveAttribute('aria-selected', 'true');
+  await expect(versions).toBeVisible();
   await check();
   if (back) await tabs.and(page.locator(`[data-docs-tab="${back}"]`)).click();
 }
@@ -526,13 +534,16 @@ When('I reach the document\'s primary action with Tab and press Enter', async ({
 
 // the words that left the screen (#566): not in its text, nor in a control's name, tooltip or placeholder; the
 // document itself (the reader's frame) is the writer's text and is not read. A word matches whole, case aside, its
-// space or hyphen either way ("sign-off" also finds "Sign off" and "signoff")
+// space or hyphen either way ("sign-off" also finds "Sign off" and "signoff"). Only the Documents view (#view-docs)
+// and what it shows is read: the other views stay in the page hidden (Home's "What needs you" keeps an engine's
+// message such as "Resume on the queue" in a title), and they are not the Documents screen
 Then('the Documents screen shows none of the words {string}', async ({ e2e }, list) => {
-  const main = e2e.window.getByRole('main');
+  const view = e2e.window.locator('#view-docs');
   await expect(editor(e2e.window)).toBeVisible({ timeout: RUN_TIMEOUT });
-  const said = await main.evaluate((root) => {
+  const said = await view.evaluate((root) => {
     const texts = [root.innerText];
     for (const el of root.querySelectorAll('[aria-label], [title], [placeholder]')) {
+      if (!el.checkVisibility()) continue;
       texts.push(el.getAttribute('aria-label') || '', el.getAttribute('title') || '', el.getAttribute('placeholder') || '');
     }
     return texts.join('\n');
@@ -925,11 +936,11 @@ When('I open the {string} stage of the item {string}', async ({ e2e }, stage, ti
   // the row by its slug (data-item): a title can be part of another item's, as "checkout" is of "POST /api/checkout"
   const row = page.locator(`[data-testid="${CARD}"][data-item="${slugOf(title)}"]`);
   await expect(row).toBeVisible({ timeout: RUN_TIMEOUT });
-  // the row's own "Open intent" button opens the item in the editor (its title is not a control)
-  await row.getByRole('button', { name: 'Open intent', exact: true }).click();
-  const step = editor(page).getByTestId('doc-stepper').getByTestId('doc-step').filter({ hasText: stage });
-  await step.click();
-  await expect(step).toHaveAttribute('aria-current', 'step');
+  // #566 the editor's steps on top are Intent · Spec · Plan · Roadmap: Build, Shipped and Maintain stay on the item's
+  // card, so the stage is opened from the card's own button of that name, and the editor shows that document
+  await row.getByRole('button', { name: stage, exact: true }).click();
+  await expect(editor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(editor(page)).toHaveAttribute('data-stage', stage.toLowerCase(), { timeout: RUN_TIMEOUT });
 });
 
 // #362 the reader shows one section at a time (the document's start first): the Incidents section is chosen in the
@@ -1632,10 +1643,16 @@ Then('every disabled control of the editor says what it waits for, in its toolti
 
 // the window's content set to the size, then: the page does not scroll (nor the editor), the editor ends inside
 // the window, and the section list and the section pane scroll inside (overflow-y auto or scroll)
+// #566 "fits 1366 and 1024 px": the desktop window stops at 1100×700 (host/main.js WINDOW.minWidth, the other screens'
+// minimum), 1024 is the served UI's in a browser: the window's minimum is lowered to the size for the check
 Then('the editor fits a {int}×{int} window, the page not scrolling as a whole and each panel scrolling inside', async ({ e2e }, width, height) => {
   const page = e2e.window;
   const native = await e2e.app.browserWindow(page);
-  await native.evaluate((win, size) => win.setContentSize(size.width, size.height), { width, height });
+  await native.evaluate((win, size) => {
+    const [mw, mh] = win.getMinimumSize();
+    win.setMinimumSize(Math.min(mw, size.width), Math.min(mh, size.height));
+    win.setContentSize(size.width, size.height);
+  }, { width, height });
   await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: `the window is ${width}×${height}` }).toEqual([width, height]);
   const doc = await page.evaluate(() => {
     const el = document.scrollingElement || document.documentElement;
@@ -1924,7 +1941,8 @@ Then('the sign-off\'s accept is the gate\'s only accept, with no {string} nor {s
   await expect(primaryAction(e2e.window)).toBeEnabled({ timeout: RUN_TIMEOUT });
   for (const name of [a, b]) await expect(doc.getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
   await expect(doc.getByTestId('doc-gate-accept'), 'no second accept in the gate').toHaveCount(0);
-  await expect(doc.getByRole('button', { name: /^\s*Accept\b/ }), 'one accept').toHaveCount(1);
+  // #566 one word per act: the accept is "Approve the plan and create N issues"
+  await expect(doc.getByRole('button', { name: /^\s*Approve\b/ }), 'one approve').toHaveCount(1);
 });
 
 // The creating line, recorded as it changes from the accept's click on (a MutationObserver started by "I choose ...

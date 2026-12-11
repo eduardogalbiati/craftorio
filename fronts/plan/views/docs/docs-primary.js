@@ -198,8 +198,26 @@
     o.runId = null;
   }
 
+  // #566 (mockup's Roadmap state) the Roadmap step on top opens once the plan's issues were just created here (`creating`:
+  // DocsSignoff's creatingNow, seen before its filed done state): true when it opened now (the head to draw again)
+  function followRoadmap(o, creating) {
+    if (creating) { o.sawCreating = true; return false; }
+    if (!o.sawCreating || !o.signoffFiled) return false;
+    o.sawCreating = false; o.atRoadmap = true;
+    return true;
+  }
+
+  // #566 a step on top only shows its document; the Roadmap shows the plan's issues created (the plan, its step open)
+  async function openStep(id, o, { docs, openDoc, renderHead }) {
+    const doc = id === 'roadmap' ? 'plan' : id;
+    await openDoc(o.item, doc, window.DocsList.runOf(docs.items.find((i) => i.item === o.item), doc));
+    if (id === 'roadmap' && docs.open?.item === o.item && docs.open.doc === 'plan') { docs.open.atRoadmap = true; renderHead(); }
+  }
+
   window.DocsPrimary = {
     NEXT_DOC,
+    followRoadmap,
+    openStep,
     acceptWithoutRun,
     atLastStage,
     click,

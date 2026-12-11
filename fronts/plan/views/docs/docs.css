@@ -138,6 +138,7 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 /* #261 the current document's status, out of the steps: pushed right with the version, a long one cut (full on hover) */
 .docs-head-status { margin-left: auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
 .docs-version { white-space: nowrap; }
+.docs-more-box { flex-shrink: 0; } /* #566 the ⋯ at the title bar's right end */
 /* #518 the item's name and its six steps share the line while both fit whole; a long name takes the first line and
    the steps the next one (each step's name and file, "maintain.md" included, needs ~860 px for the six). A short
    name keeps its 240 px column (#671), so the steps start where they did (the editor's visual baselines) */
@@ -154,7 +155,9 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-step-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 999px; border: 1px solid currentColor; font-size: 11px; flex-shrink: 0; }
 .docs-step-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; overflow: hidden; }
 .docs-step-text b, .docs-step-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-step-open { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+/* #566 the whole step is the control: the button fills its step (the step's padding moved into it), so a click on the
+   step's card anywhere opens it, not only on its words */
+.docs-step-open { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; align-self: stretch; min-width: 0; margin: -4px -8px; padding: 4px 8px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .docs-step-open:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 
 /* #325 the editor fills the view (C2, 1440×900): the page never scrolls, each panel scrolls inside */
@@ -197,7 +200,8 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-writer-drawer .docs-chat { min-height: 200px; }
 /* #366 with #362 and #331: at the edit gate (after the review, its verdict on top) the drawer is lower while a change
    is under review (C1: its answers in view) or a plan's issues are shown, and the plan's issues wait while it is open */
-.docs-editor:has(.docs-change-review, .docs-plan-signoff) .docs-writer-drawer { max-height: 30vh; }
+/* #566 Compare versions too: at 1366×768 a 50vh drawer left the git view and its tabs no room */
+.docs-editor:has(.docs-change-review, .docs-plan-signoff, .docs-mode-diff) .docs-writer-drawer { max-height: 30vh; }
 .docs-editor:has(.docs-writer-drawer:not([hidden])) .docs-plan-signoff { display: none; }
 /* #326 Send waiting for a request is not filled: the next step bar's button stays the screen's only filled one */
 .docs-writer-drawer .agent-chat-send:disabled { background: var(--panel-2); border-color: var(--border); color: var(--muted); opacity: 1; }

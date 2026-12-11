@@ -1446,7 +1446,8 @@
       "globals": [],
       "channels": [
         "listDiscoveryCards",
-        "listDiscoveryWaiting"
+        "listDiscoveryWaiting",
+        "listDocItems"
       ]
     },
     "plan/inbox": {

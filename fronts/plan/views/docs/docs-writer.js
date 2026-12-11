@@ -205,7 +205,7 @@
       const ed = el('[data-docs-queue-edit]');
       if (ed) { o.queueEditing = ed.dataset.docsQueueEdit; render(); return true; }
       const rm = el('[data-docs-queue-remove]');
-      if (rm) { o.queue = remove(o.queue, rm.dataset.docsQueueRemove || ''); render(); return true; }
+      if (rm) { o.queue = remove(o.queue, rm.dataset.docsQueueRemove || ''); render(); ctx.docs.chat?.setMessages?.(o.messages); return true; } // #566 its waiting message too
       if (el('[data-docs-queue-apply]')) { ctx.applyQueue(); return true; }
       return false;
     }
@@ -221,6 +221,7 @@
         if (e.key === 'Enter') o.queue = edit(o.queue, input.dataset.docsQueueInput || '', input.value);
         o.queueEditing = null;
         render();
+        ctx.docs.chat?.setMessages?.(o.messages); // #566 its waiting message reads the new text
         return;
       }
       if (closesOn(e) && ctx.drawerOpen() && !document.querySelector('.modal:not(.hidden)')) closeDrawer(o);

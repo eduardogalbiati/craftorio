@@ -114,7 +114,11 @@ function homeNeeds(d) {
   // the cards' rows know the gates this app shows (a roadmap run waiting here is not listed twice)
   const shell = { gates: gates.map((g) => g.button.value) };
   const fromCards = homeCards().flatMap((card) => (card.needs ? homeList(card.needs(ownOf(d, card), d, shell)) : []));
-  return [...gates, ...paused, ...fromCards].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  // a card's row that stands for a gate (replacesGate: its run id, e.g. a document waiting, #566) takes the gate's place
+  const replaced = new Set(fromCards.map((n) => n.replacesGate).filter(Boolean));
+  const byRun = new Map(gates.map((g) => [g.button.value, g]));
+  for (const n of fromCards) if (n.replacesGate && byRun.has(n.replacesGate)) Object.assign(n, { since: n.since || byRun.get(n.replacesGate).since, phoneUrl: n.phoneUrl || byRun.get(n.replacesGate).phoneUrl });
+  return [...gates.filter((g) => !replaced.has(g.button.value)), ...paused, ...fromCards].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 
 // the badge of a row's kind; an unknown kind gets a warn badge with the kind as its text. The Home redesign

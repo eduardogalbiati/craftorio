@@ -94,28 +94,34 @@
   // entry shows the original read-only (null: no translation, no menu); `original` the banner while the original is
   // shown, with its way back; `lag` the line saying the shown translation is behind the last change
   // more / original: { mine, original } the languages' names ('Português (Brasil)', 'English')
-  // #566 the ⋯ menu is always there, with the quiet actions: Pause this document (`pause`: a run writes it), Details
+  // #566 the ⋯ menu is always there, with the quiet actions: Compare versions (`versions`: the changes by request, also
+  // while the plan's sign-off takes the document's place), Pause this document (`pause`: a run writes it), Details
   // (`details`: a gate to approve, its details), View the original (`more`: a translation shown)
-  function moreItems({ more, pause, details }) {
+  function moreItems({ more, pause, details, versions }) {
     const list = [];
+    if (versions) list.push({ id: 'versions', testid: 'docs-more-versions', attrs: 'data-docs-versions', label: t('docs.compare_versions') });
     if (pause) list.push({ id: 'pause', testid: 'docs-pause', attrs: 'data-docs-stop', label: t('docs.pause_document') });
     if (details) list.push({ id: 'details', testid: 'docs-more-details', attrs: 'data-docs-details', label: t('docs.signoff_details') });
     if (more) list.push({ id: 'original', testid: 'docs-view-original', attrs: 'data-docs-original="view"', label: t('docs.view_original', { language: more.original }) });
     return list;
   }
-  function toolbar({ tab: current, source, more = null, moreOpen = false, original = false, lag = false, pause = false, details = false }) {
-    const tab = (id, label, extra = '') => `<button type="button" role="tab" class="${current === id ? 'active' : ''}" aria-selected="${current === id}" data-docs-tab="${id}"${extra}>${label}</button>`;
-    const versions = ` data-testid="doc-versions" title="${t('docs.versions_help')}"`;
-    const list = moreItems({ more, pause, details });
+  // #566 (proposal: the ⋯ at the top right of the editor's head, as in the mockup) the menu in the title bar, out of the
+  // section pane, so it stays when the plan's sign-off hides the document
+  function moreMenu({ more = null, moreOpen = false, pause = false, details = false, versions = false }) {
+    const list = moreItems({ more, pause, details, versions });
     const items = moreOpen ? `
           <div class="docs-more-pop" data-docs-more-pop>
             ${more ? `<p class="muted small docs-more-help">${esc(t('docs.more_help', { language: more.mine, original: more.original }))}</p>` : ''}
             ${list.length ? window.Menu.menuHtml(list, { label: t('docs.more'), testid: 'docs-more-items' }) : `<p class="muted small" data-testid="docs-more-items">${t('docs.more_nothing')}</p>`}
           </div>` : '';
-    const menu = `
+    return `
         <div class="docs-more">
           <button type="button" class="btn sm ghost" data-testid="docs-more-menu" data-docs-more aria-haspopup="menu" aria-expanded="${!!moreOpen}"><span aria-hidden="true">⋯</span> ${t('docs.more')}</button>${items}
-        </div>`;
+        </div>`; // i18n-ignore
+  }
+  function toolbar({ tab: current, source, more = null, original = false, lag = false }) {
+    const tab = (id, label, extra = '') => `<button type="button" role="tab" class="${current === id ? 'active' : ''}" aria-selected="${current === id}" data-docs-tab="${id}"${extra}>${label}</button>`;
+    const versions = ` data-testid="doc-versions" title="${t('docs.versions_help')}"`;
     const banner = original && more ? `
       <div class="docs-original-banner" data-testid="docs-original-banner" role="status">
         <span class="docs-original-text"><b>${esc(t('docs.original_banner', { language: more.original }))}</b> · ${t('docs.read_only')}</span>
@@ -130,7 +136,7 @@
       <div class="docs-toolbar" data-testid="doc-toolbar">
         <div class="seg sm" role="tablist" aria-label="${t('docs.view')}">${tab('edit', t('docs.view_one_at_a_time'))}${tab('preview', t('docs.view_whole_document'))}${tab('diff', t('docs.compare_versions'), versions)}</div>
         <div class="docs-toolbar-end">
-          <button type="button" class="btn sm ghost${source ? ' active' : ''}" data-testid="doc-source" data-docs-toc="source" aria-pressed="${!!source}">${t('docs.markdown_source')}</button>${menu}
+          <button type="button" class="btn sm ghost${source ? ' active' : ''}" data-testid="doc-source" data-docs-toc="source" aria-pressed="${!!source}">${t('docs.markdown_source')}</button>
         </div>
       </div>${banner}${lagLine}`; // i18n-ignore
   }
@@ -268,19 +274,34 @@
       const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
       const open = !cur && (s.id === 'roadmap' ? roadmapDone : has(s.id));
       const inner = open ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.id}" title="${esc(s.file || s.name())}">${name}</button>` : name;
-      return `<li class="docs-step${cur ? ' current' : ''}${['done', 'roadmap-done'].includes(st) ? ' done' : ''}${st === 'skipped' ? ' skipped' : ''}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
+      const doneClass = ['done', 'roadmap-done'].includes(st) ? ' done' : '';
+      const skippedClass = st === 'skipped' ? ' skipped' : '';
+      return `<li class="docs-step${cur ? ' current' : ''}${doneClass}${skippedClass}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
     }).join('<li class="docs-step-arrow" aria-hidden="true">→</li>'); // i18n-ignore
+  }
+
+  // #566 a request asked while the writer or the reviewer is busy shows in the conversation at once, as yours and
+  // waiting (not a sent message: no agent-chat-message); the one being applied leaves it for the sent message
+  function waitingHtml(o) {
+    const list = (o?.queue || []).filter((q) => !q.sending);
+    return list.map((q) => `
+      <div class="agent-chat-msg docs-chat-waiting" data-testid="docs-chat-waiting" data-role="user">
+        <div class="sup-wmsg user"><div class="sup-wmsg-meta">${t('agent_chat.you')} · ${t('docs.queue_count', { count: 1 })}</div><div>${esc(q.text)}</div>
+        <p class="muted small">${t('docs.queue_wait')}</p></div>
+      </div>`).join(''); // i18n-ignore
   }
 
   window.DocsPanels = {
     NEXT_STAGE,
     editorHtml,
     gateDetails,
+    moreMenu,
     nextStepBar,
     openLabel,
     review,
     sectionList,
     sectionNav,
+    waitingHtml,
     stepper,
     toolbar,
   };
