@@ -1,45 +1,58 @@
 @screen-shell-and-home
 Feature: Menu by the flow
-  The sidebar follows the work's flow: Home on top, then Plan & Design, Code & Build, Workflows and
-  AI, then Monitor (Errors and Night watch), each a titled group that collapses (and stays
-  collapsed), then Settings. The header holds the app-wide project, the Oracle and the notifications
-  bell. The Supervisor has no screen nor header button: its conversation is a drawer of the
-  Workflows screen.
+  A thin bar of areas follows the work's flow: Home on top, then Plan, Build, Understand, Projects and
+  Automation, and at its foot the Oracle, the Terminals, the notices and Settings. Each area opens its
+  menu beside the bar, its screens in order; Plan, Build and Understand also show the one project
+  selector shared by the three. The header holds the app-wide project. The Supervisor has no screen
+  nor header button: its conversation is a drawer of the Workflows screen.
 
-  # #634: the Monitor group (Errors, then Night watch) comes after AI, before Settings
-  @issue-254 @smoke
-  Scenario: The sidebar groups the screens in the order of the flow, and a collapsed group stays collapsed
+  # #622: the bar replaces the grouped sidebar of #254/#634 (no more folding groups). The screens are
+  # checked in order, not as a closed list: Inbox and Discovery are lab screens (#215, off on the demo
+  # workspace), Understand also holds the project's tabs, and Automation a Developer-mode group.
+  # Assumption: the Settings menu lists the sections of today's Settings menu (App, Factory, System),
+  # by their labels. The bar's foot is checked with no run live (rail-runs shows only while one is).
+  @issue-254 @issue-622 @smoke
+  Scenario: The bar of areas opens each area's menu with its screens in the order of the flow
     Given the app is open
-    Then "Home" is the top entry of the sidebar
-    And the sidebar reads, top to bottom:
-      | entry         | items                                   |
-      | Home          |                                         |
-      | Plan & Design | Documents                               |
-      | Code & Build  | Backlog, Roadmap, Sessions              |
-      | Workflows     | Definitions, Runs, Builder, Pipelines   |
-      | AI            | Agents, Skills, Usage                   |
-      | Monitor       | Errors, Night watch                     |
-      | Settings      |                                         |
+    Then the bar of areas holds, top to bottom, "Home, Plan, Build, Understand, Projects, Automation, Oracle, Terminals, Notices, Settings"
+    And each area of the bar opens its menu:
+      | area       | screens                                                                                                  | project selector |
+      | Plan       | Documents, Mockups                                                                                       | yes              |
+      | Build      | Backlog, Roadmap, Pull requests, Releases                                                                | yes              |
+      | Understand | Security, Quality, Tests, Activity, Code map, Reports                                                    | yes              |
+      | Projects   | All projects, How it works, General, Advanced                                                            | no               |
+      | Automation | Runs, Workflows, Agents, Skills, Night watch, Usage                                                      | no               |
+      | Settings   | General, Interface, Notifications, Agents & CLIs, Execution, Backlog and roadmap, Budget, Oracle, Data and cache, Advanced, About | no |
+    And the Down arrow on the "Plan" area of the bar moves the focus to "Build"
+    And the Up arrow on the "Build" area of the bar moves the focus to "Plan"
     And the sidebar does not offer "Dashboard"
     And the sidebar does not offer "Supervisor"
     When I open "Pipelines" in the sidebar
     Then the Workflows screen is on its "Pipelines" tab
-    When I collapse the "Workflows" menu group
-    And I reload the app
-    Then the "Workflows" menu group is collapsed, hiding "Runs"
+    And the "Workflows" screen is open in the "Automation" area
 
-  # Assumes a second project can be added to the demo workspace (a project with its own synced backlog)
-  @issue-254
-  Scenario: Choosing a project in the header shows that project's Backlog at once
+  # Assumes a second project can be added to the demo workspace (a project with its own synced backlog).
+  # #622: the project selector beside the menu changes the project and keeps the screen; the choice
+  # is kept when the area is opened again and after a reload. The selector is the only one (no second
+  # one in the header).
+  @issue-254 @issue-622
+  Scenario: Choosing a project beside the menu shows that project's Backlog at once, and the choice is kept
     Given the app is open
     And the workspace has a second project "billing-service" whose backlog has the open issue "Refund a failed payment"
     When I open "Backlog" in the sidebar
     And I open the Board as a list
-    Then the header shows the project "demo-app"
+    Then the project beside the menu is "demo-app"
     And the list shows the issue "Add a /health endpoint"
-    When I choose the project "billing-service" in the header
-    Then the list shows the issue "Refund a failed payment"
+    When I choose the project "billing-service" beside the menu
+    Then the "Backlog" screen is open in the "Build" area
+    And the list shows the issue "Refund a failed payment"
     And the list does not show the issue "Add a /health endpoint"
+    When I open "Usage" in the sidebar
+    And I open "Security" in the sidebar
+    Then the project beside the menu is "billing-service"
+    When I reload the app
+    And I open "Backlog" in the sidebar
+    Then the project beside the menu is "billing-service"
 
   # #417: the centre kept two items per run ("Run started", then "Run succeeded"), "#1" for a local issue
   # and an English-only "Roadmap finished"; now one item per run, updated in place with its final state,

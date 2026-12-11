@@ -4,7 +4,8 @@
 // header (project selector, Oracle, notifications bell), the Workflows screen's tabs, Settings
 // (#276: Execution's Memory guard group), the failed app update banner (#279), the Pipelines tab's
 // cards (fronts/build/features/pipelines.feature, #378), the window kept on the app's page (#466), Settings ›
-// About's warning when the app was started without Chromium's sandbox (#476), the app's log (#76).
+// About's warning when the app was started without Chromium's sandbox (#476), the app's log (#76), the
+// bar of areas and the menu beside it that replace the grouped sidebar (#622).
 // Locators are roles and data-testid only (skills/ui-conventions).
 // #254: a menu group is a role="group" named by its title, holding its title's toggle button
 // (aria-expanded, named like the group) and its items' buttons; the header's project selector is a
@@ -30,6 +31,77 @@ const menuGroup = (page, name) => sidebar(page).getByRole('group', { name, exact
 // a collapsed group's title may carry a count too (#794: "Workflows 1"), so the toggle matches like an entry
 const groupToggle = (page, name) => menuGroup(page, name).getByRole('button', { name: entryName(name) });
 const workflowsTabs = (page) => page.getByRole('tablist', { name: 'Workflows', exact: true });
+const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+// ---- the bar of areas and the menu beside it (#622) --------------------------------------------------
+// The old grouped sidebar gave way to a thin bar: <nav data-testid="nav-rail" aria-label="Areas">, one icon
+// button per area (data-testid="rail-<area id>", aria-label and title = the area's name; the current area
+// aria-current="true"), then its foot: rail-runs (only while runs are live), rail-oracle, rail-terminals,
+// rail-notices, rail-settings. Beside it <nav data-testid="area-menu" aria-label="<area name>">: a heading,
+// the area's screens as buttons named by their label (the open one aria-current="page") and, in Plan, Build
+// and Understand, the project selector (data-testid="project-selector", aria-haspopup="listbox",
+// aria-label "Project: <name>. Change project") opening a listbox of the projects.
+const rail = (page) => page.getByTestId('nav-rail');
+const areaMenu = (page) => page.getByTestId('area-menu').filter({ visible: true });
+const railArea = (page, name) => rail(page).getByRole('button', { name, exact: true });
+const areaItem = (page, name) => areaMenu(page).getByRole('button', { name: entryName(name) });
+// the area's screens: its buttons but the project selector
+const areaScreens = (page) => areaMenu(page).locator('button:not([data-testid="project-selector"])');
+const projectSelector = (page) => page.getByTestId('project-selector').filter({ visible: true });
+// the bar's buttons that open a panel, not an area
+const NOT_AREAS = new Set(['rail-runs', 'rail-oracle', 'rail-notices']);
+
+// Names the scenarios gave the old sidebar's entries that are no screen of the new menu, and where they are
+// now (the scenarios keep their words):
+// - { area }: the area's own button in the bar (Home has no menu beside it);
+// - { area, first: true }: the area, then its first screen, whatever the language (Projects → "All
+//   projects", Settings → its first section, General);
+// - { item }: the screen's new label (PRs → "Pull requests", MRs → "Merge requests" on a GitLab project);
+// - { item, tab }: the Workflows screen, then its tab (Definitions, Builder and Pipelines were entries of
+//   the old Workflows group; Runs is a screen of Automation by that name).
+const SIDEBAR_ALIASES = {
+  Home: { area: 'home' },
+  'Início': { area: 'home' },
+  Projects: { area: 'projects', first: true },
+  Projetos: { area: 'projects', first: true },
+  Settings: { area: 'settings', first: true },
+  'Configurações': { area: 'settings', first: true },
+  PRs: { item: 'Pull requests' },
+  MRs: { item: 'Merge requests' },
+  Definitions: { item: 'Workflows', tab: 'Definitions' },
+  Builder: { item: 'Workflows', tab: 'Builder' },
+  Construtor: { item: 'Workflows', tab: 'Construtor' },
+  Pipelines: { item: 'Workflows', tab: 'Pipelines' },
+};
+
+// the bar's areas, top to bottom, by data-testid (rail-home … rail-settings)
+async function areaIds(page) {
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  const ids = await rail(page).locator('button[data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
+  return ids.filter((id) => !NOT_AREAS.has(id));
+}
+
+// opens an area by its button and waits for its menu (an area without one, Home or Terminals, may hide it)
+async function showArea(page, id) {
+  const button = rail(page).getByTestId(id);
+  await button.click();
+  const name = await button.getAttribute('aria-label');
+  const menu = page.getByTestId('area-menu');
+  await expect.poll(async () => !(await menu.isVisible()) || (await menu.getAttribute('aria-label')) === name,
+    `the menu beside the bar shows the area "${name}"`).toBe(true);
+}
+
+// the area menu's button of the screen `name`: the area shown first, then each area of the bar in turn
+// (null when no area holds it)
+async function findScreen(page, name) {
+  const ids = await areaIds(page);
+  if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  for (const id of ids) {
+    await showArea(page, id);
+    if (await areaItem(page, name).count()) return areaItem(page, name).first();
+  }
+  return null;
+}
 
 Given('the app is open', async ({ e2e }) => {
   await e2e.open();
@@ -40,8 +112,21 @@ Given('the app is open in the {word} theme', async ({ e2e }, theme) => {
   await e2e.open({ theme, now: VISUAL_NOW });
 });
 
+// #622: opens the area that holds the screen, then the screen (SIDEBAR_ALIASES for the old menu's names)
 When('I open {string} in the sidebar', async ({ e2e }, name) => {
-  await navItem(e2e.window, name).click();
+  const page = e2e.window;
+  const alias = SIDEBAR_ALIASES[name] || {};
+  if (alias.area) {
+    await areaIds(page);
+    await showArea(page, `rail-${alias.area}`);
+    if (alias.first) await areaScreens(page).first().click();
+    return;
+  }
+  const target = alias.item || name;
+  const screen = await findScreen(page, target);
+  if (!screen) throw new Error(`no area of the bar holds the screen "${target}"${alias.item ? ` (the old menu's "${name}")` : ''}`);
+  await screen.click();
+  if (alias.tab) await workflowsTabs(page).getByRole('tab', { name: alias.tab, exact: true }).click();
 });
 
 When('I reload the app', async ({ e2e }) => {
@@ -78,14 +163,23 @@ Given('the workspace never saved its {string}', async ({ e2e }, what) => {
 });
 
 // #220: a soft assertion: a journey's independent checks (the "app opens" journey lists the entries in
-// turn) all show in the report, not only the first that fails
+// turn) all show in the report, not only the first that fails. #622: a screen of some area's menu (Home,
+// Projects and Settings: their area's button in the bar, SIDEBAR_ALIASES)
 Then('the sidebar offers {string}', async ({ e2e }, name) => {
-  await expect.soft(navItem(e2e.window, name)).toBeVisible();
+  const page = e2e.window;
+  const alias = SIDEBAR_ALIASES[name] || {};
+  if (alias.area) {
+    await areaIds(page);
+    await expect.soft(rail(page).getByTestId(`rail-${alias.area}`), `the area "${name}" in the bar`).toBeVisible();
+    return;
+  }
+  expect.soft(await findScreen(page, alias.item || name), `a screen "${name}" in an area of the bar`).not.toBeNull();
 });
 
+// #622: no area's menu holds a screen by that name (the bar's own buttons, the Oracle and the notices, are
+// panels, not screens)
 Then('the sidebar does not offer {string}', async ({ e2e }, name) => {
-  await expect(navItem(e2e.window, 'Home')).toBeVisible();
-  await expect(navItem(e2e.window, name)).toHaveCount(0);
+  expect(await findScreen(e2e.window, name), `no area of the bar holds a screen "${name}"`).toBeNull();
 });
 
 // #412: the run's status is on the Run screen's tab row (run-screen-status), no longer in the header.
@@ -93,7 +187,7 @@ Then('the sidebar does not offer {string}', async ({ e2e }, name) => {
 // run is on screen, or the one shown is idle.
 Then('the run status shows {string}', async ({ e2e }, text) => {
   const page = e2e.window;
-  await expect(navItem(page, 'Home')).toBeVisible();
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   const shown = page.getByTestId('run-screen-status').filter({ visible: true });
   if (text === 'idle' && !(await shown.count())) return;
   // soft (#220): a journey's later checks still report when the status is wrong
@@ -193,6 +287,77 @@ Then('the {string} menu group is collapsed, hiding {string}', async ({ e2e }, na
   const page = e2e.window;
   await expect(groupToggle(page, name)).toHaveAttribute('aria-expanded', 'false');
   await expect(menuGroup(page, name).getByRole('button', { name: entryName(item) })).toBeHidden();
+});
+
+// ---- the bar of areas and its menus (#622; locators: see SIDEBAR_ALIASES above) -----------------------
+
+// the bar's buttons top to bottom, each by data-testid rail-<the name in lower case> (Home → rail-home,
+// Notices → rail-notices), and each with an accessible name, as an icon-only button needs (its tooltip)
+Then('the bar of areas holds, top to bottom, {string}', async ({ e2e }, names) => {
+  const page = e2e.window;
+  let lastY = -Infinity;
+  for (const name of list(names)) {
+    const button = rail(page).getByTestId(`rail-${name.toLowerCase()}`);
+    await expect(button, `the bar's "${name}"`).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(button, `the bar's "${name}" has a name`).toHaveAccessibleName(/\S/);
+    const box = await button.boundingBox();
+    expect(box.y, `"${name}" comes under the button above it`).toBeGreaterThan(lastY);
+    lastY = box.y;
+  }
+});
+
+// | area | screens | project selector |: each area, opened by its button in the bar (named like the area),
+// shows a menu named after it listing those screens in that order (others may sit between them: a
+// project's tabs, a Developer-mode group, a lab screen) and the project selector only where it says yes
+Then('each area of the bar opens its menu:', async ({ e2e }, table) => {
+  const page = e2e.window;
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  for (const row of table.hashes()) {
+    await railArea(page, row.area).click();
+    const menu = areaMenu(page);
+    await expect(menu, `the menu of "${row.area}"`).toHaveAttribute('aria-label', row.area);
+    await expect(menu.getByRole('heading', { name: row.area, exact: true }), `the menu of "${row.area}" is titled`).toBeVisible();
+    let lastY = -Infinity;
+    for (const screen of list(row.screens)) {
+      const item = areaItem(page, screen);
+      await expect(item, `"${screen}" in the menu of "${row.area}"`).toBeVisible();
+      const box = await item.boundingBox();
+      expect(box.y, `"${screen}" comes after the screen above it in "${row.area}"`).toBeGreaterThan(lastY);
+      lastY = box.y;
+    }
+    if (row['project selector'] === 'yes') await expect(projectSelector(page), `the project selector in "${row.area}"`).toBeVisible();
+    else await expect(projectSelector(page), `no project selector in "${row.area}"`).toHaveCount(0);
+  }
+});
+
+// keyboard: Up/Down move between the bar's buttons
+Then('the {word} arrow on the {string} area of the bar moves the focus to {string}', async ({ e2e }, key, from, to) => {
+  const page = e2e.window;
+  await railArea(page, from).focus();
+  await page.keyboard.press(`Arrow${key}`);
+  await expect(railArea(page, to)).toBeFocused();
+});
+
+// the screen is open and its area is the current one: the area's button in the bar (the only one) and the
+// screen in the menu beside it
+Then('the {string} screen is open in the {string} area', async ({ e2e }, screen, area) => {
+  const page = e2e.window;
+  await expect(railArea(page, area), `"${area}" is the current area`).toHaveAttribute('aria-current', 'true', { timeout: LOAD_TIMEOUT });
+  await expect(rail(page).locator('[aria-current="true"]'), 'one current area').toHaveCount(1);
+  await expect(areaMenu(page)).toHaveAttribute('aria-label', area);
+  await expect(areaItem(page, screen), `"${screen}" is the open screen`).toHaveAttribute('aria-current', 'page');
+});
+
+When('I choose the project {string} beside the menu', async ({ e2e }, name) => {
+  const page = e2e.window;
+  await projectSelector(page).click();
+  await page.getByRole('listbox').filter({ visible: true })
+    .getByRole('option', { name: new RegExp(`(^|\\s)${escapeRe(name)}(\\s|$)`) }).click();
+});
+
+// the selector names its project: "Project: <name>. Change project"
+Then('the project beside the menu is {string}', async ({ e2e }, name) => {
+  await expect(projectSelector(e2e.window)).toHaveAttribute('aria-label', new RegExp(`:\\s*${escapeRe(name)}\\.`), { timeout: LOAD_TIMEOUT });
 });
 
 Then('the Workflows screen is on its {string} tab', async ({ e2e }, name) => {
@@ -590,20 +755,28 @@ Then('as many listeners follow the runs as I noted', async ({ e2e }) => {
 
 // ---- no Supervisor in the header (#264)---------------------------------------------------------------
 
-// every screen the menu opens (a group's title only collapses its group: skipped)
+// every screen the menu opens (#622: each area of the bar, then each screen of its menu; an area without
+// screens, Home or Terminals, is a screen itself)
 Then('no screen of the menu shows a {string} button in the header', async ({ e2e }, name) => {
   const page = e2e.window;
-  const items = [];
-  for (const button of await sidebar(page).getByRole('button').filter({ visible: true }).all()) {
-    if ((await button.getAttribute('aria-expanded')) !== null) continue;
-    // the label is the first line: a LAB flag (#215) or a count badge may follow it
-    items.push((await button.innerText()).trim().split('\n')[0].replace(/\s+(☾\s+)?\d+$/, '').trim());
+  const inHeader = () => header(page).getByRole('button', { name: new RegExp(escapeRe(name)) });
+  let screens = 0;
+  for (const id of await areaIds(page)) {
+    await showArea(page, id);
+    const items = areaScreens(page);
+    const n = await items.count();
+    if (!n) {
+      screens++;
+      await expect(inHeader(), `the header on the area "${id}"`).toHaveCount(0);
+    }
+    for (let i = 0; i < n; i++) {
+      const item = items.nth(i);
+      await item.click();
+      screens++;
+      await expect(inHeader(), `the header on screen ${i + 1} of "${id}"`).toHaveCount(0);
+    }
   }
-  expect(items.length, 'the menu has screens').toBeGreaterThan(5);
-  for (const item of items) {
-    await navItem(page, item).click();
-    await expect(header(page).getByRole('button', { name: new RegExp(escapeRe(name)) }), `the header on "${item}"`).toHaveCount(0);
-  }
+  expect(screens, 'the menu has screens').toBeGreaterThan(5);
 });
 
 // ---- one icon set (#503) --------------------------------------------------------------------------------
