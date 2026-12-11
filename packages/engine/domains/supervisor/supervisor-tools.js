@@ -19,6 +19,24 @@ const supervisor = require('./supervisor');
 const MAX_CHARS = 60000;
 const clip = (s) => (s.length > MAX_CHARS ? `${s.slice(0, MAX_CHARS)}\n… (clipped: ${s.length - MAX_CHARS} more characters)` : s);
 const json = (x) => JSON.stringify(x, null, 1);
+// A list as compact JSON that never passes MAX_CHARS and is never cut in the middle (#661): when the whole list is
+// too long, it keeps the first items that fit and ends with `{ "clipped": n, "note": … }` saying how many are left out.
+function wholeItems(items, what, max = MAX_CHARS) {
+  const all = JSON.stringify(items);
+  if (all.length <= max) return all;
+  const note = (n) => ({ clipped: n, note: `${n} more ${what} left out: the list was too long` });
+  let kept = items.length;
+  // the sizes add up (a comma between items), so one pass finds how many fit with the note
+  let size = 2 + JSON.stringify(note(items.length)).length;
+  kept = 0;
+  for (const item of items) {
+    const next = size + JSON.stringify(item).length + 1;
+    if (next > max) break;
+    size = next;
+    kept += 1;
+  }
+  return JSON.stringify([...items.slice(0, kept), note(items.length - kept)]);
+}
 const obj = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = (description) => ({ type: 'string', description });
 // Drops what only the UI shows (an input's label, help line and options' labels, an agent's colour) from list_workflows.
@@ -232,8 +250,8 @@ function supervisorTools(ctx) {
       // Nor an empty outputs map (#438: the gate-text skill on the agents pushed them over again): a workflow with no
       // outputs reads the same without the field.
       // Nor an input (#598) or a step (#613, #619) an earlier workflow already gave: `{"as":"<workflow>"}`.
-      run: () => JSON.stringify(dedupeAcross(dedupeAcross(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
-        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })), 'inputs'), 'steps')),
+      run: () => wholeItems(dedupeAcross(dedupeAcross(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
+        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })), 'inputs'), 'steps'), 'workflows'),
     },
     {
       name: 'read_workflow',
@@ -297,8 +315,8 @@ function supervisorTools(ctx) {
       inputSchema: obj(),
       // Without the prompts (half of the payload; read_workflow has them) nor the avatars, compact:
       // the bundled workflows' agents passed MAX_CHARS and clip() cut the JSON mid-string.
-      run: () => JSON.stringify(agents.listAgents(ws().agents, { workflowsDir: ws().workflows })
-        .map(({ prompt, appearance, ...agent }) => agent)),
+      run: () => wholeItems(agents.listAgents(ws().agents, { workflowsDir: ws().workflows })
+        .map(({ prompt, appearance, ...agent }) => agent), 'agents'),
     },
     {
       name: 'get_usage',
@@ -343,4 +361,5 @@ module.exports = {
   describeTools,
   MAX_CHARS,
   supervisorTools,
+  wholeItems,
 };

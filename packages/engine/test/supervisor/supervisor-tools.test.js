@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const { createService, BUNDLED_WORKFLOWS_DIR } = require('../../service');
 const { setupWorkspace } = require('../../domains/workspace/workspace');
-const { callTool, describeTools, supervisorTools, MAX_CHARS } = require('../../domains/supervisor/supervisor-tools');
+const { callTool, describeTools, supervisorTools, wholeItems, MAX_CHARS } = require('../../domains/supervisor/supervisor-tools');
 
 const WORKFLOW = `apiVersion: craftorio/v1
 kind: Workflow
@@ -88,24 +88,55 @@ test('callTool: list_workflows, list_projects, list_skills, list_agents and get_
   assert.ok('budgets' in JSON.parse(usage.text) || typeof JSON.parse(usage.text) === 'object');
 });
 
-test('list_workflows on the bundled workflows stays under MAX_CHARS and parses (#161: backlog-refresh.yaml once pushed it over)', async (t) => {
+test('list_workflows on the bundled workflows parses', async (t) => {
   const { ctx } = makeCtx(t);
   const tools = supervisorTools(ctx);
 
   const out = await callTool(tools, 'list_workflows', {});
   assert.equal(out.isError, false);
-  assert.ok(out.text.length <= MAX_CHARS, `list_workflows is ${out.text.length} chars, over MAX_CHARS (${MAX_CHARS}): clip() would cut it mid-string`);
   const list = JSON.parse(out.text);
   assert.equal(list.length, ctx.listWorkflows().length);
 });
 
-test('list_agents on the bundled workflows stays under MAX_CHARS and parses, without prompts or avatars', async (t) => {
+// #661: the intent behind the old "the bundled list stays under MAX_CHARS" pin: a list that is too long is clipped in
+// whole items and says so, whatever the product's size is today (a large synthetic list, not the real bundle)
+test('a list over MAX_CHARS is clipped in whole items, parses, and says how many are left out (#661)', () => {
+  const items = Array.from({ length: 400 }, (_, i) => ({ file: `w${i}.yaml`, description: 'x'.repeat(400) }));
+  assert.ok(JSON.stringify(items).length > MAX_CHARS, 'the synthetic list must be over the limit');
+  const text = wholeItems(items, 'workflows');
+  assert.ok(text.length <= MAX_CHARS, `${text.length} chars`);
+  const list = JSON.parse(text);
+  const note = list[list.length - 1];
+  const kept = list.slice(0, -1);
+  assert.deepEqual(kept, items.slice(0, kept.length), 'the kept items are whole and in order');
+  assert.equal(note.clipped, items.length - kept.length);
+  assert.match(note.note, /more workflows left out/);
+  assert.ok(kept.length > 0 && kept.length < items.length);
+});
+
+test('a list within MAX_CHARS is returned as it is, with no note (#661)', () => {
+  const items = [{ file: 'a.yaml' }, { file: 'b.yaml' }];
+  assert.deepEqual(JSON.parse(wholeItems(items, 'workflows')), items);
+});
+
+test('list_workflows over a large workspace never cuts its JSON in the middle (#661)', async (t) => {
+  const { ctx } = makeCtx(t);
+  const real = ctx.listWorkflows();
+  const copies = Array.from({ length: 300 }, (_, i) => ({ ...real[0], file: `copy-${i}.yaml`, name: `copy-${i}`, description: 'y'.repeat(500) }));
+  const tools = supervisorTools({ ...ctx, listWorkflows: () => copies });
+  const out = await callTool(tools, 'list_workflows', {});
+  assert.equal(out.isError, false);
+  assert.ok(!/\(clipped:/.test(out.text), 'callTool\'s own cut must not be reached');
+  const list = JSON.parse(out.text);
+  assert.equal(typeof list[list.length - 1].clipped, 'number');
+});
+
+test('list_agents on the bundled workflows parses, without prompts or avatars', async (t) => {
   const { ctx } = makeCtx(t);
   const tools = supervisorTools(ctx);
 
   const out = await callTool(tools, 'list_agents', {});
   assert.equal(out.isError, false);
-  assert.ok(out.text.length <= MAX_CHARS, `list_agents is ${out.text.length} chars, over MAX_CHARS (${MAX_CHARS}): clip() would cut it mid-string`);
   const list = JSON.parse(out.text);
   assert.ok(list.some((a) => a.id === 'supervisor'));
   for (const agent of list) {
