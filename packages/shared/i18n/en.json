@@ -4,6 +4,7 @@
   "account.sign_in_is_not_configured_in": "Sign-in is not configured in this build.",
 
   "agent_chat.send": "Send",
+  "agent_chat.show_earlier": "Show earlier",
   "agent_chat.you": "You",
 
   "agent_names.analyst": "Architecture analyst",
@@ -5727,6 +5728,8 @@
   "oracle.copied": "Copied",
   "oracle.daily_budget": "daily budget",
   "oracle.do_it": "Do it",
+  "oracle.dock_close": "Close the Oracle",
+  "oracle.dock_open": "Open the Oracle",
   "oracle.done": "Done",
   "oracle.done_without_asking": "Done without asking.",
   "oracle.e_g_a_claude_code_memory": "e.g. a Claude Code memory index: - [Title](file.md) - the decision",

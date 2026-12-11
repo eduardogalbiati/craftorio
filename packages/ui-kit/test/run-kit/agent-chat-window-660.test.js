@@ -9,7 +9,8 @@
 // - a new message is added at the end and removes the oldest one drawn past the limit: the count of
 //   drawn messages stays the same however many arrive;
 // - a message is drawn once: a message already drawn keeps its element when a new one arrives;
-// - Home's Oracle dock starts closed and draws none of the history until the person opens it.
+// - Home's Oracle dock starts closed and draws none of the history until the person opens it
+//   ([data-testid="oracle-dock-toggle"]); the choice is remembered (localStorage craftorio.oracleDock).
 //
 // Tests run agent-chat.js in a vm sandbox with test/mini-dom.js (a small real DOM); the dock's test
 // loads the whole page (agent-chat-page-harness.js).
@@ -103,7 +104,7 @@ test('#660 a message is drawn once: a new message keeps the elements of those al
   before.forEach((el, i) => assert.equal(after[i], el, `message ${i} keeps its element (it was drawn again)`));
 });
 
-test('#660 Home opens with the Oracle dock closed: none of a 1,500-message history is drawn', async () => {
+test('#660 Home opens with the Oracle dock closed: none of a 1,500-message history is drawn until one click opens it', async () => {
   // the history arrives on the reload below, once the page has what the Oracle's markup needs
   let messages = [];
   const page = await loadPage({ api: { oracleHistory: () => messages } });
@@ -117,4 +118,14 @@ test('#660 Home opens with the Oracle dock closed: none of a 1,500-message histo
   assert.ok(dock, 'Home has the Oracle dock');
   const drawn = dock.querySelectorAll('[data-testid="agent-chat-message"]').length;
   assert.equal(drawn, 0, `the closed dock draws no message of the history (drew ${drawn})`);
+  // one click on the dock's toggle opens it: the last 40 messages, and the choice is remembered
+  page.$('[data-testid="oracle-dock-toggle"]').click();
+  await settle();
+  const opened = dock.querySelectorAll('[data-testid="agent-chat-message"]').length;
+  assert.equal(opened, LIMIT, `the opened dock draws the last ${LIMIT} messages (drew ${opened})`);
+  assert.equal(page.sandbox.localStorage.getItem('craftorio.oracleDock'), 'open', 'this computer remembers the dock open');
+  page.$('[data-testid="oracle-dock-toggle"]').click();
+  await settle();
+  assert.equal(dock.querySelectorAll('[data-testid="agent-chat-message"]').length, 0, 'closed again, the dock keeps no message drawn');
+  assert.equal(page.sandbox.localStorage.getItem('craftorio.oracleDock'), 'closed');
 });
