@@ -128,8 +128,8 @@ const methods = {
     let watch = /** @type {{ stop(): void } | null} */ (null);
     try {
       const base = step.base ? render(String(step.base), this.ctx).trim() : this.worktree?.ref || null;
-      // #237: no screen listed → the changed views (derive_views: true), logged (screenshot-step.js screenEntries)
-      const { entries, logs } = screenEntries(step, this.ctx.steps[step.from]?.output, this.ctx.inputs?.ui_folders);
+      // #237: no screen listed → the changed views (derive_views: true) or (#576) pages, logged (screenshot-step.js screenEntries)
+      const { entries, logs } = screenEntries(step, this.ctx.steps[step.from]?.output, this.ctx.inputs?.ui_folders, this.ctx);
       for (const message of logs) this.emitEvent('log', { level: 'info', message });
       return await this.machine.captureScreenshots({
         entries,

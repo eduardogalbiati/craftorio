@@ -94,7 +94,9 @@ function screenshotsSection(runDir, summary) {
   // #80: a run whose project has no UI folders (an input it has, left empty) and took no screenshots says why
   const uiFolders = summary?.inputs?.ui_folders;
   // #57: a developer's change with UI files and no screenshots says why its screen was not reviewed
-  const notReviewed = screenNotReviewed(summary?.steps?.develop?.output, summary?.inputs, shots.length > 0);
+  const develop = summary?.steps?.develop?.output;
+  // (#576 `ui_files`: the engine read them in the worktree; without it, by name)
+  const notReviewed = screenNotReviewed(develop, summary?.inputs, shots.length > 0, summary?.ui_files);
   if (notReviewed) lines.push(`- Screen not reviewed: ${notReviewed}.`);
   else if (Array.isArray(uiFolders) && !uiFolders.length && !shots.length) {
     lines.push('- The run has no UI folders: the screenshots and the UI review were skipped.');

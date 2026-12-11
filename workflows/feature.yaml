@@ -482,7 +482,7 @@ inputs:
     project: true
     type: array
     default: []
-    description: "The project's UI folders, repository-relative (one per line; ./ for pages at the root). A change under one of them takes its screenshots and the UI review; the test id check looks for the ids there. Empty: a changed page or component (.html, .jsx, .tsx, .vue, .svelte) counts as a UI change."
+    description: "The project's UI folders, repository-relative (one per line; ./ for pages at the root). A change under one of them takes its screenshots and the UI review; the test id check looks for the ids there. Empty: a changed page or component (.html, .jsx, .vue, .astro, or a .php, .jsp, .ejs, .cshtml or other template that outputs markup...) counts as a UI change."
   steps_folders:
     label: "Step definition folders"
     group: Tests
