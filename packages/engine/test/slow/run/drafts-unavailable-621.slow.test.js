@@ -27,6 +27,8 @@ const promptsOf = (events, stepId) => events.filter((e) => e.type === 'session.m
 const from = (transitions, stepId) => transitions.slice(transitions.findIndex((x) => x.startsWith(`${stepId}>`)));
 const logged = (events, re) => events.filter((e) => e.type === 'log' && re.test(e.message || '')).length;
 
+// the build step runs its command for real, even in a simulation: the repository's own build (the 3D scenes, the docs)
+// passed the stall limit on a CI runner, so the chore run builds with a command that ends at once
 // one run at a time: three sharing the process on a loaded machine left one with no event for the stall limit
 describe('#621 a repository with no draft pull requests', () => {
   test('#621 feature, tests left to the CI: the whole suite runs here first, then the pull request opens ready', { timeout: 300000 }, async () => {
@@ -52,7 +54,7 @@ describe('#621 a repository with no draft pull requests', () => {
 
   test('#621 chore, no CI on pull requests and a selection of tests: a red then green whole suite, then the pull request opens ready', { timeout: 300000 }, async () => {
     const { events, finished, transitions } = await runSoftwareDevelopment({
-      file: 'chore.yaml', inputs: { mode: 'remote', ci: 'none', suite_scope: 'module' }, onRun: refuseDraft('pr_open'),
+      file: 'chore.yaml', inputs: { mode: 'remote', ci: 'none', suite_scope: 'module', build_command: 'node --version' }, onRun: refuseDraft('pr_open'),
       mockSequences: { conflict: [false], suite: { whole_suite: ['fail', 'pass'] } },
     });
     assert.equal(finished.status, 'success', finished.error);
