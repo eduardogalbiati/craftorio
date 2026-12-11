@@ -154,7 +154,7 @@ test('#329 i18n: the verdicts and the General group in pt-BR, and in English (tr
   const pt = catalog('pt-BR');
   const en = catalog('en');
   const want = {
-    'docs.verdict_good': 'Pronto para aceitar',
+    'docs.verdict_good': 'Pronto para aprovar', // #566: "aceitar" became "aprovar"
     'docs.verdict_acceptable': 'Bom · com ressalvas',
     'docs.verdict_weak': 'Precisa de ajustes',
     'docs.notes_general': 'Geral',

@@ -60,15 +60,15 @@ for (const language of [null, 'pt-BR']) {
     const steps = stepsOf(String(a.el('#docs-editor-head').innerHTML || ''));
     const current = steps.filter((s) => s.current);
     assert.equal(current.length, 1, `current steps: ${JSON.stringify(steps)}`);
-    assert.equal(current[0].file, 'intent.md');
+    assert.equal(steps.indexOf(current[0]), 0); // #566: no file name shown in a step; the intent is the first step
     assert.equal(current[0].name, track.intent, `editing intent.md highlights "${current[0].name}", the list names it "${track.intent}"`);
-    const byFile = Object.fromEntries(steps.map((s) => [s.file, s.name]));
+    // #566: the editor's steps are Intent / Spec / Plan / Roadmap (Build and Shipped stay on the card's track), in order
     assert.deepEqual(
-      { intent: byFile['intent.md'], spec: byFile['spec.md'], plan: byFile['plan.md'], build: byFile['test.md'] },
-      { intent: track.intent, spec: track.spec, plan: track.plan, build: track.build },
-      `the stepper: ${steps.map((s) => `${s.name} · ${s.file}`).join(' → ')}`,
+      { intent: steps[0]?.name, spec: steps[1]?.name, plan: steps[2]?.name },
+      { intent: track.intent, spec: track.spec, plan: track.plan },
+      `the stepper: ${steps.map((s) => s.name).join(' → ')}`,
     );
-    assert.equal(steps.some((s) => s.name === track.shipped), true, `no step named like the track's "${track.shipped}"`);
+    assert.equal(steps.length, 4, `the stepper: ${steps.map((s) => s.name).join(' → ')}`); // #566: four steps, no Build / Shipped
   });
 
   test(`#352 (${lang}) the reader's section header names the intent's stage like the list`, async () => {

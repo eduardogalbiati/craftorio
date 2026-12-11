@@ -52,7 +52,7 @@ const unescape = (s) => text(s || '');
 test('#261 no step of the strip holds the current document\'s status, short or long', async () => {
   for (const status of ['draft', LONG]) {
     const steps = stepsOf(await editorOn(status));
-    assert.equal(steps.length, 6, `steps: ${steps.map((s) => s.text).join(' | ')}`);
+    assert.equal(steps.length, 4, `steps: ${steps.map((s) => s.text).join(' | ')}`); // #566: four steps (Intent, Spec, Plan, Roadmap)
     for (const s of steps) {
       assert.equal(s.inner.includes('data-testid="doc-status"'), false, `a step holds the status badge: ${s.text}`);
       if (status === LONG) assert.equal(s.text.includes('open questions'), false, `a step shows the status: ${s.text}`);
@@ -70,10 +70,10 @@ test('#261 the head shows the long status once, in full, with the full status as
 test('#261 a done step stays clickable, the arrows stay and only the current step is aria-current', async () => {
   const html = await editorOn(LONG);
   const steps = stepsOf(html);
-  assert.deepEqual(steps.map((s) => attr(s.tag, 'aria-current') || ''), ['', 'step', '', '', '', '']);
-  assert.equal(steps[1].text.includes('Spec') && steps[1].text.includes('spec.md'), true, `current step: ${steps[1].text}`);
+  assert.deepEqual(steps.map((s) => attr(s.tag, 'aria-current') || ''), ['', 'step', '', '']); // #566: four steps
+  assert.equal(steps[1].text.includes('Spec') && !steps[1].text.includes('spec.md'), true, `current step: ${steps[1].text}`); // #566: the file name only in a step button's title
   assert.equal(steps[0].inner.includes('data-docs-step-open="intent"'), true, `the Intent step: ${steps[0].inner}`);
-  assert.equal((html.match(/class="docs-step-arrow"/g) || []).length, 5);
+  assert.equal((html.match(/class="docs-step-arrow"/g) || []).length, 3); // #566: three arrows between four steps
 });
 
 // the declarations docs.css gives selectors that are exactly `.docs-step` (and `.docs-step.current`)

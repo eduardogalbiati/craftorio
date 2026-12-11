@@ -97,16 +97,17 @@ const now = (events, s) => plain(load().current(events, S(s)));
 test('#328 STEP_MOMENTS: the draft steps are the first draft, the review the reviewer reading, file_issues the issues', () => {
   const { STEP_MOMENTS } = load();
   assert.deepEqual(plain(STEP_MOMENTS), {
-    scope: 'first-draft', evidence: 'first-draft', compete: 'first-draft', draft: 'first-draft',
+    // #566: scope and evidence only read the code, a 'reading' moment of their own
+    scope: 'reading', evidence: 'reading', compete: 'first-draft', draft: 'first-draft',
     review: 'reviewing', file_issues: 'filing-issues',
   });
 });
 
 // ---- current ------------------------------------------------------------------------------------------
 test('#328 current: the first draft from the run\'s first step, one stretch across scope, evidence and draft', () => {
-  assert.deepEqual(now(upTo(1), 12), { id: 'first-draft', startedAt: S(0), elapsedMs: 12000 });
-  assert.deepEqual(now(upTo(5), 25), { id: 'first-draft', startedAt: S(0), elapsedMs: 25000 }, 'evidence continues the stretch');
-  assert.deepEqual(now(upTo(9), 112), { id: 'first-draft', startedAt: S(0), elapsedMs: 112000 }, 'the writer\'s turn of the draft is still the first draft');
+  assert.deepEqual(now(upTo(1), 12), { id: 'reading', startedAt: S(0), elapsedMs: 12000 }); // #566: scope is the 'reading' moment
+  assert.deepEqual(now(upTo(5), 25), { id: 'reading', startedAt: S(0), elapsedMs: 25000 }, 'evidence continues the stretch'); // #566: evidence still reading
+  assert.deepEqual(now(upTo(9), 112), { id: 'first-draft', startedAt: S(30), elapsedMs: 82000 }, 'the writer\'s turn of the draft is still the first draft'); // #566: the first draft starts at the draft step
 });
 
 test('#328 current: the edit gate waiting for the person is no moment; a request being applied is', () => {
@@ -182,19 +183,22 @@ test('#328 stretches: a writer turn of the edit gate that stopped gives no durat
   const events = [...upTo(13), { ts: at(230), type: 'session.attempt_stopped', session_id: 'w', turn: 3, step_id: 'edit' },
     { ts: at(240), type: 'session.message_sent', session_id: 'w', turn: 4, step_id: 'edit' },
     { ts: at(285), type: 'session.message_received', session_id: 'w', turn: 4, step_id: 'edit' }];
-  assert.deepEqual(plain(stretches(events)), [{ id: 'first-draft', ms: 150000 }, { id: 'applying', ms: 45000 }]);
+  // #566: the 150 s split into reading (scope, evidence) 30 s and the first draft 120 s
+  assert.deepEqual(plain(stretches(events)), [{ id: 'reading', ms: 30000 }, { id: 'first-draft', ms: 120000 }, { id: 'applying', ms: 45000 }]);
 });
 
 test('#328 stretches: each finished moment of a run with its duration, in order', () => {
   const { stretches } = load();
   assert.deepEqual(plain(stretches(RUN)), [
-    { id: 'first-draft', ms: 150000 },
+    { id: 'reading', ms: 30000 }, // #566: scope and evidence are their own 'reading' stretch
+    { id: 'first-draft', ms: 120000 }, // #566: the first draft is the draft step only
     { id: 'applying', ms: 60000 },
     { id: 'reviewing', ms: 30000 },
     { id: 'merging', ms: 15000 },
     { id: 'filing-issues', ms: 20000 },
   ]);
-  assert.deepEqual(plain(stretches(upTo(17))), [{ id: 'first-draft', ms: 150000 }, { id: 'applying', ms: 60000 }], 'the review still running is left out');
+  // #566: reading and the first draft are two stretches
+  assert.deepEqual(plain(stretches(upTo(17))), [{ id: 'reading', ms: 30000 }, { id: 'first-draft', ms: 120000 }, { id: 'applying', ms: 60000 }], 'the review still running is left out');
   assert.deepEqual(plain(stretches([])), []);
 });
 
@@ -292,7 +296,8 @@ test('#328 momentHtml: each moment its own state; "1 min 12 s" for the first dra
   for (const id of ['first-draft', 'applying', 'reviewing', 'merging', 'filing-issues']) {
     const html = String(api.momentHtml({ moment: { id, startedAt: S(0), elapsedMs: 72000 }, usualMs: 120000 }));
     assert.deepEqual(tags(html, 'data-testid="docs-run-moment"').map((x) => attr(x, 'data-moment')), [id]);
-    assert.equal(textOf(html).includes(textOf(t(`docs.run_moment_${id.replace(/-/g, '_')}`))), true, `${id}: ${textOf(html)}`);
+    // #566: the first draft's label names the document (the intent when none is given)
+    assert.equal(textOf(html).includes(textOf(t(`docs.run_moment_${id.replace(/-/g, '_')}`, { document: t('docs.run_document_intent') }))), true, `${id}: ${textOf(html)}`);
     assert.equal(inner(html, 'data-testid="docs-run-elapsed"'), '1 min 12 s');
     assert.equal(inner(html, 'data-testid="docs-run-usual"').includes('2 min'), true, id);
   }
@@ -322,7 +327,7 @@ test('#328 i18n: every language catalog has the run moments\' texts', () => {
 
 test('#328 i18n: the pt-BR moments as the frames say them', () => {
   const pt = catalog('pt-BR');
-  assert.match(String(pt['docs.run_moment_first_draft']), /rascunho/i);
+  assert.match(String(pt['docs.run_moment_first_draft']), /escrevendo \{document\}/i); // #566: the first draft names the document
   assert.match(String(pt['docs.run_moment_applying']), /Aplicando pedidos/);
   assert.match(String(pt['docs.run_moment_reviewing']), /revis/i);
   assert.match(String(pt['docs.run_moment_merging']), /merge/i);

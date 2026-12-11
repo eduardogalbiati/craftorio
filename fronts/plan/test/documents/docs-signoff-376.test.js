@@ -118,11 +118,11 @@ const base = (lang, over = {}) => ({ issues: stepsIn(lang), language: lang, epic
 // ---- 1. the preview's heading ----------------------------------------------------------------------
 
 test('#376 preview: the heading reads "Ao aceitar, estas issues serão criadas"', () => {
-  assert.equal(load('pt-BR').preview(base('pt-BR')).heading, 'Ao aceitar, estas issues serão criadas');
+  assert.equal(load('pt-BR').preview(base('pt-BR')).heading, 'Ao aprovar, estas issues serão criadas'); // #566: "aceitar" became "aprovar"
 });
 
 test('#376 preview (en): the heading reads "When you accept, these issues will be created"', () => {
-  assert.equal(load('en').preview(base('en')).heading, 'When you accept, these issues will be created');
+  assert.equal(load('en').preview(base('en')).heading, 'When you approve, these issues will be created'); // #566: "accept" became "approve"
 });
 
 // ---- 5. each row says whether it will be created, and the repository -------------------------------
@@ -187,9 +187,9 @@ test('#376 scoreBand: "nota 9,7 · Pronto para aceitar" (≥ 9), with the decima
   const scoreBand = fn(load('pt-BR'), 'scoreBand');
   const b = scoreBand(9.7);
   assert.equal(b.score, '9,7');
-  assert.equal(b.verdict, 'Pronto para aceitar');
-  assert.equal(b.label, 'nota 9,7 · Pronto para aceitar');
-  assert.equal(scoreBand(9).label, 'nota 9 · Pronto para aceitar');
+  assert.equal(b.verdict, 'Pronto para aprovar'); // #566: "aceitar" became "aprovar"
+  assert.equal(b.label, 'nota 9,7 · Pronto para aprovar'); // #566: "aceitar" became "aprovar"
+  assert.equal(scoreBand(9).label, 'nota 9 · Pronto para aprovar'); // #566: "aceitar" became "aprovar"
 });
 
 test('#376 scoreBand: ≥ 7 "Bom · com ressalvas", below "Precisa de ajustes"', () => {
@@ -201,7 +201,7 @@ test('#376 scoreBand: ≥ 7 "Bom · com ressalvas", below "Precisa de ajustes"',
 
 test('#376 scoreBand (en): "score 9.7 · Ready to accept"; none without a score', () => {
   const scoreBand = fn(load('en'), 'scoreBand');
-  assert.equal(scoreBand(9.7).label, 'score 9.7 · Ready to accept');
+  assert.equal(scoreBand(9.7).label, 'score 9.7 · Ready to approve'); // #566: "accept" became "approve"
   assert.equal(scoreBand(6.2).label, 'score 6.2 · Needs changes');
   assert.equal(scoreBand(null), null);
   assert.equal(scoreBand(undefined), null);
@@ -217,7 +217,7 @@ test('#376 creating: "Criando as issues…", "1 de 3", rows criada / criando… 
   assert.equal(v.progress, '1 de 3');
   assert.deepEqual(Array.from(v.rows, (r) => r.title), stepsIn('pt-BR').map((s) => s.titles['pt-BR']));
   assert.deepEqual(Array.from(v.rows, (r) => r.status), [
-    'não será criada: já feito', 'criada', 'criando…', 'não será criada: já é #8', 'na vez',
+    'não será criada: já feito', 'criada', 'criando…', 'não será criada: já é #8', 'esperando', // #566: "na vez" became "esperando"
   ]);
 });
 
@@ -225,7 +225,7 @@ test('#376 creating: none created yet, the first is "criando…"; all created, "
   const creating = fn(load('pt-BR'), 'creating');
   const start = creating({ issues: stepsIn('pt-BR'), language: 'pt-BR', created: 0 });
   assert.equal(start.progress, '0 de 3');
-  assert.deepEqual(Array.from(start.rows, (r) => r.status).filter((s) => !s.startsWith('não')), ['criando…', 'na vez', 'na vez']);
+  assert.deepEqual(Array.from(start.rows, (r) => r.status).filter((s) => !s.startsWith('não')), ['criando…', 'esperando', 'esperando']); // #566: "na vez" became "esperando"
   const end = creating({ issues: stepsIn('pt-BR'), language: 'pt-BR', created: 3 });
   assert.equal(end.progress, '3 de 3');
   assert.deepEqual(Array.from(end.rows, (r) => r.status).filter((s) => !s.startsWith('não')), ['criada', 'criada', 'criada']);
@@ -237,7 +237,7 @@ test('#376 creating (en): "Creating the issues…", "1 of 3", created / creating
   assert.equal(v.heading, 'Creating the issues…');
   assert.equal(v.progress, '1 of 3');
   assert.deepEqual(Array.from(v.rows, (r) => r.status), [
-    'will not be created: already done', 'created', 'creating…', 'will not be created: already #8', 'queued',
+    'will not be created: already done', 'created', 'creating…', 'will not be created: already #8', 'waiting', // #566: "queued" became "waiting"
   ]);
 });
 
@@ -327,7 +327,7 @@ test('#376 page: the preview carries the heading and each row\'s state (signoff-
   const { html } = await shown(gate());
   assert.match(html, /data-testid="signoff-preview"/);
   const text = textOf(html);
-  assert.ok(text.includes('Ao aceitar, estas issues serão criadas'), `preview text: ${text}`);
+  assert.ok(text.includes('Ao aprovar, estas issues serão criadas'), `preview text: ${text}`); // #566: "aceitar" became "aprovar"
   const states = Array.from(html.matchAll(/<[^>]*data-testid="signoff-row-state"[^>]*>([\s\S]*?)<\/[a-z]+>/g), (m) => textOf(m[1]));
   assert.deepEqual(states, ['será criada', 'será criada']);
 });
@@ -345,7 +345,7 @@ test('#376 page: the review\'s score as "nota 9,7 · Pronto para aceitar" in the
   const { html } = await shown(gate({ score: 9.7 }));
   const band = /<[^>]*data-testid="signoff-score"[^>]*>([\s\S]*?)<\/[a-z]+>/.exec(html)?.[1] || '';
   assert.notEqual(band, '', 'no signoff-score element');
-  assert.equal(textOf(band), 'nota 9,7 · Pronto para aceitar');
+  assert.equal(textOf(band), 'nota 9,7 · Pronto para aprovar'); // #566: "aceitar" became "aprovar"
 });
 
 test('#376 page: between the accept and the issues, "Criando as issues…" with the progress, never empty', async () => {
@@ -358,7 +358,7 @@ test('#376 page: between the accept and the issues, "Criando as issues…" with 
   assert.ok(text.includes('Criando as issues…'), `creating text: ${text}`);
   assert.ok(text.includes('0 de 2'), `creating text: ${text}`);
   assert.ok(text.includes('criando…'), `creating text: ${text}`);
-  assert.ok(text.includes('na vez'), `creating text: ${text}`);
+  assert.ok(text.includes('esperando'), `creating text: ${text}`); // #566: "na vez" became "esperando"
 });
 
 test('#376 page: the accept sends the plan\'s execution mode with the choices', async () => {

@@ -26,6 +26,8 @@ const SPEC_DOC = { item: 'write-doc', doc: 'spec', status: 'draft', source: { fi
 const NOTE = { anchor: 'r1', severity: 'minor', quote: 'work items', text: 'Name the offline case.' };
 const REVIEW = { type: 'step.finished', step_id: 'review', output: { score: 8.4, summary: 'ok', checks: [], notes: [NOTE] } };
 const EDIT_GATE = { type: 'approval.requested', approval_id: 'a3', step_id: 'edit', edit: { agent: 'writer' } };
+// #566: no Queue mode toggle; the writer busy with a request (a writer turn of the edit gate running) makes requests wait
+const BUSY = () => ({ ts: new Date().toISOString(), type: 'session.message_sent', session_id: 'w', turn: 2, step_id: 'edit' });
 
 async function editorApp(api = {}) {
   const app = loadApp({
@@ -102,17 +104,16 @@ const openTag = (html) => html.slice(0, html.indexOf('>') + 1);
 const queueItems = (app) => fragments(allMarkup(app), 'docs-queue-item');
 
 // ---- Queue mode ------------------------------------------------------------------------------------------
-test('#328 Queue mode refuses a request with only an image: the error shows, the selection and the image stay', async () => {
+test('#328 a request that waits (the writer busy) refuses only an image: the error shows, the selection and the image stay', async () => {
   const app = await editorApp({ clipboardSaveImage: async () => ({ path: 'C:/shots/image-1.png' }), requestEdit: async () => ({}) });
   app.sandbox.FileReader = class { readAsDataURL() { this.result = 'data:image/png;base64,QUFB'; this.onload?.(); } };
-  await openSpec(app, [REVIEW, EDIT_GATE]);
-  await clickIn(app, 'data-docs-mode', 'queue');
+  await openSpec(app, [REVIEW, EDIT_GATE, BUSY()]); // #566: the writer busy instead of the removed Queue mode toggle
   await clickIn(app, 'data-docs-note-edit', '0'); // the R1 passage selected
   const input = app.el('[data-testid="agent-chat-input"]');
   const file = { name: 'shot.png', type: 'image/png', size: 3 };
   for (const fn of input.listeners.paste || []) fn({ type: 'paste', clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }] }, preventDefault() {} });
   await app.settle(10);
-  const needsText = 'a queued request needs text';
+  const needsText = 'a request needs text'; // #566: no "queued" in the words (the queue is "Your requests")
   await sendFromChat(app, '', () => text(allMarkup(app)).includes(needsText));
   assert.equal(text(allMarkup(app)).includes(needsText), true, 'no "needs text" error');
   assert.equal(queueItems(app).length, 0, 'an image-only request entered the queue');
@@ -127,13 +128,12 @@ test('#328 the open queue with no request says it is empty', async () => {
   await clickIn(app, 'data-docs-queue-toggle');
   const queue = fragment(allMarkup(app), 'docs-writer-queue');
   assert.equal(queueItems(app).length, 0);
-  assert.equal(text(queue).includes('The queue is empty.'), true, text(queue));
+  assert.equal(text(queue).includes('No request waits.'), true, text(queue)); // #566: the queue is "Your requests", its empty text "No request waits. …"
 });
 
 test('#328 a queued request shows the section of the selection, as the drawer\'s header names it, and its passage', async () => {
   const app = await editorApp();
-  await openSpec(app, [REVIEW, EDIT_GATE]);
-  await clickIn(app, 'data-docs-mode', 'queue');
+  await openSpec(app, [REVIEW, EDIT_GATE, BUSY()]); // #566: the writer busy instead of the removed Queue mode toggle
   await clickIn(app, 'data-docs-note-edit', '0');
   await sendFromChat(app, 'Name the offline case.', () => queueItems(app).length > 0);
   const items = queueItems(app);

@@ -212,7 +212,7 @@ const reviewAgain = (app) => elementsWith(markup(app), 'data-docs-gate="review_a
 test('#366 at the edit gate right after the review (no change since), the primary is the sign-off and there is no Review again', async () => {
   const app = await editorAtEditGate({ changed: false });
   const list = primaries(app);
-  assert.deepEqual(list.map((p) => p.label), ['Go to the Spec']);
+  assert.deepEqual(list.map((p) => p.label), ['Approve the intention and write the spec']); // #566: new label
   assert.equal('disabled' in list[0].attrs, false);
   assert.equal(reviewAgain(app).length, 0);
 });
@@ -225,12 +225,12 @@ test('#366 the reviewer\'s verdict is shown at the edit gate (its score), with n
   assert.equal(/Send to review/.test(markup(app)), false, 'the editor still offers Send to review');
 });
 
-test('#366 with #329 a note open right after the review holds the sign-off ("1 open note"), "Apply 1 note" beside it, with no Review again nor Send to review', async () => {
+test('#366 with #329 a minor note open right after the review does not hold the sign-off, no ghost, with no Review again nor Send to review', async () => {
   const app = await editorAtEditGate({ changed: false, notes: [NOTE] });
   const list = primaries(app);
+  // #566: a minor note never holds the approve, and the "Apply 1 note" ghost is gone
   assert.deepEqual(list.map((p) => [p.label, p.attrs['data-testid'], 'disabled' in p.attrs, p.attrs.title || '']), [
-    ['Apply 1 note', 'docs-apply-notes', false, ''],
-    ['Go to the Spec', 'docs-next-step', true, '1 open note'],
+    ['Approve the intention and write the spec', 'docs-next-step', false, ''],
   ]);
   assert.equal(reviewAgain(app).length, 0);
   assert.equal(/Send to review/.test(markup(app)), false, 'the editor still offers Send to review');
@@ -249,18 +249,18 @@ test('#366 the sign-off at the edit gate answers the edit gate with accept', asy
 
 // #362 rebased: while the person has the writer's change left to review, its review is the one filled step and
 // "Review again" waits beside it, saying why; once it is answered, the sign-off is primary with Review again beside it
-test('#366 after a change since the review: its review first, "Review again" waiting beside it with the reason', async () => {
+test('#366 after a change since the review: the approve stays primary, "Review again" a quiet enabled link beside the verdict', async () => {
   const app = await editorAtEditGate({ changed: true });
-  assert.deepEqual(primaries(app).map((p) => p.label).filter((l) => ['Looks good', 'Review the next change'].includes(l)).length, 1);
+  assert.deepEqual(primaries(app).map((p) => p.label), ['Approve the intention and write the spec']); // #566: changes no longer hold the approve, no "Review the next change"/"Looks good"
   const again = reviewAgain(app);
   assert.deepEqual(again.map((b) => [b.label, b.attrs['data-testid']]), [['Review again', 'docs-review-again']]);
-  assert.equal('disabled' in again[0].attrs, true, 'Review again is enabled with a change left to review');
-  assert.equal(again[0].attrs.title, 'Review the change first');
+  assert.equal('disabled' in again[0].attrs, false, 'Review again is off'); // #566: changes no longer hold anything: a quiet, enabled link
+  assert.equal(again[0].attrs.title, undefined); // #566: no "Review the change first" reason
 });
 
 test('#366 after a change since the review, once it is looked at: the sign-off stays primary and "Review again" is the secondary', async () => {
   const app = await editorAtEditGate({ changed: true, looked: true });
-  assert.deepEqual(primaries(app).map((p) => p.label), ['Go to the Spec']);
+  assert.deepEqual(primaries(app).map((p) => p.label), ['Approve the intention and write the spec']); // #566: new label
   const again = reviewAgain(app);
   assert.deepEqual(again.map((b) => [b.label, b.attrs['data-testid']]), [['Review again', 'docs-review-again']]);
   assert.equal('data-docs-primary' in again[0].attrs, false, 'Review again is not the primary');

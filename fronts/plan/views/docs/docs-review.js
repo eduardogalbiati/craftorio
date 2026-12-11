@@ -112,7 +112,8 @@
 
   // the verdict: '' without a score; `open` the open notes' count; #366 `stale`: the text changed after the review,
   // the verdict says "before your changes" (docs-review-stale)
-  function verdictHtml({ score, open = 0, stale = false }) {
+  // #566 `again`: the text changed after the review at the edit gate, "Review again" a quiet link beside the score
+  function verdictHtml({ score, open = 0, stale = false, again = false }) {
     const q = quality(score);
     if (!q) return '';
     const ring = 2 * Math.PI * 18;
@@ -125,6 +126,7 @@
           <span class="docs-verdict-score">${t('docs.review_score', { score: shown })}</span>
           <span class="docs-verdict-words">${t(model().VERDICT_KEYS[q])}</span>
           ${stale ? `<span class="docs-pill editing" data-testid="docs-review-stale">${t('docs.review_before_changes')}</span>` : ''}
+          ${stale && again ? `<button type="button" class="btn sm ghost docs-review-again" data-testid="docs-review-again" data-docs-gate="review_again">${t('docs.review_again')}</button>` : ''}
         </div>
         <span class="docs-verdict-chip${open ? '' : ' none'}" data-testid="docs-review-open">${open ? esc(openText(open)) : t('docs.notes_open_none')}</span>
       </div>`; // i18n-ignore
@@ -134,7 +136,9 @@
   // `index(n)` the note's index in o.notes; `canApply`: a run to send a note to; `why` a disabled Apply's reason;
   // `shown` the sections as the page shows them (the translation's in PT), matched by index for the group titles;
   // `locked` (#332) why no note can be acted on (the read-only original): Apply, Edit and Discard off, saying it
-  function notesHtml({ notes, sections, shown = sections, doc, index, canApply = true, why = '', locked = '' }) {
+  // #566 a note answers Apply or "Leave as it is" (was Discard; data-docs-note-dismiss kept); its Edit sits in the
+  // note's ⋯ (docs-note-more), shown for `moreOpen` (the note's index in o.notes, null: none open)
+  function notesHtml({ notes, sections, shown = sections, doc, index, canApply = true, why = '', locked = '', moreOpen = null }) {
     if (!notes.length) return '';
     const grouped = group(notes, sections, doc);
     const order = [...(sections || []).map((s) => s.id).filter((id) => grouped[id]), ...(grouped[GENERAL] ? [GENERAL] : [])];
@@ -153,8 +157,9 @@
           <p class="docs-note-text" data-testid="docs-note-text">${esc(n.text)}</p>
           <div class="row docs-note-actions">
             <button type="button" class="btn sm" data-testid="docs-note-apply" data-docs-note-apply="${i}"${off}>${t('docs.apply')}</button>
-            <button type="button" class="btn sm ghost" data-testid="docs-note-edit" data-docs-note-edit="${i}"${lock}>${t('docs.edit')}</button>
-            <button type="button" class="btn sm ghost" data-testid="docs-note-discard" data-docs-note-dismiss="${i}"${lock}>${t('docs.discard')}</button>
+            <button type="button" class="btn sm ghost" data-testid="docs-note-discard" data-docs-note-dismiss="${i}"${lock}>${t('docs.leave_as_is')}</button>
+            <button type="button" class="btn sm ghost docs-note-more" data-testid="docs-note-more" data-docs-note-more="${i}" aria-haspopup="true" aria-expanded="${moreOpen === i}" aria-label="${esc(t('docs.note_more'))}" title="${esc(t('docs.note_more'))}">⋯</button>
+            <button type="button" class="btn sm ghost" data-testid="docs-note-edit" data-docs-note-edit="${i}"${lock}${moreOpen === i ? '' : ' hidden'}>${t('docs.edit')}</button>
           </div>
         </li>`;
     };

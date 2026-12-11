@@ -166,7 +166,7 @@ test('#369 the accepted plan\'s card opens the plan in the editor and starts not
   assert.equal(app.el('#docs-editor-area').classList.contains('hidden'), false, 'the editor is hidden');
 });
 
-test('#369 the accepted plan opens with #331\'s plan sign-off in front: its issues, its epic and its roadmap stage', async () => {
+test('#369 the accepted plan opens with #331\'s plan sign-off in front: its issues and its epic, no roadmap stage', async () => {
   const app = await documents();
   await press(app, cardOf(app, PLANNED).primary);
   await app.settle(20);
@@ -175,7 +175,7 @@ test('#369 the accepted plan opens with #331\'s plan sign-off in front: its issu
   assert.equal((signoff.match(/data-testid="signoff-issue"/g) || []).length, 2, 'not one issue per step of the plan');
   assert.equal(text(signoff).includes('Sync engine'), true, `sign-off text: ${text(signoff)}`);
   assert.equal(signoff.includes('data-testid="signoff-epic"'), true, 'no epic in the sign-off');
-  assert.equal(signoff.includes('data-testid="signoff-stage"'), true, 'no roadmap stage in the sign-off');
+  assert.equal(signoff.includes('data-testid="signoff-stage"'), false, 'a roadmap stage in the sign-off'); // #566: the roadmap stage choice left the sign-off (the Roadmap is its own step)
   assert.deepEqual(app.asks, [], 'opening the plan asked the Product Owner');
 });
 
@@ -249,9 +249,8 @@ test('#369 Create the issues on an accepted plan with no run uses the sign-off\'
   const signoff = fragment(pageHtml(app), 'data-testid="signoff-preview"');
   assert.notEqual(signoff, '', 'no plan sign-off (signoff-preview) in the editor');
   assert.equal(signoff.includes('data-docs-signoff-lang="en"'), true, 'no English choice in the sign-off');
-  assert.equal(signoff.includes('data-docs-signoff-stage="none"'), true, 'no "Don\'t put on the roadmap now" in the sign-off');
+  assert.equal(signoff.includes('data-docs-signoff-stage='), false, 'a roadmap stage choice in the sign-off'); // #566: no stage choice, the stage is 'none' by default
   await app.click('#docs-editor', { dataset: { docsSignoffLang: 'en' } });
-  await app.click('#docs-editor', { dataset: { docsSignoffStage: 'none' } });
   await app.settle(10);
   const sent = await createIssues(app);
   assert.notEqual(sent, '', 'Create the issues sent nothing');
@@ -281,18 +280,15 @@ const RUNNING = { state: 'running', stages: [
   { id: 's2', name: '', items: [roadmapItem('planned', 3)] },
 ] };
 
-test('#369 Create the issues with no run and "next open stage" chosen asks for the next open stage of the Roadmap', async () => {
+test('#369 Create the issues with no run and a running Roadmap leaves them off the Roadmap (its own step after)', async () => {
   const app = await documents('pt-BR', { getRoadmap: async () => RUNNING });
   await press(app, cardOf(app, PLANNED).primary);
   await app.settle(20);
   const signoff = fragment(pageHtml(app), 'data-testid="signoff-preview"');
-  assert.equal(signoff.includes('data-docs-signoff-stage="next"'), true, `no "next open stage" choice: ${text(signoff)}`);
-  await app.click('#docs-editor', { dataset: { docsSignoffStage: 'next' } });
-  await app.settle(10);
+  assert.equal(signoff.includes('data-docs-signoff-stage="next"'), false, `a "next open stage" choice: ${text(signoff)}`); // #566: the roadmap stage choice left the sign-off
   const sent = await createIssues(app);
-  assert.match(sent, /stage: next/, `the stage chosen (next) is not in the request: ${sent}`);
-  assert.match(sent, /next open stage/i, `the request does not say where on the Roadmap: ${sent}`);
-  assert.equal(/stage: new\b/.test(sent), false, `the request still asks for a new stage: ${sent}`);
+  assert.match(sent, /stage: none/, `the request does not leave the issues off the Roadmap: ${sent}`); // #566: the stage defaults to 'none'
+  assert.equal(/stage: (new|next)\b/.test(sent), false, `the request still asks for a stage: ${sent}`); // #566: no stage chosen at sign-off
   assert.match(sent, /Sync engine/, `the plan's issues are not in the request: ${sent}`);
 });
 

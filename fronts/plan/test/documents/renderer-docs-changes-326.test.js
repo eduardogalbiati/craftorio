@@ -205,14 +205,14 @@ test('#326 the section pane shows the first change to review, named in plain wor
   assert.match(title, /^.+ · Requirements$/, `title "${title}"`);
   assert.equal(title.includes('Apply the review note'), false, `the raw subject is the title: "${title}"`);
   assert.equal(inReview(app, 'docs-change-counter'), '1 of 2');
-  assert.deepEqual(['docs-change-accept', 'docs-change-undo', 'docs-change-adjust'].map((id) => inReview(app, id)), ['Looks good', 'Undo', 'Ask for an adjustment']);
+  assert.deepEqual(['docs-change-accept', 'docs-change-undo', 'docs-change-adjust'].map((id) => inReview(app, id)), ['Looks good', 'Undo', 'Ask for a change']); // #566: "Ask for an adjustment" renamed "Ask for a change"
 });
 
 test('#326 in pt-BR: "Nota do revisor · …", "1 de 2", Está bom, Desfazer, Pedir ajuste', async () => {
   const app = await withChanges({ lang: 'pt-BR' });
   assert.equal(inReview(app, 'docs-change-title').startsWith('Nota do revisor · '), true, inReview(app, 'docs-change-title'));
   assert.equal(inReview(app, 'docs-change-counter'), '1 de 2');
-  assert.deepEqual(['docs-change-accept', 'docs-change-undo', 'docs-change-adjust'].map((id) => inReview(app, id)), ['Está bom', 'Desfazer', 'Pedir ajuste']);
+  assert.deepEqual(['docs-change-accept', 'docs-change-undo', 'docs-change-adjust'].map((id) => inReview(app, id)), ['Está bom', 'Desfazer', 'Pedir uma mudança']); // #566: "Pedir ajuste" renamed "Pedir uma mudança"
 });
 
 test('#326 before and after are rendered text, only the changed words marked', async () => {

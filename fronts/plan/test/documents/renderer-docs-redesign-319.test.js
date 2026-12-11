@@ -359,7 +359,7 @@ test('#319 each card has the actions of its state, none twice, and each document
     assert.equal(new Set(c.actions).size, c.actions.length, `${c.item} repeats an action: ${c.actions}`);
     assert.equal(new Set(c.opens).size, c.opens.length, `${c.item} opens a document twice: ${c.opens}`);
   }
-  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.text || '', /Aceitar intenção/);
+  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.text || '', /Aprovar a intenção/); // #566: the card's "Aceitar intenção" became "Aprovar a intenção"
   assert.match(cardOf(app, '2026-12-01-orcamento')?.text || '', /Fazer merge/);
   assert.match(cardOf(app, '2026-12-01-grafico-semana')?.text || '', /Tentar de novo/);
 });

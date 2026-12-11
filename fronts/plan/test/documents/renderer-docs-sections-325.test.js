@@ -357,7 +357,7 @@ test('#325 the next-step bar holds the only primary button of the editor (a draf
     assert.deepEqual(primaries.map((c) => c.attrs['data-testid'] || c.text), ['docs-next-step'], `events ${JSON.stringify(events)}`);
     const step = nextStep(app);
     assert.equal(step.inBar, true, 'docs-next-step is not inside docs-next-step-bar');
-    assert.deepEqual([step.disabled, step.title], [true, '1 decision has no answer yet'], `events ${JSON.stringify(events)}`);
+    assert.deepEqual([step.disabled, step.title], [false, ''], `events ${JSON.stringify(events)}`); // #566: D1 makes the step "Apply the 1 recommended", on (no disabled "1 decision has no answer yet")
   }
 });
 
@@ -369,12 +369,12 @@ test('#325 with a change still to review and its Diff open, the next step stays 
   assert.equal(nextStep(app).inBar, true, 'docs-next-step is not inside docs-next-step-bar');
 });
 
-test('#325 while the writer works the next step is disabled, with a title and a status line saying why', async () => {
+test('#325 while the writer works no next step is drawn, a status line says why', async () => {
   const app = await editorApp();
-  await openSpec(app, [WORKING]);
+  // #566: the status line says the run's moment (DocsRun), so the writer's draft step is under way
+  await openSpec(app, [WORKING, { type: 'step.started', step_id: 'draft', ts: new Date().toISOString() }]);
   const step = nextStep(app);
-  assert.equal(step.disabled, true, 'the next step is enabled while the writer works');
-  assert.notEqual(step.title, '', 'the disabled next step has no title');
+  assert.equal(step.inBar, false, 'a next step is drawn while the writer works'); // #566: no main button while a run writes
   assert.notEqual(liveText(app, 'docs-next-step-status'), '', 'no status line saying why');
 });
 
@@ -417,7 +417,7 @@ test('#325 a gate answer that fails turns the gate buttons and the next step bac
   const GATE_IDS =['doc-gate-accept', 'doc-gate-revise', 'doc-gate-cancel', 'doc-gate-retry', 'doc-gate-stop'];
   const fail = async () => { throw new Error('the answer failed'); };
   const cases = [
-    { name: 'acceptDoc rejects at the sign-off gate', events: [SIGNOFF_GATE], choice: 'accept', api: { acceptDoc: fail }, shown: ['doc-gate-revise', 'doc-gate-cancel'] }, // #329 the accept is only the next step's
+    { name: 'acceptDoc rejects at the sign-off gate', events: [SIGNOFF_GATE], choice: 'accept', api: { acceptDoc: fail }, shown: [] }, // #566: "Back to editing" and "Stop" left the gate bar (the accept is only the next step's)
     { name: 'resolveApproval rejects at the merge gate', events: [MERGE_GATE], choice: 'yes', api: { resolveApproval: fail }, shown: ['doc-gate-retry', 'doc-gate-stop'] },
   ];
   for (const c of cases) {

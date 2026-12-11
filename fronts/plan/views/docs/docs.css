@@ -172,6 +172,11 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-gate-message { flex-basis: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .docs-next-step-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .docs-next-step-status { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #566 the bar's buttons never wrap (1024 px too) and show their focus; a toast rises above the bar while the editor is
+   open, so it never covers the main button (1366×768) */
+.docs-next-step-bar .btn { flex-shrink: 0; white-space: nowrap; }
+#docs-gate button:focus-visible, .docs-editor-foot button:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom: 96px; }
 
 /* #325 section list | section pane (toolbar, the section, its mocks, previous / next); in Diff the changes take the reader's place */
 .docs-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
@@ -301,7 +306,7 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-diff-page { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); max-height: calc(100vh - 300px); overflow: auto; }
 .docs-diff-page:empty { display: none; }
 .docs-diff-sec { position: relative; padding: 10px 12px; border-radius: var(--radius); }
-.docs-diff-sec.touched { border-left: 3px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 10%, transparent); }
+.docs-diff-sec.touched { border: 1px solid var(--yellow); background: color-mix(in srgb, var(--yellow) 10%, transparent); }
 .docs-diff-sec.same { opacity: .55; }
 .docs-diff-sec h4 { margin: 0 0 4px; padding-right: 80px; font-size: 13px; }
 .docs-diff-sec p { margin: 0; }
@@ -313,7 +318,7 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
    scrolls inside its side, so Looks good / Undo / Ask for an adjustment stay in view with the change at 1440×900 */
 .docs-change-box { flex: 0 0 auto; }
 .docs-change-box:empty { display: none; }
-.docs-change-review { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 12px; background: var(--panel); border: 1px solid var(--border); border-left: 2px solid var(--yellow); border-radius: var(--radius); }
+.docs-change-review { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .docs-change-review-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .docs-change-review-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-change-review-ask { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -333,9 +338,9 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-decisions { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
 .docs-decisions-head { display: flex; align-items: center; gap: 8px; }
 .docs-decisions-title { font-size: 13px; }
-.docs-decision-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-left: 2px solid var(--yellow); border-radius: var(--radius); }
-.docs-decision-card[data-answered="true"] { border-left-color: var(--green); }
-.docs-decision-card[aria-current="true"] { border-color: var(--accent); border-left-color: var(--accent); }
+.docs-decision-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+/* #566 no stripe on one side: the card's state is said in words (its badge), the open one framed */
+.docs-decision-card[aria-current="true"] { border-color: var(--accent); }
 .docs-decision-question { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .docs-decision-id { margin-right: 4px; font-size: 12px; color: var(--muted); }
 .docs-decision-options { display: flex; flex-direction: column; gap: 8px; }
@@ -402,8 +407,7 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-interview-draft-head { display: flex; flex-direction: column; gap: 2px; }
 .docs-interview-section h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .docs-interview-section ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.docs-interview-line { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-left: 2px solid var(--green); border-radius: var(--radius); background: var(--panel-2); font-size: 13px; }
-.docs-interview-line[data-tag="open"] { border-left-color: var(--yellow); }
+.docs-interview-line { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); font-size: 13px; }
 .docs-interview-line-text { overflow-wrap: anywhere; }
 .docs-section-item { position: relative; }
 /* #362 the count in words beside the section's name ("2 changes to review", frame C1), not a number badge */
@@ -416,7 +420,7 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-note { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: var(--radius); border: 1px solid var(--border); }
 .docs-note.major { border-color: var(--yellow); }
 .docs-note-top { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.docs-note-quote { margin: 0; padding-left: 8px; border-left: 2px solid var(--accent); font-size: 12px; color: var(--muted); }
+.docs-note-quote { margin: 0; font-style: italic; font-size: 12px; color: var(--muted); }
 .docs-note-text { white-space: normal; }
 
 /* #329 the verdict (frame C5a): the score coloured by quality, never amber; the open notes grouped by section */

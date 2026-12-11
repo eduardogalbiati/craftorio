@@ -259,12 +259,13 @@ const queueHtml = (app) => String(app.el('#docs-queue').innerHTML || '');
 // requests queued, the original opened, then the run comes back to the edit gate: the queue is not applied from the
 // original (its Apply drawn off, or not drawn; a click sends nothing to the writer)
 test('#332 a queued request is not applied from the original when the run comes back to the edit gate', async () => {
-  const app = await openSpec({ documents: 'pt-BR', events: [REVIEW] });
-  await clickAttr(app, 'data-docs-mode', 'queue');
+  // #566: no Queue mode toggle; the request waits because the writer is busy (a writer turn of the edit gate running)
+  const busy = { ts: new Date().toISOString(), type: 'session.message_sent', session_id: 'w', turn: 2, step_id: 'edit' };
+  const app = await openSpec({ documents: 'pt-BR', events: [REVIEW, busy] });
   await clickAttr(app, 'data-docs-note-edit', '0'); // the R1 selection and the note's text in the box
   await sendFromChat(app, 'Name the offline case.', () => text(queueHtml(app)).includes('Name the offline case.'));
   assert.equal(text(queueHtml(app)).includes('Name the offline case.'), true, 'the request was not queued');
-  assert.equal(app.callsTo('requestEdit').length, 0, 'Queue sent the request');
+  assert.equal(app.callsTo('requestEdit').length, 0, 'the busy writer was sent the request'); // #566: waiting, not the Queue mode
 
   await openOriginal(app);
   await app.run(`DocsActions.follow('r1', ${JSON.stringify([{ ...EDIT_GATE, approval_id: 'a4' }])})`);

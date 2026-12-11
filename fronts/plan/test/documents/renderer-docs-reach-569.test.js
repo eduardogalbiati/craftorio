@@ -75,14 +75,15 @@ test('#569 a change of the translation alone is reviewed in its section, its pt-
   assert.match(between(html, 'docs-change-before'), /lista os itens/, 'the translation\'s old text is not shown');
 });
 
-test('#569 a change no section shows (the front matter alone): "Review the next change" opens it in Compare versions', async () => {
+// #566: "Review the next change" is gone and the writer's changes no longer hold the approve: a change no section shows
+// cannot block the sign-off
+test('#569 a change no section shows (the front matter alone) does not block the sign-off', async () => {
   const change = { commit: 'c2bbbbbbbb', messageId: 'req-2', subject: 'Set the status', files: [SPEC] };
   const app = await withChange(change, { before: FM('draft') + EN, after: FM('review') + EN, translation: null });
-  const diffShown = () => /aria-selected="true" data-docs-tab="diff"/.test(editorHtml(app));
   assert.equal(has(app, 'docs-change-review'), false);
-  assert.equal(diffShown(), false, 'Compare versions open before the press');
-  await reviewNext(app);
-  assert.equal(diffShown(), true, '"Review the next change" did nothing: Compare versions is not opened');
-  assert.equal(has(app, 'doc-change-detail'), true, 'the change is not opened');
-  assert.match(editorHtml(app), /data-testid="doc-mark-reviewed" data-docs-reviewed="c2bbbbbbbb"/, 'its Mark reviewed is not offered');
+  assert.doesNotMatch(editorHtml(app), /data-docs-primary="next_change"/); // #566: no "Review the next change"
+  const step = /<button[^>]*data-testid="docs-next-step"[^>]*>([\s\S]*?)<\/button>/.exec(editorHtml(app));
+  assert.ok(step, 'no main button in the next step bar');
+  assert.equal(text(step[1]), 'Approve the spec and write the plan'); // #566: the approve is the main button
+  assert.doesNotMatch(step[0], / disabled[ >]/, 'the change left blocks the sign-off'); // #566: changes no longer hold the approve
 });

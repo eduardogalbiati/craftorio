@@ -58,26 +58,28 @@ function bar(S, o, review = {}) {
   return { action: p.action, label: p.label, disabled: !!p.disabled, why: p.disabled ? p.why : '', help: p.help || '', ghosts };
 }
 
-test('#384 nothing holds it: the spec\'s sign-off reads "Go to the Plan", on, its title saying it signs the spec first', () => {
+test('#384 nothing holds it: the spec\'s sign-off reads "Approve the spec and write the plan", on', () => {
   const S = load();
-  assert.deepEqual(bar(S, doc({ md: NO_DECISION })), { action: 'accept', label: 'Go to the Plan', disabled: false, why: '', help: 'Signs off the spec and goes on to the plan', ghosts: [] });
-  assert.deepEqual([bar(S, doc({ doc: 'intent', md: NO_DECISION })).label, bar(S, doc({ doc: 'intent', md: NO_DECISION })).help], ['Go to the Spec', 'Accepts the intent and goes on to the spec']);
-  assert.deepEqual([bar(S, doc({ doc: 'plan', md: NO_DECISION })).label, bar(S, doc({ doc: 'plan', md: NO_DECISION })).help], ['Accept plan', '']);
+  // #566: one verb saying both things it does; no help title
+  assert.deepEqual(bar(S, doc({ md: NO_DECISION })), { action: 'accept', label: 'Approve the spec and write the plan', disabled: false, why: '', help: '', ghosts: [] });
+  assert.deepEqual([bar(S, doc({ doc: 'intent', md: NO_DECISION })).label, bar(S, doc({ doc: 'intent', md: NO_DECISION })).help], ['Approve the intention and write the spec', '']); // #566: new label, no help
+  assert.deepEqual([bar(S, doc({ doc: 'plan', md: NO_DECISION })).label, bar(S, doc({ doc: 'plan', md: NO_DECISION })).help], ['Approve the plan', '']); // #566: new label
 });
 
 test('#384 the reasons in order: the changes left, then the decisions, then the notes', () => {
   const S = load();
   const all = doc({ notes: NOTES });
-  // changes left, none shown: the sign-off waits for them (the decisions and notes keep their turn)
-  assert.deepEqual(bar(S, all, { left: 2, next: null }), { action: 'accept', label: 'Go to the Plan', disabled: true, why: 'Review the 2 changes first', help: 'Signs off the spec and goes on to the plan', ghosts: ['Apply 2 notes'] });
+  // #566: changes no longer hold the approve; an unanswered decision with a recommended option gives "Apply the 1 recommended", on, no ghost
+  assert.deepEqual(bar(S, all, { left: 2, next: null }), { action: 'apply_recommended', label: 'Apply the 1 recommended', disabled: false, why: '', help: '', ghosts: [] });
   // no change left: the open decision
-  assert.equal(bar(S, all).why, '1 decision has no answer yet');
+  assert.equal(bar(S, all).action, 'apply_recommended'); // #566: the open decision is applied, not a disabled approve
   // the decision answered, not recorded yet
   assert.equal(bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } } })).why, 'Record the decisions first');
   // the writer recording it
   assert.equal(bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } }, recordingDecisions: true })).why, S.DocsDecisions.recordingText());
   // no decision: the open notes
-  assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })), { action: 'accept', label: 'Go to the Plan', disabled: true, why: '2 open notes', help: 'Signs off the spec and goes on to the plan', ghosts: ['Apply 2 notes'] });
+  // #566: minor notes do not hold the approve; no "Apply N notes" ghost
+  assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })), { action: 'accept', label: 'Approve the spec and write the plan', disabled: false, why: '', help: '', ghosts: [] });
 });
 
 test('#384 the bar never offers a decision action, with decisions open or every one answered', () => {
@@ -87,30 +89,34 @@ test('#384 the bar never offers a decision action, with decisions open or every 
     assert.equal(['record_decisions', 'accept_recommendation'].includes(p.action), false, JSON.stringify(p));
     assert.equal(/Record|recommendation/.test(`${p.label} ${p.ghosts.join(' ')}`), false, JSON.stringify(p));
   }
-  // no run: the document's own accept, off for the open decision
-  assert.deepEqual(bar(S, doc({ gate: null })), { action: 'accept_without_run', label: 'Go to the Plan', disabled: true, why: '1 decision has no answer yet', help: 'Signs off the spec and goes on to the plan', ghosts: [] });
+  // no run: the open decision with a recommended option is applied, on (#566: no disabled approve "1 decision has no answer yet")
+  assert.deepEqual(bar(S, doc({ gate: null })), { action: 'apply_recommended', label: 'Apply the 1 recommended', disabled: false, why: '', help: '', ghosts: [] });
 });
 
-test('#384 "Apply N notes" is a ghost with its own action, never the filled step; off while the writer does not wait', () => {
+// #566: the "Apply N notes" ghost is gone (secondary undefined); a minor note never holds the approve, major ones are applied by the main button
+test('#384 no "Apply N notes" ghost: minor notes leave the approve on, major notes make the main button "Apply the N recommended"', () => {
   const S = load();
   const p = S.DocsPrimary.primaryAction(doc({ md: NO_DECISION, notes: NOTES }), ITEMS, {});
-  const ghost = [].concat(p.secondary)[0];
-  assert.deepEqual([ghost.action, ghost.testid, ghost.label, ghost.disabled], ['apply_notes', 'docs-apply-notes', 'Apply 2 notes', false]);
-  assert.notEqual(p.action, 'apply_notes');
-  const idle = [].concat(S.DocsPrimary.primaryAction(doc({ md: NO_DECISION, notes: NOTES, runId: null }), ITEMS, {}).secondary)[0];
-  assert.deepEqual([idle.disabled, idle.why], [true, 'The writer is not waiting for a request yet.']);
+  assert.equal(p.secondary, undefined); // #566: no ghost
+  assert.equal(p.action, 'accept'); // #566: minor notes do not hold the approve
+  const idle = S.DocsPrimary.primaryAction(doc({ md: NO_DECISION, notes: NOTES, gate: null }), ITEMS, {});
+  assert.deepEqual([idle.action, idle.secondary], ['accept_without_run', undefined]); // #566: no ghost without a run either
+  const major = S.DocsPrimary.primaryAction(doc({ md: NO_DECISION, notes: NOTES.map((n) => ({ ...n, severity: 'major' })) }), ITEMS, {});
+  assert.deepEqual([major.action, major.label, !!major.disabled], ['apply_recommended', 'Apply the 2 recommended', false]); // #566: major notes applied
 });
 
-test('#384 the approval gate: only the open notes hold its accept (it cannot record decisions)', () => {
+test('#384 the approval gate: only what is left to resolve holds its accept (it cannot record decisions)', () => {
   const S = load();
-  assert.deepEqual(bar(S, doc({ gate: APPROVAL_GATE })), { action: 'accept', label: 'Go to the Plan', disabled: false, why: '', help: 'Signs off the spec and goes on to the plan', ghosts: [] });
-  assert.deepEqual(bar(S, doc({ gate: APPROVAL_GATE, notes: NOTES })).why, '2 open notes');
+  // #566: the open decision with a recommended option makes the main button "Apply the 1 recommended"
+  assert.deepEqual(bar(S, doc({ gate: APPROVAL_GATE })), { action: 'apply_recommended', label: 'Apply the 1 recommended', disabled: false, why: '', help: '', ghosts: [] });
+  // #566: minor notes do not hold the accept
+  assert.deepEqual(bar(S, doc({ gate: APPROVAL_GATE, md: NO_DECISION, notes: NOTES })), { action: 'accept', label: 'Approve the spec and write the plan', disabled: false, why: '', help: '', ghosts: [] });
 });
 
-test('#384 in pt-BR: "Ir para o Plano", "1 decisão ainda sem resposta", "Grave as decisões primeiro", "Aplicar 2 notas"', () => {
+test('#384 in pt-BR: "Aplicar a 1 recomendada", "Grave as decisões primeiro", no notes ghost, "Aprovar a intenção e escrever a spec"', () => {
   const S = load('pt-BR');
-  assert.deepEqual([bar(S, doc()).label, bar(S, doc()).why], ['Ir para o Plano', '1 decisão ainda sem resposta']);
+  assert.deepEqual([bar(S, doc()).label, bar(S, doc()).why], ['Aplicar a 1 recomendada', '']); // #566: apply the recommended, on
   assert.equal(bar(S, doc({ answers: { D1: { option: 0 } } })).why, 'Grave as decisões primeiro');
-  assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })).ghosts, ['Aplicar 2 notas']);
-  assert.equal(bar(S, doc({ doc: 'intent', md: NO_DECISION })).label, 'Ir para a Spec');
+  assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })).ghosts, []); // #566: no "Aplicar N notas" ghost
+  assert.equal(bar(S, doc({ doc: 'intent', md: NO_DECISION })).label, 'Aprovar a intenção e escrever a spec'); // #566: new label
 });

@@ -126,7 +126,7 @@ test('#647 stop at a merge_blocked gate answers false and never accepts the docu
   assert.equal(app.callsTo('acceptDoc').length, 0);
 });
 
-test('#647 the approval gate restored without its choices still offers sign off and back to the edit', async () => {
+test('#647 the approval gate restored without its choices still offers sign off', async () => {
   const app = await editorApp({
     listDocItems: async () => [{ ...ITEMS[0], runId: 'r1', runDoc: 'spec' }],
     listActiveRuns: async () => [{ runId: 'r1', gates: [{ approval_id: 'a4', step_id: 'approval', message: 'Sign off the spec?' }] }],
@@ -136,7 +136,7 @@ test('#647 the approval gate restored without its choices still offers sign off 
   const html = gateHtml(app);
   // #329 the sign-off is the next step bar's filled button, not repeated in the gate
   assert.match(html, /data-testid="docs-next-step"[^>]*data-docs-gate="accept"|data-docs-gate="accept"[^>]*data-testid="docs-next-step"/, 'no sign-off button');
-  assert.equal(html.includes('data-docs-gate="revise"'), true, 'no back-to-the-edit button');
+  assert.equal(html.includes('data-docs-gate="revise"'), false, 'a back-to-the-edit button'); // #566: "Back to editing" left the gate bar
   assert.equal(html.includes('doc-gate-retry'), false);
   await app.click('#docs-editor', { dataset: { docsGate: 'accept' } });
   await app.settle(10);

@@ -287,7 +287,8 @@ test('#328 queueHtml: held while the reviewer reads, the apply control says why;
 });
 
 test('#328 selectionActionsHtml: a selection offers "Aplicar agora" or "Fila" in pt-BR, "Apply now" or "Queue" in English', () => {
-  for (const [lang, labels] of [['pt-BR', ['Aplicar agora', 'Fila']], ['en', ['Apply now', 'Queue']]]) {
+  // #566: the queue is named "Seus pedidos" / "Your requests"
+  for (const [lang, labels] of [['pt-BR', ['Aplicar agora', 'Seus pedidos']], ['en', ['Apply now', 'Your requests']]]) {
     const { api } = page(lang);
     const html = String(api.selectionActionsHtml());
     assert.equal(tags(html, 'data-testid="docs-selection-actions"').length, 1, lang);
@@ -318,5 +319,5 @@ test('#328 i18n: "Fechar (Esc)" / "Close (Esc)", "Editar" / "Edit", the review h
   assert.deepEqual([en['docs.queue_edit'], pt['docs.queue_edit']], ['Edit', 'Editar']);
   assert.match(String(en['docs.queue_wait_review']), /review/i);
   assert.match(String(pt['docs.queue_wait_review']), /revis/i);
-  assert.deepEqual([pt['docs.apply_now'], pt['docs.queue'], pt['docs.writer_open']], ['Aplicar agora', 'Fila', 'Pedir ao writer']);
+  assert.deepEqual([pt['docs.apply_now'], pt['docs.queue'], pt['docs.writer_open']], ['Aplicar agora', 'Seus pedidos', 'Pedir ao writer']); // #566: the queue is "Seus pedidos"
 });

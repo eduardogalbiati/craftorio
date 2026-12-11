@@ -21,21 +21,17 @@
         <li class="docs-check" data-testid="doc-review-check"><span class="docs-check-name" title="${esc(c.name)}">${esc(c.name)}</span>${result(c.result)}</li>`).join('')}</ul>`; // i18n-ignore
   }
 
-  // #329 the approval gate (an intent, a spec, a plan: no sign-off panel over the document, frames C5a / C5b): the
-  // accept is the next step bar's only filled button; Back to editing and Stop are secondary, the gate's message and
-  // the front matter the accept writes (`from` → `to`, the file's own keys) in a collapsed "Details"; #366 at the edit
-  // gate "Back to editing" opens the writer's drawer (docs.js answerGate)
-  function gateAnswers({ from, to, message, wait }) {
+  // #329 the approval gate's details: the gate's message and the front matter the approve writes (`from` → `to`, the
+  // file's own keys). #566 they left the bar (Back to editing and Stop too: the writer's drawer and ⋯ › Pause this
+  // document): ⋯ › Details shows them above the bar, as a panel (docs.js o.detailsOpen)
+  function gateDetails({ from, to, message }) {
     const today = new Date().toISOString().slice(0, 10);
     const fm = `status: ${esc(from || 'draft')} → <span class="docs-fm-new">${esc(to || '')}</span> · approver: ${t('docs.your_git_name')} · date: ${today}`; // i18n-ignore
     return `
-      <details class="docs-gate-details" data-testid="doc-gate-details">
-        <summary class="small muted">${t('docs.signoff_details')}</summary>
+      <div class="docs-gate-details" data-testid="doc-gate-details" role="region" aria-label="${esc(t('docs.signoff_details'))}">
         ${message ? `<p class="muted small docs-gate-message" title="${esc(message)}">${esc(message)}</p>` : ''}
         <code class="docs-gate-fm-line" data-testid="doc-gate-frontmatter">${fm}</code>
-      </details>
-      <button type="button" class="btn ghost" data-testid="doc-gate-revise" data-docs-gate="revise"${wait}>${t('docs.back_to_editing')}</button>
-      <button type="button" class="btn ghost" data-testid="doc-gate-cancel" data-docs-stop${wait}>${t('docs.stop')}</button>`; // i18n-ignore
+      </div>`; // i18n-ignore
   }
 
   // the gate's accept per document (intent, spec, #633 plan; #331 a plan's names its issues, docs-signoff.js)
@@ -66,6 +62,7 @@
   }
   function primaryButton(primary) {
     if (!primary) return '';
+    if (primary.none) return secondaryButton(primary.secondary); // #566 no main button: the status line says why
     const gate = primary.gate ? ` data-docs-gate="${esc(primary.gate)}"` : '';
     // off: why in its title; on: `help` (what the step does besides going there: accepting / signing the document)
     const state = primary.disabled ? off(primary.why || '') : primary.help ? ` title="${esc(primary.help)}"` : '';
@@ -104,18 +101,28 @@
   // entry shows the original read-only (null: no translation, no menu); `original` the banner while the original is
   // shown, with its way back; `lag` the line saying the shown translation is behind the last change
   // more / original: { mine, original } the languages' names ('Português (Brasil)', 'English')
-  function toolbar({ tab: current, source, more = null, moreOpen = false, original = false, lag = false }) {
+  // #566 the ⋯ menu is always there, with the quiet actions: Pause this document (`pause`: a run writes it), Details
+  // (`details`: a gate to approve, its details), View the original (`more`: a translation shown)
+  function moreItems({ more, pause, details }) {
+    const list = [];
+    if (pause) list.push({ id: 'pause', testid: 'docs-pause', attrs: 'data-docs-stop', label: t('docs.pause_document') });
+    if (details) list.push({ id: 'details', testid: 'docs-more-details', attrs: 'data-docs-details', label: t('docs.signoff_details') });
+    if (more) list.push({ id: 'original', testid: 'docs-view-original', attrs: 'data-docs-original="view"', label: t('docs.view_original', { language: more.original }) });
+    return list;
+  }
+  function toolbar({ tab: current, source, more = null, moreOpen = false, original = false, lag = false, pause = false, details = false }) {
     const tab = (id, label, extra = '') => `<button type="button" role="tab" class="${current === id ? 'active' : ''}" aria-selected="${current === id}" data-docs-tab="${id}"${extra}>${label}</button>`;
     const versions = ` data-testid="doc-versions" title="${t('docs.versions_help')}"`;
-    const items = more && moreOpen ? `
+    const list = moreItems({ more, pause, details });
+    const items = moreOpen ? `
           <div class="docs-more-pop" data-docs-more-pop>
-            <p class="muted small docs-more-help">${esc(t('docs.more_help', { language: more.mine, original: more.original }))}</p>
-            ${window.Menu.menuHtml([{ id: 'original', testid: 'docs-view-original', attrs: 'data-docs-original="view"', label: t('docs.view_original', { language: more.original }) }], { label: t('docs.more'), testid: 'docs-more-items' })}
+            ${more ? `<p class="muted small docs-more-help">${esc(t('docs.more_help', { language: more.mine, original: more.original }))}</p>` : ''}
+            ${list.length ? window.Menu.menuHtml(list, { label: t('docs.more'), testid: 'docs-more-items' }) : `<p class="muted small" data-testid="docs-more-items">${t('docs.more_nothing')}</p>`}
           </div>` : '';
-    const menu = more ? `
+    const menu = `
         <div class="docs-more">
-          <button type="button" class="btn sm ghost" data-testid="docs-more-menu" data-docs-more aria-haspopup="menu" aria-expanded="${!!moreOpen}">${t('docs.more')} <span aria-hidden="true">▾</span></button>${items}
-        </div>` : '';
+          <button type="button" class="btn sm ghost" data-testid="docs-more-menu" data-docs-more aria-haspopup="menu" aria-expanded="${!!moreOpen}"><span aria-hidden="true">⋯</span> ${t('docs.more')}</button>${items}
+        </div>`;
     const banner = original && more ? `
       <div class="docs-original-banner" data-testid="docs-original-banner" role="status">
         <span class="docs-original-text"><b>${esc(t('docs.original_banner', { language: more.original }))}</b> · ${t('docs.read_only')}</span>
@@ -235,32 +242,49 @@
   const OPEN_LABEL = { intent: 'docs.open_intent', spec: 'docs.open_spec', plan: 'docs.open_plan' };
   const openLabel = (doc) => t(OPEN_LABEL[doc] || OPEN_LABEL.intent);
 
-  // the editor head's SDLC stepper: `current` the open document's step, has(doc) the item has it. #376 an earlier step
-  // with its own document (intent, spec, plan) the item never had is skipped, not done: the list's track rule
-  // (doc-item-state.js); build and shipped have none
-  function stepper(current, has) {
-    // one state per line: the roadmap's done/skipped set lives only in roadmap-model.js (#349's scan)
+  // #566 the editor's steps on top: Intention, Spec, Plan, Roadmap (build, shipped and maintain stay on the item's card,
+  // DocsList.SDLC). Each says its state in words (doc-step-state) and carries it in data-state.
+  const STEPS = [
+    { id: 'intent', name: () => t('docs.stage_intent'), file: 'intent.md' },
+    { id: 'spec', name: () => t('docs.stage_spec'), file: 'spec.md' },
+    { id: 'plan', name: () => t('docs.stage_plan'), file: 'plan.md' },
+    { id: 'roadmap', name: () => t('docs.stage_roadmap'), file: '' },
+  ];
+  // the words of each state; the open step's own (writing, reviewing, notes, …) come from docs.js (DocsPrimary.stepState)
+  const STEP_WORDS = {
+    approved: 'docs.step_state_approved', done: 'docs.step_state_approved', draft: 'docs.step_state_draft', notes: 'docs.step_state_notes',
+    pending: 'docs.step_state_to_do', reading: 'docs.step_state_reading', ready: 'docs.step_state_ready', 'review-failed': 'docs.step_state_review_failed',
+    reviewing: 'docs.step_state_reviewing', 'roadmap-done': 'docs.step_state_roadmap_done', skipped: 'docs.legend_skipped', writing: 'docs.step_state_writing',
+  };
+  // { current: the open step's id, state: its state, has(doc), approved(doc), roadmapDone } → the <li>s. #376 an earlier
+  // step the item never had is skipped, not done. A step with its document (or the Roadmap once the issues are created)
+  // other than the open one is a button that only shows it (data-docs-step-open).
+  function stepper({ current, state, has, approved, roadmapDone = false }) {
+    const at = STEPS.findIndex((s) => s.id === current);
     const stateAt = (s, i) => {
-      if (i === current) return 'current';
-      if (i > current) return 'pending';
-      if (s.doc && !has(s.doc)) return 'skipped';
-      return 'done';
+      if (i === at) return state || 'draft';
+      if (s.id === 'roadmap') return roadmapDone ? 'roadmap-done' : 'pending';
+      if (approved(s.id)) return 'done';
+      if (has(s.id)) return 'draft';
+      return i < at ? 'skipped' : 'pending';
     };
-    return window.DocsList.SDLC.map((s, i) => {
-      const cur = i === current;
+    return STEPS.map((s, i) => {
+      const cur = i === at;
       const st = stateAt(s, i);
-      const skipped = st === 'skipped' ? `<span class="muted small docs-step-skipped">${t('docs.legend_skipped')}</span>` : '';
-      const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b><span class="mono small">${s.file}</span>${skipped}</span>`; // #261 the status sits in the title bar, so no step grows
-      const inner = !cur && has(s.doc) ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.doc}">${name}</button>` : name;
-      return `<li class="docs-step${cur ? ' current' : ''}${i < current ? ` ${st}` : ''}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
+      const words = `<span class="muted small docs-step-state" data-testid="doc-step-state">${esc(t(STEP_WORDS[st] || STEP_WORDS.draft))}</span>`;
+      const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
+      const open = !cur && (s.id === 'roadmap' ? roadmapDone : has(s.id));
+      const inner = open ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.id}" title="${esc(s.file || s.name())}">${name}</button>` : name;
+      return `<li class="docs-step${cur ? ' current' : ''}${['done', 'roadmap-done'].includes(st) ? ' done' : ''}${st === 'skipped' ? ' skipped' : ''}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
     }).join('<li class="docs-step-arrow" aria-hidden="true">→</li>'); // i18n-ignore
   }
 
   window.DocsPanels = {
     GATE,
     NEXT_STAGE,
+    STEPS,
     editorHtml,
-    gateAnswers,
+    gateDetails,
     nextStepBar,
     openLabel,
     review,

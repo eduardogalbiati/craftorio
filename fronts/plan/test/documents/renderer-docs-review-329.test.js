@@ -84,7 +84,9 @@ const APPROVAL = {
   type: 'approval.requested', approval_id: 'a4', step_id: 'approval', message: 'The reviewer scored the spec.',
   choices: [{ id: 'accept', label: 'Sign off spec' }, { id: 'revise', label: 'Back to the edit' }, { id: 'stop', label: 'Stop without accepting' }],
 };
-const ACCEPT_KEY = 'docs.go_to_plan'; // the spec's accept, named by where it goes (#384, DocsPrimary)
+const ACCEPT_KEY = 'docs.approve_spec_write_plan'; // #566: the spec's approve, one verb saying both things it does
+// #566: the main button while major notes / unanswered recommended decisions remain
+const applyRecommended = (count) => `Apply the ${count} recommended`;
 // the writer's edit gate (as renderer-docs-sections-325.test.js)
 const EDIT_GATE = { type: 'approval.requested', approval_id: 'a3', step_id: 'edit', edit: { agent: 'writer' } };
 // two open notes: requirements (r1) and design
@@ -334,24 +336,25 @@ const applyNotes = (app) => {
 // ---- the next step --------------------------------------------------------------------------------------
 // #384 the bar keeps the document's next step: with open notes the sign-off waits, off with "N open notes", and
 // "Apply N notes" is a ghost beside it (the editor's one filled button stays the next step)
-test('#329 at the approval gate with open notes the sign-off waits for them ("5 open notes"), "Apply 5 notes" a ghost beside it', async () => {
+test('#329 at the approval gate with open notes the main button is "Apply the 2 recommended" (the major note and D1), no ghost', async () => {
   const app = await editorApp();
   await openSpec(app, [review(8), APPROVAL]);
   const step = nextStep(app);
-  assert.deepEqual([step.text, step.disabled, step.title], [tr(ACCEPT_KEY), true, '5 open notes']);
-  assert.deepEqual(applyNotes(app), { text: 'Apply 5 notes', disabled: false, ghost: true, primary: false });
+  assert.deepEqual([step.text, step.disabled, step.title], [applyRecommended(2), false, '']); // #566: apply the recommended, on (no disabled "5 open notes")
+  assert.deepEqual(applyNotes(app), { text: '', disabled: false, ghost: false, primary: false }); // #566: no "Apply N notes" ghost
   assert.deepEqual(primaryButtons(app), ['docs-next-step']);
 });
 
-test('#329 at the approval gate with no open note the next step is the sign-off (a review without notes, every note discarded)', async () => {
+test('#329 at the approval gate with no open note the main button only applies the open decision (a review without notes, every note discarded)', async () => {
   const app = await editorApp();
   await openSpec(app, [review(9.5, []), APPROVAL]);
-  assert.deepEqual([nextStep(app).text, nextStep(app).disabled, applyNotes(app).text], [tr(ACCEPT_KEY), false, ''], 'a review without notes');
+  // #566: the unanswered D1 (with a recommended option) holds the approve at any gate: "Apply the 1 recommended"
+  assert.deepEqual([nextStep(app).text, nextStep(app).disabled, applyNotes(app).text], [applyRecommended(1), false, ''], 'a review without notes');
   const other = await editorApp();
   await openSpec(other, [review(8), APPROVAL]);
   assert.equal(notes(other).length, NOTES.length, 'the open notes are not listed before Discard');
   for (let i = 0; i < NOTES.length && notes(other).length; i++) await clickNote(other, 'docs-note-discard');
-  assert.deepEqual([notes(other).length, nextStep(other).text], [0, tr(ACCEPT_KEY)], 'every note discarded');
+  assert.deepEqual([notes(other).length, nextStep(other).text], [0, applyRecommended(1)], 'every note discarded'); // #566: only D1 left
 });
 
 test('#329 the sign-off off while its answer is on its way has a title saying why', async () => {
@@ -367,12 +370,14 @@ test('#329 the sign-off off while its answer is on its way has a title saying wh
   assert.notEqual(step.title, '', 'the disabled sign-off has no title');
 });
 
-test('#329 no old sign-off panel over the document: the accept is the text of exactly one button', async () => {
+test('#329 no old sign-off panel over the document: the main step is the text of exactly one button', async () => {
   const app = await editorApp();
   await openSpec(app, [review(9.5, []), APPROVAL]);
   assert.equal(byTestid(app, 'doc-signoff').length, 0, 'the old sign-off panel is still drawn');
-  const accepts = controls(app).filter((c) => c.tag === 'button' && c.text === tr(ACCEPT_KEY)).map((c) => c.attrs['data-testid'] || '');
-  assert.deepEqual(accepts, ['docs-next-step']);
+  // #566: D1 unanswered, the one main button is "Apply the 1 recommended" and no button carries the approve yet
+  const steps = controls(app).filter((c) => c.tag === 'button' && c.text === applyRecommended(1)).map((c) => c.attrs['data-testid'] || '');
+  assert.deepEqual(steps, ['docs-next-step']);
+  assert.equal(controls(app).filter((c) => c.tag === 'button' && c.text === tr(ACCEPT_KEY)).length, 0); // #566: the approve waits for D1
 });
 
 // ---- the group titles in pt-BR ----------------------------------------------------------------------------
@@ -429,26 +434,30 @@ test('#329 Apply at the approval gate whose revise fails shows the error in the 
 // ---- Apply N notes at the edit gate -----------------------------------------------------------------------
 // #384 the spec's open decision D1 holds the sign-off first (the decisions' reason before the notes'); "Apply 2 notes"
 // is the ghost beside it
-test('#329 at the edit gate with two open notes "Apply 2 notes" is a ghost beside the waiting sign-off, the only primary', async () => {
+// #566: both notes major, so "Apply the N recommended" sends them all (a minor note is never applied by it)
+const TWO_MAJOR = TWO.map((n) => ({ ...n, severity: 'major' }));
+
+test('#329 at the edit gate with two open notes the main button is "Apply the 2 recommended", the only primary, no ghost', async () => {
   const app = await editorApp();
   await openSpec(app, [review(8, TWO), EDIT_GATE]);
   const step = nextStep(app);
-  assert.deepEqual([step.text, step.disabled, step.title, primaryButtons(app)], [tr(ACCEPT_KEY), true, '1 decision has no answer yet', ['docs-next-step']]);
-  assert.deepEqual(applyNotes(app), { text: 'Apply 2 notes', disabled: false, ghost: true, primary: false });
+  // #566: the major note and D1 give "Apply the 2 recommended", on (no disabled "1 decision has no answer yet")
+  assert.deepEqual([step.text, step.disabled, step.title, primaryButtons(app)], [applyRecommended(2), false, '', ['docs-next-step']]);
+  assert.deepEqual(applyNotes(app), { text: '', disabled: false, ghost: false, primary: false }); // #566: no "Apply N notes" ghost
 });
 
-test('#329 Apply 2 notes at the edit gate sends every open note to the writer and the open list empties', async () => {
+test('#329 Apply the recommended at the edit gate sends every major open note to the writer and the open list empties', async () => {
   const app = await editorApp();
-  await openSpec(app, [review(8, TWO), EDIT_GATE]);
-  const clicked = clickNextStep(app, 'docs-apply-notes');
-  assert.notEqual(clicked, null, 'no Apply 2 notes drawn');
+  await openSpec(app, [review(8, TWO_MAJOR), EDIT_GATE]); // #566: major notes are the recommended ones
+  const clicked = clickNextStep(app); // #566: the main button "Apply the N recommended"
+  assert.notEqual(clicked, null, 'no Apply the recommended drawn');
   await clicked;
   await app.settle(20);
   assert.deepEqual(TWO.map((n) => sentWith(app, n.text)), [1, 1], 'a note was not sent (or sent twice)');
   assert.equal(notes(app).length, 0);
 });
 
-test('#329 leaving the editor while Apply 2 notes is on its way loses no note and duplicates none', async () => {
+test('#329 leaving the editor while Apply the recommended is on its way loses no note and duplicates none', async () => {
   let release = () => {};
   let calls = 0;
   const requestEdit = async () => {
@@ -457,9 +466,9 @@ test('#329 leaving the editor while Apply 2 notes is on its way loses no note an
     return WRITER_OUT;
   };
   const app = await editorApp({ api: { requestEdit } });
-  await openSpec(app, [review(8, TWO), EDIT_GATE]);
-  const clicked = clickNextStep(app, 'docs-apply-notes');
-  assert.notEqual(clicked, null, 'no Apply 2 notes drawn');
+  await openSpec(app, [review(8, TWO_MAJOR), EDIT_GATE]); // #566: major notes are the recommended ones
+  const clicked = clickNextStep(app); // #566: the main button "Apply the N recommended"
+  assert.notEqual(clicked, null, 'no Apply the recommended drawn');
   await app.settle(10);
   await app.run(`DocsActions.openDoc('${ITEM}', 'intent')`); // another document
   await app.settle(10);

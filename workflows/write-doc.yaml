@@ -487,8 +487,11 @@ steps:
 
   # #366 right after the draft (and again on the edit gate's Review again): the editor opens on the
   # reviewed draft, the verdict and the notes pinned to the sections
+  # #566 a failed review never ends the run: the edit gate opens on the whole draft (output { error }),
+  # the screen offers Review again and, quietly, going on without a review (the gate's accept)
   - id: review
     agent: reviewer
+    on_error: edit
     prompt: |
       Review {{ inputs.docs_folder or 'docs/work' }}/{{ inputs.item }}/{{ inputs.document }}.md as it is now in the project
       (and its translation). Score it from 0 to 10 on your skill's rubric; each note names the

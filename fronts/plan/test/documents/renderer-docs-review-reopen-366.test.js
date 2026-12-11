@@ -64,11 +64,11 @@ test('#366 a document reopened at the edit gate shows the recorded verdict: its 
   assert.equal(text(notes).includes('Name who exports the file.'), true, 'the note is not shown');
   assert.match(notes, /data-docs-notes-group="problem"/, 'the note is not grouped under its section');
   assert.match(notes, /data-docs-section="problem"/, 'the note is not pinned to its section');
-  // the note is still open: #384 "Apply 1 note" is the ghost beside the sign-off, which waits for it ("1 open note")
-  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Apply 1 note', 'Go to the Spec']);
+  // the note is still open, but a minor one: #566 no "Apply 1 note" ghost, and it does not hold the approve
+  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Approve the intention and write the spec']); // #566: new label, no ghost
   const step = markup(app).match(/<button[^>]*data-testid="docs-next-step"[^>]*>/)?.[0] || '';
-  assert.match(step, / disabled[ >]/, 'the sign-off is on while a note is open');
-  assert.match(step, /title="1 open note"/);
+  assert.doesNotMatch(step, / disabled[ >]/, 'the approve is off for a minor note'); // #566: a minor note does not hold the approve
+  assert.doesNotMatch(step, /title="1 open note"/); // #566: no "N open notes" reason
 });
 
 // the assertions on the sign-off use a review whose note is no longer open (with an open note the sign-off waits for it)
@@ -78,7 +78,7 @@ test('#366 reopened with no change since the review: the sign-off is the primary
   const app = await reopened({ changes: [{ commit: 'c1', subject: 'Shorten the problem' }], reviewed: ['c1'], output: NO_NOTES });
   const marker = app.sandbox.I18n.t('docs.review_before_changes');
   assert.match(html(app, '#docs-verdict'), /data-testid="docs-review-verdict"/);
-  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Go to the Spec']);
+  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Approve the intention and write the spec']); // #566: new label
   assert.equal(markup(app).includes(marker), false);
   assert.equal(labelsOf(markup(app), 'data-docs-gate="review_again"').length, 0);
 });
@@ -89,6 +89,6 @@ test('#366 reopened after a note applied since the review (a commit the reviewer
   const verdict = html(app, '#docs-verdict');
   assert.equal(verdict.includes(marker), true, `"${marker}" not shown in the verdict`);
   assert.match(verdict, /data-testid="docs-review-stale"/);
-  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Go to the Spec']);
+  assert.deepEqual(labelsOf(markup(app), 'data-docs-primary'), ['Approve the intention and write the spec']); // #566: new label
   assert.deepEqual(labelsOf(markup(app), 'data-docs-gate="review_again"'), ['Review again']);
 });

@@ -24,7 +24,7 @@
 // - a new workspace (no project, no run): how to start.
 // Registers itself with registerView (view-registry.js); uses viewRegistry and the globals of app.js and
 // the shared pieces ($, esc, state, dateOf, pendingGates, openGateOf, showRun, showView, openDrawer,
-// issueRefs, displayName, fmtUsd, usageBusy).
+// issueRefs, displayName, fmtUsd, usageBusy); #566 a write-doc run's row opens its document (DocsActions.openDoc).
 // renderDashboard is also called by app.js (init, and renderHeader on run events): it paints from
 // what was read last (nothing is redrawn while it reads the same) and reads again at most every
 // HOME_REFRESH_MS (at once when Home opens or the header's project changes; every HOME_REFRESH_MS
@@ -307,11 +307,22 @@ function openHomeStage(id) {
   else showView(stage.view);
 }
 
+// #566 one way back: a write-doc run's row opens its document in the Documents editor (the same names and rules), not
+// the run screen; any other run its gate, or the run
+function openHomeRun(runId) {
+  const r = state.runs.get(runId)?.run;
+  const inputs = r?.inputs || {};
+  if (/^write-doc(\.ya?ml)?$/.test(r?.workflow || '') && inputs.item && inputs.document && window.DocsActions) {
+    return window.DocsActions.openDoc(inputs.item, inputs.document, { runId, projectId: r.projectId || null });
+  }
+  return state.runs.has(runId) ? openGateOf(runId) : showRun(runId);
+}
+
 function onHomeClick(e) {
   const tab = e.target.closest('[data-home-tab]');
   if (tab) return showView(tab.dataset.homeTab === 'analytics' ? 'analytics' : 'dashboard');
   const run = e.target.closest('[data-home-run]');
-  if (run) return state.runs.has(run.dataset.homeRun) ? openGateOf(run.dataset.homeRun) : showRun(run.dataset.homeRun);
+  if (run) return openHomeRun(run.dataset.homeRun);
   const act = e.target.closest('[data-home-act]')?.dataset.homeAct;
   // #644: the onboarding wizard when the build front registered it, the old dialog otherwise
   if (act === 'project') return window.Actions.call('openProjectWizard');

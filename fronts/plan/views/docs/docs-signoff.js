@@ -132,9 +132,10 @@
     return opts.map((o) => ({ ...o, on: o.id === stage }));
   }
 
-  function acceptText(count, stage) {
+  // #566 one verb: "Approve the plan and create N issues" (the Roadmap is the next step, from the done state)
+  function acceptText(count) {
     if (!count) return t('docs.signoff_accept');
-    return t(stage === 'none' ? 'docs.signoff_accept_create' : 'docs.signoff_accept_roadmap', { count });
+    return t('docs.signoff_accept_create', { count });
   }
 
   // #376 the repository the issues go to, as "owner/name" (the platform adapters' parseRepoUrl in the page)
@@ -170,7 +171,7 @@
       epicLabel: epic?.isNew === false ? epicRef(epic) : t('docs.signoff_epic_new', { title: epic?.title || '' }),
       stageOptions: stageOptions(roadmap, stage),
       stageNote,
-      acceptLabel: acceptText(count, stage),
+      acceptLabel: acceptText(count),
     };
   }
 
@@ -263,9 +264,7 @@
         ${scoreHtml(score)}
         <div class="docs-plan-signoff-head"><h2 class="docs-plan-signoff-heading">${esc(v.heading)}</h2><span class="muted small">${t('docs.signoff_help')}</span></div>
         <div class="row docs-plan-signoff-line"><span class="muted small">${t('docs.signoff_write_in')}</span>${group('signoff-language', t('docs.signoff_language'), v.languages, 'data-docs-signoff-lang')}${v.languageNote ? `<span class="muted small" data-testid="signoff-language-note">${esc(v.languageNote)}</span>` : ''}</div>
-        <div class="row docs-plan-signoff-line"><span class="muted small">${t('docs.signoff_epic')}</span><b data-testid="signoff-epic" title="${esc(v.epicLabel)}">${esc(v.epicLabel)}</b>
-          <span class="muted small">· ${t('docs.signoff_roadmap')}</span>${group('signoff-stage', t('docs.signoff_stage_group'), v.stageOptions, 'data-docs-signoff-stage')}</div>
-        <p class="muted small" data-testid="signoff-stage-note">${esc(v.stageNote)}</p>
+        <div class="row docs-plan-signoff-line"><span class="muted small">${t('docs.signoff_epic')}</span><b data-testid="signoff-epic" title="${esc(v.epicLabel)}">${esc(v.epicLabel)}</b></div>
         <ol class="docs-plan-signoff-rows">${v.rows.map((r, k) => `
           <li class="docs-plan-signoff-row${r.skipped ? ' skipped' : ''}"${r.skipped ? '' : ' data-testid="signoff-issue"'}>
             <span class="mono muted small">${k + 1}</span><span class="docs-plan-signoff-title" data-testid="signoff-issue-title" title="${esc(r.title)}">${esc(r.title)}</span>
@@ -344,7 +343,7 @@
     const titleOf = (o) => docs.items.find((i) => i.item === o.item)?.title || o.title || o.item;
 
     function load(o) {
-      s = { item: o.item, openRun: o.runId || null, runId: null, language: issuesLanguage(), stage: 'new', epic: null, epics: [], roadmap: null, record: null, ready: false, preview: true };
+      s = { item: o.item, openRun: o.runId || null, runId: null, language: issuesLanguage(), stage: 'none' /* #566 the Roadmap is its own step, after the issues */, epic: null, epics: [], roadmap: null, record: null, ready: false, preview: true };
       const mine = s;
       const it = { item: o.item, title: titleOf(o) };
       if (!o.runId) readRecord(mine); // #369 no run on it: a sign-off already done still shows its done state

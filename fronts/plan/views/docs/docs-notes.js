@@ -5,8 +5,9 @@
 // them, PT included); bySection(o, list) → { [shown section id]: n } for the section list (grouped on the source,
 // matched by index in PT); onNote(action, i): Apply (sent to the writer; at the approval gate, back to editing first:
 // the note waits, queued, until the writer answers it; a revise that does not go through opens it again), Edit (its
-// text in the writer's drawer, on its section's first block) and Discard (immediate, with Undo putting it back at its
-// place); applyAll: the bar's "Apply N notes"; applyEach(o, list): the notes sent one by one while `o` is open at its
+// text in the writer's drawer, on its section's first block; #566 from the note's ⋯) and Leave as it is (#566, was
+// Discard: immediate, with Undo putting it back at its place); applyAll: the bar's "Apply the N recommended" (#566 the
+// major notes); applyEach(o, list): the notes sent one by one while `o` is open at its
 // edit gate, the rest handed back (listed again, or kept for this document's next opening, restore(o)): a note is
 // never lost nor sent to another document. A queued note is no longer open (DocsReview.open).
 // ctx: docs, outline, sectionsOf, matchesNote, noteKey, renderSections, renderGate, renderChip, setDrawer,
@@ -39,11 +40,11 @@
       if (!o || !box) return;
       const open = openNotes(o);
       if (band) {
-        const verdict = root.DocsReview.verdictHtml({ score: o.score, open: open.length, stale: !!ctx.stale?.(o) }); // #366
+        const verdict = root.DocsReview.verdictHtml({ score: o.score, open: open.length, stale: !!ctx.stale?.(o), again: !!o.gate?.edit && !o.answering && !o.requesting }); // #366; #566 Review again beside it
         band.classList.toggle('hidden', !verdict);
         band.innerHTML = verdict;
       }
-      const notes = root.DocsReview.notesHtml({ notes: open, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '' }); // #332 locked: the read-only original
+      const notes = root.DocsReview.notesHtml({ notes: open, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '', moreOpen: o.noteMore ?? null }); // #332 locked: the read-only original; #566 the note's ⋯
       const inner = `${notes}${root.DocsPanels.review({ checks: o.checks })}`;
       // #374 frame C2: the frames' section list has no notes block (the shown section's notes float over the text):
       // the whole list stays reachable (General notes too) in a collapsed "Reviewer notes · N", kept open once opened
@@ -91,7 +92,7 @@
       const label = hidden ? `${t('docs.notes_show')} (${list.length})` : t('docs.notes_hide');
       const toggle = `<button type="button" class="btn sm ghost docs-note-float-toggle" data-testid="docs-notes-toggle" data-docs-notes-toggle aria-pressed="${hidden}">${esc(label)}</button>`;
       const title = hidden ? '' : `<b class="docs-note-float-title">${esc(t('docs.review_notes'))}</b><span class="muted small">${esc(root.DocsReview.openText(list.length))}</span>`;
-      const body = hidden ? '' : root.DocsReview.notesHtml({ notes: list, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '' })
+      const body = hidden ? '' : root.DocsReview.notesHtml({ notes: list, sections: sourceSections(o), shown: ctx.sectionsOf(o), doc: o.doc, index: (n) => o.notes.indexOf(n), canApply: !!o.runId, why: t('docs.the_writer_is_not_waiting'), locked: ctx.readOnly?.(o) || '', moreOpen: o.noteMore ?? null })
         .replace(/data-testid="docs-/g, 'data-testid="docs-float-').replace(/data-testid="doc-/g, 'data-testid="docs-float-'); // the left list keeps the page's test ids
       box.innerHTML = `<div class="docs-note-float-head">${title}${toggle}</div>${body}`; // i18n-ignore
       // a view toggle (the read-only original too): handled here, not by the editor's clicks; the notes' Apply / Edit /
@@ -227,9 +228,10 @@
       }
     }
 
+    // #566 "Apply the N recommended": the open `major` notes only (an optional one is applied or left one by one)
     async function applyAll() {
       const o = docs.open;
-      const list = openNotes(o);
+      const list = openNotes(o).filter((n) => n?.severity === 'major');
       if (!list.length || !o.runId || !o.gate) return undefined;
       if (o.gate.edit) return applyEach(o, list);
       return queue(o, list);
@@ -239,6 +241,8 @@
       const o = docs.open;
       const n = o?.notes[i];
       if (!n || n.queued) return undefined;
+      if (action === 'more') { o.noteMore = o.noteMore === i ? null : i; return changed(); } // #566 the note's ⋯ (Edit)
+      o.noteMore = null;
       if (action === 'apply') {
         if (o.gate?.edit) return apply(o, n);
         return o.runId ? queue(o, [n]) : undefined;
@@ -246,7 +250,8 @@
       const at = o.notes.indexOf(n);
       o.notes = o.notes.filter((x) => x !== n);
       if (action === 'dismiss') {
-        showToast(t('docs.note_discarded'), n.text, null, null, { action: { label: t('common.undo'), run: () => {
+        // #566 "Leave as it is", Undo puts it back
+        showToast(t('docs.note_left_as_is'), n.text, null, null, { action: { label: t('common.undo'), run: () => {
           if (docs.open !== o || o.notes.includes(n)) return;
           o.notes = [...o.notes.slice(0, at), n, ...o.notes.slice(at)];
           changed();

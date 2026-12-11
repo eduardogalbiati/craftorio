@@ -14,21 +14,38 @@
 // RUN_ENDED: the events that end a run (the one list, read by docs.js); a failed writer turn of
 // the edit gate (session.attempt_stopped) ends 'applying' without a duration; a real run's usual durations never read
 // simulated past runs.
-// Browser: window.DocsRun; Node: module.exports (RUN_ENDED, STEP_MOMENTS, current, duration, stretches, usual).
+// #566 'reading' (scope, evidence: the writer only reads the code, never said "writing"); the first draft names its
+// document; hintText falls back on TYPICAL_MS ("~2 min") with no past run; a failed step ends its moment and
+// reviewFailed(events) says the last review failed (step.failed, or step.finished with `error` through on_error).
+// Browser: window.DocsRun; Node: module.exports (RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, reviewFailed,
+// stretches, usual).
 (function (root) {
   'use strict';
 
   /** @type {Record<string, any>} */
   const g = /** @type {Record<string, any>} */ (/** @type {unknown} */ (root)); // the page's window or Node's globalThis
 
+  // #566 scope and evidence only read the code (about 80 s before the interview): 'reading', never "writing"
   /** @type {Record<string, string>} */
   const STEP_MOMENTS = {
-    scope: 'first-draft',
-    evidence: 'first-draft',
+    scope: 'reading',
+    evidence: 'reading',
     compete: 'first-draft',
     draft: 'first-draft',
     review: 'reviewing',
     file_issues: 'filing-issues',
+  };
+  // the moments whose consecutive steps make one stretch
+  const JOINED = new Set(['first-draft', 'reading']);
+  // #566 about how long a moment takes when no past run recorded it (the status line's "~N min"); issue creation has
+  // no estimate (it depends on the plan's steps)
+  /** @type {Record<string, number>} */
+  const TYPICAL_MS = {
+    applying: 60000,
+    'first-draft': 120000,
+    merging: 30000,
+    reading: 80000,
+    reviewing: 60000,
   };
   // the events that end a run: nothing runs after them (docs.js reads DocsRun.RUN_ENDED too)
   const RUN_ENDED = ['run.cancelled', 'run.failed', 'run.finished', 'run.interrupted', 'workflow.finished'];
@@ -52,18 +69,37 @@
   /** @param {WalkState} st @param {any} ev @param {string} moment */
   function onStep(st, ev, moment) {
     if (ev.type === 'step.started') {
-      if (moment === 'first-draft' && st.draftEnded) {
+      if (st.draftEnded && st.draftEnded.id === moment) {
         st.done.pop();
         st.open = st.draftEnded;
       } else st.open = { id: moment, start: msOf(ev) };
       st.draftEnded = null;
       return;
     }
+    // #566 a step that failed (step.failed, or finished with an error through `on_error`) ends its moment, no duration
+    if (ev.type === 'step.failed' || ev.error) {
+      if (st.open && st.open.id === moment) st.open = null;
+      st.draftEnded = null;
+      return;
+    }
     if (st.open && st.open.id === moment) {
       const was = st.open;
       finish(st, ev);
-      st.draftEnded = moment === 'first-draft' ? was : null;
+      st.draftEnded = JOINED.has(moment) ? was : null;
     }
+  }
+
+  // #566 the last review of the run failed (the reviewer could not finish): the draft is whole, "Review again" leads
+  /** @param {any[] | undefined} events */
+  function reviewFailed(events) {
+    let failed = false;
+    for (const ev of Array.isArray(events) ? events : []) {
+      if (ev?.step_id !== 'review') continue;
+      if (ev.type === 'step.started') failed = false;
+      else if (ev.type === 'step.failed') failed = true;
+      else if (ev.type === 'step.finished') failed = !!ev.error;
+    }
+    return failed;
   }
 
   // #366 the sign-off is answered at the edit gate now (`edit` accept); `approval` stays for the runs started before
@@ -99,7 +135,7 @@
     for (const ev of Array.isArray(events) ? events : []) {
       if (!ev) continue;
       const moment = STEP_MOMENTS[ev.step_id];
-      if (moment && (ev.type === 'step.started' || ev.type === 'step.finished')) onStep(st, ev, moment);
+      if (moment && ['step.started', 'step.finished', 'step.failed'].includes(ev.type)) onStep(st, ev, moment);
       else onOther(st, ev);
     }
     return { done: st.done, open: st.open };
@@ -132,15 +168,19 @@
   }
 
   // not named api: load() reads the preload's window.api (g.api)
-  const pure = { RUN_ENDED, STEP_MOMENTS, current, duration, stretches, usual };
+  const pure = { RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, reviewFailed, stretches, usual };
   if (typeof module === 'object' && module.exports) { module.exports = pure; return; }
 
+  // the moment's words; #566 the first draft names the document ("The writer is writing the plan")
+  /** @param {string} id @param {string} [doc] */
+  const labelOf = (id, doc) => t(`docs.run_moment_${id.replace(/-/g, '_')}`, { document: t(`docs.run_document_${['intent', 'spec', 'plan'].includes(String(doc)) ? doc : 'intent'}`) });
+
   // the run's moment, its elapsed time and the usual duration of that moment ('' without a moment)
-  /** @param {{ moment: { id: string, elapsedMs: number } | null, usualMs?: number | null }} args */
-  function momentHtml({ moment, usualMs }) {
+  /** @param {{ moment: { id: string, elapsedMs: number } | null, usualMs?: number | null, doc?: string }} args */
+  function momentHtml({ moment, usualMs, doc }) {
     if (!moment) return '';
     // esc and t: app.js's page globals (lexical, not window properties), as docs-changes.js uses them
-    const label = t(`docs.run_moment_${moment.id.replace(/-/g, '_')}`);
+    const label = labelOf(moment.id, doc);
     const known = typeof usualMs === 'number' && Number.isFinite(usualMs);
     const dot = '<span class="docs-run-sep" aria-hidden="true">·</span>'; // i18n-ignore
     return `<span class="docs-run-moment" data-testid="docs-run-moment" data-moment="${esc(moment.id)}">` + // i18n-ignore
@@ -151,20 +191,22 @@
   }
 
   // frames C4a-f: the band under the editor's header, the moment (momentHtml) and what it means for the person
-  /** @param {{ moment: { id: string, elapsedMs: number } | null, usualMs?: number | null }} args */
+  /** @param {{ moment: { id: string, elapsedMs: number } | null, usualMs?: number | null, doc?: string }} args */
   function bandHtml(args) {
     if (!args.moment) return '';
     return `<p class="docs-run-band-title">${momentHtml(args)}</p>` + // i18n-ignore
       `<p class="muted small docs-run-band-detail">${esc(t(`docs.run_detail_${args.moment.id.replace(/-/g, '_')}`))}</p>`; // i18n-ignore
   }
 
-  // the next step bar's hint while a moment runs (C4a: "<moment> · usually takes ~2 min"), plain text
-  /** @param {{ moment: { id: string } | null, usualMs?: number | null }} args */
-  function hintText({ moment, usualMs }) {
+  // the next step bar's hint while a moment runs (C4a: "<moment> · usually takes ~2 min"), plain text; #566 with no past
+  // run, the moment's typical time (TYPICAL_MS), so the screen always says about how long
+  /** @param {{ moment: { id: string } | null, usualMs?: number | null, doc?: string }} args */
+  function hintText({ moment, usualMs, doc }) {
     if (!moment) return '';
-    const label = t(`docs.run_moment_${moment.id.replace(/-/g, '_')}`);
+    const label = labelOf(moment.id, doc);
     const known = typeof usualMs === 'number' && Number.isFinite(usualMs);
-    return known ? `${label} · ${t('docs.run_usual', { duration: duration(/** @type {number} */ (usualMs)) })}` : label; // i18n-ignore
+    const ms = known ? /** @type {number} */ (usualMs) : TYPICAL_MS[moment.id];
+    return ms ? `${label} · ${t('docs.run_usual', { duration: duration(ms) })}` : label; // i18n-ignore
   }
 
   // the open document's run (docs.js's docs.open: runId, events, pastRuns): its recorded events read again on open, the
@@ -183,7 +225,7 @@
     function html(o) {
       const m = momentOf(o);
       shownId = m ? m.id : null;
-      const args = { moment: m, usualMs: m && o.pastRuns ? usual(o.pastRuns, m.id) : null };
+      const args = { moment: m, usualMs: m && o.pastRuns ? usual(o.pastRuns, m.id) : null, doc: o?.doc };
       return { band: bandHtml(args), hint: hintText(args) };
     }
     function stop() { if (timer) clearInterval(timer); timer = null; }

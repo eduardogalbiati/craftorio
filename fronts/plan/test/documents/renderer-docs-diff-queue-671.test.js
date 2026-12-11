@@ -263,12 +263,16 @@ test('#671 Edit puts the note in the text box and takes it out of the list', asy
 test('#671 a queued request that fails stays queued with its error; applied again, it leaves the queue', async () => {
   let fail = true;
   const app = await editorApp({ requestEdit: async () => { if (fail) throw new Error('The writer is busy'); return WRITER_TURN; } });
-  await openSpec(app, [REVIEW, EDIT_GATE]);
-  await clickIn(app, 'data-docs-mode', 'queue');
+  // #566: no Queue mode toggle; a request asked while the writer is busy (a writer turn of the edit gate) waits by itself
+  const turn = { session_id: 'w', turn: 2, step_id: 'edit' };
+  await openSpec(app, [REVIEW, EDIT_GATE, { ts: new Date().toISOString(), type: 'session.message_sent', ...turn }]);
   await clickIn(app, 'data-docs-note-edit', '0'); // the R1 selection and the note's text in the box
   await sendFromChat(app, 'Name the offline case.', () => text(boxHtml(app, '#docs-queue')).includes('Name the offline case.'));
-  assert.equal(app.callsTo('requestEdit').length, 0, 'Queue sent the request');
+  assert.equal(app.callsTo('requestEdit').length, 0, 'the busy writer was sent the request'); // #566: waiting, not the Queue mode
   assert.equal(text(boxHtml(app, '#docs-queue')).includes('Name the offline case.'), true, text(boxHtml(app, '#docs-queue')));
+  // #566: the writer answered its turn: it waits again and the requests can be applied
+  await app.run(`DocsActions.follow('r1', ${JSON.stringify([{ ts: new Date().toISOString(), type: 'session.message_received', ...turn }])})`);
+  await app.settle(10);
 
   await clickIn(app, 'data-docs-queue-apply');
   assert.equal(app.callsTo('requestEdit').length, 1);

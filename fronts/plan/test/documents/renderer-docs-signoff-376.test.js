@@ -146,14 +146,14 @@ test('#376 at the plan\'s gate the sign-off replaces the document: drawn outside
 test('#376 the sign-off\'s heading "Ao aceitar, estas issues serão criadas" and the repository owner/name', async () => {
   const app = await atPlanGate();
   const words = text(fragment(pageHtml(app), 'data-testid="signoff-preview"'));
-  assert.equal(words.includes('Ao aceitar, estas issues serão criadas'), true, `sign-off text: ${words}`);
+  assert.equal(words.includes('Ao aprovar, estas issues serão criadas'), true, `sign-off text: ${words}`); // #566: "aceitar" became "aprovar"
   assert.equal(words.includes('eduardogalbiati/craftorio-demo'), true, `sign-off text: ${words}`);
 });
 
 test('#376 (en) the sign-off\'s heading "When you accept, these issues will be created"', async () => {
   const app = await atPlanGate('en');
   const words = text(fragment(pageHtml(app), 'data-testid="signoff-preview"'));
-  assert.equal(words.includes('When you accept, these issues will be created'), true, `sign-off text: ${words}`);
+  assert.equal(words.includes('When you approve, these issues will be created'), true, `sign-off text: ${words}`); // #566: "accept" became "approve"
 });
 
 test('#376 a document without a sign-off keeps its body shown', async () => {
@@ -166,7 +166,7 @@ test('#376 a document without a sign-off keeps its body shown', async () => {
 test('#376 at the plan\'s gate exactly one accept and none of the old cards', async () => {
   const app = await atPlanGate();
   const html = pageHtml(app);
-  const accepts = elementsWith(html, '<button').map((b) => text(b).trim()).filter((l) => /^Aceitar o plano/.test(l));
+  const accepts = elementsWith(html, '<button').map((b) => text(b).trim()).filter((l) => /^Aprovar o plano/.test(l)); // #566: "Aceitar o plano…" became "Aprovar o plano…"
   assert.equal(accepts.length, 1, `accept buttons: ${accepts.join(' | ')}`);
   for (const old of OLD_CARDS['pt-BR']) assert.equal(text(html).includes(old), false, `the page still shows "${old}"`);
 });
@@ -270,9 +270,9 @@ test('#376 (edit gate) the note applied, the writer\'s change to review: the doc
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while a writer\'s change waits for review');
 });
 
-test('#376 (edit gate) Back to editing opens the writer\'s drawer: the document is in view, never the empty area', async () => {
+test('#376 (edit gate) the writer\'s drawer opened: the document is in view, never the empty area', async () => {
   const app = await atPlanEditGate();
-  await app.click('#docs-editor', { dataset: { docsGate: 'revise' } });
+  await app.click('#docs-editor', { dataset: { docsWriterToggle: '' } }); // #566: Back to editing (data-docs-gate="revise") left the gate bar; the drawer opens from its own button
   await app.settle(20);
   assert.equal(app.el('#docs-writer-drawer').hidden === false, true, 'the writer\'s drawer did not open (precondition)');
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while the writer\'s drawer is open');
@@ -290,14 +290,14 @@ test('#376 (edit gate) open decisions and no open note: their cards stay in view
 // #384 the bar's accept stays the next step while a review note is open (off, "Apply 1 note" a ghost beside it): the
 // open note keeps the document and its notes in view, at the approval gate and at the edit gate
 for (const [where, gate] of [['approval gate', APPROVAL], ['edit gate', EDIT]]) {
-  test(`#384 (${where}) an open review note: the document and its notes stay in view, the accept off beside "Apply 1 note"`, async () => {
+  test(`#384 (${where}) an open review note: the document and its notes stay in view, the accept the next step with "1 left"`, async () => {
     const app = await documents('en');
     const noted = { ...REVIEW, output: { ...REVIEW.output, score: 8, notes: [{ severity: 'minor', text: 'Name the changelog.' }] } };
     await open(app, PLANNED, 'plan', [noted, gate]);
     assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden behind the sign-off while a note is open');
     const bar = pageHtml(app);
-    assert.equal(bar.includes('data-testid="docs-apply-notes"'), true, 'no "Apply 1 note" beside the accept');
-    assert.match(fragment(bar, 'data-testid="docs-next-step"'), /disabled title="1 open note"/);
+    assert.match(fragment(bar, 'data-testid="docs-next-step"'), /data-docs-gate="accept"/); // #566: one main button per state; an optional (minor) note leaves the approve on, no "Apply 1 note" ghost
+    assert.match(text(fragment(bar, 'data-testid="docs-next-step-status"')), /1 left/); // #566: the open note is said as "1 left" in the bar's status, not as the button's off reason
   });
 }
 
@@ -309,10 +309,10 @@ const drawerClosed = (app) => app.el('#docs-writer-drawer').hidden === true;
 
 test('#376 (edit gate) accepted with the writer\'s drawer open: the drawer closes and "Criando as issues…" is in view', async () => {
   const app = await atPlanEditGate({ planSignoff: async (_p, _item, runId) => (runId === 'r1' ? { runId: 'r1', live: true } : null) });
-  await app.click('#docs-editor', { dataset: { docsGate: 'revise' } });
+  await app.click('#docs-editor', { dataset: { docsWriterToggle: '' } }); // #566: Back to editing (data-docs-gate="revise") left the gate bar; the drawer opens from its own button
   await app.settle(20);
   assert.equal(drawerClosed(app), false, 'the writer\'s drawer did not open (precondition)');
-  await app.click('#docs-editor', { dataset: { docsGate: 'accept' } });
+  await app.click('#docs-editor', { dataset: { docsGate: 'accept', docsWriterToggle: undefined } }); // #566: the harness keeps the toggle's data-* on #docs-editor; cleared so the click is the accept
   await app.settle(20);
   assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-creating"'), '', 'no creating state after the accept');
   assert.equal(drawerClosed(app), true, 'the writer\'s drawer is still open over the creating state (docs.css hides the sign-off then)');

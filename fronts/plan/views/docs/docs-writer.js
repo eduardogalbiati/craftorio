@@ -149,8 +149,8 @@
   }
 
   // the page's drawer, queue and selection actions over the open document (docs.js's docs.open: selection, queue,
-  // mode, drawer { panel, back }, queueEditing). ctx: { docs, moment(o), setDrawer(open), drawerOpen(), syncMode(),
-  // applyQueue(), refreshChat() }
+  // mode, drawer { panel, back }, queueEditing). ctx: { docs, moment(o), setDrawer(open), drawerOpen(), applyQueue(),
+  // refreshChat() }
   /** @param {any} ctx */
   function create(ctx) {
     const $ = (/** @type {string} */ s) => document.querySelector(s);
@@ -168,11 +168,11 @@
       const s = o.selection;
       const head = $('#docs-writer-head');
       if (head) head.innerHTML = headerHtml({ request: s ? { section: s.title, passage: s.text } : null, queueCount: o.queue.length, queueOpen: o.drawer?.panel === 'queue' });
-      const m = modes(runOf(o));
-      if (m.now.disabled && o.mode === 'now') { o.mode = 'queue'; ctx.syncMode(); } // the reviewer reads: requests wait in the queue
+      // #566 no Apply now / Queue choice: a request asked while the writer is busy (or the reviewer reads) waits in
+      // "Your requests" by itself and is applied when the writer waits again (docs.js onApprovalRequested)
+      o.mode = sendState(runOf(o)).ok ? 'now' : 'queue';
       const acts = $('#docs-selection-box');
-      if (acts) acts.innerHTML = s ? selectionActionsHtml(m) : '';
-      for (const b of acts ? acts.querySelectorAll('[data-docs-selection-action]') : []) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.docsSelectionAction === o.mode));
+      if (acts) acts.innerHTML = '';
       const box = $('#docs-queue');
       if (!box) return;
       const field = () => /** @type {HTMLInputElement | null} */ (box.querySelector('[data-docs-queue-input]'));
@@ -200,8 +200,6 @@
         render();
         return true;
       }
-      const act = el('[data-docs-selection-action]');
-      if (act) { o.mode = act.dataset.docsSelectionAction === 'queue' ? 'queue' : 'now'; ctx.syncMode(); render(); ctx.refreshChat(); return true; }
       const ed = el('[data-docs-queue-edit]');
       if (ed) { o.queueEditing = ed.dataset.docsQueueEdit; render(); return true; }
       const rm = el('[data-docs-queue-remove]');
