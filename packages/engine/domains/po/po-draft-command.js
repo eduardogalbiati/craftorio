@@ -3,7 +3,8 @@
 // command (gh / glab, packages/engine/domains/backlog/issues.js); with none (#35) it adds to the local backlog
 // (packages/engine/domains/backlog/local-backlog.js: a { local, display, run } command, nothing leaves the machine).
 // A preview reads nothing from the platform. #277: a draft's `type` is filed as its `type:<t>` label, created
-// on the repository when missing (IssueTypes.labelOf; best effort: a refused creation files without it); #288 the
+// on the repository when missing (IssueTypes.labelOf; best effort: a refused creation files without it), only on a
+// repository that already uses `type:` labels (#580, IssueTypes.usesTypeLabels; GitLab reads no labels: kept); #288 the
 // same for the `breaking` label of a breaking draft (IssueTypes.breakingLabelOf).
 
 const path = require('path');
@@ -22,10 +23,11 @@ const createBody = (draft, issuesLanguage) => (draft.related.length && !Language
 async function createCommand({ issue, preview, platform, repo, backlogDir, projectId, dir, stamp, issuesLanguage, exec }) {
   if (!issue.draft) throw new Error('There is no draft to file yet.');
   const body = createBody(issue.draft, issuesLanguage);
-  const typeLabel = IssueTypes.labelOf(issue.draft.type);
+  let names = preview || !repo ? null : await backlog.repoLabels({ platform, repo, exec });
+  // #580: a repository that uses no `type:` label gets none (the local backlog and a preview keep it)
+  const typeLabel = names && !IssueTypes.usesTypeLabels(names) ? null : IssueTypes.labelOf(issue.draft.type);
   let labels = typeLabel && !issue.draft.labels.includes(typeLabel.name) ? [...issue.draft.labels, typeLabel.name] : issue.draft.labels;
   let skippedLabels = [];
-  let names = preview || !repo ? null : await backlog.repoLabels({ platform, repo, exec });
   if (names && typeLabel) names = await ensureLabel({ platform, repo, label: typeLabel, exec, known: names, optional: true });
   const breaking = labels.find(IssueTypes.isBreakingLabel);
   if (names && breaking) names = await ensureLabel({ platform, repo, label: { ...IssueTypes.breakingLabelOf(), name: breaking }, exec, known: names, optional: true });

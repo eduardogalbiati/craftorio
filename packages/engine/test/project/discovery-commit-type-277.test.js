@@ -40,7 +40,8 @@ const labelsOf = (args) => args.filter((a, i) => args[i - 1] === '--label');
 
 test('#277 a card tagged type:perf files its issue with type:perf, the label created first when the repository lacks it', async (t) => {
   const { dir, id } = readyCard(t, ['type:perf']);
-  const gh = ghStub(['enhancement', 'complexity:1']);
+  // #580: a repository that already uses `type:` labels (here type:chore)
+  const gh = ghStub(['enhancement', 'complexity:1', 'type:chore']);
   await commits.commitCard({ dir, projectId: P, cardId: id, split: SPLIT, platform: 'github', repo: REPO, exec: gh.exec, by: 'tester' });
   const create = gh.calls.find((a) => a[0] === 'label' && a[1] === 'create');
   assert.ok(create, 'the label is created');
@@ -51,7 +52,7 @@ test('#277 a card tagged type:perf files its issue with type:perf, the label cre
 
 test('#277 a card with no type tag files the type the Inbox picker pre-selects (cardIssueType), the one the owner accepted', async (t) => {
   const { dir, id } = readyCard(t, ['ux'], 'The export crashes on a long run');
-  const gh = ghStub(['enhancement', 'complexity:1']);
+  const gh = ghStub(['enhancement', 'complexity:1', 'type:chore']);
   await commits.commitCard({ dir, projectId: P, cardId: id, split: SPLIT, platform: 'github', repo: REPO, exec: gh.exec, by: 'tester' });
   assert.equal(IssueTypes.cardIssueType(discovery.readCard(dir, P, id)), 'fix');
   assert.equal(gh.calls.find((a) => a[0] === 'label' && a[1] === 'create')?.[2], 'type:fix');
@@ -71,7 +72,7 @@ test('#277 a type label the repository refuses to create is skipped: the issue i
   const calls = [];
   const exec = async (cli, args) => {
     calls.push(args);
-    if (args[0] === 'label' && args[1] === 'list') return JSON.stringify([{ name: 'enhancement' }, { name: 'complexity:1' }]);
+    if (args[0] === 'label' && args[1] === 'list') return JSON.stringify([{ name: 'enhancement' }, { name: 'complexity:1' }, { name: 'type:chore' }]);
     if (args[0] === 'label') throw new Error('HTTP 403: Must have admin rights to Repository.');
     return `${REPO}/issues/101\n`;
   };

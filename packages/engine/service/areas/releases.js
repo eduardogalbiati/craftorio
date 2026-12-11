@@ -888,8 +888,11 @@ module.exports = (ctx) => {
     }
     const platform = synced?.platform || platformId;
     const exec = simulation.simulationOnly() ? simulatedExec({ backlogDir: ctx.ws.backlog, projectId: id, platform, repo }) : backlog.execCli;
-    const known = await ensureLabel({ platform, repo, label: IssueTypes.labelOf('ci'), exec, optional: true });
-    const labels = !known || known.includes(label) ? [label] : [];
+    // #580: type:ci only on a repository that already uses `type:` labels (one that reads none: as before)
+    const names = await backlog.repoLabels({ platform, repo, exec });
+    const typed = !names || IssueTypes.usesTypeLabels(names);
+    const known = typed ? await ensureLabel({ platform, repo, label: IssueTypes.labelOf('ci'), exec, known: names || undefined, optional: true }) : names;
+    const labels = typed && (!known || known.includes(label)) ? [label] : [];
     const file = path.join(ctx.ws.cache || path.join(path.dirname(ctx.ws.releases), 'cache'), 'release-suggestions', `${id}-${Date.now()}.md`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, body);
