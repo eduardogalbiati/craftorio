@@ -328,6 +328,12 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
     inputs.pr_footer = prFooter;
     if (!prFooter.enabled && Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: no Craftorio footer in the PR/MR body' });
   }
+  // #613: the issues a feature delivers into a work branch that is not the default stay open until the version goes up
+  const closeAt = project?.folder ? readManifest(project.folder).close_issues_at : null;
+  if (closeAt === 'release' && inputs.close_issues_at == null) {
+    inputs.close_issues_at = closeAt;
+    if (Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: delivered issues stay open until the version goes up' });
+  }
   return inputs;
 }
 

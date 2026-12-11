@@ -216,7 +216,8 @@ A project works one of two ways, set in Project settings › General › Branch:
 - **Issues delivered into the work branch**: GitHub and GitLab close an issue only when its pull
   request enters the default branch. When a feature's pull request merges into a work branch that
   is not the default one, Craftorio comments on each issue (naming the branch and the commit) and
-  closes it; with the run input `close_issues_at: release` they stay open until the version goes up.
+  closes it (the default, `close_issues_at: merge`). With `close_issues_at: release` in the project's
+  `.craftorio/project.yaml`, they stay open until the version goes up.
 - **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
   to production and the tag start, and tells their result; Craftorio does not publish again.
 - **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`, Local mode) starts from production (the

@@ -24,6 +24,9 @@
 // - shipVersion `remote` (Remote and Fork modes): shipRemoteVersion ships the run's tested commit (made on top of the
 //   fetched origin/<work>) without the local work branch, which only fast-forwards when it has nothing of its own; a
 //   pull request opened is a wait ({ waiting: 'pull_request', url }), its description from releaseBody;
+//   shipRemoteRelease: the same for a one-branch project (the tested commit to origin/<base>, then the tag);
+//   checkBeforeShip / pushWorkBranch: the checks and the work branch's push both Ships share;
+// - ciRunOf: the CI run a tag started, read from the platform (its link and state never come from an agent);
 // - closeDeliveredIssues: an issue delivered into a work branch that is not the default one is commented and closed
 //   (or kept open until the release), as the platform does not close it.
 // A version's pull request merged with a squash counts as landed (landedAt: one commit on what production had, with
@@ -254,6 +257,32 @@ async function openProductionPullRequest({ repo, head, base, title, body = '' })
   return { url };
 }
 
+// Before anything goes out (shipVersion, shipRemoteVersion): production changed by hand (code `diverged`) or a tag
+// naming another commit; → where production already holds <commit> (landedAt), else null
+async function checkBeforeShip(repo, base, production, commit, name) {
+  const hasProduction = !!(await remoteHead(repo, production));
+  const landed = hasProduction ? await landedAt(repo, production, commit) : null;
+  const before = hasProduction && !landed ? await onlyOn(repo, production, base).catch(() => []) : [];
+  if (before.length && !(await isAncestor(repo, `refs/remotes/origin/${production}`, commit))) throw divergedError(base, production, before);
+  await tagsAt(repo, name, landed || commit);
+  return landed;
+}
+
+const checkTestedCommit = async (repo, commit) => {
+  if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], repo))) throw new Error(`The tested commit ${String(commit).slice(0, 8)} is not in ${repo}. Nothing was pushed.`);
+};
+
+// #613: origin/<base> (at <head>) gets the tested <commit>: a fast-forward, or, when the team pushed since the suites
+// ran (the owner shipped what was tested), a merge of both; never forced. → where origin/<base> is now
+async function pushWorkBranch(repo, base, head, commit, name, untouched) {
+  if (await isAncestor(repo, commit, head)) return head;
+  const moved = !(await isAncestor(repo, head, commit));
+  const workAt = moved ? await mergeCommit(repo, head, commit, `Merge release ${name} into ${base}`) : commit;
+  if (!workAt) throw fail(`origin/${base} got changes since the suites ran that touch the same lines as the version: test the release again. Nothing was pushed.`, 'conflict');
+  await pushRef(repo, workAt, base, `origin/${base} moved while shipping: test the release again. ${untouched}`);
+  return workAt;
+}
+
 /**
  * The release workflow's Ship of a two-branch project (release-machine.js). Before anything goes out: production as
  * origin has it (a change by hand: code `diverged`, nothing pushed) and the tag. Then the local work branch is pushed
@@ -275,12 +304,7 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
   if (!name) throw new Error('A release needs a name or version to tag.');
   // said before the push: production changed by hand, or a tag naming another commit
   await fetchBranches(repo, [base, production]).catch(() => null);
-  if (await remoteHead(repo, production)) {
-    const landed = await landedAt(repo, production, local);
-    const before = landed ? [] : await onlyOn(repo, production, base).catch(() => []);
-    if (before.length && !(await isAncestor(repo, `refs/remotes/origin/${production}`, local))) throw divergedError(base, production, before);
-    await tagsAt(repo, name, landed || local);
-  }
+  await checkBeforeShip(repo, base, production, local, name);
   const pushed = await pushBase({ repo, base });
   if (pushed.noRemote) throw new Error(`${pushed.reason} Nothing was tagged.`);
   if (pushed.rejected) throw fail(`origin/${base} has commits the local ${base} has not: update the local ${base}, then ship again. ${production} and the tag were not touched.`, 'moved');
@@ -315,23 +339,11 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
   const head = await remoteHead(repo, base);
   if (!head) throw new Error(`origin has no branch ${base}. Nothing was pushed.`);
   const commit = expect || head;
-  if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], repo))) throw new Error(`The tested commit ${String(commit).slice(0, 8)} is not in ${repo}. Nothing was pushed.`);
+  await checkTestedCommit(repo, commit);
   // said before anything goes out: production changed by hand, or a tag naming another commit
-  const landed = await remoteHead(repo, production) ? await landedAt(repo, production, commit) : null;
-  if (!landed && await remoteHead(repo, production)) {
-    const before = await onlyOn(repo, production, base).catch(() => []);
-    if (before.length && !(await isAncestor(repo, `refs/remotes/origin/${production}`, commit))) throw divergedError(base, production, before);
-  }
-  await tagsAt(repo, name, landed || commit);
+  const landed = await checkBeforeShip(repo, base, production, commit, name);
   const goes = await whatGoesUp({ repo, work: base, production, commit, fetch: false });
-  // the work branch on origin: the tested commit (a fast-forward), or a merge of it with what the team pushed since
-  let workAt = head;
-  if (!landed && !(await isAncestor(repo, commit, head))) {
-    const moved = !(await isAncestor(repo, head, commit));
-    workAt = moved ? await mergeCommit(repo, head, commit, `Merge release ${name} into ${base}`) : commit;
-    if (!workAt) throw fail(`origin/${base} got changes since the suites ran that touch the same lines as the version: test the release again. Nothing was pushed.`, 'conflict');
-    await pushRef(repo, workAt, base, `origin/${base} moved while shipping: test the release again. ${production} and the tag were not touched.`);
-  }
+  const workAt = landed ? head : await pushWorkBranch(repo, base, head, commit, name, `${production} and the tag were not touched.`);
   const byPullRequest = landing === 'pull_request';
   // production must get exactly the tested commit: with the work branch ahead of it, the pull request comes from a
   // branch of its own
@@ -346,6 +358,47 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
   return { ...shape, landed: out.landed, tagged: out.tagged, resumed: out.resumed };
 }
 
+/**
+ * #613 Remote and Fork modes, one branch (no production of its own): the run's tested commit (made on top of the
+ * fetched origin/<base>) goes to origin/<base> from the run's own copy (pushWorkBranch, never forced) and is tagged;
+ * the person's local <base> only fast-forwards when it has nothing of its own. The tag is checked first.
+ * @param {{ repo: string, base: string, tag: string, expect?: string|null }} o
+ */
+async function shipRemoteRelease({ repo, base, tag, expect = null }) {
+  const name = tagName(tag);
+  if (!name) throw new Error('A release needs a name or version to tag.');
+  await git(['check-ref-format', `refs/tags/${name}`], repo).catch(() => { throw new Error(`"${name}" is not a valid tag name.`); });
+  await fetchBranches(repo, [base]);
+  const head = await remoteHead(repo, base);
+  if (!head) throw new Error(`origin has no branch ${base}. Nothing was pushed.`);
+  const commit = expect || head;
+  await checkTestedCommit(repo, commit);
+  const tags = await tagsAt(repo, name, commit);
+  const commits = await commitsIn(repo, [commit, `^${head}`]);
+  const workAt = await pushWorkBranch(repo, base, head, commit, name, 'The tag was not put.');
+  await pushTag(repo, name, commit, tags);
+  const local = await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }));
+  return { tag: name, base, commit, pushed: workAt !== head, localMoved: !!local.moved, commits, issues: issuesOf(commits) };
+}
+
+/**
+ * #613: the CI run a tag started, read from the platform (its CLI, the adapter's ciRunsCommand), never from an agent:
+ * { url, status, conclusion } of the latest one, null when none (or the platform is unknown or unreadable).
+ * @param {{ repo: string, ref: string, exec?: (cli: string, args: string[]) => Promise<any>, platform?: string|null }} o
+ */
+async function ciRunOf({ repo, ref, exec = execCli, platform = null }) {
+  const url = await tryGit(['remote', 'get-url', 'origin'], repo);
+  const p = url && projectPlatform({ repo: url, platform });
+  const target = parseRepoUrl(url)?.path;
+  if (!p?.ciRunsCommand || !target || !ref) return null;
+  try {
+    const c = p.ciRunsCommand({ target, limit: 5, ref });
+    const runs = p.parseCiRuns(await exec(c.cli, c.args));
+    const run = runs.find((r) => r.url);
+    return run ? { url: String(run.url), status: run.status || null, conclusion: run.conclusion || null } : null;
+  } catch { return null; }
+}
+
 // a commit pushed to origin's <branch>, never forced; origin moving meanwhile: code `moved` with `movedText`
 async function pushRef(repo, commit, branch, movedText) {
   try {
@@ -356,6 +409,16 @@ async function pushRef(repo, commit, branch, movedText) {
     if (why.refused) throw fail(`origin refused the push to ${branch} (${[why.line, ...why.remote].filter(Boolean).join(' ')}). Nothing was tagged.`, 'push_refused');
     throw e;
   }
+}
+
+// #613: the repository's default branch as the platform has it (origin's HEAD, `git ls-remote --symref`), else the
+// clone's origin/HEAD; null when neither says (never the branch checked out)
+async function remoteDefaultBranch(repo) {
+  const out = await tryGit(['ls-remote', '--symref', 'origin', 'HEAD'], repo);
+  const m = out && /^ref:\s+refs\/heads\/(\S+)\s+HEAD/m.exec(out);
+  if (m) return m[1];
+  const head = await tryGit(['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD'], repo);
+  return head ? head.replace(/^origin\//, '') : null;
 }
 
 /**
@@ -373,12 +436,15 @@ async function closeDeliveredIssues({ repo, branch, defaultBranch = null, issues
   const out = { closed: [], already: [], kept: [], failed: [] };
   const wanted = [...new Set(issues.map(Number))].filter((n) => n > 0);
   if (!wanted.length) return out;
-  if (!branch || branch === defaultBranch) return { ...out, skipped: `${branch || 'the branch'} is the default branch: the platform closes the issues itself` };
+  // the platform's default branch (origin's HEAD read from the remote), never the clone's checked-out branch
+  const theDefault = defaultBranch || await remoteDefaultBranch(repo);
+  if (!theDefault) return { ...out, skipped: `the repository's default branch could not be read from origin: the issues were left as they are` };
+  if (!branch || branch === theDefault) return { ...out, skipped: `${branch || 'the branch'} is the default branch: the platform closes the issues itself` };
   if (until === 'release') return { ...out, kept: wanted };
   const url = await tryGit(['remote', 'get-url', 'origin'], repo);
   const p = url && projectPlatform({ repo: url, platform });
   if (!p) return { ...out, skipped: `origin (${url || 'none'}) is not a GitHub or GitLab repository: nothing to close there` };
-  const text = `${I18n.t('engine.release_issue_delivered_comment', { branch, commit }, language)}\n`;
+  const text = `${I18n.t(commit ? 'engine.release_issue_delivered_comment' : 'engine.release_issue_delivered_comment_no_commit', { branch, commit }, language)}\n`;
   await commentAndClose({ out, platform: p.id, url, numbers: wanted, dir, exec, file: 'delivered-issue', commitOf: () => commit, textOf: () => text });
   return out;
 }
@@ -437,12 +503,15 @@ async function bringFix({ repo, from, to, push = false }) {
 module.exports = {
   bringBack,
   bringFix,
+  ciRunOf,
   closeDeliveredIssues,
   divergence,
+  fetchBranches,
   landingMethod,
   openProductionPullRequest,
   releaseBody,
   remoteMoved,
+  shipRemoteRelease,
   shipToProduction,
   shipVersion,
   whatGoesUp,

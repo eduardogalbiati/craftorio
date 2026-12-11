@@ -9,7 +9,8 @@
 
 const { execFileSync } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('../engine-git');
-const { render } = require('./templates');
+const I18n = require('@craftorio/shared/i18n');
+const { evalExpr, render } = require('./templates');
 
 const shipMethods = {
   // What a `ship:` transition needs before it does anything, its `merge: local` included (#260). Only
@@ -53,7 +54,8 @@ const shipMethods = {
     // #613: a remote run ships from its own copy (origin's work branch); the suites' counts and the repository's
     // language write the version's pull request; a second Ship after the team's merge only tags (`resumed`)
     const resumed = !!this.ctx.release?.waiting;
-    const remote = production ? { remote: wt?.remote === true, steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {};
+    // #613: `remote` for one branch too (shipRemoteRelease: the local base is not needed in Remote and Fork modes)
+    const remote = { remote: wt?.remote === true, ...(production ? { steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {}) };
     const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}), ...remote });
     // #613: the version's pull request is open: the run waits for the team (wait_approval, a pr_monitor on its link,
     // which comes from the platform's CLI, never from an agent)
@@ -62,14 +64,20 @@ const shipMethods = {
       if (this.wf.steps.find((s) => s.id === next)?.type !== 'pr_monitor') {
         throw Object.assign(new Error(`the version waits for its pull request to ${production}${r.url ? `: ${r.url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed; nothing was tagged.`), { code: 'pull_request', url: r.url || '' });
       }
-      this.emitEvent('log', { level: 'info', kind: 'release', step_id: step.id, message: `${step.id}: ${r.tag || tag} is waiting for the team to approve the version${r.url ? `: ${r.url}` : ''}` });
-      this.ctx.release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', commit: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
-      return;
+      const release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', commit: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
+      this.ctx.release = release;
+      // recorded in the log's `vars` (#606): a recovery during the wait, which lasts hours or days, rebuilds
+      // ctx.release from it (resume.js seedRecovery)
+      this.ctx.vars.release_wait = release;
+      const said = I18n.t('engine.release_pr_waiting', null, 'en');
+      this.emitEvent('log', { level: 'info', kind: 'release', step_id: step.id, message: `${step.id}: ${release.tag}: ${said}${r.url ? `: ${r.url}` : ''}`, vars: { release_wait: release } });
+      return { waiting: true };
     }
+    this.endReleaseWait(step);
     if (r.skipped) {
       this.emitEvent('action.executed', { command: `ship: ${tag}`, skipped: true, output: r.output });
       this.ctx.release = { tag, simulated: true, ...(production ? { production } : {}) };
-      return;
+      return { waiting: false };
     }
     const to = r.production ? { production: r.production } : {};
     this.emitEvent('release.shipped', { tag: r.tag, base: r.base, ...to, commit: r.commit, pushed: r.pushed, commits: (r.commits || []).length, issues: r.issues });
@@ -77,6 +85,27 @@ const shipMethods = {
     // `build:` an optional command run once the release is out (a template; empty: none)
     const build = ship.build ? render(String(ship.build), scope).trim() : '';
     if (build) await this.runAction(build);
+    return { waiting: false };
+  },
+
+  // #613: the wait recorded for a recovery is over (the version shipped): a later recovery does not wait again
+  endReleaseWait(step) {
+    if (!this.ctx.vars.release_wait) return;
+    this.ctx.vars.release_wait = null;
+    this.emitEvent('log', { level: 'info', kind: 'release', step_id: step.id, message: `${step.id}: the version is no longer waiting for its pull request`, vars: { release_wait: null } });
+  },
+
+  // #613: a Ship that did not wait (a Try again after the version's pull request merged: it only tagged) going to a
+  // pr_monitor step: there is no pull request to wait for, so the run goes where that monitor goes once merged
+  // (its first transition whose `when` holds for output.state 'merged'), without its ship (already done).
+  afterLandedShip(target, scope) {
+    const monitor = this.wf.steps.find((s) => s.id === target);
+    if (monitor?.type !== 'pr_monitor') return target;
+    const merged = { ...scope, output: { state: 'merged' } };
+    const t = (monitor.transitions || []).find((x) => evalExpr(x.when, merged));
+    const to = t?.goto || 'end';
+    this.emitEvent('log', { level: 'info', kind: 'release', step_id: monitor.id, message: `${monitor.id}: the version already landed, nothing to wait for: going to ${to}` });
+    return to;
   },
 };
 

@@ -19,7 +19,10 @@ const {
 } = require('./releases');
 const {
   bringFix,
+  ciRunOf,
   closeDeliveredIssues,
+  fetchBranches,
+  shipRemoteRelease,
   shipVersion,
 } = require('./release-production');
 
@@ -31,9 +34,17 @@ function real({ runCommand }) {
     /** @param {any} opts */
     // #613: `remote` (Remote and Fork modes) ships the run's commit on top of origin's work branch; `tests` and
     // `language` write the version's pull request
-    ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en' }) => (production && production !== base
-      ? shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language })
-      : shipRelease({ repo, base, tag, expect })),
+    // one branch in Remote and Fork modes: shipRemoteRelease (the local base is not needed)
+    ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en' }) => {
+      if (production && production !== base) return shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language });
+      return remote ? shipRemoteRelease({ repo, base, tag, expect }) : shipRelease({ repo, base, tag, expect });
+    },
+    // #613: origin's work branch read again before the Ship gate (what the team pushed while the suites ran)
+    /** @param {any} o */
+    fetchBase: ({ repo, base }) => fetchBranches(repo, [base]),
+    // #613: the CI run a release's tag started, from the platform (never an agent's link)
+    /** @param {any} o */
+    ciRun: ({ repo, ref }) => ciRunOf({ repo, ref }),
     // #861: a Local run's push_main pushes the local base (a local-folder origin: fast-forwarded there)
     /** @param {any} opts */
     pushBase: ({ repo, base }) => pushBase({ repo, base }),
@@ -65,6 +76,8 @@ function simulated() {
     ship: (opts = {}) => Promise.resolve(opts.production && opts.production !== opts.base && opts.landing === 'pull_request' && !opts.resumed
       ? { skipped: true, waiting: 'pull_request', url: 'https://example.invalid/pull/1', landed: false, tagged: false, output: '[mock] release pull request not opened' }
       : { skipped: true, output: '[mock] release not pushed, not tagged' }),
+    fetchBase: () => Promise.resolve(null),
+    ciRun: () => Promise.resolve(null),
     pushBase: () => Promise.resolve({ skipped: true, pushed: false, commits: [], output: '[mock] local base not pushed' }),
     bringFix: () => Promise.resolve({ brought: false, commit: null, skipped: true }),
     closeLeftOpen: () => Promise.resolve({ closed: [], already: [], failed: [], skipped: '[mock] no issue closed' }),

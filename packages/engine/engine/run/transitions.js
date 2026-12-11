@@ -97,6 +97,8 @@ const methods = {
       const action = t.action ? render(t.action, scope).trim() : '';
       // `precheck:` the PR/MR is checked right before the action (`true` = the gate's own `check:`)
       const precheck = t.precheck === true ? step.check : t.precheck || null;
+      /** @type {any} */
+      let shipped = null;
       const act = async () => {
         // `ship:` (#260): refused before anything happens (its merge included) unless the owner answered
         if (t.ship) this.shipGuard(step);
@@ -107,7 +109,7 @@ const methods = {
         // `merge: local`: the run's branch into the local base (no push, no PR); #467 this `set: { issue_stays_open }` counts
         if (t.merge === 'local') await this.mergeWorktreeLocally({ keepMerges: t.keep_merges === true, staysOpen: t.set?.issue_stays_open ? render(String(t.set.issue_stays_open), scope).trim() : null });
         // `ship: { tag }` (#260): the local base is pushed and tagged, after the merge when there is one
-        if (t.ship) await this.shipRelease(step, t.ship, scope, t.goto);
+        if (t.ship) shipped = await this.shipRelease(step, t.ship, scope, t.goto);
       };
       try {
         // a merge (checked, or local) and a ship wait for the other runs' merges into the same repository
@@ -128,6 +130,8 @@ const methods = {
       // limits first: once max_visits / loop.max_iterations is reached the flow goes to
       // on_exhausted and the delegation is skipped (nothing would check that fix any more)
       let target = this.applyCounters(step, t, scope);
+      // #613: a Ship that did not wait (the version already landed) skips the monitor of its pull request
+      if (shipped && !shipped.waiting) target = this.afterLandedShip(target, scope);
       const delegated = t.delegate && target === t.goto ? await this.delegateTurn(step, t.delegate, scope) : null;
       // another agent acted: the next check is a fresh start; #447: its push starts the wait's "no check yet" grace
       // again (ci-triggers.js noCheckYet), not the step's last turn from before the delegation
@@ -398,7 +402,7 @@ const methods = {
 
   // #613: a feature's PR/MR merged into a work branch that is not the repository's default (develop, with main the
   // default): the platform does not close its issues, so Craftorio comments and closes them (release-production.js
-  // closeDeliveredIssues), or keeps them open until the version goes up (inputs.close_issues_at: 'release'). Not for
+  // closeDeliveredIssues), or keeps them open until the version goes up (the project's `close_issues_at: release`). Not for
   // the version's own pull request (ctx.release.waiting), nor a simulation. Never fails the step: it logs.
   async closeDeliveredIssues(step, commit) {
     const wt = this.worktree;
@@ -406,8 +410,10 @@ const methods = {
     try {
       const issues = await mergeClosingIssues(this);
       if (!issues.length) return;
-      const until = String(this.ctx.inputs?.close_issues_at || '').trim() === 'release' ? 'release' : 'merge';
-      const r = await this.machine.closeDeliveredIssues({ repo: wt.repo, branch: wt.base, defaultBranch: await defaultBase(wt.repo), issues, commit: commit || '', dir: path.join(this.runDir || wt.dir, 'tmp'), until, language: this.repositoryLanguageCode?.() || 'en' });
+      // the project's setting (runSettings.close_issues_at, setup.js resolveRunSettings) or the run's own input
+      const until = [this.runSettings?.close_issues_at,this.ctx.inputs?.close_issues_at].some((v) => String(v || '').trim() === 'release') ? 'release' : 'merge';
+      // the default branch is read from origin by closeDeliveredIssues (never the clone's checked-out branch)
+      const r = await this.machine.closeDeliveredIssues({ repo: wt.repo, branch: wt.base, issues, commit: commit || '', dir: path.join(this.runDir || wt.dir, 'tmp'), until, language: this.repositoryLanguageCode?.() || 'en' });
       const said = r.skipped || [r.closed.length ? `closed ${r.closed.map((c) => `#${c.number}`).join(', ')} (delivered into ${wt.base})` : '', r.kept.length ? `kept ${r.kept.map((n) => `#${n}`).join(', ')} open until the version goes up` : '', r.failed.length ? `could not close ${r.failed.map((f) => `#${f.number} (${f.error})`).join(', ')}` : ''].filter(Boolean).join('; ');
       if (said) this.emitEvent('log', { level: r.failed.length ? 'warn' : 'info', step_id: step.id, message: `issues: ${said}` });
     } catch (e) {

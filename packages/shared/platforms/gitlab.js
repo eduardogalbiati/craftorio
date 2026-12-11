@@ -284,8 +284,8 @@
     searchCommand: ({ target, query, state, limit }) => cmd(['issue', 'list', '--repo', target, ...(query ? ['--search', query] : []), ...(state === 'open' ? [] : [`--${state}`]), '--per-page', String(limit), '--output', 'json']),
     viewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--output', 'json']),
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--per-page', String(limit), '--output', 'json']),
-    // the CI's recent pipelines, read by an analysis seed that declares the need (#360)
-    ciRunsCommand: ({ target, limit }) => cmd(['api', `projects/${encodeURIComponent(target)}/pipelines?per_page=${Number(limit) || 20}`]),
+    // the CI's recent pipelines, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
+    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['api', `projects/${encodeURIComponent(target)}/pipelines?per_page=${Number(limit) || 20}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`]),
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }

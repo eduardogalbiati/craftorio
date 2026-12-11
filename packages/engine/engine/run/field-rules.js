@@ -241,6 +241,9 @@
     entry('steps[].scanners', ['security_rerun'], 'non-empty list', 'scanners must be a non-empty list of security tool ids (e.g. npm-audit, osv-scanner).', { elsewhere: 'skip' }),
     // `type: pr_monitor` (#809): the PR/MR the run waits to see merged (a template; empty: the ci or pr_open step's pr_url)
     text('target', ['pr_monitor']),
+    // #613: false = the run never merges that PR/MR itself, whatever the project's auto-merge (a version's pull request
+    // waits for the team's approval)
+    entry('steps[].auto_merge', ['pr_monitor'], 'boolean', 'auto_merge must be true or false, on a pr_monitor step.', { elsewhere: 'skip' }),
     // `type: measure` (#281): the gain the issue asks for, in percent (a template; empty: any significant gain)
     text('target', ['measure']),
     // `type: project_map` (#372): the project map's machine steps, `from` the step whose output they read
@@ -275,6 +278,8 @@
     entry('steps[].goes_up', GATE, 'text', 'goes_up must be a string (what goes up since the last version, a template), on a human_approval step.', { template: true }),
     // #613: what origin's work branch got while the suites ran (a template; empty: not shown)
     entry('steps[].remote_moved', GATE, 'text', 'remote_moved must be a string (what origin got while the suites ran, a template), on a human_approval step.', { template: true }),
+    // #613: the ref (a tag) whose CI run the gate shows, read from the platform when it opens (`release.ci_run`)
+    entry('steps[].ci_run', GATE, 'non-blank text', 'ci_run must be a ref (e.g. the release\'s tag), on a human_approval step.', { template: true }),
     entry('steps[].save_to_issue', GATE, 'any', 'save_to_issue must be the id of one of the step\'s choices (e.g. accept), on a human_approval step.'),
     // #30: the check step whose environment failure ({ reason, dir }) the gate passes to the screens
     entry('steps[].environment', GATE, 'text', 'environment must be the id of a check step (e.g. rule_check), on a human_approval step.'),

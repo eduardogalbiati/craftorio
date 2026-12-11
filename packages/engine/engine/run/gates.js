@@ -164,6 +164,19 @@ const methods = {
   // restored: the gate a recovery kept open (#451): its check already ran before it opened, only the watch goes on.
   /** @param {{ id: string, answered: Promise<any> } | null} [restored] */
   async openGate(step, t0, diagnosis = null, restored = null) {
+    // #613 `remote_moved`: origin's work branch read again right before the gate, on every path and in every mode,
+    // so it says what the team pushed while the suites ran; a failed fetch only leaves the last reading
+    if (step.remote_moved && !restored && this.worktree?.repo && this.worktree?.base && this.machine?.fetchBase) {
+      await this.machine.fetchBase({ repo: this.worktree.repo, base: this.worktree.base })
+        .catch((e) => this.emitEvent('log', { level: 'warn', step_id: step.id, message: `${step.id}: could not fetch origin/${this.worktree.base} (${String(e.message).split('\n')[0]})` }));
+    }
+    // #613 `ci_run`: the CI run of that ref (the release's tag) read from the platform, its link never an agent's
+    // answer: `release.ci_run` ({ url, status, conclusion }, null when none) for the gate's message
+    if (step.ci_run && !restored && this.machine?.ciRun) {
+      const ref = render(String(step.ci_run), this.ctx).trim();
+      const run = ref ? await this.machine.ciRun({ repo: this.worktree?.repo || this.inputs.repo_path, ref }).catch(() => null) : null;
+      this.ctx.release = { ...(this.ctx.release || {}), ci_run: run || null };
+    }
     const c = step.check;
     if (!c) return this.requestApproval(step, diagnosis, restored);
     const failed = (r) => !!c.on_fail && !['passed', 'error'].includes(r.state);

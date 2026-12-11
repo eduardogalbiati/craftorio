@@ -401,12 +401,17 @@ steps:
     transitions:
       # #588: production changed by hand (commits on origin/<production> the run's branch lacks) is said before the
       # suites (#613: after remote_ahead when the team is also ahead, which then comes here)
+      # #613 `origin_at`: the run's reading of origin's work branch, so the Ship gate says only what came after it
+      # (remote_moved), not what the person chose to leave out at remote_ahead
       - when: "inputs.production_branch and inputs.production_branch != inputs.base_branch and (worktree_dir | git_only_on('origin/' ~ inputs.production_branch)) and not (inputs.mode == 'local' and (worktree_dir | git_only_on('origin/' ~ inputs.base_branch)))"
+        set: &origin_at { origin_at: "{{ worktree_dir | git_rev('origin/' ~ inputs.base_branch) }}" }
         goto: production_diverged
       # #613: Local mode with a remote that is ahead (the team merged on the platform): asked before anything is tested
       - when: "inputs.mode == 'local' and (worktree_dir | git_only_on('origin/' ~ inputs.base_branch))"
+        set: *origin_at
         goto: remote_ahead
       - when: "true"
+        set: *origin_at
         goto: notes
 
   # #613: Local mode, origin's work branch has changes the local one has not (the team merged pull requests on the
@@ -417,7 +422,7 @@ steps:
     display: The team is ahead
     type: human_approval
     recommend: "bring: {% filter translated('engine.release_remote_ahead_recommend') %}bring them, so the version holds what the team already has.{% endfilter %}"
-    summary: "{% set n = worktree_dir | git_only_on('origin/' ~ inputs.base_branch) | count_lines %}{% filter translated('engine.release_remote_ahead_summary', { count: n }) %}The team has {{ n }} {{ 'change' if n == 1 else 'changes' }} you do not have here.{% endfilter %}"
+    summary: "{% set n = worktree_dir | git_count_only_on('origin/' ~ inputs.base_branch) %}{% filter translated('engine.release_remote_ahead_summary', { count: n }) %}The team has {{ n }} {{ 'change' if n == 1 else 'changes' }} you do not have here.{% endfilter %}"
     message: |
       These changes are on origin/{{ inputs.base_branch }} and not on the local {{ inputs.base_branch }}:
       {{ worktree_dir | git_only_on('origin/' ~ inputs.base_branch) }}
@@ -900,13 +905,8 @@ steps:
       properties:
         release_summary: { type: string }
     save_as: { path: release-summary.md, content: "{{ output.release_summary }}" }
+    # #613: origin's work branch is read again when the Ship gate opens (its `remote_moved`, run/gates.js openGate)
     transitions:
-      # #613: origin's work branch read again before Ship, so the gate says what the team pushed while the suites
-      # ran (remote_moved); a failed fetch only leaves the last reading
-      - when: "inputs.mode and inputs.mode != 'local'"
-        action: "git fetch -q origin {{ inputs.base_branch | shell_quote }}"
-        goto: ship
-        on_error: ship
       - when: "true"
         goto: ship
 
@@ -925,7 +925,7 @@ steps:
     goes_up: "{{ (worktree_dir | git_goes_up('origin/' ~ (inputs.production_branch or inputs.base_branch), 'origin/' ~ inputs.base_branch)) or inputs.history }}"
     # #613: what origin's work branch got while the suites ran (fetched on the way to this gate): Test again or ship
     # what was tested
-    remote_moved: "{% set moved = worktree_dir | git_only_on('origin/' ~ inputs.base_branch) %}{% if moved %}{% set n = moved | count_lines %}{% filter translated('engine.release_remote_moved_summary', { base: inputs.base_branch, count: n }) %}origin/{{ inputs.base_branch }} got {{ n }} {{ 'change' if n == 1 else 'changes' }} while the suites ran.{% endfilter %}\n{{ moved }}{% endif %}"
+    remote_moved: "{% set moved = worktree_dir | git_only_on('origin/' ~ inputs.base_branch, vars.origin_at) %}{% if moved %}{% set n = worktree_dir | git_count_only_on('origin/' ~ inputs.base_branch, vars.origin_at) %}{% filter translated('engine.release_remote_moved_summary', { base: inputs.base_branch, count: n }) %}origin/{{ inputs.base_branch }} got {{ n }} {{ 'change' if n == 1 else 'changes' }} while the suites ran.{% endfilter %}\n{{ moved }}{% endif %}"
     summary: |
       {% set release_name = steps.version.output.tag or inputs.version or ('The release' | translated('engine.release_ship_the_release')) %}{% set suites = ('the unit suite is green' | translated('engine.release_ship_suites_unit')) if inputs.e2e_suite == 'skip' else (('the suites are green' | translated('engine.release_ship_suites_all')) if steps.exploratory.output else ('both suites are green' | translated('engine.release_ship_suites_both'))) %}{% if inputs.mode and inputs.mode != 'local' %}{% if steps.fix.visits %}{% filter translated('engine.release_ship_what_after_remote', { release: release_name, suites: suites, base: inputs.base_branch, rounds: steps.fix.visits }) %}{{ release_name }}: {{ suites }} on origin/{{ inputs.base_branch }} as the run read it, after {{ steps.fix.visits }} fix round(s).{% endfilter %}{% else %}{% filter translated('engine.release_ship_what_remote', { release: release_name, suites: suites, base: inputs.base_branch }) %}{{ release_name }}: {{ suites }} on origin/{{ inputs.base_branch }} as the run read it.{% endfilter %}{% endif %}{% elif steps.fix.visits %}{% filter translated('engine.release_ship_what_after',{ release: release_name, suites: suites, base: inputs.base_branch, rounds: steps.fix.visits }) %}{{ release_name }}: {{ suites }} on the local {{ inputs.base_branch }} after {{ steps.fix.visits }} fix round(s).{% endfilter %}{% else %}{% filter translated('engine.release_ship_what', { release: release_name, suites: suites, base: inputs.base_branch }) %}{{ release_name }}: {{ suites }} on the local {{ inputs.base_branch }}.{% endfilter %}{% endif %}
       Unit: {{ steps.unit.output.message | one_line(160) }}
@@ -959,13 +959,14 @@ steps:
       Not on origin yet:
       {{ worktree_dir | git_commits('origin/' ~ inputs.base_branch) }}
       The release history's notes are in Code & Build › Releases: edit them there before you ship.{% if steps.notes.output.written %} The changelog section above is committed on `release-fix-{{ run_id }}`: to change it before it ships, Hold, commit your edit of {{ steps.notes.output.files | join(', ') }} on that branch and resume the run from this gate.{% endif %}
-      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}, open a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }} with exactly that commit (the run then waits: merge it and Try again){% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take exactly that commit up to {{ inputs.production_branch }} (never forced: a {{ inputs.production_branch }} changed by hand is said, not overwritten){% endif %} and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %} on {{ inputs.production_branch }}{% endif %}{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
-      {% if inputs.mode and inputs.mode != 'local' %}(Remote: the tested commit goes to origin/{{ inputs.base_branch }} from the run's own copy, never forced; the local {{ inputs.base_branch }} only moves by a fast-forward.{% if inputs.production_landing == 'pull_request' %} The run then waits for the team to approve the version's pull request and tags it once merged.{% endif %})
-      {% endif %}Test again: bring what origin/{{ inputs.base_branch }} got since into the release's branch and run the suites again; nothing is pushed now.
+      {% set branch_has = (['the version commit'] if steps.version.output.written else []).concat(['the release notes'] if steps.notes.output.written else []).concat(['the fix'] if (steps.fix.visits or steps.fix_tests.visits) else []) | join(' and ') %}Ship: {% if inputs.mode and inputs.mode != 'local' %}push the tested commit from the run's own copy to origin/{{ inputs.base_branch }} (never forced; the local {{ inputs.base_branch }} only moves by a fast-forward){% else %}{% if branch_has %}merge {{ branch_has }} into the local {{ inputs.base_branch }}, {% endif %}push the local {{ inputs.base_branch }} to origin{% endif %}{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}, open a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }} with exactly that commit ({% if inputs.mode and inputs.mode != 'local' %}the run then waits for the team's approval and sees the merge by itself{% else %}the run then waits: merge it and Try again{% endif %}){% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}, take exactly that commit up to {{ inputs.production_branch }} (never forced: a {{ inputs.production_branch }} changed by hand is said, not overwritten){% endif %} and tag it `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}`{% if inputs.production_branch and inputs.production_branch != inputs.base_branch %} on {{ inputs.production_branch }}{% endif %}{% if inputs.build_command %}, then run `{{ inputs.build_command }}`{% endif %}.
+      Test again: bring what origin/{{ inputs.base_branch }} got since into the release's branch and run the suites again; nothing is pushed now.
       Hold: end the run; nothing is pushed or tagged{% if branch_has %} (the branch keeps {{ branch_has }}: resume the run from this gate to ship it later){% endif %}.
     diff_base: "{{ inputs.base_branch }}"
     choices:
-      - { id: ship, label: Ship, label_key: engine.release_ship_ship, help: "{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}Pushes the local {{ inputs.base_branch }} and opens a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }}; once it is merged, Try again tags {{ inputs.production_branch }}.{% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the local {{ inputs.base_branch }}, takes that commit up to {{ inputs.production_branch }} and tags it there; the release's issues become Released.{% else %}Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.{% endif %}", help_key: "engine.release_ship_ship_help{{ ('_pull_request' if inputs.production_landing == 'pull_request' else '_production') if (inputs.production_branch and inputs.production_branch != inputs.base_branch) else '' }}", help_params: { base: "{{ inputs.base_branch }}", production: "{{ inputs.production_branch }}" } }
+      # #613: "Ship what was tested" when origin's work branch moved while the suites ran (the gate's remote_moved);
+      # Remote and Fork modes ship from the run's own copy (the `_remote` helps)
+      - { id: ship, label: "{{ 'Ship what was tested' if (worktree_dir | git_count_only_on('origin/' ~ inputs.base_branch, vars.origin_at)) else 'Ship' }}", label_key: "engine.release_ship_{{ 'what_was_tested' if (worktree_dir | git_count_only_on('origin/' ~ inputs.base_branch, vars.origin_at)) else 'ship' }}", help: "{% if inputs.mode and inputs.mode != 'local' %}{% if inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}Pushes the tested commit from the run's own copy and opens the version's pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }}; the run waits for the team's approval and tags {{ inputs.production_branch }} once it is merged.{% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the tested commit from the run's own copy to origin/{{ inputs.base_branch }}, takes it up to {{ inputs.production_branch }} and tags it there; the local {{ inputs.base_branch }} only moves by a fast-forward.{% else %}Pushes the tested commit from the run's own copy to origin/{{ inputs.base_branch }}, never forced, and tags it; the local {{ inputs.base_branch }} only moves by a fast-forward.{% endif %}{% elif inputs.production_branch and inputs.production_branch != inputs.base_branch and inputs.production_landing == 'pull_request' %}Pushes the local {{ inputs.base_branch }} and opens a pull request from {{ inputs.base_branch }} to {{ inputs.production_branch }}; once it is merged, Try again tags {{ inputs.production_branch }}.{% elif inputs.production_branch and inputs.production_branch != inputs.base_branch %}Pushes the local {{ inputs.base_branch }}, takes that commit up to {{ inputs.production_branch }} and tags it there; the release's issues become Released.{% else %}Pushes the local {{ inputs.base_branch }} to origin and tags it; the release's issues become Released.{% endif %}", help_key: "engine.release_ship_ship_help{{ ('_pull_request' if inputs.production_landing == 'pull_request' else '_production') if (inputs.production_branch and inputs.production_branch != inputs.base_branch) else '' }}{{ '_remote' if (inputs.mode and inputs.mode != 'local') else '' }}", help_params: { base: "{{ inputs.base_branch }}", production: "{{ inputs.production_branch }}" } }
       - { id: test_again, label: "Test again", label_key: engine.release_ship_test_again, help: "Brings what origin got since into the release's branch and runs the suites again; nothing is pushed now.", help_key: engine.release_ship_test_again_help }
       - { id: hold, label: Hold, label_key: releases.hold, help: "Ends the run: nothing is pushed or tagged. Stages after the roadmap's cut line keep waiting.", help_key: engine.release_ship_hold_help }
     transitions:
@@ -1063,6 +1064,8 @@ steps:
     type: pr_monitor
     display: Waiting for the approval
     target: "{{ release.pr_url }}"
+    # the team approves and merges the version: never the project's auto-merge (nor its squash)
+    auto_merge: false
     transitions:
       - when: "output.state == 'merged' and inputs.release_ci == 'wait'"
         ship: *ship
@@ -1120,7 +1123,6 @@ steps:
       required: [ci_status]
       properties:
         ci_status:   { type: string, enum: [pending, failed, success] }
-        run_url:     { type: string }
         failure_log: { type: string }
     transitions:
       - when: "output.ci_status == 'success'"
@@ -1135,10 +1137,12 @@ steps:
     type: human_approval
     recommend: "reject: {% filter translated('engine.release_release_ci_failed_recommend') %}the release CI is red; the tag stays unpublished.{% endfilter %}"
     kind: escalation   # the supervisor on call tries first
+    # #613: the tag's CI run read from the platform when the gate opens (release.ci_run), never the agent's answer
+    ci_run: "{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}"
     summary: "{% filter translated('engine.gate_release_ci_failed_summary', { tag: steps.version.output.tag or inputs.version or ('release-' ~ run_id) }) %}The release CI of {{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }} did not pass.{% endfilter %}"
     message: |
       The release CI for `{{ steps.version.output.tag or inputs.version or ('release-' ~ run_id) }}` did not pass (status: {{ steps.release_ci.output.ci_status }}).
-      {% if steps.release_ci.output.run_url %}Run: {{ steps.release_ci.output.run_url }}
+      {% if release.ci_run and release.ci_run.url %}Run: {{ release.ci_run.url }}{% if release.ci_run.conclusion or release.ci_run.status %} ({{ release.ci_run.conclusion or release.ci_run.status }}){% endif %}
       {% endif %}Last error: {{ steps.release_ci.output.failure_log or '(none reported)' }}
       Approve: check the release CI again (after a re-run). Reject: end the run as failed (the tag stays on the remote).
     transitions:

@@ -299,8 +299,7 @@ module.exports = (ctx) => {
     if (!branches.twoBranches) return null;
     const up = await releases.whatGoesUp({ repo: project.folder, work: base, production: branches.production, fetch: false }).catch(() => null);
     if (!up) return null;
-    const saved = (() => { try { return JSON.parse(fs.readFileSync(path.join(ctx.ws.backlog, `${project.id}.json`), 'utf8')); } catch { return null; } })();
-    const titles = new Map((saved?.issues || []).map((i) => [Number(i.number), i.title || '']));
+    const titles = new Map((backlog.readBacklog(ctx.ws.backlog, project.id)?.issues || []).map((i) => [Number(i.number), i.title || '']));
     return { commits: up.commits, issues: up.issues.map((n) => ({ number: n, title: titles.get(n) || '' })) };
   }
 
