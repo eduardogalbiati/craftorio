@@ -722,9 +722,9 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     if (ready) { checkPush(p.id).catch(() => {}); if (p.onboarding.finished) startReadings(p.id, { quiet: true }); else startFree(p.id); }
   }
 
-  // #741: the wizard's state saved with the project (its step, the picks, finished kept)
+  // #741: the wizard's state saved with the project (its step, the picks, finished kept); #606: SAVED_STEPS has the import's
   function saveWizard(projectId, /** @type {{ step?: string, picks?: any }} */ { step, picks } = {}) {
-    if (!OnboardingModel.STEPS.some((x) => x.id === step)) throw clientError(`The wizard step must be one of: ${OnboardingModel.STEPS.map((x) => x.id).join(', ')}.`);
+    if (!OnboardingModel.SAVED_STEPS.includes(String(step))) throw clientError(`The wizard step must be one of: ${OnboardingModel.SAVED_STEPS.join(', ')}.`);
     const p = projectOf(projectId);
     if (!p) throw clientError(`No onboarding runs for the project ${projectId}.`);
     projects.updateProject(projectsDir, projectId, { onboarding: { step, picks: picks && typeof picks === 'object' ? picks : {}, finished: p.onboarding?.finished === true } });

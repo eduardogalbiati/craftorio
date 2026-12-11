@@ -55,8 +55,8 @@ module.exports = (ctx) => [
   // #30: the clone's dependencies (state.deps missing): runs npm ci there, --ignore-scripts under the project's setting
   { channel: 'onboarding:install-deps', method: 'installOnboardingDeps', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: (opts) => ctx.onboardingInstallDeps(opts) },
   // #741: the wizard's step and the owner's picks, saved with the project on every change (an onboarding left
-  // before Finish resumes there); Finish marks it finished
-  { channel: 'onboarding:save-wizard', method: 'saveOnboardingWizard', params: 'data', schema: { params: args({ projectId: PROJECT_ID, step: text(20, 'The wizard step: start, repository, analysis or review.'), picks: described(OBJECT, 'The owner\'s picks, kept as given.') }, ['projectId', 'step']), result: OBJECT }, fn: (data) => ctx.onboardingSaveWizard(data) },
+  // before Finish resumes there); Finish marks it finished. #606: the new import saves its own steps (reading, understood)
+  { channel: 'onboarding:save-wizard', method: 'saveOnboardingWizard', params: 'data', schema: { params: args({ projectId: PROJECT_ID, step: text(20, 'The wizard step: start, repository, analysis or review; the new import\'s reading or understood.'),picks: described(OBJECT, 'The owner\'s picks, kept as given.') }, ['projectId', 'step']), result: OBJECT }, fn: (data) => ctx.onboardingSaveWizard(data) },
   { channel: 'onboarding:finish', method: 'finishOnboarding', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: (opts) => ctx.onboardingFinish(opts) },
   { event: 'onboarding:changed', method: 'onOnboardingChanged' },
 ];

@@ -110,9 +110,9 @@ test('#217 e2e-suites.json gives each suite its folder, which holds its feature 
   const suites = readSuites();
   // the 24 screen suites of #217, five of them split by #221 into 23 sub-suites and three more by #223
   // into 6 (so 16 + 29), and shell/exploratory (#222, run only at release); the ids are checked in
-  // test/e2e-inventory.test.js
-  assert.equal(suites.length, 46);
-  assert.equal(suites.filter((s) => s.parent).length, 29);
+  // test/e2e-inventory.test.js; #606 adds build/project-wizard-import (a sub-suite of project-wizard)
+  assert.equal(suites.length, 47);
+  assert.equal(suites.filter((s) => s.parent).length, 30);
   for (const s of suites) {
     const id = `${s.front}/${s.suite}`;
     assert.equal(s.folder, expectedFolder(s), `${id}: folder`);

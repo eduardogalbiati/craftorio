@@ -1,0 +1,367 @@
+/* global esc, t */
+// @ts-check
+// #606: the markup of the new full-screen project import's screens (project-import.js holds the state and the events).
+// window.ProjectImportScreens({ canNext, cur, folder, newFolder, repos, terminal }) gives the import, over its state (`cur()`):
+// - header(): the <header> bar: import-back (aria-label), "New project" and the project's name once known,
+//   import-later ("Continue later", from the reading on, once the project exists);
+// - choose(): the GitHub / GitLab pills (import-provider-<id>, the picked one aria-pressed; GitHub first: the registry's
+//   order), #import-repo-filter over the slot #import-repo-slot (repoList()), #import-url + import-url-continue (any
+//   git address), import-error (the refusal in the interface language, git's own line under it), the notice of a
+//   project that exists already, import-use-folder and import-new-empty. A new project (cur().mode 'new') shows its
+//   name #import-name, the slot #import-name-note (nameNote(): the folder and import-name-taken) and #import-actions;
+// - repoList(): import-repo-list, one import-repo button per repository of the picked provider whose owner/name holds
+//   the filter (project-wizard-repos.js filterQuery: a pasted address keeps only that repository), data-repo =
+//   owner/name; a repository already in Craftorio is data-taken="true", disabled, "already in Craftorio";
+// - folder(): #import-folder-path (typed, or Choose…), import-folder-state data-state = git | no-git | missing with the
+//   engine's sentence (project-wizard-folder.js), #import-name and #import-actions;
+// - actions(): the slot #import-actions: import-continue ("Continue" for a folder, "Create project" for a new one),
+//   disabled until it can go on;
+// - reading(): the Oracle (import-oracle: its face and introduction), import-clone-progress (data-status = the clone
+//   job's status) with the terminal toggle import-terminal (project-wizard-terminal.js), the fork offer (import-fork)
+//   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
+//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), import-no-ai, import-next;
+// - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
+//   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
+//   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
+// Uses app.js globals (esc, t), window.OnboardingModel, window.Platforms, window.Robots and window.Icons.
+
+(function () {
+  // the engine's folder states (project-wizard-folder.js) as the import says them
+  /** @type {Record<string, string>} */
+  const FOLDER_STATES = { 'empty-repository': 'no-git', missing: 'missing', plain: 'no-git', repository: 'git', unreadable: 'missing' };
+  // a refused import's cause (the engine's code) in the interface language
+  /** @type {Record<string, string>} */
+  const ERRORS = {
+    'folder-too-large': 'project_import.error_folder_too_large',
+    'not-a-git-repo': 'project_import.error_not_a_git_repo',
+    'repo-no-access': 'project_import.error_repo_no_access',
+    'repo-not-found': 'project_import.error_repo_not_found',
+  };
+  // the #599 facts (packages/engine/domains/project/import-readings.js FACT_READING) by name
+  /** @type {Record<string, string>} */
+  const FACTS = {
+    baseBranch: 'project_import.fact_base_branch',
+    ci: 'project_import.fact_ci',
+    history: 'project_import.fact_history',
+    landing: 'project_import.fact_landing',
+    mainPublishes: 'project_import.fact_main_publishes',
+    people: 'project_import.fact_people',
+    rc: 'project_import.fact_rc',
+    releaseBranch: 'project_import.fact_release_branch',
+    releaseBranches: 'project_import.fact_release_branches',
+    sensitive: 'project_import.fact_sensitive',
+    tagPublishes: 'project_import.fact_tag_publishes',
+    testBranch: 'project_import.fact_test_branch',
+    tests: 'project_import.fact_tests',
+    versions: 'project_import.fact_versions',
+  };
+  const AI_JOBS = ['profile', 'projectMap'];
+  const MAX_REPOS = 8;
+
+  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, newFolder: any, repos: any, terminal: any }} deps */
+  window.ProjectImportScreens = function ({ canNext, cur, folder, newFolder, repos, terminal }) {
+    const M = window.OnboardingModel;
+    const icon = (/** @type {string} */ name) => window.Icons.icon(name);
+    const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
+    const platformById = (/** @type {string} */ id) => window.Platforms?.findPlatform?.(id) || null;
+    const providers = () => (window.Platforms?.PLATFORMS || []).filter((/** @type {any} */ p) => p.cli).map((/** @type {any} */ p) => p.id);
+    const factLabel = (/** @type {string} */ key) => (FACTS[key] ? t(FACTS[key]) : key);
+    const job = (/** @type {string} */ id) => cur().onboarding?.jobs?.[id] || {};
+
+    /** a fact's value as words: yes / no, lists joined @param {any} v @returns {string} */
+    function valueText(v) {
+      if (v === true) return t('project_import.value_yes');
+      if (v === false) return t('project_import.value_no');
+      if (Array.isArray(v)) return v.length ? v.map(valueText).join(', ') : t('project_import.value_none');
+      if (v && typeof v === 'object') return Object.values(v).map(valueText).join(', ');
+      return v === null || v === undefined || v === '' ? t('project_import.value_none') : String(v);
+    }
+
+    /** the facts of the readings done, one per key, in the readings' order @param {any} o */
+    function factsOf(o) {
+      const seen = new Set();
+      const out = [];
+      for (const r of Object.values(o?.readings || {})) {
+        if (r?.status !== 'done' || !Array.isArray(r.facts)) continue;
+        for (const f of r.facts) if (f?.key && !seen.has(f.key)) { seen.add(f.key); out.push(f); }
+      }
+      return out;
+    }
+
+    /** the AI's failed job (no AI CLI, or it failed), or null @param {any} o */
+    const aiFailure = (o) => AI_JOBS.map((id) => o?.jobs?.[id]).find((j) => j?.status === 'failed') || null;
+
+    // ---- the header ------------------------------------------------------------------------------------------------
+
+    function header() {
+      const c = cur();
+      const name = String(c.model.name || '').trim();
+      const later = c.projectId && ['reading', 'understood'].includes(c.screen);
+      return `<header class="pi-header">
+          <button type="button" class="btn ghost pi-back" data-act="back" data-testid="import-back" aria-label="${esc(t('project_import.back'))}">${icon('arrow-left')}</button>
+          <p class="pi-crumb"><span class="muted">${esc(t('project_import.title'))}</span>${name ? `<span class="muted" aria-hidden="true">/</span><strong class="text-cut" title="${esc(name)}">${esc(name)}</strong>` : ''}</p>
+          ${later ? `<button type="button" class="btn ghost" data-act="later" data-testid="import-later">${esc(t('project_import.later'))}</button>` : ''}
+        </header>`;
+    }
+
+    const title = (/** @type {string} */ text) => `<h1 id="project-import-title" class="pi-title" tabindex="-1">${esc(text)}</h1>`;
+
+    // ---- choose ----------------------------------------------------------------------------------------------------
+
+    /** a refused import (no project made), in the interface language, git's own line under it */
+    function errorBlock() {
+      const e = cur().error;
+      if (!e) return '';
+      return `<div class="pi-note error" data-testid="import-error" role="alert">
+          <strong>${esc(t(ERRORS[e.code] || 'project_import.error_failed'))}</strong>
+          ${e.reason ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : ''}
+        </div>`;
+    }
+
+    function existsBlock() {
+      const c = cur();
+      if (!c.exists) return '';
+      return `<div class="pi-note" data-testid="import-exists" role="status">
+          <strong>${esc(t('project_import.exists', { name: c.model.name || c.exists }))}</strong>
+          <div class="pi-actions-row"><button type="button" class="btn" data-act="open-existing" data-project="${esc(c.exists)}">${esc(t('project_import.open_existing'))}</button></div>
+        </div>`;
+    }
+
+    function choose() {
+      const c = cur();
+      if (c.mode === 'new') return newProject();
+      const off = c.busy ? ' disabled' : '';
+      const pill = (/** @type {string} */ id) => `<button type="button" class="pi-pill${c.provider === id ? ' active' : ''}" data-act="provider" data-provider="${esc(id)}" data-testid="import-provider-${esc(id)}" aria-pressed="${c.provider === id}">${esc(platformById(id)?.label || id)}</button>`;
+      return `<div class="pi-column pi-centered">
+          ${title(t('project_import.choose_title'))}
+          <p class="muted pi-line">${esc(t('project_import.choose_line'))}</p>
+          <div class="pi-pills" role="group" aria-label="${esc(t('project_import.provider_label'))}">${providers().map(pill).join('')}</div>
+          <label class="pi-field"><span>${esc(t('project_import.filter_label'))}</span>
+            <input id="import-repo-filter" data-testid="import-repo-filter" type="search" autocomplete="off" value="${esc(c.filter)}" placeholder="${esc(t('project_import.filter_placeholder'))}"></label>
+          <div id="import-repo-slot" class="pi-repo-slot"></div>
+          <div class="pi-field"><label for="import-url">${esc(t('project_import.url_label'))}</label>
+            <div class="pi-inline"><input id="import-url" data-testid="import-url" type="text" autocomplete="off" spellcheck="false" value="${esc(c.url)}" placeholder="${esc(t('project_import.url_placeholder'))}">
+              <button type="button" class="btn" data-act="url-continue" data-testid="import-url-continue"${off}>${c.busy ? SPINNER : ''}${esc(t('project_import.url_continue'))}</button></div></div>
+          ${errorBlock()}${existsBlock()}
+          <div class="pi-quiet">
+            <button type="button" class="link-btn" data-act="use-folder" data-testid="import-use-folder"${off}>${icon('folder')} ${esc(t('project_import.folder_title'))}</button>
+            <button type="button" class="link-btn" data-act="new-empty" data-testid="import-new-empty"${off}>${icon('plus')} ${esc(t('project_import.new_empty'))}</button>
+          </div>
+        </div>`;
+    }
+
+    function repoList() {
+      const c = cur();
+      const provider = c.provider;
+      const account = (c.accounts || []).find((/** @type {any} */ a) => a.provider === provider);
+      const mine = c.repos[provider];
+      if (!Array.isArray(mine)) {
+        if (c.accounts && !account?.signedIn) return `<p class="muted small" data-testid="import-repos-signed-out">${esc(t('project_import.repos_signed_out', { cli: platformById(provider)?.cli || provider }))}</p>`;
+        return `<p class="muted small" role="status">${SPINNER} ${esc(t('project_import.repos_loading'))}</p>`;
+      }
+      const text = String(c.filter || '').trim();
+      const query = repos.filterQuery(text);
+      const all = query === null ? [] : mine.filter((/** @type {any} */ r) => String(r.name || '').toLowerCase().includes(query));
+      if (!all.length) return text ? `<p class="muted small" data-testid="import-repo-none">${esc(t('project_import.repos_none'))}</p>` : '';
+      const host = platformById(provider)?.host || '';
+      const named = (/** @type {string} */ name) => { const cut = name.lastIndexOf('/'); return `<span class="muted">${esc(name.slice(0, cut + 1))}</span>${esc(name.slice(cut + 1))}`; };
+      const item = (/** @type {any} */ r) => {
+        const name = String(r.name || '');
+        const taken = c.takenRepos.has(`${host}/${name}`.toLowerCase());
+        const meta = taken ? t('project_import.already_in_craftorio')
+          : [t(r.private ? 'onboarding.repo_private' : 'onboarding.repo_public'), repos.updatedAgo(r.updatedAt)].filter(Boolean).join(' · ');
+        return `<li><button type="button" class="pi-repo" data-act="pick-repo" data-repo="${esc(name)}" data-testid="import-repo"${taken ? ' data-taken="true" disabled aria-disabled="true"' : ''}${c.busy ? ' disabled' : ''}>
+            <span class="pi-repo-name text-cut" title="${esc(name)}">${named(name)}</span><span class="muted small${taken ? ' pi-taken' : ''}">${esc(meta)}</span></button></li>`;
+      };
+      const more = all.length > MAX_REPOS ? `<p class="muted small">${esc(t('project_import.repos_more', { n: all.length - MAX_REPOS }))}</p>` : '';
+      return `<ul class="pi-repos" data-testid="import-repo-list" aria-label="${esc(t('project_import.filter_label'))}">${all.slice(0, MAX_REPOS).map(item).join('')}</ul>${more}`;
+    }
+
+    function newProject() {
+      const c = cur();
+      return `<div class="pi-column pi-centered">
+          ${title(t('project_import.new_title'))}
+          <p class="muted pi-line">${esc(t('project_import.new_line'))}</p>
+          <label class="pi-field"><span>${esc(t('onboarding.name_label'))}</span>
+            <input id="import-name" data-testid="import-name" type="text" autocomplete="off" value="${esc(c.model.name)}" aria-describedby="import-name-note"></label>
+          <div id="import-name-note" class="pi-name-note"></div>
+          ${errorBlock()}
+          <div id="import-actions" class="pi-actions"></div>
+        </div>`;
+    }
+
+    /** the new project's folder and, when a project or the engine holds it, import-name-taken */
+    function nameNote() {
+      if (cur().mode !== 'new') return '';
+      const taken = newFolder.taken();
+      return `<p class="mono small muted text-cut" title="${esc(newFolder.path())}">${esc(newFolder.path())}</p>${
+        taken ? `<p class="error small" data-testid="import-name-taken" role="alert">${esc(newFolder.takenText())}</p>` : ''}`;
+    }
+
+    // ---- folder ----------------------------------------------------------------------------------------------------
+
+    function folderState() {
+      const s = folder.state();
+      if (!cur().folderPath.trim() || s === 'unknown') return `<p class="muted small">${esc(t('project_import.folder_line'))}</p>`;
+      if (s === 'reading') return `<p class="muted small" role="status">${SPINNER} ${esc(t('onboarding.folder_state_reading'))}</p>`;
+      return `<p class="pi-folder-state small" data-testid="import-folder-state" data-state="${esc(FOLDER_STATES[s] || s)}" role="status">${esc(t(folder.stateKey(s)))}</p>`;
+    }
+
+    function folderScreen() {
+      const c = cur();
+      return `<div class="pi-column pi-centered">
+          ${title(t('project_import.folder_title'))}
+          <div class="pi-field"><label for="import-folder-path">${esc(t('project_import.folder_label'))}</label>
+            <div class="pi-inline"><input id="import-folder-path" data-testid="import-folder-path" type="text" autocomplete="off" spellcheck="false" value="${esc(c.folderPath)}" placeholder="${esc(t('project_import.folder_placeholder'))}">
+              <button type="button" class="btn" data-act="pick-folder" data-testid="import-pick-folder">${esc(t('project_import.folder_choose'))}</button></div>
+            ${folderState()}</div>
+          <label class="pi-field"><span>${esc(t('onboarding.name_label'))}</span>
+            <input id="import-name" data-testid="import-name" type="text" autocomplete="off" value="${esc(c.model.name)}"></label>
+          ${errorBlock()}${existsBlock()}
+          <div id="import-actions" class="pi-actions"></div>
+        </div>`;
+    }
+
+    /** @param {boolean} can */
+    function actions(can) {
+      const c = cur();
+      const label = c.mode === 'new' ? 'project_import.create' : 'project_import.continue';
+      return `<button type="button" class="btn primary pi-primary" data-act="continue" data-testid="import-continue"${can ? '' : ' disabled'}>${c.busy ? SPINNER : ''}${esc(t(label))}</button>`;
+    }
+
+    // ---- reading ---------------------------------------------------------------------------------------------------
+
+    function oracle() {
+      const face = window.Robots?.svg ? window.Robots.svg('oracle', 'idle', { bubble: false, plaque: '' }) : '';
+      return `<aside class="pi-oracle" data-testid="import-oracle" aria-label="${esc(t('project_import.oracle_label'))}">
+          <span class="oracle-avatar pi-face" aria-hidden="true">${face}</span>
+          <p class="pi-bubble">${esc(t('project_import.oracle_intro'))}</p>
+        </aside>`;
+    }
+
+    function noAi() {
+      const j = aiFailure(cur().onboarding);
+      if (!j) return '';
+      const why = M.jobFailure(j, t('onboarding.no_reason'));
+      return `<div class="pi-note" data-testid="import-no-ai" role="status"><strong>${esc(t('project_import.no_ai'))}</strong><p class="muted small">${esc(t(why.key, why.params))}</p></div>`;
+    }
+
+    // #738: a repository the person cannot push to: a fork, or working locally
+    function forkOffer() {
+      const o = cur().onboarding;
+      if (!M.forkPending(o)) return '';
+      const off = cur().busy ? ' disabled' : '';
+      const failed = o.fork.status === 'failed' ? `<p class="small">${esc(t('onboarding.fork_failed', { error: o.fork.reason || t('onboarding.no_reason') }))}</p>` : '';
+      return `<div class="pi-note warn" data-testid="import-fork">
+          <strong>${esc(t('onboarding.fork_notice', { repo: o.fork.repo || '' }))}</strong>${failed}
+          <div class="pi-actions-row"><button type="button" class="btn primary" data-act="fork-create" data-testid="import-create-fork"${off}>${esc(t('onboarding.fork_create'))}</button>
+            <button type="button" class="btn" data-act="work-locally" data-testid="import-work-locally"${off}>${esc(t('onboarding.fork_work_locally'))}</button></div>
+        </div>`;
+    }
+
+    // #79 / #198: the clone cannot push; Switch to SSH when its SSH address can
+    function pushWarning() {
+      const check = cur().onboarding?.pushCheck;
+      if (!check || check.ok !== false) return '';
+      const off = cur().busy || check.status === 'fixing' ? ' disabled' : '';
+      const command = check.setupGit?.command || '';
+      const fix = check.fixKey ? window.I18n.translated(check.fixKey, check.fix || '', check.fixParams || {}) : check.fix || '';
+      const buttons = [
+        command ? `<button type="button" class="btn" data-act="push-fix" data-testid="import-push-fix"${off}>${esc(t('onboarding.push_fix', { command }))}</button>` : '',
+        check.switchToSsh?.url ? `<button type="button" class="btn primary" data-act="push-switch-ssh" data-testid="import-switch-ssh" title="${esc(check.switchToSsh.url)}"${off}>${esc(t('onboarding.push_switch_ssh'))}</button>` : '',
+      ].join('');
+      return `<div class="pi-note warn" data-testid="import-push-warning" role="alert">
+          <strong>${esc(t('onboarding.push_notice'))}</strong>
+          ${fix ? `<p class="small">${esc(fix)}</p>` : ''}
+          ${buttons ? `<div class="pi-actions-row">${buttons}</div>` : ''}
+        </div>`;
+    }
+
+    function cloneProgress() {
+      const c = cur();
+      const o = c.onboarding;
+      const status = job('clone').status || 'waiting';
+      const name = c.model.name || '';
+      const failed = o?.status === 'failed';
+      const key = failed ? 'project_import.clone_failed' : status === 'running' ? 'project_import.clone_running'
+        : ['done', 'skipped'].includes(status) ? 'project_import.clone_done' : 'project_import.clone_waiting';
+      const mark = failed ? icon('circle-alert') : status === 'running' || status === 'waiting' ? SPINNER : icon('check');
+      const retry = failed ? `<p class="mono small muted text-cut" title="${esc(o.reason || '')}">${esc(o.reason || '')}</p>
+          <div class="pi-actions-row"><button type="button" class="btn" data-act="retry" data-testid="import-retry">${esc(t('project_import.retry'))}</button></div>` : '';
+      return `<div class="pi-clone" data-testid="import-clone-progress" data-status="${esc(failed ? 'failed' : status)}">
+          <p class="pi-clone-line">${mark}<span>${esc(t(key, { name }))}</span></p>${retry}
+          ${terminal.html()}
+        </div>`;
+    }
+
+    function reading() {
+      const c = cur();
+      const o = c.onboarding;
+      const readings = Object.values(o?.readings || {});
+      const n = readings.filter((/** @type {any} */ r) => ['done', 'failed'].includes(r?.status)).length;
+      const facts = factsOf(o).map((f) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
+            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(valueText(f.value))}</strong>
+            <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
+      return `<div class="pi-two">
+          <div class="pi-column">
+            ${title(t('project_import.reading_title', { name: c.model.name || '' }))}
+            ${forkOffer()}${pushWarning()}
+            ${cloneProgress()}
+            <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
+            <ul class="pi-facts" aria-live="polite">${facts}</ul>
+            ${noAi()}
+            <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
+          </div>
+          ${oracle()}
+        </div>`;
+    }
+
+    // ---- understood ------------------------------------------------------------------------------------------------
+
+    /** @param {{ key: string, value: any, where?: string }} f */
+    function line(f) {
+      const c = cur();
+      const corrected = Object.prototype.hasOwnProperty.call(c.corrections, f.key);
+      const label = factLabel(f.key);
+      const head = `<span class="pi-line-label">${esc(label)}</span>`;
+      if (c.correcting?.key === f.key) {
+        return `<li class="pi-understood editing" data-testid="import-understood-line" data-key="${esc(f.key)}">${head}
+            <span class="pi-inline"><input id="import-correct-input" data-testid="import-correct-input" type="text" autocomplete="off" value="${esc(c.correcting.text)}" aria-label="${esc(label)}">
+              <button type="button" class="btn primary sm" data-act="correct-done" data-testid="import-correct-done">${esc(t('project_import.correct_done'))}</button>
+              <button type="button" class="btn ghost sm" data-act="correct-cancel" data-testid="import-correct-cancel">${esc(t('project_import.correct_cancel'))}</button></span></li>`;
+      }
+      const value = corrected ? c.corrections[f.key] : valueText(f.value);
+      const source = corrected ? `<span class="badge" data-testid="import-corrected">${esc(t('project_import.corrected'))}</span>`
+        : `<span class="muted small">${esc(t('project_import.seen_in'))} <code>${esc(String(f.where || ''))}</code></span>`;
+      return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>${head}
+          <strong class="pi-line-value">${esc(value)}</strong>${source}
+          <button type="button" class="link-btn small" data-act="correct" data-key="${esc(f.key)}" data-testid="import-correct">${esc(t('project_import.correct'))}</button></li>`;
+    }
+
+    // #142: the repository's own workflows, to review and accept (Workflows › Definitions at the first one not accepted)
+    function workflowsLine() {
+      const entries = M.repoWorkflowEntries(cur().repoWorkflows);
+      if (!entries.length) return '';
+      const waiting = entries.find((/** @type {any} */ e) => !e.accepted);
+      const names = entries.map(M.repoWorkflowName).filter(Boolean).join(', ');
+      const act = waiting ? `<button type="button" class="btn sm" data-act="review-accept" data-file="${esc(waiting.file || '')}" data-testid="import-accept-repo-workflows">${esc(t('onboarding.review_and_accept'))}</button>`
+        : `<span class="badge">${esc(t('project_import.workflows_accepted'))}</span>`;
+      return `<li class="pi-understood" data-testid="import-understood-line" data-key="workflows"><span class="pi-line-label">${esc(t('project_import.fact_workflows'))}</span>
+          <strong class="pi-line-value text-cut" title="${esc(names)}">${esc(names)}</strong>${act}</li>`;
+    }
+
+    function understood() {
+      const c = cur();
+      const lines = factsOf(c.onboarding).map(line).join('') + workflowsLine();
+      return `<div class="pi-column pi-centered">
+          ${title(t('project_import.understood_title'))}
+          <p class="muted pi-line">${esc(t('project_import.understood_line'))}</p>
+          ${noAi()}
+          ${lines ? `<ul class="pi-lines">${lines}</ul>` : `<p class="muted" data-testid="import-understood-empty">${esc(t('project_import.nothing_read'))}</p>`}
+          <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="confirm" data-testid="import-confirm"${c.busy ? ' disabled' : ''}>${esc(t('project_import.confirm'))}</button></div>
+        </div>`;
+    }
+
+    return { actions, choose, folder: folderScreen, header, nameNote, reading, repoList, understood };
+  };
+})();
