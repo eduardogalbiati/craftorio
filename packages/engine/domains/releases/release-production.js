@@ -13,7 +13,9 @@
 //   once it landed. A restart finds production already there and only tags; a second call does nothing;
 // - shipVersion: the release workflow's Ship (release-machine.js): divergence and tag checked first, the local work
 //   branch pushed, then shipToProduction (`landing` pull_request: by pull request; code `pull_request` with its URL);
-// - openProductionPullRequest: that pull request, opened with the platform's CLI (requestCreateCommand);
+// - openProductionPullRequest: that pull request, opened with the platform's CLI (requestCreateCommand), a draft
+//   (#621) the run marks ready once its checks passed (engine/run/pr-draft.js watchVersionDraft); a repository with
+//   no draft gets it ready (`drafts_unavailable`), said in shipVersion's message;
 // - bringBack: an urgent fix landed on production merged into the work branch on origin (mergeCommit, no checkout),
 //   pushed as a fast-forward, never forced;
 // - bringFix: a Local hotfix merged into the local production branch brought to the local work branch (mergeCommit,
@@ -245,19 +247,27 @@ const PR_URL_RE = /\/(pull|merge_requests)\/\d+/;
  * Opens the version's pull request (GitHub) or merge request (GitLab) with the platform's CLI, in the clone; one that
  * is open already is reused (the CLI names it in its refusal).
  * @param {{ repo: string, head: string, base: string, title: string, body?: string }} o
- * @returns {Promise<{ url: string }>}
+ * @returns {Promise<{ url: string, drafts_unavailable?: true }>}
  */
 async function openProductionPullRequest({ repo, head, base, title, body = '' }) {
   const origin = await tryGit(['remote', 'get-url', 'origin'], repo);
   const platform = platformOfRepoUrl(origin) || findPlatform((parseRepoUrl(origin)?.host || '').split('.').find((p) => findPlatform(p)));
   if (!platform?.requestCreateCommand) throw fail(`The platform of origin is unknown: open a pull request from ${head} to ${base} by hand, merge it, then ship again.`, 'pull_request_failed');
-  const c = platform.requestCreateCommand({ head, base, title, body: body || `${title}: ${head} up to ${base} (Craftorio).` });
-  const r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  const pr = { head, base, title, body: body || `${title}: ${head} up to ${base} (Craftorio).` };
+  // #621: opened as a draft; where the repository has no draft (draftsUnavailable) it opens ready (the release's own
+  // suites ran whole on this commit before Ship)
+  let c = platform.requestCreateCommand(pr);
+  let r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  const noDrafts = r.exit_code !== 0 && !!platform.draftsUnavailable?.(String(r.output || ''));
+  if (noDrafts) {
+    c = platform.requestCreateCommand({ ...pr, draft: false });
+    r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  }
   // a refusal only counts when it names a pull or merge request (one already open); any other link is not one
   const urls = String(r.output || '').match(URL_RE) || [];
   const url = (r.exit_code === 0 ? urls : urls.filter((u) => PR_URL_RE.test(u))).pop();
   if (!url) throw fail(`Could not open the pull request from ${head} to ${base}: ${String(r.output || `${c.cli} exited with ${r.exit_code}`).trim().slice(0, 400)}`, 'pull_request_failed');
-  return { url };
+  return { url, ...(noDrafts ? { drafts_unavailable: /** @type {true} */ (true) } : {}) };
 }
 
 // Before anything goes out (shipVersion, shipRemoteVersion): production changed by hand (code `diverged`) or a tag
@@ -343,7 +353,8 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
   const out = await shipToProduction({ repo, work: base, production, tag, expect: local, method, openPullRequest, body });
   if (out.pullRequest) {
     const url = out.pullRequest.url || '';
-    throw fail(`${out.why ? `origin refused the push to ${production} (protected): ` : ''}the version waits for its pull request from ${base} to ${production}${url ? `: ${url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed. ${base} is pushed; nothing was tagged.`, 'pull_request', { url });
+    const draft = out.pullRequest.drafts_unavailable ? 'The repository has no draft pull requests: it opened ready for review.' : 'It is a draft until its checks pass; the run then marks it ready for review.';
+    throw fail(`${out.why ? `origin refused the push to ${production} (protected): ` : ''}the version waits for its pull request from ${base} to ${production}${url ? `: ${url}` : ''}. ${draft} Merge it once it is ready, then Try again: the tag goes on ${production} once it landed. ${base} is pushed; nothing was tagged.`, 'pull_request', { url });
   }
   return { tag: out.tag, base, production, commit: out.commit, pushed: !!pushed.pushed, landed: out.landed, resumed: out.resumed, commits: pushed.commits || [], issues: pushed.issues || [] };
 }

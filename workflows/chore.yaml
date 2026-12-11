@@ -593,6 +593,31 @@ steps:
   - id: stack_follow
     fragment: pr-pipeline
     agent: ci_pusher
+  # #621: the whole suite here, when the repository has no draft pull requests
+  - id: whole_suite
+    fragment: pr-pipeline
+    # no clean_history here: straight back to the step that opens the pull request
+    transitions:
+      - when: "output.status in ['pass', 'not_run'] and inputs.ci != 'pr+release'"
+        goto: pr_open
+        set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else '' }}" }
+      - when: "output.status in ['pass', 'not_run']"
+        goto: ci
+        set: { tested: "{{ ('no test command' if output.no_command else 'no tests') if output.status == 'not_run' else '' }}" }
+      # fixed here, never through develop: its suite step would send a tests_where ci run on with the whole suite red
+      - when: "output.status == 'fail' and output.failure_kind != 'environment'"
+        delegate:
+          agent: developer
+          prompt: |
+            The repository has no draft pull requests, so the project's whole suite ran on this computer before the pull request opens; it fails on branch `{{ steps.develop.output.branch }}`:
+            {{ output | suite_failures }}
+            The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
+            Fix it on the branch, run only the failing tests, commit without pushing, and report the commit hash.
+        goto: whole_suite
+        max_visits: 2
+        on_exhausted: verify_failed
+      - when: "true"
+        goto: verify_failed
 
 groups:
   - name: Develop
@@ -602,7 +627,7 @@ groups:
   - name: Validate
     steps: [build, suite, e2e, check_failed, check_environment, verify_failed]
   - name: Merge
-    steps: [resolve_merge, merge_blocked, push_main, ci, ci_failed, pr_open, stack_follow, pr_monitor]
+    steps: [resolve_merge, merge_blocked, push_main, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor]
 
 outputs:
   branch:

@@ -105,15 +105,19 @@
       const polled = ev.probe === 'pr_checks' && ev.action === 'poll';
       const watched = polled && ev.wake !== undefined; // the watcher's polls carry `wake`
       const wait = polled && ev.state === 'none' ? WAITING_PR_CHECKS_NONE : (watched && (ev.reason_key || ev.reason)) || null;
-      if ((entry.wait || null) === wait) return false;
+      const draft = !!wait && ev.draft === true; // #621: its PR/MR is still a draft
+      if ((entry.wait || null) === wait && !!entry.draft === draft) return false;
       if (wait) entry.wait = wait;
       else delete entry.wait;
+      if (draft) entry.draft = true;
+      else delete entry.draft;
     },
 
     'step.finished'(ev) {
       const entry = this.visitOf(ev.step_id);
       if (!entry) return false;
       delete entry.wait;
+      delete entry.draft;
       entry.status = ev.error ? 'failed' : 'done';
       entry.durationMs = ev.duration_ms || 0;
     },
@@ -368,8 +372,9 @@
       }
       const state = i === at ? now : i < at || over ? 'done' : sentBackBy && st.steps.includes(sentBackBy) ? 'back' : st.gate ? 'gate' : 'todo';
       // #184: the station the run is at says what its step waits for (an i18n key), while it runs
-      const wait = i === at && now === 'running' ? chips.at(-1).steps.at(-1)?.wait || null : null;
-      return { ...st, state, round: Math.max(...mine.map((c) => c.round)), current: i === at ? chips.at(-1).current : null, agents, ...(wait ? { wait } : {}) };
+      const polling = i === at && now === 'running' ? chips.at(-1).steps.at(-1) : null;
+      const wait = polling?.wait || null;
+      return { ...st, state, round: Math.max(...mine.map((c) => c.round)), current: i === at ? chips.at(-1).current : null, agents, ...(wait ? { wait, ...(polling?.draft ? { draft: true } : {}) } : {}) };
     });
   }
 

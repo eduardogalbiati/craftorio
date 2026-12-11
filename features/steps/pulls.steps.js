@@ -81,6 +81,8 @@ const STATES = {
   conflict: () => ({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY', statusCheckRollup: passed, reviewDecision: 'APPROVED', latestReviews: [{ author: { login: 'ana' }, state: 'APPROVED' }] }),
   'CI running': () => ({ mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', statusCheckRollup: [check('unit-tests', 'IN_PROGRESS', null), check('lint', 'COMPLETED', 'SUCCESS')], reviewDecision: 'APPROVED', latestReviews: [{ author: { login: 'ana' }, state: 'APPROVED' }] }),
   "someone else's review": () => ({ mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', statusCheckRollup: passed, reviewDecision: 'REVIEW_REQUIRED', latestReviews: [], reviewRequests: [{ login: 'maria' }] }),
+  // #621: a run's pull request is born a draft and stays one while its pipeline runs (gh's isDraft)
+  'draft, testing': () => ({ isDraft: true, mergeable: 'MERGEABLE', mergeStateStatus: 'DRAFT', statusCheckRollup: [check('unit-tests', 'IN_PROGRESS', null), check('lint', 'COMPLETED', 'SUCCESS')], reviewDecision: '', latestReviews: [] }),
 };
 
 // #230: a request's web URL: GitHub's …/pull/<n>, GitLab's …/-/merge_requests/<n> (the GitLab launch sets e2e.platform)
@@ -364,12 +366,21 @@ Given('the demo project has auto-merge on', async ({ e2e }) => {
   await e2e.window.waitForLoadState('domcontentloaded');
 });
 
-Then('the pull request #{int} shows the auto-merge state {string}', async ({ e2e }, number, text) => {
+// #621: one step reads a pull request's states, by name (#422's auto-merge step made general, no new definition):
+// - "auto-merge": data-testid="pull-auto-merge-state" (#422, above)
+// - "review": NEW data-testid="pull-review-state", on a pull request's entry (pulls-preview-entry) or in its pane,
+//   on every open pull request: "draft, testing" while it is a draft whose pipeline runs (gh's isDraft), "ready"
+//   once it is ready for review (i18n in packages/shared/i18n/en.json and pt-BR.json)
+const PULL_STATES = { 'auto-merge': 'pull-auto-merge-state', review: 'pull-review-state' };
+
+Then('the pull request #{int} shows the {word} state {string}', async ({ e2e }, number, kind, text) => {
+  const id = PULL_STATES[kind];
+  expect(id, `a state of a pull request (${Object.keys(PULL_STATES).join(', ')})`).toBeTruthy();
   const page = e2e.window;
   const pane = await selectPull(page, number);
-  const state = pullCard(screen(page), number).getByTestId('pull-auto-merge-state')
-    .or(pane.getByTestId('pull-auto-merge-state')).first();
-  await expect(state, `the auto-merge state of the pull request #${number}`).toBeVisible({ timeout: READ_TIMEOUT });
+  const state = pullCard(screen(page), number).getByTestId(id)
+    .or(pane.getByTestId(id)).first();
+  await expect(state, `the ${kind} state of the pull request #${number}`).toBeVisible({ timeout: READ_TIMEOUT });
   await expect(state).toContainText(text);
 });
 

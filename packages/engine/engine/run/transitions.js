@@ -31,6 +31,7 @@ const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeD
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
+const { prDraftMethods } = require('./pr-draft'); // #621
 const { monitorSeen, prMonitorSeed, prMonitorSeedMethods } = require('./pr-monitor-seed'); // #809, #611
 const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
 const { waitProbeMethods } = require('./wait-probe');
@@ -82,6 +83,7 @@ const methods = {
     this.notePreexistingFailures(step.id, output);
     this.recordEvidence(step, st, output);
     this.saveScenarios(step, output);
+    await this.readyAfterAgent(step, st, output, extra.probe); // #621
 
     if (step.goal) {
       const met = evalExpr(step.goal.until, scope);
@@ -184,9 +186,10 @@ const methods = {
     const state = this.comparedWithLastTurn(w, st, r);
     // finishKey (#402): the wait.* key the output came from, for the decision log
     const { action, output, finishKey } = await this.probeAction(step, st, r, state, { target }); // wait-probe.js, #402 ../pr-watcher.js
+    if (w.probe === 'pr_checks') await this.readyAfterChecks(step, r, target, finishKey); // #621: green → no draft any more (a stacked run too)
     st.probePolls = (st.probePolls || 0) + 1;
     this.emitEvent('step.probe', {
-      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}) });
+      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}), ...(r.draft === true && action !== 'output' ? { draft: true } : {}) });
     if (state === 'error') this.emitEvent('log', { level: 'warn', kind: 'probe_error', step_id: step.id, message: `${step.id}: ${r.detail}; calling the agent instead` });
 
     if (action === 'poll' || action === 'rerun') return this.pollAgain(step, st, stats);
@@ -360,6 +363,7 @@ const methods = {
     const card = this.notePrMonitorRead(r, base);
     if (this.prFix?.phase === 'sent') await this.prFixOutcome(step, r, base);
     if (r.state === 'merged' || r.state === 'closed') return this.endPrMonitor(step, st, r, card, target, t0);
+    await this.draftStep(step, st, r, card, base, target); // #621: a draft is marked ready once its pipeline passed
     const next = await this.autoMergeStep(step, st, r, card, base, target, t0); // #422: its own CI fix round first
     if (next) return next;
     // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js); #611: the conflict note names the base
@@ -613,6 +617,8 @@ const methods = {
       if (head) err.head = head;
     }
     this.ctx.action_error = err;
+    // #621: the version's pull request, a draft until its checks passed: followed while the gate waits for its merge
+    if (e.code === 'pull_request' && e.url) this.watchVersionDraft(step, e.url, { branch: this.worktree?.base }).catch(() => {});
     let target = route.on_error;
     const d = route.recover?.length ? await this.superviseActionError(step, route, e) : null;
     if (d?.action === 'goto') {
@@ -756,7 +762,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js, #611 a monitor's starting state in pr-monitor-seed.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
+Object.assign(methods, prFixMethods, prAutoMergeMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)

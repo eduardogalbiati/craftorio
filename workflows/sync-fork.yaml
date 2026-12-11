@@ -306,7 +306,8 @@ steps:
   # ============================ REMOTE MODE ==================================
   # the pull request on the fork (origin), with no CI wait; a conflict goes to the developer. Its own prompt:
   # the fragment's targets the original in Fork + PR and the default repository otherwise (often the original
-  # in a fork's clone)
+  # in a fork's clone). #621: not a draft, the one exception: the suite ran whole here (suite) and the run ends at this
+  # step, so nothing would mark it ready
   - id: pr_open
     fragment: pr-pipeline
     agent: ci_pusher

@@ -17,6 +17,8 @@
 // - anything else (CI running, approvals missing, a review score under the bar) → `waiting_checks` with the reason.
 //   The review score is `ctx.vars.review_score`, written by Craftorio's own PR review (#421).
 // The state rides on the monitor's card (`auto_merge`, every `pr.monitor` event and the step's output).
+// #621: the run's PR is a draft until its whole pipeline passed (run/pr-draft.js marks it ready first): a draft
+// blocks the merge (autoMergeDecision's `draft` blocker), so the auto-merge waits for "ready", then goes as above.
 
 'use strict';
 

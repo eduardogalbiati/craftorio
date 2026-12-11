@@ -98,12 +98,14 @@ function runStationsHtml(v) {
   if (!list.length) return '';
   const stepNames = window.runStepNames?.(v.run) ?? v.run?.stepNames;
   const nameOf = (st) => (st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, stepNames));
+  // #621: while a station waits on its PR's checks, it says the PR is a draft when the engine's last read said so
+  const waitText = (st) => (st.draft ? `${t(st.wait)} · ${t('run.pr_draft_testing')}` : t(st.wait));
   return list.map((st) => {
     const name = nameOf(st);
     const pill = RUN_STATION_PILL[st.state];
     const round = st.round > 1 ? ` · ${t('run.round')} ${st.round}` : '';
     const mark = pill
-      ? `<span class="pill ${pill} run-st-pill"><span${st.state === 'running' ? ' class="status-dot"' : ''}>${esc(st.state === 'running' && st.wait ? t(st.wait) : StatusPill.statusLabel(st.state))}</span></span>`
+      ? `<span class="pill ${pill} run-st-pill"><span${st.state === 'running' ? ' class="status-dot"' : ''}>${esc(st.state === 'running' && st.wait ? waitText(st) : StatusPill.statusLabel(st.state))}</span></span>`
       : `<span class="run-st-glyph">${RUN_STATION_GLYPH[st.state] ? window.Icons.icon(RUN_STATION_GLYPH[st.state]) : ''}</span>`;
     return `<li class="run-station st-${esc(st.state)}" data-testid="run-station" data-step="${esc(st.name)}" data-state="${esc(st.state)}" title="${esc(`${name}${round}`)}">${mark}<span class="run-st-name">${esc(name)}</span></li>`;
   }).join('');

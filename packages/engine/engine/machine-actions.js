@@ -236,6 +236,7 @@ function simulated({ sequences = null } = {}) {
   const probeCalls = {}; // step -> probes answered
   const transitionCalls = {}; // step -> transition actions/merges run (sequences.action_errors)
   let acted = null; // #810: the simulated PR merged or closed from the app
+  let ready = false; // #621: the simulated PR opens as a draft, until the run marks it ready
   return {
     simulated: true,
     // no git runs: an empty answer, whatever the folder
@@ -258,9 +259,12 @@ function simulated({ sequences = null } = {}) {
     runAction: () => Promise.resolve({ skipped: true, output: '[mock] action not executed' }),
     // #810: nothing reaches the platform; the simulated PR monitor then reads the PR merged or closed
     // (#397: only after a PR command; a CI re-run, `gh run rerun`, changes nothing). #422: a native auto-merge
-    // request (--auto / --auto-merge) or its cancel (--disable-auto, the GitLab api call) changes nothing either
+    // request (--auto / --auto-merge) or its cancel (--disable-auto, the GitLab api call) changes nothing either;
+    // #621: marking a draft ready (gh pr ready, glab mr update --ready) only ends the draft
     prCommand({ args }) {
-      const later = (args || []).some((a) => ['--auto', '--auto-merge', '--disable-auto'].includes(a)) || args?.[0] === 'api';
+      const later = (args || []).some((a) => ['--auto', '--auto-merge', '--disable-auto', '--ready'].includes(a))
+        || args?.[0] === 'api' || ['ready', 'update'].includes(args?.[1]);
+      if (args?.[1] === 'ready' || (args || []).includes('--ready')) ready = true;
       if (['pr', 'mr'].includes(args?.[0]) && !later) acted = args?.[1] === 'close' ? 'closed' : 'merged';
       return Promise.resolve({ skipped: true, exit_code: 0, output: `[mock] ${(args || []).slice(0, 2).join(' ')} not executed` });
     },
@@ -272,7 +276,7 @@ function simulated({ sequences = null } = {}) {
       const state = seq[Math.min(n - 1, seq.length - 1)];
       // #402: an object item is the probe's whole result ({ state, detail, snapshot }: a seeded PR watcher snapshot)
       if (state && typeof state === 'object') return Promise.resolve(JSON.parse(JSON.stringify(state)));
-      return Promise.resolve({ state, detail: `(simulated) ${probe}: ${state}`, ...(probe === 'pr_monitor' ? simulatedMonitor(state) : {}) });
+      return Promise.resolve({ state, detail: `(simulated) ${probe}: ${state}`, ...(probe === 'pr_monitor' ? simulatedMonitor(state) : {}), ...(probe === 'pr_checks' && !ready ? { draft: true } : {}) });
     },
     // #402: nothing reaches the platform (never prCommand here: it reads the PR merged)
     rerunJobs: () => Promise.resolve({ skipped: true, output: '[mock] failed jobs not re-run' }),

@@ -23,6 +23,8 @@
 # #807 Stack (Remote mode, inputs.parent_branch set by the roadmap): the PR opens at once against the previous
 # stage's branch, naming its PR (inputs.parent_pr); wait.parent then follows it (transitions.js followStackParent)
 # in ci, or in stack_follow after pr_open, until the parent merges: only then does the run reach pr_monitor.
+# #621: every PR/MR opens as a draft, marked ready by the engine once its whole pipeline passed (engine/run/pr-draft.js).
+# Where the platform has no draft it opens ready, after whole_suite when the suite did not run whole here.
 
 steps:
   # #425: the PR/MR opens or is updated only after this step: the merge agent writes the clean commits' messages
@@ -142,7 +144,7 @@ steps:
       {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}
       {# #614: tests on the project's CI: the body says where each suite ran #}
       {% if vars.tested == 'awaiting CI' %}Tests run on the project's CI (tests_where `ci`): on this computer only the fast checks and the run's own test files ran ("{{ steps.suite.output.message if steps.suite and steps.suite.output else 'no suite round' }}"); the whole suite runs on this PR/MR's checks. Say so in the PR/MR body under a "Tests" heading (where each suite ran, the checks' link), never "tests passed" before the checks are green.
-      {% elif steps.suite and steps.suite.output and steps.suite.output.scope == 'files' %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
+      {% elif steps.suite and steps.suite.output and steps.suite.output.scope == 'files' and not (steps.whole_suite and steps.whole_suite.output) %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
       {% endif %}{% if steps.e2e and steps.e2e.output and inputs.e2e_selection and inputs.e2e_selection != 'full' %}Only selected E2E scenarios ran in this run (e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite: "{{ steps.e2e.output.message }}". Say so in the PR/MR body with that count, never just "E2E passed".
       {% endif %}
       {# #203: the code review's non-blocking security findings (review-gate.js notes) go in the PR/MR body #}
@@ -164,8 +166,8 @@ steps:
       {% endif %}1. Push the branch to `origin` (the fork): `git push -u origin {{ branch }}`.
          Never push anything to `upstream`: the maintainers merge the pull request.
       2. Make sure a pull request from the fork to the original is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }}`,
-         on GitLab `glab mr create` with the original as the target project,
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project,
          with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}{% if inputs.depends_on %}, and a
@@ -176,18 +178,24 @@ steps:
       roadmap stage (its branch `{{ inputs.parent_branch }}`): its PR/MR targets that branch, not `{{ inputs.base_branch }}`.
       1. Push the branch to the remote.
       2. Make sure a PR/MR to the parent's branch is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --target-branch {{ inputs.parent_branch }}`, with a short title and this summary:
+         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.parent_branch }} --draft`, with a short title and this summary:
          {{ dev.summary or inputs.task }}), its body saying `Builds on {{ inputs.parent_pr }}`{% if inputs.issue and vars.issue_stays_open %} and
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}. Once the parent merges, the
          orchestrator rebases the branch onto `{{ inputs.base_branch }}` and tells you to move the PR/MR's base there.
       {% else %}1. Push the branch to the remote.
-      2. Make sure a PR/MR to the base is open (reuse it if it exists; else create one with a short
-         title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
+      2. Make sure a PR/MR to the base is open (reuse it if it exists; else
+         `gh pr create --base {{ inputs.base_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.base_branch }} --draft`, with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+      {% endif %}{% endif %}{# #621: a draft until its whole pipeline passed (engine/run/pr-draft.js) #}{% if vars.drafts_unavailable %}   This repository has no draft pull requests: open it without `--draft`, and say in the body's tests that it opened ready for that reason{% if steps.whole_suite and steps.whole_suite.output %}, after the whole suite ran on this computer ("{{ steps.whole_suite.output.message }}"){% endif %}.
+      {% else %}   It opens as a draft: the engine marks it ready for review once its whole pipeline passed. When the
+         platform refuses a draft (`Draft pull requests are not supported`), open nothing: answer drafts_unavailable: true
+         with pr_url: "" and pr_number: 0 (ci_status: pending); the orchestrator first makes sure the whole suite ran on this
+         computer, then calls you again to open it ready.
+      {% endif %}      {# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
          the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
          `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
          (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
@@ -220,6 +228,8 @@ steps:
         failure_log:   { type: string }
         failure_class: { type: string, enum: [code, infra, unknown] }
         ci_note:       { type: string }
+        # #621: the platform refused a draft and nothing was opened yet
+        drafts_unavailable: { type: boolean }
         # #612 the PR/MR text's parts: the engine writes the body from them (run/pr-footer.js buildPrBody)
         pr_text:
           type: object
@@ -236,6 +246,17 @@ steps:
         goto: clean_history
         max_visits: 3
         on_exhausted: ci_failed
+      # #621: no draft on this repository (a private one on GitHub's free plan): the pull request opens ready, and only
+      # after the whole suite ran here, whatever the project chose (tests_where ci, a selection of tests)
+      - when: "output.drafts_unavailable and not output.pr_url and not vars.drafts_unavailable and (vars.tested == 'awaiting CI' or (steps.suite and steps.suite.output and steps.suite.output.scope == 'files'))"
+        if_step: whole_suite
+        goto: whole_suite
+        set: { drafts_unavailable: "yes" }
+        message: "The repository has no draft pull requests: the whole suite runs on this computer before the pull request opens ready for review."
+      - when: "output.drafts_unavailable and not output.pr_url and not vars.drafts_unavailable"
+        goto: ci
+        set: { drafts_unavailable: "yes" }
+        message: "The repository has no draft pull requests: the pull request opens ready for review."
       # #807 a stacked run keeps following its parent until it merges (transitions.js holdForStackParent)
       - when: "(output.ci_status == 'success' or output.ci_status == 'untested') and inputs.parent_branch and inputs.parent_branch != inputs.base_branch and inputs.mode != 'fork' and not steps.ci.parentMerged"
         goto: ci
@@ -308,7 +329,7 @@ steps:
       {% elif vars.tested == 'no test command' %}Nothing was tested in this run: the project has no test runner (#81). Say so in the PR/MR body ("Not tested: no test command"); never write that the tests failed or passed.
       {% endif %}
       {# #571: a selection of tests ran (a project setting): the PR/MR body says what was not run #}
-      {% if steps.suite and steps.suite.output and steps.suite.output.scope == 'files' %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
+      {% if steps.suite and steps.suite.output and steps.suite.output.scope == 'files' and not (steps.whole_suite and steps.whole_suite.output) %}Only selected unit tests ran in this run (suite_scope `{{ inputs.suite_scope }}`), not the whole suite: "{{ steps.suite.output.message }}". Say so in the PR/MR body with that count, never just "tests passed".
       {% endif %}{% if steps.e2e and steps.e2e.output and inputs.e2e_selection and inputs.e2e_selection != 'full' %}Only selected E2E scenarios ran in this run (e2e_selection `{{ inputs.e2e_selection }}`: `{{ steps.e2e.output.command }}`), not the whole E2E suite: "{{ steps.e2e.output.message }}". Say so in the PR/MR body with that count, never just "E2E passed".
       {% endif %}
       {# #203: the code review's non-blocking security findings (review-gate.js notes) go in the PR/MR body #}
@@ -326,8 +347,8 @@ steps:
       {% endif %}1. Push the branch to `origin` (the fork): `git push -u origin {{ branch }}`.
          Never push anything to `upstream`: the maintainers merge the pull request.
       2. Make sure a pull request from the fork to the original is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }}`,
-         on GitLab `glab mr create` with the original as the target project,
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project,
          with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}{% if inputs.depends_on %}, and a
@@ -338,18 +359,24 @@ steps:
       roadmap stage (its branch `{{ inputs.parent_branch }}`): its PR/MR targets that branch, not `{{ inputs.base_branch }}`.
       1. Push the branch to the remote.
       2. Make sure a PR/MR to the parent's branch is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --target-branch {{ inputs.parent_branch }}`, with a short title and this summary:
+         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.parent_branch }} --draft`, with a short title and this summary:
          {{ dev.summary or inputs.task }}), its body saying `Builds on {{ inputs.parent_pr }}`{% if inputs.issue and vars.issue_stays_open %} and
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}. Once the parent merges, the
          orchestrator rebases the branch onto `{{ inputs.base_branch }}` and tells you to move the PR/MR's base there.
       {% else %}1. Push the branch to the remote.
-      2. Make sure a PR/MR to the base is open (reuse it if it exists; else create one with a short
-         title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
+      2. Make sure a PR/MR to the base is open (reuse it if it exists; else
+         `gh pr create --base {{ inputs.base_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.base_branch }} --draft`, with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+      {% endif %}{% endif %}{# #621: a draft until its whole pipeline passed (engine/run/pr-draft.js) #}{% if vars.drafts_unavailable %}   This repository has no draft pull requests: open it without `--draft`, and say in the body's tests that it opened ready for that reason{% if steps.whole_suite and steps.whole_suite.output %}, after the whole suite ran on this computer ("{{ steps.whole_suite.output.message }}"){% endif %}.
+      {% else %}   It opens as a draft: the engine marks it ready for review once its whole pipeline passed. When the
+         platform refuses a draft (`Draft pull requests are not supported`), open nothing: answer drafts_unavailable: true
+         with pr_url: "" and pr_number: 0 (conflict: false); the orchestrator first makes sure the whole suite ran on this
+         computer, then calls you again to open it ready.
+      {% endif %}      {# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
          the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
          `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
          (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
@@ -373,6 +400,8 @@ steps:
         pr_number: { type: integer }
         conflict:  { type: boolean }
         detail:    { type: string }
+        # #621: the platform refused a draft and nothing was opened yet
+        drafts_unavailable: { type: boolean }
         # #612 the PR/MR text's parts: the engine writes the body from them (run/pr-footer.js buildPrBody)
         pr_text:
           type: object
@@ -389,6 +418,17 @@ steps:
         goto: clean_history
         max_visits: 3
         on_exhausted: fail
+      # #621: no draft on this repository (a private one on GitHub's free plan): the pull request opens ready, and only
+      # after the whole suite ran here, whatever the project chose (tests_where ci, a selection of tests)
+      - when: "output.drafts_unavailable and not output.pr_url and not vars.drafts_unavailable and (vars.tested == 'awaiting CI' or (steps.suite and steps.suite.output and steps.suite.output.scope == 'files'))"
+        if_step: whole_suite
+        goto: whole_suite
+        set: { drafts_unavailable: "yes" }
+        message: "The repository has no draft pull requests: the whole suite runs on this computer before the pull request opens ready for review."
+      - when: "output.drafts_unavailable and not output.pr_url and not vars.drafts_unavailable"
+        goto: pr_open
+        set: { drafts_unavailable: "yes" }
+        message: "The repository has no draft pull requests: the pull request opens ready for review."
       - when: "output.conflict"
         delegate:
           agent: developer
@@ -413,6 +453,48 @@ steps:
         goto: stack_follow
       - when: "true"
         goto: pr_monitor
+
+  # #621: the project's whole suite on this computer, before a pull request that cannot be a draft opens ready (ci and
+  # pr_open send here when the platform refuses a draft and the suite did not run whole). Green (or no test to run):
+  # back through clean_history, which goes on to ci or pr_open; a red goes to the developer, 2 rounds; past them, or
+  # when it cannot run, the run ends failed with nothing opened. A workflow with no clean_history writes its own.
+  whole_suite:
+    display: Run the whole suite
+    type: suite
+    command: "{{ inputs.test_command }}"
+    scope: full
+    transitions:
+      - when: "output.status == 'pass'"
+        if_step: clean_history
+        goto: clean_history
+        set: { tested: "" }
+      - when: "output.status == 'not_run'"
+        if_step: clean_history
+        goto: clean_history
+        set: { tested: "{{ 'no test command' if output.no_command else 'no tests' }}" }
+      # #396, the owner's policy: a suite red only outside the change goes on, recorded as not green
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue'"
+        if_step: clean_history
+        goto: clean_history
+        set: { tested: "not green" }
+      - when: "output.status == 'fail' and output.failure_kind != 'environment'"
+        delegate:
+          agent: developer
+          prompt: |
+            {% set dev = steps | developer_output %}{% set branch = run_branch or dev.branch %}The repository has no draft pull requests, so the project's whole suite ran on this computer before the pull request opens; it fails on branch `{{ branch }}`:
+            {{ output | suite_failures }}
+            The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
+            Fix the production code only: never change the tests (if you think a test is wrong, say why in your answer).
+            Run only the failing tests, commit without pushing, and report the commit hash.
+        goto: whole_suite
+        max_visits: 2
+        on_exhausted: end
+        status: failed
+        message: "The whole suite does not pass on this computer and the repository has no draft pull requests: no pull request was opened. {{ output.message }}"
+      - when: "output.status not in ['pass', 'not_run']"
+        goto: end
+        status: failed
+        message: "The whole suite could not run on this computer and the repository has no draft pull requests: no pull request was opened. {{ output.message }}"
 
   # #807 a stacked run of a project whose CI does not run on pull requests (after pr_open): the engine
   # follows the parent PR/MR here (wait.parent, transitions.js followStackParent): it rebases the branch
@@ -522,13 +604,14 @@ steps:
       {% if inputs.mode == 'fork' %}Fork + PR: `origin` is the owner's fork, `upstream` the original repository (no push access to it).
       1. If the merge deleted the branch on the fork, push it again: `git push -u origin {{ branch }}`. Never push anything to `upstream`.
       2. Make sure a pull request from the fork to the original's `{{ inputs.work_branch }}` is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.work_branch }}`,
-         on GitLab `glab mr create` with the original as the target project and `--target-branch {{ inputs.work_branch }}`),
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.work_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project and `--target-branch {{ inputs.work_branch }}`),
       {% else %}1. If the merge deleted the branch on the remote, push it again: `git push -u origin {{ branch }}`.
       2. Make sure a PR/MR to `{{ inputs.work_branch }}` is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.work_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --source-branch {{ branch }} --target-branch {{ inputs.work_branch }}`),
-      {% endif %}   titled like the first one with "→ {{ inputs.work_branch }}", its body saying it brings the hotfix {{ first }} to
+         `gh pr create --base {{ inputs.work_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --source-branch {{ branch }} --target-branch {{ inputs.work_branch }} --draft`),
+      {% endif %}   {# #621 #}{% if vars.drafts_unavailable %}This repository has no drafts: open it without `--draft`;{% else %}A draft: the engine marks it ready once its pipeline passed (the platform refuses one: open it without `--draft` and answer drafts_unavailable: true);{% endif %}
+         titled like the first one with "→ {{ inputs.work_branch }}", its body saying it brings the hotfix {{ first }} to
          `{{ inputs.work_branch }}`{% if inputs.issue and vars.issue_stays_open %} and linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and closing {{ inputs.issue }} with a line `Closes #<number>`, as the first one does (the platform closes it only by the one that merges into the repository's default branch, whichever of the two that is){% endif %}.
       {# #427: the Craftorio footer, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   End the PR/MR body with one quiet line naming this run, exactly `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %} (#612: no signature, no workflow name, no cost).
@@ -544,6 +627,8 @@ steps:
         pr_number: { type: integer }
         conflict:  { type: boolean }
         detail:    { type: string }
+        # #621: opened ready, the platform refusing a draft
+        drafts_unavailable: { type: boolean }
     transitions:
       # pr_open's #208 rule: refused because the work branch already has the fix (a back-merge from production)
       - when: "not output.pr_url and 'no commits between' in (output.detail | lower)"
@@ -556,6 +641,9 @@ steps:
       - when: "output.conflict"
         goto: bring_monitor
         message: "The pull/merge request {{ output.pr_url }} to {{ inputs.work_branch }} has a merge conflict: {{ output.detail }}. Nothing is forced: a fix round of this run resolves it on the run's branch."
+      - when: "output.drafts_unavailable"
+        goto: bring_monitor
+        message: "The repository has no draft pull requests: {{ output.pr_url }} opened ready for review."
       - when: "true"
         goto: bring_monitor
 

@@ -2,6 +2,7 @@
 // the Run screen and the Roadmap item), from the engine's `pr.monitor` event (run/transitions.js
 // pollPrMonitor; its fields are run-pr.js fetchPrMonitor's). One text per line, from the i18n catalog:
 // - lines(pr, { fork }) → [{ key, label, text, tone (ok | bad | wait | warn | idle: its badge) }], keys in order ci, review, conflicts, comments, result;
+//   #621: led by a line state ("draft, testing" / "ready for review", and where it was tested) once the PR is a draft or ready;
 //   Result reads "Ready to merge" or what blocks the merge (the engine's words), and in Fork + PR it
 //   says the PR waits for the maintainers. [] when the PR was never read.
 // - lineHtml(line, testid) → one line's HTML, a label and its badge (TONE_PILL: the tone's pill class), the
@@ -24,6 +25,19 @@
   const KEYS = ['ci', 'review', 'conflicts', 'comments', 'result'];
   const names = (list) => (Array.isArray(list) ? list.filter(Boolean).join(', ') : '');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  // #621: the run's draft (the engine's `draft` { state: testing | ready | draft, note?, not_on_ci?, reason? }, engine/run/pr-draft.js),
+  // else the PR's own state when it is a draft; '' for any other (no State line: a card from before the draft rule)
+  function stateOf(pr) {
+    const d = pr?.draft;
+    if (d?.state) return d.state;
+    return pr?.state === 'draft' ? 'testing' : '';
+  }
+  const STATE_TEXTS = {
+    testing: () => t('pr_card.state.testing'),
+    ready: (d) => [t('pr_card.state.ready'), d?.note ? t('pr_card.state.tested_here') : d?.not_on_ci ? t('pr_card.state.not_on_ci') : ''].filter(Boolean).join(' · '),
+    draft: (d) => (d?.reason ? `${t('pr_card.state.draft')} · ${d.reason}` : t('pr_card.state.draft')),
+  };
 
   const TEXTS = {
     // no CI on a GitLab merge request (#230) speaks of merge requests, not of PRs; #447: failed checks with others
@@ -52,16 +66,19 @@
     conflicts: (c) => (c?.status === 'base' ? 'bad' : 'ok'),
     comments: (c) => (Number(c?.unanswered) ? 'warn' : 'ok'),
     result: (r) => (r?.ready ? 'ok' : 'wait'),
+    state: (s) => ({ ready: 'ok', testing: 'wait', draft: 'warn' })[s] || 'idle',
   };
 
   function lines(pr, { fork = false } = {}) {
     if (!pr?.ci && !pr?.result) return [];
-    return KEYS.map((key) => ({
+    const st = stateOf(pr);
+    const head = st && STATE_TEXTS[st] ? [{ key: 'state', label: t('pr_card.state'), text: STATE_TEXTS[st](pr.draft), tone: TONES.state(st) }] : [];
+    return [...head, ...KEYS.map((key) => ({
       key,
       label: t(`pr_card.${key}`),
       text: key === 'result' ? resultText(pr.result, fork) : pr[key] ? TEXTS[key](pr[key], pr) : '',
       tone: TONES[key](pr[key]),
-    }));
+    }))];
   }
 
   const TONE_PILL = { ok: 'pill-success', bad: 'pill-failed', wait: 'pill-running', warn: 'pill-paused', idle: 'pill-idle' };

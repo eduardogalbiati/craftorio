@@ -46,6 +46,8 @@ const waitProbeMethods = {
     else if (state === 'passed' && w.output) output = finishWith('output');
     // CI cannot run at all (the Actions quota ran out): no agent turn or fix round helps
     else if (state === 'quota_exhausted' && w.infra_output) output = finishWith('infra_output');
+    // #621: the grace is over on a draft: the project's CI seems to skip drafts, said with what to do
+    if (state === 'none' && action === 'agent' && !output) output = this.draftNoChecks(step, r, finishWith);
     if (output) action = 'output';
     action = this.afterRestack(st, this.holdForStackParent(step, st, action, r), r, state);
     action = this.afterFixPush(step, st, r, action);
@@ -121,4 +123,7 @@ const waitProbeMethods = {
   },
 };
 
-module.exports = { waitProbeMethods };
+module.exports = {
+  DEFAULT_WAIT_GRACE,
+  waitProbeMethods,
+};
