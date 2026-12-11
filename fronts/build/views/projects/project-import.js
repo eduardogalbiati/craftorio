@@ -1,4 +1,4 @@
-/* global api, developerMode, errMsg, showToast, state, t */
+/* global api, developerMode, errMsg, loadCliStatus, showToast, state, t */
 // @ts-check
 // #606: the new project import, part 1 (craftorio-docs assets/issues/project-import/: mockup.html, layout.md): choosing
 // the project, the reading while the person waits (the Oracle along, #599's facts as they are read) and "What I
@@ -26,12 +26,13 @@
 //   the questions exist (its resume keeps picks.corrections).
 // - The name shown (shownName()) is the repository's own ("loja-web") while the project has the name read from its
 //   address ("Loja Web", the record's, #739), else the name the person typed.
-// - No AI CLI ready on this computer (api.envDetails, SetupModel.noAgentReady) is said as a failed AI job is (import-no-ai).
+// - No AI CLI ready on this computer (loadCliStatus, SetupModel.noAgentReady) is said as a failed AI job is (import-no-ai).
 // - Focus: a new screen moves it to its h1 (tabindex="-1"); a redraw of the same screen puts it back on the control
 //   that had it.
 // The markup: project-import-screens.js. Reused from the wizard: project-wizard-repos.js (the filter's rules),
 // project-wizard-folder.js (a folder's state), project-wizard-new-folder.js (a name taken), project-wizard-terminal.js.
-// Uses app.js globals (api, developerMode, errMsg, showToast, state, t), window.OnboardingModel, window.Platforms and window.SetupModel.
+// Uses app.js globals (api, developerMode, errMsg, showToast, state, t), start-drawer.js's loadCliStatus,
+// window.OnboardingModel, window.Platforms and window.SetupModel.
 
 (function () {
   const CLASSIC = ['repository', 'analysis', 'review'];
@@ -242,7 +243,7 @@
   // the AI CLIs of this computer: none ready is said on the screens (not read: nothing is said)
   async function loadAgents() {
     const mine = cur;
-    const tools = await Promise.resolve().then(() => api.envDetails()).catch(() => null);
+    const tools = await loadCliStatus();
     if (cur !== mine || !window.SetupModel?.noAgentReady(tools)) return;
     cur.noAgent = true;
     if (['reading', 'understood'].includes(cur.screen) && !cur.correcting) render();
