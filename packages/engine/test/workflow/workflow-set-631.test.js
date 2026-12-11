@@ -41,6 +41,7 @@ const bundledIds = () => fs.readdirSync(WORKFLOWS).filter((f) => /\.ya?ml$/i.tes
 // #287: revert, a merged change undone, its regression proved gone, its issue reopened
 // #281: perf, a performance change measured before and after and gated on the issue's target
 // #285: ci, a CI or release-process change proved on the platform through a pull request
+// #598: probe, the project tried the whole way in a throwaway copy, nothing merged, a report of what it learned
 // #421: pr-review, the review of a PR a person opened (score, line notes, approve / request changes)
 const CODE_AND_BUILD = [
   'analyze-project',
@@ -53,6 +54,7 @@ const CODE_AND_BUILD = [
   'issue',
   'perf',
   'pr-review',
+  'probe',
   'refactor',
   'release',
   'retrospective',
