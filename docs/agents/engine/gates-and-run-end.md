@@ -327,6 +327,6 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   `head`, `files_changed` (the resolved files only) and `behaviour_changed`; its transition sets
   `vars.recheck` (`resolution`, or empty when behaviour changed). With `resolution`: `code_review` gets
   `git range-diff <base> <approved> <branch>` (approved = `action_error.head`, else `previous_head`),
-  findings outside it non-blocking; `test` runs the related tests + a smoke check (full suite past 5
-  files); `build` unchanged; `evidence` is skipped (its earlier evidence is kept); `verify_change`
+  findings outside it non-blocking; `test` runs the related tests + a smoke check, then `suite` runs whatever the
+  number of files (#578); `build` unchanged; `evidence` is skipped (its earlier evidence is kept); `verify_change`
   re-checks only the claims whose files were touched.
