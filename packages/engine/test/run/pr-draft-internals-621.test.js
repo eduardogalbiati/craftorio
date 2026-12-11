@@ -1,8 +1,8 @@
 // #621 the run's side of the draft (engine/run/pr-draft.js prDraftMethods), beside the acceptance tests of its
 // decision (pr-draft-621.test.js): marked ready at the end of the `ci` wait, once per PR and head, again after a
 // failed command; a CI that skips drafts ends that wait at its gate; what the card says when the suite did not run
-// whole here; the version's PR followed while the release waits; no drafts → the whole suite first (the workflows'
-// routes). Seams: WorkflowRun on fixtures/tests-on-ci.yaml with an injected probe and machine (as
+// whole here; a run recovered while it waits; GitLab; the version's PR followed while the release waits; no drafts →
+// the whole suite first (the workflows' routes; whole runs: slow/run/drafts-unavailable-621.slow.test.js). Seams: WorkflowRun on fixtures/tests-on-ci.yaml with an injected probe and machine (as
 // tests-on-ci-614.test.js); the methods on a plain object.
 require('../../domains/run').useRunComposition(); // #499: WorkflowRun needs the run's composition
 const test = require('node:test');
@@ -22,6 +22,8 @@ process.env.CRAFTORIO_MOCK_DELAY_SCALE = process.env.CRAFTORIO_MOCK_DELAY_SCALE 
 const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const FIRST = 'https://github.com/acme/app/pull/42';
 const SECOND = 'https://github.com/acme/app/pull/43';
+const MR = 'https://gitlab.com/g/s/app/-/merge_requests/7';
+const MR_READY = 'glab mr update 7 --repo https://gitlab.com/g/s/app --ready';
 const STEP = { id: 'pr_monitor' };
 
 // a run with only what the draft methods read; `answers`: the platform command's results in order (the last repeats)
@@ -86,28 +88,79 @@ test('#621 no CI on pull requests: "tested on this computer" only when the suite
   }
 });
 
+test('#621 GitLab: the monitor and the end of the ci wait mark the merge request ready through glab', async () => {
+  const monitor = host();
+  await monitor.draftStep(STEP, {}, draft(), { head: 'a1' }, {}, MR);
+  const wait = host();
+  await wait.readyAfterChecks({ id: 'ci' }, { state: 'passed', draft: true, head: 'a1' }, MR, 'output');
+  assert.deepEqual([monitor.sent, wait.sent], [[MR_READY], [MR_READY]]);
+});
+
 // ---- the ci step ---------------------------------------------------------------------------------------
 
-async function runCi(t, { probes, machine = {} }) {
+// → { sent: the platform commands, events }. `recover`: the log of a run the app died in; `onProbe(run)`: before each
+// read of the checks. The gate is refused.
+async function runCi(t, { probes, recover, onProbe = () => {} }) {
   const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-621-'));
   t.after(() => fs.rmSync(runsDir, { recursive: true, force: true }));
   const sent = [];
   let i = 0;
   const run = new WorkflowRun({
     file: path.join(__dirname, '..', 'fixtures', 'tests-on-ci.yaml'), inputs: {}, mock: true, runsDir,
-    machine: { ...simulated(), prCommand: async (c) => { sent.push([c.cli, ...c.args].join(' ')); return { exit_code: 0, output: '' }; }, ...machine },
+    machine: { ...simulated(), prCommand: async (c) => { sent.push([c.cli, ...c.args].join(' ')); return { exit_code: 0, output: '' }; } },
     mockSequences: { ci_status: ['pending'] },
-    probe: async (args) => (args.baseline ? {} : probes[Math.min(i++, probes.length - 1)]),
+    probe: async (args) => {
+      if (args.baseline) return {};
+      onProbe(run);
+      return { ...probes[Math.min(i++, probes.length - 1)] };
+    },
     waitForSlot: async () => {},
+    ...(recover ? { recover } : {}),
+  });
+  const events = [];
+  run.on('event', (ev) => {
+    events.push(ev);
+    if (ev.type === 'approval.requested') setImmediate(() => run.resolveApproval(ev.approval_id, false));
   });
   await run.start();
-  return sent;
+  return { sent, events };
 }
+const readsOf = (events) => events.filter((e) => e.type === 'step.probe').map((e) => `${e.state}:${e.action}`);
 
 test('#621 the ci wait ended green marks the draft ready there, before any later gate; a PR opened ready is left alone', { timeout: 60000 }, async (t) => {
   const green = { state: 'passed', detail: 'all 2 checks passed', head: 'a2' };
-  assert.deepEqual(await runCi(t, { probes: [{ state: 'pending', detail: 'running', head: 'a2', draft: true }, { ...green, draft: true }] }), ['gh pr ready 42 --repo github.com/acme/app']);
-  assert.deepEqual(await runCi(t, { probes: [green] }), []);
+  assert.deepEqual((await runCi(t, { probes: [{ state: 'pending', detail: 'running', head: 'a2', draft: true }, { ...green, draft: true }] })).sent, ['gh pr ready 42 --repo github.com/acme/app']);
+  assert.deepEqual((await runCi(t, { probes: [green] })).sent, []);
+});
+
+const NO_CHECK = { state: 'none', detail: 'no check yet', head: 'a2', draft: true };
+
+test('#621 no check ever on the draft: the run stops at its gate with the reason and what to do, the PR never marked ready', { timeout: 60000 }, async (t) => {
+  // the grace is over: the agent's last turn was two hours ago (the fixture's grace: 1h)
+  const { sent, events } = await runCi(t, { probes: [NO_CHECK], onProbe: (run) => { run.ctx.steps.ci.lastAgentAt = Date.now() - 2 * 3600e3; } });
+  assert.deepEqual(readsOf(events), ['none:output']);
+  const log = events.filter((e) => e.type === 'step.finished' && e.step_id === 'ci').at(-1).output.failure_log;
+  assert.match(log, /skip drafts.*Let it run on draft pull requests, or mark the pull request ready by hand/);
+  assert.equal(events.filter((e) => e.type === 'approval.requested' && e.step_id === 'stuck').length, 1);
+  assert.equal(events.filter((e) => e.type === 'session.message_sent' && e.step_id === 'ci').length, 1, 'no agent turn can start a check');
+  assert.deepEqual(sent, []);
+});
+
+test('#621 a run recovered while its draft has no check yet waits for them: it does not say at once that the CI skips drafts', { timeout: 60000 }, async (t) => {
+  // the app closed one minute after the push, well within the fixture's grace (1h)
+  const ts = new Date(Date.now() - 60e3).toISOString();
+  const events = [
+    ['workflow.started', { workflow: 'fixture-tests-on-ci', inputs: {}, mock: true }],
+    ['step.started', { step_id: 'suite', visit: 1 }],
+    ['step.finished', { step_id: 'suite', visit: 1, output: { status: 'pass', scope: 'files' } }],
+    ['step.transition', { from: 'suite', to: 'ci', set: { tested: 'awaiting CI' } }],
+    ['step.started', { step_id: 'ci', visit: 1 }],
+    ['step.finished', { step_id: 'ci', visit: 1, output: { pr_url: FIRST, ci_status: 'pending' } }],
+    ['step.transition', { from: 'ci', to: 'ci' }],
+  ].map(([type, fields], i) => ({ seq: i + 1, ts, type, ...fields }));
+  const run = await runCi(t, { probes: [NO_CHECK, { state: 'passed', detail: 'all 2 checks passed', head: 'a2', draft: true }], recover: { runId: 'r621', events, worktree: null } });
+  assert.deepEqual(readsOf(run.events), ['none:poll', 'passed:output']);
+  assert.deepEqual(run.sent, ['gh pr ready 42 --repo github.com/acme/app']);
 });
 
 test('#621 the ci step\'s agent answering success is checked by one read before the PR is marked', async () => {
@@ -143,6 +196,19 @@ test('#621 the version\'s PR is followed no more once the run ended', async () =
   const run = host({ probe: async () => { reads++; run.status = 'failed'; return draft('running'); } });
   await run.watchVersionDraft({ id: 'ship' }, FIRST, { interval: 1 });
   assert.deepEqual([reads, run.sent], [1, []]);
+});
+
+test('#621 the version\'s PR where no CI runs on pull requests is marked ready at its first read', async () => {
+  let reads = 0;
+  const run = host({ ciRunsOnBranchPr: () => false, probe: async () => { reads++; return draft('none'); } });
+  await run.watchVersionDraft({ id: 'ship' }, FIRST, { branch: 'develop', interval: 1 });
+  assert.deepEqual([reads, run.sent], [1, ['gh pr ready 42 --repo github.com/acme/app']]);
+});
+
+test('#621 the version\'s PR: a ready command that failed is tried again at the next read', async () => {
+  const run = host({ answers: [{ ok: false, error: 'rate limited' }, { ok: true }], probe: async () => draft('passed') });
+  await run.watchVersionDraft({ id: 'ship' }, MR, { branch: 'develop', interval: 1 });
+  assert.deepEqual(run.sent, [MR_READY, MR_READY]);
 });
 
 // ---- no drafts on the repository --------------------------------------------------------------------------
