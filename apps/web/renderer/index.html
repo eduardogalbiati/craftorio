@@ -198,6 +198,8 @@
         </div>
 
         <form id="inputs-form"></form>
+        <!-- #611: an urgent fix of a two-branch project: where it starts, lands and is brought (start-drawer.js renderHotfixBranches) -->
+        <p id="start-hotfix-branches" class="hint start-checks hidden" data-testid="start-hotfix-branches" aria-live="polite"></p>
         <p id="start-checks" class="hint start-checks hidden" data-testid="start-check-commands" aria-live="polite"></p>
 
         <!-- When it finishes (#134): chain-picker.js; a saved pipeline's stages instead (#135) -->
@@ -389,6 +391,7 @@
   <script src="../../../packages/shared/po-calibration.js"></script>
   <script src="../../../packages/shared/pr-auto-merge.js"></script>
   <script src="../../../packages/shared/pr-card.js"></script>
+  <script src="../../../packages/shared/project-branches.js"></script>
   <script src="../../../packages/shared/project-dir.js"></script>
   <script src="../../../packages/shared/release-version.js"></script>
   <script src="../../../packages/shared/roadmap-model.js"></script>

@@ -237,7 +237,13 @@ Feature: Projects, a screen of the menu with a page per project
   # Save, saved with the workflow parameter in the same Save. Budget (build/projects): stepDefinitions raised
   # 84 -> 85 for #588: +1 phrase no existing one says (setting the two branch fields); the save bar, Save and the
   # section steps reuse the suite's definitions. Scenarios stay 8: this scenario was extended, none added.
-  @issue-267 @issue-433 @issue-573 @issue-588
+  # #611: on that two-branch project, an urgent fix (Fix, "Hotfix" on) in Remote mode says in the Start panel, before
+  # anything opens, that it starts from the production branch (prod) with its pull request there, and that a second
+  # pull request brings it to the work branch (hml). Budget (build/projects): stepDefinitions raised 85 -> 88 for #611:
+  # +1 reused, new to the suite ("I pick {string} for {string}", the Start panel's Mode), +2 phrases no existing one
+  # says (turning a yes/no input on in the Start panel; what the Start panel says of the urgent fix's two branches).
+  # Scenarios stay 8: this scenario was extended, none added.
+  @issue-267 @issue-433 @issue-573 @issue-588 @issue-611
   Scenario: A project's workflow parameter shows where its value comes from and only when it applies, and once saved is what the Start panel opens with
     Given the app is open in a 1100x800 window
     When I open "Projects" in the sidebar
@@ -266,6 +272,10 @@ Feature: Projects, a screen of the menu with a page per project
     When I choose Start workflow on the project page
     And I choose the workflow "Feature" in the Start panel
     Then the Start panel's input "push_after_merge" defaults to "yes"
+    When I choose the workflow "Fix" in the Start panel
+    And I pick "Remote (pull request)" for "Mode"
+    And I turn on "Hotfix" in the Start panel
+    Then the Start panel says the urgent fix starts from "prod" with a pull request there, and a second pull request brings it to "hml"
 
   # #742: the Remove project dialog offers "Also delete the folder <path>", unticked. Unticked, Remove only takes
   # the project off the list (the folder stays, as before); ticked, it deletes the folder too. The demo project's

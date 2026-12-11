@@ -324,6 +324,7 @@ const CHECKED = [
   'packages/shared/platforms/github.js',
   'packages/shared/platforms/gitlab.js',
   'packages/shared/pr-auto-merge.js',
+  'packages/shared/project-branches.js',
   'packages/shared/roadmap-model.js',
   'packages/shared/run-attempts.js',
   'packages/shared/security-finding-state.js',

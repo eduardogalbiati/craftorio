@@ -1438,13 +1438,25 @@ A project works one of two ways, set in Project settings › General › Branch:
   The tag goes on production after the commit landed (`domains/releases/release-production.js`).
 - **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
   to production and the tag start, and tells their result; Craftorio does not publish again.
-- **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`, Local mode) starts from production (the
-  run's `base_branch` becomes the production branch when it starts, `service/seed-runs.js`), lands
-  there, and is then brought to the work branch, local and pushed alike (`bring_to` on the push
-  step: a fast-forward or a merge, never forced; a conflict or uncommitted changes are said and do
-  not fail the run). With "Push after the merge" off, the local work branch gets it at once. A
-  common fix starts from the work branch. In Remote and Fork modes a hotfix still starts from and
-  targets the work branch, and the run log says so.
+- **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`) starts from production in every mode:
+  the run's `base_branch` becomes the production branch and `work_branch` the work branch when it
+  starts (`service/seed-runs.js`), and the run log and the Start panel (`start-hotfix-branches`)
+  say where it starts, where it goes and, in Remote and Fork modes, that there will be two pull
+  requests. A common fix and a project with one branch start from the work branch as before.
+  - **Local mode**: it lands on production, then is brought to the work branch, local and pushed
+    alike (`bring_to` on the push step: a fast-forward or a merge, never forced; a conflict or
+    uncommitted changes are said and do not fail the run). With "Push after the merge" off, the
+    local work branch gets it at once.
+  - **Remote and Fork modes** (#611):
+    - **Two pull requests**: the first goes to production. Once merged, `bring_pr` opens a second
+      one from the same branch to the work branch, linked to the first and to the issue.
+    - **Followed by the same run**: `bring_monitor` watches the second one; a run cut between the
+      two resumes watching it. Nothing to bring (the work branch has it already) ends well.
+    - **Conflict**: said, and a fix round of the run resolves it on its branch; never forced.
+    - **End**: `success` with both merged; `failed` with the first closed; `partial` with the
+      second closed, saying the work branch did not get it.
+    - **Fork**: the first one goes to the original's production; the log says so at the start,
+      and the run stops when it opens it if the original refuses it.
 - **Diverged branches** (somebody changed production by hand): the release run checks right after
   the version step, before the suites, and stops at the **Production changed** gate with the
   commits production has and the work branch has not. **Bring them** merges them into the release's

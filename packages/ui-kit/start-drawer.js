@@ -15,6 +15,8 @@
 // (#start-error) while the project's onboarding still runs (window.ProjectWizard.analyzing, the build front).
 // #50: #start-checks (start-check-commands) shows, for a workflow with a check_command and a project, the rule checks
 // the run will use: the Check command field's, else those found in the project; `data-state="off"` when off.
+// #611: #start-hotfix-branches (renderHotfixBranches) says where an urgent fix of a two-branch project goes:
+// from production, then a second pull request (Local: a merge) brings it to the work branch.
 // #69: #start-real-note, above Start, says a real run uses the CLI subscriptions; hidden while Simulation is checked.
 // #40: a project whose default is a repository workflow awaiting acceptance (awaitsAcceptance, workflows-acceptance.js)
 // opens on the bundled Feature (DefaultWorkflow.LOCAL), not lastWorkflow, and #start-awaiting-note links to Definitions.
@@ -375,7 +377,7 @@ function applyProjectHints() {
   const keep = window.applyProjectInputs?.(projectId) || [];
   const hinted = state.wf && projectId ? WorkflowInputs.applyHints($('#drawer'), state.wf.inputs, projectId, { keep }) : null;
   // through window: the drawer's unit tests load this function on its own
-  Promise.resolve(hinted).then(() => window.renderStartChecks?.());
+  Promise.resolve(hinted).then(() => { window.renderStartChecks?.(); window.renderHotfixBranches?.(); });
   // #39: an issue run on a project with no repository has no platform to choose (the engine records `local`);
   // another workflow's field is left to its own show_if
   if (!window.DefaultWorkflow?.namesOf('issue.yaml').includes(String(state.wf?.file).replace(/\.yaml$/, ''))) return;
@@ -421,6 +423,34 @@ async function renderStartChecks() {
   box.innerHTML = `<b>${esc(t('start_drawer.checks'))}</b> ${WorkflowInputs.checksHtml(checks)}`;
 }
 window.renderStartChecks = renderStartChecks;
+
+// #611: an urgent fix (a workflow with `hotfix` and `work_branch`, Fix) on a project with two branches (#588) says,
+// before anything opens, where it goes: from the production branch and back to it, then brought to the work branch
+// (Remote / Fork + PR: a second pull request once the first is merged; Local: merged). Production: the field, else
+// the project's setting, else its manifest; work: the Base branch the person changed, else the project's, else the
+// field. Hidden when the hotfix is off or the two branches are the same (the engine starts as with one branch). The
+// rule is the engine's (packages/shared/project-branches.js pairBranches, run-inputs.js isOn); Fork adds that the first
+// pull request goes to the original's production branch.
+function renderHotfixBranches() {
+  const box = $('#start-hotfix-branches');
+  if (!box) return;
+  const wf = state.wf;
+  const rec = state.projects.find((p) => p.id === $('#project-select').value);
+  const on = !state.pipeline && !!wf?.inputs?.hotfix && !!wf?.inputs?.work_branch && !!rec;
+  const inputs = on ? readInputs() : {};
+  const touchedBase = $('#drawer').querySelector('.wi-field[data-wi-key="base_branch"]')?.dataset.wiTouched;
+  const { work, production, twoBranches } = ProjectBranches.pairBranches(
+    [touchedBase && inputs.base_branch, rec?.runDefaults?.base_branch, rec?.manifest?.branches?.work, inputs.base_branch],
+    [inputs.production_branch, rec?.productionBranch, rec?.manifest?.branches?.production],
+  );
+  const shown = on && RunInputs.isOn(inputs.hotfix) && twoBranches;
+  box.classList.toggle('hidden', !shown);
+  if (!shown) { box.textContent = ''; return; }
+  const key = inputs.mode === 'local' ? 'start_drawer.hotfix_branches_local'
+    : inputs.mode === 'fork' ? 'start_drawer.hotfix_branches_fork' : 'start_drawer.hotfix_branches';
+  box.innerHTML = `<b>${esc(t('start_drawer.hotfix_branches_title'))}</b> ${esc(t(key, { production, work }))}`;
+}
+window.renderHotfixBranches = renderHotfixBranches;
 
 // #805: what run:start's baseCheck says, in the interface's language
 function baseNoticeText({ base, behind, state: where }) {
@@ -520,6 +550,9 @@ function initStartDrawer() {
   $('#project-select').onchange = renderProjectInfo;
   $('#mock-toggle').onchange = renderRealNote;
   $('#adv-form').oninput = renderStartChecks;
+  // #611: the Mode pills, the Hotfix switch and the branch fields change where an urgent fix goes
+  $('#drawer').addEventListener('change', renderHotfixBranches);
+  $('#drawer').addEventListener('input', renderHotfixBranches);
   $('#btn-drawer-new-project').onclick = () => window.Actions.call('openProjectWizard'); // #741: the wizard only
   $('#btn-start').onclick = () => startRun();
   $('#btn-start-another').onclick = () => startRun({ keepOpen: true });

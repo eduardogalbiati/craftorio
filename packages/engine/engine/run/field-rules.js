@@ -241,6 +241,8 @@
     entry('steps[].scanners', ['security_rerun'], 'non-empty list', 'scanners must be a non-empty list of security tool ids (e.g. npm-audit, osv-scanner).', { elsewhere: 'skip' }),
     // `type: pr_monitor` (#809): the PR/MR the run waits to see merged (a template; empty: the ci or pr_open step's pr_url)
     text('target', ['pr_monitor']),
+    // #611 `type: pr_monitor`: the PR/MR's base branch its conflict note names (a template; empty: "its base branch")
+    text('base', ['pr_monitor']),
     // `type: measure` (#281): the gain the issue asks for, in percent (a template; empty: any significant gain)
     text('target', ['measure']),
     // `type: project_map` (#372): the project map's machine steps, `from` the step whose output they read

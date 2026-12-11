@@ -23,6 +23,8 @@ const { engineGitEnv, withSafeGit } = require('../engine/engine-git');
 const fs = require('fs');
 const path = require('path');
 const DefaultWorkflow = require('@craftorio/shared/default-workflow');
+const { platformOrDefault } = require('@craftorio/shared/platforms');
+const { isOn } = require('@craftorio/shared/run-inputs');
 const agents = require('../domains/agents/agents');
 const arch = require('../domains/oracle/oracle-architecture');
 const oracleSeeds = require('../domains/oracle/oracle-seeds');
@@ -204,24 +206,28 @@ function runStartDefaults(ctx, project) {
   return branches.twoBranches ? { ...out, production_branch: branches.production } : out;
 }
 
-const isOn = (v) => v === true || v === 'true' || v === 'yes';
-
-// #588: a hotfix of a two-branch project in Local mode (a workflow declaring `work_branch`, fix.yaml) starts from the
-// production branch: base_branch becomes it, so every step merges, rebases and pushes there, and the work branch
-// moves to `work_branch`, the branch push_main brings the fix to (runBranches). Remote and Fork modes keep the work
-// branch (their pull request goes there): the log says so. Anything else: the inputs unchanged.
+// #588: a hotfix of a two-branch project (a workflow declaring `work_branch`, fix.yaml) starts from the production
+// branch: base_branch becomes it, so every step merges, rebases and pushes there (Local) or its pull request goes there
+// (#611: Remote and Fork too), and the work branch moves to `work_branch`, the branch the fix is then brought to
+// (runBranches): push_main in Local, a second pull request (fix.yaml's bring_pr) in Remote and Fork, which the log
+// says before the first one is opened. Fork: nothing tells beforehand whether the person may open a pull request to
+// the original's production branch, so the log says at the start that the first one goes there and that the run
+// stops at pr_open if the original refuses it. Anything else: the inputs unchanged. isOn: run-inputs.js's yes/no.
 function urgentFixBranches(read, inputs, notices) {
   if (!read.wf.inputs?.work_branch || !isOn(inputs.hotfix)) return inputs;
   // the run's own branches (typed or the project's): projectBranches' rule on them
   const branches = projectBranches({ productionBranch: inputs.production_branch }, { base: inputs.base_branch });
   if (!branches.twoBranches) return inputs;
-  const { work, production } = branches;
-  if ((inputs.mode || read.wf.inputs.mode?.default) !== 'local') {
-    if (Array.isArray(notices)) notices.push({ level: 'warn', message: `A hotfix in ${inputs.mode || 'this'} mode starts from ${work} and its pull request goes there, as a common fix: ${production} gets it with the next version. Local mode starts it from ${production}.` });
-    return inputs;
-  }
   const { from, bringTo } = runBranches(branches, { urgent: true });
-  if (Array.isArray(notices)) notices.push({ level: 'info', message: `Hotfix: the run starts from ${from}, lands there and is then brought to ${bringTo}.` });
+  const mode = inputs.mode || read.wf.inputs.mode?.default;
+  const request = platformOrDefault(inputs.git_platform).request.noun;
+  const fork = mode === 'fork'
+    ? ` The first one goes to the original's ${from}: if the original refuses a ${request} there, the run stops when it opens it.`
+    : '';
+  const message = mode === 'local'
+    ? `Hotfix: the run starts from ${from}, lands there and is then brought to ${bringTo}.`
+    : `Hotfix: the run starts from ${from}, opens its first ${request} to ${from} and, once it is merged, a second one from the same fix to ${bringTo}: two ${request}s.${fork}`;
+  if (Array.isArray(notices)) notices.push({ level: 'info', message });
   return { ...inputs, base_branch: from, work_branch: bringTo };
 }
 

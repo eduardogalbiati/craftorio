@@ -330,6 +330,7 @@ const methods = {
     const target = (step.target ? render(step.target, this.ctx).trim() : '') || s.ci?.output?.pr_url || s.pr_open?.output?.pr_url || '';
     const detail = target ? '' : (s.pr_open?.output?.detail || s.ci?.output?.detail || '');
     if (!target) { this.prMonitor = null; throw new Error(`${step.id}: no pull/merge request to wait for (no PR/MR URL${detail ? `: ${detail}` : ''}).`); }
+    this.startPrMonitorStep(step);
     this.prMonitor = step.id;
     this.prMonitorSince = t0; // #424: when this wait for the merge began (the run queue's "since")
     this.prMonitorUrl = target; // #810: what a merge or close from the app acts on
@@ -351,8 +352,19 @@ const methods = {
     if (r.state === 'merged' || r.state === 'closed') return this.endPrMonitor(step, st, r, card, target, t0);
     const next = await this.autoMergeStep(step, st, r, card, base, target, t0); // #422: its own CI fix round first
     if (next) return next;
-    this.prNewsFix(before, card); // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js)
+    // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js); #611: the conflict note names the base
+    this.prNewsFix(before, card, step.base ? render(step.base, this.ctx).trim() : '');
     return null;
+  },
+
+  // #611: a run with two monitors (a hotfix's PR/MR to production, then to the work branch) watches the second one
+  // afresh: the first one's card, merge commit and closer never leak into it. The first read after a restart keeps
+  // prMonitorSeed's card (nothing watched yet in this process).
+  startPrMonitorStep(step) {
+    if (this.prMonitorWatched && this.prMonitorWatched !== step.id) {
+      for (const k of ['prMonitorCard', 'prMonitorSeen', 'prMonitorChangedAt', 'prMergedCommit', 'prClosedBy', 'prMergeError', 'prCloseError']) this[k] = undefined;
+    }
+    this.prMonitorWatched = step.id;
   },
 
   // #809: a read that worked → the card it gives, emitted as `pr.monitor` when it changed (else every 10 minutes)
@@ -392,6 +404,9 @@ const methods = {
     const output = (st.output = { state: r.state, detail: card.detail, url: target, ...(commit ? { commit } : {}), ...(closed && this.prClosedBy ? { closed_by: this.prClosedBy } : {}), ...(card.auto_merge ? { auto_merge: closed ? card.auto_merge : { state: 'merged' } } : {}) });
     const next = await this.finishStep(step, st, output, { ...this.ctx, output }, t0);
     if (closed && this.endStatus?.status === 'failed') this.endStatus.message = said;
+    // #423, #611: the run waited without a slot; a merge that leads to more work (a hotfix's bring_pr) takes one
+    // again first, as runPrFix does (the service's waitForSlot)
+    if (!closed && next && next !== 'end') await this.waitForSlot?.();
     return next;
   },
 
