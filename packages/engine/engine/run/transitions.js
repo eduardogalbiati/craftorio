@@ -71,6 +71,8 @@ function goalLoopInstructions(step, st, scope) {
 // of polling for hours with an agent that cannot change anything.
 const DEFAULT_MAX_BLOCKED = 3;
 const maxBlocked = (step) => loopConfig(step).max_blocked ?? DEFAULT_MAX_BLOCKED;
+// #613: the least time between two reads of a simulated version's approval (two of them before the team's merge)
+const SIMULATED_APPROVAL_READ_MS = 1500;
 
 const methods = {
   // step.finished, the /goal check and the transitions of a step that has its output.
@@ -265,9 +267,11 @@ const methods = {
     for (;;) {
       const next = await this.pollPrMonitor(step, st, t0);
       if (next) return next;
-      // simulation: at most 3s, scaled like the mock's delays (as loopWait)
+      // simulation: at most 3s, scaled like the mock's delays (as loopWait); #613: a version's wait for the team lasts
+      // long enough to be read whatever the scale (nobody answers it: it is the only thing the screen says then)
       const pace = prMonitorIntervalMs(Date.now() - (this.prMonitorChangedAt || Date.now()));
-      const interval = Math.min(pace, this.machine.simulated ? 3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1) : Infinity);
+      const scaled = Math.max(3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1), this.ctx.release?.waiting ? SIMULATED_APPROVAL_READ_MS : 0);
+      const interval = Math.min(pace, this.machine.simulated ? scaled : Infinity);
       if (interval !== this.prMonitorWait) this.emitEvent('step.waiting', { step_id: step.id, until: new Date(Date.now() + interval).toISOString(), interval_ms: interval });
       this.prMonitorWait = interval;
       this.setStatus(this.orchestrator, 'waiting');
@@ -370,6 +374,8 @@ const methods = {
     // #811: head (the PR's head commit) and requests (what the PR asks for, the card's "Ask for a fix")
     for (const k of ['ci', 'review', 'conflicts', 'comments', 'result', 'merge_options', 'head', 'requests']) if (r[k]) card[k] = r[k];
     if (r.state === 'merged' || r.state === 'closed') { delete card.merge_options; delete card.requests; }
+    // #613: a version's pull request: the card says it waits for the team's approval (shared/pr-card.js title)
+    if (this.ctx.release?.waiting) card.release = true;
     const seen = monitorSeen(r);
     const changed = seen !== this.prMonitorSeen;
     if (changed) this.prMonitorChangedAt = Date.now();

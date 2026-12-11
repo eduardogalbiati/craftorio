@@ -291,13 +291,15 @@ module.exports = (ctx) => {
     };
   }
 
-  // #613: what the next version of a two-branch project takes to production (origin's work branch, already fetched
-  // by refreshLocal, against origin's production), the issues titled from the Backlog; null for one branch or no git
-  async function goesUpOf(project, base) {
+  // #613: what the next version of a two-branch project takes to production (origin's work branch against origin's
+  // production), the issues titled from the Backlog; null for one branch or no git. `fetch`: both branches fetched
+  // first (refreshLocal fetches only the base the local runs merge into); offline, the last reading
+  async function goesUpOf(project, base, fetch) {
     if (!project.folder || !base || !fs.existsSync(path.join(project.folder, '.git'))) return null;
     const branches = projectBranches(project, { manifest: readManifest(project.folder), base });
     if (!branches.twoBranches) return null;
-    const up = await releases.whatGoesUp({ repo: project.folder, work: base, production: branches.production, fetch: false }).catch(() => null);
+    const read = (o) => releases.whatGoesUp({ repo: project.folder, work: base, production: branches.production, ...o }).catch(() => null);
+    const up = (fetch && await read({ fetch: true })) || await read({ fetch: false });
     if (!up) return null;
     const titles = new Map((backlog.readBacklog(ctx.ws.backlog, project.id)?.issues || []).map((i) => [Number(i.number), i.title || '']));
     return { commits: up.commits, issues: up.issues.map((n) => ({ number: n, title: titles.get(n) || '' })) };
@@ -310,9 +312,10 @@ module.exports = (ctx) => {
     // the commits the local base has that origin has not, read again from git (no fetch: quick), so work merged by
     // hand since the last push or release is counted (owner, 2026-12-04: it said "nothing to push" with 11 commits)
     // and, at most every FETCH_EVERY_MS per project, after fetching origin: a main that moved on GitHub shows as behind
+    let fetch = false;
     if (projectId && ctx.refreshLocal) {
       const id = idOf(projectId);
-      const fetch = Date.now() - (lastFetch.get(id) || 0) >= FETCH_EVERY_MS;
+      fetch = Date.now() - (lastFetch.get(id) || 0) >= FETCH_EVERY_MS;
       if (fetch) lastFetch.set(id, Date.now());
       await ctx.refreshLocal(id, { fetch }).catch(() => null);
     }
@@ -334,7 +337,7 @@ module.exports = (ctx) => {
     const ahead = last ? await readCommitsSinceTag(project.folder, last.tag, releaseBase, git) : null;
     // #280: the commits' prefixes and the pending changesets since that tag, for the version suggestion
     const intent = last ? await releases.intentSince(project.folder, last.tag, releaseBase) : null;
-    const goesUp = await goesUpOf(project, releaseBase);
+    const goesUp = await goesUpOf(project, releaseBase, fetch);
     const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase, goesUp });
     // #274: a fork's upstream (no release run here) and a platform that could not be read (the tags still list)
     return { ...overview, upstream: list.upstream || null, importError: list.importError || null, platformLabel: list.platformLabel || null };

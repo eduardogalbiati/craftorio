@@ -921,8 +921,9 @@ steps:
     # #588: to which branch the version goes (the production branch of a two-branch project) and what goes up
     ship_target: "{{ inputs.production_branch or inputs.base_branch }}"
     # #613: the changes and the issues they close since production (also before the first version), and "N changes are
-    # not in this version" when origin's work branch has commits the version has not
-    goes_up: "{{ (worktree_dir | git_goes_up('origin/' ~ (inputs.production_branch or inputs.base_branch), 'origin/' ~ inputs.base_branch)) or inputs.history }}"
+    # not in this version" when origin's work branch has commits the version has not. A simulation has no worktree (the
+    # repository itself): in Remote and Fork modes its version is origin's work branch, not the local checkout
+    goes_up: "{{ (worktree_dir | git_goes_up('origin/' ~ (inputs.production_branch or inputs.base_branch), 'origin/' ~ inputs.base_branch, ('origin/' ~ inputs.base_branch) if (inputs.mode and inputs.mode != 'local' and worktree_dir == inputs.repo_path) else 'HEAD')) or inputs.history }}"
     # #613: what origin's work branch got while the suites ran (fetched on the way to this gate): Test again or ship
     # what was tested
     remote_moved: "{% set moved = worktree_dir | git_only_on('origin/' ~ inputs.base_branch, vars.origin_at) %}{% if moved %}{% set n = worktree_dir | git_count_only_on('origin/' ~ inputs.base_branch, vars.origin_at) %}{% filter translated('engine.release_remote_moved_summary', { base: inputs.base_branch, count: n }) %}origin/{{ inputs.base_branch }} got {{ n }} {{ 'change' if n == 1 else 'changes' }} while the suites ran.{% endfilter %}\n{{ moved }}{% endif %}"

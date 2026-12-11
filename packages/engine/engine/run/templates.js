@@ -149,14 +149,15 @@ tpl.addFilter('git_rev', (dir, ref) => (ref ? gitOut(dir, ['rev-parse', '--verif
 // out, oldest first, `<sha> <subject>`), the issues their messages close ("Issues: #12, #13") and, when `workRef` has
 // commits the checkout has not, "N changes are not in this version." In the interface language; '' when git fails.
 //   {{ worktree_dir | git_goes_up('origin/' ~ inputs.production_branch, 'origin/' ~ inputs.base_branch) }}
-tpl.addFilter('git_goes_up', (dir, productionRef, workRef = '') => {
+// `versionRef`: the version's commit when the folder's checkout is not it (a simulation, which has no worktree).
+tpl.addFilter('git_goes_up', (dir, productionRef, workRef = '', versionRef = 'HEAD') => {
   if (!productionRef) return '';
-  const log = gitOut(dir, ['log', '--no-merges', '--reverse', '--no-decorate', '-n', '200', '--format=%h %s%x1f%B%x1e', `${productionRef}..HEAD`]);
+  const log = gitOut(dir, ['log', '--no-merges', '--reverse', '--no-decorate', '-n', '200', '--format=%h %s%x1f%B%x1e', `${productionRef}..${versionRef}`, '--']);
   const entries = log.split('\x1e').map((e) => e.trim()).filter(Boolean).map((e) => e.split('\x1f'));
   const lines = entries.map(([head]) => head);
   const issues = issueList(entries.flatMap(([, body]) => closingIssues(body || '')));
   if (issues.length) lines.push(I18n.t('engine.release_goes_up_issues', { issues: issues.map((n) => `#${n}`).join(', ') }));
-  const missing = workRef ? gitOut(dir, ['rev-list', '--count', '--no-merges', `HEAD..${workRef}`]) : '';
+  const missing = workRef ? gitOut(dir, ['rev-list', '--count', '--no-merges', `${versionRef}..${workRef}`, '--']) : '';
   if (/^\d+$/.test(missing) && Number(missing) > 0) lines.push(I18n.t('engine.release_not_in_version', { count: Number(missing) }));
   return lines.join('\n');
 });

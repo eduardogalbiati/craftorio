@@ -10,6 +10,7 @@
 const { execFileSync } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('../engine-git');
 const I18n = require('@craftorio/shared/i18n');
+const { worktreeTarget } = require('./checkout');
 const { evalExpr, render } = require('./templates');
 
 // #613: how many commits origin/<base> has that neither the worktree's HEAD nor the local base has; 0 without an
@@ -19,6 +20,14 @@ function originAhead(wt) {
     const out = execFileSync('git', withSafeGit(['rev-list', '--count', `refs/remotes/origin/${wt.base}`, '--not', 'HEAD', `refs/heads/${wt.base}`, '--']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
     return Number(out.trim()) || 0;
   } catch { return 0; }
+}
+
+// #613: whether the run's version is origin's work branch (Remote and Fork modes). A simulation has no worktree: the
+// workflow's own `remote:` says it, so its Remote version waits for the team too
+function shipsFromOrigin(run) {
+  if (run.worktree) return run.worktree.remote === true;
+  const cfg = run.wf.orchestrator?.worktree;
+  return !!(run.machine.simulated && cfg && worktreeTarget(cfg, run.ctx).remote);
 }
 
 const shipMethods = {
@@ -68,7 +77,7 @@ const shipMethods = {
     // language write the version's pull request; a second Ship after the team's merge only tags (`resumed`)
     const resumed = !!this.ctx.release?.waiting;
     // #613: `remote` for one branch too (shipRemoteRelease: the local base is not needed in Remote and Fork modes)
-    const remote = { remote: wt?.remote === true, ...(production ? { steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {}) };
+    const remote = { remote: shipsFromOrigin(this),...(production ? { steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {}) };
     const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}), ...remote });
     // #613: the version's pull request is open: the run waits for the team (wait_approval, a pr_monitor on its link,
     // which comes from the platform's CLI, never from an agent)
