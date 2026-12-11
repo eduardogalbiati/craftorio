@@ -14,6 +14,15 @@
   #view-dashboard.oracle-docked > .home-main { overflow: visible; }
   #view-dashboard.oracle-docked > .oracle-dock { margin-top: 20px; height: 460px; }
 }
+/* #660: the dock closed by default: only its head (the Oracle and the toggle that opens it), in a narrow column */
+#view-dashboard.oracle-docked.oracle-dock-closed { grid-template-columns: minmax(0, 1fr) auto; }
+.oracle-dock.closed { align-self: start; }
+.oracle-dock-toggle { flex: none; align-self: flex-start; }
+.oracle-dock.closed .drawer-body,
+.oracle-dock.closed .oracle-head .sup-head > :not(.oracle-title),
+.oracle-dock.closed .oracle-head > .row { display: none; }
+.oracle-dock.closed .drawer-head.oracle-head { flex-wrap: nowrap; }
+@media (max-width: 860px) { #view-dashboard.oracle-docked > .oracle-dock.closed { height: auto; } }
 .oracle-intro p { margin: 0 0 8px; line-height: 1.5; }
 .oracle-intro-more summary { cursor: pointer; min-height: 24px; display: flex; align-items: center; }
 .oracle-dock { padding: 0; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }

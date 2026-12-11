@@ -1,7 +1,9 @@
 // @ts-check
 // The Oracle's chat (#171; the service is #122, packages/engine/domains/oracle/oracle.js): one conversation in two places.
-// - the dock (#oracle-dock): docked on Home's Overview (the view `dashboard`), open there; hidden on
-//   Home's Analytics tab (#255, the view `analytics`: the drawer, as on the other screens);
+// - the dock (#oracle-dock): docked on Home's Overview (the view `dashboard`); hidden on
+//   Home's Analytics tab (#255, the view `analytics`: the drawer, as on the other screens). #660: closed by
+//   default (only its head, none of the history drawn); its head's toggle opens and closes it, and this
+//   computer remembers the choice (OracleChatModel.DOCK_KEY); a question asked on Home opens it;
 // - the drawer (#oracle-drawer): an overlay opened on any other screen from the header's Oracle
 //   button (#nav-oracle, at the top right next to the notifications bell, #254; on the Dashboard it
 //   focuses the dock). Esc and the backdrop close it. The button's .nav-badge counts the answers that arrived
@@ -42,14 +44,19 @@
     // #183: the question box's context chip ({ label, ref, text, starters }), the questions waiting
     // for the one in flight, and the context of the one in flight
     context: null, queue: [], pendingRef: null,
+    // #660: Home's dock is closed unless the person opened it (remembered on this computer)
+    dock: M.dockOpen(readDock()),
   };
+  function readDock() {
+    try { return localStorage.getItem(M.DOCK_KEY); } catch { return null; }
+  }
   // the surfaces the conversation shows in: Home's dock, the drawer, and the Agents window's pane
   // (#263, 'window': mounted by AgentsWindow when the Oracle is picked there)
   const SURFACES = ['dock', 'drawer'];
   const WINDOW = 'window';
   const ALL_SURFACES = [...SURFACES, WINDOW];
   const chats = {}; // each surface's shared chat (#274, agent-chat.js), mounted with it
-  const shownIn = (w) => (w === 'drawer' ? or.drawer : w === WINDOW ? or.window : onDashboard());
+  const shownIn = (w) => (w === 'drawer' ? or.drawer : w === WINDOW ? or.window : dockShown());
   // the surface the owner talks in: the Agents window's pane when it shows the Oracle, else the drawer or Home's dock
   const activeSurface = () => (or.window && chats[WINDOW] ? WINDOW : or.drawer || !onDashboard() ? 'drawer' : 'dock');
   // #23: the starter questions in the interface's language, read at render time
@@ -62,7 +69,8 @@
   const attachmentCache = new Map(); // a stored image's name → data: URL (or a pending promise)
   const avatar = (cls = '') => `<span class="oracle-avatar ${cls}" aria-hidden="true">${Robots.svg('oracle', 'idle', { bubble: false, plaque: '' })}</span>`;
   const onDashboard = () => state.view === 'dashboard';
-  const inView = () => or.drawer || onDashboard() || !!or.window;
+  const dockShown = () => onDashboard() && or.dock;
+  const inView = () => or.drawer || dockShown() || !!or.window;
   const view = () => M.chatView({ messages: or.messages, service: or.service, pending: or.pending, error: or.error, drafts: or.drafts, open: inView() });
   const money = (n) => I18n.formatCost(n); // #387: the interface language, in US$
   // #143: today's spending and cap ('' with no cap), in tokens (status today.spentTokens / limitTokens) or in US$
@@ -149,6 +157,7 @@
     if (or.pending) { if (q) { or.queue.push({ q, context: queued ? queued.context : or.context }); render(); } return; }
     if (!q || !view().chipsEnabled) return;
     nextQueued = queued || null;
+    if (activeSurface() === 'dock') setDock(true); // #660: a question asked on Home opens the dock
     chats[activeSurface()].ask(q);
   }
   // The chat's send (#274; the box is already empty, a failure or a refusal gives the question back):
@@ -219,6 +228,16 @@
       or.memory = { ...or.memory, error: errMsg(e) };
     }
     render();
+  }
+  /** A click on the memory panel's buttons: true when it handled it. */
+  function memoryClick(t) {
+    if (t.closest('[data-oracle-mem-cancel]')) { or.memory = M.cancelMemory(or.memory); or.memoryOpen = false; render(); return true; }
+    if (t.closest('[data-oracle-mem-close]')) { or.memoryOpen = false; render(); return true; }
+    if (t.closest('[data-oracle-mem-edit]')) { or.memory = M.editMemory(or.memory); render(); return true; }
+    if (t.closest('[data-oracle-mem-import-open]')) { toggleImport(!or.memory.importing); return true; }
+    if (t.closest('[data-oracle-mem-import-cancel]')) { toggleImport(false); return true; }
+    if (t.closest('[data-oracle-mem-import]')) { importMemory(); return true; }
+    return false;
   }
 
   // ---- drafts and pasted images ------------------------------------------------------------
@@ -634,7 +653,7 @@
   // ---- the drawer and the dock -------------------------------------------------------------
   // side: beside the screen (#183, a gate stays answerable on the left): no backdrop, the content narrows
   function openDrawer({ side = false } = {}) {
-    if (onDashboard()) { render(); $('#oracle-q-dock')?.focus({ preventScroll: true }); return; }
+    if (onDashboard()) { setDock(true); render(); $('#oracle-q-dock')?.focus({ preventScroll: true }); return; }
     or.drawer = true;
     $('#oracle-drawer').classList.add('open');
     $('#oracle-drawer').classList.toggle('side', side);
@@ -653,7 +672,30 @@
     $('.shell')?.classList.remove('oracle-side');
     $('#oracle-drawer').setAttribute('aria-hidden', 'true');
     $('#oracle-backdrop').classList.add('hidden');
+    chats.drawer?.showLatest(); // #660: the earlier messages asked for leave with the conversation
     render();
+  }
+  // #660: Home's dock opened or closed (one click on its head's toggle; remembered on this computer).
+  // Closed, it shows only its head and keeps none of the history drawn.
+  function setDock(open) {
+    const changed = or.dock !== open;
+    if (changed) {
+      or.dock = open;
+      try { localStorage.setItem(M.DOCK_KEY, open ? 'open' : 'closed'); } catch { /* storage unavailable */ }
+      if (!open && chats.dock) { chats.dock.update({ messages: [] }); chats.dock.showLatest(); }
+    }
+    paintDock();
+    if (open && changed) render();
+  }
+  function paintDock() {
+    $('#oracle-dock')?.classList.toggle('closed', !or.dock);
+    $('#view-dashboard')?.classList.toggle('oracle-dock-closed', !or.dock);
+    const b = $('[data-oracle-dock-toggle]');
+    if (!b) return;
+    b.setAttribute('aria-expanded', String(or.dock));
+    b.title = t(or.dock ? 'oracle.dock_close' : 'oracle.dock_open');
+    b.setAttribute('aria-label', b.title);
+    b.innerHTML = window.Icons.icon(or.dock ? 'chevron-right' : 'chevron-left');
   }
   // #183: the chat about something on screen (a gate): its context chip and starters, the drawer beside it
   // #271: a context with a first `question` (a failed roadmap item) asks it at once, once the chat is
@@ -676,6 +718,7 @@
           <div class="small oracle-status" id="oracle-status-${w}"></div>
         </div>
       </div>
+      ${w === 'dock' ? '<button class="icon-btn oracle-dock-toggle" type="button" data-oracle-dock-toggle data-testid="oracle-dock-toggle"></button>' : ''}
       <div class="row">
         <!-- #23: the head is mounted once: its buttons' data-i18n text is repainted when the language changes (interface-language.js) -->
         <button class="btn ghost sm" type="button" data-oracle-night data-testid="oracle-night-watch" data-i18n="oracle.night_watch" title="${t('oracle.let_the_oracle_fix_what_stops')}">${t('oracle.night_watch')}</button>
@@ -698,7 +741,8 @@
       emptyHtml,
       pendingHtml,
       afterHtml,
-      onRender: (log) => log.querySelectorAll('.oracle-md').forEach(decorate),
+      // #660: only the messages just drawn (the others kept their links)
+      onRender: (log, added) => added.forEach((el) => el.querySelectorAll('.oracle-md').forEach(decorate)),
       // typing only changes Send (the log is not redrawn on every key)
       onInput: setDraftText,
       canSend: () => view().ready,
@@ -788,6 +832,7 @@
       corner.insertBefore(btn, corner.querySelector('.notif-wrap'));
       // Home's Overview shows the dock: the drawer closes there
       SURFACES.forEach(mountChat);
+      paintDock();
       const dashView = viewRegistry.get('dashboard');
       const showDash = dashView.show;
       dashView.show = () => { showDash(); closeDrawer(); render(); };
@@ -797,9 +842,9 @@
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && or.drawer) closeDrawer(); });
       bindOps();
       // #273: the messages' times follow the chosen zone, in the surfaces not shown too (render skips
-      // them, and coming back to one does not redraw it)
+      // them, and coming back to one does not redraw it); #660: a closed dock draws none (opening it draws them)
       TimeZone.onChange(() => {
-        for (const w of ALL_SURFACES) chats[w]?.update({ messages: or.messages, turn: turnElsewhere(w) });
+        for (const w of ALL_SURFACES) if (w !== 'dock' || or.dock) chats[w]?.update({ messages: or.messages, turn: turnElsewhere(w) });
         render();
       });
       document.addEventListener('input', (/** @type {Event & { target: any }} */ e) => {
@@ -834,17 +879,13 @@
         const t = /** @type {EventTarget & { closest(selector: string): (HTMLElement & { disabled?: boolean, target?: string }) | null }} */ (e.target);
         const chip = t.closest('[data-oracle-q]');
         if (chip) { ask(chip.dataset.oracleQ); return; }
+        if (t.closest('[data-oracle-dock-toggle]')) { setDock(!or.dock); if (or.dock) $('#oracle-q-dock')?.focus({ preventScroll: true }); return; }
         if (t.closest('[data-oracle-uncontext]')) { or.context = null; render(); return; }
         const use = t.closest('[data-oracle-use-text]');
         if (use) { window.GateOracle?.useText(use.dataset.oracleUseText, use.dataset.text); return; }
         const un = t.closest('[data-oracle-unpaste]');
         if (un) { or.drafts.images = M.removeImage(or.drafts.images, un.dataset.oracleUnpaste); or.pasteError = null; render(); return; }
-        if (t.closest('[data-oracle-mem-cancel]')) { or.memory = M.cancelMemory(or.memory); or.memoryOpen = false; render(); return; }
-        if (t.closest('[data-oracle-mem-close]')) { or.memoryOpen = false; render(); return; }
-        if (t.closest('[data-oracle-mem-edit]')) { or.memory = M.editMemory(or.memory); render(); return; }
-        if (t.closest('[data-oracle-mem-import-open]')) { toggleImport(!or.memory.importing); return; }
-        if (t.closest('[data-oracle-mem-import-cancel]')) { toggleImport(false); return; }
-        if (t.closest('[data-oracle-mem-import]')) { importMemory(); return; }
+        if (memoryClick(t)) return;
         const act = t.closest('[data-oracle-act]');
         if (act) { act.disabled = true; doAction(act.dataset.oracleAct); return; }
         const dismiss = t.closest('[data-oracle-dismiss]');
