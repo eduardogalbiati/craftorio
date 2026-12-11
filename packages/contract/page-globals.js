@@ -40,6 +40,8 @@ var RoadmapSummary;
 var RunProgress;
 /** @type {typeof import('../shared/security-review')} */
 var SecurityReview;
+/** @type {typeof import('../shared/setup-model')} */
+var SetupModel;
 /** @type {typeof import('../shared/i18n').t} */
 var t;
 /** @type {typeof import('../shared/time-zone')} */

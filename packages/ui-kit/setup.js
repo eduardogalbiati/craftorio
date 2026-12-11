@@ -46,7 +46,7 @@
   // the CLIs the setup checks, in their rows' order (also Settings › Agents & CLIs', #740)
   const TOOL_IDS = ['claude', 'codex', 'grok', 'gh', 'glab', 'git', 'gitleaks'];
   // the Setup's own steps show them as cards, one group per step
-  const AGENT_TOOLS = ['claude', 'codex', 'grok'];
+  const { AGENT_TOOLS } = window.SetupModel;
   const STEP_TOOLS = { agents: AGENT_TOOLS, versioning: ['git', 'gitleaks', ...TOOL_IDS.filter((id) => ![...AGENT_TOOLS, 'git', 'gitleaks'].includes(id))] };
   // Each CLI's own logo, in its card: Simple Icons' SVGs (CC0; Claude, OpenAI for Codex, Git, GitHub, GitLab),
   // xAI's mark for Grok (Wikimedia Commons) and the Gitleaks project's avatar. The marks belong to their owners.

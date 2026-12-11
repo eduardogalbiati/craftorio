@@ -1,7 +1,8 @@
 /* global esc, t */
 // @ts-check
 // #606: the markup of the new full-screen project import's screens (project-import.js holds the state and the events).
-// window.ProjectImportScreens({ canNext, cur, folder, newFolder, repos, terminal }) gives the import, over its state (`cur()`):
+// window.ProjectImportScreens({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, terminal }) gives the import,
+// over its state (`cur()`):
 // - header(): the <header> bar: import-back (aria-label), "New project" and the project's name once known,
 //   import-later ("Continue later", from the reading on, once the project exists);
 // - choose(): the GitHub / GitLab pills (import-provider-<id>, the picked one aria-pressed; GitHub first: the registry's
@@ -58,8 +59,8 @@
   const AI_JOBS = ['profile', 'projectMap'];
   const MAX_REPOS = 8;
 
-  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, newFolder: any, repos: any, terminal: any }} deps */
-  window.ProjectImportScreens = function ({ canNext, cur, folder, newFolder, repos, terminal }) {
+  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, terminal: any }} deps */
+  window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, terminal }) {
     const M = window.OnboardingModel;
     const icon = (/** @type {string} */ name) => window.Icons.icon(name);
     const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
@@ -95,7 +96,7 @@
 
     function header() {
       const c = cur();
-      const name = String(c.model.name || '').trim();
+      const name = String(shownName() || '').trim();
       const later = c.projectId && ['reading', 'understood'].includes(c.screen);
       return `<header class="pi-header">
           <button type="button" class="btn ghost pi-back" data-act="back" data-testid="import-back" aria-label="${esc(t('project_import.back'))}">${icon('arrow-left')}</button>
@@ -122,7 +123,7 @@
       const c = cur();
       if (!c.exists) return '';
       return `<div class="pi-note" data-testid="import-exists" role="status">
-          <strong>${esc(t('project_import.exists', { name: c.model.name || c.exists }))}</strong>
+          <strong>${esc(t('project_import.exists', { name: shownName() || c.exists }))}</strong>
           <div class="pi-actions-row"><button type="button" class="btn" data-act="open-existing" data-project="${esc(c.exists)}">${esc(t('project_import.open_existing'))}</button></div>
         </div>`;
     }
@@ -190,12 +191,11 @@
         </div>`;
     }
 
-    /** the new project's folder and, when a project or the engine holds it, import-name-taken */
+    /** the new project's folder or, when a project or the engine holds the name, import-name-taken */
     function nameNote() {
       if (cur().mode !== 'new') return '';
-      const taken = newFolder.taken();
-      return `<p class="mono small muted text-cut" title="${esc(newFolder.path())}">${esc(newFolder.path())}</p>${
-        taken ? `<p class="error small" data-testid="import-name-taken" role="alert">${esc(newFolder.takenText())}</p>` : ''}`;
+      if (nameTaken()) return `<p class="error small" data-testid="import-name-taken" role="alert">${esc(newFolder.takenText() || t('project_import.name_taken', { name: cur().model.name.trim() }))}</p>`;
+      return `<p class="mono small muted text-cut" title="${esc(newFolder.path())}">${esc(newFolder.path())}</p>`;
     }
 
     // ---- folder ----------------------------------------------------------------------------------------------------
@@ -241,8 +241,8 @@
 
     function noAi() {
       const j = aiFailure(cur().onboarding);
-      if (!j) return '';
-      const why = M.jobFailure(j, t('onboarding.no_reason'));
+      if (!j && !cur().noAgent) return '';
+      const why = j ? M.jobFailure(j, t('onboarding.no_reason')) : { key: 'project_import.no_ai_cli' };
       return `<div class="pi-note" data-testid="import-no-ai" role="status"><strong>${esc(t('project_import.no_ai'))}</strong><p class="muted small">${esc(t(why.key, why.params))}</p></div>`;
     }
 
@@ -281,10 +281,10 @@
       const c = cur();
       const o = c.onboarding;
       const status = job('clone').status || 'waiting';
-      const name = c.model.name || '';
+      const name = shownName() || '';
       const failed = o?.status === 'failed';
       const key = failed ? 'project_import.clone_failed' : status === 'running' ? 'project_import.clone_running'
-        : ['done', 'skipped'].includes(status) ? 'project_import.clone_done' : 'project_import.clone_waiting';
+        : status === 'waiting' ? 'project_import.clone_waiting' : 'project_import.clone_done';
       const mark = failed ? icon('circle-alert') : status === 'running' || status === 'waiting' ? SPINNER : icon('check');
       const retry = failed ? `<p class="mono small muted text-cut" title="${esc(o.reason || '')}">${esc(o.reason || '')}</p>
           <div class="pi-actions-row"><button type="button" class="btn" data-act="retry" data-testid="import-retry">${esc(t('project_import.retry'))}</button></div>` : '';
@@ -304,7 +304,7 @@
             <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-two">
           <div class="pi-column">
-            ${title(t('project_import.reading_title', { name: c.model.name || '' }))}
+            ${title(t('project_import.reading_title', { name: shownName() || '' }))}
             ${forkOffer()}${pushWarning()}
             ${cloneProgress()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>

@@ -24,11 +24,14 @@
 //   analysis | review) opens today's wizard; 'repository' with no picks is where the engine starts every onboarding.
 //   That's right (import-confirm) saves the picks and hands the project to today's wizard at its workflows step until
 //   the questions exist (its resume keeps picks.corrections).
+// - The name shown (shownName()) is the repository's own ("loja-web") while the project has the name read from its
+//   address ("Loja Web", the record's, #739), else the name the person typed.
+// - No AI CLI ready on this computer (api.envDetails, SetupModel.noAgentReady) is said as a failed AI job is (import-no-ai).
 // - Focus: a new screen moves it to its h1 (tabindex="-1"); a redraw of the same screen puts it back on the control
 //   that had it.
 // The markup: project-import-screens.js. Reused from the wizard: project-wizard-repos.js (the filter's rules),
 // project-wizard-folder.js (a folder's state), project-wizard-new-folder.js (a name taken), project-wizard-terminal.js.
-// Uses app.js globals (api, developerMode, errMsg, showToast, state, t), window.OnboardingModel and window.Platforms.
+// Uses app.js globals (api, developerMode, errMsg, showToast, state, t), window.OnboardingModel, window.Platforms and window.SetupModel.
 
 (function () {
   const CLASSIC = ['repository', 'analysis', 'review'];
@@ -55,7 +58,7 @@
     const folder = window.ProjectWizardFolder({ cur: () => cur, render: () => render() });
     const newFolder = window.ProjectWizardNewFolder({ cur: () => cur });
     const terminal = window.ProjectWizardTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render(), ids: { toggle: 'import-terminal', log: 'import-terminal-log' } });
-    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, newFolder, repos, terminal });
+    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), terminal });
     parts = { folder, newFolder, repos, screens, terminal };
     return parts;
   }
@@ -68,15 +71,24 @@
       screen: 'choose', mode: null, provider: window.Platforms.DEFAULT_PLATFORM, accounts: undefined, repos: {},
       filter: '', url: '', submitted: '', model: { name: '', source: 'import', repository: '' }, nameTyped: false,
       projectId: null, onboarding: null, error: null, exists: null, busy: false, loading: false, folderPath: '', folderState: null,
-      corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false,
+      corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false, noAgent: false,
     };
   }
 
   // ---- what can go on -------------------------------------------------------------------------------------------
 
+  // a new project's name: its folder holds a clone (or the engine refused it), or a project already has it (today's
+  // wizard numbers the folder instead, #108)
+  const nameTaken = () => parts.newFolder.taken() || (!!cur.model.name.trim() && (cur.taken || []).includes(M().slugify(cur.model.name)));
+
+  function shownName() {
+    const { name, repository } = cur.model;
+    return repository && name === M().displayNameFromUrl(repository) ? M().repoShortName(repository) : name;
+  }
+
   function canContinue() {
     if (!cur || cur.busy || !cur.model.name.trim()) return false;
-    if (cur.mode === 'new') return !parts.newFolder.taken();
+    if (cur.mode === 'new') return !nameTaken();
     return !!cur.folderPath.trim() && !['unknown', 'reading'].includes(parts.folder.state()) && !parts.folder.blocks();
   }
   // the reading goes on once the clone is there (a fork offer waits for the person's choice)
@@ -189,7 +201,7 @@
     apply(status?.wizard);
     if (!cur.model.name) cur.model.name = (state?.projects || []).find((/** @type {any} */ p) => p.id === projectId)?.name || '';
     if (!status) markSaved(); // not read: the default screen never overwrites what the engine keeps
-    window.ProjectWizard?.tray?.name?.(projectId, cur.model.name || projectId);
+    window.ProjectWizard?.tray?.name?.(projectId, shownName() || projectId);
     afterScreen();
   }
 
@@ -225,6 +237,15 @@
       cur.repos[a.provider] = Array.isArray(list) ? list : [];
       paintSlots();
     }));
+  }
+
+  // the AI CLIs of this computer: none ready is said on the screens (not read: nothing is said)
+  async function loadAgents() {
+    const mine = cur;
+    const tools = await Promise.resolve().then(() => api.envDetails()).catch(() => null);
+    if (cur !== mine || !window.SetupModel?.noAgentReady(tools)) return;
+    cur.noAgent = true;
+    if (['reading', 'understood'].includes(cur.screen) && !cur.correcting) render();
   }
 
   // the projects already in Craftorio: their repositories (listed as taken) and folders (a new project's name taken)
@@ -263,7 +284,7 @@
     cur.projectId = answer.projectId;
     cur.onboarding = answer;
     cur.model.name = name;
-    window.ProjectWizard?.tray?.name?.(answer.projectId, name);
+    window.ProjectWizard?.tray?.name?.(answer.projectId, shownName());
     if (classic(answer.wizard)) { toWizard(answer.projectId); return; }
     apply(answer.wizard);
     afterScreen();
@@ -321,8 +342,8 @@
   function back() {
     if (cur.screen === 'understood') { cur.screen = 'reading'; cur.correcting = null; afterScreen(); return; }
     if (cur.screen === 'reading') { // a new choice: the started import goes on in the progress tray
-      const { accounts, repos, takenRepos, taken, takenFolders, recordFolders, provider } = cur;
-      cur = { ...fresh(), accounts, repos, takenRepos, taken, takenFolders, recordFolders, provider };
+      const { accounts, noAgent, repos, takenRepos, taken, takenFolders, recordFolders, provider } = cur;
+      cur = { ...fresh(), accounts, noAgent, repos, takenRepos, taken, takenFolders, recordFolders, provider };
       parts.terminal.stop();
       render();
       return;
@@ -395,7 +416,8 @@
     else if (fork && cur.projectId) await call(() => api[fork](cur.projectId));
   }
 
-  // typing changes the state and only the parts that follow it (the caret stays)
+  // typing changes the state and only the parts that follow it (the caret stays). A field left unchanged draws nothing:
+  // its change event comes between the press and the release on a button, and a button drawn anew loses that click
   function onInput(e) {
     if (!cur) return;
     const id = e.target?.id || '';
@@ -406,7 +428,7 @@
       if (cur.error && value !== cur.submitted) { cur.error = null; root.querySelector?.('[data-testid="import-error"]')?.remove?.(); }
     }
     else if (id === 'import-folder-path') { if (value !== cur.folderPath) cur.folderPath = value; if (e.type !== 'input') inspectFolder(); }
-    else if (id === 'import-name') { cur.model = { ...cur.model, name: value }; cur.nameTyped = value.trim() !== ''; paintSlots(); }
+    else if (id === 'import-name') { if (value !== cur.model.name) { cur.model = { ...cur.model, name: value }; cur.nameTyped = value.trim() !== ''; paintSlots(); } }
     else if (id === 'import-correct-input' && cur.correcting) cur.correcting.text = value;
   }
 
@@ -451,6 +473,7 @@
     render();
     window.ProjectWizard?.tray?.refresh?.(); // hidden while the import is open
     loadAccounts();
+    loadAgents();
     loadProjects();
     if (projectId) resume(projectId);
     else focus('import-repo-filter');
