@@ -38,6 +38,22 @@ test('parseCheckCommand: the tools that were refused stay refused, and the new o
   }
 });
 
+test('parseCheckCommand: the wrappers run a test runner only, never inline code or an install (make test/check only)', () => {
+  for (const command of [
+    // rake's inline Ruby, behind bundle exec
+    'bundle exec rake --execute x',
+    'bundle exec rake -E x',
+    'bundle exec rake --execute-print x',
+    'bundle exec gem install rails',
+    'uv run pip install requests',
+    'poetry run pip install requests',
+    'make install',
+    'make deploy',
+  ]) {
+    assert.throws(() => parseCheckCommand(command), Error, command);
+  }
+});
+
 test('parseCheckCommand: the runners it already started keep working', () => {
   for (const command of ['npm test', 'node --test test/x.test.js', 'go test ./...', 'mvn test', 'gradle test', 'dotnet test', 'python -m pytest']) {
     assert.doesNotThrow(() => parseCheckCommand(command), command);

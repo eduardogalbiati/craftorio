@@ -231,16 +231,17 @@ inputs:
     required: true
     description: Local repository path (a git repository; no remote needed).
   # Picks the unit-test-writer-<language>, e2e-test-writer-<language> and build-audit-<language> skills. The app prefills it
-  # from the project's files (package.json, pyproject.toml, go.mod, pom.xml, *.csproj, Cargo.toml; every one found, main first).
+  # from the project's files (package.json, pyproject.toml, go.mod, pom.xml, *.csproj, Cargo.toml, composer.json, Gemfile;
+  # every one found, main first). #577 none of them: `other`, the general skills, never js in silence.
   language:
     label: "Language"
     # #431: the Product Owner drawer draws its options under these group labels, `main: true` first
     group: Project
     type: string
-    enum: [js, python, go, java, csharp, rust]
-    default: js
+    enum: [js, python, go, java, csharp, rust, php, ruby, other]
+    default: other
     multiple: true
-    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust }
+    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust, php: PHP, ruby: Ruby, other: "Other (general skills)" }
     description: The project's languages, main one first, for its tests and build checks. A repository that mixes several (e.g. JavaScript and Rust) takes them all; a run loads the skills of the languages whose files it changed.
   base_branch:
     label: "Base branch"
@@ -600,7 +601,7 @@ providers:
 # Allowed commands, shared by the agents below (YAML anchors, used in capabilities.tools).
 x-tools:
   # every supported language toolchain: the language skill says which one to use
-  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:pip-audit, bash:osv-scanner, bash:go, bash:govulncheck, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo]
+  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:pip-audit, bash:osv-scanner, bash:go, bash:govulncheck, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo, bash:php, bash:composer, bash:bundle, bash:make]
   # gh / glab: called bare, in the Bash tool, one command per call. That is the only form this
   # allowlist accepts: no PowerShell, no full or 8.3 paths, no PATH edits, no ;/&&/pipes, no body
   # files (use --body). The engine refreshes PATH, so bare gh works inside runs.

@@ -1,12 +1,13 @@
 // What the app knows about a project for a workflow's inputs (#116), so the input forms (the
 // renderer's workflow-inputs.js) can prefill them: the languages, detected from the project's
 // files (go.mod → go, pom.xml / build.gradle → java, *.csproj / *.sln → csharp, Cargo.toml → rust,
-// pyproject.toml / requirements.txt / setup.py → python, package.json → js). Every language found,
+// pyproject.toml / requirements.txt / setup.py → python, composer.json → php, Gemfile → ruby, package.json → js;
+// #577 files none of them names → other). Every language found,
 // main one first, in that order (so a tooling package.json does not hide the real language), as
 // one comma-separated value ("rust,js", #340: the `language` input takes several; #575: with none at the root,
 // the subfolders' one level down, as the test commands are found); and its local
 // branches with the default one (origin's HEAD, else main / master, else the checked-out branch)
-// for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust]`).
+// for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust, php, ruby, other]`).
 // #579 the one answer to "which branch does this project work on" and "which platform is it on":
 // - projectBaseBranch(project) / projectBaseBranchNow(project, git) (synchronous, with a sync git runner): the
 //   saved setting (`project.runDefaults.base_branch`, the project page's Base branch), else the repository's
@@ -28,11 +29,16 @@ const LANGUAGES = [
   ['csharp', (names) => names.some((n) => /\.(csproj|sln)$/i.test(n))],
   ['rust', (names) => names.includes('Cargo.toml')],
   ['python', (names) => names.some((n) => ['pyproject.toml', 'requirements.txt', 'setup.py', 'Pipfile'].includes(n))],
+  // #577 before js: a PHP or Ruby project's package.json only builds its front assets ("php,js")
+  ['php', (names) => names.includes('composer.json')],
+  ['ruby', (names) => names.includes('Gemfile')],
   ['js', (names) => names.includes('package.json')],
 ];
 
 /**
- * The project's languages from the files at its root, main one first ("go,js"; null when none says).
+ * The project's languages from the files at its root, main one first ("go,js"). #577 a folder with files
+ * no marker names (a plain HTML site) is `other`, the general skills, never js; null for an empty or
+ * unreadable folder (dotfiles alone: a project just created).
  * @param {string} folder
  * @returns {string | null}
  */
@@ -42,7 +48,8 @@ function detectLanguage(folder) {
   const found = LANGUAGES.filter(([, has]) => has(names));
   // #575: nothing at the root: the subfolders one level down (Go in backend/, React in web/ → "go,js")
   const below = found.length ? [] : projectSubfolders(folder).flatMap((sub) => { try { return fs.readdirSync(path.join(folder, sub)); } catch { return []; } });
-  return (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',') || null;
+  const langs = (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',');
+  return langs || (names.some((n) => !n.startsWith('.')) ? 'other' : null);
 }
 
 const BRANCHES_ARGS = ['for-each-ref', '--format=%(refname:short)', 'refs/heads'];

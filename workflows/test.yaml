@@ -71,10 +71,10 @@ inputs:
   language:
     label: "Language"
     type: string
-    enum: [js, python, go, java, csharp, rust]
-    default: js
+    enum: [js, python, go, java, csharp, rust, php, ruby, other]
+    default: other
     multiple: true
-    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust }
+    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust, php: PHP, ruby: Ruby, other: "Other (general skills)" }
     description: The project's languages, main one first, for its tests. A run loads the skills of the languages whose files it changed.
   base_branch:
     label: "Base branch"
@@ -123,7 +123,7 @@ providers:
 
 x-tools:
   # every supported language toolchain: the language skill says which one to use
-  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:behave, bash:robot, bash:go, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo]
+  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:behave, bash:robot, bash:go, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo, bash:php, bash:composer, bash:bundle, bash:make]
   read_vcs: &read_vcs { tools: [read, bash:gh, bash:glab], web: false }
 
 defaults:

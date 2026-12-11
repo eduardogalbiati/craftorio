@@ -205,7 +205,8 @@ function projectFacts(folder) {
   const webFramework = deps.some((d) => WEB_DEPS.includes(d));
   // another toolchain than Node (Cargo, Go, Maven...) is a service; so is a Node server framework, a desktop
   // shell (#141) and a `main` / `bin` entry that starts a Node http server (#141)
-  const otherToolchain = String(detectLanguage(folder) || '').split(',').some((l) => l && l !== 'js');
+  // #577 `other` (a plain site, no marker file) names no toolchain
+  const otherToolchain = String(detectLanguage(folder) || '').split(',').some((l) => l && l !== 'js' && l !== 'other');
   const server = otherToolchain || deps.some((d) => SERVER_DEPS.includes(d) || DESKTOP_DEPS.includes(d))
     || packages.some((p) => startsHttpServer(p.dir, p.json)) || ['server', 'api'].some((d) => isDir(path.join(folder, d)));
   const ui = findUiFolders(folder);

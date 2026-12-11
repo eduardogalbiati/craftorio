@@ -2104,7 +2104,9 @@ uses: [testing-principles]   # loaded first, once, cycles ignored
 
 Language- or platform-specific skills are named `<capability>-<suffix>`, and every family has
 one skill per suffix (a test enforces it):
-- language suffixes: `js`, `python`, `go`, `java`, `csharp`, `rust`;
+- language suffixes: `js`, `python`, `go`, `java`, `csharp`, `rust`, `php`, `ruby`, and `other`
+  (the general skills of a project no marker file names: they use the project's own commands and
+  install no framework, #577);
 - platform suffixes: `gh` (GitHub), `gl` (GitLab).
 
 What is shared by a family lives in a suffix-less skill referenced with `uses:`.
@@ -2122,6 +2124,9 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `blast-radius` | multi-model review | Boundary changes, their consumers, and the safety fact proven on an evidence ladder |
 | `bug-diagnosis` | developer | Red feedback loop first, ranked hypotheses, regression test, cleanup |
 | `build-audit-{js,python,go,java,csharp,rust}` | builder | Build and audit commands, production vs development scope per ecosystem |
+| `build-audit-other` | builder | The project's own build command first; no tool installed; the audit only where a manifest exists |
+| `build-audit-php` | builder | Build and audit commands, production vs development scope per ecosystem |
+| `build-audit-ruby` | builder | Build and audit commands, production vs development scope per ecosystem |
 | `ci-failure-triage` | via `uses` | Classify a failure (code, environment, infrastructure, needs-human) and write a root-cause report |
 | `ci-pipeline-{gh,gl}` | CI pusher | Push, PR/MR, mergeability (conflicts fail fast), CI status, missing checks, fetching failed logs, retrying flaky jobs |
 | `claim-verification` | verifier | Falsifiable claim, baseline vs treatment with the same command, verified / not_verified / inconclusive |
@@ -2139,6 +2144,9 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `developer-self-review` | developer | Before handing over: the reuse pass on the diff, and each task of the issue mapped to the files of the diff (`left_out` otherwise) |
 | `e2e-scenarios` | via `uses` | User-visible changes only, extend the screen's scenarios first (a new one only for a new path) reusing existing steps; development runs write and parse-check them (pending); the release workflow runs them all; per-scenario status with reason |
 | `e2e-test-writer-{js,python,go,java,csharp,rust}` | test writer, E2E runner | E2E/BDD framework detection, feature folder, the parse check of a development run and the release run's commands |
+| `e2e-test-writer-other` | test writer, E2E runner | The project's own E2E suite first; no framework installed; the parse check of a development run |
+| `e2e-test-writer-php` | test writer, E2E runner | E2E/BDD framework detection, feature folder, the parse check of a development run and the release run's commands |
+| `e2e-test-writer-ruby` | test writer, E2E runner | E2E/BDD framework detection, feature folder, the parse check of a development run and the release run's commands |
 | `gate-text` | developer, test writer, reviewer, verifier, build, merge resolver | Agent text that lands in a gate: one fact line, a number, no recap, no hedging (#438) |
 | `human-writing` | via `uses` | Text a person reads: the point first, plain words, no AI slop, same rules in English and pt-BR (#432) |
 | `implementation-evidence` | evidence | Evidence by kind of change (screenshots, HTTP request/response, CLI output, logs), local and simulated only, one list per issue |
@@ -2172,6 +2180,9 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `ui-conventions` | developer (software-development workflows, when the change touches the UI); evidence (the visual review); ui_reviewer (ai-development-local-hero, with design-system) | UI changes: shared components, controls that follow the data, a readability checklist, a design section, states to capture, and the visual review of the screenshots (ui_findings) |
 | `ui-kit-extraction` | kit_mapper (ui-kit-map: the agent part of Build the visual kit) | Mockups: map a project's 8-15 most used components and 2 layout patterns onto its extracted tokens, read-only, assumptions recorded |
 | `unit-test-writer-{js,python,go,java,csharp,rust}` | test writer | Framework detection, commands, idioms per language |
+| `unit-test-writer-other` | test writer | The project's own test command first; no runner installed; what to do when there is none |
+| `unit-test-writer-php` | test writer | Framework detection, commands, idioms per language |
+| `unit-test-writer-ruby` | test writer | Framework detection, commands, idioms per language |
 <!-- /generated:skills -->
 
 `bug-diagnosis`, `merge-conflict-resolver`, `pr-description`, `testing-principles` and parts of
