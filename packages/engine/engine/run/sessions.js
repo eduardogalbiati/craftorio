@@ -504,6 +504,9 @@ const methods = {
       if (persistent && agent.fresh_after_idle !== undefined) session.freshAfterIdleMs = parseDuration(agent.fresh_after_idle, null);
       this.resumeSession(agentName, session, persistent);
     }
+    // #651: turnOpts.cutTurn, what the agent's turn a stop or a crash cut left (resume.js lostTurnNote): this
+    // first turn after it goes on in its conversation when the provider kept it
+    this.continueCutConversation(session, turnOpts.cutTurn);
 
     const turn = ++session.turns;
     const wantNote = mode !== 'ephemeral' && !retry;

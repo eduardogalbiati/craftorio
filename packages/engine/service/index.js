@@ -185,7 +185,8 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
       ctx.stopMonitorWatch?.();
       ctx.waiting?.closeAll();
       ctx.terminals?.killAll();
-      for (const run of ctx.active?.values() || []) run.stop();
+      // #651: an orderly stop, not the owner's Stop: each run is left as a crash leaves it and recovered at the next start
+      for (const run of [...(ctx.active?.values() || [])]) run.stop({ restart: true });
       // what the stopped runs write afterwards goes to the files only (the next listing indexes it)
       ctx.closeIndex?.();
     },

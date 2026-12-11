@@ -13,9 +13,13 @@
 // turn waits until it is back (other agents still try it: a limit may be one model's only). Out of
 // credits with no reset time (isCreditsOut) never waits: it fails the turn, as waiting would not
 // bring the provider back.
+// #651: which accounts are out, and until when, is kept in the workspace (`accountsOutFile`,
+// <workspace>/accounts-out.json: { "<provider>|<account>": "<ISO time it is back>" }): every run reads it before
+// choosing an account, so a run started or recovered after a restart, or another run, skips an account already out.
 
 'use strict';
 
+const fs = require('fs');
 const {
   accountEnv,
   isCreditsOut,
@@ -28,13 +32,46 @@ const {
 const DEFAULT_COOLDOWN_MS = 60 * 60e3;
 // setTimeout's longest delay: a longer wait for credits is waited in several parts
 const MAX_SLEEP_MS = 2 ** 31 - 1;
+// #651: the prefix of a simulation's entries in accounts-out.json
+const SIMULATION_KEY = 'simulation:';
 
 const methods = {
   // the constructor's options (kept out of it: its complexity is at its limit)
-  setupAccounts(accounts, cooldownMs) {
+  setupAccounts(accounts, cooldownMs, outFile = null) {
     this.providerAccounts = accounts && typeof accounts === 'object' ? accounts : {};
     this.accountCooldownMs = Number(cooldownMs) > 0 ? Number(cooldownMs) : DEFAULT_COOLDOWN_MS;
     this.accountOut = new Map(); // `${provider}|${name}` -> epoch ms the account is back
+    this.accountsOutFile = outFile || null; // #651
+  },
+
+  // #651: the accounts the workspace knows are out (accounts-out.json) into accountOut, the later time winning
+  // (a simulation's own entries, `simulation:` keys: a simulated limit never marks a real account out)
+  readAccountsOut() {
+    const prefix = this.outKeyPrefix();
+    for (const [key, until] of Object.entries(readOutFile(this.accountsOutFile))) {
+      if (key.startsWith(SIMULATION_KEY) !== !!prefix) continue;
+      const own = key.slice(prefix.length);
+      if (until > (this.accountOut.get(own) || 0)) this.accountOut.set(own, until);
+    }
+  },
+
+  outKeyPrefix() {
+    return this.machine?.simulated ? SIMULATION_KEY : '';
+  },
+
+  // #651: an account out, kept in the workspace's file (the entries already back are dropped)
+  keepAccountOut(key, until) {
+    const file = this.accountsOutFile;
+    if (!file) return;
+    const now = Date.now();
+    const kept = Object.fromEntries(Object.entries(readOutFile(file)).filter(([, at]) => at > now));
+    const at = this.outKeyPrefix() + key;
+    kept[at] = Math.max(kept[at] || 0, until);
+    try {
+      fs.writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(kept).map(([k, at]) => [k, new Date(at).toISOString()])), null, 2));
+    } catch (e) {
+      this.emitEvent('log', { level: 'warn', message: `accounts: could not keep ${key} out until ${new Date(until).toISOString()} (${e.message})` });
+    }
   },
 
   // the provider's usable accounts, in order: enabled unless `enabled: false`, with a name and a folder
@@ -49,6 +86,7 @@ const methods = {
 
   // the first enabled account of the provider that is not out, or null
   firstAccount(provider) {
+    this.readAccountsOut();
     return this.enabledAccounts(provider).find((a) => this.accountBackAt(provider, a.name) <= Date.now()) || null;
   },
 
@@ -81,7 +119,9 @@ const methods = {
   nextAccount(agentName, agent, session, providerType, err) {
     const reset = quotaResetAt(providerType, err.message);
     const until = reset && reset > Date.now() ? reset : Date.now() + this.accountCooldownMs;
-    this.accountOut.set(`${agent.provider}|${session.account || ''}`, until);
+    const key = `${agent.provider}|${session.account || ''}`;
+    this.accountOut.set(key, until);
+    this.keepAccountOut(key, until);
     if (!session.account) return null;
     const next = this.firstAccount(agent.provider);
     if (!next) return null;
@@ -139,6 +179,15 @@ const methods = {
     return this.agentTurn(agentName, t.prompt, t.turnOpts);
   },
 };
+
+// #651: accounts-out.json as { key: epoch ms } ({} when missing or unreadable)
+function readOutFile(file) {
+  if (!file) return {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).map(([k, v]) => [k, Date.parse(String(v))]).filter(([, at]) => Number.isFinite(at)));
+  } catch { return {}; }
+}
 
 module.exports = {
   DEFAULT_COOLDOWN_MS,

@@ -368,8 +368,8 @@
 /**
  * The fields of a WorkflowRun its constructor does not set: its areas' (packages/engine/engine/run/) and
  * the service's (`owner`, `pr`).
- * @typedef {{ accountCooldownMs?: number, agentOverrides?: any, idleWarnMs?: number, owner?: any, endStatus?: { status: string, message: string } | null, ownerAgents?: any, personas?: any, pr?: any,
- *   providerAccounts?: any, recovered?: any, resumeImages?: any, serverForegroundMs?: number }} RunFields
+ * @typedef {{ accountCooldownMs?: number, accountsOutFile?: string | null, agentOverrides?: any, idleWarnMs?: number, owner?: any, endStatus?: { status: string, message: string } | null, ownerAgents?: any, personas?: any, pr?: any,
+ *   providerAccounts?: any, recovered?: any, resumeImages?: any, serverForegroundMs?: number, stoppedFor?: 'owner' | 'restart' }} RunFields
  */
 
 /**
