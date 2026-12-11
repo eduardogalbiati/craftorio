@@ -3,11 +3,15 @@
 // `type: docs_check` step (packages/engine/engine/run/machine-steps.js runDocsCheckStep; the
 // `docs_check` step of workflows/feature.yaml and the AI Development heroes, next to rule_check).
 // - parseExpectedFiles(text): the paths listed under every `## Expected files` section of the run's
-//   task (one issue body or several): the first backticked path of each list item, `(new)` markers
-//   dropped, directories kept with their trailing slash, each path once; expectedEntries(text): the
-//   same with `isNew` (#640: the Roadmap never looks for a file the issue creates);
-// - touches(entry, file): a file answers an entry (the same path, or under a directory entry);
-// - docsEntries(paths): only the docs among them (under docs/, README.md, any *.md);
+//   task (one issue body or several): #647 every backticked path of each list item (files, folders,
+//   patterns; past the first span of a line only a path with a folder, never a bare name, a command,
+//   a call or a setting), `(new)` markers dropped, directories kept with their trailing slash, each
+//   path once; expectedEntries(text): the same with `isNew` (#640: the Roadmap never looks for a file
+//   the issue creates) and `lead` (the first path of its line);
+// - touches(entry, file): a file answers an entry (the same path, under a folder entry, or matched by a
+//   pattern entry, `src/*.js`);
+// - docsEntries(paths): only the docs among them (under docs/, README.md, any *.md); expectedDocs(text):
+//   the docs among the first path of each line (#647: the docs check expects no more than before);
 // - checkExpectedDocs({ text, changed, leftOut }): `skipped` without docs to expect, `pass` when the
 //   diff touches at least one expected doc (a directory entry is satisfied by any file under it) or
 //   every untouched doc is declared in left_out with a reason, `missing` otherwise; the message
@@ -18,21 +22,31 @@
 
 // a body's section title, the same rule as the dependency links' sections (#381)
 const { HEADING } = require('@craftorio/shared/issue-links');
+const { globMatcher } = require('@craftorio/shared/globs');
 const EXPECTED = /^expected files\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 
 const norm = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
 
 const NEW_MARK = /\s*\(new\)\s*$/i;
+const CODE = /`([^`]+)`(\s*\(new\))?/gi;
+// #647: never a path: a command or prose (a space), a call `f()`, a setting `a=b`, a URL
+const NOT_PATH = /\s|[()=]|:\/\//;
+// #647: past the first span of a line only a path with a folder counts (`src/a.js`, `src/`, `src/*.js`), never a bare
+// name beside its folder (`expected-files.js`), a package (`@scope/name`), a placeholder (`<dir>/x`), a home, absolute
+// or drive path, a variable or an option
+const LATER_PATH = /^(?![@~/$-]|[A-Za-z]:)[^<>$]*\/[^<>$]*$/;
 
 /**
  * #640: the entries under every `## Expected files` section, in order, each path once: `isNew` when the
  * issue marks it `(new)`, inside the backticks or right after them (a file the issue creates).
+ * #647: every path of a list item counts, in any position; `lead` when the path is the first span of its line (the
+ * only one read before, what the docs check still expects).
  * @param {string} text
- * @returns {Array<{ path: string, isNew: boolean }>}
+ * @returns {Array<{ path: string, isNew: boolean, lead: boolean }>}
  */
 function expectedEntries(text) {
-  /** @type {Array<{ path: string, isNew: boolean }>} */
+  /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
   const out = [];
   let inSection = false;
   for (const line of String(text || '').split(/\r?\n/)) {
@@ -43,10 +57,18 @@ function expectedEntries(text) {
     }
     if (!inSection) continue;
     const item = LIST_ITEM.exec(line);
-    const code = item && /`([^`]+)`(\s*\(new\))?/i.exec(item[1]);
-    if (!code) continue;
-    const p = norm(code[1].replace(NEW_MARK, ''));
-    if (p && !/\s/.test(p) && !out.some((e) => e.path === p)) out.push({ path: p, isNew: NEW_MARK.test(code[1]) || !!code[2] });
+    if (!item) continue;
+    let index = 0;
+    for (const code of item[1].matchAll(CODE)) {
+      const lead = index === 0;
+      index += 1;
+      const p = norm(code[1].replace(NEW_MARK, ''));
+      if (!p || NOT_PATH.test(p) || (!lead && !LATER_PATH.test(p))) continue;
+      const isNew = NEW_MARK.test(code[1]) || !!code[2];
+      const seen = out.find((e) => e.path === p);
+      if (!seen) out.push({ path: p, isNew, lead });
+      else if (lead) seen.lead = true;
+    }
   }
   return out;
 }
@@ -61,6 +83,16 @@ function parseExpectedFiles(text) {
 }
 
 /**
+ * #647: the docs the docs check expects: the docs among the first path of each line, as before every path of a line
+ * counted (a doc named further on a line is context, "see `docs/x.md`", not a doc to write).
+ * @param {string} text
+ * @returns {string[]}
+ */
+function expectedDocs(text) {
+  return docsEntries(expectedEntries(text).filter((e) => e.lead).map((e) => e.path));
+}
+
+/**
  * The docs among the paths: under docs/ (docs/readme/ included), README.md, any *.md.
  * @param {string[]} paths
  * @returns {string[]}
@@ -69,8 +101,27 @@ function docsEntries(paths) {
   return (Array.isArray(paths) ? paths : []).map(norm).filter((p) => p.startsWith('docs/') || /(^|\/)README\.md$/i.test(p) || /\.md$/i.test(p));
 }
 
-// a changed file answers an expected entry: the same path, or a file under a directory entry
-const touches = (entry, file) => (entry.endsWith('/') ? norm(file).startsWith(entry) : norm(file) === entry);
+const isGlob = (/** @type {string} */ p) => /[*?]/.test(p);
+// the glob comes from an issue's text: globMatcher never backtracks (a RegExp could stall the dispatch)
+const MATCHERS = new Map();
+const matcher = (/** @type {string} */ glob) => {
+  if (!MATCHERS.has(glob)) {
+    if (MATCHERS.size >= 256) MATCHERS.delete(MATCHERS.keys().next().value);
+    MATCHERS.set(glob, globMatcher(glob));
+  }
+  return MATCHERS.get(glob);
+};
+
+// a changed file answers an expected entry: the same path, or a file under it (a folder, written with its slash or
+// not); #647: a pattern (`src/*.js`) answers the files it matches and the files under a folder it matches
+const touches = (/** @type {string} */ entry, /** @type {string} */ file) => {
+  const e = norm(entry);
+  const f = norm(file);
+  if (!e || !f) return false;
+  const base = e.replace(/\/$/, '');
+  if (isGlob(e)) return matcher(e.endsWith('/') ? `${e}**` : e).test(f) || matcher(`${base}/**`).test(f);
+  return f === e || f.startsWith(`${base}/`);
+};
 
 const escapeRe = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // the path as a whole word: after the start, a space, a backtick, a quote or '('; before the end,
@@ -99,7 +150,7 @@ const declared = (entry, leftOut) => (Array.isArray(leftOut) ? leftOut : []).som
  * @returns {{ status: 'pass' | 'missing' | 'skipped', expected: string[], touched: string[], declared: string[], missing: string[], message: string }}
  */
 function checkExpectedDocs({ text = '', changed = [], leftOut = [] } = {}) {
-  const expected = docsEntries(parseExpectedFiles(text));
+  const expected = expectedDocs(text);
   const files = Array.isArray(changed) ? changed : [];
   const touched = expected.filter((e) => files.some((f) => touches(e, f)));
   const counts = `docs expected: ${expected.length}, touched: ${touched.length}`;
@@ -125,6 +176,7 @@ function checkExpectedDocs({ text = '', changed = [], leftOut = [] } = {}) {
 module.exports = {
   checkExpectedDocs,
   docsEntries,
+  expectedDocs,
   expectedEntries,
   parseExpectedFiles,
   touches,
