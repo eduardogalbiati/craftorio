@@ -376,6 +376,7 @@
     nameRequired,
     newProjectFolderName,
     next,
+    noTests,
     profileLine,
     releaseProcessLines,
     repoCloneUrl,

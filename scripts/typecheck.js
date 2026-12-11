@@ -286,6 +286,8 @@ const CHECKED = [
   'packages/engine/service/run-queue.js',
   'packages/engine/service/runs-overview.js',
   'packages/engine/service/upstream-facts.js',
+  'packages/shared/import-rules-data.js',
+  'packages/shared/import-rules.js',
   'packages/shared/issue-complexity.js',
   'packages/shared/issue-links.js',
   'packages/shared/issue-refs.js',
