@@ -9,6 +9,8 @@
 // Only a whole scan with an empty report is a pass: gitleaks exits with 1 for an error too, so findings
 // have an exit code of their own, and every other ending is an error. #116: a range with no commit is not
 // scanned at all (`commitCount`): the step says there is nothing to scan, never a pass.
+// `resultOf` names which of the three a scan is (clean, found, not_checked) and, for not_checked, why
+// (off, not_installed, no_checkout, no_commits, unreadable, failed, timed_out): the step's `result` and `not_checked`.
 
 'use strict';
 
@@ -130,13 +132,15 @@ async function uncommitted(dir) {
   return [IGNORE_FILE, CONFIG_FILE].filter((f) => String(status || '').split('\n').some((l) => l.trim().endsWith(f)));
 }
 
-// → { code, stderr, failed }: `failed` says why gitleaks did not end by itself (a timeout, a stop)
-function runGitleaks(file, args, { cwd, env, signal }) {
+// → { code, stderr, failed, timedOut }: `failed` says why gitleaks did not end by itself (a timeout, a stop);
+// `timedOut` when it ran past TIMEOUT_MS (a stop of the run is not one)
+function runGitleaks(file, args, { cwd, env, signal, timeout = TIMEOUT_MS }) {
   return new Promise((resolve) => {
-    execShim(file, args, { cwd, env, signal, timeout: TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, _stdout, stderr) => {
+    execShim(file, args, { cwd, env, signal, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, _stdout, stderr) => {
       const code = err ? err.code : 0;
-      const failed = err && typeof code !== 'number' ? (err.killed ? `it was stopped after ${TIMEOUT_MS / 60e3} minutes` : String(code || err.message)) : '';
-      resolve({ code, stderr: String(stderr || ''), failed });
+      const failed = err && typeof code !== 'number' ? (err.killed ? `it was stopped after ${timeout >= 60e3 ? `${Math.round(timeout / 60e3)} minutes` : `${Math.round(timeout / 1e3)} seconds`}` : String(code || err.message)) : '';
+      const timedOut = !!(err && err.killed && typeof code !== 'number' && !signal?.aborted);
+      resolve({ code, stderr: String(stderr || ''), failed, timedOut });
     });
   });
 }
@@ -187,11 +191,25 @@ function reviewPrompt(output) {
 }
 
 /**
- * gitleaks on the commits of `range` in `dir` (the checkout's top folder).
- * @param {{ dir: string, file: string, range: { head: string, not: string[] }, env?: object, signal?: AbortSignal }} what
- * @returns {Promise<{ status: 'pass' | 'fail' | 'error', findings: Finding[], message: string, message_key?: string, message_params?: object }>}
+ * Which of the three a scan output is: `clean` (a whole scan with an empty report), `found` (something to fix) or
+ * `not_checked`, with why: the output's own `not_checked` when it has one, else `failed` for an error and
+ * `not_installed` for a skip that says so.
+ * @param {{ status?: string, not_checked?: string, message?: string } | null | undefined} output
+ * @returns {{ result: 'clean' | 'found' | 'not_checked', not_checked?: string }}
  */
-async function scanSecrets({ dir, file, range, env, signal }) {
+function resultOf(output) {
+  if (output?.status === 'pass') return { result: 'clean' };
+  if (output?.status === 'fail') return { result: 'found' };
+  const why = output?.not_checked || (output?.status === 'error' ? 'failed' : /not installed/.test(String(output?.message || '')) ? 'not_installed' : 'unknown');
+  return { result: 'not_checked', not_checked: why };
+}
+
+/**
+ * gitleaks on the commits of `range` in `dir` (the checkout's top folder).
+ * @param {{ dir: string, file: string, range: { head: string, not: string[] }, env?: object, signal?: AbortSignal, timeout?: number }} what
+ * @returns {Promise<{ status: 'pass' | 'fail' | 'error', findings: Finding[], message: string, not_checked?: string, message_key?: string, message_params?: object }>}
+ */
+async function scanSecrets({ dir, file, range, env, signal, timeout }) {
   const open = await uncommitted(dir);
   if (open.length) return { status: 'fail', findings: [], message: `${open.join(' and ')} changed without a commit: commit it, with the reason of each entry, or undo it. The scan reads only what is committed.` };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-scan-'));
@@ -211,7 +229,7 @@ async function scanSecrets({ dir, file, range, env, signal }) {
       `--report-path=${report}`,
       `--exit-code=${FOUND_EXIT_CODE}`,
       dir,
-    ], { cwd: dir, env, signal });
+    ], { cwd: dir, env, signal, timeout });
     const findings = readReport(report);
     if (ended.code === 0 && findings && !findings.length) return { status: 'pass', findings: [], message: 'No secret found in the commits.' };
     if (ended.code === FOUND_EXIT_CODE && findings?.length) {
@@ -219,7 +237,8 @@ async function scanSecrets({ dir, file, range, env, signal }) {
     }
     // #110: the screens' text by its catalog key; the English message feeds the prompts
     const error = errorLine(ended);
-    return { status: 'error', findings: [], message: `${NOT_SCANNED}: gitleaks failed (${error}).`, message_key: 'engine.secret_scan_failed', message_params: { error } };
+    if (ended.timedOut) return { status: 'error', findings: [], not_checked: 'timed_out', message: `${NOT_SCANNED}: gitleaks timed out (${error}).`, message_key: 'engine.secret_scan_timed_out', message_params: { error } };
+    return { status: 'error', findings: [], not_checked: 'failed', message: `${NOT_SCANNED}: gitleaks failed (${error}).`, message_key: 'engine.secret_scan_failed', message_params: { error } };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -230,7 +249,7 @@ async function scanSecrets({ dir, file, range, env, signal }) {
  * folder relative to `dir` ('' = the whole checkout). The Security workflow's final check reads it, as the old
  * commits keep a secret the fix removed (the history is the history gate's). A finding's `file` is relative to `dir`.
  * @param {{ dir: string, file: string, target?: string, env?: object, signal?: AbortSignal }} what
- * @returns {Promise<{ status: 'pass' | 'fail' | 'error', findings: Finding[], message: string }>}
+ * @returns {Promise<{ status: 'pass' | 'fail' | 'error', findings: Finding[], message: string, not_checked?: string }>}
  */
 async function scanFolder({ dir, file, target = '', env, signal }) {
   if (target && !fs.existsSync(path.resolve(dir, target))) return { status: 'pass', findings: [], message: `${target} is gone: no secret in it.` };
@@ -245,7 +264,7 @@ async function scanFolder({ dir, file, target = '', env, signal }) {
     const findings = (found || []).map((f) => ({ ...f, file: path.relative(dir, path.resolve(dir, f.file)).split(path.sep).join('/') }));
     if (ended.code === 0 && found && !found.length) return { status: 'pass', findings: [], message: 'No secret found in the files.' };
     if (ended.code === FOUND_EXIT_CODE && findings.length) return { status: 'fail', findings, message: `${findings.length} finding(s) in the files.` };
-    return { status: 'error', findings: [], message: `${NOT_SCANNED}: gitleaks failed (${errorLine(ended)}).` };
+    return { status: 'error', findings: [], not_checked: ended.timedOut ? 'timed_out' : 'failed', message: `${NOT_SCANNED}: gitleaks ${ended.timedOut ? 'timed out' : 'failed'} (${errorLine(ended)}).` };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -261,6 +280,7 @@ module.exports = {
   notInstalledKey,
   notInstalledMessage,
   rangeArgs,
+  resultOf,
   reviewPrompt,
   scanFolder,
   scanSecrets,

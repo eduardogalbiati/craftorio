@@ -5,6 +5,8 @@
 //   ends merged and the owner pushes it when they want. #573: fragments/local-merge-pipeline.yaml's push_main
 //   reads the project's push_after_merge in every workflow that can push, "no" by default; a step with no `push`
 //   (a hand-written workflow) still pushes;
+// - keptLocalOutput(run, step, base, out): push_main's output when it does not push (the person kept a change whose
+//   secrets were not checked here, or keepsMergeLocal), else null;
 // - keptLocal(run, step, output): records that choice (ctx.local_push, an action.executed and an info log); a
 //   repository with no origin (#73, the machine's git) says so instead, with `no_remote`;
 // - pushOutput(r, base, rebasedOnto, out): the step's output from pushBase's result `r` (domains/local/local-push.js):
@@ -34,6 +36,17 @@ const keepsMergeLocal = (step, ctx) => step.push !== undefined && /^(no|false|of
 /** #573: the repository has no origin (#73), read with the machine's git; a machine without git: false
  * @param {any} run @returns {Promise<boolean>} */
 const lacksOrigin = async (run) => typeof run.machine?.git === 'function' && !(await runOrigin(run));
+
+/**
+ * The output of a push_main that does not push, or null: the person kept a change whose secrets were not checked on
+ * this computer (run/secret-scan-step.js secretScanKeepsLocal, `secrets_not_checked`), or `push` says no (#573).
+ * @param {any} run @param {any} step @param {string} base @param {(pushed: boolean, summary: string, extra?: object) => any} out
+ */
+function keptLocalOutput(run, step, base, out) {
+  if (run.secretScanKeepsLocal?.()) return keptLocal(run, step, out(false, `Merged into the local ${base} on this computer, not pushed: its secrets were not checked, and the person chose to keep it here. Send it with Push in the Backlog when you want.`, { secrets_not_checked: true }));
+  if (keepsMergeLocal(step, run.ctx)) return keptLocal(run, step, out(false, `Merged into the local ${base} on this computer, not pushed: the change was not sent to the remote (Push after the merge is off). Send it with Push in the Backlog when you want.`));
+  return null;
+}
 
 /** @param {any} run @param {any} step @param {any} output */
 async function keptLocal(run, step, output) {
@@ -98,6 +111,7 @@ module.exports = {
   closeLeftOpenIssues,
   keepsMergeLocal,
   keptLocal,
+  keptLocalOutput,
   pushOutput,
   pushRejected,
 };

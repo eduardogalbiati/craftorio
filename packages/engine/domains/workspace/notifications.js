@@ -18,6 +18,7 @@
 // #417: the notification center keeps one item per run (isRunLifecycle marks the notices that update it), and a
 // finished roadmap's notice (roadmapFinishedNotice) is translated too and opens the Roadmap.
 // #573: a run that merged into the local base says whether it was pushed or stayed on this computer (mergedNotice).
+// A run whose secret scan did not happen says so too (secretsNotice).
 
 const { t } = require('@craftorio/shared/i18n');
 
@@ -70,7 +71,7 @@ function runNotice(ev, run = {}, { gateLink } = {}) {
     }
     case 'workflow.finished': {
       const label = STATUS_LABEL[ev.status] || ev.status;
-      const ok = ev.status === 'success' ? mergedNotice(ev.summary) : ev.error;
+      const ok = ev.status === 'success' ? [mergedNotice(ev.summary), secretsNotice(ev.summary)].filter(Boolean).join(' ') : ev.error;
       const status = STATUS_LABEL[ev.status] ? t(`notify.status.${label}`) : label;
       return lifecycle(notice(ev.status === 'success' ? 'succeeded' : label, t('notify.run_finished', { status, name: name() }), ok));
     }
@@ -100,6 +101,16 @@ function mergedNotice(summary) {
   if (out?.pushed === true || out?.on_remote) return t('notify.merged_pushed', { base: merge.base });
   if (out?.pushed === false) return t('notify.kept_local', { base: merge.base });
   return t('notify.merged_locally', { base: merge.base });
+}
+
+// A secret scan that did not happen (not installed, failed, timed out...; never one turned off or with nothing to
+// scan): said at the end of a successful run, as its chat says it (run/secret-scan-step.js sayUncheckedSecrets)
+function secretsNotice(summary) {
+  const quiet = ['off', 'no_commits'];
+  const scan = Object.values(summary?.steps || {}).map((s) => s?.output)
+    .find((o) => o?.kind === 'secret_scan' && o.result === 'not_checked' && !quiet.includes(o.not_checked));
+  if (!scan) return '';
+  return t(scan.decision === 'send' ? 'notify.secrets_not_checked_sent' : 'notify.secrets_not_checked', { reason: t(`engine.secret_scan_reason_${scan.not_checked}`) });
 }
 
 // #312: an account hit its usage limit and the turn moved to the provider's next account; or none is left

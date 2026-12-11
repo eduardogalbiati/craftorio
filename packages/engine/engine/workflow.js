@@ -484,6 +484,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
         status = this.endStatus.status;
         error = new Error(this.endStatus.message);
       }
+      // the end of the run says again that a secret scan did not happen (run/secret-scan-step.js)
+      this.sayUncheckedSecrets?.();
     } catch (e) {
       ({ status, error } = this.endOfError(e, current));
     }
@@ -636,6 +638,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       await this.depsBeforeStep(step); // #778: a check runs the project's scripts on a usable tree
       output = await this[stepRegistry.plainMachineSteps()[step.type]](step, st);
       st.output = output;
+      // a machine step whose answer ends the run before its transitions (the secret scan's "keep it on my computer")
+      if (output?.ends_run) return this.endFromStep(step, st, output, t0);
       scope = { ...this.ctx, output, iteration: st.iteration };
     } else if (step.type === 'workflow') {
       // child runs (#174): their gates wait for the owner, and so does this run; no supervisor here

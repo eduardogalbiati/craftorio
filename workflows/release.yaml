@@ -210,7 +210,7 @@ inputs:
     help_key: workflow_texts.release_secret_scan_desc
     options_key: workflow_texts.feature_secret_scan_opt
     options: { "on": "On", "off": "Off" }
-    description: "Before the Ship gate, gitleaks looks for secrets in the commits since the last tag of the product, or in the whole history without one (no agent). On: a finding goes to the developer, at most twice, then to you; nothing is pushed while it is open. Without gitleaks installed the run goes on and says that secrets were not scanned. Off: for a project that has its own scan."
+    description: "Before the Ship gate, gitleaks looks for secrets in the commits since the last tag of the product, or in the whole history without one (no agent). On: a finding goes to the developer, at most twice, then to you; nothing is pushed while it is open. Without gitleaks installed, the run asks you before anything is pushed. Off: for a project that has its own scan."
   release_ci:
     label: "Release CI"
     group: Release

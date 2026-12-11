@@ -175,21 +175,9 @@ The steps without an agent besides the suite (the SDLC post-flow's `record_docs`
   without a check command): `missing` goes back to develop with the list at most once per review
   round (`vars.docs_returns`, reset when it goes on), then `developer_check` (validated mode) or
   the review.
-- A **secret scan step** (`type: secret_scan`, no agent, no model call, #49; `runSecretScanStep` in `run/secret-scan-step.js` →
-  `packages/engine/engine/secret-scan.js`): gitleaks on the run's own commits, real in a mock run too. The
-  range: from the run's base (`baseRefs`, every ref that exists; Remote: not the local one, and a stacked
-  run's parent with them) to HEAD; `since` (a template, release) scans from
-  that tag instead, the whole history when it is empty. `enabled` (a template): `off` skips it. Output
-  `{ kind: 'secret_scan', status: pass | fail | skipped | error, findings: [{ rule, file, line, commit }],
-  ignored, config, message, round }`: `ignored` are the `.gitleaksignore` entries the run adds (with their
-  reason), `config` says it changed `.gitleaks.toml`, both for the review's prompt. `fail` also when one
-  of those files is changed and not committed. `skipped` (off, not installed, no checkout, a simulation
-  without the base, a range with no commit of the run's own: never a pass, #116) and `error` (gitleaks failed, the range cannot be read) say "Secrets not scanned";
-  only a whole scan with an empty report passes. feature, fix and the AI Development heroes run it as
-  the last agent-less step before the owner's gate or the review, release before the review of the Ship
-  gate (`fragments/secret-scan-pipeline.yaml`): a finding goes back to the developer at most twice
-  (`vars.secret_returns`), then to `secret_found`; an error goes to `secret_scan_error`. What is
-  committed after it (the test step, the healer, a conflict resolution) is not scanned again.
+- A **secret scan step** (`type: secret_scan`, no agent, #49): gitleaks on the run's own commits, which says
+  whether it was clean, found something or was not checked, and asks before sending when it was not checked:
+  [secret-scan.md](secret-scan.md).
 - A **dependency check step** (`type: dependency_check`, no agent, #166): the npm packages the diff adds or
   changes, checked for malicious packages, signatures and heuristics: [dependency-check.md](dependency-check.md).
 - A **record docs step** (`type: record_docs`, #702) and a **record release step** (`type: record_release`,

@@ -230,6 +230,8 @@
     // `type: secret_scan` (#49): the input that turns it off, and the tag a release scans from (empty: the whole history)
     text('enabled', ['secret_scan']),
     text('since', ['secret_scan']),
+    // whether the run sends the change outside the computer (a push, a pull request): a scan that did not happen asks first
+    entry('steps[].sends', ['secret_scan'], 'one of', 'sends must be yes or no (a template), on a secret_scan step.', { values: ['yes', 'no'], template: true }),
     // `type: security_rerun` (#159): the dependency scanners run with the finding's own tool (default npm-audit, osv-scanner)
     entry('steps[].scanners', ['security_rerun'], 'non-empty list', 'scanners must be a non-empty list of security tool ids (e.g. npm-audit, osv-scanner).', { elsewhere: 'skip' }),
     // `type: pr_monitor` (#809): the PR/MR the run waits to see merged (a template; empty: the ci or pr_open step's pr_url)

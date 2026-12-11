@@ -128,7 +128,7 @@ inputs:
     help_key: workflow_texts.feature_secret_scan_desc
     options_key: workflow_texts.feature_secret_scan_opt
     options: { "on": "On", "off": "Off" }
-    description: "Before the code review, gitleaks looks for secrets in the commits of the run (no agent). On: a finding goes back to the developer, at most twice, then to you; nothing is merged or pushed while it is open. Without gitleaks installed the run goes on and says that secrets were not scanned. Off: for a project that has its own scan."
+    description: "Before the code review, gitleaks looks for secrets in the commits of the run (no agent). On: a finding goes back to the developer, at most twice, then to you; nothing is merged or pushed while it is open. Without gitleaks installed, a run that sends the change (a push, a pull request) asks you first; one that keeps it on your computer goes on and says at the end that secrets were not checked. Off: for a project that has its own scan."
 
 providers:
   claude:

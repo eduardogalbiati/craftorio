@@ -199,8 +199,9 @@ function project(t, base = {}) {
   return { repo, dir, origin };
 }
 
-// the secret_scan step of a bundled workflow in that worktree; → { wf, step, out, ctx, events, runDir }
-async function scan(t, name, where, { inputs = {}, steps = {}, remote = false } = {}) {
+// the secret_scan step of a bundled workflow in that worktree; → { wf, step, out, ctx, events, runDir, state }.
+// `state`: what the run state gets on top (a requestApproval that answers the gate, a simulated machine)
+async function scan(t, name, where, { inputs = {}, steps = {}, remote = false, state: extra = {} } = {}) {
   const { WorkflowRun } = require('../../engine/workflow');
   const wf = load(name);
   const step = scanStep(wf, name);
@@ -217,9 +218,10 @@ async function scan(t, name, where, { inputs = {}, steps = {}, remote = false } 
     mock: false, machine: { simulated: false }, runDir, runId: 'run-49', worktreesDir: null, inputs: ctx.inputs, wf, ctx, abort: new AbortController(),
     worktree: { dir, workDir: dir, repo, base: 'main', branch: 'feature-49', remote },
     emitEvent: (type, data) => events.push({ type, ...data }),
+    ...extra,
   });
   const out = await state.runSecretScanStep(step, { visits: 1 });
-  return { wf, step, out, ctx, events, runDir };
+  return { wf, step, out, ctx, events, runDir, state };
 }
 
 // every text a run leaves in a folder

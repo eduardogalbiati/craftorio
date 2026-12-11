@@ -46,12 +46,11 @@ const { render } = require('./templates');
 // push_base's output, its `push: no`, #370's rejected push and #467's issues left open: run/push-base-output.js
 const {
   closeLeftOpenIssues,
-  keepsMergeLocal,
-  keptLocal,
+  keptLocalOutput,
   pushOutput,
   pushRejected,
 } = require('./push-base-output');
-// #290 keepsMergeLocal's sibling for push_docs, off by default: only "yes" (true/on) pushes the documents repository
+// #290 keepsMergeLocal's (push-base-output.js) sibling for push_docs, off by default: only "yes" (true/on) pushes the documents repository
 const pushesOn = (step, ctx) => step.push !== undefined && /^(yes|true|on)$/i.test(render(String(step.push), ctx).trim());
 const { parseDuration, renderFileList } = require('./load');
 const { pausedError } = require('./resume');
@@ -542,7 +541,8 @@ const methods = {
       this.emitEvent('action.executed', { command: 'push: local base', skipped: true, output: output.summary });
       return output;
     }
-    if (keepsMergeLocal(step, this.ctx)) return keptLocal(this, step, out(false, `Merged into the local ${wt.base} on this computer, not pushed: the change was not sent to the remote (Push after the merge is off). Send it with Push in the Backlog when you want.`));
+    const kept = keptLocalOutput(this, step, wt.base, out);
+    if (kept) return kept;
     let output;
     let noRemote = false;
     // #370: the origin/<base> commit an earlier visit's rejected push rebased the run onto (resolve_merge)

@@ -489,7 +489,9 @@
 
     log(ev) {
       // #795: a deterministic step's log lines fold into its orchestrator message (no line each)
-      const message = String(ev.message || '');
+      // a log line with a message_key (the secret scan's end notice) reads in the interface language
+      const english = String(ev.message || '');
+      const message = ev.message_key ? i18n()?.translated(ev.message_key, english, ev.message_params) || english : english;
       const line = !ev.step_id ? SUITE_LINE.exec(message) : null;
       const it = this.machineItem(ev, line && (logRel(line[5]) || line[5]));
       if (it) {
