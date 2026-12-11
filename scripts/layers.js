@@ -482,9 +482,10 @@ const MODULE_PATHS = {
   ],
   // #177: the UI review's checks and the text helpers they read, and the secret redaction of the findings,
   // move down to evidence (domains/evidence/ui-review-checks.js re-exports the engine's file); the test and UI
-  // file patterns (test-ids.js, a leaf on shared) too, so project and evidence require nothing of checks for them
+  // file patterns (test-ids.js, a leaf on shared, and project-pages.js on it) too, so project and evidence require nothing of checks for them
   evidence: [
     'domains/mockup/',
+    'engine/project-pages.js',
     'engine/redact-baseline.js',
     'engine/source-text.js',
     'engine/test-ids.js',

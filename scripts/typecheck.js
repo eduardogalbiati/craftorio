@@ -218,6 +218,7 @@ const CHECKED = [
   'packages/engine/engine/project-document.js',
   'packages/engine/engine/project-folders.js',
   'packages/engine/engine/project-instructions.js',
+  'packages/engine/engine/project-pages.js',
   'packages/engine/engine/project-version.js',
   'packages/engine/engine/provider-limits.js',
   'packages/engine/engine/providers.js',

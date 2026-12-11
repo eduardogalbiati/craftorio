@@ -28,6 +28,7 @@ const {
 const expectedFiles = require('../expected-files');
 const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
+const { changedUiFiles } = require('../project-pages');
 const { projectVersion } = require('../project-version');
 const scenarios = require('../scenarios');
 const secretScan = require('../secret-scan');
@@ -250,14 +251,20 @@ tpl.addFilter('missing_test_ids', (dir, steps, renderer) => {
 
 // The files of a list (a step's files_changed) under the project's UI folders (#588, #80; the rule:
 // packages/shared/ui-files.js uiFiles); without folders a UI file is known by its extension,
-// never Craftorio's src/renderer.
+// never Craftorio's src/renderer. #576: in a run with a worktree, a .php file counts only when it outputs markup and
+// a script or stylesheet counts wherever a page loads it (project-pages.js changedUiFiles); nunjucks gives the
+// filter its context as `this`.
 //   when: "(output.files_changed or []) | ui_files(inputs.ui_folders) | length"
-tpl.addFilter('ui_files', (files, folders) => testIds.uiFiles(files, folders));
+/** @param {any} context @param {any} files @param {any} folders */
+const uiFilesOf = (context, files, folders) => changedUiFiles(context?.lookup?.('worktree_dir'), files, folders);
+tpl.addFilter('ui_files', /** @this {any} */ function uiFilesFilter(files, folders) { return uiFilesOf(this, files, folders); });
 
 // #237: the UI files of a change no screen is derived from (not in a views/<view>/ folder,
 // packages/shared/ui-files.js uiFilesWithoutView): only those make develop list its screens.
 //   when: "(output.files_changed or []) | ui_files_without_view(inputs.ui_folders) | length"
-tpl.addFilter('ui_files_without_view', (files, folders) => testIds.uiFilesWithoutView(files, folders));
+tpl.addFilter('ui_files_without_view', /** @this {any} */ function withoutViewFilter(files, folders) {
+  return testIds.uiFilesWithoutView(files, folders, uiFilesOf(this, files, folders));
+});
 
 // #138: the review findings on an acceptance file (the acceptance step's tests_added and e2e_files,
 // the files the developer may not edit): they go to the test writer. Paths compared with `/`, no
@@ -279,7 +286,9 @@ tpl.addFilter('light_path', (inputs, vars) => lightPath(inputs, vars).light);
 // #57: why the developer's change, with UI files, gets no visual review ('' when it has none or is reviewed;
 // packages/shared/ui-files.js screenNotReviewed), for the gates' "Screen not reviewed: <reason>".
 //   {% set nr = steps.develop.output | screen_not_reviewed(inputs) %}{% if nr %}Screen not reviewed: {{ nr }}{% endif %}
-tpl.addFilter('screen_not_reviewed', (develop, inputs) => testIds.screenNotReviewed(develop, inputs));
+tpl.addFilter('screen_not_reviewed', /** @this {any} */ function notReviewedFilter(develop, inputs) {
+  return testIds.screenNotReviewed(develop, inputs, true, uiFilesOf(this, develop?.files_changed, inputs?.ui_folders));
+});
 
 // The mockups an issue's text embeds or links (#670, packages/engine/engine/ui-review-checks.js):
 // [{ file, ref }]; [] for an issue without mockups, whose screens are reviewed as before.

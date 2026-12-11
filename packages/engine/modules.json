@@ -58,6 +58,7 @@
       "paths": [
         "domains/evidence/",
         "domains/mockup/",
+        "engine/project-pages.js",
         "engine/redact-baseline.js",
         "engine/source-text.js",
         "engine/test-ids.js",
