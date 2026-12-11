@@ -23,3 +23,15 @@ Where a run's tests run (`tests_where`, a project choice): on this computer (the
   (its next step's last event a `poll` / `rerun` probe, recover.js inCiWait) continues without a slot.
 - **Merged only green**: the PR monitor and the project's auto merge (#422) are unchanged: they merge only when
   every required check passed on the last commit.
+- **A draft until green (#621)**, wherever the tests ran: in Remote and Fork every PR/MR of a run opens as a draft
+  (the pr-pipeline's `ci`, `pr_open` and `bring_pr` prompts, `--draft`; the version's, release-production.js
+  openProductionPullRequest, the adapter's `requestCreateCommand` draft by default). At each read the PR monitor asks
+  `run/pr-draft.js` decideDraftPr: every check passed (or the project's CI does not run on pull requests: the
+  start's `ci` none/release, the `ci` step's `untested`, ci-triggers.js ciRunsOnPrs) → marked ready
+  (`requestReadyCommand`: `gh pr ready`, `glab mr update --ready`); a red check → the CI fix path, still a draft;
+  the run gave up (MAX_FIX_ROUNDS) → stays a draft and the run says why; no check at all for
+  `DRAFT_CHECKS_GRACE_MS` (10 min) → the CI skips drafts, said once with what to do, never an endless wait. The
+  state rides on the monitor's card (`draft`, PrCard's State line "draft, testing" / "ready for review"); the
+  auto-merge waits for ready (a draft blocks it). A repository with no draft (`draftsUnavailable`: GitHub's free
+  plan, private) opens it ready and the agent says so; the suite running whole on this computer first in that case
+  is not enforced by the engine yet.

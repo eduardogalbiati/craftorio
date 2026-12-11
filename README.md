@@ -1193,6 +1193,12 @@ the release gate, yours only: the release process before and after (who tags, wh
 secrets to add on the platform (listed, never written into a file). Approving merges the PR; after the merge a
 template run sets the project's release flow (Releases › "Change to release candidates" starts it).
 
+Every pull request a run opens in Remote or Fork mode (this workflow's, a feature's, a fix's, the version's) is a
+draft until its whole pipeline passed (#621): the run and the PRs screen show it "draft, testing", then "ready for
+review" once every check passed on its last commit (at once, "tested on this computer", when the project's CI does
+not run on pull requests). A red check goes back to the developer with the PR still a draft; a CI that never starts
+on drafts is noticed after 10 minutes and said, with what to do. The auto-merge waits for ready.
+
 ## PR review (`workflows/pr-review.yaml`)
 
 Code & Build (#421). Reviews the pull requests people open (not the factory's runs, not bots, not drafts) with

@@ -163,8 +163,8 @@ steps:
       {% endif %}1. Push the branch to `origin` (the fork): `git push -u origin {{ branch }}`.
          Never push anything to `upstream`: the maintainers merge the pull request.
       2. Make sure a pull request from the fork to the original is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }}`,
-         on GitLab `glab mr create` with the original as the target project,
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project,
          with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}{% if inputs.depends_on %}, and a
@@ -175,18 +175,21 @@ steps:
       roadmap stage (its branch `{{ inputs.parent_branch }}`): its PR/MR targets that branch, not `{{ inputs.base_branch }}`.
       1. Push the branch to the remote.
       2. Make sure a PR/MR to the parent's branch is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --target-branch {{ inputs.parent_branch }}`, with a short title and this summary:
+         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.parent_branch }} --draft`, with a short title and this summary:
          {{ dev.summary or inputs.task }}), its body saying `Builds on {{ inputs.parent_pr }}`{% if inputs.issue and vars.issue_stays_open %} and
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}. Once the parent merges, the
          orchestrator rebases the branch onto `{{ inputs.base_branch }}` and tells you to move the PR/MR's base there.
       {% else %}1. Push the branch to the remote.
-      2. Make sure a PR/MR to the base is open (reuse it if it exists; else create one with a short
-         title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
+      2. Make sure a PR/MR to the base is open (reuse it if it exists; else
+         `gh pr create --base {{ inputs.base_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.base_branch }} --draft`, with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+      {% endif %}{% endif %}{# #621: a draft until its whole pipeline passed (engine/run/pr-draft.js) #}   It opens as a draft: the engine marks it ready for review once its whole pipeline passed. When the
+         platform refuses a draft (`Draft pull requests are not supported`), open it without `--draft` and say so.
+      {# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
          the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
          `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
          (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
@@ -324,8 +327,8 @@ steps:
       {% endif %}1. Push the branch to `origin` (the fork): `git push -u origin {{ branch }}`.
          Never push anything to `upstream`: the maintainers merge the pull request.
       2. Make sure a pull request from the fork to the original is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }}`,
-         on GitLab `glab mr create` with the original as the target project,
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.base_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project,
          with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}{% if inputs.depends_on %}, and a
@@ -336,18 +339,21 @@ steps:
       roadmap stage (its branch `{{ inputs.parent_branch }}`): its PR/MR targets that branch, not `{{ inputs.base_branch }}`.
       1. Push the branch to the remote.
       2. Make sure a PR/MR to the parent's branch is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --target-branch {{ inputs.parent_branch }}`, with a short title and this summary:
+         `gh pr create --base {{ inputs.parent_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.parent_branch }} --draft`, with a short title and this summary:
          {{ dev.summary or inputs.task }}), its body saying `Builds on {{ inputs.parent_pr }}`{% if inputs.issue and vars.issue_stays_open %} and
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}. Once the parent merges, the
          orchestrator rebases the branch onto `{{ inputs.base_branch }}` and tells you to move the PR/MR's base there.
       {% else %}1. Push the branch to the remote.
-      2. Make sure a PR/MR to the base is open (reuse it if it exists; else create one with a short
-         title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
+      2. Make sure a PR/MR to the base is open (reuse it if it exists; else
+         `gh pr create --base {{ inputs.base_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --target-branch {{ inputs.base_branch }} --draft`, with a short title and this summary: {{ dev.summary or inputs.task }}){% if inputs.issue and vars.issue_stays_open %}, its body
          linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %}, its body
          closing {{ inputs.issue }} with a line `Closes #<number>`{% endif %}.
-      {% endif %}{% endif %}{# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
+      {% endif %}{% endif %}{# #621: a draft until its whole pipeline passed (engine/run/pr-draft.js) #}   It opens as a draft: the engine marks it ready for review once its whole pipeline passed. When the
+         platform refuses a draft (`Draft pull requests are not supported`), open it without `--draft` and say so.
+      {# #612: the agent gives the text's parts as data, the engine writes the body (history-guard.js ensureRunPrCloses, run/pr-footer.js buildPrBody) and sets it through the REST API #}   The body is for a person of the project's team (the pr-description skill): never write it with headings or lists on
          the command line. Open the PR/MR with a short provisional body (the lines above), then answer its text as data in
          `pr_text`: `title`, `summary` (what changes for who uses it), `changes` (a short list of what was done), `tests`
          (how it was tested, with the numbers) and `care` (what to look at with care; an empty list when nothing). A
@@ -520,13 +526,14 @@ steps:
       {% if inputs.mode == 'fork' %}Fork + PR: `origin` is the owner's fork, `upstream` the original repository (no push access to it).
       1. If the merge deleted the branch on the fork, push it again: `git push -u origin {{ branch }}`. Never push anything to `upstream`.
       2. Make sure a pull request from the fork to the original's `{{ inputs.work_branch }}` is open (reuse it if it exists; else
-         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.work_branch }}`,
-         on GitLab `glab mr create` with the original as the target project and `--target-branch {{ inputs.work_branch }}`),
+         `gh pr create --repo <upstream owner/name> --head <fork owner>:{{ branch }} --base {{ inputs.work_branch }} --draft`,
+         on GitLab `glab mr create --draft` with the original as the target project and `--target-branch {{ inputs.work_branch }}`),
       {% else %}1. If the merge deleted the branch on the remote, push it again: `git push -u origin {{ branch }}`.
       2. Make sure a PR/MR to `{{ inputs.work_branch }}` is open (reuse it if it exists; else
-         `gh pr create --base {{ inputs.work_branch }} --head {{ branch }}`, on GitLab
-         `glab mr create --source-branch {{ branch }} --target-branch {{ inputs.work_branch }}`),
-      {% endif %}   titled like the first one with "→ {{ inputs.work_branch }}", its body saying it brings the hotfix {{ first }} to
+         `gh pr create --base {{ inputs.work_branch }} --head {{ branch }} --draft`, on GitLab
+         `glab mr create --source-branch {{ branch }} --target-branch {{ inputs.work_branch }} --draft`),
+      {% endif %}   {# #621 #}A draft (without `--draft` only when the platform refuses one, saying so): the engine marks it ready once its pipeline passed;
+         titled like the first one with "→ {{ inputs.work_branch }}", its body saying it brings the hotfix {{ first }} to
          `{{ inputs.work_branch }}`{% if inputs.issue and vars.issue_stays_open %} and linking {{ inputs.issue }} with a line `Refs #<number>` (never `Closes`: the issue stays open){% elif inputs.issue %} and closing {{ inputs.issue }} with a line `Closes #<number>`, as the first one does (the platform closes it only by the one that merges into the repository's default branch, whichever of the two that is){% endif %}.
       {# #427: the Craftorio footer, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   End the PR/MR body with one quiet line naming this run, exactly `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %} (#612: no signature, no workflow name, no cost).

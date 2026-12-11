@@ -98,12 +98,15 @@ function runStationsHtml(v) {
   if (!list.length) return '';
   const stepNames = window.runStepNames?.(v.run) ?? v.run?.stepNames;
   const nameOf = (st) => (st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, stepNames));
+  // #621: a run with a pull request (Remote, Fork) opens it as a draft: while a station waits on its PR's checks, it says so
+  const prMode = !!v.run?.inputs?.mode && v.run.inputs.mode !== 'local';
+  const waitText = (key) => (prMode && String(key).startsWith('run.waiting_pr') ? `${t(key)} · ${t('run.pr_draft_testing')}` : t(key));
   return list.map((st) => {
     const name = nameOf(st);
     const pill = RUN_STATION_PILL[st.state];
     const round = st.round > 1 ? ` · ${t('run.round')} ${st.round}` : '';
     const mark = pill
-      ? `<span class="pill ${pill} run-st-pill"><span${st.state === 'running' ? ' class="status-dot"' : ''}>${esc(st.state === 'running' && st.wait ? t(st.wait) : StatusPill.statusLabel(st.state))}</span></span>`
+      ? `<span class="pill ${pill} run-st-pill"><span${st.state === 'running' ? ' class="status-dot"' : ''}>${esc(st.state === 'running' && st.wait ? waitText(st.wait) : StatusPill.statusLabel(st.state))}</span></span>`
       : `<span class="run-st-glyph">${RUN_STATION_GLYPH[st.state] ? window.Icons.icon(RUN_STATION_GLYPH[st.state]) : ''}</span>`;
     return `<li class="run-station st-${esc(st.state)}" data-testid="run-station" data-step="${esc(st.name)}" data-state="${esc(st.state)}" title="${esc(`${name}${round}`)}">${mark}<span class="run-st-name">${esc(name)}</span></li>`;
   }).join('');

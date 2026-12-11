@@ -185,8 +185,14 @@ async function openProductionPullRequest({ repo, head, base, title, body = '' })
   const origin = await tryGit(['remote', 'get-url', 'origin'], repo);
   const platform = platformOfRepoUrl(origin) || findPlatform((parseRepoUrl(origin)?.host || '').split('.').find((p) => findPlatform(p)));
   if (!platform?.requestCreateCommand) throw fail(`The platform of origin is unknown: open a pull request from ${head} to ${base} by hand, merge it, then ship again.`, 'pull_request_failed');
-  const c = platform.requestCreateCommand({ head, base, title, body: body || `${title}: ${head} up to ${base} (Craftorio).` });
-  const r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  const pr = { head, base, title, body: body || `${title}: ${head} up to ${base} (Craftorio).` };
+  // #621: opened as a draft; where the repository has no draft (draftsUnavailable) it opens ready
+  let c = platform.requestCreateCommand(pr);
+  let r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  if (r.exit_code !== 0 && platform.draftsUnavailable?.(String(r.output || ''))) {
+    c = platform.requestCreateCommand({ ...pr, draft: false });
+    r = await runText(c.cli, c.args, { cwd: repo, timeout: PUSH_TIMEOUT_MS, keep: 4000 });
+  }
   // a refusal only counts when it names a pull or merge request (one already open); any other link is not one
   const urls = String(r.output || '').match(URL_RE) || [];
   const url = (r.exit_code === 0 ? urls : urls.filter((u) => PR_URL_RE.test(u))).pop();
