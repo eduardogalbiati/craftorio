@@ -26,6 +26,7 @@ const I18n = require('@craftorio/shared/i18n');
 const capabilities = require('../capabilities');
 const checkStep = require('../check-step');
 const { childEnv } = require('../child-env');
+const { buildCommitMessage } = require('../conventional-commits'); // #654: rule_check's [fix: …] commit
 const { pushTarget } = require('../docs-push'); // #303
 const evidence = require('../../domains/evidence/evidence');
 const expectedFiles = require('../expected-files');
@@ -699,7 +700,7 @@ const methods = {
   // command and a `check` script, the linter and type checker found in the project, one log each, their findings
   // against the run's base checkout (suiteBase, prepared only when one fails); the output's `notes` go to the log.
   // #235: `guards` (rendered, relative to dir) names a guard list whose test files run too, the run's test workers
-  // at a time: a failing one is a rule finding. A simulated run runs none (#705: its checks stay trivial).
+  // at a time: a failing one is a rule finding. A simulated run runs none (#705: its checks stay trivial), nor a [fix: …] (#654).
   async runCheckStep(step, st) {
     const [command, listed] = [step.command, step.guards].map((v) => (v ? render(String(v), this.ctx).trim() : ''));
     const guards = this.machine?.simulated ? '' : listed;
@@ -708,7 +709,7 @@ const methods = {
     const logFile = path.join(this.runDir, 'logs', (this.wf?.steps || []).filter((s) => s.type === 'check').length > 1 ? `check-${step.id}-${st.visits}.log` : `check-${st.visits}.log`);
     const onLog = ({ command: cmd, logFile: log }) => this.emitEvent('step.log', { step_id: step.id, path: `logs/${path.basename(log)}`, command: cmd });
     const baseCheckout = step.dir ? null : () => this.suiteBase();
-    const output = { ...(await checkStep.runCheck({ baseCheckout, dir, command, guards, logFile, env: { ...childEnv(process.env, { passthrough: this.envPassthrough() }), ...capabilities.AGENT_ENV, ...(this.buildEnv || {}) }, testWorkers: this.workers?.testWorkers, timeoutMs, signal: this.abort.signal, sweep: !step.dir && !!this.worktree?.dir, onLog })), round: st.visits };
+    const output = { ...(await checkStep.runCheck({ baseCheckout, dir, command, guards, logFile, env: { ...childEnv(process.env, { passthrough: this.envPassthrough() }), ...capabilities.AGENT_ENV, ...(this.buildEnv || {}) }, testWorkers: this.workers?.testWorkers, timeoutMs, signal: this.abort.signal, sweep: !step.dir && !!this.worktree?.dir, onLog, fixCommit: this.machine?.simulated || step.dir ? '' : buildCommitMessage({ type: 'chore', subject: 'regenerate generated files', issues: this.issueNumbers() }) })), round: st.visits };
     if (listed && !guards) output.message = `${output.message}\nGuards of ${listed} not run: a simulated run.`;
     const cause = 'cause' in output && output.cause;
     const log = (message) => this.emitEvent('log', { level: output.status === 'fail' ? 'warn' : 'info', kind: 'check', step_id: step.id, status: output.status, message: `${step.id}: ${message}` });

@@ -20,6 +20,12 @@
 // guardFiles), a few at a time, one log each (<logFile>-guard-<n>.log). A failing guard fails the step as a rule
 // finding (back to develop), named by its file with its own message; checks turned off, no checkout or an
 // environment failure run none. The whole suite still runs every guard.
+// #654: a generated file is never a finding twice. With `fix` (a real run), a rules failure whose findings end
+// with `[fix: <command>]` (scripts/check.js prints it for the files a command writes) runs each named command
+// once in the checkout (<logFile>-fix.log), then the check once more (<logFile>-recheck.log): it passes →
+// the files the commands wrote are committed (the caller's `fixCommit` message) and the step passes
+// with `fixed` and `commit`, no developer turn; it still fails → the recheck's failure goes back to develop,
+// nothing committed, never a loop. A finding without the suffix is the developer's, as before.
 
 'use strict';
 
@@ -34,6 +40,11 @@ const { guardFiles } = require('./affected-tests');
 const { compareFindings, parseFindings } = require('./check-findings');
 const { foundChecks } = require('./check-tools');
 const { programMissing } = require('./command-missing');
+const {
+  git,
+  identityArgs,
+} = require('./git-exec');
+const { localChanges } = require('./test-paths');
 const {
   checkoutEnv,
   runCommand,
@@ -227,8 +238,11 @@ async function runFound({ base, checks, looked_for: lookedFor = [], rewrites }, 
 // run, platform (#67): the child process and the platform, as runSuite's
 // guards (#235): the path of a guard list (relative to dir, as test/guards.json); its test files run after the command
 // testWorkers (#235): how many guards run at once, the run's test workers (machine-profile.js, #367, as the suite's)
-async function runCheck({ guards = '', testWorkers = null, ...opts }) {
-  const out = await runRuleChecks(opts);
+// fixCommit (#654): the commit message of what the findings' `[fix: <command>]` wrote; '' (a simulated run, a
+//   folder the run does not own) runs none
+async function runCheck({ guards = '', testWorkers = null, fixCommit = '', ...opts }) {
+  const checked = await runRuleChecks(opts);
+  const out = fixCommit && checked.status === 'fail' && checked.failure_kind === 'rules' ? await fixGenerated(checked, opts, fixCommit) : checked;
   // a checkout missing, checks turned off or an environment failure: no guard to run
   const { dir } = opts;
   if (!guards || !dir || !fs.existsSync(dir) || checksOff(opts.command) || out.failure_kind === 'environment') return out;
@@ -236,6 +250,41 @@ async function runCheck({ guards = '', testWorkers = null, ...opts }) {
   const results = await runGuards(dir, guards, { env, logFile, onLog, platform, run, signal, testWorkers, timeoutMs });
   if (sweep && results.length) await stopProcessesIn(dir).catch(() => []);
   return withGuards(out, guards, results);
+}
+
+// ---- #654: the findings a named command fixes ------------------------------------------------------
+
+const FIX_SUFFIX = /\[fix: ([^\]]+)\]\s*$/;
+
+// a check's whole output → the commands its findings name as `[fix: <command>]`, each once, in order
+function fixCommandsOf(text) {
+  return [...new Set(String(text || '').split(/\r?\n/).map((l) => FIX_SUFFIX.exec(l)?.[1].trim()).filter(Boolean))];
+}
+
+// A rules failure → each named command once, then the check once more: pass → what the commands wrote is
+// committed; else the recheck's failure (or the first one, when a command fails or none is named)
+async function fixGenerated(out, opts, message) {
+  const commands = out.log ? fixCommandsOf(readLog(out.log)) : [];
+  if (!commands.length) return out;
+  const { dir, env = process.env, onLog = null, run = runCommand, signal, sweep = true, timeoutMs = DEFAULT_TIMEOUT_MS } = opts;
+  const before = new Set(await localChanges(dir).catch(() => []));
+  const fixLog = out.log.replace(/(\.log)?$/, '-fix.log');
+  for (const command of commands) {
+    onLog?.({ command, logFile: fixLog });
+    const r = await run({ command, cwd: dir, env, timeoutMs, signal, logFile: fixLog, sweep });
+    if (r.code !== 0) return { ...out, message: `${out.message}\n\`${command}\`, named by a finding, ${whyOf(r, timeoutMs)}: the findings stay the developer's.` };
+  }
+  const again = await runRuleChecks({ ...opts, logFile: out.log.replace(/(\.log)?$/, '-recheck.log') });
+  if (again.status !== 'pass') return again;
+  const files = (await localChanges(dir)).filter((f) => !before.has(f)).sort();
+  let commit = null;
+  if (files.length) {
+    await git(['add', '-A', '--', ...files], dir);
+    await git([...(await identityArgs(dir)), '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', message], dir);
+    commit = await git(['rev-parse', 'HEAD'], dir);
+  }
+  const done = `${quoted(commands)} rewrote what the check found${commit ? ` (committed ${commit.slice(0, 8)})` : ''}.`;
+  return { ...again, fixed: commands, ...(commit ? { commit } : {}), message: `${done}\n${again.message}` };
 }
 
 // #235: every guard file of the list, the run's test workers at a time (one log and one `node --test` each, so a
@@ -323,5 +372,6 @@ module.exports = {
   checkCommand,
   checkCommands,
   findingLines,
+  fixCommandsOf,
   runCheck,
 };

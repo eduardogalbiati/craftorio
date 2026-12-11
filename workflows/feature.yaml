@@ -1525,13 +1525,7 @@ steps:
       With no new commit, keep `committed: true` (when it was) with the same `commit_sha`,
       `files_changed` and `screenshots`: the commit still goes through the checks and the review.
       {% endif %}
-      {% if inputs.check_command | checks_off %}The project's rule checks are turned off for this run: run none (`checks: off`).
-      {% else %}{% set checks = worktree_dir | check_command(inputs.check_command) %}Before your final answer, run the project's check command (`{{ checks or inputs.check_command or 'npm run check' }}`
-      when it has one; no check command: say so) in the foreground, output in a log, fix what it
-      reports and commit. Record the result in `checks` (`checks: pass` or the findings left). The
-      orchestrator runs it again after your commit and sends failures back here.{% if checks not in ['', 'npm run check', (inputs.check_command or '') | trim] %}
-      These are the project's own linter and type checker (#50): only what your change added goes
-      back, leave the findings the base has.{% endif %}{% endif %}
+      {{ worktree_dir | check_before_answer(inputs.check_command) }}
       Your turn ends at green acceptance tests, a commit and your tables: answer once the ```run-tests
       block passes and the change is committed. The code_review step reviews your diff next, in its
       own session: never start a sub-agent to review your diff.
