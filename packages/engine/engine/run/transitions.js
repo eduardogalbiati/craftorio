@@ -27,6 +27,7 @@ const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
 const { isLooping, loopConfig, parseDuration } = require('./load');
 const { decisionKey } = require('./outputs');
+const { correctionMethods } = require('./corrections'); // #646
 const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeDeliveredIssues (after a PR/MR merged)
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
@@ -55,7 +56,7 @@ function goalLoopInstructions(step, st, scope) {
   if (isLooping(step)) {
     const cfg = loopConfig(step);
     if (step.wait) {
-      lines.push(`/loop: iteration ${st.iteration}. Between your turns the orchestrator checks ${PROBE_WHAT[step.wait.probe]} itself every ${cfg.interval || '1m'} (limit: ${cfg.max_duration || 'none'}), without you, and calls you again only when something changed or needs a decision, until the /goal is met.`);
+      lines.push(`/loop: iteration ${st.iteration}. Between your turns the orchestrator checks ${PROBE_WHAT[step.wait.probe]} itself every ${cfg.interval || '1m'} (limit: ${!cfg.max_duration ? 'none' : step.wait.probe === 'pr_checks' ? `${cfg.max_duration} with no readable check, none while they are queued or running` : cfg.max_duration}), without you, and calls you again only when something changed or needs a decision, until the /goal is met.`);
       if (st.probeNews) lines.push(`Since your last turn the orchestrator checked ${st.probeNews.polls} time(s) without you. It calls you now because: ${st.probeNews.detail}.`);
     } else {
       lines.push(`/loop: iteration ${st.iteration}. The orchestrator will call you again every ${cfg.interval || '1m'} (limit: ${cfg.max_duration || 'none'}) until the /goal is met.`);
@@ -140,8 +141,9 @@ const methods = {
       if (shipped && !shipped.waiting) target = this.afterLandedShip(target, scope);
       const delegated = t.delegate && target === t.goto ? await this.delegateTurn(step, t.delegate, scope) : null;
       // another agent acted: the next check is a fresh start; #447: its push starts the wait's "no check yet" grace
-      // again (ci-triggers.js noCheckYet), not the step's last turn from before the delegation
-      if (delegated) Object.assign(st, { blocked: null, ...(step.wait ? { lastAgentAt: Date.now() } : {}) });
+      // again (ci-triggers.js noCheckYet), not the step's last turn from before the delegation; #646: and its clock
+      if (delegated) this.noteCorrection(step, st, delegated);
+      if (t.reset_visits) this.resetVisits(String(t.reset_visits));
       if (target === step.id && isLooping(step)) target = await this.loopWait(step, output, { probed: !!extra.probe });
       // a loop ran out: the supervisor on call first (a gate target: when the gate runs, runStep)
       if (this.exhausted?.target === target && this.wf.steps.find((s) => s.id === target)?.type !== 'human_approval') {
@@ -163,7 +165,7 @@ const methods = {
     const agent = render(delegate.agent, scope).trim();
     scope = { ...scope, run_branch: (await this.prepareRunBranch?.(delegate.prompt)) ?? scope.run_branch }; // pr-fix.js hosts lack it
     this.emitEvent('log', { level: 'info', message: `${step.id} delegated to ${agent}` });
-    const res = await this.sendToAgent(agent, render(delegate.prompt, scope), { stepId: `${step.id}:delegate`, attachments: this.stepAttachments(delegate.prompt), editsTests: delegate.edits_tests })
+    const res = await this.sendToAgent(agent, render(delegate.prompt, scope), { stepId: `${step.id}:delegate`, attachments: [...this.stepAttachments(delegate.prompt), ...this.answerImages(step)], editsTests: delegate.edits_tests })
       .finally(() => this.stopWorktreeProcesses(`${step.id} delegation to ${agent}`));
     this.lastDelegation = { agent, text: res.text, usage: res.usage || null }; // #811: what a PR-monitor fix spent (pr-fix.js runPrFix)
     return { agent, text: res.text };
@@ -187,9 +189,10 @@ const methods = {
     // finishKey (#402): the wait.* key the output came from, for the decision log
     const { action, output, finishKey } = await this.probeAction(step, st, r, state, { target }); // wait-probe.js, #402 ../pr-watcher.js
     if (w.probe === 'pr_checks') await this.readyAfterChecks(step, r, target, finishKey); // #621: green → no draft any more (a stacked run too)
+    const waited = this.noteChecksWait(step, st, r, { action, state, target }); // #646: wait-probe.js
     st.probePolls = (st.probePolls || 0) + 1;
     this.emitEvent('step.probe', {
-      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}), ...(r.draft === true && action !== 'output' ? { draft: true } : {}) });
+      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}), ...(r.draft === true && action !== 'output' ? { draft: true } : {}), ...waited });
     if (state === 'error') this.emitEvent('log', { level: 'warn', kind: 'probe_error', step_id: step.id, message: `${step.id}: ${r.detail}; calling the agent instead` });
 
     if (action === 'poll' || action === 'rerun') return this.pollAgain(step, st, stats);
@@ -449,7 +452,7 @@ const methods = {
     });
     if (waiting) {
       stats.polls++;
-      st.loopStartedAt = Date.now();
+      Object.assign(st, { loopStartedAt: Date.now(), blindSince: null });
       return this.loopWait(step, st.output, { probed: true });
     }
     if (r.state === 'merged') st.parentMerged = true;
@@ -549,6 +552,7 @@ const methods = {
     st.lastAgentAt = Date.now();
     st.probePolls = 0;
     st.fixPush = null; // #447: the agent saw the delegation's result
+    st.blindSince ??= Date.now(); // #646: the wait's clock (loopWait) runs until a read finds the checks working
     if (step.wait.probe === 'pr_checks') return;
     st.probeBaseline = null;
     if (step.wait.probe !== 'pr_changes') return;
@@ -646,6 +650,8 @@ const methods = {
         target = t.on_exhausted || 'fail';
         this.emitEvent('log', { level: 'warn', message: `max_visits (${t.max_visits}) reached at ${key} → ${target}` });
         this.noteExhausted(step, target, `max_visits (${t.max_visits}) reached at ${key}`, () => { this.counters[key]--; });
+        // #646: the gate says how many corrections were tried (fragments/pr-pipeline.yaml ci_failed)
+        if (t.delegate && this.ctx.steps?.[step.id]) this.ctx.steps[step.id].limitReached = limit(t.max_visits);
       }
     }
     if (t.loop) {
@@ -671,14 +677,17 @@ const methods = {
   },
 
   // probed: the iteration was the engine's own check (`wait:`), not an agent turn, so it cannot be "blocked"
+  // #646: max_duration never ends a `pr_checks` wait while the checks work: its clock runs only while no read finds them
+  // queued or running (blindSince, noteChecksWait): not readable, or a red handed to an agent that pushes nothing
   async loopWait(step, output, { probed = false } = {}) {
     const st = this.ctx.steps[step.id];
     const cfg = loopConfig(step);
     const exhausted = step.goal?.on_exhausted || cfg.on_exhausted || 'fail';
     // the supervisor sent the run back to the /loop: a fresh start (duration, blocked check)
-    const refund = () => { st.loopStartedAt = Date.now(); st.blocked = null; };
+    const refund = () => { Object.assign(st, { loopStartedAt: Date.now(), blindSince: null, blocked: null }); };
+    const startedAt = step.wait?.probe === 'pr_checks' ? st.blindSince ?? Date.now() : st.loopStartedAt;
     const maxDur = parseDuration(cfg.max_duration, null);
-    if (maxDur && Date.now() - st.loopStartedAt > maxDur) {
+    if (maxDur && Date.now() - startedAt > maxDur) {
       this.emitEvent('log', { level: 'warn', message: `/loop of ${step.id} exceeded ${cfg.max_duration} without meeting the /goal → ${exhausted}` });
       this.noteExhausted(step, exhausted, `/loop exceeded ${cfg.max_duration} without meeting the /goal`, refund);
       return exhausted;
@@ -762,7 +771,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js, #611 a monitor's starting state in pr-monitor-seed.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
+Object.assign(methods, correctionMethods, prFixMethods, prAutoMergeMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)

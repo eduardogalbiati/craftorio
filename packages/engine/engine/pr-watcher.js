@@ -61,6 +61,7 @@ function ciWaiting(ci, newHead) {
     return { status: 'pending', reason: `${why}: waiting for the failed job's log`, reason_key: 'run.watcher_failed_log' };
   }
   if (failed.length) return { status: 'pending', reason: `${failed.map((j) => j.name).join(', ')} failed: waiting for the ${plural(running.length, 'running job')} to finish`, reason_key: 'run.watcher_failed_running' };
+  if (running.length && running.every((j) => j.status === 'queued')) return { status: 'pending', reason: `${running.length} of ${plural(jobs.length, 'check')} queued`, reason_key: 'run.watcher_checks_queued' };
   if (running.length) return { status: 'pending', reason: `${running.length} of ${plural(jobs.length, 'check')} still running`, reason_key: 'run.watcher_checks_running' };
   return { status: 'passed', reason: `all ${plural(jobs.length, 'check')} passed`, reason_key: null };
 }

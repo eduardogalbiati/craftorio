@@ -65,7 +65,9 @@ async function runSoftwareDevelopment({ mockSequences, answers = {}, feedback = 
     events.push(ev);
     if (ev.type === 'approval.requested') {
       const a = answers[ev.step_id];
-      const answer = Array.isArray(a) ? a.shift() ?? (ev.choices ? ev.choices[0].id : true) : a ?? (ev.choices ? ev.choices[0].id : true);
+      // like --auto-approve: the first choice that needs no text (#646)
+      const first = ev.choices ? (ev.choices.find((c) => !c.feedback_required) || ev.choices[0]).id : true;
+      const answer = (Array.isArray(a) ? a.shift() : a) ?? first;
       const f = feedback[ev.step_id];
       const text = Array.isArray(f) ? f.shift() : f;
       setImmediate(() => run.resolveApproval(ev.approval_id, answer, 'user', text));

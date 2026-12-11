@@ -253,7 +253,7 @@ function delegateAgent(t, ctx) {
 }
 function knownTargets(t, ctx) {
   const s = ctx.step;
-  for (const target of [t.goto, t.on_exhausted, t.on_error, t.loop?.on_exhausted, s.goal?.on_exhausted, s.loop?.on_exhausted, s.on_error].filter(Boolean)) {
+  for (const target of [t.goto, t.on_exhausted, t.on_error, t.loop?.on_exhausted, s.goal?.on_exhausted, s.loop?.on_exhausted, s.on_error, t.reset_visits].filter(Boolean)) {
     if (!ctx.ids.has(target) && target !== 'end' && target !== 'fail') throw new Error(`Step "${s.id}" points to unknown step "${target}".`);
   }
 }
@@ -376,7 +376,7 @@ const AGENT_CHECKS = resolveChecks('agents.*.', [
   'protect_files', 'read_dirs', agentCapabilities, 'display',
 ]);
 const TRANSITION_CHECKS = resolveChecks('steps[].transitions[].', [
-  precheck, transitionRecover, 'set', knownTargets, delegateAgent, 'status', statusEndsRun, 'message', 'missing_tasks', 'merge', 'keep_merges', mergeNeedsWorktree,
+  precheck, transitionRecover, 'set', 'reset_visits', knownTargets, delegateAgent, 'status', statusEndsRun, 'message', 'missing_tasks', 'merge', 'keep_merges', mergeNeedsWorktree,
   'ship.tag', 'ship.production', 'ship.landing', shipOnHumanGate, shipNeedsWorktree, shellSafeTemplates,
 ]);
 const STEP_CHECKS = resolveChecks('steps[].', [

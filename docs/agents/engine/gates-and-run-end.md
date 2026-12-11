@@ -95,7 +95,7 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   step already visited (instruction → `supervisorNote`), `route` one of the gate's answers
   (output `by: 'supervisor'`), `user_action` / `escalate` → the gate opens with its diagnosis
   under the message and in `approval.requested.supervisor`. Over its limits the gate opens with
-  its last diagnosis. #124: the supervisor's `route` is applied alone only when it is the gate's
+  its last diagnosis (#646: marked as old once the commit or the error changed). #124: the supervisor's `route` is applied alone only when it is the gate's
   recommended answer, an answer whose transition merges and pushes nothing (ends the run as not
   successful, or goes back to a step already visited), or the last suite's failures were all
   confirmed pre-existing by the engine on the base (#211, `preexisting_failures`; an agent's report
@@ -129,6 +129,7 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   `orchestrator` row in `decisions.tsv`. Blocked = no tool call ran, or calls were refused and the
   enum/number/boolean fields of the answer (`decisionKey`) repeat. A delegation resets the count.
   Simulate with `mockSequences.permission_denials: { step: n }`.
+- How the `ci` step waits for a pull request's checks, and its gate (#646): [ci-wait.md](ci-wait.md).
 - `wait: { probe, target, output?, infra_output?, grace? }` on a single-agent `/loop` step (`loadWorkflow`
   validates it): when the step loops back to itself without a delegation or supervisor note,
   `pollStep` runs the probe (`packages/engine/engine/probes.js`, `gh`/`glab`, no tokens) instead of the agent.

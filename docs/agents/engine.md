@@ -10,6 +10,7 @@ Which field is valid where, its type and the loader's message: [the field refere
 - [Agents and steps](engine/agents-and-steps.md): What agents and steps declare: skills, fan-out, transitions, gates, inputs and agent options (the machine steps and the guards around a turn are their own topics).
 - [Rust build cache](engine/build-cache.md): The shared Cargo target per project and toolchain, sccache, the affected crates first and the cache's cap (#200).
 - [Chaining: declared outputs and `then` (#134)](engine/chaining.md): Declared run outputs and `then`: what a finished run hands to the next one, and how the service starts it.
+- [How a run waits for the CI (#646)](engine/ci-wait.md): The `ci` step's wait for a pull request's checks: no end by the clock while they work, a platform that stopped answering told apart from a red, and what the person's answer at `ci_failed` does.
 - [The commit check step (#279)](engine/commit-check.md): How a run guards its commit messages: Conventional Commits, `type(scope)!: subject (#n)`, unless the project keeps its own convention.
 - [The dependency check step (#166)](engine/dependency-check.md): How a run guards the npm packages its diff adds or changes: install scripts, malicious packages, heuristics and the gate for a new direct dependency.
 - [Evidence: screenshots per step and round (#146)](engine/evidence.md): Where a run's screenshots go (`evidence/<step>/round-<n>/`), the evidence index and who reads it.

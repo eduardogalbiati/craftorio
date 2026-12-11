@@ -11,7 +11,8 @@
 // time of each step in past runs (typicalStepTimes), for the roadmap card's ring; runClock,
 // clockText and timerTone (#272): the card's run timer.
 // #184: a step polling a PR with no check yet carries `wait` (an i18n key) on its trail entry, its station and the estimate.
-// #402: so does a poll of the PR watcher that did not wake the agent (its reason: an i18n key or the sentence).
+// #402: so does a poll of the PR watcher that did not wake the agent (its reason: an i18n key or the sentence);
+// #646: with `waitSince`, when the run began to wait for these checks.
 // endingGroups, OPEN_PR and groupName (#792): the group where a run's work lands, named after how the run ends, and its name on screen.
 // Browser: window.RunProgress; Node: module.exports.
 // Loaded before the renderer's files, like every packages/shared/ module (app.js draws its run lists with it).
@@ -106,7 +107,10 @@
       const watched = polled && ev.wake !== undefined; // the watcher's polls carry `wake`
       const wait = polled && ev.state === 'none' ? WAITING_PR_CHECKS_NONE : (watched && (ev.reason_key || ev.reason)) || null;
       const draft = !!wait && ev.draft === true; // #621: its PR/MR is still a draft
-      if ((entry.wait || null) === wait && !!entry.draft === draft) return false;
+      const since = (wait && ev.since) || null; // #646: since when it waits for these checks
+      if ((entry.wait || null) === wait && !!entry.draft === draft && (entry.waitSince || null) === since) return false;
+      if (since) entry.waitSince = since;
+      else delete entry.waitSince;
       if (wait) entry.wait = wait;
       else delete entry.wait;
       if (draft) entry.draft = true;
@@ -117,6 +121,7 @@
       const entry = this.visitOf(ev.step_id);
       if (!entry) return false;
       delete entry.wait;
+      delete entry.waitSince;
       delete entry.draft;
       entry.status = ev.error ? 'failed' : 'done';
       entry.durationMs = ev.duration_ms || 0;
@@ -374,7 +379,7 @@
       // #184: the station the run is at says what its step waits for (an i18n key), while it runs
       const polling = i === at && now === 'running' ? chips.at(-1).steps.at(-1) : null;
       const wait = polling?.wait || null;
-      return { ...st, state, round: Math.max(...mine.map((c) => c.round)), current: i === at ? chips.at(-1).current : null, agents, ...(wait ? { wait, ...(polling?.draft ? { draft: true } : {}) } : {}) };
+      return { ...st, state, round: Math.max(...mine.map((c) => c.round)), current: i === at ? chips.at(-1).current : null, agents, ...(wait ? { wait, ...(polling?.waitSince ? { waitSince: polling.waitSince } : {}), ...(polling?.draft ? { draft: true } : {}) } : {}) };
     });
   }
 

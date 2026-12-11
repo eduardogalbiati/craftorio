@@ -87,13 +87,13 @@ const {
 const { methods: accountsMethods } = require('./run/accounts');
 const { runCost } = require('@craftorio/shared/session-cost');
 const { childRunCost, childRunTotal, methods: costsMethods } = require('./run/costs');
-const { methods: gatesMethods } = require('./run/gates');
+const { methods: gatesMethods, stepAgentLabel } = require('./run/gates');
+const { correctionPushed } = require('./run/corrections'); // #646
 const { methods: supervisionMethods } = require('./run/supervision');
 const { methods: checkoutMethods } = require('./run/checkout');
 const rebaseGuard = require('./run/rebase-guard');
 const { methods: resumeMethods, pausedError, runIdFor } = require('./run/resume');
 const { methods: setupMethods } = require('./run/setup');
-const stepAgentLabel = (s) => (s.agents ? s.agents.join(' · ') : s.agent || null);
 // the run's machine steps (#179): their methods and the type → method table come with the run's composition
 const stepRegistry = require('./run/step-registry');
 const { schemaText } = require('./run/schema-text');
@@ -585,24 +585,22 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     }
     // /loop iteration: resets whenever the step is (re)entered from another step
     const again = this.prevStepId === step.id;
-    if (!again) { st.iteration = 0; st.loopStartedAt = Date.now(); st.blocked = null; st.probeBaseline = null; st.runnerRerun = null; }
+    if (!again) { st.iteration = 0; st.loopStartedAt = Date.now(); st.blocked = null; st.probeBaseline = null; st.runnerRerun = null; st.blindSince = null; st.checksWait = null; st.noChecksSeen = null; }
     st.iteration++;
     this.ctx.previous_step = this.prevStepId || null;
     this.prevStepId = step.id;
     const t0 = Date.now();
+    // #646: a correction the gate after the wait sent to the developer (ci_failed): its checks are waited for first
+    const corrected = !again && correctionPushed(this, step, st);
+    if (corrected) this.startVisit(step, st);
     // `wait:` the engine checks the PR/MR or CI run itself; the agent only runs on news
-    if (again && step.wait) {
+    if (step.wait && (again || corrected)) {
       const next = await this.pollStep(step, st, t0);
       if (next) return next;
     }
-    st.visits++;
-    st.firstVisitAt ??= Date.now();
+    const restored = corrected ? null : this.startVisit(step, st); // run/gates.js
     st.tools = { ran: 0, denials: 0, denied: [] }; // this visit's tool calls, for the blocked-loop check
     st.turnRecs = []; // this visit's turn records (turnLog), marked as waste when the visit was blocked
-    this.noteRecoveredVisit(); // #10
-    // #451: the gate a recovery kept open: the visit its log started goes on (no second step.started)
-    const restored = GATE.includes(step.type) ? this.takeRestoredGate(step.id) : null;
-    if (!restored) this.emitEvent('step.started', { step_id: step.id, visit: st.visits, iteration: st.iteration, step_type: step.type || 'agent', agent: stepAgentLabel(step) });
 
     // a loop that ran out and sent the run here (finishStep handles the targets that are not gates)
     const exhausted = this.exhausted?.target === step.id ? this.exhausted : null;

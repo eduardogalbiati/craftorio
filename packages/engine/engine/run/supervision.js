@@ -331,7 +331,9 @@ const methods = {
     if (blocked) {
       if (blocked === 'off') return null;
       this.emitEvent('log', { level: 'warn', message: `Supervisor on call: not called at ${step.id} (${blocked}); asking you.` });
-      return st.lastDiagnosis ? { diagnosis: { ...st.lastDiagnosis, note: `not called again: ${blocked}` } } : null;
+      if (!st.lastDiagnosis) return null;
+      const old = this.oldDiagnosis(st, this.diagnosisSubject(step));
+      return { diagnosis: old ? { ...old, note: `not called again: ${blocked}; ${old.note}` } : { ...st.lastDiagnosis, note: `not called again: ${blocked}` } };
     }
     const routes = decision ? [] : step.choices ? step.choices.filter((c) => !c.feedback_required).map((c) => c.id) : ['approved', 'rejected'];
     const transitions = (step.transitions || []).map((t) => `- ${t.when} → ${t.goto}${t.status ? ` (the run ends as ${t.status})` : ''}${t.delegate ? ` (${t.delegate.agent} acts first)` : ''}`).join('\n');
@@ -348,6 +350,7 @@ const methods = {
     const d = await this.askOnCall(step, st, { kind: 'escalation', gate, signals: this.stalls.slice(-10), retryStep, steps, actions });
     if (!d) return null;
     st.lastDiagnosis = gateDiagnosis(d, answers);
+    st.diagnosisOf = this.diagnosisSubject(step);
     const evidence = gate.message.slice(0, 300);
     if (d.action === 'retry' || d.action === 'resume') {
       const target = d.action === 'retry' ? retryStep : d.step;
@@ -368,6 +371,22 @@ const methods = {
     }
     this.onCallDecided(step, 'escalation', d, d.action === 'user_action' ? 'user_action' : 'escalate', { evidence });
     return { diagnosis: st.lastDiagnosis };
+  },
+
+  // #646: what a diagnosis at this gate is about: the commit (the pull request's head the last read saw, else the
+  // worktree's) and the error (the CI's, else the gate's own text)
+  diagnosisSubject(step) {
+    const prev = this.ctx.steps[this.ctx.previous_step] || {};
+    return { commit: prev.probeHead || this.worktreeHead() || null, error: String(prev.output?.failure_log || render(step.message, this.ctx)).trim() };
+  },
+
+  // #646: the last diagnosis when the commit or the error changed since: its text marked as old, without its line 1,
+  // recommendation and consequences (they are about another failure). null: it is still about this one.
+  oldDiagnosis(st, now) {
+    const was = st.diagnosisOf;
+    if (!was || (was.commit === now.commit && was.error === now.error)) return null;
+    const about = was.commit && was.commit !== now.commit ? I18n.t('engine.supervisor_old_commit', { commit: was.commit.slice(0, 8) }) : I18n.t('engine.supervisor_old_error');
+    return { explanation: I18n.t('engine.supervisor_old_text', { about, text: st.lastDiagnosis.explanation }), old: true, note: 'its text is about an earlier commit or error' };
   },
 
   // A stall on an agent step: the run goes on to `next` (continue), the step runs again or the run

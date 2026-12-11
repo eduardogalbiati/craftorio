@@ -552,6 +552,7 @@ const MODULE_PATHS = {
     'engine/run/accounts.js',
     'engine/run/checkout.js',
     'engine/run/closing-issues.js',
+    'engine/run/corrections.js',
     'engine/run/context-allowance.js',
     'engine/run/costs.js',
     'engine/run/delivered-issues.js',

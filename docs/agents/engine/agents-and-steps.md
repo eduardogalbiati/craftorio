@@ -134,7 +134,7 @@ fields (references between steps, agents, transitions, groups) are the named rul
   `warnings` (the Workflows card and the Start drawer show it; a test fails for a bundled workflow)
   and the run logs it as a `warn` at start (resolved providers, so templated ones are checked too).
   `max_visits` / `loop.max_iterations` accept templates; `visits_per` (a template over the output)
-  counts `max_visits` per value (#252). A step whose transitions route `output.test_conflict` to a
+  counts `max_visits` per value (#252); `reset_visits: <step>` starts that step's counts over (#646). A step whose transitions route `output.test_conflict` to a
   delegate (resolve_merge) hands over what protect_files would refuse, the files back in conflict
   (run/rebase-guard.js, from sessions.js sendToAgent), and never leaves a rebase it started in
   progress when it fails or is left (`git rebase --abort`, workflow.js runStep). `agents.<name>.enabled` (bool or template)
