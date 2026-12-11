@@ -304,7 +304,7 @@ async function runProbe({ probe, target, cwd, signal, quota, snapshot = false })
   const read = (c) => run(c.cli, c.args, { cwd, signal });
   if (t.kind === 'run') return RUN_STATES[p.id](await read(p.runViewCommand(t)));
   const watch = snapshot && probe === 'pr_checks';
-  const fields = probe === 'pr_changes' ? `${GH_PR_FIELDS},reviewDecision,comments,reviews` : watch ? `${GH_PR_FIELDS},baseRefName,baseRefOid,comments,reviews` : GH_PR_FIELDS;
+  const fields = probe === 'pr_changes' ? `${GH_PR_FIELDS},reviewDecision,comments,reviews` : watch ? `${GH_PR_FIELDS},isDraft,baseRefName,baseRefOid,comments,reviews` : GH_PR_FIELDS;
   // #397 runner_failed reads the failed jobs' logs; #402 with the watcher, prSnapshot reads them once instead
   const readLog = watch ? async () => null : (ids) => { const c = p.jobLogCommand(t, ids); return run(c.cli, c.args, { cwd, signal, text: true }); };
   const raw = await read(p.requestViewCommand(t, fields));
@@ -313,6 +313,7 @@ async function runProbe({ probe, target, cwd, signal, quota, snapshot = false })
   const visibility = async () => p.parseVisibility?.(await read({ cli: info.cli, args: [...info.args, ...p.apiHostArgs({ host: t.host })] }));
   const res = await REQUEST_PROBES[p.id](raw, { probe, t, quota, visibility, readLog });
   if (!watch || res.state === 'quota_exhausted') return res;
+  if (raw.isDraft || raw.draft || raw.work_in_progress) res.draft = true; // #621: the ci wait says "draft, testing"
   const snap = await prSnapshot(p, t, raw, { read, cwd, signal });
   return snap ? { ...res, snapshot: snap } : res;
 }

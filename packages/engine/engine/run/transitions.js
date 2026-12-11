@@ -80,6 +80,7 @@ const methods = {
     this.notePreexistingFailures(step.id, output);
     this.recordEvidence(step, st, output);
     this.saveScenarios(step, output);
+    if (step.wait && !extra.probe) await this.readyAfterAgent(step, st, output); // #621
 
     if (step.goal) {
       const met = evalExpr(step.goal.until, scope);
@@ -178,9 +179,10 @@ const methods = {
     const state = this.comparedWithLastTurn(w, st, r);
     // finishKey (#402): the wait.* key the output came from, for the decision log
     const { action, output, finishKey } = await this.probeAction(step, st, r, state, { target }); // wait-probe.js, #402 ../pr-watcher.js
+    if (w.probe === 'pr_checks') await this.readyAfterChecks(step, r, target, finishKey); // #621: green → no draft any more (a stacked run too)
     st.probePolls = (st.probePolls || 0) + 1;
     this.emitEvent('step.probe', {
-      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}) });
+      step_id: step.id, probe: w.probe, target, state, detail: r.detail || state, action, iteration: st.iteration, polls: st.probePolls, reason: r.reason || r.detail || state, ...(r.reason_key ? { reason_key: r.reason_key } : {}), ...(r.snapshot ? { wake: !!r.wake } : {}), ...(r.draft === true && action !== 'output' ? { draft: true } : {}) });
     if (state === 'error') this.emitEvent('log', { level: 'warn', kind: 'probe_error', step_id: step.id, message: `${step.id}: ${r.detail}; calling the agent instead` });
 
     if (action === 'poll' || action === 'rerun') return this.pollAgain(step, st, stats);
@@ -603,6 +605,8 @@ const methods = {
       if (head) err.head = head;
     }
     this.ctx.action_error = err;
+    // #621: the version's pull request, a draft until its checks passed: followed while the gate waits for its merge
+    if (e.code === 'pull_request' && e.url) this.watchVersionDraft(step, e.url, { branch: this.worktree?.base }).catch(() => {});
     let target = route.on_error;
     const d = route.recover?.length ? await this.superviseActionError(step, route, e) : null;
     if (d?.action === 'goto') {

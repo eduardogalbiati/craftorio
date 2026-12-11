@@ -25,16 +25,16 @@
   const names = (list) => (Array.isArray(list) ? list.filter(Boolean).join(', ') : '');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-  // #621: the run's draft (the engine's `draft` { state: testing | ready | draft, note?, reason? }, engine/run/pr-draft.js),
-  // else the PR's own state (draft / ready); '' for any other state (no State line)
+  // #621: the run's draft (the engine's `draft` { state: testing | ready | draft, note?, not_on_ci?, reason? }, engine/run/pr-draft.js),
+  // else the PR's own state when it is a draft; '' for any other (no State line: a card from before the draft rule)
   function stateOf(pr) {
     const d = pr?.draft;
     if (d?.state) return d.state;
-    return pr?.state === 'draft' ? 'testing' : pr?.state === 'ready' ? 'ready' : '';
+    return pr?.state === 'draft' ? 'testing' : '';
   }
   const STATE_TEXTS = {
     testing: () => t('pr_card.state.testing'),
-    ready: (d) => (d?.note ? `${t('pr_card.state.ready')} · ${t('pr_card.state.tested_here')}` : t('pr_card.state.ready')),
+    ready: (d) => [t('pr_card.state.ready'), d?.note ? t('pr_card.state.tested_here') : d?.not_on_ci ? t('pr_card.state.not_on_ci') : ''].filter(Boolean).join(' · '),
     draft: (d) => (d?.reason ? `${t('pr_card.state.draft')} · ${d.reason}` : t('pr_card.state.draft')),
   };
 

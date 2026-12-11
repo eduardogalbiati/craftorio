@@ -128,7 +128,10 @@ const sequentialNext = (step, following) => (step.next === (following?.id ?? 'en
 // Nor a step's type when it is the step's id (#443: refactor.yaml's clean_history (#425) pushed the list over
 // MAX_CHARS again; 40 bundled steps, `"secret_scan":{"type":"secret_scan"}`): an agent step always names its agent or
 // agents, so a step with neither a type nor an agent is of the type its id names.
-const typeById = (step, id) => (step.type != null && step.type === id ? (({ type, ...rest }) => rest)(step) : step);
+// Nor a step's type when its id ends with it (#621: the whole_suite step of four workflows pushed the list over
+// MAX_CHARS again): `whole_suite` is a suite, `release_gate` a gate, by the same rule.
+const namesType = (type, id) => type === id || String(id).endsWith(`_${type}`);
+const typeById = (step, id) => (step.type != null && namesType(step.type, id) ? (({ type, ...rest }) => rest)(step) : step);
 // A step's own id in its next reads `self` (#548: refactor.yaml's task_check pushed the list over MAX_CHARS again; 60
 // bundled steps retry themselves, `"clean_history":{"next":["clean_history",…]}`). After sequentialNext, which
 // compares the ids: a step never goes on to itself as its following step.

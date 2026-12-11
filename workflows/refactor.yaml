@@ -374,7 +374,7 @@ groups:
   - name: Review
     steps: [task_check, task_check_incomplete, review, review_blocked, migration_notes, breaking_gate]
   - name: Merge
-    steps: [clean_history, merge_blocked, ci, ci_failed, pr_open, stack_follow, pr_monitor]
+    steps: [clean_history, merge_blocked, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor]
 
 # -----------------------------------------------------------------------------
 steps:
@@ -1145,6 +1145,9 @@ steps:
   - id: stack_follow
     fragment: pr-pipeline
     agent: ci_pusher
+  # #621: the whole suite here, when the repository has no draft pull requests
+  - id: whole_suite
+    fragment: pr-pipeline
 
 # -----------------------------------------------------------------------------
 # What the run records (summary.json, with its cost) and hands to the next one (#134).
