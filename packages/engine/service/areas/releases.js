@@ -843,14 +843,14 @@ module.exports = (ctx) => {
     return { ...analysis, findings };
   }
 
-  // #286: the open type:ci issue of the backlog (synced and local, backlog.readBacklog) titled `title`, or null: an
-  // Apply already filed it, so Apply answers it instead of filing a duplicate
+  // #286: the open issue of the backlog (synced and local, backlog.readBacklog) titled `title`, or null: an Apply
+  // already filed it, so Apply answers it instead of filing a duplicate. #580: found by its title, the type:ci one
+  // first: a repository without `type:` labels gets it unlabelled
   function openSuggestionIssue(id, title) {
     const label = IssueTypes.typeLabel('ci');
-    const issues = backlog.readBacklog(ctx.ws.backlog, id)?.issues || [];
-    return issues.find((i) => i.title === title
-      && String(i.state || 'open').toLowerCase() !== 'closed'
-      && localBacklog.labelsOf(i.labels).some((l) => l.name === label)) || null;
+    const open = (backlog.readBacklog(ctx.ws.backlog, id)?.issues || [])
+      .filter((i) => i.title === title && String(i.state || 'open').toLowerCase() !== 'closed');
+    return open.find((i) => localBacklog.labelsOf(i.labels).some((l) => l.name === label)) || open[0] || null;
   }
 
   // #286: the owner's Apply on a finding (`finding`, its id) or a "change flow" (`flow`, a RELEASE_FLOWS flow): one

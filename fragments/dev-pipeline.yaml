@@ -87,12 +87,13 @@ steps:
   # `inputs | e2e_due(worktree_dir)` holds (packages/engine/engine/e2e-wide.js). Its command is feature.yaml's:
   # e2e_selection full (the default) the project's E2E command with no filter; changed adds --changed <base>
   # and the issue/@smoke grep; smoke the grep only. A scenario red on the base too is pre-existing (the suite
-  # step's base check, #211) and never counts; a red only outside the change (in_change 0) takes no round of fixes
+  # step's base check, #211) and never counts; a red only outside the change (in_change 0) takes no round of fixes.
+  # #580: `--` and `--changed` only for a package script; a framework's own command takes --grep as is
   e2e:
     type: suite
     display: E2E suite
     scope: full
-    command: '{% if inputs.e2e_selection == "full" or not inputs.e2e_selection %}{{ inputs.e2e_command or "npm run test:e2e" }}{% else %}{{ inputs.e2e_command or "npm run test:e2e" }} -- {% if inputs.e2e_selection != "smoke" %}--changed "{{ inputs.base_branch or "main" }}" {% endif %}--grep "{% for n in inputs | issue_numbers %}@issue-{{ n }}(?![0-9])|{% endfor %}@smoke"{% endif %}'
+    command: '{% set e2e = inputs.e2e_command or "npm run test:e2e" %}{% set args = e2e | script_args %}{% if inputs.e2e_selection == "full" or not inputs.e2e_selection %}{{ e2e }}{% else %}{{ e2e }} {{ args }}{% if args and inputs.e2e_selection != "smoke" %}--changed "{{ inputs.base_branch or "main" }}" {% endif %}--grep "{% for n in inputs | issue_numbers %}@issue-{{ n }}(?![0-9])|{% endfor %}@smoke"{% endif %}'
     scenario_selection: "{{ inputs.e2e_selection }}"
 
   verify_change:

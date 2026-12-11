@@ -73,6 +73,12 @@ test('#277 GitHub, the repository has type:perf already: the label is not create
   assert.deepEqual([labelsOf(out.command).includes('type:perf'), out.skippedLabels.includes('type:perf')], [true, false]);
 });
 
+test('#580 GitHub, the repository uses no type: label: the draft is filed without type:perf and no label is created', async (t) => {
+  const { out, calls } = await createCommand(t, { labels: ['impact:3', 'bug'] });
+  assert.deepEqual(calls.filter((c) => /^gh label create/.test(c)), []);
+  assert.deepEqual([labelsOf(out.command), out.skippedLabels], [['impact:3'], []]);
+});
+
 test('#277 GitHub refuses to create type:perf (no right to add labels): the issue is still filed, the type label skipped', async (t) => {
   const { out } = await createCommand(t, { labels: ['impact:3', 'type:fix'], refuseLabelCreate: true });
   assert.deepEqual([out.command.cli, labelsOf(out.command), out.skippedLabels], ['gh', ['impact:3'], ['type:perf']]);

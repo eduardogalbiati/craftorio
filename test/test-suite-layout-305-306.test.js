@@ -154,7 +154,12 @@ test('a non-slow test file never starts a whole run with the engine helpers', ()
   assert.deepEqual(offenders, []);
 });
 
-test("the JS test writer's skills point at docs/agents/testing.md for when a change needs a whole-run test", () => {
-  const skills = ['unit-test-writer-js', 'testing-principles'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));
-  assert.ok(skills.some((text) => text.includes('docs/agents/testing.md')), 'skills/unit-test-writer-js or skills/testing-principles mentions docs/agents/testing.md');
+// #580: a bundled skill names no path of this repository; it sends the test writer to the project's own
+// instructions, and this repository's AGENTS.md links docs/agents/testing.md, which links the whole-run rule
+test("the JS test writer's skill defers the whole-run rule to the project's instructions, which here reach docs/agents/testing.md", () => {
+  const skill = fs.readFileSync(path.join(root, 'skills', 'unit-test-writer-js', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(skill, /Whole simulated runs[^.]*expensive tests/);
+  assert.match(skill, /project's instructions give the rule/);
+  assert.ok(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8').includes('](docs/agents/testing.md)'), 'AGENTS.md links docs/agents/testing.md');
+  assert.match(fs.readFileSync(path.join(root, 'docs', 'agents', 'testing.md'), 'utf8'), /\[Whole simulated runs\]\(testing\/simulated-runs\.md\)/);
 });
