@@ -45,7 +45,8 @@
 // In or outside the change (#396): every counted failure gets `class` (in the change | outside the
 // change) and `class_reason` from the import graph (affected-tests.js classifyFailures, changedFiles();
 // without changedFiles, no class); `in_change` / `outside_change` count them, for a workflow's policy
-// on a suite red only outside the change.
+// on a suite red only outside the change. #619: in an E2E round (stepId e2e, stable_e2e…) a failure the
+// base check left is in the change: a scenario imports no production code, the graph cannot place it.
 // Output: { kind: 'suite', status: pass | fail | blocked | not_run (#71, suite-no-command.js), round, command, log, exit_code, duration_ms,
 // timed_out, timeout_ms, running, alone, failures, flaky, preexisting, preexisting_failures, base_check,
 // in_change, outside_change, reason, message, slot_waited_ms (#610: the wait for the machine's suite slot, when 1 s or
@@ -589,11 +590,22 @@ function classify(failures, { mock, cwd, changedFiles }) {
   return classifyFailures({ root: cwd, changed: Array.isArray(changed) ? changed : null, failures });
 }
 
+// #619: an E2E round (step `e2e`, `stable_e2e`…): a scenario drives the app, it imports no production code,
+// so the import graph cannot place it; a failure left once the base check took the ones red on the base too
+// is the change's own (only those red or hanging on the base stay outside).
+const E2E_STEP = /(^|_)e2e(_|$)/;
+function classifyE2e(failures, checkedOnBase) {
+  const reason = checkedOnBase ? 'an E2E scenario red on the branch, not on the base' : 'cannot tell: an E2E scenario is not in the import graph';
+  return failures.map((f) => (f.class ? f : { ...f, class: IN_CHANGE, class_reason: reason }));
+}
+
 // runSuite's failures with their class and `in_change` / `outside_change` (#396), when the caller
 // gives the run's changed files (the engine does).
-function classifyOutput(out, { mock, cwd, changedFiles }) {
+function classifyOutput(out, { mock, cwd, changedFiles, stepId = null }) {
   if (!out.failures.length || changedFiles == null) return;
-  out.failures = classify(out.failures, { mock, cwd, changedFiles });
+  out.failures = !mock && E2E_STEP.test(String(stepId || ''))
+    ? classifyE2e(out.failures, Boolean(out.base_check))
+    : classify(out.failures, { mock, cwd, changedFiles });
   out.in_change = out.failures.filter((f) => f.class === IN_CHANGE).length;
   out.outside_change = out.failures.length - out.in_change;
 }
@@ -825,7 +837,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     const tail = clean(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-ERROR_LINES).join('\n');
     out.failures.push({ test: '(unrecognized failure)', file: '', error: `exit ${out.exit_code ?? '?'}${tail ? `: ${tail}` : ''}`.slice(0, 400) });
   }
-  classifyOutput(out, { mock, cwd, changedFiles });
+  classifyOutput(out, { mock, cwd, changedFiles, stepId });
   // #570: a stopped round none of whose tests failed (nothing for a healer or a developer to fix)
   markNoFailedTest(out);
   Object.assign(out, { status: out.failures.length ? 'fail' : 'pass' }, environmentFailure(out.failures, blockedScripts)); // #232: blockedScripts

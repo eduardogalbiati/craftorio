@@ -53,6 +53,7 @@ const { workspaceFolders } = require('./npm-workspaces');
 const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
 const { hasTestFiles } = require('../../engine/test-paths');
 const { ciKindOf } = require('../../engine/ci-triggers');
+const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
 const {
   NON_UI_DIRS,
   UI_FILE,
@@ -164,13 +165,6 @@ function uiFolders(folder) {
   walk('', 0);
   return [...found].sort();
 }
-
-// #84: a document, not code: text and markup documents, images, and the extensionless files a repository keeps
-// next to them, upper-case only (LICENSE, README, NOTICE…: Makefile, Dockerfile and scripts are code); dotfiles
-// (.gitignore, .editorconfig) are neither
-const DOC_EXTENSION = /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org|pdf|png|jpe?g|gif|svg|webp|ico)$/i;
-const DOC_NAME = /^[A-Z][A-Z0-9_-]*$/;
-const isDocFile = (/** @type {string} */ name) => DOC_EXTENSION.test(name) || DOC_NAME.test(name);
 
 // #84: whether the folder holds a file other than documents (isDocFile) or dotfiles, up to MAX_DEPTH (the
 // dependencies and dot folders aside)
