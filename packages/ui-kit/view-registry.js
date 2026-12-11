@@ -151,8 +151,9 @@ function itemLabel(n) {
   if (n.item.label) return navText(n.item.label, n.entry?.label || n.item.view);
   return n.entry ? navText(navKey(n.item.view, n.entry), n.entry.label) : n.item.view;
 }
-// an item's tooltip: its view's (an item with a label of its own is another place of the view: none)
-const itemTitle = (n) => (n.entry?.title && !n.item.label ? navText(`${navKey(n.item.view, n.entry)}.title`, n.entry.title) : '');
+// an item's tooltip: its view's, else its label, which the menu may cut with an ellipsis (an item with a label of
+// its own is another place of the view)
+const itemTitle = (n) => (n.entry?.title && !n.item.label ? navText(`${navKey(n.item.view, n.entry)}.title`, n.entry.title) : itemLabel(n));
 
 // the items of `id`'s view, each in its area's list at its place (AREAS' order)
 function drawItems(id, entries) {

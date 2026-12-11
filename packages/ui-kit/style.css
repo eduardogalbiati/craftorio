@@ -176,8 +176,8 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
   padding: 8px 10px; border-radius: 8px; border: none; background: none;
   color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; text-align: left;
 }
-/* #214 the label (the class-less span) stays on one line, cut with "…"; the item's title carries the full text */
-.nav-item > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #214 the label (.nav-label, or a class-less span) stays on one line, cut with "…"; the item's title carries the full text */
+.nav-item > .nav-label, .nav-item > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item svg { width: 17px; height: 17px; flex: none; }
 .nav-item:hover { background: var(--panel-2); color: var(--text); }
 .nav-item.active { background: rgba(124,156,255,.12); color: var(--text); }
