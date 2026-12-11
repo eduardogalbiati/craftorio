@@ -8,9 +8,9 @@ used_by: "test writer, E2E runner"
 
 # E2E scenarios: PHP (#577)
 
-**Test workers (#367)**: a run gets `CRAFTORIO_E2E_WORKERS` in its environment. Read it from the
-variables line of the command guide and pass it to the runner when it takes a worker count. Unset:
-leave the runner's default.
+**Test workers (#367)**: a run gets `CRAFTORIO_TEST_WORKERS` (and `CRAFTORIO_E2E_WORKERS`) in its
+environment. Read it from the variables line of the command guide (`CRAFTORIO_TEST_WORKERS=<n>`) and
+pass it to the runner when it takes a worker count. Unset: leave the runner's default.
 
 ## Framework and commands (never switch frameworks)
 
@@ -31,6 +31,9 @@ leave the runner's default.
 
 ## Idioms
 
-- Tag each scenario with its issue (`@issue-<n>`); extend the scenario that already walks the path
-  before writing a new one, never a file per issue.
+- Tag each scenario with its issue (`@issue-<n>`).
+- The screen's feature file: the one that covers the screen the issue changes (its suite's `folder`
+  in `e2e-suites.json` when the project has one). Extend the existing scenario that walks the path:
+  append a `Then`/`And` step matched by an existing step definition and add the `@issue-<n>` tag
+  next to its tags; a new scenario only for a new path, never a file per issue.
 - Behat contexts: reuse the existing step definitions; new ones with readable patterns.

@@ -11,6 +11,10 @@ used_by: "builder"
 The project's language has no skill of its own (`language: other`). It is not JavaScript: never run
 `npm install` nor add a `package.json`.
 
+**Test workers (#367)**: a run gets `CRAFTORIO_TEST_WORKERS` in its environment. Read it from the
+variables line of the command guide (`CRAFTORIO_TEST_WORKERS=<n>`) and pass it to the build when it
+takes a worker count (`make -j <n>`). Unset: leave the tool's default.
+
 ## Build
 
 1. Find the build: the project's instructions (`AGENTS.md`, README, `CONTRIBUTING.md`), a `Makefile`

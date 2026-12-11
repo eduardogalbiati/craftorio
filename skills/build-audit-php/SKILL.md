@@ -8,6 +8,10 @@ used_by: "builder"
 
 # Build and audit: PHP (#577)
 
+**Test workers (#367)**: a run gets `CRAFTORIO_TEST_WORKERS` in its environment. Read it from the
+variables line of the command guide (`CRAFTORIO_TEST_WORKERS=<n>`) and pass it to a check that takes
+a worker count (e.g. `parallel-lint -j <n>`). Unset: leave the tool's default.
+
 ## Build
 
 No test suite here: the test writer already ran it, and CI runs it.
