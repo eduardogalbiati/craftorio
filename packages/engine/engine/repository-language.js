@@ -10,8 +10,9 @@
 //   primary subtag: pt-PT is written as Português (Brasil), the closest one);
 // - repositoryLanguage(dir): the tag a checkout's manifest sets, null without one (no file, invalid YAML, not a
 //   tag, or a language Craftorio does not write in);
-// - #612 detectedLanguage(dir): without a saved one, the language of the README and the 30 last commits (common
-//   words counted per language), null when nothing says; contentLanguage(dir): the saved one, else the detected one
+// - #612 detectedLanguage(dir, issuesText): without a saved one, the language of the README, the 30 last commits
+//   and the issues' text the caller holds (a run's issues, from inputs.task: no network call; common words counted
+//   per language), null when nothing says; contentLanguage(dir, issuesText): the saved one, else the detected one
 //   (what a run and the PR/MR body follow; project-manifest.js exports it as repositoryLanguage).
 
 const fs = require('fs');
@@ -80,14 +81,17 @@ function recentCommitsText(dir) {
 }
 
 /**
- * #612: the language a repository is written in when its manifest says none: its README and its recent commits,
- * word by word against each language's common words; null when nothing says (too few words, or a tie).
+ * #612: the language a repository is written in when its manifest says none: its README, its recent commits and
+ * the text of its issues the caller already holds (a run's issue titles and bodies, no network call), word by word
+ * against each language's common words; null when nothing says (too few words, or a tie).
  * @param {string|null|undefined} dir
+ * @param {string} [issuesText] the project's issues' titles and bodies, '' when none
  * @returns {string|null}
  */
-function detectedLanguage(dir) {
+function detectedLanguage(dir, issuesText = '') {
   if (!dir || typeof dir !== 'string' || !fs.existsSync(dir)) return null;
-  const words = `${readmeText(dir)}\n${recentCommitsText(dir)}`.toLowerCase().match(/\p{L}+/gu) || [];
+  const issues = typeof issuesText === 'string' ? issuesText.replace(/```[\s\S]*?```/g, ' ') : '';
+  const words = `${readmeText(dir)}\n${recentCommitsText(dir)}\n${issues}`.toLowerCase().match(/\p{L}+/gu) || [];
   const scores = WORD_SETS.map(([code, set]) => ({ code, hits: words.filter((w) => set.has(w)).length }))
     .sort((a, b) => b.hits - a.hits);
   const [best, next] = scores;
@@ -96,11 +100,12 @@ function detectedLanguage(dir) {
 
 /**
  * #612: the language Craftorio writes into a repository in: its manifest's (the saved setting), else the one its
- * README and recent commits are written in, else null (the person's choice, English by default).
+ * README, recent commits and issues are written in, else null (the person's choice, English by default).
  * @param {string|null|undefined} dir
+ * @param {string} [issuesText] the project's issues' text the caller holds (detectedLanguage)
  * @returns {string|null}
  */
-const contentLanguage = (dir) => repositoryLanguage(dir) || detectedLanguage(dir);
+const contentLanguage = (dir, issuesText = '') => repositoryLanguage(dir) || detectedLanguage(dir, issuesText);
 
 module.exports = {
   contentLanguage,

@@ -368,12 +368,14 @@ const methods = {
   },
 
   // #420: the content language the run's repository (its worktree, else repo_path) sets, or null; #612 without a
-  // saved one, the language its README and recent commits are written in
+  // saved one, the language its README, recent commits and the run's issues (inputs.task, their titles and
+  // bodies) are written in
   repositoryLanguageCode() {
     const folder = this.ctx?.worktree_dir || this.inputs?.repo_path;
     if (!folder || typeof folder !== 'string') return null;
     if (this._repositoryLanguage?.folder !== folder) {
-      this._repositoryLanguage = { folder, code: contentLanguage(folder) };
+      const issuesText = typeof this.inputs?.task === 'string' ? this.inputs.task : '';
+      this._repositoryLanguage = { folder, code: contentLanguage(folder, issuesText) };
     }
     return this._repositoryLanguage.code;
   },
