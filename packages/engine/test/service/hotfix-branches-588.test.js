@@ -1,7 +1,7 @@
 // #588 where a hotfix of a two-branch project starts: through the run:start channel (withProjectDefaults), mock
 // runs only. Local mode: base_branch becomes the production branch and work_branch the work branch (the fix is
-// brought there); Remote and Fork modes keep the work branch and the log says so; a common fix, or a project with
-// one branch, starts as today. The workflow is a fixture with fix.yaml's inputs.
+// brought there); a common fix, or a project with one branch, starts as today. Remote and Fork modes: #611
+// (hotfix-remote-611.test.js). The workflow is a fixture with fix.yaml's inputs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -65,15 +65,6 @@ test('#588 a common fix of a two-branch project starts from the work branch', as
   assert.equal(inputs.base_branch, 'hml');
   assert.ok(!inputs.work_branch, `work_branch: ${JSON.stringify(inputs.work_branch)}`);
 });
-
-for (const mode of ['remote', 'fork']) {
-  test(`#588 a hotfix in ${mode} mode keeps the work branch and the log says so`, async (t) => {
-    const { inputs, log } = await startFix(t, TWO, { hotfix: true, mode });
-    assert.equal(inputs.base_branch, 'hml');
-    assert.ok(!inputs.work_branch, `work_branch: ${JSON.stringify(inputs.work_branch)}`);
-    assert.ok(log.some((l) => l.includes(mode) && l.includes('hml')), `a log line about the ${mode} hotfix: ${log.join(' | ')}`);
-  });
-}
 
 // a git repository on `main` (its default branch) and a saved ways-of-working analysis (#581) whose git read says
 // the work enters `hml`: the project's Base branch setting stays empty

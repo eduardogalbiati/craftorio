@@ -375,6 +375,37 @@ Then('the Start panel\'s input {string} defaults to {string}', async ({ e2e }, k
   await expect(startInput(e2e.window, key)).toHaveValue(value);
 });
 
+// #611: a yes/no input of the chosen workflow is a switch (workflow-inputs.js: role="switch", named by its label,
+// e.g. Fix's "Hotfix"); it may sit in "Advanced parameters", opened first when it is hidden there
+When('I turn on {string} in the Start panel', async ({ e2e }, label) => {
+  const page = e2e.window;
+  const control = page.getByRole('switch', { name: label, exact: true })
+    .or(page.getByRole('checkbox', { name: label, exact: true }))
+    .filter({ visible: true }).first();
+  if (!(await control.isVisible())) {
+    const advanced = page.getByText('Advanced parameters', { exact: true }).filter({ visible: true });
+    if (await advanced.count()) await advanced.first().click();
+  }
+  await expect(control).toBeVisible({ timeout: 30000 });
+  await control.check();
+});
+
+// #611: before anything opens, the Start panel of an urgent fix (Fix with "Hotfix" on) in Remote mode on a project
+// with two branches (#588) says where it goes (NEW: data-testid="start-hotfix-branches"): it starts from the
+// production branch, its pull request goes there, and a second pull request brings it to the work branch; the
+// production branch is named first, the work branch after it, and "two pull requests" is said
+Then('the Start panel says the urgent fix starts from {string} with a pull request there, and a second pull request brings it to {string}', async ({ e2e }, production, work) => {
+  const note = e2e.window.getByTestId('start-hotfix-branches').filter({ visible: true }).first();
+  await expect(note).toBeVisible({ timeout: 30000 });
+  await expect(note).toContainText(production);
+  await expect(note).toContainText(work);
+  await expect(note).toContainText(/two pull requests/i);
+  const text = await note.innerText();
+  const at = (name) => text.search(new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`));
+  expect(at(production), `"${production}" (where it starts and lands) is named before "${work}" (where it is brought)`).toBeGreaterThanOrEqual(0);
+  expect(at(production)).toBeLessThan(at(work));
+});
+
 // the field right after the other one in the same form; in the Start panel both may sit in
 // "Advanced parameters", opened first when the field is hidden there
 Then('the field {string} comes right after {string}', async ({ e2e }, field, before) => {
