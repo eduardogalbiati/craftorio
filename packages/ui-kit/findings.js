@@ -85,9 +85,9 @@
     button.innerHTML = `${window.Icons.icon('crosshair')}<span>${t('findings.findings')}</span>${window.ViewRegistry?.LAB_BADGE || ''}`;
     // not a screen of the sidebar: app.js's navigation never sees this click
     button.addEventListener('click', (e) => { e.stopPropagation(); open(); });
-    // #411 at the menu's end: entries registered later go before the highest order (view-registry.js)
-    button.dataset.order = '9999';
-    const menu = document.querySelector('nav.sidebar .sidebar-menu');
+    // #622 in Automation's Developer-mode group (nav-groups.js), at its end
+    const menu = document.querySelector('nav.sidebar .area-list[data-area="automation"] .nav-group[data-group="developer"] .nav-group-items')
+      || document.querySelector('nav.sidebar .sidebar-menu');
     if (menu) menu.append(button);
     else document.body.appendChild(button);
   }

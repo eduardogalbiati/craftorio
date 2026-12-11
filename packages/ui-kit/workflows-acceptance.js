@@ -44,7 +44,6 @@
     if (mine !== seq) return;
     const names = (list || []).filter(awaitsAcceptance).map((w) => w.name).sort();
     ensure('nav.sidebar .nav-item[data-view="workflows"][data-tab="definitions"]', 'nav-workflows-acceptance');
-    ensure('nav.sidebar .nav-group[data-group="workflows"] .nav-group-title', 'nav-group-workflows-acceptance');
     document.querySelectorAll('.acceptance-count').forEach((el) => {
       el.textContent = String(names.length);
       el.classList.toggle('hidden', !names.length);

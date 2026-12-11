@@ -87,17 +87,25 @@ The views, the first-run Setup dialog and one folder per screen (the sidebar, ad
   added to the body; `nav` its entry in the sidebar's menu, placed by `order` among the other entries'
   `data-order` (20 = Home … 130 = AI Arena: pick a free number between two); `mount()` wires its
   controls once (and adds what `nav` can't: a badge); `show()` runs on each `showView(id)`.
-  The menu is grouped by the flow (#254, `nav-groups.js`): `nav.group` (`plan`, `code`, `workflows`,
-  `ai`, or none) puts the entry under that group's title, which folds and remembers it; a group sits
-  at its own order among the entries without one (Home, Night watch, Settings), and its
-  entries by theirs inside it. `nav` may be a list: each entry opens the screen on its `tab`
-  (`data-tab`; Workflows: Definitions, Runs, Builder, Pipelines). `section: '<id>'` draws the screen
-  in another screen's section (the Roadmap in the Backlog's) and `menu: '<id>'` names the entry lit
-  on a screen that has none (a project's page and Artifacts). The menu stays generated from the
-  views: a new screen names its group in its own `nav`, there is no shared list to edit.
+  **The menu is a bar of areas and the chosen area's menu** (#622, replacing the folding groups of #254):
+  the thin bar (`#nav-rail`, `data-testid="nav-rail"`, its area buttons in `nav-rail-areas`) holds Home,
+  Plan, Build, Understand, Projects, Automation and, at its foot, the live runs (first, so what appears
+  and goes moves nothing else), the Oracle, Terminals, the notices and Settings; beside it
+  `.sidebar-menu` (`sidebar-menu`) shows the chosen area's title, the project selector (Plan, Build
+  and Understand) and its screens. **`AREAS` in `packages/ui-kit/nav-groups.js` is the only list** of the
+  areas, their screens and their order (a project's tabs under Understand, its settings under Projects,
+  Settings' App / Factory / System sections, Automation's Developer-mode group); a view's `nav.area`
+  names its area and nothing else about the menu, `areaOf(view, tab)` finds it, and
+  `renderer-nav-areas-622.test.js` fails for a registered view with no place. Sizes are tokens in
+  `style.css` (`--rail-width`, `--rail-button`, `--area-menu-width`); names are i18n keys (`nav.area.*`,
+  `nav.item.*`). `showView(id)` lights the area of the screen it opens, so deep links, notifications, the
+  command palette and the last screen open land in the new place. `section: '<id>'` draws the screen in
+  another screen's section (the Roadmap in the Backlog's) and `menu: '<id>'` names the entry lit on a
+  screen that has none (Artifacts lights Runs).
   The project is the app's (#254, `current-project.js`): a screen reads `window.CurrentProject.get()`
-  in its `show()` and never adds a project picker of its own; choosing another project in the header
-  (`#header-project`) calls `showView` on the current screen again.
+  in its `show()` and never adds a project picker of its own; the one selector, in the menu of Plan,
+  Build and Understand and in the header (`#header-project`), is remembered and calls `showView` on the
+  current screen again.
   Sidebar clicks are delegated, so registered entries need no wiring. View scripts load after `app.js`
   and use its globals (`$`, `esc`, `state`, `api`, `errMsg`, `openModal`…); functions other files call
   (`renderDashboard`, `openArtifactsAt`, `loadProjectRunsThrottled`…) are plain top-level functions, so

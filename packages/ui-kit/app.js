@@ -97,13 +97,19 @@ async function init() {
   $('nav.sidebar').addEventListener('click', (e) => {
     const b = e.target.closest('.nav-item');
     if (!b) return;
+    // #622 an item of the area's menu: its screen, on its tab and section
+    if (b._navItem) { window.ViewRegistry.openNavItem(b._navItem); return; }
     // a Workflows entry opens its tab (#254: Definitions, Runs, Builder, Pipelines)
     if (b.dataset.view === 'workflows') state.workflowsTab = b.dataset.tab || 'runs';
     // the Run item opens the run shown in the top bar in the remembered view
     if (b.dataset.view === 'run' && state.runs.has(state.runId)) { selectRun(state.runId); return; }
     viewRegistry.get(b.dataset.view)?.fromMenu?.();
-    showView(b.dataset.view);
+    showView(b.dataset.view, b.dataset.tab ? { tab: b.dataset.tab } : undefined);
   });
+  // #622 the bar's foot: the Oracle and the notices open the header's own panels; the live runs, the Run item
+  $('#rail-oracle').onclick = (e) => { e.stopPropagation(); $('#nav-oracle')?.click(); };
+  $('#rail-notices').onclick = (e) => { e.stopPropagation(); toggleNotificationCenter(); };
+  $('#rail-runs').onclick = () => $('#nav-run').click();
   refreshUnpushed();
   refreshWorkflowsAcceptance();
 

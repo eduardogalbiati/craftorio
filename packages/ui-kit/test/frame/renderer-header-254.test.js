@@ -60,7 +60,7 @@ test('CurrentProject.pickDefault: the last used project, else the first with a r
 
 test('the header holds the project selector (#header-project) and, at its right, the notifications bell; the sidebar keeps the Run indicator', () => {
   const header = between(html(), '<header class="topbar">', '</header>');
-  const sidebar = between(html(), '<nav class="sidebar">', '</nav>');
+  const sidebar = between(html(), '<nav class="sidebar"', '</nav>');
   assert.match(header, /<select[^>]*id="header-project"/);
   assert.match(header, /id="nav-notifications"/);
   assert.match(header, /id="nav-notifications-count"/);

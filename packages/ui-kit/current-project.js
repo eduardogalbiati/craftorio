@@ -1,5 +1,6 @@
 // The app's project (#254): one project for every screen, chosen in the header's selector
-// (#header-project) and remembered. The Backlog, the Roadmap, Analytics and the Product Owner read
+// (#header-project) or beside the menu of Plan, Build and Understand (#622, #project-selector and its
+// listbox), and remembered. The Backlog, the Roadmap, Analytics and the Product Owner read
 // it (window.CurrentProject.get()); choosing another opens the current screen again for it. The
 // default is the last one chosen, else the last a run used (settings.lastProject), else the first
 // with a repository. "New project…" opens the new-project wizard (#741: openProjectWizard, project-wizard.js).
@@ -28,7 +29,53 @@
       ? projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
       : `<option value="">${t('current_project.no_project')}</option>`}<option value="${NEW}">${t('current_project.new_project')}</option>`;
     sel.value = current || '';
+    renderPicker();
   }
+
+  // #622 the same choice beside the menu of Plan, Build and Understand: a button naming the project
+  // ("Project: <name>. Change project") that opens a listbox of the projects
+  const picker = () => document.querySelector('#project-selector');
+  const listbox = () => document.querySelector('#project-listbox');
+  function renderPicker() {
+    const btn = picker();
+    const name = projects.find((p) => p.id === current)?.name || t('current_project.no_project');
+    btn.setAttribute('aria-label', t('nav.project_selector', { name }));
+    btn.setAttribute('title', name);
+    const label = btn.querySelector('.project-selector-name');
+    if (label) label.textContent = name;
+    listbox().innerHTML = projects.map((p) => `<div class="project-option" role="option" tabindex="-1" data-project="${esc(p.id)}" aria-selected="${p.id === current}">${esc(p.name)}</div>`).join('');
+  }
+  function openPicker(open) {
+    picker().setAttribute('aria-expanded', String(open));
+    listbox().classList.toggle('hidden', !open);
+    if (open) (listbox().querySelector('[aria-selected="true"]') || listbox().querySelector('[role="option"]'))?.focus({ preventScroll: true });
+  }
+  picker().onclick = (e) => { e.stopPropagation(); openPicker(listbox().classList.contains('hidden')); };
+  listbox().onclick = (e) => {
+    e.stopPropagation();
+    const option = e.target.closest('[data-project]');
+    if (!option) return;
+    openPicker(false);
+    set(option.dataset.project);
+    picker().focus({ preventScroll: true });
+  };
+  // the keyboard: Up/Down between the options, Enter chooses, Esc closes
+  listbox().onkeydown = (e) => {
+    const options = [...listbox().querySelectorAll('[role="option"]')];
+    const at = options.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      options[(at + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus({ preventScroll: true });
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      document.activeElement?.click();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      openPicker(false);
+      picker().focus({ preventScroll: true });
+    }
+  };
+  document.addEventListener('click', () => { if (!listbox().classList.contains('hidden')) openPicker(false); });
 
   // The projects changed (the app started, one was created or removed): the choice stays while it exists.
   function refresh(list = state.projects) {

@@ -514,8 +514,9 @@ const PROJECT_TAB_PAINTERS = {
   reports(pv) { window.ProjectSeeds?.show(pv.id, $('#project-seeds')); },
   settings(pv, p) {
     // #741: the one editor of the project's own fields (project-settings.js), open the first time the tab shows
-    window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown });
+    window.ProjectSettings?.show(p, $('#project-settings-box'), { open: !!pv.openSettings || !pv.settingsShown, section: pv.settingsSection });
     pv.openSettings = false;
+    pv.settingsSection = null;
     pv.settingsShown = true;
     // #487: the Ways of working interview (project-ways-of-working.js)
     const wow = $('#pv-ways-of-working');
@@ -597,7 +598,8 @@ function onProjectPageClick(e) {
 
 registerView({
   id: 'project',
-  menu: 'projects',
+  // #622 the item lit in the menu: Understand's (a tab, the Conflict map of the Code tab) or Projects' (Settings)
+  navTab: () => (state.pv?.tab === 'code' && state.pv.codeView === 'conflicts' ? 'conflicts' : state.pv?.tab || null),
   markup: () => `
       <section id="view-project" class="view hidden" data-testid="project-page">
         <button id="btn-project-back" class="link-btn back-link" type="button">${t('project.projects')}</button>
@@ -670,11 +672,17 @@ registerView({
       searchTimer = setTimeout(() => { if (state.pv) { state.pv.q = e.target.value.trim(); loadProjectRuns(); } }, 250);
     };
   },
-  show() {
+  // opts (#622): a menu item's `tab` (a project tab, or an old name: conflicts) and `section` (of its Settings)
+  show(opts) {
     // the header's project changed while the page was open: the page switches to it
     const current = window.CurrentProject?.get();
-    if (current && state.pv?.id !== current) state.pv = newProjectPage(current);
-    else if (state.pv) {
+    const fresh = current && state.pv?.id !== current;
+    if (fresh) state.pv = newProjectPage(current);
+    if (state.pv && opts?.tab) {
+      selectProjectTab(state.pv, opts.tab);
+      if (opts.section) { state.pv.openSettings = true; state.pv.settingsSection = opts.section; }
+    }
+    if (!fresh && state.pv) {
       state.pv.nextStepIdeas = undefined; // #22: the Inbox read again on the way back
       state.pv.nextStepKindRead = null; // #75: and the kind (a user interface may have been added)
       state.pv.nextStepAwaiting = undefined; // #40: and the acceptance (accepted on Definitions meanwhile)

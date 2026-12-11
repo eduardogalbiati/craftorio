@@ -347,7 +347,7 @@ function onHomeClick(e) {
 registerView({
   id: 'dashboard',
   // #254: the menu's first entry, Home
-  nav: { label: 'Home', order: 20, icon: window.Icons.icon('house') },
+  nav: { label: 'Home', area: 'home', icon: window.Icons.icon('house') },
   // the only section shown before any showView: no `hidden`
   markup: () => `
       <section id="view-dashboard" class="view">
