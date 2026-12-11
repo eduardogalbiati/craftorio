@@ -16,8 +16,7 @@ const { openStartPanel, runScreenStatus } = require('../../../../features/suppor
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stages = (page) => page.getByTestId('roadmap-stage');
 const cutLines = (page) => page.getByTestId('roadmap-cut-line');
-const sidebar = (page) => page.getByRole('navigation');
-const navItem = (page, name) => sidebar(page).getByRole('button', { name: new RegExp(`^${escapeRe(name)}(\\s+\\d+)?$`) });
+const { areaItem, areaScreens } = require('../../../../features/support/area-menu');
 const nextRelease = (page) => page.getByTestId('release-next');
 
 // ---- the Roadmap's cut line ---------------------------------------------------------------------
@@ -76,16 +75,17 @@ Given('the project shipped the release {string} with the issue {string}', async 
   await e2e.window.waitForLoadState('domcontentloaded');
 });
 
+// #622: in the menu of the area shown beside the bar (its screens, top to bottom)
 Then('{string} comes right after {string} in the sidebar', async ({ e2e }, name, previous) => {
   const page = e2e.window;
   const labels = [];
-  for (const button of await sidebar(page).getByRole('button').filter({ visible: true }).all()) {
-    labels.push((await button.innerText()).replace(/\s+\d+$/, '').trim());
+  for (const button of await areaScreens(page).all()) {
+    labels.push((await button.innerText()).split('\n')[0].replace(/\s+\d+$/, '').trim());
   }
   const at = labels.indexOf(previous);
-  expect(at, `"${previous}" in the sidebar (${labels.join(', ')})`).toBeGreaterThanOrEqual(0);
+  expect(at, `"${previous}" in the area's menu (${labels.join(', ')})`).toBeGreaterThanOrEqual(0);
   expect(labels[at + 1], `the entry after "${previous}"`).toBe(name);
-  await expect(navItem(page, name)).toBeVisible();
+  await expect(areaItem(page, name)).toBeVisible();
 });
 
 Then('the Releases list shows the release {string} with its issues, cost and test results', async ({ e2e }, version) => {

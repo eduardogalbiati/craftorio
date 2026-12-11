@@ -16,8 +16,7 @@
 //                      wizard over that Home, --mode start | repository | cloning | access-error | analysis |
 //                      review); projects: the Projects screen; roadmap: the
 //                      same as backlog --mode roadmap; the Supervisor's drawer: --view workflows --click
-//                      "[data-testid=supervisor-fab]"; a folded menu group: --click ".nav-group[data-group=workflows]
-//                      .nav-group-title"; oracle: Settings with the Oracle's drawer open from its
+//                      "[data-testid=supervisor-fab]"; an area's menu (#622): --click "#rail-automation"; oracle: Settings with the Oracle's drawer open from its
 //                      header button; Home shows its docked panel; nightwatch (#172): two
 //                      replayed nights, packages/engine/domains/night/night-watch-demo.js, also Home's morning
 //                      summary; its turn-on form: --click "#nw-switch", the permissions' Save /
@@ -636,11 +635,9 @@ function main() {
       el.focus();
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));`);
     await pause(1500); // the app's first load (account, settings, workflows)
-    // every capture starts with the menu's groups open: a fold made in an earlier capture is remembered (#254)
-    await js('document.querySelectorAll(\'.nav-group.collapsed .nav-group-title\').forEach((b) => b.click());');
     const page = { args, click, grab: () => grab(win), js, pause, project, run, runDirs, win };
     if (args.workflowGiven && !view.live) await js(`await api.setSettings({ lastWorkflow: ${JSON.stringify(args.workflow)} });`);
-    // the view's seed module opens its screen, else its menu entry (#254); a lab screen with
+    // the view's seed module opens its screen, else its menu entry (#254; in its area's menu, #622); a lab screen with
     // --developer-mode off has no menu entry: showView draws its lab panel (#388)
     const labLocked = args.developerMode === 'off' && LAB_VIEWS.includes(args.view);
     if (labLocked) await js(`showView(${JSON.stringify(args.view)});`);

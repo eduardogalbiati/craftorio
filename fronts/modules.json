@@ -52,7 +52,8 @@
         "refactor_cadence",
         "roadmap_text",
         "run_list",
-        "settings"
+        "settings",
+        "workflows"
       ],
       "files": [
         "packages/shared/i18n.js",
@@ -198,6 +199,7 @@
         "keep_awake",
         "nav",
         "notification_center",
+        "pulls_preview",
         "release",
         "release_version",
         "releases",
@@ -335,8 +337,7 @@
         "term_dock",
         "usage_widget",
         "workflow_inputs",
-        "workflow_texts",
-        "workflows"
+        "workflow_texts"
       ],
       "entry": "packages/ui-kit/entries/run-kit.js",
       "files": [
@@ -1039,6 +1040,7 @@
         "onProjectsKey",
         "onboardingUnfinished",
         "openProjectView",
+        "paintNoProject",
         "paintProjectHead",
         "paintProjectTabs",
         "platformOf",
@@ -1179,8 +1181,7 @@
         "runchat",
         "sessions",
         "supervisor",
-        "workflow_texts",
-        "workflows"
+        "workflow_texts"
       ],
       "entry": "fronts/build/entries/run.js",
       "files": [
@@ -1272,8 +1273,7 @@
       "tests": "fronts/build/test/workflows",
       "namespaces": [
         "app",
-        "builder",
-        "workflows"
+        "builder"
       ],
       "files": [
         "fronts/build/views/projects/project-triggers*",
@@ -1763,6 +1763,8 @@
       "tests": "packages/ui-kit/test/composition",
       "namespaces": [
         "connection",
+        "nav",
+        "oracle",
         "run_queue",
         "shell"
       ],

@@ -20,6 +20,9 @@ function renderNotificationCount(unread) {
   badge.textContent = notificationCenter.unread > 99 ? '99+' : String(notificationCenter.unread);
   badge.classList.toggle('hidden', !notificationCenter.unread);
   $('#nav-notifications').title = notificationCenter.unread ? t('notification_center.unread_notifications', { count: notificationCenter.unread }) : t('notification_center.notifications');
+  // #622 the bar's Notices button carries the same count
+  const rail = document.getElementById('rail-notices-count');
+  if (rail) { rail.textContent = badge.textContent; rail.classList.toggle('hidden', !notificationCenter.unread); }
 }
 
 async function renderNotificationPanel() {

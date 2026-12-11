@@ -1581,7 +1581,7 @@
 
   registerView({
     id: 'backlog',
-    nav: { label: 'Backlog', order: 40, group: 'build', icon: window.Icons.icon('list-checks') },
+    nav: { label: 'Backlog', area: 'build', icon: window.Icons.icon('list-checks') },
     markup: () => `
       <section id="view-backlog" class="view hidden">
         <div class="page-head">
@@ -1719,7 +1719,7 @@
   // #254: the Roadmap, a screen of its own in the menu, drawn in the Backlog's section by this file
   registerView({
     id: 'roadmap',
-    nav: { label: 'Roadmap', order: 45, group: 'build', title: 'Ordered stages of runs: each stage starts when the previous one has finished and merged', icon: window.Icons.icon('map') },
+    nav: { label: 'Roadmap', area: 'build', title: 'Ordered stages of runs: each stage starts when the previous one has finished and merged', icon: window.Icons.icon('map') },
     section: 'backlog',
     show: () => openScreen(true),
   });

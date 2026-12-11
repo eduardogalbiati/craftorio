@@ -22,9 +22,9 @@ Feature: Releases
     And the project shipped the release "v0.9" with the issue "Export a run report as Markdown"
     When I open "Releases" in the sidebar
     Then the sidebar reads, top to bottom:
-      | entry        | items                                     |
-      | Code & Build | Backlog, Roadmap, PRs, Releases, Sessions |
-    And "Releases" comes right after "PRs" in the sidebar
+      | entry | items                                    |
+      | Build | Backlog, Roadmap, Pull requests, Releases |
+    And "Releases" comes right after "Pull requests" in the sidebar
     And the Releases list shows the release "v0.9" with its issues, cost and test results
     And the next release lists the issue "Crash when the workspace folder is renamed"
     When I write "Fixes the rename crash." in the next release's notes
