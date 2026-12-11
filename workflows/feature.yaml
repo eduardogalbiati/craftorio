@@ -461,7 +461,7 @@ inputs:
     project: true
     show_if: "e2e_tests == 'write_and_run'"
     options: { full: Whole suite, changed: Changed screens, smoke: Smoke only }
-    description: "Whole suite: every scenario of the project (its E2E command with no --changed and no --grep). Changed screens: the issue's scenarios, the @smoke journeys and the suite of each screen the branch changed (the command gets --changed <base branch>, read by scripts/e2e.js; needs an e2e-suites.json). Smoke only: the issue's scenarios and @smoke."
+    description: "Whole suite: every scenario of the project (its E2E command with no --changed and no --grep). Changed screens: the issue's scenarios, the @smoke journeys and the suite of each screen the branch changed (the command gets --changed <base branch>: only for an E2E command that reads it; needs an e2e-suites.json). Smoke only: the issue's scenarios and @smoke."
   # #205: the evidence screenshots (the Product Owner's Cost step sets it on a roadmap item:
   # Economy off, Balanced changed, Generous all)
   screenshots:
@@ -473,7 +473,7 @@ inputs:
     project: true
     main: true
     options: { "off": "Off", changed: Changed screens, all: All }
-    description: "All: the developer's UI states before your check and the evidence's captures. Changed: only the screens the issue changes, original and modified. Off: no screenshot step and no npm run screenshot by any agent; the evidence is the diff, the logs and the test results (cheapest: the evidence step costs about $0.3-1.5 and 5-10 min of a run)."
+    description: "All: the developer's UI states before your check and the evidence's captures. Changed: only the screens the issue changes, original and modified. Off: no screenshot step and no screenshot taken by any agent; the evidence is the diff, the logs and the test results (cheapest: the evidence step costs about $0.3-1.5 and 5-10 min of a run)."
   # #588: where the project's UI and its E2E step definitions live. #80: no default of this repository's
   # own: the project's run defaults read them from its files (./ for pages at the root), else empty
   ui_folders:
@@ -503,7 +503,7 @@ inputs:
     default: ""
     label: Whole-round test command
     group: Tests
-    description: "What the suite step runs for its whole round, when an Affected selection reaches the whole suite (e.g. npm run test:affected in a Turborepo monorepo: every test of the workspaces the change reaches, from the cache where nothing changed). Empty: the test command runs whole."
+    description: "What the suite step runs for its whole round, when an Affected selection reaches the whole suite (e.g. npx turbo run test --affected in a Turborepo monorepo: every test of the workspaces the change reaches, from the cache where nothing changed). Empty: the test command runs whole."
   # #175 (owner 2026-11-29): module tests the changed modules' tests and their direct consumers'; it falls
   # back to affected without packages/engine/modules.json. #521 (owner 2026-12-09): a selection is the run's gate.
   # #571 (owner 2026-12-10): the whole suite is the default; a selection is a project setting a project
@@ -516,7 +516,7 @@ inputs:
     group: Tests
     project: true
     options: { full: Whole suite, module: By module, affected: Affected }
-    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (packages/engine/modules.json; only their contract tests when the changed module's contract hash is unchanged and they use only its entry); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
+    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (the project's modules.json; only their contract tests when the changed module's contract hash is unchanged and they use only its entry); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
   # #404: the project's fast rule checks, run after each develop commit (rule_check)
   check_command:
     type: string
@@ -1063,9 +1063,9 @@ steps:
         path and tag it {{ tags or '`@issue-<n>`' }} too; a new scenario only for a new path, in the
         screen's feature file, never a feature file named after the issue. Given/When/Then, reusing
         the existing step definitions first (list the ones you add in `e2e_note`); new steps go next
-        to the existing ones; `npm run check` refuses a suite over its budget. Locate by role
-        and `data-testid`: a new step may use a `data-testid` that does not exist yet (the
-        developer adds it). A visual check (`toHaveScreenshot`) only for the screens the issue
+        to the existing ones; the project's check may refuse a suite over its budget. Locate by role
+        and accessible name, and by `data-testid` when the project already uses test ids: a new step may
+        then use one that does not exist yet (the developer adds it). A visual check (`toHaveScreenshot`) only for the screens the issue
         changes: the developer creates or updates its baseline with the change.
       - Check that they parse (the E2E skill's dry run); never start the app or Electron here: the
         orchestrator runs them after the review ({% if inputs.e2e_tests == 'write_and_run' %}{% if inputs.e2e_selection == 'full' %}the whole E2E suite, {{ tags or '`@issue-<n>`' }} included{% else %}{{ tags or '`@issue-<n>`' }} plus the @smoke journeys{% endif %}{% else %}not in this run: the E2E release workflow runs them{% endif %}).
@@ -1476,20 +1476,20 @@ steps:
       {% if inputs.screenshots == 'off' %}
       Screenshots are off in this run (input `screenshots`): `screenshots` is an empty list, and
       the evidence plan shows the change with the diff, commands, logs or test results, never with
-      `npm run screenshot`.
+      a screenshot.
       {% else %}
       {% if inputs.screenshots == 'changed' %}Screenshots: only the screens this issue changes (input `screenshots`), at most the
       default view and one state per changed screen.
       {% endif %}
-      In `screenshots`, list the same UI states as exact options of the project's screenshot command
-      (`npm run screenshot -- …`), one entry each: `name` a plain file name
+      {% set shot = worktree_dir | screenshot_command %}In `screenshots`, list the same UI states as exact options of the project's screenshot command
+      {% if shot %}(`{{ shot }} -- …`){% else %}(it has none yet: the states as you would name them){% endif %}, one entry each: `name` a plain file name
       `<issue>-<screen>-<state>`, `caption` one sentence, `args` the options as a list (e.g.
       ["--view", "backlog", "--mode", "roadmap", "--click", "[data-rm-edit]"]), never --out, --name,
       --side, --ref or --caption (the capture sets them). The engine captures each one, original and
       modified, before the owner tries the change. An empty list when the change has no UI; a
       change to files under the UI folders always lists its screens (nothing visible changed, e.g. a
       test id: `screenshots: []` and a one-sentence `no_screens_reason`).
-      Never run `npm run screenshot` yourself (ui-conventions).
+      {% if shot %}Never run `{{ shot }}` yourself (ui-conventions).{% endif %}
       {% endif %}
       Never run a dev server or watcher in the foreground (long-commands).
       In `left_out`, list each requirement of the task (its acceptance criteria, each task of the
@@ -2465,8 +2465,8 @@ steps:
       Never start the project's whole test suite yourself: the orchestrator runs it once after
       your step (round by round) and gives you its failing tests. Run only focused tests: the
       files you touch, filtered to the tests you are writing (e.g. `--test-name-pattern`), each
-      slow one (over a minute) at most once per round. Never start a full mock run of a workflow
-      (`scripts/run.js`).
+      slow one (over a minute) at most once per round. Never start a whole simulated run of the
+      project's own by hand.
 
       {% if previous_step == 'suite' and steps.suite.output and steps.suite.output.status == 'fail' %}
       The orchestrator ran the whole suite after your last step and it failed. Only these tests
@@ -3025,10 +3025,10 @@ steps:
       (kind `log`, its result from the log), with the screenshots and trace links the run kept
       under .test-output/e2e/artifacts/ (the `trace:` paths of a red round, the screenshots of the
       scenarios' visual checks under features/__screenshots__/). Do not capture again a state a
-      scenario covers: `npm run screenshot` only for the states without a scenario.
+      scenario covers: the project's screenshot command only for the states without a scenario.
       {% endif %}
       {% if inputs.screenshots == 'off' %}
-      Screenshots are off in this run (input `screenshots`): never run `npm run screenshot` or start the
+      Screenshots are off in this run (input `screenshots`): never run the project's screenshot command or start the
       app. The evidence is the diff (`git diff --stat`), the logs and the test results. Say
       "Screenshots: off" in `note`.
       {% elif inputs.screenshots == 'changed' %}

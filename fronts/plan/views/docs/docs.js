@@ -463,7 +463,7 @@
       `Request: ${text}`,
       `Selection (${payload.anchor}, lines ${payload.lines.start}-${payload.lines.end} of ${payload.file}):`,
       JSON.stringify(payload),
-      'Answer source_text with the lines that replace these lines, translation_text with the same lines in Português (Brasil), reply with one sentence.',
+      `Answer source_text with the lines that replace these lines, ${o.data.translation ? 'translation_text with the same lines in its translation, ' : ''}reply with one sentence.`,
     ].join('\n');
     o.messages = [...o.messages, { role: 'user', text, ts: new Date().toISOString() }];
     // the gate waits for this request's commit: Review again and the sign-off are off until then

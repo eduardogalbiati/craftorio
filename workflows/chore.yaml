@@ -170,7 +170,7 @@ inputs:
     group: Tests
     project: true
     options: { full: Whole suite, module: By module, affected: Affected }
-    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (packages/engine/modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
+    description: "Whole suite: every round runs the whole suite (the default). By module: each round runs the tests of the changed modules and of the modules that use them directly (the project's modules.json); a project without that map, or a changed file in no module, selects as Affected. Affected: the test files the change reaches through imports. Either selection is the run's gate and says how many of the suite's test files it ran: the whole suite runs only when the selection reaches more than half of the test files or none of the changed code, or cannot be computed, and at release and at night. Turn a selection on only when the project's modules have contracts and a described map."
   check_command:
     type: string
     default: ""
@@ -303,8 +303,8 @@ agents:
     skills: [secret-triage, commit-message, gate-text]
     system_prompt: |
       You are the developer of a small maintenance change (a chore). Keep it small, follow the project's
-      conventions, run the focused tests it needs and commit on the run's branch. Never write under
-      docs/work/. Never push.
+      conventions, run the focused tests it needs and commit on the run's branch.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
+      Never push.
       Answer `touches_production: true` when the change touches production code (what the project ships or
       runs), false when it only touches build files, configs, dependencies' versions, docs or tests: a change
       of production code gets a code review. The orchestrator finds a change of build files or dependencies

@@ -30,8 +30,8 @@ steps:
       Never start the project's whole test suite yourself: the orchestrator runs it once after
       your step (round by round) and gives you its failing tests. Run only focused tests: the
       files you touch, filtered to the tests you are writing (e.g. `--test-name-pattern`), each
-      slow one (over a minute) at most once per round. Never start a full mock run of a workflow
-      (`scripts/run.js`).
+      slow one (over a minute) at most once per round. Never start a whole simulated run of the
+      project's own by hand.
 
       {% if previous_step == 'suite' and steps.suite.output and steps.suite.output.status == 'fail' %}
       The orchestrator ran the whole suite after your last step and it failed. Only these tests
@@ -107,7 +107,7 @@ steps:
       {% if inputs.e2e_tests != 'write_and_run' %}
       No screenshots here: the evidence of the change is collected after the build (evidence step).
       {% elif inputs.screenshots == 'off' %}
-      Screenshots are off in this run: never run `npm run screenshot`; report the scenarios without screenshots.
+      Screenshots are off in this run: never run the project's screenshot command; report the scenarios without screenshots.
       {% endif %}
       When a test fails (yours or one of the suite's), first check whether the same test fails on
       `origin/{{ inputs.base_branch }}`, following the test skill (pre-existing failures): run
@@ -338,7 +338,7 @@ steps:
       tests, no checking docs (the verifier does that), at most 2 captures per issue (plus the
       interaction states the plan lists for a UI change, at most 4 more).
       {% if inputs.screenshots == 'off' %}
-      Screenshots are off in this run (input `screenshots`): never run `npm run screenshot` or start the
+      Screenshots are off in this run (input `screenshots`): never run the project's screenshot command or start the
       app. The evidence is the diff (`git diff --stat`), the logs and the test results, and
       `ui_findings` is an empty list. Say "Screenshots: off" in `note`.
       {% elif inputs.screenshots == 'changed' %}

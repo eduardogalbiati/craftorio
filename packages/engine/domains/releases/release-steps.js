@@ -19,6 +19,7 @@ const {
   releaseTagOf,
   writeReleaseNotes,
 } = require('./releases');
+const Language = require('@craftorio/shared/language');
 const TimeZone = require('@craftorio/shared/time-zone');
 const { extractJson, validateSchema } = require('../../engine/run/outputs');
 const { render } = require('../../engine/run/templates');
@@ -141,9 +142,12 @@ const methods = {
   async releaseNotesTurn(step, draft, log) {
     const { files } = await writeReleaseNotes({ ...draft, mock: true });
     const schema = { type: 'object', required: ['sections'], properties: { sections: { type: 'object', additionalProperties: { type: 'string' } } } };
+    // #580 a translation is asked only of a product whose changelog files differ in language (its `.pt-BR.md` copy)
+    const translated = files.filter((f, i) => i > 0 && f.language !== files[0].language);
+    const translate = translated.length ? ` translate the whole section of ${translated.map((f) => `${f.file} into ${Language.labelOf(f.language)}`).join(', ')};` : '';
     const prompt = [
       `Write the release notes of ${draft.product.id} ${draft.version}${draft.previous ? ` (since ${draft.previous})` : ''}: one section per changelog file below, drafted from the merged issues and their changesets.`,
-      'Keep each section\'s heading line, its sections by type (Breaking changes / Features / Fixes / Performance / Other, or their translation; each item under its issue\'s type) and every `#n`; replace the summary line (`> ...`) with a one-line, user-facing summary of the release; reword the items for users; translate the whole section of a `.pt-BR.md` file into Brazilian Portuguese. Do not edit any file: answer only.',
+      `Keep each section's heading line, its sections by type (Breaking changes / Features / Fixes / Performance / Other${translated.length ? ', or their translation' : ''}; each item under its issue's type) and every \`#n\`; replace the summary line (\`> ...\`) with a one-line, user-facing summary of the release; reword the items for users;${translate} Do not edit any file: answer only.`,
       ...files.map((f) => `### ${f.file} (${f.language})\n\n${f.section}`),
       '---\nAt the end of your response you MUST include a ```json block with an object that validates against this JSON Schema (`sections`: the section of each file, by its path above):\n```json\n'
         + `${JSON.stringify(schema, null, 2)}\n\`\`\``,

@@ -10,15 +10,17 @@
 //   and of the epic their `issue:` names, from the Backlog's synced issues (no network call);
 // - withDelivery(items, { backlog, onRoadmap, releases }) (#319): the epic's issues, Roadmap place, open PR, release;
 // - readDoc(dir, { item, doc }) → { item, doc, status, source: { file, markdown }, translation: { file, markdown } | null };
-// - createDoc(dir, { item, doc, title, date, exact? }) → { item, doc, commit }: the playbook's skeleton of the
-//   document and its pt-BR translation (the sections of DocModel's lint, one line each to write), one
-//   commit; a folder that is not a repository yet gets `git init` first;
+// - createDoc(dir, { item, doc, title, date, exact?, translated?, lang? }) → { item, doc, commit }: the playbook's
+//   skeleton of the document and its pt-BR translation (the sections of DocModel's lint, one line each to write), one
+//   commit; #580 `translated: false`, the source alone in `lang` (a project that keeps no translation); a folder that
+//   is not a repository yet gets `git init` first;
 // #182 a work item's folder is `YYYY-MM-DD-<name>` (its creation day): createDoc dates a new item (`date`,
 // else today's local day; `exact`: the id as given), recordIncident's new intent too; listItems and
 // listIntents add `name` (without the date) and `date`; every function taking an item accepts an old
 // undated id and reads its dated folder (resolveItem), readDoc answering with the dated id;
 // - applyDraft(dir, { item, doc, source, translation }) → { commit, problems }: the writer's whole
-//   draft, written only when it passes the machine lint (DocModel.lintDoc), else the skeleton stays;
+//   draft, written only when it passes the machine lint (DocModel.lintDoc), else the skeleton stays; #580
+//   `translation` null: the source alone;
 // - applyRequest(dir, { item, doc, messageId, request?, source: { lines, text }, translation: { lines, text } })
 //   → { commit, problems }: the lines swapped in <doc>.md and <doc>.pt-BR.md, ONE commit whose message
 //   has the request (subject) and the `Doc-Request: <messageId>` trailer; problems: the lint after it;
@@ -71,28 +73,8 @@ const COMMIT = /^[0-9a-f]{7,40}$/i;
 const REQUEST_TRAILER = /^Doc-Request: (\S+)$/m;
 const UNDO_TRAILER = /^Doc-Undo: ([0-9a-f]+)$/m;
 const REVIEWED_FILE = 'docs-reviewed.json';
-// the playbook's sections per document, English then Português (Brasil), in the same order
-const SKELETON = {
-  intent: [
-    ['Problem', 'Problema'],
-    ['Proposed outcome', 'Resultado proposto'],
-    ['Affected users and systems', 'Usuários e sistemas afetados'],
-    ['Constraints', 'Restrições'],
-    ['Open questions', 'Perguntas em aberto'],
-  ],
-  spec: [
-    ['Requirements', 'Requisitos'],
-    ['Design', 'Design'],
-    ['Areas of concern', 'Pontos de atenção'],
-    ['Open questions', 'Perguntas em aberto'],
-  ],
-  plan: [
-    ['Files that change', 'Arquivos que mudam'],
-    ['Order of work', 'Ordem do trabalho'],
-    ['Risks', 'Riscos'],
-    ['Proof', 'Prova'],
-  ],
-};
+// the playbook's sections per document, English then Português (Brasil), in the same order (DocModel's lint reads them)
+const SKELETON = DocModel.SECTION_NAMES;
 const TITLE = { intent: ['Intent', 'Intenção'], spec: ['Spec', 'Spec'], plan: ['Plan', 'Plano'] };
 const TO_WRITE = ['To be written with the writer.', 'A escrever com o writer.'];
 // #259 the folder of the documents (repository-relative, `/`) and its full path
@@ -308,17 +290,21 @@ function readDoc(dir, { item, doc, folder }) {
   };
 }
 
-function skeleton({ item, doc, title, date, lang }) {
+// a document's skeleton in `lang` (en, else pt-BR's names); `link`: its front matter's line naming the other file
+// (`translation: <doc>.pt-BR.md` / `source: <doc>.md`), none for a document without a translation (#580)
+function skeleton({ item, doc, title, date, lang, link }) {
   const i = lang === 'en' ? 0 : 1;
   const head = ['---', `item: ${item}`, `stage: ${doc}`, 'status: draft', `date: ${date}`,
-    lang === 'en' ? `translation: ${doc}.pt-BR.md` : `source: ${doc}.md`, '---', '', `# ${TITLE[doc][i]}: ${title}`, ''];
+    ...(link ? [link] : []), '---', '', `# ${TITLE[doc][i]}: ${title}`, ''];
   const body = SKELETON[doc].flatMap((names) => [`## ${names[i]}`, '', TO_WRITE[i], '']);
   return [...head, ...body].join('\n');
 }
 
 // #182 a new item's folder is dated with its creation day (an existing item, dated or found by its old
 // id, keeps its folder); `exact`: the id as given (a write-doc run, whose prompts read docs/work/<inputs.item>/)
-function createDoc(dir, { item: asked, doc, title, date, exact = false, folder }) {
+// #580 `translated` (true by default): the pt-BR translation's skeleton too; false, the source alone, in `lang`
+// (the project's language: 'pt-BR' gives the source the Portuguese section names, anything else the English ones)
+function createDoc(dir, { item: asked, doc, title, date, exact = false, folder, translated = true, lang = 'en' }) {
   const day = date || DocModel.localDay();
   let item = checkItem(asked);
   if (!exact) {
@@ -331,26 +317,33 @@ function createDoc(dir, { item: asked, doc, title, date, exact = false, folder }
   const name = String(title || f.item).replace(/\s+/g, ' ').trim().slice(0, 200);
   fs.mkdirSync(path.dirname(f.full(f.source)), { recursive: true });
   // `item:` is the folder's name (an old id given with `exact` writes into its dated folder)
-  fs.writeFileSync(f.full(f.source), skeleton({ item: f.item, doc, title: name, date: day, lang: 'en' }));
-  fs.writeFileSync(f.full(f.translation), skeleton({ item: f.item, doc, title: name, date: day, lang: 'pt-BR' }));
+  if (!translated) {
+    fs.writeFileSync(f.full(f.source), skeleton({ item: f.item, doc, title: name, date: day, lang: lang === 'pt-BR' ? 'pt-BR' : 'en' }));
+    return { item: f.item, doc, commit: commit(dir, [f.source], `docs(${f.item}): start the ${doc}`) };
+  }
+  fs.writeFileSync(f.full(f.source), skeleton({ item: f.item, doc, title: name, date: day, lang: 'en', link: `translation: ${doc}.pt-BR.md` }));
+  fs.writeFileSync(f.full(f.translation), skeleton({ item: f.item, doc, title: name, date: day, lang: 'pt-BR', link: `source: ${doc}.md` }));
   return { item: f.item, doc, commit: commit(dir, [f.source, f.translation], `docs(${f.item}): start the ${doc}`) };
 }
 
+// #580 a document without a translation (null) is linted alone, its front matter naming none
 function lint(doc, source, translation) {
-  const problems = DocModel.lintDoc({ kind: doc, markdown: source }).problems;
+  const problems = DocModel.lintDoc({ kind: doc, markdown: source, translated: translation !== null }).problems;
   return translation === null ? problems : [...problems, ...DocModel.lintTranslation(source, translation)];
 }
 
+// #580 `translation` null (a writer's answer without one): the source alone is linted and written
 function applyDraft(dir, { item, doc, source, translation, folder }) {
   const f = files(dir, item, doc, DOCS, folder);
   const en = String(source ?? '');
-  const pt = String(translation ?? '');
+  const pt = translation == null ? null : String(translation);
   const problems = lint(doc, en, pt);
   if (problems.length) return { commit: null, problems };
+  const written = pt === null ? [f.source] : [f.source, f.translation];
   fs.writeFileSync(f.full(f.source), en);
-  fs.writeFileSync(f.full(f.translation), pt);
-  if (!git(dir, ['status', '--porcelain', '--', f.source, f.translation])) return { commit: null, problems };
-  return { commit: commit(dir, [f.source, f.translation], `docs(${f.item}): draft the ${doc}`), problems };
+  if (pt !== null) fs.writeFileSync(f.full(f.translation), pt);
+  if (!git(dir, ['status', '--porcelain', '--', ...written])) return { commit: null, problems };
+  return { commit: commit(dir, written, `docs(${f.item}): draft the ${doc}`), problems };
 }
 
 const checkLines = (l, what) => {

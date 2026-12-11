@@ -129,11 +129,26 @@ function startsHttpServer(dir, pkg) {
   });
 }
 
-/** #630: the package.json script that runs the E2E suite (e2e, test:e2e...), as `npm run <name>`, or null. */
+// #580: the E2E frameworks a project runs without a script of its own: a config file of E2E_CONFIGS and the package
+// installed (a dependency of its package.json) → the command that runs its whole suite
+const E2E_FRAMEWORKS = [
+  { config: /^playwright\.config\./, packages: ['@playwright/test', 'playwright'], command: 'npx playwright test' },
+  { config: /^cypress\.config\./, packages: ['cypress'], command: 'npx cypress run' },
+];
+
+/**
+ * #630: the package.json script that runs the E2E suite (e2e, test:e2e...), as `npm run <name>`; #580 without one, the
+ * command of the E2E framework the project configures and installs (`npx playwright test`, `npx cypress run`); else null.
+ */
 function detectE2eCommand(folder) {
-  const scripts = readJson(path.join(folder || '', 'package.json'))?.scripts || {};
+  const pkg = readJson(path.join(folder || '', 'package.json'));
+  const scripts = pkg?.scripts || {};
   const name = Object.keys(scripts).find((s) => /(^|:)e2e$/.test(s));
-  return name ? `npm run ${name}` : null;
+  if (name) return `npm run ${name}`;
+  const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies });
+  const configs = E2E_CONFIGS.filter((f) => exists(folder, f));
+  const found = E2E_FRAMEWORKS.find((fw) => configs.some((f) => fw.config.test(f)) && fw.packages.some((p) => deps.includes(p)));
+  return found ? found.command : null;
 }
 
 // #84: whether the folder holds a file other than documents (isDocFile) or dotfiles, up to MAX_DEPTH (the

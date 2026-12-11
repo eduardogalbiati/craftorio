@@ -2,6 +2,7 @@
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
 // `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
+// #580 `declared_language`, `project_has`, `project_script`, `screenshot_command`, `doc_translation`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
@@ -18,6 +19,7 @@ const { engineGitEnv, withSafeGit } = require('../engine-git');
 const yaml = require('js-yaml');
 const nunjucks = require('nunjucks');
 const I18n = require('@craftorio/shared/i18n');
+const Language = require('@craftorio/shared/language');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const checkStep = require('../check-step');
 const {
@@ -35,6 +37,7 @@ const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
 const { changedUiFiles } = require('../project-pages');
 const { projectVersion } = require('../project-version');
+const { repositoryLanguage } = require('../repository-language');
 const scenarios = require('../scenarios');
 const secretScan = require('../secret-scan');
 const suiteStep = require('../suite-step');
@@ -45,6 +48,7 @@ const {
 } = require('../task-list');
 const testIds = require('../test-ids');
 const uiReviewChecks = require('../ui-review-checks');
+const { docsTranslation } = require('../work-item');
 const { projectCommands } = require('./project-commands');
 
 // ---------------------------------------------------------------------------
@@ -191,6 +195,33 @@ tpl.addFilter('e2e_due', (inputs, dir) => e2eDue(inputs, dir));
 //   when: "worktree_dir | build_change(inputs.base_branch)"   command: "{{ worktree_dir | build_command(inputs.build_command) }}"
 tpl.addFilter('build_change', (dir, base) => buildChange(dir, base));
 tpl.addFilter('build_command', (dir, command) => String(command || '').trim() || (dir && fs.existsSync(String(dir)) ? projectCommands(String(dir)).build_command : ''));
+// #580: what a prompt says of the project is read from its checkout, so a project that has none of a convention is
+// never told about it ('' or false without a folder):
+// - `declared_language`: the label of the language its .craftorio/project.yaml declares (English, Português (Brasil)),
+//   '' when it declares none (never the one its README reads like: a review asks only what the team declared);
+// - `project_has(rel)`: the checkout has that file or folder (docs/work, .changeset);
+// - `project_script(name)`: `npm run <name>` when its package.json has that script, else '';
+// - `screenshot_command`: its screenshot command (screenshot-step.js screenshotCommand), else '';
+// - `doc_translation(dir)` on a write-doc run's inputs: the label of the translation its documents keep (work-item.js
+//   docsTranslation: declared in the manifest's `docs`, or the item has one), else ''.
+//   {% set language = worktree_dir | declared_language %}{% if language %}… in {{ language }}{% endif %}
+const folderOf = (dir) => (dir && fs.existsSync(String(dir)) ? String(dir) : null);
+const languageLabel = (tag) => (tag ? Language.labelOf(Language.repositoryCode(tag)) : '');
+tpl.addFilter('declared_language', (dir) => languageLabel(folderOf(dir) && repositoryLanguage(String(dir))));
+tpl.addFilter('project_has', (dir, rel) => !!folderOf(dir) && !!rel && fs.existsSync(path.join(String(dir), String(rel))));
+tpl.addFilter('project_script', (dir, name) => {
+  if (!folderOf(dir) || !name) return '';
+  try {
+    const script = JSON.parse(fs.readFileSync(path.join(String(dir), 'package.json'), 'utf8')).scripts?.[String(name)];
+    return typeof script === 'string' && script.trim() ? `npm run ${name}` : '';
+  } catch { return ''; }
+});
+// required here: screenshot-step.js reads the domains the run's templates never need
+tpl.addFilter('screenshot_command', (dir) => (folderOf(dir) ? require('../screenshot-step').screenshotCommand(String(dir)) || '' : ''));
+tpl.addFilter('doc_translation', (inputs, dir) => {
+  const i = inputs && typeof inputs === 'object' ? inputs : {};
+  return languageLabel(docsTranslation({ project: folderOf(i.project_path) || folderOf(dir), docs: folderOf(dir) || folderOf(i.project_path), folder: i.docs_folder, item: i.item, doc: i.document }));
+});
 // the repository's last tags, newest first, one per line; with a `prefix` (#46), only that product's: the prefix, then a number
 tpl.addFilter('git_tags', (dir, n = 5, /** @type {string | null} */ prefix = null) => gitOut(dir, ['tag', '--sort=-creatordate', '--list']).split('\n').filter(Boolean)
   .filter((t) => prefix == null || (t.startsWith(prefix) && /^\d/.test(t.slice(prefix.length)))).slice(0, Number(n) || 5).join('\n'));

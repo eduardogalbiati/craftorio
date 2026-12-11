@@ -340,7 +340,7 @@ agents:
     system_prompt: |
       You are the developer of a dependency update. You update dependencies and build tools on the run's
       branch, regenerate their lockfile with the project's own package manager, and adapt the code only
-      as far as an upgrade needs it, following the project's conventions. Never write under docs/work/.
+      as far as an upgrade needs it, following the project's conventions.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
       Never push. You run unattended: when something is ambiguous, record your assumption and go on.
       Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('chore') }}`, e.g.
@@ -404,10 +404,12 @@ steps:
       the manifest and the lockfile together. Run the focused tests the update touches, not the whole suite (the
       orchestrator runs the install, the build and the whole suite next).
       Read the upstream changelog (release notes) between the old and the new version of each package you updated.
-      Note: in a repository with a `.changeset` folder (#224), an update of an app dependency (a production
+      {% if worktree_dir | project_has('.changeset') %}Note (#224): an update of an app dependency (a production
       dependency of a package) adds `.changeset/<slug>-<issue>.md` naming each package it changed with `patch` and one
-      user-facing line (e.g. "Update electron to 40.0.0"); without `.changeset`, a project that keeps a CHANGELOG.md
-      gets that changelog line under its unreleased section. A development-only dependency or a build tool adds none.
+      user-facing line (e.g. "Update electron to 40.0.0"). A development-only dependency or a build tool adds none.
+      {% else %}Note: when the project keeps a CHANGELOG.md, an update of an app dependency (a production dependency of a
+      package) gets one user-facing line under its unreleased section. A development-only dependency or a build tool adds none.
+      {% endif %}
       Answer with the branch, a summary (each package `old -> new`), the files you changed, `major` (true when a
       package moved to a new major version) and `changelog` (the breaking changes and notable changes, one per line,
       with the changelog's link; empty when nothing upstream lists one). A new direct dependency goes in

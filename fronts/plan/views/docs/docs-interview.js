@@ -443,7 +443,8 @@
       if (asked) say('user', answers); // the chat holds the request and the writer's answer, as docs.js's requests and decisions do
       render(o);
       try {
-        const prompt = [`Request: ${text}`, `Document: the ${o.doc || 'intent'} of \`${o.item}\`.`, 'Answer source_text with the whole document (its front matter too), translation_text with the whole document in Português (Brasil), reply with one sentence.'].join('\n'); // i18n-ignore
+        // #580 the translation only for a document that has one
+        const prompt = [`Request: ${text}`, `Document: the ${o.doc || 'intent'} of \`${o.item}\`.`, `Answer source_text with the whole document (its front matter too), ${typeof tr === 'string' ? 'translation_text with the whole document in its translation, ' : ''}reply with one sentence.`].join('\n'); // i18n-ignore
         const turn = await api.requestEdit(o.runId, gate.approval_id, prompt);
         const out = turn?.output || {};
         if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));

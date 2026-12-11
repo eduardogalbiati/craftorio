@@ -186,7 +186,7 @@ agents:
       You are the developer of a CI pipeline and release-process change. You edit the pipeline files
       (GitHub Actions workflows, GitLab CI), the release tooling's configuration and the project's
       release settings on the run's branch, following the project's conventions. Never write a secret
-      value into a file: refer to it by name and list it for the owner. Never write under docs/work/.
+      value into a file: refer to it by name and list it for the owner.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
       Never push, except a fix the owner asks for on the waiting pull request. You run unattended: when something is ambiguous, record your assumption and go on.
       Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('ci') }}`, e.g.
@@ -236,7 +236,7 @@ steps:
       Rebase the run's branch on `{{ inputs.base_branch }}`, resolve it and commit.
       {% endif %}
       The pipeline files: `.github/workflows/*.yml` on GitHub, `.gitlab-ci.yml` on GitLab ({{ 'GitLab' if inputs.git_platform == 'gl' else 'GitHub' }} here),
-      plus the release tooling's configuration (`.changeset/config.json`) and the project's release settings (`.craftorio/project.yaml`).
+      plus the release tooling's configuration{% if worktree_dir | project_has('.changeset') %} (`.changeset/config.json`){% endif %} and the project's release settings (`.craftorio/project.yaml`).
       Never write a secret value into a file: refer to it (`${{ '{{' }} secrets.NAME {{ '}}' }}` on GitHub, a masked CI/CD variable `$NAME` on GitLab) and list its name in `secrets`.
       Lint what you changed when the linter is installed (actionlint for GitHub Actions, `glab ci lint` for GitLab CI); the run lints it again next.
       Answer with the branch, a summary, the files you changed, `release_before` and `release_after` (the release
@@ -267,7 +267,7 @@ steps:
       - GitHub Actions (`.github/workflows/*.yml`): `actionlint` (when it is not installed, read the files against the
         workflow syntax and say actionlint was not available);
       - GitLab CI (`.gitlab-ci.yml`): `glab ci lint` (GitLab's CI lint API);
-      - `.changeset/config.json`: valid JSON; `.craftorio/project.yaml`: valid YAML.
+      - {% if worktree_dir | project_has('.changeset') %}`.changeset/config.json`: valid JSON; {% endif %}`.craftorio/project.yaml`: valid YAML.
       Also check that no file holds a secret value (only references such as `${{ '{{' }} secrets.NAME {{ '}}' }}`).
       Answer `valid` (true when nothing blocks) and `findings` (one line per problem with its file and line; empty when none).
     output_schema:

@@ -12,13 +12,18 @@
 //   commitPrefix({ issues, workflow, breaking }) → 'type(scope)' for the run's issues (ctx.commit_prefix in the
 //                                   prompts), with `!` when `breaking` or an issue is breaking (#288)
 //   breakingRun({ inputs, issues }) → #288: the run's input `breaking` or a breaking issue (ctx.breaking)
-//   commitConvention(dir)         → 'free' when .craftorio/project.yaml says `commit_convention: free`, else
-//                                   'conventional' (a commitlint config keeps it)
+//   commitConvention(dir)         → .craftorio/project.yaml's `commit_convention` (free / conventional) first; else
+//                                   'conventional' with a commitlint config; #580 else 'free' when the checkout's last
+//                                   commits (10 or more, merges left out) are mostly not Conventional Commits, else
+//                                   'conventional' (a new repository, too few commits, no git)
 //   checkCommitMessages(messages, { convention }) → { status: 'pass'|'fail', findings } (each finding names the
 //                                   offending subject and the expected form)
 //   checkRunCommits({ dir, base, range, convention }) → the same for the run's commits in dir (merges left out):
 //                                   `range` (git log arguments, the secret scan's rule) or base..HEAD
+const fs = require('fs');
+const { execFileSync } = require('child_process');
 const { isBreakingIssue } = require('@craftorio/shared/issue-types');
+const { engineGitEnv, withSafeGit } = require('./engine-git');
 const { labelValue, names } = require('./issue-labels');
 const { git } = require('./git-exec');
 const { projectDocument } = require('./project-document');
@@ -135,10 +140,35 @@ function commitPrefix({ issues, workflow, breaking = false } = {}) {
 const breakingRun = ({ inputs, issues } = {}) => inputs?.breaking === true || String(inputs?.breaking) === 'true'
   || (issues || []).some((i) => i && typeof i === 'object' && isBreakingIssue(i));
 
-/** @param {string} dir the project's checkout */
+// #580: how many of the checkout's last commits (merges left out) its own style is read from, and how many it needs
+const HISTORY_COMMITS = 30;
+const HISTORY_MIN = 10;
+const COMMITLINT = /^(\.commitlintrc(\.(json|ya?ml|js|cjs|mjs|ts))?|commitlint\.config\.(js|cjs|mjs|ts))$/;
+
+// the subjects of the checkout's last commits, merges left out; [] when git cannot read them
+function recentSubjects(dir) {
+  try {
+    return execFileSync('git', withSafeGit(['log', '--no-merges', '-n', String(HISTORY_COMMITS), '--format=%s']), {
+      cwd: dir, env: engineGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, windowsHide: true,
+    }).split('\n').map((s) => s.trim()).filter(Boolean);
+  } catch { return []; }
+}
+
+/**
+ * The project's commit style: its declared `commit_convention` (free / conventional) first; else conventional with
+ * a commitlint config; #580 else its history's: free when at least HISTORY_MIN recent commits are mostly not
+ * Conventional Commits, conventional otherwise (a new repository, too few commits, no git).
+ * @param {string} dir the project's checkout
+ */
 function commitConvention(dir) {
-  const doc = projectDocument(dir);
-  return String(doc?.commit_convention || '').trim().toLowerCase() === 'free' ? 'free' : 'conventional';
+  const declared = String(projectDocument(dir)?.commit_convention || '').trim().toLowerCase();
+  if (declared === 'free' || declared === 'conventional') return declared;
+  if (!dir || !fs.existsSync(dir)) return 'conventional';
+  try { if (fs.readdirSync(dir).some((f) => COMMITLINT.test(f))) return 'conventional'; } catch { return 'conventional'; }
+  const subjects = recentSubjects(dir);
+  if (subjects.length < HISTORY_MIN) return 'conventional';
+  const conventional = subjects.filter((s) => parseCommitMessage(s)).length;
+  return conventional * 2 < subjects.length ? 'free' : 'conventional';
 }
 
 /** @param {string[]} messages @param {{ convention?: string }} [options] */

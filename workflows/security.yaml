@@ -351,8 +351,8 @@ agents:
     skills: [security-fix, dependency-audit-policy, commit-message, gate-text]
     system_prompt: |
       You are the security fixer for dependencies. Follow the security-fix skill for the finding's kind and the
-      dependency-audit-policy skill for every upgrade. Work on the run's branch, commit, never push, never write
-      under docs/work/. Commit messages are Conventional Commits (commit-message skill), unless the project
+      dependency-audit-policy skill for every upgrade. Work on the run's branch, commit, never push.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
+      Commit messages are Conventional Commits (commit-message skill), unless the project
       keeps its own convention: this run's start with `{{ commit_prefix('security') }}`, e.g.
       `{{ commit_prefix('security') }}: <imperative subject> (#<n>)`.
   code_fixer:
@@ -366,7 +366,7 @@ agents:
     skills: [security-fix, commit-message, gate-text]
     system_prompt: |
       You are the security fixer for code findings and leaked secrets. Follow the security-fix skill for the
-      finding's kind. Work on the run's branch, commit, never push, never write under docs/work/. Never print,
+      finding's kind. Work on the run's branch, commit, never push.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %} Never print,
       log or commit a secret's value. Commit messages are Conventional Commits (commit-message skill), unless
       the project keeps its own convention: this run's start with `{{ commit_prefix('security') }}`, e.g.
       `{{ commit_prefix('security') }}: <imperative subject> (#<n>)`.

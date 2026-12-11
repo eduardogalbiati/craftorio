@@ -10,6 +10,8 @@
 //   .md files) lists the issue under `issues:` (an inline or a block list) or `issue:`, else null (the chain of
 //   sdlc-record for an issue no plan path names, workflow.js); a local issue (L-12) never matches.
 // - listedIssues(text) (#290) → [{ repo, number }] a document's front matter lists (record-docs-step.js withStage).
+// - docsTranslation({ project, docs, folder, item, doc }) (#580) → the tag of the translation an item's documents keep
+//   (pt-BR: declared in the manifest's `docs.translation`, or the item has one), else null.
 // - issueKey(issue), sameIssue(a, b) (#312) → an issue's { repo, number } and findItemByIssue's matching rule
 //   (domains/releases/release-items.js: every initiative a shipped release holds an issue of).
 // @ts-check
@@ -19,6 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const DocModel = require('@craftorio/shared/doc-model');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
+const { projectDocument } = require('./project-document');
 
 // #259 the documents folder relative to the repository: docs/work by default, `intents` for a separate
 // documents repository (packages/engine/domains/project/docs-location.js)
@@ -97,6 +100,32 @@ function sameIssue(a, b) {
   return a.number === b.number && (!a.repo || !b.repo || a.repo.toLowerCase() === b.repo.toLowerCase());
 }
 
+// #580 the one translation the documents flow keeps beside a source document (`<doc>.pt-BR.md`)
+const TRANSLATION = 'pt-BR';
+
+/**
+ * #580 the language tag of the translation a work item's documents keep, null when they keep none: the project's
+ * manifest declares it (`docs: { translation: pt-BR }` in .craftorio/project.yaml) or the item already has a
+ * `<name>.pt-BR.md` (`doc` given: that document's, else any of the item's). A project written in that language
+ * keeps none. Read by write-doc's prompts (the `doc_translation` filter) and the Documents service (a new document).
+ * @param {{ project?: string | null, docs?: string | null, folder?: string, item?: unknown, doc?: string }} where
+ *   project: the product's checkout (its manifest); docs: the documents' repository (the project's own by default)
+ * @returns {string | null}
+ */
+function docsTranslation({ project = null, docs = null, folder = DOCS_FOLDER, item = null, doc = '' } = {}) {
+  const manifest = projectDocument(project);
+  if (String(manifest?.language || '').toLowerCase() === TRANSLATION.toLowerCase()) return null;
+  const declared = manifest?.docs && typeof manifest.docs === 'object' ? /** @type {Record<string, unknown>} */ (manifest.docs).translation : null;
+  if (String(declared || '').toLowerCase() === TRANSLATION.toLowerCase()) return TRANSLATION;
+  const repo = docs || project;
+  if (!repo || !item || !DocModel.isItemName(String(item))) return null;
+  const at = path.join(folderPath(repo, folder || DOCS_FOLDER), workItemFolder(repo, item, folder || DOCS_FOLDER));
+  const own = doc ? [`${doc}.${TRANSLATION}.md`] : null;
+  try {
+    return fs.readdirSync(at).some((f) => (own ? own.includes(f) : f.endsWith(`.${TRANSLATION}.md`))) ? TRANSLATION : null;
+  } catch { return null; }
+}
+
 /**
  * #290 the item folder (under <dir>/<folder>) whose front matter lists the issue, intent.md first, then its other
  * .md files; null when none does. A bare `#n` entry matches any repository, `owner/repo#n` only that repository's
@@ -124,6 +153,7 @@ function findItemByIssue(dir, issue, folder = DOCS_FOLDER) {
 
 module.exports = {
   DOCS_FOLDER,
+  docsTranslation,
   findItemByIssue,
   folderPath,
   issueKey,

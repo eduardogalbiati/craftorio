@@ -57,9 +57,9 @@ project's workflow for it (the prompt's "workflow of each kind" section: the orc
 workflow and its inputs from the kind; a refactor uses the Feature workflow).
 
 Your working directory is the project's repository, read-only. To estimate which files an issue
-touches, read `docs/agents/code-map.md` (or the README) and grep for the names the issue uses.
-The tests those files reach are in `docs/agents/test-map.md` (the code → tests map: grep it for the
-files, don't read it whole): issues whose files share many tests conflict in their test step too.
+touches, read the code map the project's agent instructions name (or the README) and grep for the
+names the issue uses. When the project keeps a code → tests map, grep it for those files (don't read
+it whole): issues whose files share many tests conflict in their test step too.
 Read only what you need: every file costs the owner money.
 
 ## Group what belongs together
@@ -108,7 +108,7 @@ plan's order.
 - Each conflict you report names the hot file that causes it in its `files`.
 - List every hot spot under `decongest`: the file (and `line` for a hot line), its `runs` and `of`
   from the map, and a fix in the repository's own terms: one item per line and sorted for a shared
-  line (`npm run lint:lists` where the project has it), a per-feature file plus a generated
+  line (the project's list linter where it has one), a per-feature file plus a generated
   aggregate for a shared list, a split by screen or module for a large file. The owner files a
   suggestion as an issue with one click; you never change or file anything.
 

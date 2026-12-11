@@ -94,8 +94,8 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
 - Dependency links (#381): `## Depends on` when the issue cannot start before another one (the
   order of work, the same files in an order that matters; the assumption recorded), `## Blocks` on
   the other side; one `- #n` line each, nothing else. Independent issues get neither.
-- A product-wide "Decision (owner)" line gets the Docs task "record the decision in
-  `docs/agents/decisions.md`".
+- A product-wide "Decision (owner)" line gets the Docs task "record the decision" in the
+  repository's decisions log, when it keeps one.
 - Any screen: UI criteria (what leads, which controls, the states, the shared components, the
   screenshots that prove it) and its hierarchy (#387: the 5-second message, the text budget, what
   goes behind "more"), not only the sections to show.

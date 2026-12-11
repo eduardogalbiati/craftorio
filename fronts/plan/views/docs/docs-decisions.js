@@ -537,7 +537,8 @@
         md.split('\n').slice(lines.start - 1, lines.end).join('\n'),
         // #374 a partial set: the decisions not named in the request stay open, as written
         'Record only the decisions named above; leave every other decision of these lines open, exactly as written.',
-        'Answer source_text with the lines that replace these lines, translation_text with the same lines in Português (Brasil), reply with one sentence.',
+        // #580 the translation only for a document that has one
+        `Answer source_text with the lines that replace these lines, ${o.data.translation ? 'translation_text with the same lines in its translation, ' : ''}reply with one sentence.`,
       ].join('\n');
       o.messages = [...o.messages, { role: 'user', text: b.map((x) => `${x.id}: ${x.choice}`).join('\n'), ts: new Date().toISOString() }];
       docs.chat?.setMessages?.(o.messages);

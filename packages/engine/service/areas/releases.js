@@ -60,7 +60,7 @@ const {
   projectBranches,
 } = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
-const { hasE2eSuites } = require('../../domains/project/project-run-defaults');
+const { detectE2eCommand, hasE2eSuites } = require('../../domains/project/project-run-defaults');
 const projects = require('../../domains/project/projects');
 const releases = require('../../domains/releases');
 const {
@@ -91,7 +91,9 @@ const CI_WORKFLOW = 'ci.yaml';
 // the Releases screen fetches origin at most this often per project (owner, 2026-12-04: it should see a main that moved)
 const FETCH_EVERY_MS = 5 * 60 * 1000;
 // #267: the release inputs releaseInputs reads from the project's files (a detected value, not the run's own)
-const DETECTED_RELEASE_INPUTS = ['e2e_lanes', 'e2e_suite', 'exploratory_suite'];
+const DETECTED_RELEASE_INPUTS = ['e2e_command', 'e2e_lanes', 'e2e_suite', 'exploratory_suite'];
+// #580 Craftorio's own E2E runner, the one command that knows --all-lanes
+const OWN_E2E_RUNNER = 'scripts/e2e.js';
 // #274: how often the screen's open reads the platform's releases again (a Refresh reads them at once), how long
 // it waits for them (then the tags alone, as offline), and how many merged PRs are looked for in the tags
 const PLATFORM_EVERY_MS = 10 * 60e3;
@@ -520,9 +522,13 @@ module.exports = (ctx) => {
     return listReleases({ projectId });
   }
 
-  // #218: --all-lanes is scripts/e2e.js's; a project without e2e-suites.json runs its command as is
+  // #218: --all-lanes is Craftorio's own runner's (scripts/e2e.js); #580: only a test:e2e script that runs that file,
+  // with the file and an e2e-suites.json in the project, gets every lane: any other E2E command runs as is
   function e2eLanesInput(wf, folder) {
-    return wf.inputs?.e2e_lanes && !hasE2eSuites(folder) ? { e2e_lanes: 'default' } : {};
+    if (!wf.inputs?.e2e_lanes) return {};
+    const own = hasE2eSuites(folder) && fs.existsSync(path.join(folder, OWN_E2E_RUNNER))
+      && new RegExp(`(^|\\s)node\\s+(\\./)?${OWN_E2E_RUNNER.replace('.', '\\.')}(\\s|$)`).test(npmScript(folder, 'test:e2e') || '');
+    return { e2e_lanes: own ? 'all' : 'default' };
   }
 
   // #500: the branch a release starts from: the project's default branch, as the project page and new runs read
@@ -541,23 +547,25 @@ module.exports = (ctx) => {
     const local = backlog.readLocal(ws.backlog, project.id);
     const name = String(version || '').trim();
     const { products } = readManifest(project.folder);
-    // the default E2E command is an npm script: a project without it has no E2E suite to run (a
-    // missing script would read as a red suite and call the developer for nothing)
-    // (#735: an empty default command falls back to that npm script)
-    const e2eDefault = wf.inputs?.e2e_command?.default;
-    const noE2e = !!wf.inputs?.e2e_suite && (!e2eDefault || e2eDefault === 'npm run test:e2e') && !npmScript(project.folder, 'test:e2e');
+    // #580 the project's E2E command, its script or its framework's (detectE2eCommand); a project with neither has no
+    // E2E suite to run (a missing command would read as a red suite and call the developer for nothing)
+    // (#735: a workflow copy's default `npm run test:e2e` reads as empty)
+    const e2eDefault = String(wf.inputs?.e2e_command?.default || '').trim().replace(/^npm run test:e2e$/, '');
+    const e2eCommand = e2eDefault ? '' : detectE2eCommand(project.folder) || '';
+    const noE2e = !!wf.inputs?.e2e_suite && !e2eDefault && !e2eCommand;
     // #222: the exploratory suite (after the whole E2E suite) is off by default (release.yaml): turned on only
     // for a project with the script, said as skip otherwise
     const hasExploratory = !!wf.inputs?.exploratory_suite;
     const noExploratory = hasExploratory && !wf.inputs?.exploratory_command?.default && !npmScript(project.folder, 'test:e2e:exploratory');
     const next = nextOf(project, list);
     const inputs = {
-      task: `Check the release${name ? ` ${name}` : ''} of ${project.name}: the whole unit suite${noE2e ? ' (the project has no test:e2e script: no E2E suite)' : ' and the whole E2E suite'}, then Ship or Hold.`,
+      task: `Check the release${name ? ` ${name}` : ''} of ${project.name}: the whole unit suite${noE2e ? ' (the project has no E2E script nor E2E framework: no E2E suite)' : ' and the whole E2E suite'}, then Ship or Hold.`,
       version: name,
       history: releases.historyText(next, { runsDir: ws.runs, commits: local?.commits || [] }),
       // #224: the merged issues' real titles, for the release notes
       issue_titles: (next?.issues || []).filter((i) => i?.number && i.title).map((i) => `#${i.number} ${i.title}`).join('\n'),
       ...(noE2e ? { e2e_suite: 'skip' } : {}),
+      ...(e2eCommand && wf.inputs?.e2e_command ? { e2e_command: e2eCommand } : {}),
       ...e2eLanesInput(wf, project.folder),
       ...(hasExploratory ? { exploratory_suite: noExploratory ? 'skip' : 'run' } : {}),
       // #46: the screen and the cut line release the main product
@@ -652,9 +660,12 @@ module.exports = (ctx) => {
     } catch (e) { console.error('roadmap removed releases:', run.projectId, e.message); }
   }
 
-  // Whether the project's package.json has this npm script.
+  // The project's package.json script of that name (its command, truthy), else '' (#580: e2eLanesInput reads the command).
   function npmScript(folder, script) {
-    try { return !!JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')).scripts?.[script]; } catch { return false; }
+    try {
+      const command = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')).scripts?.[script];
+      return typeof command === 'string' ? command : '';
+    } catch { return ''; }
   }
 
   const readSummary = (runId) => {

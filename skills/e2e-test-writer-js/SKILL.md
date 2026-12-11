@@ -10,7 +10,7 @@ used_by: "test writer, E2E runner"
 
 **Test workers (#367)**: a run gets `CRAFTORIO_TEST_WORKERS` (and `CRAFTORIO_E2E_WORKERS`) in its
 environment, the workers this machine gives each run so parallel runs do not overload it. Read it
-from the variables line of the command guide (`CRAFTORIO_TEST_WORKERS=<n>`) and pass the number to the runner you call: Playwright `--workers=<n>` (this repository's playwright.config.js already reads CRAFTORIO_E2E_WORKERS).
+from the variables line of the command guide (`CRAFTORIO_TEST_WORKERS=<n>`) and pass the number to the runner you call: Playwright `--workers=<n>` (unless the project's playwright config already reads CRAFTORIO_E2E_WORKERS).
 Unset: leave the runner's default.
 
 ## Framework and commands (never switch frameworks)
@@ -26,16 +26,13 @@ Unset: leave the runner's default.
   Record the assumption in `e2e_note`. Adding the devDependencies is part of the tests: add them
   with the package manager (`npm install -D …`) and commit `package.json` and the lockfile; the
   engine installs the new lockfile into the shared dependency cache after your turn.
-- An Electron app (this orchestrator, #222): playwright-bdd with Playwright's `_electron`. Reuse
-  the project's launch fixture (here `features/steps/fixtures.js`: `Given the app is open`, a
-  fresh simulated demo workspace) and its existing steps before writing new ones. The screen's
-  feature files sit in its suite's `folder` of `e2e-suites.json` (`fronts/<front>/features/<suite>/`
-  or `features/<suite>/`, scenarios tagged `@screen-<suite>`): extend the scenario that already
-  walks the path, every scenario tagged `@issue-<n>`, a critical journey also `@smoke`. A unit test
-  of the same screen goes in its module's folder, `fronts/<front>/test/<suite>/`, never at the root
-  of `fronts/<front>/test/` (#506, `npm run check`). Steps assert
-  through `getByRole` / `getByTestId`; a control a step needs without a role or test id gets a
-  `data-testid` in the renderer (ask for it in `e2e_note` when the renderer is not yours). Visual
+- An Electron app (#222): playwright-bdd with Playwright's `_electron`. Reuse the project's launch
+  fixture and its existing steps before writing new ones. With an `e2e-suites.json`, the screen's
+  feature files sit in its suite's `folder` (scenarios tagged `@screen-<suite>`): extend the
+  scenario that already walks the path, every scenario tagged `@issue-<n>`, a critical journey also
+  `@smoke`. Steps assert through `getByRole`, and `getByTestId` where the project uses test ids; a
+  control a step needs without a role gets one in the renderer, or a `data-testid` when the project
+  uses them (ask for it in `e2e_note` when the renderer is not yours). Visual
   baselines (`toHaveScreenshot`) only on purpose, for a key screen; never rewrite one to make a
   scenario pass.
 - **Development run** (the test step of software-development / -local-hero): write the scenarios
@@ -46,7 +43,7 @@ Unset: leave the runner's default.
   When asked to run feature files yourself, run them one at a time, within the time budget the
   prompt gives. Browsers: `npx playwright install chromium` only when the project uses
   Playwright and no browser is installed; when it fails, the UI scenarios are `skipped`
-  (environment). `npm run screenshot` waits for the machine's screenshot slot: one Electron
+  (environment). A screenshot command may wait for the machine's screenshot slot: one Electron
   screenshot at a time across all runs.
 - Always non-interactive and headless (`CI=true`, never `--ui`, `--headed` or `cypress open`).
 - Dependencies are ready: the engine links `node_modules` from the shared cache. Never run
@@ -64,10 +61,5 @@ Unset: leave the runner's default.
 - Screenshots (release run): `await page.screenshot({ path })` (or the Electron window's
   `capturePage()`) into `evidence_dir` with the e2e-scenarios naming.
 - Close the browser / app in an `After` hook (`AfterAll` for a shared app), on failure too.
-- Choosing a workflow (the Start panel, the Product Owner's plan, the Workflows screen, the agent
-  cards, the Settings default): use a file or display title named in `features/support/workflows.js`
-  (`feature` / "Feature", `test-backfill` / "Test backfill"), never a retired name: the aliases of
-  `packages/shared/default-workflow.js` (`software-development`, the local heroes) are not offered,
-  so the step times out. A run that must reach a gate card chooses `feature` and picks "Validated"
-  for "Validation" before starting. Seeded past runs and roadmap items may keep old names.
-  `packages/shared/test/e2e-workflow-names.test.js` guards it.
+- A name a step chooses from a list (a workflow, a screen): one the app offers today, never a
+  retired alias (the step times out); the project's instructions list them when it has such a rule.

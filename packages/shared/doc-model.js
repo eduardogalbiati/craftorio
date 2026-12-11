@@ -17,8 +17,9 @@
 //   its own, a fenced code block is one block whatever its empty lines), front matter left out; 1-based.
 // - sections(markdown, blocks): [{ key, title, label, name, slug, blocks }], a new one at each heading
 //   and each labelled paragraph; name: the bold text after the label ("**R1. Documents.**" → Documents).
-// - lintDoc({ kind: 'intent' | 'spec' | 'plan' (#633), markdown, exists? }): { ok, problems: [{ rule, message, line? }] },
-//   rules front-matter, section (the playbook's sections, English source only), requirements (R1, R2…
+// - lintDoc({ kind: 'intent' | 'spec' | 'plan' (#633), markdown, exists?, translated? }): { ok, problems: [{ rule, message, line? }] },
+//   rules front-matter (#580 `translated: false`, a document without a translation: no `translation:` field asked),
+//   section (the playbook's sections, SECTION_NAMES: [English, Português (Brasil)] each, a source only), requirements (R1, R2…
 //   in order), recommended (a decision without its **Recommended:** line, #327 or its **Chosen:** /
 //   **Escolhido:** line, isChosenLine), image (a missing file).
 //   #299 the document's stage is `stage:` or, in a documents repository (craftorio-docs, where `stage` is the
@@ -70,11 +71,28 @@
   // the label and its bold name, "**R1. Documents screen.**"
   const LABEL_NAME = new RegExp(`${LABEL.source}\\s*([^*]*?)\\.?\\s*\\*\\*`);
   const FENCE = /^\s*(```|~~~)/;
-  const SECTIONS = {
-    intent: ['Problem', 'Proposed outcome', 'Affected users and systems', 'Constraints', 'Open questions'],
-    spec: ['Requirements', 'Design', 'Areas of concern', 'Open questions'],
+  // the playbook's sections per document, [English, Português (Brasil)] in order (the Documents service's skeletons)
+  const SECTION_NAMES = {
+    intent: [
+      ['Problem', 'Problema'],
+      ['Proposed outcome', 'Resultado proposto'],
+      ['Affected users and systems', 'Usuários e sistemas afetados'],
+      ['Constraints', 'Restrições'],
+      ['Open questions', 'Perguntas em aberto'],
+    ],
+    spec: [
+      ['Requirements', 'Requisitos'],
+      ['Design', 'Design'],
+      ['Areas of concern', 'Pontos de atenção'],
+      ['Open questions', 'Perguntas em aberto'],
+    ],
     // #633: the plan (skills/plan-writing), the developer's brief replaced
-    plan: ['Files that change', 'Order of work', 'Risks', 'Proof'],
+    plan: [
+      ['Files that change', 'Arquivos que mudam'],
+      ['Order of work', 'Ordem do trabalho'],
+      ['Risks', 'Riscos'],
+      ['Proof', 'Prova'],
+    ],
   };
   const FRONT_MATTER_KEYS = ['item', 'stage', 'status', 'date'];
   // #299 the values of a document's `doc_stage:` (a documents repository's per-document stage)
@@ -318,7 +336,7 @@
     return out;
   }
 
-  function lintDoc({ kind, markdown, exists }) {
+  function lintDoc({ kind, markdown, exists, translated = true }) {
     const problems = [];
     const fields = frontMatter(markdown);
     const hasFrontMatter = frontMatterEnd(lines(markdown)) > 0;
@@ -333,17 +351,18 @@
         const said = String(fields.doc_stage).trim() ? `"${fields.doc_stage}" is not a stage` : 'is empty';
         problems.push({ rule: 'front-matter', message: `the front matter's doc_stage ${said} (${DOC_STAGES.join(', ')})`, line: 1 });
       }
-      if (!fields.translation && !fields.source) {
+      if (translated && !fields.translation && !fields.source) {
         problems.push({ rule: 'front-matter', message: 'the front matter names neither its translation nor its source', line: 1 });
       }
     }
 
     const { headings, labels } = outline(markdown);
-    // A translation's headings are checked against its source by lintTranslation.
+    // A translation's headings are checked against its source by lintTranslation. #580: a source written in
+    // Portuguese names its sections as the translation does (SECTION_NAMES' second name)
     if (!fields.source) {
       const titles = headings.filter((h) => h.level === 2).map((h) => h.text);
-      for (const name of SECTIONS[kind] || []) {
-        if (!titles.includes(name)) problems.push({ rule: 'section', message: `the ${kind} has no "${name}" section` });
+      for (const names of SECTION_NAMES[kind] || []) {
+        if (!names.some((n) => titles.includes(n))) problems.push({ rule: 'section', message: `the ${kind} has no "${names[0]}" section` });
       }
     }
 
@@ -608,6 +627,7 @@
     replaceLines,
     rowDone,
     scoreQuality,
+    SECTION_NAMES,
     sections,
     selectionPayload,
     setFrontMatter,
