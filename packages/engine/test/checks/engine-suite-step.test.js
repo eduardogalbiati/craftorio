@@ -209,9 +209,9 @@ test('detectTestCommand: a .csproj or .sln file -> dotnet test', (t) => {
   assert.equal(detectTestCommand(dir2), 'dotnet test');
 });
 
-test('detectTestCommand: pyproject.toml -> python -m pytest', (t) => {
+test('detectTestCommand: pyproject.toml -> python -m pytest (python3 where there is no python, #575)', (t) => {
   const dir = projectDir(t, { 'pyproject.toml': '[tool.pytest]\n' });
-  assert.equal(detectTestCommand(dir), 'python -m pytest');
+  assert.match(detectTestCommand(dir), /^python3? -m pytest$/);
 });
 
 test('detectTestCommand: an empty folder, or none, gives null', (t) => {
