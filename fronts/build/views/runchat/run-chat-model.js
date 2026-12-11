@@ -538,6 +538,7 @@
         stepId: baseStep(ev.step_id), url: ev.url || card.url || '', number: ev.number ?? card.number ?? null,
         state: ev.state || card.state || null, fork: !!ev.fork, error: ev.error || null,
         checkedAt: ev.checked_at || card.checkedAt, lines: lines.length ? lines : card.lines,
+        release: !!ev.release, // #613: a version's pull request (its title)
       });
       keepStatuses(card, ev, lines);
       // #810: Merge / Merge ignoring protection / Close from the read's merge_options, and what blocks the merge

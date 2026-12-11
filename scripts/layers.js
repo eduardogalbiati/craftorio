@@ -553,6 +553,7 @@ const MODULE_PATHS = {
     'engine/run/closing-issues.js',
     'engine/run/context-allowance.js',
     'engine/run/costs.js',
+    'engine/run/delivered-issues.js',
     'engine/run/gate-shape.js',
     'engine/run/gates.js',
     'engine/run/human-text.js',

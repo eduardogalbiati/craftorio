@@ -3,8 +3,9 @@
 // option on (`ctx.auto_merge` = { enabled, method, require_review_score? }: service/seed-runs.js gives it with the
 // start's inputs, run/setup.js resolveRunSettings keeps it whatever inputs the workflow declares, #439), each read
 // of pollPrMonitor asks `autoMergeStep` what to do with the card (shared/pr-auto-merge.js autoMergeDecision):
-// - never in Fork + PR (#738: the run never merges the upstream's PR) nor when the account may not merge
-//   (the card's merge_options.merge false, the probe's rights): the run waits as today;
+// - never in Fork + PR (#738: the run never merges the upstream's PR), on a step with `auto_merge: false` (#613)
+//   nor when the account may not merge (the card's merge_options.merge false, the probe's rights): `autoMergeOut`,
+//   the run waits as today;
 // - green, no review pending → Craftorio merges it itself (the adapter's autoMergeCommand with the project's method,
 //   never --admin: branch protection and required reviews stay the platform's); exit 0 → the PR is read again
 //   and the step ends as merged; when the repository has the platform's own auto-merge on (the card's
@@ -29,13 +30,19 @@ const {
 
 const prAutoMergeMethods = {
   // #422: one read's auto-merge → the step to go to (the PR merged: endPrMonitor's), else null (wait as today)
-  async autoMergeStep(step, st, r, card, base, target, t0) {
-    const opt = this.ctx.auto_merge; // #439: the run's own setting, never a workflow input (run/setup.js resolveRunSettings)
-    if (!opt?.enabled || r.state === 'merged' || r.state === 'closed') return null;
+  // whether the run's auto-merge stays out of this read: off, a step's `auto_merge: false` (#613, release.yaml
+  // wait_approval: the team approves the version itself), a PR already merged or closed, or no right to merge
+  autoMergeOut(step, r, opt) {
+    if (!opt?.enabled || step?.auto_merge === false || r.state === 'merged' || r.state === 'closed') return true;
     // the probe's rights (run-pr.js mergeOptions): merge is false with blockers too (CI running…), close is false
     // only when the account may not write (or a fork): either a merge false with no blocker or a close false
     const o = r.merge_options;
-    if (this.ctx.inputs?.mode === 'fork' || (o && (o.close === false || (o.merge === false && !o.blockers?.length)))) return null;
+    return this.ctx.inputs?.mode === 'fork' || !!(o && (o.close === false || (o.merge === false && !o.blockers?.length)));
+  },
+
+  async autoMergeStep(step, st, r, card, base, target, t0) {
+    const opt = this.ctx.auto_merge; // #439: the run's own setting, never a workflow input (run/setup.js resolveRunSettings)
+    if (this.autoMergeOut(step, r, opt)) return null;
     const was = this.prMonitorCard?.auto_merge || null;
     const pending = was?.state === 'requested';
     const d = autoMergeDecision(r, { ...opt, reviewScore: this.ctx.vars?.review_score, nativeAutoMerge: !!r.native_auto_merge, pending });
