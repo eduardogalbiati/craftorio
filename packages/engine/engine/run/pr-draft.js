@@ -90,11 +90,11 @@ const prDraftMethods = {
   },
 
   // the `ci` step's agent answered success or untested itself: one read checks its word before the PR is marked
-  // (the PR monitor marks it later when this one cannot). A simulated run's probes are scripted: none is spent here.
+  // (the PR monitor marks it later when this one cannot); `probed`: the check itself ended the step, nothing to do. A simulated run's probes are scripted: none is spent here.
   /** @this {any} */
-  async readyAfterAgent(step, st, output) {
+  async readyAfterAgent(step, st, output, probed = null) {
     const target = String(output?.pr_url || '').trim();
-    if (step.wait?.probe !== 'pr_checks' || !target || this.machine.simulated || !['success', 'untested'].includes(output.ci_status)) return;
+    if (probed || step.wait?.probe !== 'pr_checks' || !target || this.machine.simulated || !['success', 'untested'].includes(output.ci_status)) return;
     let r;
     try { r = await this.probe({ probe: 'pr_checks', target, cwd: this.ctx.worktree_dir || undefined, signal: this.abort.signal, stepId: step.id, snapshot: true }); } catch { return; }
     const untested = output.ci_status === 'untested' && !this.ciRunsOnPrs(st);

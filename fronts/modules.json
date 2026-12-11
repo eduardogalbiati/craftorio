@@ -52,7 +52,8 @@
         "refactor_cadence",
         "roadmap_text",
         "run_list",
-        "settings"
+        "settings",
+        "workflows"
       ],
       "files": [
         "packages/shared/i18n.js",
@@ -198,6 +199,7 @@
         "keep_awake",
         "nav",
         "notification_center",
+        "pulls_preview",
         "release",
         "release_version",
         "releases",
@@ -229,6 +231,7 @@
         "agentLabel",
         "applyDeveloperMode",
         "applySimulationMode",
+        "developerMode",
         "isRunLive",
         "labHiddenReason",
         "labScreenBlocked",
@@ -289,7 +292,7 @@
         "speechStatus",
         "transcribeAudio"
       ],
-      "entry_hash": "079ba89f4f8ea7da"
+      "entry_hash": "cccdf5eb3a666178"
     },
     "base/run-kit": {
       "layer": 3,
@@ -334,8 +337,7 @@
         "term_dock",
         "usage_widget",
         "workflow_inputs",
-        "workflow_texts",
-        "workflows"
+        "workflow_texts"
       ],
       "entry": "packages/ui-kit/entries/run-kit.js",
       "files": [
@@ -935,6 +937,7 @@
       "layer": 4,
       "suites": [
         "build/project-wizard-analysis",
+        "build/project-wizard-import",
         "build/project-wizard-new-project",
         "build/project-wizard-next-steps",
         "build/project-wizard-review",
@@ -1037,6 +1040,7 @@
         "onProjectsKey",
         "onboardingUnfinished",
         "openProjectView",
+        "paintNoProject",
         "paintProjectHead",
         "paintProjectTabs",
         "platformOf",
@@ -1064,15 +1068,24 @@
         "addRefactorToRoadmap",
         "architectureFacts",
         "architectureReport",
+        "createOnboarding",
         "getRepositoryPerformance",
         "installOnboardingDeps",
         "listProjectRuns",
         "listProjects",
         "listSeeds",
+        "listWorkflows",
+        "onOnboardingChanged",
+        "onboardingAccounts",
+        "onboardingRepos",
+        "onboardingStatus",
         "openPath",
         "pickFolder",
         "projectInputHints",
         "removeProject",
+        "retryOnboarding",
+        "saveOnboardingWizard",
+        "startOnboarding",
         "startRun",
         "suggestLocalPreview",
         "switchToSshOnboarding",
@@ -1168,8 +1181,7 @@
         "runchat",
         "sessions",
         "supervisor",
-        "workflow_texts",
-        "workflows"
+        "workflow_texts"
       ],
       "entry": "fronts/build/entries/run.js",
       "files": [
@@ -1261,8 +1273,7 @@
       "tests": "fronts/build/test/workflows",
       "namespaces": [
         "app",
-        "builder",
-        "workflows"
+        "builder"
       ],
       "files": [
         "fronts/build/views/projects/project-triggers*",
@@ -1752,6 +1763,8 @@
       "tests": "packages/ui-kit/test/composition",
       "namespaces": [
         "connection",
+        "nav",
+        "oracle",
         "run_queue",
         "shell"
       ],

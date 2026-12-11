@@ -266,6 +266,8 @@
       number: p.number, title: p.title, url: p.url, draft: !!p.isDraft, body: p.body, closing: (p[CLOSING_FIELD] || []).map((i) => i.number),
     })),
     // t: parseTargetUrl's { host, repo, id }; fields: gh's --json list
+    // #614 the PR as the REST API gives it ({ base: { ref, sha } ... }): what an older gh's `pr view` cannot say
+    pullApiCommand: (t) => cmd(['api', `repos/${t.repo}/pulls/${t.id}`, ...github.apiHostArgs({ host: t.host })]),
     requestViewCommand: (t, fields) => cmd(['pr', 'view', String(t.id), '--repo', `${t.host}/${t.repo}`, '--json', fields]),
     // #467: the description of a PR (read, then saved again from a file) → its text
     requestBodyCommand: (t) => github.requestViewCommand(t, 'body'),
@@ -359,8 +361,8 @@
     searchCommand: ({ target, query, state, limit }) => cmd(['issue', 'list', '--repo', target, ...(query ? ['--search', query] : []), '--state', state, '--limit', String(limit), '--json', 'number,title,state,labels,url,updatedAt']),
     viewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--json', 'number,title,state,body,labels,url,comments']),
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--limit', String(limit), '--json', 'name,description']),
-    // the CI's recent runs, read by an analysis seed that declares the need (#360)
-    ciRunsCommand: ({ target, limit }) => cmd(['run', 'list', '--repo', target, '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url']),
+    // the CI's recent runs, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
+    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['run', 'list', '--repo', target, ...(ref ? ['--branch', ref] : []), '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url']),
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }

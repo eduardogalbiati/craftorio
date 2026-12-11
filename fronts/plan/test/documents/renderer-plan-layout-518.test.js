@@ -7,7 +7,8 @@
 //   icon and a label; without .btn-icon (style.css: inline-flex with a 6 px gap) the icon touched its label.
 // - The editor's item head (docs.css .docs-itemhead) wraps a long name above the six steps, but a short name keeps
 //   its 240 px column: the editor's visual baselines (features/__screenshots__/671-editor, 329-review, 1126 px wide)
-//   were drawn with it, and a narrower column moved the steps left (the e2e job failed on them).
+//   were drawn with it, and a narrower column moved the steps left (the e2e job failed on them). #622: the bar of
+//   areas leaves the editor 1070 px in a 1400 px window, and the steps stay on the name's line there too.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -73,8 +74,9 @@ function lengthPx(value, width) {
   return n ? Number(n[1]) : 0;
 }
 
-test('#518 the editor\'s item head keeps a short name\'s 240 px column and the six steps on its line, as the baselines', () => {
-  const WIDTH = 1126; // the editor in 671-editor-linux.png and 329-review-linux.png
+// 1126: the editor in 671-editor-linux.png and 329-review-linux.png; 1070: beside the bar of areas and its menu (#622),
+// where steps on a second line left the document no height once the writer's drawer opened
+for (const WIDTH of [1126, 1070]) test(`#518 the editor's item head keeps a short name's 240 px column and the steps on its line at ${WIDTH} px`, () => {
   const SHORT = 'docs/work/export-runs-as-csv/'.length * 7; // the baselines' item: its folder is the name's widest line
   const name = Math.max(SHORT, lengthPx(docsDecl('.docs-itemhead-name', 'min-width'), WIDTH));
   const gaps = docsDecl('.docs-itemhead', 'gap').split(/\s+/);

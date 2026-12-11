@@ -12,6 +12,7 @@
 
 const { expect } = require('@playwright/test');
 const { When, Then } = require('./fixtures');
+const { railArea } = require('../support/area-menu');
 
 const LOAD_TIMEOUT = 30000;
 // the access check (git ls-remote, up to 30 s in the engine)
@@ -22,7 +23,7 @@ const homeEmpty = (page) => page.getByTestId('home-empty');
 
 Then('Home says there is no project yet and offers to create one', async ({ e2e }) => {
   const page = e2e.window;
-  await expect(page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(railArea(page, 'Home')).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(homeEmpty(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(homeEmpty(page).getByTestId('home-empty-create-project')).toBeVisible();
 });

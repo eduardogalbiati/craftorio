@@ -15,6 +15,9 @@ const DEFAULT_SETTINGS = {
   // Findings, Errors; Documents left the lab in #351) with a LAB badge; off = hidden. A settings.json saved before #215 with
   // developerMode true and no simulationMode meant simulation (readSettings migrates it once)
   developerMode: false,
+  // #606: the new full-screen project import (fronts/build/views/projects/project-import.js), used only with
+  // developerMode on too; off = today's wizard
+  newProjectImport: false,
   openRunOnStart: true,   // when a workflow starts, switch to the run screen
   confirmStop: true,      // ask for confirmation before stopping a workflow
   // desktop notifications (see packages/engine/domains/workspace/notifications.js): run status changes, CLI sessions waiting for you,

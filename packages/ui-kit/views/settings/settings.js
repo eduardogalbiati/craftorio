@@ -18,8 +18,12 @@
 
 // Opens a section of the page (settings-markup.js: general, interface, notifications, agents, execution,
 // backlog, budget, oracle, data, advanced, about); 'phone', the old Phone gates tab, is in notifications.
+// #622 the section open, which lights its item in the Settings area's menu (navTab)
+let settingsSection = 'general';
 function showSettingsTab(name) {
   const tab = name === 'phone' ? 'notifications' : name;
+  settingsSection = tab;
+  if (typeof paintNav === 'function' && state.view === 'settings') paintNav();
   document.querySelectorAll('.settings-tab').forEach((b) => {
     const on = b.dataset.stab === tab;
     b.classList.toggle('active', on);
@@ -155,6 +159,9 @@ async function renderSettings() {
   window.EngineSettings.render($('#set-engine')); // this computer or a remote engine: settings-engine.js
   window.Findings?.renderList($('#set-findings-list'));
   document.querySelectorAll('[data-setting]').forEach((el) => (el.checked = !!state.settings[el.dataset.setting]));
+  // #606: the new import's switch only with Developer mode on (applyDeveloperMode follows the switch)
+  const importRow = document.querySelector('[data-testid="settings-new-project-import-row"]');
+  if (importRow) importRow.hidden = !(typeof developerMode === 'function' && developerMode());
   const platform = $('#set-backlog-platform');
   platform.innerHTML = Object.entries(window.BACKLOG_PLATFORMS || {}).map(([id, p]) => `<option value="${id}">${esc(p.label)}${p.soon ? t('settings.backlog.sync_soon') : ''}</option>`).join('');
   platform.value = state.settings.backlogPlatform || window.Platforms.DEFAULT_PLATFORM;
@@ -836,7 +843,8 @@ async function changeWorkspace() {
 let settingsWatching = false;
 registerView({
   id: 'settings',
-  nav: { label: 'Settings', order: 110, icon: window.Icons.icon('settings') },
+  nav: { label: 'Settings', area: 'settings', icon: window.Icons.icon('settings') },
+  navTab: () => settingsSection,
   markup: () => window.SettingsMarkup(),
   mount() {
     document.querySelectorAll('.settings-tab').forEach((b) => (b.onclick = () => showSettingsTab(b.dataset.stab)));

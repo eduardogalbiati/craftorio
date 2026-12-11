@@ -492,9 +492,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     } catch (e) {
       ({ status, error } = this.endOfError(e, current));
     }
-    await this.stopWorktreeProcesses('run end');
-    await this.finishWorktree(status);
-    this.finish(status, error);
+    const uiFiles = await this.closeWorktree(status);
+    this.finish(status, error, uiFiles);
   }
 
   stop() {
@@ -883,7 +882,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     return { runId: child.runId, finished, stop: () => child.stop(), pause: () => child.pause(), cancelPause: () => child.cancelPause() };
   }
 
-  finish(status, err) {
+  finish(status, err, uiFiles) {
     this.status = status;
     for (const a of this.approvals.values()) a.reject(new Error('Finished'));
     this.approvals.clear();
@@ -941,7 +940,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       sessions, ...this.prTextSummary?.(), // #612: PR/MR texts the engine could not set, said again at the end
     };
     // #225: result.md, the run's first artifact, written before the event that refreshes the lists
-    writeResultSummary(this.runDir, { ...summary, error: err?.message || null });
+    writeResultSummary(this.runDir, { ...summary, ui_files: uiFiles, error: err?.message || null });
     this.emitEvent('workflow.finished', {
       status, error: err?.message || null,
       ...missing,

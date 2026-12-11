@@ -18,6 +18,7 @@ const {
 } = require('@craftorio/shared/run-inputs');
 const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
+const { changedUiFiles } = require('../project-pages');
 const { MACHINE_STEP_TYPES } = require('./load');
 const { parsePrEvidence, parsePrFooter } = require('./pr-footer');
 
@@ -93,6 +94,8 @@ const methods = {
     // (#612: the cost told is a difference too)
     const footer = raw?.pr_footer == null ? null : parsePrFooter(raw.pr_footer);
     if (footer && (!footer.enabled || footer.text || footer.cost)) out.pr_footer = footer;
+    // #613: the project's `close_issues_at: release` (delivered issues kept open until the version goes up)
+    if (raw?.close_issues_at === 'release') out.close_issues_at = 'release';
     // #616: the project's evidence in the PR/MR body (on | text | off), only when it chose one
     const evidence = parsePrEvidence(raw?.pr_evidence);
     if (evidence) out.pr_evidence = evidence;
@@ -111,16 +114,30 @@ const methods = {
   },
 
   // After each agent step: the test command again (#81), and #148 the light path given up for good when
-  // the step's change touches a UI folder: `vars.light_path: full`, which the `light_path` filter reads
+  // the step's change touches a UI folder or (#576) a file a page loads: `vars.light_path: full`, which the filter reads
   // (recorded on the log event as `vars`, so a recovery's runStateFromEvents and a resume's spec restore it).
   decideAfterStep(stepId, output) {
     this.decideTestCommand(this.ctx.worktree_dir, undefined, stepId);
     if (!this.lightStart || this.ctx.vars.light_path === 'full' || !Array.isArray(output?.files_changed)) return;
-    const after = lightPath(this.inputs, this.ctx.vars, output.files_changed);
+    const after = lightPath(this.inputs, this.ctx.vars, output.files_changed, this.ctx.worktree_dir || undefined);
     if (after.light) return;
     const vars = { light_path: 'full' };
     Object.assign(this.ctx.vars, vars);
     this.emitEvent('log', { level: 'info', message: `back to the full path after step ${stepId}: ${after.reason.replace(/^full path: /, '')}`, vars });
+  },
+
+  // #576: the UI files of develop's change, read in the worktree, for result.md's "Screen not reviewed"
+  developUiFiles() {
+    return changedUiFiles(this.ctx.worktree_dir, this.ctx.steps?.develop?.output?.files_changed, this.inputs?.ui_folders);
+  },
+
+  // The end of the run's folder: the programs left in it stopped, #576 develop's UI files read while its pages
+  // are still there, then the folder removed or kept (run/checkout.js finishWorktree) → those UI files
+  async closeWorktree(status) {
+    await this.stopWorktreeProcesses('run end');
+    const uiFiles = this.developUiFiles();
+    await this.finishWorktree(status);
+    return uiFiles;
   },
 
   // The images attached to inputs (constructor's `attachments`): only the workflow's inputs, each

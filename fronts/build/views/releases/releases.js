@@ -757,7 +757,7 @@
 
   registerView({
     id: 'releases',
-    nav: { label: 'Releases', order: 47, group: 'build', title: 'What shipped and what the next release holds: checked by the release workflow, pushed only on your Ship', icon: window.Icons.icon('tag') },
+    nav: { label: 'Releases', area: 'build', title: 'What shipped and what the next release holds: checked by the release workflow, pushed only on your Ship', icon: window.Icons.icon('tag') },
     markup: () => `
       <section id="view-releases" class="view hidden">
         <div id="rel-body" class="rl-body"></div>

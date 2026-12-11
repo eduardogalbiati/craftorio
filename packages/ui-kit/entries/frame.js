@@ -15,6 +15,8 @@ const FrameEntry = {
   applyDeveloperMode,
   /** Shows or hides the Simulation checkboxes as Simulation mode says (Settings › Execution). */
   applySimulationMode,
+  /** Whether Developer mode is on (Settings › Execution, #215): the lab screens and the switches behind it (#606). */
+  developerMode,
   /** Whether a run this window follows is running. */
   isRunLive,
   /** Why a shortcut to the lab screen `view` is disabled: it names the screen and the switch (#215). */

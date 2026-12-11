@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
+const { openScreen: openMenuScreen } = require('../support/area-menu');
 const { demoProjectCard } = require('../support/run-screen');
 const { tableTexts } = require('../support/english-texts');
 const { groupOf, openRow } = require('../support/roadmap-row');
@@ -353,7 +354,7 @@ async function shownLabel(page, english, { prefix = false, tabCount = false } = 
 When('I open the Assign dialog for the backlog issue {string}', async ({ e2e }, title) => {
   const page = e2e.window;
   // the Issues tab (#404: was "Board") belongs to the Backlog screen: go there first (a scenario may start from the Roadmap)
-  await page.getByRole('navigation').getByRole('button', { name: /^Backlog(\s+\d+)?$/ }).click();
+  await openMenuScreen(page, 'Backlog');
   await page.getByRole('tab', { name: await shownLabel(page, 'Issues', { tabCount: true }) }).filter({ visible: true }).first().click();
   await page.getByRole('group', { name: await shownLabel(page, 'Board view') }).filter({ visible: true }).first()
     .getByRole('button', { name: await shownLabel(page, 'List') }).click();

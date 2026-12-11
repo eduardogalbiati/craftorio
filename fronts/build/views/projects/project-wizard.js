@@ -67,18 +67,17 @@
 // Channels: onboarding:start / create / analyze / retry (packages/engine/service/channels/onboarding.js),
 // architecture:estimate and seeds:estimate (what the analyses may cost), and for the review architecture:city / facts / report,
 // architecture:createIssue (never runNow), the backlog and api.createDiscoveryCard (an Inbox idea).
-// window.ProjectWizard = { analyzing(projectId), close, open }: #846 analyzing is true while that project's onboarding clones or analyses it (ACTIVE, from onboarding:changed); the Start drawer then refuses analyze-project.
+// #606: open() opens the new import (project-import.js) instead when its switch is on (ProjectImport.enabled(); open({ classic: true }) never), which uses fork and tray.
+// window.ProjectWizard = { analyzing(projectId), close, fork, open, tray }: #846 analyzing is true while that project's onboarding clones or analyses it (ACTIVE, from onboarding:changed); the Start drawer then refuses analyze-project.
 // Uses app.js globals (esc, t, showToast, errMsg), window.Actions and window.ProjectWizardCli.
 
 (function () {
   const M = window.OnboardingModel;
-  const JOBS = ['facts', 'profile', 'projectMap'];
+  const { CLONED, ONBOARDING_JOBS: JOBS } = M; // the statuses past the clone (the repository step goes on), the jobs
   const PAID = ['projectMap'];
   // mock-2's toggle: the registry's platforms with a CLI (#351: no platform literal outside the adapters)
   const providers = () => (window.Platforms?.PLATFORMS || []).filter((p) => p.cli).map((p) => p.id);
   const svg = (name) => window.Icons.icon(name); // #503: the kit's icons
-  // the engine's statuses past the clone: the repository step goes on to the analysis by itself
-  const CLONED = ['ready', 'analyzing', 'analyzed'];
   const ACTIVE = ['cloning', 'analyzing'];
 
   let root = null;
@@ -139,7 +138,7 @@
     spinner: SPINNER,
     states,
     statusText,
-    wizardOpen: () => !!cur && !root?.hidden, // #740: hidden while Settings › Agents & CLIs is open
+    wizardOpen: () => (!!cur && !root?.hidden) || !!window.ProjectImport?.isOpen?.(), // #740: hidden while Settings › Agents & CLIs is open; #606 the new import too
   });
   // #740: the gh / glab error, Open Setup → Settings › Agents & CLIs (project-wizard-cli.js)
   const { errorBlock, openSetup, titleOf } = window.ProjectWizardCli({ cur: () => cur, refresh: (checkAgain) => { tray.refresh(); if (checkAgain) loadAccounts(); }, render: () => render(), root: () => root });
@@ -229,7 +228,7 @@
 
   // mock-2's list under the field (#848, #103: project-wizard-repos.js)
   const repoUrl = (name) => `https://${(platformById(pickedProvider()) || platformById(window.Platforms?.DEFAULT_PLATFORM))?.host}/${name}`;
-  const { repoList } = window.ProjectWizardRepos({ cur: () => cur, pickedProvider: () => pickedProvider(), platformById, repoUrl });
+  const { repoList, typedRepo: typedText } = window.ProjectWizardRepos({ cur: () => cur, pickedProvider: () => pickedProvider(), platformById, repoUrl });
 
   // the badges and the list arrive after the step is drawn: only their own parts change (the caret stays)
   function refreshAccounts() {
@@ -258,13 +257,8 @@
     }));
   }
 
-  // the repository the import sends: the short form of the placeholder and of mock-2 (`acme/shop`, no scheme,
-  // no `@` or `:`) is the picked provider's https URL; a URL or a local folder stays as typed
-  const SHORT_REPO = /^[A-Za-z0-9_][\w.-]*(\/[\w.-]+)+$/;
-  const typedRepo = () => {
-    const repo = cur.model.repository.trim();
-    return SHORT_REPO.test(repo) ? repoUrl(repo.replace(/\.git$/, '')) : repo;
-  };
+  // the repository the import sends (project-wizard-repos.js: `acme/shop` as the provider's https URL)
+  const typedRepo = () => typedText(cur.model.repository);
 
   // mock-2's line under the fields: where the engine clones the repository (its rule, OnboardingModel.repoNameFromUrl)
   const cloneFolder = () => `<workspace>/repos/${M.repoNameFromUrl(typedRepo())}`; // i18n-ignore
@@ -721,7 +715,7 @@
     const folder = await api.pickFolder();
     if (!folder || !cur) return;
     const slashed = String(folder).replace(/\\/g, '/');
-    const url = `file://${slashed.startsWith('/') ? '' : '/'}${encodeURI(slashed)}`;
+    const url = localFolder.fileUrl(slashed);
     localFolder.inspect(url);
     toRepository({ repository: url, name: cur.model.name || slashed.split('/').filter(Boolean).pop() || '' });
   }
@@ -914,7 +908,8 @@
     else if (e.key === 'Enter' && e.target?.tagName === 'INPUT') next();
   }
 
-  function open({ projectId = null } = {}) {
+  function open({ projectId = null, classic = false } = {}) {
+    if (!classic && window.ProjectImport?.enabled?.()) return window.ProjectImport.open({ projectId }); // #606: the new import, behind its switch
     opener = document.activeElement || null;
     if (!root) {
       root = document.createElement('div');
@@ -988,7 +983,9 @@
   window.ProjectWizard = {
     analyzing: (projectId) => ACTIVE.includes(states.get(projectId)?.status),
     close,
+    fork: FORK_CALLS, // #606: the new import's fork offer and push warning (project-import.js)
     open,
+    tray: { name: (pid, name) => names.set(pid, name), refresh: () => tray.refresh() }, // #606: the new import names its project and hides the tray
   };
   window.Actions.register('openProjectWizard', (opts) => open(opts || {})); // Setup's First project step asks for it (setup.js)
 })();

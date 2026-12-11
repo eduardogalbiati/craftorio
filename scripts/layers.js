@@ -482,9 +482,10 @@ const MODULE_PATHS = {
   ],
   // #177: the UI review's checks and the text helpers they read, and the secret redaction of the findings,
   // move down to evidence (domains/evidence/ui-review-checks.js re-exports the engine's file); the test and UI
-  // file patterns (test-ids.js, a leaf on shared) too, so project and evidence require nothing of checks for them
+  // file patterns (test-ids.js, a leaf on shared, and project-pages.js on it) too, so project and evidence require nothing of checks for them
   evidence: [
     'domains/mockup/',
+    'engine/project-pages.js',
     'engine/redact-baseline.js',
     'engine/source-text.js',
     'engine/test-ids.js',
@@ -503,6 +504,7 @@ const MODULE_PATHS = {
     'engine/child-env.js',
     'engine/engine-git.js',
     'engine/machine-slot.js',
+    'engine/manifests.js',
     'engine/push-access.js',
     'engine/run/field-rules.js',
     'engine/simulation.js',
@@ -552,6 +554,7 @@ const MODULE_PATHS = {
     'engine/run/closing-issues.js',
     'engine/run/context-allowance.js',
     'engine/run/costs.js',
+    'engine/run/delivered-issues.js',
     'engine/run/gate-shape.js',
     'engine/run/gates.js',
     'engine/run/human-text.js',
@@ -564,6 +567,7 @@ const MODULE_PATHS = {
     'engine/run/pr-fix.js',
     'engine/run/pr-footer.js',
     'engine/run/pr-monitor-seed.js',
+    'engine/run/project-commands.js',
     'engine/run/rebase-guard.js',
     'engine/run/resume.js',
     'engine/run/schema-text.js',

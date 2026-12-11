@@ -72,6 +72,26 @@ test('#215 packaged app, Developer mode off, Findings button switch on: the butt
   assert.equal(buttonShown(o), false);
 });
 
+test('#622 the button drawn before the areas moves to Automation\'s Developer mode group once they are drawn', async () => {
+  const o = await loadFindings({ appInfo: { isPackaged: false }, settings: { developerMode: true } });
+  const add = (parent, tag, className, data = {}) => {
+    const el = o.document.createElement(tag);
+    el.className = className;
+    Object.assign(el.dataset, data);
+    parent.appendChild(el);
+    return el;
+  };
+  const menu = add(add(o.document.body, 'nav', 'sidebar'), 'div', 'sidebar-menu');
+  const button = () => o.document.querySelector('[data-testid="findings-button"]');
+  await o.sandbox.Findings.refresh();
+  assert.equal(button().parentNode === menu, true, 'no area drawn yet: the menu holds it');
+  const group = add(add(menu, 'div', 'area-list', { area: 'automation' }), 'div', 'nav-group', { group: 'developer' });
+  const items = add(group, 'div', 'nav-group-items');
+  await o.sandbox.Findings.refresh();
+  assert.equal(button().parentNode === items, true, 'in the Developer mode group, not in every area');
+  assert.equal(buttonShown(o), true);
+});
+
 test('#215 Developer mode off: Ctrl+Shift+F opens no Findings overlay', async () => {
   const o = await loadFindings({ appInfo: { isPackaged: false }, settings: { developerMode: false, findingsButton: true } });
   assert.equal(await pressShortcut(o), false);

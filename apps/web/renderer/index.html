@@ -45,6 +45,7 @@
   <link rel="stylesheet" href="../../../fronts/analyser/views/project/project.css" />
   <link rel="stylesheet" href="../../../fronts/build/views/artifacts/artifacts.css" />
   <link rel="stylesheet" href="../../../fronts/build/views/backlog/backlog.css" />
+  <link rel="stylesheet" href="../../../fronts/build/views/projects/project-import.css" />
   <link rel="stylesheet" href="../../../fronts/build/views/projects/project-wizard.css" />
   <link rel="stylesheet" href="../../../fronts/build/views/pulls/pulls-preview.css" />
   <link rel="stylesheet" href="../../../fronts/build/views/pulls/pulls.css" />
@@ -137,10 +138,30 @@
   <div id="release-banner"></div>
 
   <div class="shell">
-    <!-- ================= Sidebar ================= -->
-    <nav class="sidebar">
+    <!-- ================= The bar of areas (#622, view-registry.js draws the areas from nav-groups.js) ================= -->
+    <nav id="nav-rail" class="nav-rail" data-testid="nav-rail" aria-label="Areas" data-i18n-aria-label="nav.areas">
+      <div id="nav-rail-areas" class="nav-rail-areas"></div>
+      <!-- its foot: what appears and goes (the live runs) on top, the rest keeps its place -->
+      <div class="nav-rail-foot">
+        <button id="rail-runs" class="rail-btn hidden" type="button" data-testid="rail-runs" aria-label="Runs in progress" title="Runs in progress" data-i18n-aria-label="shell.runs_in_progress" data-i18n-title="shell.runs_in_progress"><span data-icon="circle-play"></span><span id="rail-runs-count" class="rail-count"></span></button>
+        <button id="rail-oracle" class="rail-btn" type="button" data-testid="rail-oracle" aria-label="Oracle" title="Oracle" data-i18n-aria-label="oracle.oracle_2" data-i18n-title="oracle.oracle_2"><span data-icon="chat"></span></button>
+        <span id="rail-slot-terminals"></span>
+        <button id="rail-notices" class="rail-btn" type="button" data-testid="rail-notices" aria-label="Notices" title="Notices" data-i18n-aria-label="nav.notices" data-i18n-title="nav.notices" aria-controls="notification-center"><span data-icon="bell"></span><span id="rail-notices-count" class="rail-count hidden"></span></button>
+        <span id="rail-slot-settings"></span>
+      </div>
+    </nav>
+    <!-- ================= The chosen area's menu ================= -->
+    <nav class="sidebar" data-testid="area-menu" aria-label="Home" data-i18n-aria-label="nav.area.home">
+      <div class="area-menu-head">
+        <h2 id="area-menu-title" class="area-menu-title"></h2>
+        <!-- #622 the project of Plan, Build and Understand: one, shared (current-project.js) -->
+        <div id="area-project" class="area-project hidden">
+          <button id="project-selector" class="project-selector" type="button" data-testid="project-selector" aria-haspopup="listbox" aria-expanded="false" aria-controls="project-listbox"><span class="project-selector-name"></span><span data-icon="chevron-down"></span></button>
+          <div id="project-listbox" class="project-listbox hidden" role="listbox" aria-label="Projects" data-i18n-aria-label="nav.area.projects"></div>
+        </div>
+      </div>
       <!-- #411 the menu (view-registry.js fills it) is the only part that scrolls -->
-      <div class="sidebar-menu" data-testid="sidebar-menu"></div>
+      <div id="sidebar-menu" class="sidebar-menu" data-testid="sidebar-menu"></div>
       <!-- #411 the footer, pinned to the bottom: Keeping awake, the Run item and the runs -->
       <div class="sidebar-footer" data-testid="sidebar-footer">
         <!-- Keep awake (#162, keep-awake.js): shown while the computer is kept from sleeping -->
@@ -556,6 +577,8 @@
   <script src="../../../fronts/build/views/backlog/backlog.js"></script>
   <script src="../../../fronts/build/views/backlog/backlog-po-settings.js"></script>
   <script src="../../../fronts/build/views/backlog/backlog-po.js"></script>
+  <script src="../../../fronts/build/views/projects/project-import-screens.js"></script>
+  <script src="../../../fronts/build/views/projects/project-import.js"></script>
   <script src="../../../fronts/build/views/projects/project-remove.js"></script>
   <script src="../../../fronts/build/views/projects/project-triggers.js"></script>
   <script src="../../../fronts/build/views/projects/project-wizard-activity.js"></script>

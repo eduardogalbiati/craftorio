@@ -175,9 +175,16 @@ const compactTags = (tags, category, name, inputs) => (Array.isArray(tags) ? tag
 // The agents keep their per-workflow dedupe: a skills or capabilities `as <agent>` names an agent of the same workflow.
 const stem = (file) => String(file || '').replace(/\.ya?ml$/, '');
 const shorter = (value, ref) => (JSON.stringify(ref).length < JSON.stringify(value).length ? ref : value);
-function dedupeInputs(list) {
+// Nor a step an earlier workflow of the list already gave under the same id (#613: release.yaml's waits and gates, #619:
+// the E2E suite step on every workflow that changes code, pushed the list over MAX_CHARS again; the code workflows share
+// their gates, scans and checks step for step): it reads `{"as":"<workflow>"}` too, only when shorter. After
+// compactSteps: what is compared is what the list shows. Only a step with its own `next`: one without it goes on to the
+// following step, which the other workflow may not share. `field`: 'inputs' or 'steps'.
+const repeats = (field, value) => field !== 'steps' || value.next != null;
+function dedupeAcross(list, field) {
   const seen = new Map();
-  return list.map((w) => (w.inputs ? { ...w, inputs: Object.fromEntries(Object.entries(w.inputs).map(([k, v]) => {
+  return list.map((w) => (w[field] ? { ...w, [field]: Object.fromEntries(Object.entries(w[field]).map(([k, v]) => {
+    if (!repeats(field, v)) return [k, v];
     const key = `${k}=${JSON.stringify(v)}`;
     if (seen.has(key)) return [k, shorter(v, { as: seen.get(key) })];
     seen.set(key, stem(w.file));
@@ -193,7 +200,7 @@ function supervisorTools(ctx) {
   return [
     {
       name: 'list_workflows',
-      description: 'The workflows of the workspace: file, name, description, inputs, agents (provider, model, skills, capabilities) and steps (a next of "self" is the step itself; an input {"as":"<workflow>"} is that earlier workflow\'s same input).',
+      description: 'The workflows of the workspace: file, name, description, inputs, agents (provider, model, skills, capabilities) and steps (a next of "self" is the step itself; an input or a step {"as":"<workflow>"} is that earlier workflow\'s same input or step).',
       inputSchema: obj(),
       // The fields the description names, not the screen's extras (builderProblems alone is a fifth of
       // the payload): the whole list must stay under MAX_CHARS, or clip() cuts the JSON mid-string.
@@ -224,9 +231,9 @@ function supervisorTools(ctx) {
       // pushed them over again): read_workflow has it.
       // Nor an empty outputs map (#438: the gate-text skill on the agents pushed them over again): a workflow with no
       // outputs reads the same without the field.
-      // Nor an input an earlier workflow already gave (#598): `{"as":"<workflow>"}`.
-      run: () => JSON.stringify(dedupeInputs(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
-        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })))),
+      // Nor an input (#598) or a step (#613, #619) an earlier workflow already gave: `{"as":"<workflow>"}`.
+      run: () => JSON.stringify(dedupeAcross(dedupeAcross(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
+        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'refuse', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })), 'inputs'), 'steps')),
     },
     {
       name: 'read_workflow',

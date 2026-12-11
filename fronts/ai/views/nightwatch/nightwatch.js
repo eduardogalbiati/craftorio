@@ -546,7 +546,7 @@
   registerView({
     id: 'nightwatch',
     // #634: in the Monitor group, after Errors
-    nav: { label: 'Night watch', group: 'monitor', order: 105, title: 'Night watch: what the Oracle may do while you are away, and how each night went', icon: window.Icons.icon('moon') },
+    nav: { label: 'Night watch', area: 'automation', title: 'Night watch: what the Oracle may do while you are away, and how each night went', icon: window.Icons.icon('moon') },
     markup: () => `
       <section id="view-nightwatch" class="view hidden">
         <div class="page-head">

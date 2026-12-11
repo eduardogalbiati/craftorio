@@ -124,7 +124,7 @@ async function saveSkill(e) {
 
 registerView({
   id: 'skills',
-  nav: { label: 'Skills', order: 80, group: 'ai', icon: window.Icons.icon('zap') },
+  nav: { label: 'Skills', area: 'automation', icon: window.Icons.icon('zap') },
   markup: () => `
       <section id="view-skills" class="view hidden">
         <div class="page-head">

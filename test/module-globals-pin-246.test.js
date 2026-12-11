@@ -31,24 +31,24 @@ const PAGE_GLOBALS = {
   },
   'shell/frame': {
     function: ['agentLabel', 'applyDeveloperMode', 'applyRunEvent', 'applySimulationMode', 'developerMode',
-      'drawInto', 'finishedPause', 'getTurn', 'hydrateRun', 'init', 'initAccount', 'initKeepAwake',
-      'initNotificationCenter', 'initNotifications', 'isLabView', 'isRunLive', 'keepAwakeAvailable',
+      'drawInto', 'drawItems', 'drawNav', 'finishedPause', 'getTurn', 'groupBox', 'hydrateRun', 'init', 'initAccount', 'initKeepAwake',
+      'initNotificationCenter', 'initNotifications', 'isLabView', 'isRunLive', 'itemLabel', 'keepAwakeAvailable',
       'keepDrawnInto', 'labHiddenReason', 'labScreenBlocked', 'labShown', 'liveRuns', 'loadActiveRuns',
-      'markupOf', 'navGroupBox', 'navKey', 'navNext', 'navText', 'navigatingDrop', 'ncAgo', 'newRunView',
+      'markupOf', 'navKey', 'navText', 'navigatingDrop', 'ncAgo', 'newRunView',
       'nodesOf', 'notificationDestination', 'onEvent', 'onPauseEvent', 'onSupervisorDecision', 'openGateOf',
-      'openNextGate', 'openNotification', 'openNotificationTarget', 'openPastRun', 'openSaveAfterAccept',
-      'orch', 'paintLabNav', 'paintNav', 'parsedNodes', 'pendingGates', 'pruneRuns', 'redrawMarkup',
+      'openArea', 'openNavItem', 'openNextGate', 'openNotification', 'openNotificationTarget', 'openPastRun', 'openSaveAfterAccept',
+      'orch', 'paintLabNav', 'paintNav', 'parsedNodes', 'pendingGates', 'pruneRuns', 'railButton', 'railKeys', 'redrawMarkup',
       'reduceEvent', 'refreshKeepAwake', 'refreshUnpushed', 'refreshWorkflowsAcceptance', 'registerView',
       'relabelNav', 'render', 'renderAccount', 'renderHeader', 'renderKeepAwake', 'renderNotificationCount',
       'renderNotificationPanel', 'renderTicking', 'renderWorkspacePaths', 'repaintNodes',
       'reportNotifyContext', 'runEventEffects', 'runInfo', 'runSessionStatus', 'runStepNames',
       'runningElsewhere', 'scheduleActiveSync', 'scheduleRender', 'selectRun', 'selectedView', 'setKeepAwake',
-      'setRunView', 'showGateToast', 'showRun', 'showView', 'shownRunId', 'signIn', 'simulationMode',
+      'setRunView', 'showArea', 'showGateToast', 'showRun', 'showView', 'shownRunId', 'signIn', 'simulationMode',
       'statusLabel', 'takeSnapshot', 'toggleNotificationCenter', 'totals', 'upgradedTail', 'viewAvailable',
       'viewOf', 'wantsSimulation'],
     object: ['ARTIFACT_EVENTS', 'CATEGORIES', 'LABELLED', 'NO_RUN', 'PROJECT_REFRESH_EVENTS',
       'RUN_EVENT_REDUCERS', 'RUN_ROW_EVENTS', 'ViewRegistry', 'drawnMarkups', 'hydrating', 'keepAwake',
-      'navGroupBoxes', 'notificationCenter', 'state', 'viewRegistry'],
+      'nav', 'notificationCenter', 'state', 'viewRegistry'],
     string: ['LAB_BADGE', 'RUN_VIEW_KEY', 'USAGE_SCOPE_KEY'],
   },
   'base/run-kit': {
@@ -146,13 +146,16 @@ const page = () => {
 // 827 with Question (#591: the UI kit's question component);
 // 828 with SecurityFindingState (#597: the finding rules the Security tab and the project grades share);
 // 829 with OracleReadyAnswers (#602: the Oracle's ready answers beside a question);
-// 831 with ProjectBranches and renderHotfixBranches (#611: packages/shared/project-branches.js, the Start panel's hotfix note)
-test('#246 the whole page runs without errors and adds 831 globals to the window', () => {
+// 831 with ProjectBranches and renderHotfixBranches (#611: packages/shared/project-branches.js, the Start panel's hotfix note);
+// 833 with ProjectImport and ProjectImportScreens (#606: the full-screen project import, behind its switch)
+// 840 with the bar of areas and their menu (#622: view-registry.js draws them, navGroupBox gone);
+// 841 with paintNoProject (#622: the project page's state with no project chosen)
+test('#246 the whole page runs without errors and adds 841 globals to the window', () => {
   const full = page();
   assert.equal(full.errors.length, 0, full.errors.map((e) => `${e.script}: ${e.message}`).join('\n'));
   const before = new Set(Object.keys(loadApp({ only: () => false }).sandbox));
   const added = Object.keys(full.sandbox).filter((k) => !before.has(k));
-  assert.equal(added.length, 831);
+  assert.equal(added.length, 841);
 });
 
 for (const [mod, byType] of Object.entries(PAGE_GLOBALS)) {
