@@ -10,7 +10,9 @@ night (owner decisions of 2026-10-31 and 2026-12-07).
   `CRAFTORIO_TEST_SHARD`), `ui-screenshots` (every view under Electron, in 2 parts; Linux and Windows) and `e2e`
   (below). It plans per PR: Ubuntu and Windows, macOS too when the PR touches a
   platform-sensitive path (worktrees, processes, terminals, packaging, dependencies, CI) or has the
-  `ci:macos` label (from the next push). A docs-only PR
+  `ci:macos` label (from the next push). A PR from a branch of this repository itself (its own runs; not a fork's
+  nor a bot's) runs on Ubuntu alone, with Windows too under the `ci:windows` label; its `ci/tested` status says
+  "(Linux only)", so a release still tests the other systems. A docs-only PR
   (`.md` files other than `AGENTS.md`, `CLAUDE.md`, `docs/agents/`, `skills/`, `docs/screens/` and `docs/features/`,
   which the tests read) runs no
   tests. A new push to a PR cancels the previous run. The `test` check is green only when every

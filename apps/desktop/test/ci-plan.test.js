@@ -1,7 +1,7 @@
 // scripts/ci-plan.js: which runners CI uses per event, and when preview/deploy may skip the tests.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planOs, alreadyTested, testedStatus, testedStatusBody } = require('../../../scripts/ci-plan');
+const { planOs, ownPr, alreadyTested, testedStatus, testedStatusBody } = require('../../../scripts/ci-plan');
 
 test('planOs: a PR runs on ubuntu and windows, not macOS', () => {
   assert.deepEqual(planOs({ event: 'pull_request', files: ['packages/engine/engine/workflow.js', 'test/engine.test.js'] }),
@@ -114,4 +114,29 @@ test('a PR merged with the tree its CI tested skips the tests; merged after main
   assert.equal(alreadyTested({ testConclusion: tested.state, tree: 'd'.repeat(40), testedTree: tested.tree }), false);
   const unmarked = testedStatus([]);
   assert.equal(alreadyTested({ testConclusion: unmarked.state, tree: 'c'.repeat(40), testedTree: unmarked.tree }), false);
+});
+
+// owner, 2026-12-11: this repository's own pull requests (its runs) test on Linux, so several at once end in minutes
+test('planOs: a PR of this repository runs on ubuntu alone; ci:windows and a sensitive path bring the others', () => {
+  const files = ['packages/engine/engine/workflow.js'];
+  assert.deepEqual(planOs({ event: 'pull_request', files, own: true }), ['ubuntu-latest']);
+  assert.deepEqual(planOs({ event: 'pull_request', files, own: true, labels: ['ci:windows'] }), ['ubuntu-latest', 'windows-latest']);
+  assert.deepEqual(planOs({ event: 'pull_request', files: [...files, 'package-lock.json'], own: true }), ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+});
+
+test('ownPr: a branch of this repository opened by a person; not a fork, not a bot', () => {
+  const pr = (full_name, type = 'User') => ({ head: { repo: { full_name } }, user: { type } });
+  assert.equal(ownPr(pr('a/b'), 'a/b'), true);
+  assert.equal(ownPr(pr('c/b'), 'a/b'), false);
+  assert.equal(ownPr(pr('a/b', 'Bot'), 'a/b'), false);
+  assert.equal(ownPr({ head: { repo: null }, user: { type: 'User' } }, 'a/b'), false);
+});
+
+test('a PR tested on Linux alone skips the tests of a Linux runner only', () => {
+  const tree = 'e'.repeat(40);
+  const s = testedStatus([testedStatusBody('success', tree, ['ubuntu-latest'])]);
+  assert.equal(s.linuxOnly, true);
+  const skip = (runnerOs) => alreadyTested({ testConclusion: s.state, tree, testedTree: s.tree, linuxOnly: s.linuxOnly, runnerOs });
+  assert.deepEqual(['Linux', 'Windows', 'macOS'].map(skip), [true, false, false]);
+  assert.equal(testedStatus([testedStatusBody('success', tree, ['ubuntu-latest', 'windows-latest'])]).linuxOnly, undefined);
 });

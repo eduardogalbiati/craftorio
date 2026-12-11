@@ -326,4 +326,5 @@ jobs:
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_OS: ${{ needs.plan.outputs.os }}   # Linux alone is written on the status: a release still tests the others
         run: node scripts/ci-plan.js report "${{ github.event.pull_request.head.sha }}" "${{ github.sha }}" "${{ steps.verdict.outcome == 'success' && 'success' || 'failure' }}"
