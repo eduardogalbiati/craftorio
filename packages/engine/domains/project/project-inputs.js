@@ -3,7 +3,8 @@
 // files (go.mod → go, pom.xml / build.gradle → java, *.csproj / *.sln → csharp, Cargo.toml → rust,
 // pyproject.toml / requirements.txt / setup.py → python, package.json → js). Every language found,
 // main one first, in that order (so a tooling package.json does not hide the real language), as
-// one comma-separated value ("rust,js", #340: the `language` input takes several); and its local
+// one comma-separated value ("rust,js", #340: the `language` input takes several; #575: with none at the root,
+// the subfolders' one level down, as the test commands are found); and its local
 // branches with the default one (origin's HEAD, else main / master, else the checked-out branch)
 // for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust]`).
 // #579 the one answer to "which branch does this project work on" and "which platform is it on":
@@ -17,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { execGit } = require('../workspace/workspace');
 const { platformOfRepoUrl, projectPlatform } = require('@craftorio/shared/platforms');
+const { projectSubfolders } = require('./npm-workspaces');
 
 const LANGUAGES = [
   ['go', (names) => names.includes('go.mod')],
@@ -35,7 +37,10 @@ const LANGUAGES = [
 function detectLanguage(folder) {
   let names;
   try { names = fs.readdirSync(folder); } catch { return null; }
-  return LANGUAGES.filter(([, has]) => has(names)).map(([lang]) => lang).join(',') || null;
+  const found = LANGUAGES.filter(([, has]) => has(names));
+  // #575: nothing at the root: the subfolders one level down (Go in backend/, React in web/ → "go,js")
+  const below = found.length ? [] : projectSubfolders(folder).flatMap((sub) => { try { return fs.readdirSync(path.join(folder, sub)); } catch { return []; } });
+  return (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',') || null;
 }
 
 const BRANCHES_ARGS = ['for-each-ref', '--format=%(refname:short)', 'refs/heads'];

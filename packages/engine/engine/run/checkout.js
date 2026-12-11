@@ -146,9 +146,9 @@ function readyLines(w, nm) {
 
 const linkedToCache = (w) => !!w?.entry && ['hit', 'linked', 'miss'].includes(w.status);
 
-// The agents' guide lines of the worktree's deps-cache result `w`: linked to the cache, or to install by hand;
-// #510: one per subproject (`w.subprojects`), each linked or not on its own (a yarn workspaces one is not cached)
+// The agents' guide lines of deps-cache result `w`: cache link or install by hand, #510 per subproject, #575 a Python .venv
 function worktreeDepsLines(w) {
+  if (w?.manager === 'pip' || w?.python) return depsCache.pythonDepsLines(w, worktreeDepsLines);
   if (w?.subprojects) {
     return w.subprojects.flatMap((s) => (linkedToCache(s)
       ? readyLines(s, `${s.dir}/node_modules`)

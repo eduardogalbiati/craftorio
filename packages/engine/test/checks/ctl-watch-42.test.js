@@ -16,7 +16,7 @@ const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const CTL_JS = path.join(ROOT, 'scripts', 'ctl.js');
 const BINARY = path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'native', 'target'), 'release', process.platform === 'win32' ? 'craftorio-ctl.exe' : 'craftorio-ctl');
 const hasCargo = () => spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0;
-const SKIP_RUST = !process.env.CI && !hasCargo() ? 'cargo is not installed: craftorio-ctl\'s cases are skipped (CI runs them)' : false;
+const SKIP_RUST = !process.env.GITHUB_ACTIONS && !hasCargo() ? 'cargo is not installed: craftorio-ctl\'s cases are skipped (CI runs them)' : false;
 
 let built = null;
 function rustBinary() {

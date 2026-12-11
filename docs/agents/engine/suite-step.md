@@ -5,9 +5,8 @@ The orchestrator runs the project's whole test suite (`type: suite`, #177): comm
 - A **suite step** (`type: suite`, no agent, #177; `runSuiteStep` → `packages/engine/engine/suite-step.js`): the
   project's whole test suite, once per visit, run by the orchestrator instead of an agent (an agent
   running it kept its turn and its 100k+ context open for minutes, several times per run).
-  `command` (template; empty → `detectTestCommand` from the worktree's files: package.json's test
-  script → `npm test`, go.mod, pom.xml/mvnw, build.gradle/gradlew, *.sln/*.csproj, pyproject.toml…),
-  `timeout` (#570: none by default, [suite-stall.md](suite-stall.md)). It runs in the worktree with the agents' environment, its whole output in
+  `command` (template; empty or the joined default → every command `test-commands.js` finds, #575,
+  each run in its folder as one round, `commands` naming them; a typed one as it is; `CI=true`), `timeout` (#570: none by default, [suite-stall.md](suite-stall.md)). It runs in the worktree with the agents' environment, its whole output in
   `<run_dir>/logs/suite-<visit>.log` (`file.saved`), announced before the first line by a
   `step.log { step_id, path, command }` event (#465: path relative to the run folder; `base: true`
   for the base check's `-base.log`; the `check` and `screenshots` steps emit it too, for

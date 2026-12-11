@@ -36,7 +36,7 @@ const SERVERS = [
   { label: 'supervisor-mcp.js (Node)', command: () => ({ file: process.execPath, args: [SCRIPT] }) },
   {
     label: 'craftorio-mcp (Rust binary)',
-    skip: !process.env.CI && !hasCargo() ? 'cargo is not installed: the Rust MCP server\'s cases are skipped (CI runs them)' : false,
+    skip: !process.env.GITHUB_ACTIONS && !hasCargo() ? 'cargo is not installed: the Rust MCP server\'s cases are skipped (CI runs them)' : false,
     command: () => {
       const b = buildBinary();
       if (b.error) throw new Error(b.error);

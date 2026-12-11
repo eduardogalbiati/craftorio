@@ -209,6 +209,33 @@ test('#575 runSuite: a command the person typed wins over every detected one', a
   assert.equal(out.status, 'pass');
 });
 
+test('#575 runSuite: the joined default line runs each of its commands in its own folder', async (t) => {
+  const { runSuite, joinTestCommands, detectTestCommands } = suiteStep();
+  const cwd = projectDir(t, goAndReactInSubfolders());
+  const runDir = tmp(t);
+  const line = joinTestCommands(detectTestCommands(cwd));
+  const { run, calls } = recorder(({ command }) => ({ code: 0, text: /go test/.test(command) ? 'ok  \texample.com/api\t0.01s\n' : 'ℹ pass 3\nℹ fail 0\n' }));
+  const out = await runSuite({ command: line, cwd, runDir, round: 1, run });
+  assert.deepEqual(calls.map((c) => path.relative(cwd, c.cwd).split(path.sep).join('/')).sort(), ['backend', 'web']);
+  assert.equal(calls.some((c) => /&&/.test(c.command)), false, calls.map((c) => c.command).join(' | '));
+  assert.deepEqual(out.commands.map((c) => folderOf(c.folder)).sort(), ['backend', 'web']);
+  assert.equal(out.status, 'pass');
+});
+
+test('#575 runSuite: a part of the joined default the person kept runs only that part', async (t) => {
+  const { runSuite } = suiteStep();
+  const cwd = projectDir(t, goAndReactInSubfolders());
+  const runDir = tmp(t);
+  const { run, calls } = recorder(() => ({ code: 0, text: 'ℹ pass 3\nℹ fail 0\n' }));
+  const out = await runSuite({ command: '(cd web && npm test)', cwd, runDir, round: 1, run });
+  assert.equal(calls.some((c) => /go test/.test(c.command)), false, calls.map((c) => c.command).join(' | '));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cwd, path.resolve(cwd, 'web'));
+  assert.match(calls[0].command, /npm test/);
+  assert.deepEqual((out.commands || [{ folder: 'web' }]).map((c) => folderOf(c.folder)), ['web']);
+  assert.equal(out.status, 'pass');
+});
+
 test('#575 runSuite: a project with one command runs it once at the root, as today', async (t) => {
   const { runSuite } = suiteStep();
   const cwd = projectDir(t, REACT);

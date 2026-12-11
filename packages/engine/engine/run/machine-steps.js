@@ -163,11 +163,11 @@ const methods = {
   },
 
   // The whole-suite command of the run (its first suite step's, else the one the worktree's files
-  // give), '' when none: what `full_suite: warn` compares an agent's commands with.
+  // give, #575 every one found as one line), '' when none: what `full_suite: warn` compares an agent's commands with.
   suiteCommand() {
     const s = this.wf.steps.find((x) => x.type === 'suite');
     const cmd = s?.command ? render(String(s.command), this.ctx).trim() : '';
-    return cmd || suiteStep.detectTestCommand(this.ctx.worktree_dir) || '';
+    return cmd || suiteStep.joinTestCommands(suiteStep.detectTestCommands(this.ctx.worktree_dir)) || '';
   },
 
   // #455: one whole suite at a time on the machine (suite-slot.js); also #495's whole suite on the base

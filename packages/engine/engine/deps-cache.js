@@ -48,7 +48,8 @@
 // folder, one level down (subprojects), as one result naming each lockfile.
 // Not cached yet (documented, agents install as before): yarn/pnpm workspaces and `link:`
 // dependencies (their links point into one worktree), and the other languages' lockfiles
-// (poetry.lock, uv.lock, requirements*.txt, go.sum, Gemfile.lock): see NOT_CACHED.
+// (poetry.lock, uv.lock, requirements*.txt, go.sum, Gemfile.lock): see NOT_CACHED. #575: a Python project
+// (the root, else a subfolder) still gets its dependencies, in the checkout's own .venv (python-deps.js, ensureProjectDeps).
 // #166: installs run without scripts by default; the packages of an npm lock whose install script the owner
 // allowed (ensureDeps' `allowScript`, security/install-scripts.json) are rebuilt with their scripts after
 // the install (`npm rebuild <name@version> --ignore-scripts=false`), their name@version in the key's
@@ -63,11 +64,12 @@ const crypto = require('crypto');
 const { killTree, OWN_GROUP, resolveCommand } = require('./providers');
 const { samePath: platformSamePath } = require('../domains/machine/platform-paths');
 const { lockEntries } = require('../domains/project/lock-entries');
-const { subfolders, workspaceFolders } = require('../domains/project/npm-workspaces');
+const { subfolders, workspaceFolders } = require('./project-folders');
 const { runShim } = require('../domains/machine/shell');
 const { childEnv: allowlistedEnv } = require('./child-env');
 const { AGENT_ENV } = require('./capabilities');
 const { engineGitEnv, withSafeGit } = require('./engine-git');
+const { ensurePythonDeps, pythonDepsLines } = require('./python-deps'); // #575, pythonDepsLines for checkout.js
 
 // First match wins (npm uses npm-shrinkwrap.json over package-lock.json)
 const MANAGERS = [
@@ -604,21 +606,26 @@ async function moveIntoCache(nm, entry, key, workDir, d) {
 // gate on every round (`commitLeftoverTests`) and an agent's `git add -A` would commit the link.
 // `node_modules` (no slash) goes into the repository's own exclude file (`git rev-parse --git-path
 // info/exclude`: the app's clone, shared by its worktrees; never the project's tracked files), once.
+// #575: `name` .venv for a Python project's virtual environment (python-deps.js)
 const DEPS_EXCLUDE = 'node_modules';
-function excludeDepsLink(workDir, log = () => {}) {
+const EXCLUDE_WHY = {
+  [DEPS_EXCLUDE]: 'the dependency cache links node_modules into each worktree (a link: "node_modules/" does not match it)',
+  '.venv': 'each checkout installs its Python dependencies in its own .venv',
+};
+function excludeDepsLink(workDir, log = () => {}, name = DEPS_EXCLUDE) {
   try {
     const { execFileSync } = require('child_process');
     const rel = execFileSync('git', withSafeGit(['rev-parse', '--git-path', 'info/exclude']), { env: engineGitEnv(), cwd: workDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
     if (!rel) return false;
     const file = path.resolve(workDir, rel);
     const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (text.split(/\r?\n/).some((l) => l.trim() === DEPS_EXCLUDE || l.trim() === '/' + DEPS_EXCLUDE)) return false;
+    if (text.split(/\r?\n/).some((l) => l.trim() === name || l.trim() === '/' + name)) return false;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, (text && !text.endsWith('\n') ? '\n' : '') + '# Craftorio: the dependency cache links node_modules into each worktree (a link: "node_modules/" does not match it)\n' + DEPS_EXCLUDE + '\n');
+    fs.appendFileSync(file, (text && !text.endsWith('\n') ? '\n' : '') + '# Craftorio: ' + (EXCLUDE_WHY[name] || 'installed dependencies') + '\n' + name + '\n');
     return true;
   } catch (e) {
     if (e && e.status !== undefined) return false; // not a git repository
-    log('warn', 'dependency cache: could not add node_modules to the repository\'s exclude file (' + (e && e.message) + '); git may list the link as untracked');
+    log('warn', 'dependency cache: could not add ' + name + ' to the repository\'s exclude file (' + (e && e.message) + '); git may list it as untracked');
     return false;
   }
 }
@@ -693,6 +700,26 @@ async function ensureSubprojects(opts) {
     scripts_blocked: [...new Set(results.flatMap((r) => r.scripts_blocked || []))].sort(),
     subprojects: results,
   };
+}
+
+// #575: Node's dependencies (ensureDeps), then the Python projects' own .venv (python-deps.js): a Python-only
+// folder's result is the Python one (status local / linked / failed, manager pip); next to a Node project it is in
+// `python`, a failed install said in the log (the suite then says which modules are missing). Exported as ensureDeps.
+async function ensureProjectDeps(opts) {
+  const node = await ensureDeps(opts);
+  const previous = opts.previous?.manager === 'pip' ? opts.previous : opts.previous?.python;
+  const log = opts.log || (() => {});
+  const py = opts.workDir && fs.existsSync(opts.workDir) ? await ensurePythonDeps({
+    workDir: opts.workDir, run: opts.run || runCommand, env: opts.env, passthrough: opts.passthrough, signal: opts.signal, previous, log,
+    exclude: (name) => excludeDepsLink(opts.workDir, log, name),
+  }) : null;
+  if (!py) return node;
+  if (node.status === 'none' || (node.status === 'not_cached' && !node.manager)) return py;
+  // the same Node and Python results as before: `previous` itself, so the run says nothing again (checkout.js prepareDeps)
+  const samePy = py === previous || (py.status === 'linked' && previous?.status !== 'failed' && py.key === previous?.key);
+  if (opts.previous && node === opts.previous && samePy) return opts.previous;
+  if (py.status === 'failed' && py !== previous) log('warn', `python dependencies (${py.lockfile}): not ready: ${py.reason}`);
+  return { ...node, python: py };
 }
 
 async function ensureDeps({ workDir, cacheDir, project, env, signal, previous = null, log = () => {}, run = runCommand, waitMs = LOCK_WAIT_MS, ignoreScripts = true, allowScript = /** @type {((name: string, version: string) => boolean) | null} */ (null), passthrough = [] }) {
@@ -910,7 +937,7 @@ module.exports = {
   clearNodeModules,
   detect,
   dirBytes,
-  ensureDeps,
+  ensureDeps: ensureProjectDeps,
   entryUsable,
   excludeDepsLink,
   installArgs,
@@ -926,6 +953,7 @@ module.exports = {
   NOT_CACHED,
   projectSlug,
   pruneDepsCache,
+  pythonDepsLines,
   runCommand,
   subprojects,
   treeStamp,
