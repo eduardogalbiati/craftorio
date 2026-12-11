@@ -754,6 +754,8 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     ({ measure, tooLong, list } = narrowToFiles(out, { files, mock, coverage, cwd, testWorkers, platform, log }));
   }
   const wrap = (cmd) => (mock ? cmd : cargoNoFailFast(withWorkers(coverage ? coverageCommand(cmd, cwd) : cmd, testWorkers)));
+  // #601: the command as given or proposed, before the engine's wrapping (the probe reports this one)
+  out.step_command = stepCommand;
   out.command = wrap(out.command);
   // #233: a files round's command already names its files (filteredCommand cannot filter it again): the
   // base check filters the step's whole command, wrapped as a whole round's
