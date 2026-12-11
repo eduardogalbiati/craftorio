@@ -319,6 +319,8 @@ const CHECKED = [
   'packages/engine/service/channels/nightwatch.js',
   'packages/engine/service/channels/roadmap.js',
   'packages/engine/service/groups.js',
+  'packages/engine/service/project-onboarding-deep-analysis.js',
+  'packages/engine/service/project-onboarding-e2e.js',
   'packages/engine/service/project-onboarding-log.js',
   'packages/engine/service/project-onboarding-push.js',
   'packages/engine/service/project-onboarding-readings.js',

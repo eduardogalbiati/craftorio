@@ -24,7 +24,8 @@
 // #741: `onboarding: { step, picks, finished }`, the new-project wizard's state (service/areas/project-onboarding.js).
 // #599: readProject's `active`: false while the onboarding is not finished (no run, roadmap or trigger starts on it),
 // true once finished, without an onboarding and with `keptActive` (keepProjectsActive: the projects that existed when
-// this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js).
+// this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js);
+// #600: `deepAnalysis`, the deep analysis after "Activate" (service/project-onboarding-deep-analysis.js).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readPush).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
@@ -573,6 +574,25 @@ function cleanOnboarding(v) {
 function patchOnboarding(next, patch) {
   if (patch.onboarding !== undefined) next.onboarding = cleanOnboarding(patch.onboarding);
   if (patch.importReadings !== undefined) next.importReadings = cleanImportReadings(patch.importReadings);
+  if (patch.deepAnalysis !== undefined) next.deepAnalysis = cleanDeepAnalysis(patch.deepAnalysis);
+}
+
+const DEEP_STATUSES = ['waiting', 'running', 'ready', 'failed'];
+
+// #600: the deep analysis after "Activate", { status, endedAt?, head? (the clone's HEAD at its end), analyses: { <id>: { status, attention?, error?, code? } } }; null: none
+function cleanDeepAnalysis(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const analyses = {};
+  for (const [id, a] of Object.entries(v.analyses && typeof v.analyses === 'object' ? v.analyses : {})) {
+    if (!DEEP_STATUSES.includes(a?.status)) continue;
+    analyses[id] = {
+      status: a.status,
+      ...(Number.isFinite(a.attention) ? { attention: a.attention } : {}),
+      ...(a.error != null ? { error: String(a.error).slice(0, 2000) } : {}),
+      ...(a.code != null ? { code: String(a.code) } : {}),
+    };
+  }
+  return { status: DEEP_STATUSES.includes(v.status) ? v.status : 'waiting', ...(v.endedAt ? { endedAt: String(v.endedAt) } : {}), ...(v.head ? { head: String(v.head).slice(0, 64) } : {}), analyses };
 }
 
 // #599: the import's readings done, { <reading id>: { status: 'done', facts: [{ key, value, where }] } }; null: none

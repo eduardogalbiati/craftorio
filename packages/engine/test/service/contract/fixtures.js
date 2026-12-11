@@ -308,6 +308,8 @@ module.exports = {
   // #632: a new project, git init only, no remote
   'onboarding:create': { arg: () => ({ name: unique('Contract create'), starts: 'empty', remote: null, answers: { mode: 'local', ci: 'release', release: 'milestone' } }), invalid: { arg: { name: 42 } } },
   // #738: a repository the owner can push to (here none reached) has no fork to create or decline: 400
+  // #600: the deep analysis again: an onboarding not activated yet has none: 400
+  'onboarding:deep-analysis': { setup: onboarding, arg: ({ projectId }) => ({ projectId }), status: 400, invalid: BAD_PROJECT },
   // #741: Finish marks the onboarding finished
   'onboarding:finish': { setup: onboarding, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   // #98: what a picked folder is (a folder that does not exist: missing, never rejects)

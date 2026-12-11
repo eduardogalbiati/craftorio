@@ -100,6 +100,7 @@
    "onboarding:accounts",
    "onboarding:analyze",
    "onboarding:create",
+   "onboarding:deep-analysis",
    "onboarding:finish",
    "onboarding:fork",
    "onboarding:inspect-folder",
