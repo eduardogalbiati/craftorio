@@ -15,14 +15,17 @@
 // costUsd }], the last 24 h, for the budget). Screen: backlog-roadmap.js (the switch box) and
 // backlog.js (the banner). #133: a refilled item keeps only the inputs its workflow's start would take.
 
-const { itemIssues } = require('../backlog/backlog');
 const roadmaps = require('./roadmap');
+const {
+  itemKeys,
+  pickable,
+  plannedKeys,
+} = require('./roadmap-pickable');
 const {
   validGroupInputs,
   workflowInputs,
 } = require('../po/po-chosen-inputs');
 const {
-  issueKey,
   itemRuns,
   unfinishedItems,
 } = require('@craftorio/shared/roadmap-model');
@@ -31,10 +34,7 @@ const { complexityOf } = require('@craftorio/shared/issue-complexity'); // #147:
 const DEFAULTS = { complexityCap: 2, maxStages: 3, dailyBudgetUsd: 50, refreshFirst: true };
 const DAY_MS = 24 * 3600e3;
 const REFILL_STATUSES = ['added', 'budget', 'empty', 'failed', 'off', 'refilling'];
-// labels that say an issue must be enriched before it is implemented (#103)
-const ENRICH_LABEL = /^(needs[-_ ]?(info|details|enrich\w*)|enrich\w*)$/i;
 
-const labelName = (l) => String(l?.name ?? l);
 const num = (v, min, max, fallback) => (Number.isFinite(Number(v)) && Number(v) >= min ? Math.min(Number(v), max) : fallback);
 
 /** The `liveRoadmap` settings with their defaults, kept to sane ranges. */
@@ -54,14 +54,10 @@ function liveSettings(settings) {
  * Issues without a `complexity:n` label are left out (their size is unknown).
  */
 function candidates(data, { complexityCap = DEFAULTS.complexityCap } = {}) {
-  // #207: by issueKey: a planned local L-17 never takes the platform's #17 out of the refill
-  const planned = new Set((data?.roadmap?.stages || []).flatMap((s) => (s.items || []).flatMap((x) => itemIssues(x).map(issueKey))));
-  const queued = new Set((data?.queue?.items || []).flatMap((q) => itemIssues(q).map(issueKey)));
+  // #640: the rule is roadmap-pickable.js's, shared with the Roadmap's free lane
+  const taken = { planned: plannedKeys(data?.roadmap), queued: itemKeys(data?.queue?.items) };
   return (data?.issues || [])
-    .filter((i) => i.state === 'open' && !i.isEpic && !(i.labels || []).some((l) => /^epic$/i.test(labelName(l))))
-    .filter((i) => (!i.column || i.column === 'todo') && !i.queued && !queued.has(issueKey(i)) && !i.roadmap && !planned.has(issueKey(i)))
-    .filter((i) => !(i.pullRequests || []).length && !(i.runs || []).some((r) => ['pending', 'running'].includes(r.status)))
-    .filter((i) => !(i.labels || []).some((l) => ENRICH_LABEL.test(labelName(l))))
+    .filter((i) => pickable(i, taken))
     .map((i) => ({ issue: i, complexity: complexityOf(i) }))
     .filter((x) => x.complexity != null && x.complexity <= complexityCap)
     .sort((a, b) => a.complexity - b.complexity || a.issue.number - b.issue.number)

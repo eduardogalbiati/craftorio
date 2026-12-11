@@ -4,7 +4,9 @@
 // `docs_check` step of workflows/feature.yaml and the AI Development heroes, next to rule_check).
 // - parseExpectedFiles(text): the paths listed under every `## Expected files` section of the run's
 //   task (one issue body or several): the first backticked path of each list item, `(new)` markers
-//   dropped, directories kept with their trailing slash, each path once;
+//   dropped, directories kept with their trailing slash, each path once; expectedEntries(text): the
+//   same with `isNew` (#640: the Roadmap never looks for a file the issue creates);
+// - touches(entry, file): a file answers an entry (the same path, or under a directory entry);
 // - docsEntries(paths): only the docs among them (under docs/, README.md, any *.md);
 // - checkExpectedDocs({ text, changed, leftOut }): `skipped` without docs to expect, `pass` when the
 //   diff touches at least one expected doc (a directory entry is satisfied by any file under it) or
@@ -21,12 +23,16 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 
 const norm = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
 
+const NEW_MARK = /\s*\(new\)\s*$/i;
+
 /**
- * The paths under every `## Expected files` section of the text, in order, each once.
+ * #640: the entries under every `## Expected files` section, in order, each path once: `isNew` when the
+ * issue marks it `(new)`, inside the backticks or right after them (a file the issue creates).
  * @param {string} text
- * @returns {string[]}
+ * @returns {Array<{ path: string, isNew: boolean }>}
  */
-function parseExpectedFiles(text) {
+function expectedEntries(text) {
+  /** @type {Array<{ path: string, isNew: boolean }>} */
   const out = [];
   let inSection = false;
   for (const line of String(text || '').split(/\r?\n/)) {
@@ -37,12 +43,21 @@ function parseExpectedFiles(text) {
     }
     if (!inSection) continue;
     const item = LIST_ITEM.exec(line);
-    const code = item && /`([^`]+)`/.exec(item[1]);
+    const code = item && /`([^`]+)`(\s*\(new\))?/i.exec(item[1]);
     if (!code) continue;
-    const p = norm(code[1].replace(/\s*\(new\)\s*$/i, ''));
-    if (p && !/\s/.test(p) && !out.includes(p)) out.push(p);
+    const p = norm(code[1].replace(NEW_MARK, ''));
+    if (p && !/\s/.test(p) && !out.some((e) => e.path === p)) out.push({ path: p, isNew: NEW_MARK.test(code[1]) || !!code[2] });
   }
   return out;
+}
+
+/**
+ * The paths under every `## Expected files` section of the text, in order, each once.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function parseExpectedFiles(text) {
+  return expectedEntries(text).map((e) => e.path);
 }
 
 /**
@@ -110,5 +125,7 @@ function checkExpectedDocs({ text = '', changed = [], leftOut = [] } = {}) {
 module.exports = {
   checkExpectedDocs,
   docsEntries,
+  expectedEntries,
   parseExpectedFiles,
+  touches,
 };

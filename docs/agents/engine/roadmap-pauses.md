@@ -67,3 +67,27 @@ the roadmap keeps running (`stageStep` does not pause on it). The owner's Skip g
   parked until the PR merges or closes.
 - Known limit: a closed PR stays in the cache until the app restarts, so a PR reopened meanwhile is
   only seen then.
+
+## The items' files after a merge (#640)
+
+- When: every dispatch (a run that ends, a merge seen, an edit, the start-up; the minute check dispatches
+  again when the base's commit moved, a push from outside the app), before the roadmap advances, also while
+  it is still `planned` (nothing starts then). `packages/engine/service/roadmap-files.js` checkRoadmap.
+- What: each planned item's `## Expected files` (always from the issues' text) against the committed tree of
+  the project's base (`baseRefCandidates`): kept, `moved` (git's `-M` history, to the last name; a folder with
+  its trailing slash), `split` (a folder whose files went to several folders, or a file deleted in a commit
+  that adds one beside it or with its name: "rewritten") or `gone`. `(new)` paths are not expected to exist.
+  The new path replaces the old one in the item's `fileMap`; the issue's text is never rewritten.
+- Model: only for a `split` path, in the background (never in a simulation, never inside the dispatch);
+  until it answers, or with no answer, the path stays in `review`. The question carries the text of all the
+  item's issues; the answer is per item and stays in the map (the change's `chosen`): a restart does not ask again.
+- Order: `rebuildOrder` builds who waits for whom (a dependency, a shared file, a folder against a file under
+  it; none for an item the owner let share files, "Run anyway") and what changed since the last time (kept
+  until the next difference), plus the clashes with the order set by hand (kept as it is). Stored as `fileOrder`.
+- Start: right before an item starts, its files are checked again against the base as it is now and against
+  what the running items really changed (their worktrees); an item with paths to `review` never starts beside
+  another one, and starts alone.
+- Free lane (view only): while a planned item waits, small issues (complexity up to 2) or `type:refactor`
+  ones that the live roadmap could pick too (`roadmap-pickable.js`: open, to do, no epic, no PR, no run at work,
+  not to enrich) and that meet nothing of the feature (the running items, what they changed, the waiting items)
+  are offered; none start by themselves. With none, the lane says why.

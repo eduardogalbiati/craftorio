@@ -154,6 +154,7 @@ var api;
 /** @type {PageObject} */ var RunsBoard; // fronts/build/views/workflows/workflows-runs.js (Workflows › Runs)
 /** @type {PageObject} */ var RunsBoardData; // fronts/build/views/workflows/workflows-runs-data.js
 /** @type {PageObject} */ var RoadmapBaseNotice;
+/** @type {PageObject} */ var RoadmapFiles; // fronts/build/views/backlog/backlog-roadmap-base-files.js (#640)
 /** @type {PageObject} */ var RoadmapMergeWait;
 /** @type {PageObject} */ var RoadmapMeters;
 /** @type {PageObject} */ var RoadmapPrCard;

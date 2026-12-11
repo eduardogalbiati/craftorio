@@ -146,6 +146,15 @@ test('#640 rebuildOrder: the order set by hand is kept, and an item listed befor
   assert.match(clashes[0].reason, /#413/);
 });
 
+test('#640 rebuildOrder: an item let run beside shared files ("Run anyway") waits for nobody over a file; others still wait for it', () => {
+  const { waits } = rebuildOrder(plan(
+    item('a', 413, { body: files('src/x.js') }),
+    item('b', 412, { body: files('src/x.js'), allowSharedFiles: true }),
+    item('c', 414, { body: files('src/x.js') }),
+  ));
+  assert.deepEqual(waits.map(pair).sort((x, y) => x[0] - y[0] || x[1] - y[1]), [[414, 412], [414, 413]]);
+});
+
 // ---- a free lane
 const issue = (number, labels, body, extra = {}) => ({ number, title: `Issue ${number}`, state: 'open', labels, body, ...extra });
 // #413 runs, #412 waits for it: a lane is free
@@ -176,6 +185,29 @@ test('#640 freeLane: while an item waits, small work and technical debt that mee
 test('#640 freeLane: an issue that meets what the running item really changed is not offered, and why names the running item', () => {
   const lane = freeLane(waiting(['src/one.js']), { issues: [issue(1, ['complexity:1'], files('src/one.js'))] });
   assert.deepEqual([lane.offers, lane.why.includes('#413')], [[], true]);
+});
+
+test('#640 freeLane: never offers an epic, queued or busy issue, one to enrich first, nor one that meets the waiting item\'s files', () => {
+  const roadmap = roadmaps().advance(plan(
+    started('a', 413, { body: files('src/x.js') }),
+    item('b', 412, { body: files('src/x.js', 'src/wait.js') }),
+  ), { runOf: running() }).roadmap;
+  const small = (number, extra = {}, labels = ['complexity:1'], body = files(`src/free-${number}.js`)) => issue(number, labels, body, extra);
+  const issues = [
+    small(1),
+    small(2, { isEpic: true }),
+    small(3, {}, ['complexity:1', 'epic']),
+    small(4, { queued: true }),
+    small(5, { column: 'review' }),
+    small(6, {}, ['complexity:1', 'needs-info']),
+    small(7, { runs: [{ status: 'running' }] }),
+    small(8, { runs: [{ status: 'pending' }] }),
+    small(9, { pullRequests: [{ number: 90 }] }),
+    small(10, {}, ['complexity:1'], files('src/wait.js')),
+    small(11, { runs: [{ status: 'done' }] }),
+  ];
+  const lane = freeLane(roadmap, { issues });
+  assert.deepEqual(lane.offers.map((o) => o.number).sort((x, y) => x - y), [1, 11]);
 });
 
 test('#640 freeLane: no lane is free while no planned item waits', () => {

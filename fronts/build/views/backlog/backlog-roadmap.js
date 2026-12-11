@@ -342,7 +342,10 @@
     return all ? `<div class="rm-fail-actions">${all}</div>` : '';
   }
   // #381: why a planned item does not start yet (roadmap-schedule.js markWaits: a dependency, a cycle, a link outside the roadmap, a running item on the same expected file)
-  const waitHtml = (x) => (x.status === 'planned' && x.waitReason ? `<div class="small muted" data-testid="roadmap-item-wait-reason" title="${esc(x.waitReason)}">${esc(x.waitReason)}</div>` : '');
+  const waitHtml = (x) => (x.status === 'planned' && x.waitReason ? `<div class="small muted" data-testid="roadmap-item-wait-reason" title="${esc(x.waitReason)}">${esc(x.waitReason)}</div>` : '') + filesHtml(x);
+  // #640: the item's files after a merge, and the order built again with the free lane (backlog-roadmap-base-files.js)
+  const filesHtml = (x) => (x.status === 'planned' && window.RoadmapFiles ? window.RoadmapFiles.itemHtml(x) : '');
+  const orderHtml = (r) => (window.RoadmapFiles ? window.RoadmapFiles.orderHtml(r) : '');
 
   // #797: the PR an item waits for, on the platform (a PR known only by its number has no URL when its project has no repository)
   const prLinkHtml = (x) => (x.pr?.url ? `<a class="link-btn small" href="${esc(x.pr.url)}" target="_blank" rel="noopener" draggable="false" data-testid="roadmap-item-pr-link" title="${t('backlog_roadmap.open_pr')}">${esc(x.pr.number ? `#${x.pr.number}` : t('backlog_roadmap.open_pr'))}</a>` : '');
@@ -1124,7 +1127,7 @@
     const head = `<div class="rm-head" data-testid="roadmap-head">${row}${live?.statsHtml(r, { minutes: mins, money: cost }) || ''}${act}${filters}</div>`;
     // #354: the files and lines most runs change (#150) moved to the project's Conflict map tab: a link under the stages
     const cmapHtml = window.ProjectConflictMap ? window.ProjectConflictMap.linkHtml() : '';
-    return `<div class="rm">${head}${lostHtml()}${stages}${liveHtml}${cmapHtml}${live?.proposalDrawerHtml(proposalOpen) ?? ''}</div>`; // #405: the proposal drawer, outside the header
+    return `<div class="rm">${head}${lostHtml()}${stages}${orderHtml(r)}${liveHtml}${cmapHtml}${live?.proposalDrawerHtml(proposalOpen) ?? ''}</div>`; // #405: the proposal drawer, outside the header
   }
 
   // #287: a save refused because its item (or its stage) was removed elsewhere: the reason and the

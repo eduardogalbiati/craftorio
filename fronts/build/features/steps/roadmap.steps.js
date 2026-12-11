@@ -1812,6 +1812,10 @@ Then('stage {int} shows nothing {string}', async ({ e2e }, n, label) => {
 // no certain answer); on the roadmap, "roadmap-order" with one "roadmap-order-wait", "roadmap-order-change"
 // ("Now waits" / "No longer waits") or "roadmap-order-clash" per pair of issues, and "roadmap-free-lane" with
 // one "roadmap-free-lane-offer" per issue offered.
+// Budget: these five definitions raise roadmap-states' stepDefinitions from 107 to 112 (e2e-suites.json). No
+// existing step covers them: the seeded state (a merge's file map and order) is new, and each Then checks a
+// region of the screen #640 adds (changed files, files to review with the wait, the order, the free lane);
+// merging two existing definitions would not free any, since none of them checks these regions.
 
 // The demo project is not a git repository, so what the check after a merge stores is written here: five
 // planned items (issues #5522 to #5526, made up) at the end of stage n, and the order built from them. Items,

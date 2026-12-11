@@ -30,6 +30,8 @@ const partialOf = (run) => ({ status: 'partial', error: run.error || null, missi
 // #395: a parked item stays parked while its run waits (or was interrupted, or paused, or #797: its PR
 // is open); once its gate is answered it takes the run's outcome: done when it merged, else failed,
 // still marked `parked` so it never holds its stage or pauses the roadmap (packages/shared/roadmap-model.js isFinished).
+const runningOf = (run) => ({ status: 'running', error: null, ...(run.waiting ? { waiting: true } : {}), ...(run.changedFiles ? { changedFiles: run.changedFiles } : {}) });
+
 function itemStatus(item, runOf) {
   if (item.status === 'parked') {
     const parked = item.parked || { at: null, gate: null };
@@ -47,7 +49,8 @@ function itemStatus(item, runOf) {
   if (!run) return { status: 'failed', error: `Run ${item.runId} no longer exists.` };
   // #807: a run waiting at its PR's review gate (`atMergeGate`, the service's roadmapRun) waits for that merge too
   if (['pending', 'running'].includes(run.status) && run.atMergeGate && run.pr) return { status: 'waiting_merge', error: null, pr: run.pr, waiting: true };
-  if (['pending', 'running'].includes(run.status)) return { status: 'running', error: null, ...(run.waiting ? { waiting: true } : {}) };
+  // #640: what the run really changed (the service's roadmapRun), for the schedule's shared files
+  if (['pending', 'running'].includes(run.status)) return runningOf(run);
   if (run.status === 'paused') return { status: 'paused', error: null };
   if (run.status === 'success' && run.merged) return { status: 'done', error: null, ...mergedOf(run) };
   if (waitsForMerge(run)) return { status: 'waiting_merge', error: null, pr: run.pr };
@@ -67,7 +70,7 @@ const derivedFields = (x) => {
 function withStatus(roadmap, runOf) {
   return {
     ...roadmap,
-    stages: (roadmap.stages || []).map((s) => ({ ...s, items: (s.items || []).map(({ waiting: _w, pr: _p, ...x }) => ({ ...derivedFields(x), ...itemStatus(x, runOf) })) })),
+    stages: (roadmap.stages || []).map((s) => ({ ...s, items: (s.items || []).map(({ waiting: _w, pr: _p, changedFiles: _c, ...x }) => ({ ...derivedFields(x), ...itemStatus(x, runOf) })) })),
   };
 }
 

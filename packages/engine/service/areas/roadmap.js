@@ -28,6 +28,8 @@
 // Run queue (#424): queuedRoadmapItems lists the items advance would start that no free run slot lets start (areas/runs.js runQueue).
 // Second look (#587): every minute checkStillRoadmaps logs and dispatches a running roadmap that stood still with a
 // free slot and an item nothing holds (an event that should have moved it was missed).
+// Files (#640, service/roadmap-files.js): every dispatch checks the planned items' expected files against the base
+// (moved, split, gone) and builds the order again; each start looks once more; the view adds the free lane (freeLane).
 
 const fs = require('fs');
 const path = require('path');
@@ -42,7 +44,8 @@ const localIssues = require('../../domains/backlog/local-backlog');
 const budget = require('../../domains/usage/budget');
 const costEstimate = require('../../domains/usage/cost-estimate');
 const roadmaps = require('../../domains/roadmap/roadmap');
-const { markWaits } = require('../../domains/roadmap/roadmap-schedule');
+const { freeLane, markWaits } = require('../../domains/roadmap/roadmap-schedule');
+const roadmapFiles = require('../roadmap-files');
 const runs = require('../../domains/run/runs');
 const runPr = require('../../domains/run/run-pr');
 const notifier = require('../../domains/workspace/notifications');
@@ -79,12 +82,22 @@ module.exports = (ctx) => {
   // #128: projectId → why its next real start waits for memory (memoryProblem's text); kept in memory,
   // like the runs area's 30 s retry
   const memoryHolds = new Map();
+  // #640: each planned item's files against the base, the order built again, the running runs' changed files
+  const fileCheck = roadmapFiles(ctx, {
+    readProject: (id) => projects.readProject(ctx.ws.projects, id),
+    runEvents: (runId) => runs.runEvents(findRun(runId)?.runDir),
+    redispatch: () => dispatchRoadmaps(),
+  });
 
   // #208: a planned Security item whose package a later scan found fixed on the base is skipped before the
   // roadmap is read or its stage starts (ctx.finishFixedSecurityPackages of fronts/analyser/channels/security.js)
   const skipFixedSecurity = (projectId) => {
     try { ctx.finishFixedSecurityPackages?.(path.basename(String(projectId))); } catch (e) { console.error('roadmap: security packages:', e.message); }
   };
+
+  // #640: a project's runs in progress (roadmap:get lists none), each as `running` for linkRuns
+  const liveRuns = (projectId) => (typeof ctx.activeRuns === 'function' ? ctx.activeRuns() : [])
+    .filter((r) => r.projectId === path.basename(String(projectId))).map((r) => ({ ...r, status: 'running' }));
 
   // A project's roadmap for the screen: item statuses derived from their runs (#112), each running
   // item with `waiting` (at a human gate), and each item with a run its progress (#194, `run`: the
@@ -101,8 +114,10 @@ module.exports = (ctx) => {
     const read = roadmaps.readRoadmap(ctx.ws.backlog, path.basename(String(projectId)));
     const stored = { ...read, stages: read.stages.map((s) => ({ ...s, items: s.items.map((x) => resumedItem(x, find)) })) };
     const roadmap = stored.state === 'paused' ? roadmaps.advance(stored, { runOf: runOfItem, canStart: () => false }).roadmap : roadmaps.withStatus(stored, runOfItem);
+    // the backlog's issues: their complexity:n labels scale each item's estimate (#215)
+    const known = issues || backlog.readBacklog(ctx.ws.backlog, path.basename(String(projectId)))?.issues || [];
     // #381: why each planned item waits (links, cycles, shared files), as the scheduler sees it, for the card
-    markWaits(roadmap, { open: openIssues({ issues: issues || backlog.readBacklog(ctx.ws.backlog, path.basename(String(projectId)))?.issues }) });
+    markWaits(roadmap, { open: openIssues({ issues: known }) });
     const byId = new Map(list.map((r) => [r.runId, r]));
     // a run the caller did not list (roadmap:get lists none): its index row
     const runOf = (runId) => byId.get(runId) || find(runId);
@@ -153,12 +168,13 @@ module.exports = (ctx) => {
     };
     const prices = workspace.readSettings(ctx.ws).prices || {};
     const folder = projectFolder(projectId); // #702: the project's folder, once, for sdlcOf
-    // the backlog's issues: their complexity:n labels scale each item's estimate (#215)
-    const known = issues || backlog.readBacklog(ctx.ws.backlog, path.basename(String(projectId)))?.issues || [];
     return costEstimate.withEstimates({
       ...roadmap,
       // #128: why the next real start waits for memory, while the roadmap runs (null otherwise)
       memoryHold: (roadmap.state === 'running' && memoryHolds.get(path.basename(String(projectId)))) || null,
+      // #640: small work that meets nothing at work while an item waits (null: no lane is free)
+      // with their runs (linkRuns: an issue a run works on is never offered): the caller's list, else the live runs
+      freeLane: freeLane(roadmap, { issues: backlog.linkRuns(known, list.length ? list : liveRuns(projectId)) }),
       stages: roadmap.stages.map((s) => ({
         ...s,
         // #368: the stage's pause line ({ state: 'pausing' | 'paused', ... }), on the stage it paused at
@@ -297,6 +313,8 @@ module.exports = (ctx) => {
             // before advanceRoadmap reads the roadmap: an edit made during the read is never overwritten
             if (read && roadmaps.readRoadmap(ctx.ws.backlog, projectId).state !== 'planned') await refreshWaitingPrs(projectId);
             skipFixedSecurity(projectId);
+            // #640: the planned items' files against the base as it is now (a merge may have moved them), a planned roadmap too
+            await fileCheck.checkRoadmap(projectId, roadmapRun);
             await advanceRoadmap(projectId);
           } catch (e) { console.error('roadmap:', projectId, e); }
         }
@@ -315,11 +333,12 @@ module.exports = (ctx) => {
   // the cache last read (never read here: this runs on every draw), merged or `prClosed` as it says.
   function roadmapRun(runId, find = findRun) {
     const live = runId && ctx.active.get(runId);
-    if (live) return { status: 'running', waiting: live.approvals.size > 0, ...mergeGateOf(runId, find, live) };
+    // #640: what the run changed, as the last dispatch read it (fileCheck.changedOf: never git here)
+    if (live) return { status: 'running', waiting: live.approvals.size > 0, ...mergeGateOf(runId, find, live), ...fileCheck.changedOf(runId) };
     // its index row when current (#389: no events.jsonl parsed per item and per read)
     const r = runId ? find(runId) : null;
     if (!r) return null;
-    if (['pending', 'running'].includes(r.status)) return { status: r.status, error: r.error, merged: false, ...mergeGateOf(runId, find, null, r) };
+    if (['pending', 'running'].includes(r.status)) return { status: r.status, error: r.error, merged: false, ...mergeGateOf(runId, find, null, r), ...fileCheck.changedOf(runId) };
     const merged = r.status === 'success' && (r.mock || !!r.localMerge || roadmaps.mergedPullRequest(r.runDir) || neverMerges(r.file, r.projectId));
     // #548: a partial run's missing tasks reach its item (roadmap-status.js)
     if (r.status === 'partial') return { status: r.status, error: r.error, merged, missingTasks: r.missingTasks || [] };
@@ -605,6 +624,9 @@ module.exports = (ctx) => {
     if (release && await ctx.roadmapRelease(projectId, roadmap, release)) roadmapAgain = true;
     const basesChecked = new Map(); // #805: a stage's items on one base fetch once
     const memoryPass = { held: false };
+    // #640: the items at work, and the ones this step starts, for each start's last look at its files
+    const atWork = roadmap.stages.flatMap((s) => s.items).filter((x) => x.status === 'running');
+    const startedNow = [];
     for (const item of start) {
       // a slot may have been taken by the previous start
       if (ctx.slotProblem({ mock: mockOf(item), projectId })) break;
@@ -629,6 +651,9 @@ module.exports = (ctx) => {
           roadmapAgain = true;
           continue;
         }
+        // #640: the last look: the item's files (its issues just read) against the base now and what is at work
+        const hold = await fileCheck.startHold(projectId, { ...item, issues: open }, [...atWork, ...startedNow]);
+        if (hold) { console.log(`roadmap: ${projectId} item ${item.id} does not start: ${hold}`); continue; }
         refuseSimulatedStart(projectId, open, mockOf(item));
         const run = { ...item, ...open[0], ...(open.length > 1 ? { issues: open } : { issues: undefined }) };
         const taken = [];
@@ -643,6 +668,7 @@ module.exports = (ctx) => {
         });
         keptWorkAllowed.delete(`${projectId}:${item.id}`);
         roadmaps.markStarted(ws.backlog, projectId, item.id, { runId: started.runId });
+        startedNow.push({ ...item, issues: open });
       } catch (e) {
         // #527: a base-health fix item whose issue a live run works on is skipped, the roadmap goes on
         if (item.source === 'base-health' && e.runId) {
@@ -872,7 +898,10 @@ module.exports = (ctx) => {
         console.warn(`roadmap ${id} stood still with a free slot${stillMs != null ? ` for ${Math.round(stillMs / 1000)} s (since its last change at ${since})` : ''}, ready to start: ${labels}; dispatching it.`);
       } catch (e) { console.error('roadmap still check:', id, /** @type {Error} */ (e).message); }
     }
-    if (still.length) await dispatchRoadmaps();
+    // #640: a base that moved with no run ending (a push from outside the app): its items' files are checked again
+    let moved = false;
+    for (const id of roadmaps.roadmapProjects(ctx.ws.backlog)) moved = moved || await fileCheck.baseMoved(id).catch(() => false);
+    if (still.length || moved) await dispatchRoadmaps();
     return still;
   }
 

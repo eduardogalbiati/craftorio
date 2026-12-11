@@ -146,6 +146,26 @@ test('#640 the main branch\'s commits decide, not the branch checked out nor its
   assert.deepEqual(got, { files: ['src/new.js', 'src/kept.js'], changes: [{ kind: 'moved', from: 'src/old.js', to: ['src/new.js'] }], review: [] });
 });
 
+// a glob that backtracks in a RegExp (`*a*a*…b` against a long name of a's) is matched in a child process with a
+// deadline: a check that stalls fails this test instead of hanging the whole file
+test('#640 a glob with many stars in Expected files does not stall the check', async (t) => {
+  const name = `src/${'a'.repeat(60)}.js`;
+  const repo = repoWith(t, name, 'src/abc.js');
+  const stars = `src/*${'a*'.repeat(30)}b.js`;
+  const planned = { ...item(), body: expected(`\`${stars}\`: change it`, '`src/a*.js`: change it') };
+  const script = [
+    `const { checkItemFiles } = require(${JSON.stringify(require.resolve('../../domains/roadmap/roadmap-files'))});`,
+    `checkItemFiles(${JSON.stringify(planned)}, { repo: ${JSON.stringify(repo)}, base: 'main' })`,
+    '  .then((got) => process.stdout.write(JSON.stringify(got)), (e) => { console.error(e); process.exit(2); });',
+  ].join('\n');
+  const { spawnSync } = require('child_process');
+  const started = Date.now();
+  const child = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 20000 });
+  assert.deepEqual([child.signal, child.status, child.stderr], [null, 0, ''], `the check ended in ${Date.now() - started} ms`);
+  const got = JSON.parse(child.stdout);
+  assert.deepEqual([got.files, got.review], [['src/a*.js'], [stars]]);
+});
+
 test('#640 an issue whose list was corrected has nothing to review any more', async (t) => {
   const repo = repoWith(t, 'src/a.js');
   const before = await check(item('src/never.js'), { repo, base: 'main' });
