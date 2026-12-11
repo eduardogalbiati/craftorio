@@ -28,7 +28,7 @@ Feature: First-run Setup
     And the Setup offers no Skip on this step
     When I go to the Setup's next step
     Then the new project import is open on its "choose" screen
-    When I continue later in the import
+    When I go back in the import
     And I skip the Setup and confirm
     Then the first-run Setup is not shown
     And Home is on its "Overview" tab
@@ -67,7 +67,7 @@ Feature: First-run Setup
     Then the first-run Setup is open on its "Version control" step
     When I go to the Setup's next step
     Then the new project import is open on its "choose" screen
-    When I continue later in the import
+    When I go back in the import
     And I finish the Setup
     Then the workspace settings record the setup as done
     And the workspace settings have simulation mode "off"

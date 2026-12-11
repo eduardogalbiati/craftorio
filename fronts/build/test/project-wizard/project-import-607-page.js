@@ -1,7 +1,7 @@
 // A test helper (not a test): the full-screen project import's questions (#607) on the whole page, over a small real DOM
 // (packages/ui-kit/test/agent-chat-page-harness.js), the engine faked at window.api. The fake keeps what the engine
 // keeps: the project's record (updateProject merges its patch, key by key, as projects.js does), its saved step and
-// picks (saveOnboardingWizard) and whether it is finished (finishOnboarding, the project then active). Settings without
+// picks (saveOnboardingWizard, on the record too, `finished` kept as the engine does) and whether it is finished (finishOnboarding, the project then active). Settings without
 // Developer mode nor any switch: the new import is everybody's. Used by project-import-questions-607.test.js and
 // project-import-doors-607.test.js. It calls no test() at load; assertions compare strings, booleans and plain data.
 const assert = require('node:assert/strict');
@@ -62,7 +62,12 @@ async function importPage({ facts = ALONE, access = { push: true }, wizard = UND
       onboardingAccounts: async () => [],
       onboardingRepos: async () => [],
       onboardingStatus: async () => state(),
-      saveOnboardingWizard: async ({ step, picks }) => { record.wizard = { step, picks: clone(picks), finished: false }; return state(); },
+      // as the engine's saveWizard: `finished` kept from the project's record, the step and picks saved on it
+      saveOnboardingWizard: async ({ step, picks }) => {
+        record.wizard = { step, picks: clone(picks), finished: record.project?.onboarding?.finished === true };
+        if (record.project) record.project = { ...record.project, onboarding: clone(record.wizard) };
+        return state();
+      },
       projectInputHints: async () => ({ ...clone(HINTS), ...clone(hints) }),
       projectManifest: async () => clone(manifest),
       seedEstimate: async () => ({ costUsd: 0.4, free: false, basis: 2 }),

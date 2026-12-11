@@ -28,7 +28,7 @@ Feature: Exploratory battery: the first-run Setup and its variants
     When I go to the Setup's next step
     And I go to the Setup's next step
     Then the new project import is open on its "choose" screen
-    When I continue later in the import
+    When I go back in the import
     And I skip the Setup and confirm
     Then the first-run Setup is not shown
     When I open "Settings" in the sidebar
@@ -62,7 +62,7 @@ Feature: Exploratory battery: the first-run Setup and its variants
     And the Setup marks "Git" as required
     When I go to the Setup's next step
     Then the new project import is open on its "choose" screen
-    When I continue later in the import
+    When I go back in the import
     And I skip the Setup and confirm
     Then the first-run Setup is not shown
     And Home is on its "Overview" tab

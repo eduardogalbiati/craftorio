@@ -26,7 +26,7 @@
 //   "All right?" is saved as that screen). An import left half done in the dialog before this one (its steps repository
 //   with picks | analysis | review) goes on at "What I understood", with the picks it had; 'repository' with no picks is
 //   where the engine starts every onboarding: the reading.
-// - A project of today (no onboarding on its record: open({ projectId, questions: true })) goes through the questions once, filled in with its settings
+// - A project of today (no onboarding on its record, or one finished in the old dialog: open({ projectId, questions: true })) goes through the questions once, filled in with its settings
 //   (project-import-answers.js fromProject), and stays active all along (the engine's keepActive).
 // - The name shown (shownName()) is the repository's own ("loja-web") while the project has the name read from its
 //   address ("Loja Web", the record's, #739), else the name the person typed.
@@ -39,8 +39,6 @@
 // window.Platforms and window.SetupModel.
 
 (function () {
-  // the steps of the dialog before this import, still saved with a project left half done there
-  const CLASSIC = ['repository', 'analysis', 'review'];
   // #738 the fork offer's two choices; #79 #198 the push warning's
   /** @type {Record<string, string>} */
   const FORK_CALLS = { 'fork-create': 'forkOnboarding', 'push-fix': 'setupGitOnboarding', 'push-switch-ssh': 'switchToSshOnboarding', 'work-locally': 'workLocallyOnboarding' };
@@ -59,7 +57,7 @@
   const M = () => window.OnboardingModel;
   const saved = () => M().IMPORT_STEPS; // the import's own steps, saved with the project
   // the engine starts every onboarding at 'repository' with no picks, which is a new import's start, not that dialog's step
-  const classic = (/** @type {any} */ w) => CLASSIC.includes(w?.step) && !(w.step === 'repository' && !Object.keys(w.picks || {}).length);
+  const classic = (/** @type {any} */ w) => M().CLASSIC_STEPS.includes(w?.step) && !(w.step === 'repository' && !Object.keys(w.picks || {}).length);
   const platformById = (/** @type {string} */ id) => window.Platforms?.findPlatform?.(id) || null;
   const repoUrl = (/** @type {string} */ name) => `https://${platformById(cur.provider)?.host || ''}/${name}`;
 
@@ -76,7 +74,7 @@
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
-    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, icon: (/** @type {string} */ name) => window.Icons.icon(name), project, questions, title: screens.title, workflows });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
     parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }

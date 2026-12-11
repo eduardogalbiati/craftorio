@@ -434,6 +434,28 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     Then the city says the analysis failed with "O projeto não tem pasta nesta máquina", to clone the project again or to point its folder from the "Configurações" tab
     And the city's retry shows no cost estimate in US$
 
+  # #732: "Analyze" on the City reads the project's own folder, not the window's cached project list. A project
+  # the import just activated (#607: a local git repository, its file:// URL, no reload) analyses at once instead
+  # of failing with "The project has no folder".
+  @webgl @issue-732 @issue-607
+  Scenario: A project just imported is analysed from its City without a "no folder" error
+    Given the app is open
+    And a local git repository of "one person with a develop branch" is ready to import
+    When I open the new project import
+    And I import the local repository by its address
+    And I go on to what the import understood
+    And I confirm what the import understood
+    And I go on with every answer already marked in the import
+    And I activate the project in the import
+    Then the project page of "Calendar App" is open
+    When I open the "City" project tab
+    Then the City tab shows the project city
+    # Activate drew the map in the import's own background job, not as a run; the click below is the first run
+    And no project map run has started
+    When I click "Analyze again" on the city
+    Then the city shows no analysis error
+    And a project map run has started
+
   # #782: a project with more than half of its files not measured has no useful Quadrant, so it opens in Churn
   # and the legend says what is missing and why. 5 of the 6 files are Rust: 83%. With lizard on the machine the
   # Rust files are measured, so the scenario skips itself there, as the #385 ones do. The reload makes sure the

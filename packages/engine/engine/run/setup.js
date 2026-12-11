@@ -94,6 +94,8 @@ const methods = {
     // (#612: the cost told is a difference too)
     const footer = raw?.pr_footer == null ? null : parsePrFooter(raw.pr_footer);
     if (footer && (!footer.enabled || footer.text || footer.cost)) out.pr_footer = footer;
+    // #613: the project's `close_issues_at: release` (delivered issues kept open until the version goes up)
+    if (raw?.close_issues_at === 'release') out.close_issues_at = 'release';
     // #616: the project's evidence in the PR/MR body (on | text | off), only when it chose one
     const evidence = parsePrEvidence(raw?.pr_evidence);
     if (evidence) out.pr_evidence = evidence;

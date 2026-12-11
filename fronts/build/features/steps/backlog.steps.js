@@ -10,6 +10,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 // a size off by a pixel or two still matches the baseline (features/support/baseline-size.js)
+const { openScreen } = require('../../../../features/support/area-menu');
 const { fitToBaseline } = require('../../../../features/support/baseline-size');
 const { openRow } = require('../../../../features/support/roadmap-row');
 
@@ -31,9 +32,9 @@ When('I choose {string} on the Backlog', async ({ e2e }, label) => {
   await button.click();
 });
 
-// #254: the Roadmap is its own screen (Code & Build › Roadmap), no longer a Backlog tab
+// #254: the Roadmap is its own screen (Build › Roadmap, #622), no longer a Backlog tab
 When('I open the Roadmap', async ({ e2e }) => {
-  await e2e.window.getByRole('navigation').getByRole('button', { name: /^Roadmap(\s+\d+)?$/ }).click();
+  await openScreen(e2e.window, 'Roadmap');
   // the roadmap is open when a stage shows or, with every item done or skipped (#208), the "Planned" / "All" switch
   const stage = e2e.window.getByTestId('roadmap-stage').first();
   const itemSwitch = e2e.window.getByRole('group', { name: 'Roadmap items', exact: true });

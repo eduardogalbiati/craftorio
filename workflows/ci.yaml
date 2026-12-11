@@ -356,6 +356,11 @@ steps:
     fragment: pr-pipeline
     agent: ci_pusher
     transitions:
+      # #621: no draft on this repository, and no suite in this workflow to run whole first: it opens ready, said
+      - when: "output.drafts_unavailable and not output.pr_url and not vars.drafts_unavailable"
+        goto: pr_open
+        set: { drafts_unavailable: "yes" }
+        message: "The repository has no draft pull requests: the pull request opens ready for review."
       - when: "output.conflict"
         goto: change
         # never ci_gate: its "go on without CI proof" would reach release_gate without a CI run

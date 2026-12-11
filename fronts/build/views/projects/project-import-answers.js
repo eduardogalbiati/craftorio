@@ -39,6 +39,13 @@
     [/^Jenkinsfile/, 'Jenkins'],
   ];
   const isFile = (/** @type {any} */ where) => /\.[a-z]+(:\d+)?$/i.test(String(where || ''));
+  // the feature workflow's test_order input and the question's answer, both ways (project-import-summary.js saves it)
+  /** @type {Record<string, string>} */
+  const ANSWER_OF_ORDER = { code_first: 'after', e2e_first: 'before' };
+  const TEST_ORDER = {
+    toAnswer: ANSWER_OF_ORDER,
+    toInput: Object.fromEntries(Object.entries(ANSWER_OF_ORDER).map(([input, answer]) => [answer, input])),
+  };
 
   /** @param {{ cur: () => any, factsOf: (onboarding: any) => any[], project: () => any }} deps */
   window.ProjectImportAnswers = function ({ cur, factsOf, project }) {
@@ -78,7 +85,7 @@
       const inputs = { ...(m?.kinds?.fix?.inputs || {}), ...(m?.kinds?.feature?.inputs || {}) };
       if (fork === 'declined') out.changes = { option: 'local', reason: t(`${K}changes_why_work_locally`) };
       else if (!['created', 'reused'].includes(fork)) declare('changes', inputs.mode);
-      declare('test_order', { code_first: 'after', e2e_first: 'before' }[String(inputs.test_order)]);
+      declare('test_order', TEST_ORDER.toAnswer[String(inputs.test_order)]);
       if (typeof m?.auto_merge?.enabled === 'boolean') declare('ai_merge', R.fromSettings({ auto_merge: m.auto_merge }).ai_merge);
       return out;
     }
@@ -214,7 +221,7 @@
       const run = p?.runDefaults || {};
       const inputs = p?.workflowInputs?.feature || {};
       const release = (p?.workflows || []).find((/** @type {any} */ w) => w.name === 'release')?.variant;
-      const order = /** @type {Record<string, string>} */ ({ code_first: 'after', e2e_first: 'before' })[inputs.test_order || hints?.runDefaults?.test_order];
+      const order = TEST_ORDER.toAnswer[inputs.test_order || hints?.runDefaults?.test_order];
       const answers = R.fromSettings({
         auto_merge: typeof p?.autoMerge?.enabled === 'boolean' ? p.autoMerge : undefined,
         baseBranch: run.base_branch,
@@ -236,6 +243,6 @@
       };
     }
 
-    return { answer, asked, fromClassic, fromProject, own, pickBranch, read, testsWhere, text, value, warning };
+    return { answer, asked, fromClassic, fromProject, own, pickBranch, read, testOrder: TEST_ORDER, testsWhere, text, value, warning };
   };
 })();

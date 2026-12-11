@@ -48,7 +48,26 @@ async function acceptConfirmIfAsked(page) {
 
 // ---- the Product Owner ---------------------------------------------------------------------------------
 
+When('I click {string} on the Product Owner\'s draft', async ({ e2e }, label) => {
+  const button = poDrawer(e2e.window).getByRole('button', { name: label, exact: true }).last();
+  await expect(button).toBeEnabled({ timeout: LOAD_TIMEOUT });
+  await button.click();
+});
+
+Then('the Product Owner says the issue was filed in the local backlog', async ({ e2e }) => {
+  const drawer = poDrawer(e2e.window);
+  await expect(drawer).toContainText(/Filed \S+ in the local backlog/, { timeout: LOAD_TIMEOUT });
+  await expect(drawer).not.toContainText('nothing was filed');
+});
+
 // ---- the Backlog ---------------------------------------------------------------------------------------
+
+Then('the local backlog lists {int} issue(s), marked as simulated', async ({ e2e }, n) => {
+  const page = e2e.window;
+  await expect(rows(page)).toHaveCount(n, { timeout: LOAD_TIMEOUT });
+  await expect(simulatedRows(page)).toHaveCount(n);
+  await expect(simulatedRows(page).first().getByTestId('backlog-simulated-badge')).toBeVisible();
+});
 
 Then('the local backlog lists {int} simulated issue(s)', async ({ e2e }, n) => {
   const page = e2e.window;

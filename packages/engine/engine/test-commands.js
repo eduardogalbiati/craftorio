@@ -181,6 +181,7 @@ module.exports = {
   GRADLE_BUILD_FILES,
   isGuessedPytest,
   joinTestCommands,
+  MAKEFILES,
   PYTHON_PROJECT_FILES,
   pythonProgram,
   someFile,

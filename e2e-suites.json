@@ -162,7 +162,7 @@
         "fronts/build/views/backlog/backlog.*"
       ],
       "budget": {
-        "scenarios": 19,
+        "scenarios": 17,
         "stepDefinitions": 101
       }
     },
@@ -241,7 +241,7 @@
         "fronts/build/views/projects/**"
       ],
       "budget": {
-        "scenarios": 8,
+        "scenarios": 6,
         "stepDefinitions": 88
       }
     },
@@ -254,8 +254,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 23,
-        "stepDefinitions": 97
+        "scenarios": 24,
+        "stepDefinitions": 103
       }
     },
     {
@@ -480,7 +480,7 @@
         "fronts/build/views/workflows/workflows.*"
       ],
       "budget": {
-        "scenarios": 10,
+        "scenarios": 9,
         "stepDefinitions": 79
       }
     },
@@ -495,7 +495,7 @@
         "fronts/build/views/workflows/workflows.*"
       ],
       "budget": {
-        "scenarios": 17,
+        "scenarios": 15,
         "stepDefinitions": 92
       }
     },

@@ -812,8 +812,7 @@ const REQUEST_KINDS = [
   'roadmap.skip',
 ];
 const JUDGMENT_KINDS = ['plan'];
-// #241: the kinds that publish to the issue tracker: an Oracle request of one waits for the owner's
-// click by day (under the Night watch, its permissions decide)
+// #241: they publish to the issue tracker: the Oracle's wait for the owner's click by day (at night, the Night watch's permissions decide)
 const CONFIRM_KINDS = [
   'issue.file',
   'issue.update',
@@ -1707,6 +1706,7 @@ module.exports = {
   handleRequest,
   ISSUE_AGENT,
   ISSUE_SCHEMA,
+  JUDGMENT_KINDS,
   kindOf,
   lastWorkflow,
   MOCK_SCENARIOS,

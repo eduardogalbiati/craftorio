@@ -344,6 +344,31 @@ test('#607 the commands found for the tests and the checks show, and a corrected
   assert.equal(P.savedPatch(page).runDefaults?.test_command, 'npm run test:unit');
 });
 
+// Assumption (review of #607): a command the person empties is no command (the line's "none" reading,
+// command_none_why), not the one found coming back.
+test('#607 a command found and then emptied is saved as no command', SLOW, async () => {
+  const page = await P.toSummary();
+  await P.change(page, 'test_command');
+  const field = P.within(P.line(page, 'test_command'), 'import-summary-input')[0];
+  assert.equal(!!field, true, 'a field to correct the command');
+  page.dom.type(field, '');
+  await P.press(page, 'import-summary-done');
+  assert.doesNotMatch(P.plain(P.line(page, 'test_command')), /npm test/, 'the line no longer shows the command found');
+  await P.activate(page);
+  assert.equal(P.savedPatch(page).runDefaults?.test_command, '');
+});
+
+test('#607 the production branch line, opened, closes without changing the branch', SLOW, async () => {
+  const page = await P.toSummary();
+  await P.change(page, 'production_branch');
+  const done = P.within(P.line(page, 'production_branch'), 'import-summary-done')[0];
+  await P.click(page, done, 'Done on the line "production_branch"');
+  assert.equal(P.within(P.line(page, 'production_branch'), 'import-production-branch').length, 0, 'the line is closed');
+  assert.match(P.plain(P.line(page, 'production_branch')), /\bmain\b/);
+  await P.activate(page);
+  assert.equal(P.savedPatch(page).productionBranch, 'main');
+});
+
 test('#607 the workflow of a kind of issue can be changed and is saved for that kind', SLOW, async () => {
   const page = await P.toSummary();
   await P.change(page, 'workflows');

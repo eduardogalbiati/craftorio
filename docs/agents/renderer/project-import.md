@@ -43,8 +43,13 @@ from every door; there is no switch any more.
   `tests_where` (this computer, or the pull request when the project works with pull requests and its CI runs on
   them, #614), the kind, the language, the commands, the documents, the workflow of each kind of issue
   (`import-workflow[data-type]`), what the paid analyses may cost (`import-summary-cost`), then `import-activate`.
+  The language is read from the files and has nothing to change. Not shown: the rules' `ask_first` (where the AI asks
+  first) and `promote`, because the project's record has no setting a run reads for their answers yet.
 - Activate saves the settings (`updateProject`), then `finishOnboarding` makes the project active (#599) and its page
-  opens with the Next steps card (#629). A failure stays on "All right?" with its reason and Activate again.
+  opens with the Next steps card (#629). A failure stays on "All right?" with its reason and Activate again. Once active,
+  `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
+  in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
+  rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
 - A manifest (`.craftorio/project.yaml`) that declares the way of working wins over what the history says.
 
 ## What left with the old dialog (#607)
@@ -52,11 +57,14 @@ from every door; there is no switch any more.
 The old dialog's unit tests (`fronts/build/test/project-wizard/project-wizard-*.test.js`) and its E2E scenarios
 (`fronts/build/features/project-wizard/{analysis,new-project,review,sources,workflows}`) drove `#project-wizard`, which
 no longer exists. What they guarded and stays is covered by the import's own tests (`project-import-606`,
-`-resume-606`, `-questions-607`, `-doors-607`) and the `@issue-606` / `@issue-607` scenarios. The scenarios that never
-opened the dialog (#22, #30, #50, #75, #79, #197) moved to `project-wizard/next-steps`. Left on purpose:
+`-resume-606`, `-questions-607`, `-doors-607`) and the `@issue-606` / `@issue-607` scenarios. Brought over to the
+import: the progress tray and the Projects list (#724, #725, #732: `project-import-tray-724`), the Next steps card after
+Activate (#642), no Start drawer nor second paid analysis (#846), the unknown cost (#74), the documents and the default a
+manifest declares (#475, #790: `project-import-activated-607`). The scenarios that never opened the dialog (#22, #30, #50,
+#75, #79, #197) moved to `project-wizard/next-steps`. Left on purpose:
 
 - the "Analyze with AI / Define manually / later" choice, its step 3, back arrow and "skipped" review cards (#20, #21,
-  #100, #101, #102, #127, #725): the import always reads the project; the deep analysis starts after Activate (#600);
+  #100, #101, #102, #127, #725): the import always reads the project; the paid analyses start on Activate;
 - the review step (#122, #642, #781, #845, #846, #850, #851, #852) and its city, findings and Create issue (#105, #730,
   #731): replaced by "All right?"; the city and the findings stay on the project's page;
 - the start step's cards and creating a new remote repository with questions (#632, #644, #669): the choose screen
@@ -65,37 +73,45 @@ opened the dialog (#22, #30, #50, #75, #79, #197) moved to `project-wizard/next-
   #103, #107, #108, #126, #140, #142, #198, #291, #304, #315, #316, #475, #630, #633, #641, #643, #724, #726, #738, #739,
   #743, #744, #848): covered by the `@issue-606` / `@issue-607` scenarios and page tests under their new test ids.
 
-Scenarios of other screens that went through the old dialog to get a project, removed with their now unused step
-definitions (they drove `wizard-*` ids, which `apps/desktop/test/testid-check-588.test.js` requires to exist). The
-behaviour under test after the import stays covered by unit tests; bring a scenario back on the import's own steps
-(`all-right.feature` is the model) when its screen changes:
+Scenarios of other screens that stay, a person still meets their behaviour. Their first steps are now the import's
+own: open it, import or create, confirm, every answer already marked, Activate (`all-right.feature` is the model).
 
-- `features/exploratory/paths.feature` (P1-P8): whole tour of the old dialog's paths; the import's paths are
-  `fronts/build/features/project-wizard/import/*.feature`.
-- `features/exploratory/after-onboarding.feature` F1 and F13: a run on a project the old dialog created.
+- `features/exploratory/paths.feature`, P1 to P8: the exploratory paths start from an imported project.
+- `after-onboarding.feature`, F1 and F13: what a project shows right after its import.
+- `27-project-start-default-workflow.feature`: the Start panel opens on the project's default workflow.
+- `784-backlog-refresh-baseline.feature`, "Right after the onboarding, the Backlog shows no refresh banner".
+- `35-local-backlog.feature`, the first issue of a project with no repository: drafted by the Product Owner.
+- `35-local-backlog.feature`, New issue as the primary button and no Sync for a project with no repository.
+- `38-local-backlog-simulation.feature`: a simulated issue on a roadmap stage, run as a simulation.
+- `790-791-project-workflow-kinds.feature`, "imported from a repository with a default": the Product Owner's select.
+- `40-repository-default-awaiting-acceptance.feature`, "Until the default is accepted, the project page asks for it".
+- `city.feature`, "A project just imported is analysed from its City" (#732): Activate draws the map in the import's
+  background job, so the City opens analysed and its "Analyze again" is the first run.
+- `ways-of-working.feature`, "A project analysed during the import opens on its profile" (#733).
+
+Left on purpose (owner, 2026-12-11), each suite's budget lowered by these only:
+
+- `fronts/build/features/backlog/board/37-review-backlog-open-issues.feature`, both scenarios: they checked the review
+  step's Backlog card, which left with the review ("All right?" shows no backlog).
+- `fronts/build/features/projects/projects.feature`, the two "resumes on its third step" scenarios: the third step
+  is gone; resuming is `project-import-doors-607` and the `@issue-607` resume scenario of `all-right.feature`.
 - `features/settings/agents/740-settings-clis.feature`, "The wizard's CLI warning opens Agents & CLIs": the import
   has no CLI warning; the reading screen says when no AI is ready (`import-no-ai`).
-- `fronts/analyser/.../city/city.feature`, "A project the wizard just imported is analysed from its City" (#732).
-- `fronts/analyser/.../ways-of-working/ways-of-working.feature`, four scenarios (#733, #844): the interview's reading
-  stays covered by `packages/engine/test/service-projects/workflow-interview-*.test.js`.
-- `fronts/build/features/backlog/board/37-review-backlog-open-issues.feature`: the review's Backlog card left with it.
-- `fronts/build/features/backlog/board/784-backlog-refresh-baseline.feature`, "Right after the onboarding".
-- `fronts/build/features/backlog/local/35-local-backlog.feature` and `38-local-backlog-simulation.feature` (new
-  project with no repository): the import creates it through `import-new-empty`.
-- `fronts/build/features/projects/projects.feature`, the two "resumes on its third step" scenarios: resuming is
-  `project-import-doors-607` and the `@issue-607` scenario of `all-right.feature`.
-- `fronts/build/features/workflows/project/27-project-start-default-workflow.feature`,
-  `790-791-project-workflow-kinds.feature` (imported with a default) and
-  `fronts/build/features/workflows/repository/40-repository-default-awaiting-acceptance.feature` (the wizard's
-  notice): the default and its acceptance stay covered by `project-default-workflow-790` and
-  `project-wizard-default-kinds-790-791`.
+- `40-repository-default-awaiting-acceptance.feature`, "The wizard's analysis and review steps say the repository's
+  default must be reviewed": those steps are gone; "What I understood" offers to accept the repository's workflows
+  (`what-i-understood.feature`).
+- `ways-of-working.feature`, the three #844 readings (no tests, pushes to main next to outside pull requests, pull
+  requests with tests): what the history says is the engine's, covered by
+  `packages/engine/test/service-projects/workflow-interview-truth-844.test.js` and its siblings.
 
 The Setup's "First project" step (`features/setup-and-clis/setup.feature`, `features/exploratory/setup.feature`) now
-waits for the import and leaves it with "Continue later".
+waits for the import and leaves it with its back arrow ("Continue later" shows from the reading on).
 
 ## Checking it
 
 `fronts/build/test/project-wizard/project-import-*.test.js` (page tests), the engine's
 `packages/engine/test/service-projects/project-onboarding-questions-607.test.js` and
 `packages/engine/test/project/import-branches-online-607.test.js`, and the scenarios in
-`fronts/build/features/project-wizard/import/`.
+`fronts/build/features/project-wizard/import/`. One screen with simulated data:
+`npm run screenshot -- --view onboarding --mode <choose | reading | understood | a question's id | summary | …>`
+(`scripts/screenshot/views/onboarding.js`; its end, after Activate: `--view onboarding-finish`).

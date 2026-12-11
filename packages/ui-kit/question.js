@@ -44,8 +44,8 @@
 //   recommended mark, the usual name and "How it works" (one baseline, one right edge), and its one line.
 //   "How it works" opens its explanation in place of the line, inside the card (it never chooses the
 //   option; Esc closes it). Each option is named by its label and described by its recommended mark and
-//   its line (aria-describedby). Roving tabindex: arrows move between the options, Space selects the
-//   focused one, Enter selects it and calls onChoose(id); a click selects; the main button calls
+//   its line (aria-describedby). Roving tabindex: arrows move between the options (also from a card's
+//   "How it works", which Tab may reach first, #607), Space selects the focused one, Enter selects it and calls onChoose(id); a click selects; the main button calls
 //   onChoose(choice) and stays disabled until something is chosen.
 // - The Oracle beside them (above them when the component is narrow): its face (Robots' visor, decoration,
 //   aria-hidden), the balloon of what it said (the reason, or what the marked option changes), and under
@@ -550,18 +550,18 @@
       if (e.target.matches?.(tid('question-field-input'))) keyLine(e, () => fieldSave(field), () => fieldOpen(field, false));
       else if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
     }
-    function keyOption(e) {
-      const target = e.target;
+    // a key on an option's card, or on its How it works, which answers only the arrows here (Enter and Space open it)
+    function keyOption(e, card) {
       const list = options();
-      const at = list.indexOf(target);
+      const at = list.indexOf(card);
       const to = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: list.length - 1 }[e.key];
       if (to !== undefined) {
         e.preventDefault();
         moveTo(list[(to + list.length) % list.length]);
-      } else if (e.key === ' ' || e.key === 'Enter') {
+      } else if (e.target === card && (e.key === ' ' || e.key === 'Enter')) {
         // the choice is made here, not also the host's Enter (a wizard's next step)
         stop(e);
-        select(target);
+        select(card);
         if (e.key === 'Enter') spec.onChoose?.(chosen);
       }
     }
@@ -580,8 +580,8 @@
       if (target === ownInput) { keyLine(e, ownDone, () => ownOpen(false)); return; }
       if (e.key === 'Escape') { closeHow(e); return; }
       if (target === input) { keyLine(e, sendTyped, null); return; }
-      if (target.closest?.(HOW) || !target.matches?.(OPTION)) return; // the How it works button keeps its own keys
-      keyOption(e);
+      const card = target.closest?.(HOW) || target.matches?.(OPTION) ? target.closest(OPTION) : null;
+      if (card) keyOption(e, card);
     };
     const onInput = (e) => {
       const target = e.target;

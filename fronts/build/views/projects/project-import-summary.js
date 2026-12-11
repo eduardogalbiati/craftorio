@@ -1,7 +1,7 @@
 /* global api, errMsg, esc, state, t */
 // @ts-check
 // #607: "All right?", the import's last screen, and the project made active. window.ProjectImportSummary({ answers, costs,
-// cur, docs, icon, project, questions, title, workflows }) gives the import, over its state:
+// cur, docs, icon, picks, project, questions, title, workflows }) gives the import, over its state:
 // - html(): the lines, one per choice, the person's answers first, then what the import filled in, each
 //   import-summary-line (data-key; data-changed="true" when another answer changed it) with its name, its value
 //   (import-summary-value), its reason (import-summary-reason: the rules', the note of what changed it, a warning about a
@@ -16,8 +16,12 @@
 //   (handled, nothing to draw) or false;
 // - patch(): the project's settings with the answers (ImportRules.toSettings: only what exists for the project), over what
 //   its record has (updateProject replaces runDefaults, workflowInputs and workflowKinds whole);
-// - activate(): the settings saved (api.updateProject), then the project active (api.finishOnboarding, which starts the
-//   deep analysis, #600); rejects with the engine's reason, and can be called again.
+// - activate(): the settings saved (api.updateProject), a project of today's answers marked as given (its wizard saved on
+//   summary with picks.answered: its record is already finished, so only that mark ends the Projects card's offer of
+//   the questions, projects.js questionsOffered), then the project active (api.finishOnboarding); rejects with the
+//   engine's reason, and can be called again. Once active, the analyses import-summary-cost priced start in the background
+//   (api.analyzeOnboarding: the project map and the Oracle's turn on the ways of working; the progress tray follows them, #600
+//   adds the rest of the deep analysis): a refusal is a toast, the project stays active. A new project has nothing to read.
 // Not a line: ask_first (where the AI asks first) and promote: no run reads them yet, so the import never promises them.
 // Uses app.js globals (api, errMsg, esc, state, t), window.ImportRules, window.OnboardingModel, window.ProjectsView and window.Select.
 
@@ -28,8 +32,8 @@
   const HAS_VALUE = ['ai_merge_see_first', 'publisher_automation', 'test_environment_branch', 'test_environment_local'];
   const COMMANDS = ['check_command', 'test_command'];
 
-  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, icon: (name: string) => string, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
-  window.ProjectImportSummary = function ({ answers, costs, cur, docs, icon, project, questions, title, workflows }) {
+  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
+  window.ProjectImportSummary = function ({ answers, costs, cur, docs, icon, picks, project, questions, title, workflows }) {
     const M = window.OnboardingModel;
     const R = window.ImportRules;
     // a `code` piece of a text (a branch, a file) as code
@@ -68,10 +72,11 @@
       return { change: false, key: 'language', label: t(`${K}line_language`), reason: t(`${K}${text ? 'kind_why' : 'language_unknown_why'}`), value: esc(text || t(`${K}kind_unknown`)) };
     }
 
-    const commandOf = (/** @type {string} */ key) => cur().commands[key] || cur().hints?.runDefaults?.[key] || '';
+    // a command the person emptied is no command ('' kept), not the one found coming back
+    const commandOf = (/** @type {string} */ key) => (key in cur().commands ? cur().commands[key] : cur().hints?.runDefaults?.[key] || '');
     function commandLine(/** @type {string} */ key) {
       const command = commandOf(key);
-      const why = cur().commands[key] ? 'chosen_by_you' : command ? 'command_why' : 'command_none_why';
+      const why = key in cur().commands ? 'chosen_by_you' : command ? 'command_why' : 'command_none_why';
       return { change: true, key, label: t(`${K}line_${key}`), reason: t(`${K}${why}`), value: command ? `<code>${esc(command)}</code>` : esc(t(`${K}command_none`)) };
     }
 
@@ -134,7 +139,8 @@
       production_branch: (line, r) => {
         const names = (cur().hints?.branchList || []).map((/** @type {any} */ b) => b.name);
         const all = [...new Set([r.names.main, ...names])];
-        return window.Select.markup(`id="import-production-branch" data-testid="import-production-branch" aria-label="${esc(line.label)}"`, all, r.names.main);
+        // Done closes the line when the branch stays the same (no change event)
+        return `<span class="pi-inline">${window.Select.markup(`id="import-production-branch" data-testid="import-production-branch" aria-label="${esc(line.label)}"`, all, r.names.main)}${doneButton()}</span>`;
       },
       workflows: (_line, r) => `<div class="pi-types">${workflows.rows(setOf(r)).map((/** @type {any} */ row) => `<label class="pi-type"><span title="${esc(window.IssueTypes.issueTypeMeaning(row.type))}">${esc(window.IssueTypes.issueTypeName(row.type))}</span>
             ${window.Select.markup(`data-type="${esc(row.type)}" data-testid="import-workflow"`, workflows.options(row), row.name)}</label>`).join('')}</div>${doneButton()}`,
@@ -185,8 +191,9 @@
       const key = c.editing;
       if (COMMANDS.includes(key)) {
         const text = String(c.draft ?? '').trim();
-        if (text && text !== (c.hints?.runDefaults?.[key] || '')) c.commands = { ...c.commands, [key]: text };
-        else if (text) { const { [key]: _was, ...rest } = c.commands; c.commands = rest; }
+        // the one found again: nothing of the person's; anything else, an empty field too, is the person's choice
+        if (text !== (c.hints?.runDefaults?.[key] || '')) c.commands = { ...c.commands, [key]: text };
+        else { const { [key]: _was, ...rest } = c.commands; c.commands = rest; }
       }
       Object.assign(c, { docsOther: false, draft: null, editing: null, focusLine: key });
       return 'draw';
@@ -256,7 +263,7 @@
           feature: {
             ...feature,
             ...(s.push_after_merge ? { push_after_merge: s.push_after_merge } : {}),
-            test_order: all.test_order === 'before' ? 'e2e_first' : 'code_first',
+            test_order: answers.testOrder.toInput[all.test_order] || 'code_first',
             // no tests for now: a run goes on, said as not tested
             ...(all.test_order === 'without' ? { no_tests: 'continue' } : {}),
           },
@@ -273,14 +280,18 @@
     }
 
     async function activate() {
-      const { idea, projectId } = cur();
+      const { idea, projectId, today } = cur();
+      const somethingToRead = !isNew();
       await api.updateProject(projectId, patch());
+      if (today) await api.saveOnboardingWizard({ projectId, step: 'summary', picks: { ...picks(), answered: true } });
       await api.finishOnboarding(projectId);
       // the screens that read the list see the project active at once
       const list = await Promise.resolve().then(() => api.listProjects()).catch(() => null);
       if (Array.isArray(list) && typeof state !== 'undefined') state.projects = list;
+      const inBackground = (/** @type {() => any} */ call) => { Promise.resolve().then(call).catch((e) => window.showToast?.(t('onboarding.action_failed'), errMsg(e))); };
+      if (somethingToRead) inBackground(() => api.analyzeOnboarding(projectId));
       // an idea written in the dialog before this import goes to the Inbox, as it did there
-      if (idea) Promise.resolve().then(() => api.createDiscoveryCard(projectId, idea.slice(0, 200), idea, 'idea')).catch((e) => window.showToast?.(t('onboarding.action_failed'), errMsg(e)));
+      if (idea) inBackground(() => api.createDiscoveryCard(projectId, idea.slice(0, 200), idea, 'idea'));
     }
 
     return { activate, html, onClick, onInput, onKey, patch };

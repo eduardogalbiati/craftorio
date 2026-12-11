@@ -428,7 +428,7 @@ const methods = {
     // #521: the selected files are the gate; a whole-suite selection of an affected step runs its whole_command (T6)
     const wholeCmd = !listed && !crates && scope === 'affected' ? this.wholeCommand(step) : null;
     const wholeOpts = wholeCmd ? { selection: { ...selection, why: `${selection.why} (\`${wholeCmd.command}\`: the workspaces the change reaches, from the cache where nothing they read changed)` }, ...wholeCmd } : { selection };
-    const output = crates || await once(listed ? { files: selection.files, selection, wholeTests: whole?.tests || 0 } : wholeOpts);
+    const output = crates || await (listed ? this.selectedRound(st, once, selection, whole, red) : once(wholeOpts));
     if (output.scope === 'files') this.suiteRuns.affected = (this.suiteRuns.affected || 0) + 1;
     if (lastWholeRound([output]) && tested.commit) this.wholeSuiteRun = { round: st.visits, commit: tested.commit, tests: (output.passed || 0) + (output.failed || 0) };
     this.suiteRedRound = redRoundOf(output, st.visits, tested);
@@ -465,15 +465,6 @@ const methods = {
     if (step.expect === 'red') output = this.redCheckOutput(output, files, mockResult);
     if (step.expect === 'green') output = this.greenCheckOutput(output, cwd, given, files, missing);
     return output;
-  },
-
-  // A green check whose listed files are not all on disk proves nothing (#355): never a pass (the disk is read even when simulated)
-  greenCheckOutput(output, cwd, given, files, missing) {
-    if (output.status !== 'pass') return output;
-    const absent = cwd && fs.existsSync(cwd) ? given.filter((f) => !fs.existsSync(path.join(cwd, f))) : missing;
-    if (!absent.length && files.length) return output;
-    const why = absent.length ? `the listed test file(s) are not in the worktree: ${absent.join(', ')}` : 'no test file to check';
-    return { ...output, status: 'fail', reason: why, message: `Green check: ${why}. Write and commit them, then list them in tests_added.` };
   },
 
   // `scope: failed` (#324, release.yaml's e2e step): the first visit runs the whole suite; a later

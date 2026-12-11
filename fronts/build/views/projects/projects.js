@@ -11,15 +11,24 @@
 // page's Settings (data-testid="project-settings", project-settings.js); the old New / Edit project dialog is
 // gone. A card whose onboarding was closed before Finish reads "Onboarding not
 // finished" (data-testid="project-onboarding-unfinished") with Continue (data-act="continue"): the import
-// on that project's saved screen. #607: an active project that never went through the import's questions offers them once
-// (data-testid="project-questions"), filled in with what it has. #742: Remove (project-remove.js) is asked from the project's Settings › Advanced. showProjects opens the screen, offered as an action (actions.js) to the kit and the
+// on that project's saved screen. #607: an active project that never went through the import's questions (none, or
+// finished in the old dialog) offers them once (data-testid="project-questions"), filled in with what it has; left half way
+// through them, the same button goes on at the question it was on. #742: Remove (project-remove.js) is asked from the project's Settings › Advanced. showProjects opens the screen, offered as an action (actions.js) to the kit and the
 // other fronts; a card's click asks the openProject action (the project's page, when its front is shipped).
 // #197: a fork's card says how far it is behind the original, with Sync with the original (upstreamLine).
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api, openDrawer).
 
 const onboardingUnfinished = (p) => p.onboarding?.finished === false;
-// #607: a project from before the import's questions
-const questionsOffered = (p) => !p.onboarding && !p.error && p.exists !== false && p.active !== false;
+// #607: a project from before the import's questions: no onboarding on its record, or one finished in the old dialog
+// (the engine's finish keeps its last step, `review`) or half way through the questions (saveWizard keeps `finished`,
+// and its picks say `today`), "All right?" included until Activate marks them `answered` (project-import-summary.js);
+// a new import finished on "All right?" (`summary`, not `today`) answered them
+const questionsOffered = (p) => {
+  const o = p.onboarding;
+  if (p.error || p.exists === false || p.active === false) return false;
+  if (!o) return true;
+  return o.finished === true && !o.picks?.answered && (o.step !== 'summary' || o.picks?.today === true);
+};
 
 // #197: a fork's line (ForkSync.statusLine, packages/ui-kit/fork-sync.js), how far its base is behind (and ahead
 // of) the original, from the upstream facts projects:list adds to a fork's record, with Sync with the original
@@ -132,7 +141,8 @@ async function onProjectsClick(e) {
   }
   if (act.dataset.act === 'sync-fork' && !window.ForkSync.blockReason(p) && (await window.ForkSync.confirmRoadmap(p))) openDrawer({ project: p.id, workflow: 'sync-fork.yaml' });
   if (act.dataset.act === 'continue') window.ProjectImport.open({ projectId: p.id });
-  if (act.dataset.act === 'questions') window.ProjectImport.open({ projectId: p.id, questions: true });
+  // left on a question (a step that is not one of the old dialog's): the import goes on there, with its answers
+  if (act.dataset.act === 'questions') window.ProjectImport.open({ projectId: p.id, questions: !p.onboarding || window.OnboardingModel.CLASSIC_STEPS.includes(p.onboarding.step) });
 }
 function onProjectsKey(e) {
   if ((e.key !== 'Enter' && e.key !== ' ') || e.target?.dataset?.testid !== 'project-card') return;
@@ -153,7 +163,7 @@ window.ProjectsView = {
 
 registerView({
   id: 'projects',
-  nav: { label: 'Projects', order: 38, group: 'build', title: 'Your projects: each one\'s runs, conflict map, architecture and refactors', icon: window.Icons.icon('folder') },
+  nav: { label: 'Projects', area: 'projects', title: 'Your projects: each one\'s runs, conflict map, architecture and refactors', icon: window.Icons.icon('folder') },
   markup: () => `
       <section id="view-projects" class="view hidden" data-testid="projects-screen">
         <div class="page-head">

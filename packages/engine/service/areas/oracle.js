@@ -12,7 +12,8 @@
 // Part 2 (#123):
 // - wake-ups: the service's run events (packages/engine/domains/oracle/oracle-wake.js) wake it in batches; a run of this
 //   workspace seen in progress in another app process wakes it too (checked every minute). A
-//   simulated batch (every run in it simulated, or simulation only) gets the simulated Oracle.
+//   simulated batch (every run in it simulated, or simulation only) gets the simulated Oracle, but in an
+//   Oracle drill (#535, engine/simulation.js oracleDrill): the real one answers, all else stays simulated.
 // - actions: its cards (packages/engine/domains/oracle/oracle-actions.js) run here with the app's own functions, only from
 //   oracle:act (the owner's "Do it") or under the Night watch. Under CRAFTORIO_SIMULATION_ONLY the
 //   actions that reach outside the workspace (issues, git commits, stopping processes) only preview.
@@ -541,7 +542,7 @@ module.exports = (ctx) => {
     if (!oracles.has(root)) {
       oracles.set(root, oracle.createOracle({
         dir, tools: () => tools, bridge, mcpCommand: () => mcpCommand(!!ctx.host?.isPackaged, resolveCommand),
-        skillsDirs: () => [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR], resolveCommand, refuseReal: simulation.refuseReal,
+        skillsDirs: () => [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR], resolveCommand, refuseReal: simulation.refuseRealOracle,
         agent: () => agents.readAgent(ctx.ws.agents, agents.ORACLE_ID),
         settings: () => workspace.readSettings(ctx.ws),
         // the runs' spend, the Oracle's own days, the Supervisor chat's (#280) and the Product Owner's calls this month
@@ -563,6 +564,9 @@ module.exports = (ctx) => {
   const oracleService = get;
 
   // ---- wake-ups (#123) ---------------------------------------------------------------------------
+  // whether a wake-up is answered by the simulated Oracle: simulation only, or every run in it simulated;
+  // never in a drill (#535: simulated runs, the real Oracle)
+  const simulatedWake = (allMock) => simulation.oracleSimulated() || (allMock && !simulation.oracleDrill());
   const wake = createWake({
     events: ctx.events,
     settings: () => workspace.readSettings(ctx.ws),
@@ -570,13 +574,13 @@ module.exports = (ctx) => {
     projectOf: (runId) => ctx.liveRun(runId)?.projectId || null,
     projectRunning: (projectId) => roadmaps.readRoadmap(ctx.ws.backlog, projectId).state === 'running',
     // #560: the reviews' runs count in whether the batch is simulated
-    onWake: ({ lines, runIds, notices, reviews = [] }) => (ctx.ws ? get().wake({ lines, runIds, notices, reviews, mock: simulation.simulationOnly() || [...runIds, ...reviews.map((r) => r.runId)].every(runMock) }) : { skipped: 'no-workspace' }),
+    onWake: ({ lines, runIds, notices, reviews = [] }) => (ctx.ws ? get().wake({ lines, runIds, notices, reviews, mock: simulatedWake([...runIds, ...reviews.map((r) => r.runId)].every(runMock)) }) : { skipped: 'no-workspace' }),
     onChange: () => ctx.events.emit('oracle:changed', { kind: 'wake' }),
     nightWatch: () => !!ctx.ws && actions.watchState(dir(), workspace.readSettings(ctx.ws)).active,
   });
   // #278: Self-healing's findings (packages/engine/service/channels/nightwatch.js) wake the Oracle with their
   // evidence, as lines: one short turn, simulated when every run is → oracle.wake's result
-  const oracleFindings = ({ lines, runIds = [] }) => get().wake({ findings: lines, runIds, mock: simulation.simulationOnly() || (runIds.length > 0 && runIds.every(runMock)) });
+  const oracleFindings = ({ lines, runIds = [] }) => get().wake({ findings: lines, runIds, mock: simulatedWake(runIds.length > 0 && runIds.every(runMock)) });
   // ... in the wake-ups' own scope (settings.oracle.wakeScope): every run but the muted ones, or the
   // runs and roadmaps the Oracle watches; never when wake-ups are off
   const oracleFindingsScope = (runId) => {

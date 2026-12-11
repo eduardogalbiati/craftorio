@@ -258,6 +258,9 @@
     olderCli: (message) => new RegExp(CLOSING_FIELD).test(String(message || '')),
     // #845: the repository has Issues turned off (a setting, not a failed read)
     issuesDisabled: (message) => /has disabled issues/i.test(String(message || '')),
+    // #621: the repository cannot have a draft pull request (a private repository on GitHub's free plan): the run's
+    // pull request opens ready instead (requestCreateCommand draft: false)
+    draftsUnavailable: (message) => /draft pull requests are not supported/i.test(String(message || '')),
     // → { number, title, url, draft, body, closing: issue numbers }
     parseRequests: (out) => JSON.parse(out || '[]').map((p) => ({
       number: p.number, title: p.title, url: p.url, draft: !!p.isDraft, body: p.body, closing: (p[CLOSING_FIELD] || []).map((i) => i.number),
@@ -280,7 +283,10 @@
     // the branch protection (the account's permission is checked before), deleteBranch the project's setting
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`, '--merge', ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),
     // #588: a version's pull request from the work branch to the production branch, run in the clone (its origin)
-    requestCreateCommand: ({ head, base, title, body = '' }) => cmd(['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body]),
+    // #621: a draft by default (ready once its whole pipeline passed); draft: false where drafts do not exist
+    requestCreateCommand: ({ head, base, title, body = '', draft = true }) => cmd(['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body, ...(draft ? ['--draft'] : [])]),
+    // #621: the run's draft marked ready for review once every check passed (engine/run/pr-draft.js)
+    requestReadyCommand: (t) => cmd(['pr', 'ready', String(t.id), '--repo', `${t.host}/${t.repo}`]),
     // #422: the run's auto-merge, with the project's method (squash | merge | rebase, anything else a squash);
     // native: the repository's own auto-merge (--auto, merges once the checks pass). Never --admin.
     autoMergeCommand: (t, { method = 'squash', native = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`,
@@ -355,8 +361,8 @@
     searchCommand: ({ target, query, state, limit }) => cmd(['issue', 'list', '--repo', target, ...(query ? ['--search', query] : []), '--state', state, '--limit', String(limit), '--json', 'number,title,state,labels,url,updatedAt']),
     viewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--json', 'number,title,state,body,labels,url,comments']),
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--limit', String(limit), '--json', 'name,description']),
-    // the CI's recent runs, read by an analysis seed that declares the need (#360)
-    ciRunsCommand: ({ target, limit }) => cmd(['run', 'list', '--repo', target, '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url']),
+    // the CI's recent runs, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
+    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['run', 'list', '--repo', target, ...(ref ? ['--branch', ref] : []), '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url']),
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }

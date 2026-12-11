@@ -12,12 +12,11 @@
 //                      run-security (#203: a finished run's "Security notes"; --mode clean: none)
 //                      (default dashboard, the menu's Home (#255: the flow strip, "What needs you" and
 //                      "Today" on demo data; its Analytics tab: --view analytics; home-empty: Home in a
-//                      new workspace, no project and no run: how to start; onboarding (#644): the new-project
-//                      wizard over that Home, --mode start | repository | cloning | access-error | analysis |
-//                      review); projects: the Projects screen; roadmap: the
+//                      new workspace, no project and no run: how to start; onboarding (#644, #607): the
+//                      project import over that Home, --mode <its screen> (scripts/screenshot/views/onboarding.js));
+//                      projects: the Projects screen; roadmap: the
 //                      same as backlog --mode roadmap; the Supervisor's drawer: --view workflows --click
-//                      "[data-testid=supervisor-fab]"; a folded menu group: --click ".nav-group[data-group=workflows]
-//                      .nav-group-title"; oracle: Settings with the Oracle's drawer open from its
+//                      "[data-testid=supervisor-fab]"; an area's menu (#622): --click "#rail-automation"; oracle: Settings with the Oracle's drawer open from its
 //                      header button; Home shows its docked panel; nightwatch (#172): two
 //                      replayed nights, packages/engine/domains/night/night-watch-demo.js, also Home's morning
 //                      summary; its turn-on form: --click "#nw-switch", the permissions' Save /
@@ -248,9 +247,7 @@ const VALUE_OPTIONS = {
   '--release-filter': 'releaseFilter',
   '--review': 'review',
   '--roadmap': 'roadmap',
-  '--source': 'source',
   '--stable': 'stable',
-  '--taken': 'taken',
 };
 
 function parseArgs(argv, views = VIEWS) {
@@ -518,8 +515,10 @@ function main() {
   }
 
   app.on('browser-window-created', (_e, win) => {
-    win.setMinimumSize(400, 300);
-    win.setContentSize(...args.size);
+    const resize = () => { if (!win.isDestroyed()) { win.setMinimumSize(400, 300); win.setContentSize(...args.size); } };
+    resize();
+    // the constructor sets the app's own minimum (1100 wide) after this event: a narrower --size is set again once it returned
+    setImmediate(resize);
     win.webContents.on('console-message', (ev) => { if (ev.level === 'error') console.log(`[renderer:error] ${ev.message}`); });
     // #263: the Agents window (opened from the main window with --agents-window) is the one captured;
     // #346: so is the Mockups editor window (opened by a view whose secondWindow(args) says so)
@@ -636,11 +635,9 @@ function main() {
       el.focus();
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));`);
     await pause(1500); // the app's first load (account, settings, workflows)
-    // every capture starts with the menu's groups open: a fold made in an earlier capture is remembered (#254)
-    await js('document.querySelectorAll(\'.nav-group.collapsed .nav-group-title\').forEach((b) => b.click());');
     const page = { args, click, grab: () => grab(win), js, pause, project, run, runDirs, win };
     if (args.workflowGiven && !view.live) await js(`await api.setSettings({ lastWorkflow: ${JSON.stringify(args.workflow)} });`);
-    // the view's seed module opens its screen, else its menu entry (#254); a lab screen with
+    // the view's seed module opens its screen, else its menu entry (#254; in its area's menu, #622); a lab screen with
     // --developer-mode off has no menu entry: showView draws its lab panel (#388)
     const labLocked = args.developerMode === 'off' && LAB_VIEWS.includes(args.view);
     if (labLocked) await js(`showView(${JSON.stringify(args.view)});`);

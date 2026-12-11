@@ -71,7 +71,7 @@ const TODAY = {
   'build/backlog': { scenarios: 37, stepDefinitions: 161 },
   'build/product-owner': { scenarios: 25, stepDefinitions: 126 },
   'build/projects': { scenarios: 8, stepDefinitions: 88 }, // #611: the Start panel says an urgent fix's two branches in Remote mode (+1 reused definition new to the suite, the Start panel's Mode; +2 new phrases: turning a yes/no input on, the hotfix note; extending the settings scenario, reason in projects.feature); #588: the work and production branches set in the project settings (1 new phrase, extending the settings scenario; no existing step sets two fields); #422: the Project Settings auto-merge switch and its method / score controls (2 new phrases, extending the settings scenario); #433: the Mode tiles laid out without overlap (1 new phrase, extending two scenarios); #420: the repository's content language on the project page (3 new phrases: the repository sets it, the page says it with the reason, the page does not say it; extending the tabs scenario)
-  'build/releases': { scenarios: 24, stepDefinitions: 97 }, // #588: the Ship gate card says what goes up and to which branch (1 new phrase, extending an existing scenario); #285: the release flow switch's steps; #286: the Release process card's steps; #280: the version suggestion's reason step
+  'build/releases': { scenarios: 24, stepDefinitions: 103 }, // #613: 5 phrases of the Local release whose origin is ahead + "the gate card says {string}" reused (reason in releases.feature); #588: the Ship gate card says what goes up and to which branch (1 new phrase, extending an existing scenario); #285: the release flow switch's steps; #286: the Release process card's steps; #280: the version suggestion's reason step
   'build/run-pull-requests': { scenarios: 19, stepDefinitions: 123 }, // #421: the review's status, score and cost on the PRs screen (3 new phrases, extending the existing PR scenarios); #422: a project with auto-merge on and the PR's auto-merge state on the PRs screen (2 new phrases, extending the existing PR scenarios); #402: the Merge station's watcher reason (1 new scenario, 1 new phrase)
   'build/runs-list': { scenarios: 14, stepDefinitions: 81 }, // #406: Simulation mode lists simulated runs by default, the hidden line with its count and its Show action, a new path (the workspace in Simulation mode): 1 scenario, 7 new phrases (60 → 67); #424: the run queue's Queue and Waiting sections on the Runs screen and the sidebar indicator's panel, a new path (every slot busy): 1 scenario, 14 new phrases (67 → 81)
   'build/workflows': { scenarios: 32, stepDefinitions: 142 },
@@ -85,14 +85,15 @@ const TODAY = {
 };
 const SUITES = Object.keys(TODAY);
 
-// the @issue- tags each suite's scenarios carry on 2026-12-02
+// the @issue- tags each suite's scenarios carry on 2026-12-02; #37 left with the old New project dialog (#607): its
+// scenarios checked the Backlog card of the dialog's review step, which no longer exists
 const ISSUES = {
   'ai/agents-and-oracle': [76, 77, 184, 208, 240, 241, 244, 263, 274, 297, 309, 783],
   'ai/night-watch': [87, 214, 239, 278, 279, 335, 337],
   'analyser/reports-and-analyses': [139, 275, 280, 308, 360, 362, 383],
   'analyser/security': [49, 154, 155, 158, 159, 169, 170, 196, 203, 208, 255, 256],
   'build/artifacts': [185, 225, 466, 477, 556],
-  'build/backlog': [35, 37, 38, 39, 73, 90, 193, 194, 196, 207, 222, 236, 237, 238, 243, 253, 445, 630, 784],
+  'build/backlog': [35, 38, 39, 73, 90, 193, 194, 196, 207, 222, 236, 237, 238, 243, 253, 445, 630, 784],
   'build/product-owner': [26, 95, 160, 161, 162, 234, 242, 481, 609, 670, 785, 806],
   'build/projects': [354, 730, 741, 742],
   'build/releases': [46, 171, 224, 260, 290, 376, 436, 454, 489, 556],

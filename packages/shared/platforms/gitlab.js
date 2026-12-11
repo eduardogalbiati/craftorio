@@ -195,6 +195,8 @@
     olderCli: () => false,
     // #845: the project has Issues turned off (a setting, not a failed read)
     issuesDisabled: (message) => /issues? feature is disabled|issues are disabled/i.test(String(message || '')),
+    // #621: every GitLab project can have a draft merge request
+    draftsUnavailable: () => false,
     // → { number, title, url, draft, body, closing: issue numbers }
     parseRequests: (out) => JSON.parse(out || '[]').map((m) => ({
       number: m.iid, title: m.title, url: m.web_url, draft: !!(m.draft || m.work_in_progress), body: m.description, closing: [],
@@ -225,7 +227,10 @@
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => (admin ? null
       : cmd(['mr', 'merge', String(t.id), '--repo', `https://${t.host}/${t.repo}`, '--yes', ...(deleteBranch ? ['--remove-source-branch'] : [])])),
     // #588: a version's merge request from the work branch to the production branch, run in the clone (its origin)
-    requestCreateCommand: ({ head, base, title, body = '' }) => cmd(['mr', 'create', '--source-branch', head, '--target-branch', base, '--title', title, '--description', body, '--yes']),
+    // #621: a draft by default (ready once its whole pipeline passed); draft: false opens it ready
+    requestCreateCommand: ({ head, base, title, body = '', draft = true }) => cmd(['mr', 'create', '--source-branch', head, '--target-branch', base, '--title', title, '--description', body, ...(draft ? ['--draft'] : []), '--yes']),
+    // #621: the run's draft marked ready once its pipeline passed (engine/run/pr-draft.js)
+    requestReadyCommand: (t) => cmd(['mr', 'update', String(t.id), '--repo', `https://${t.host}/${t.repo}`, '--ready']),
     // #422: the run's auto-merge, with the project's method (squash → --squash, rebase → --rebase, merge: neither;
     // anything else a squash); native: merge when the pipeline succeeds (--auto-merge)
     autoMergeCommand: (t, { method = 'squash', native = false } = {}) => cmd(['mr', 'merge', String(t.id), '--repo', `https://${t.host}/${t.repo}`, '--yes',
@@ -298,8 +303,8 @@
     searchCommand: ({ target, query, state, limit }) => cmd(['issue', 'list', '--repo', target, ...(query ? ['--search', query] : []), ...(state === 'open' ? [] : [`--${state}`]), '--per-page', String(limit), '--output', 'json']),
     viewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--output', 'json']),
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--per-page', String(limit), '--output', 'json']),
-    // the CI's recent pipelines, read by an analysis seed that declares the need (#360)
-    ciRunsCommand: ({ target, limit }) => cmd(['api', `projects/${encodeURIComponent(target)}/pipelines?per_page=${Number(limit) || 20}`]),
+    // the CI's recent pipelines, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
+    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['api', `projects/${encodeURIComponent(target)}/pipelines?per_page=${Number(limit) || 20}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`]),
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }

@@ -341,6 +341,17 @@ const definitionsLink = (page) => {
   return hint.getByRole('link', { name: /Definitions/ }).or(hint.getByRole('button', { name: /Definitions/ })).first();
 };
 
+Then("the Start panel says the project's default workflow awaits acceptance, with a link to Definitions", async ({ e2e }) => {
+  const page = e2e.window;
+  await expect(awaitingHint(page)).toBeVisible({ timeout: 30000 });
+  await expect(awaitingHint(page)).toContainText(/accept/i);
+  await expect(definitionsLink(page)).toBeVisible();
+});
+
+When("I follow the Start panel's link to Definitions", async ({ e2e }) => {
+  await definitionsLink(e2e.window).click();
+});
+
 // #378: the Start panel's inputs of the chosen workflow. A path input (project_path) is the
 // "Project" select, required when the label's "*" shows (its accessible name "Project *"); every
 // other input's control carries data-wi-input="<key>" (workflow-inputs.js), whether it is the main

@@ -9,6 +9,32 @@ Feature: A repository's own default workflow says it awaits the owner's acceptan
   Feature workflow, never on the last workflow another project used; the Backlog's Assign dialog marks the workflow
   awaiting acceptance and does not open on it (#40). The interface is in English here; Portuguese in brackets.
 
+  # The workspace's last workflow is set to test-backfill, so opening on it would be another project's choice.
+  # #607: imported through the full-screen import, every answer as marked.
+  @issue-40 @issue-607
+  Scenario: Until the default is accepted, the project page asks for it and Start workflow opens on Feature with a hint linking to Definitions
+    Given the app is open
+    And the last workflow used is "test-backfill"
+    And a local git repository whose manifest declares its own workflow "ai-development-remote-hero" as its default is ready to import
+    When I open the new project import
+    And I import the local repository by its address
+    And I go on to what the import understood
+    And I confirm what the import understood
+    And I go on with every answer already marked in the import
+    And I activate the project in the import
+    Then the project page of "Hero Repo" is open
+    And the Next steps card asks to accept the repository's workflows
+    When I choose Start workflow on the project page
+    Then the Start panel opens on the workflow "feature"
+    And the Start panel says the project's default workflow awaits acceptance, with a link to Definitions
+    When I follow the Start panel's link to Definitions
+    Then the workflow "ai-development-remote-hero" is not accepted
+    When I accept the workflow "ai-development-remote-hero"
+    Then the workflow "ai-development-remote-hero" is accepted
+    When I open "Projects" in the sidebar
+    And I open the project "Hero Repo" from the Projects screen
+    Then the Next steps card no longer asks to accept the repository's workflows
+
   @issue-40
   Scenario: The Backlog's Assign dialog marks the workflow awaiting acceptance and does not open on it
     Given the app is open

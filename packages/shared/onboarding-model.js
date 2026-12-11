@@ -47,7 +47,7 @@
 // #726: every text is an i18n key, never English: the choices' and PROFILE_LABELS' labels are keys
 // (onboarding.choice_* / onboarding.profile_*), a reason is a key or { key, params } whose params are keys
 // or { key, params } too (onboarding.why_*), profileLine an array of keys; the interface resolves them
-// (textOf in fronts/build/views/projects/project-wizard-workflows.js), the engine in English.
+// (t()), the engine in English.
 // Browser: window.OnboardingModel; Node: module.exports (the tests).
 (function (root) {
   const STEPS = [
@@ -266,6 +266,9 @@
   // #606, #607: the import's own saved steps, in order (saveWizard takes them besides STEPS' ids, a project left before)
   const IMPORT_STEPS = ['reading', 'understood', 'source', 'changes', 'test_environment', 'delivery', 'when_release', 'ai_merge', 'summary'];
   const SAVED_STEPS = [...STEPS.map((x) => x.id), ...IMPORT_STEPS];
+  // #607: the steps of the dialog before the import, still saved with a project left (or finished) there: the one list
+  // of the import (where it goes on) and the Projects card (whether its questions start at the first one)
+  const CLASSIC_STEPS = ['repository', 'analysis', 'review'];
 
   function workflowsColumnState(/** @type {{ mode?: string, profileJob?: any }} */ { mode, profileJob } = {}) {
     if (mode === 'manual') return 'manual';
@@ -372,6 +375,7 @@
 
   const api = {
     CHOICES,
+    CLASSIC_STEPS,
     CLONED,
     CREATE_ANSWERS,
     CREATE_DEFAULTS,

@@ -1,9 +1,9 @@
 // #644 (first-project onboarding, step 7 of docs/work/first-project-onboarding/plan.md, #629): acceptance
 // tests written before the code.
 // - scripts/screenshot/views/onboarding.js is a screenshot view of the runner (scripts/screenshot.js's
-//   VIEWS / parseArgs, the seam every other view goes through) with the wizard's six states as --mode:
-//   start, repository, cloning, access-error, analysis, review (each captured with the runner's axe checks,
-//   as every view is; test/screenshot-seed-modules-249.test.js runs its seed for every mode by itself);
+//   VIEWS / parseArgs, the seam every other view goes through) with the import's screens as --mode (#607; each
+//   captured with the runner's axe checks, as every view is; test/screenshot-seed-modules-249.test.js runs its
+//   seed for every mode by itself, test/screenshot-import-607.test.js its repositories);
 // - the "Next steps" card (fronts/analyser/views/project/project.js) takes its texts from onboarding.* keys
 //   (today project.next_steps_*), each in English and Portuguese; the wizard, its tray and its review
 //   (fronts/build/views/projects/project-wizard.js) already do, and apps/desktop/test/i18n-every-screen-330
@@ -16,8 +16,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-// #21: new-workflows is a new project's step 3 (its own heading and suggestions line)
-const MODES = ['start', 'repository', 'cloning', 'access-error', 'analysis', 'new-workflows', 'review'];
+const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'changes', 'test_environment', 'when_release', 'ai_merge', 'delivery', 'summary'];
 const PROJECT_PAGE = path.join(ROOT, 'fronts', 'analyser', 'views', 'project', 'project.js');
 // #607: the full-screen import took the old dialog's place (project-wizard.js left)
 const WIZARD = path.join(ROOT, 'fronts', 'build', 'views', 'projects', 'project-import.js');
@@ -27,7 +26,7 @@ const catalogs = () => ({ en: readJson(path.join(CATALOGS, 'en.json')), pt: read
 const text = (v) => (v && typeof v === 'object' ? Object.values(v).join(' ') : v); // a plural { one, other }
 const keyLiterals = (src) => [...src.matchAll(/['"`]([a-z][\w-]*\.[a-z][\w.-]*)['"`]/g)].map((m) => m[1]);
 
-test('--view onboarding is a screenshot view whose modes are the wizard\'s states', () => {
+test('--view onboarding is a screenshot view whose modes are the import\'s screens', () => {
   const { VIEWS, parseArgs } = require('../scripts/screenshot');
   assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'screenshot', 'views', 'onboarding.js')), 'scripts/screenshot/views/onboarding.js exists');
   const view = VIEWS.onboarding;
@@ -65,7 +64,7 @@ test('every onboarding.* key the wizard and the Next steps card use is in both c
 
 test('docs: a page for the wizard in docs/agents/renderer/ and the decisions of #629 in decisions.md', () => {
   const dir = path.join(ROOT, 'docs', 'agents', 'renderer');
-  // #607: the full-screen import's page took the old dialog's (project-wizard.md left with it)
+  // #607: the full-screen import's page took the old dialog's (project-wizard.md now maps where its parts went)
   const pages = fs.readdirSync(dir).filter((f) => /onboarding|wizard|project-import/i.test(f) && f.endsWith('.md'));
   assert.ok(pages.length > 0, 'docs/agents/renderer/ has a page whose name mentions onboarding, wizard or the import');
   const body = pages.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');

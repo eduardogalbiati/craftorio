@@ -52,6 +52,26 @@ Feature: A project's ways of working, from an interview
     And no ways-of-working analysis has run
     And the project's repository has no workflows from the interview
 
+  # #733: the drawer opens on the project's last ways of working analysis when it has one (#607: the import's
+  # reading runs it), its profile, evidence, open questions and proposed set, "Analyzed on <date>" and "Analyze
+  # again" as a secondary action, with no click. With none it opens on the first screen (the next scenario).
+  @issue-733 @issue-607
+  Scenario: A project analysed during the import opens Ways of working on its profile, dated, with "Analyze again"
+    Given the app is open
+    And a local git repository of "one person with a develop branch" is ready to import
+    When I open the new project import
+    And I import the local repository by its address
+    And I go on to what the import understood
+    And I confirm what the import understood
+    And I go on with every answer already marked in the import
+    And I activate the project in the import
+    Then the project page of "Calendar App" is open
+    And the progress tray shows the project "calendar-app" as analyzed
+    When I open the Ways of working interview
+    Then the interview shows the saved profile with its evidence, its open questions and the proposed workflows
+    And the interview says when the repository was analyzed
+    And the interview offers "Analyze again" as a secondary action
+
   @issue-733
   Scenario: A project with no ways of working analysis opens on the first screen: intro, cost and Analyze
     Given the app is open
