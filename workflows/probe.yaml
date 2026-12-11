@@ -14,7 +14,8 @@
 #   - guard (you): only when the tests point to a database or service that does not look like a test one (its
 #     address, its name, a production variable). Reject: nothing runs, the report says the probe stopped.
 #   - install, build, checks, suite (no agent): the project's own commands as they are, in the copy; an empty
-#     install or build command skips it, an empty checks command runs the project's linters. A mistake is a
+#     install or build command takes the one the project's files say (#610), none skips it; an empty checks
+#     command runs the project's linters. A mistake is a
 #     discovery: every step goes on to the next one, a failure included.
 #   - retry_command: a short turn only when a command is stuck (an install or build that fails, an environment
 #     failure); it proposes another command, at most three tries for each step. What worked is in the report.
@@ -55,14 +56,14 @@ inputs:
     project: true
     type: string
     default: ""
-    description: "The project's install command (e.g. npm ci, pip install -r requirements.txt). Empty: no install step."
+    description: "The project's install command (e.g. npm ci, pip install -r requirements.txt). Empty: the one its files say (the lockfile's package manager, pyproject.toml or requirements.txt, Cargo.toml, go.mod); none: no install step."
   build_command:
     label: "Build command"
     group: Tests
     project: true
     type: string
     default: ""
-    description: "The project's build command (e.g. npm run build, cargo build). Empty: no build step."
+    description: "The project's build command (e.g. npm run build, cargo build). Empty: the one its files say (package.json's build script, Cargo.toml, go.mod); none: no build step."
   check_command:
     label: "Checks command"
     group: Tests
@@ -169,17 +170,24 @@ steps:
   - id: copy
     type: throwaway_copy
     display: Copy
+    # #610: no install or build command given: the ones the copy's files say (its output's), none only when none is
     transitions:
       - when: "output.status == 'fail'"
         goto: report
       - when: "not output.test_targets.safe"
         goto: guard
-      - when: "vars.install_command or inputs.install_command"
+        set: &found_commands
+          install_command: "{{ inputs.install_command or output.install_command or '' }}"
+          build_command: "{{ inputs.build_command or output.build_command or '' }}"
+      - when: "inputs.install_command or output.install_command"
         goto: install
-      - when: "vars.build_command or inputs.build_command"
+        set: *found_commands
+      - when: "inputs.build_command or output.build_command"
         goto: build
+        set: *found_commands
       - when: "true"
         goto: checks
+        set: *found_commands
 
   # #598: the tests point to a database or service that does not look like a test one: nothing runs before you say
   - id: guard

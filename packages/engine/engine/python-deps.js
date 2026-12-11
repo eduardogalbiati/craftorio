@@ -10,6 +10,7 @@
 //   ones), else the project itself (`-e .`, a pyproject.toml or setup.py), and pytest. `.venv` goes into the
 //   repository's exclude file (`exclude(name)`: deps-cache.js excludeDepsLink). A subfolder's result names its
 //   folder. A `previous` failed result of the same files is returned as it is: not retried before every step.
+// - pythonInstallCommand(dir) (#610): that install as one command line for the probe's install step, '' with none.
 // - venvEnv(cwd, env) → the variables a suite run in `cwd` gets when it has a .venv whose install finished (the
 //   stamp): VIRTUAL_ENV and its bin (Scripts on Windows) folder first on the PATH; {} without one.
 
@@ -101,6 +102,16 @@ async function ensurePythonDeps({ workDir, run, env, passthrough = [], signal, p
   };
 }
 
+// #610: ensureOne's install as one command line run from `dir` (the probe's install step): the .venv, pip's install
+// and the stamp venvEnv reads, so the suite run in that folder uses it; '' with nothing pip can install from
+function pythonInstallCommand(dir, { platform = process.platform, env = process.env } = {}) {
+  const plan = installPlan(dir);
+  if (!plan) return '';
+  const venvPy = platform === 'win32' ? `${VENV}\\Scripts\\python.exe` : `${VENV}/bin/python`;
+  const stamp = `import json; json.dump({'key': '${plan.key}'}, open('${VENV}/${STAMP}', 'w'))`;
+  return `${pythonProgram(env)} -m venv ${VENV} && ${venvPy} ${plan.args.join(' ')} && ${venvPy} -c "${stamp}"`;
+}
+
 // a .venv whose install finished (its stamp written): one left half-made by a failed pip install has no pytest
 function venvEnv(cwd, env = {}) {
   if (!cwd || !fs.existsSync(venvPython(cwd)) || !fs.existsSync(path.join(cwd, VENV, STAMP))) return {};
@@ -121,5 +132,6 @@ module.exports = {
   ensurePythonDeps,
   pythonDepsLines,
   pythonFolders,
+  pythonInstallCommand,
   venvEnv,
 };

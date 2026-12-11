@@ -10,7 +10,8 @@
 // - a suite output records its wait for the machine's suite slot as `slot_waited_ms` (suite-slot.js); the report's
 //   row tells it apart as `waited_ms`, its `duration_ms` being the step's own time;
 // - breakOnPurpose({ dir }) (engine/run/break-on-purpose.js);
-// - inputHints(folder) (domains/project/project-inputs.js) → `install_command` found from the project's files.
+// - projectCommands(folder) (engine/run/project-commands.js) → { install_command, build_command } found from the
+//   project's files, which probe.yaml's copy step hands to install and build when none was given.
 require('../../domains/run').useRunComposition();
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -19,7 +20,7 @@ const os = require('os');
 const path = require('path');
 const { WorkflowRun } = require('../../engine/workflow');
 const { breakOnPurpose } = require('../../engine/run/break-on-purpose');
-const { inputHints } = require('../../domains/project/project-inputs');
+const { projectCommands } = require('../../engine/run/project-commands');
 
 function temp(t, prefix) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -104,14 +105,60 @@ test('#610 Rust whose `cargo test` could not build: could not run, not "(unrecog
 });
 
 test('#610 Go not on this computer: a missing tool, said with how to install it, not a fault of the project', async (t) => {
-  const out = { status: 'fail', command: 'go test ./...', exit_code: 127, passed: 0, failed: 0,
-    failures: [{ test: '(unrecognized failure)', file: '', error: 'exit 127: sh: 1: go: not found' }] };
+  // as the suite step writes it (suite-step.js: exit 127 and no test parsed: blocked)
+  const out = { status: 'blocked', command: 'go test ./...', exit_code: 127, passed: null, failed: null, failures: [],
+    reason: 'the command was not found (`go test ./...`, exit 127)', message: 'The suite could not run: the command was not found (`go test ./...`, exit 127)' };
   const report = await reportOf(t, { tests: done(out) });
-  const what = rowOf(report, 'tests').what_to_do;
+  const row = rowOf(report, 'tests');
   assert.deepEqual(report.broken_before, []);
-  assert.match(what, /\bgo\b/);
-  assert.match(what, /install/i);
-  assert.doesNotMatch(what, /fix the project|read its log/i);
+  assert.equal(row.status, 'missing_tool');
+  assert.equal(row.tool, 'go');
+  assert.match(row.what_to_do, /`go`/);
+  assert.match(row.what_to_do, /install/i);
+  assert.match(row.what_to_do, /go\.dev\/dl/);
+  assert.doesNotMatch(row.what_to_do, /fix (it in )?the project|read its log/i);
+});
+
+test('#610 an install whose tool is missing (the check step\'s environment failure) is a missing tool too', async (t) => {
+  const out = { status: 'fail', command: 'go mod download', failure_kind: 'environment', environment: { reason: 'command_missing', command: 'go mod download' }, findings: [] };
+  const report = await reportOf(t, { install: done(out) });
+  assert.equal(rowOf(report, 'install').status, 'missing_tool');
+  assert.match(rowOf(report, 'install').what_to_do, /go\.dev\/dl/);
+});
+
+test('#610 Python as the suite step says it (its modules missing: blocked, environment): could not run', async (t) => {
+  const out = { status: 'blocked', command: 'python -m pytest', failure_kind: 'environment', failures: [],
+    reason: "the Python dependencies are not installed (No module named 'flask'): install them in the checkout (a .venv with `pip install -r requirements.txt` or `pip install -e .`) and retry" };
+  const report = await reportOf(t, { tests: done(out), break: BROKE, tests_after_break: done(out) });
+  assert.equal(rowOf(report, 'tests').status, 'could_not_run');
+  assertCouldNotRun(report, /flask/);
+});
+
+test('#610 a runner told to pass with no tests (`--passWithNoTests`, 0 passed): no tests, the break not counted', async (t) => {
+  const green = { status: 'pass', command: 'vitest run --passWithNoTests', passed: 0, failed: 0, failures: [] };
+  const report = await reportOf(t, { tests: done(green), break: BROKE, tests_after_break: done(green) });
+  assert.equal(rowOf(report, 'tests').status, 'none');
+  assert.deepEqual(report.unnoticed, []);
+  assert.equal(report.break?.noticed, null);
+  assert.match(report.message, /could not check/);
+});
+
+test('#610 a red suite that ran names only its failing tests as already broken, never a synthetic one', async (t) => {
+  const out = { status: 'fail', command: 'npm test', passed: 3, failed: 1, failures: [{ test: 'cart totals rounds down', error: 'expected 10, got 9' }, { test: '(unrecognized failure)', error: 'exit 1' }] };
+  const report = await reportOf(t, { tests: done(out) });
+  assert.deepEqual(report.broken_before, ['cart totals rounds down']);
+  assert.match(rowOf(report, 'tests').what_to_do, /cart totals rounds down/);
+  assert.doesNotMatch(rowOf(report, 'tests').what_to_do, RUN_WORDS);
+});
+
+test('#610 the report is in the person\'s language, from the catalogs', async (t) => {
+  const I18n = require('@craftorio/shared/i18n');
+  const was = I18n.getLanguage();
+  I18n.setLanguage('pt-BR');
+  t.after(() => I18n.setLanguage(was));
+  const report = await reportOf(t, couldNotRun({ test: 'test', file: 'test/app.test.js', error: "Error: Cannot find module 'express'" }));
+  assert.match(rowOf(report, 'tests').what_to_do, /não conseguiu rodar nenhum teste/);
+  assert.match(report.message, /não pude verificar/);
 });
 
 test('#610 the time waited for the machine\'s suite slot is told apart from the tests\' own time', async (t) => {
@@ -147,10 +194,41 @@ test('#610 the break finds sources of the languages the engine knows: a .vue com
   assert.equal(broken?.file, 'src/Cart.vue');
 });
 
-test('#610 with no install command given, the install is found from the project\'s files (the lockfile\'s package manager)', async (t) => {
+test('#610 with no install command given, the install is found from the project\'s files (the lockfile\'s package manager)', (t) => {
   const dir = temp(t, 'probe-install-610-');
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'api', dependencies: { express: '^4.0.0' }, scripts: { test: 'node --test' } }));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'api', dependencies: { express: '^4.0.0' }, scripts: { test: 'node --test', build: 'tsc' } }));
   fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ name: 'api', lockfileVersion: 3, packages: {} }));
-  const hints = await inputHints(dir);
-  assert.match(String(hints.install_command || ''), /^npm ci\b/);
+  const found = projectCommands(dir);
+  assert.match(found.install_command, /^npm ci\b/);
+  assert.equal(found.build_command, 'npm run build');
+});
+
+test('#610 Python, Rust and Go projects: their own install and build; nothing to say: none', (t) => {
+  const py = temp(t, 'probe-py-610-');
+  fs.writeFileSync(path.join(py, 'requirements.txt'), 'flask\n');
+  const python = projectCommands(py);
+  assert.match(python.install_command, /-m venv \.venv && .*-m pip install .*-r requirements\.txt pytest/, 'a .venv the suite then uses (python-deps.js venvEnv)');
+  assert.match(python.install_command, /\.craftorio\.json/, 'with the stamp venvEnv reads');
+  assert.equal(python.build_command, '');
+  const rust = temp(t, 'probe-rust-610-');
+  fs.writeFileSync(path.join(rust, 'Cargo.toml'), '[package]\nname = "shop"\n');
+  assert.deepEqual(projectCommands(rust), { install_command: 'cargo fetch', build_command: 'cargo build' });
+  const go = temp(t, 'probe-go-610-');
+  fs.writeFileSync(path.join(go, 'go.mod'), 'module shop\n');
+  assert.deepEqual(projectCommands(go), { install_command: 'go mod download', build_command: 'go build ./...' });
+  assert.deepEqual(projectCommands(temp(t, 'probe-empty-610-')), { install_command: '', build_command: '' });
+});
+
+test('#610 probe.yaml: the copy hands the commands it found to install and build when none was given', () => {
+  const { loadWorkflow } = require('../../engine/workflow');
+  const wf = loadWorkflow(path.join(__dirname, '..', '..', '..', '..', 'workflows', 'probe.yaml'));
+  const copy = wf.steps.find((s) => s.id === 'copy');
+  const onward = copy.transitions.filter((tr) => tr.goto !== 'report');
+  assert.ok(onward.length >= 3);
+  for (const tr of onward) {
+    assert.match(String(tr.set?.install_command || ''), /output\.install_command/, `${tr.goto} gets the install found`);
+    assert.match(String(tr.set?.build_command || ''), /output\.build_command/, `${tr.goto} gets the build found`);
+  }
+  assert.match(onward.find((tr) => tr.goto === 'install').when, /output\.install_command/);
+  assert.match(onward.find((tr) => tr.goto === 'build').when, /output\.build_command/);
 });
