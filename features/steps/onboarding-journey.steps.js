@@ -17,34 +17,4 @@ const LOAD_TIMEOUT = 30000;
 // the access check (git ls-remote, up to 30 s in the engine)
 const IMPORT_TIMEOUT = 45000;
 
-const wizard = (page) => page.getByTestId('project-wizard');
 const homeEmpty = (page) => page.getByTestId('home-empty');
-
-Then('Home says there is no project yet and offers to create one', async ({ e2e }) => {
-  const page = e2e.window;
-  await expect(page.getByRole('navigation').getByRole('button', { name: 'Home', exact: true })).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(homeEmpty(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(homeEmpty(page).getByTestId('home-empty-create-project')).toBeVisible();
-});
-
-When('I choose to create a project from Home', async ({ e2e }) => {
-  const page = e2e.window;
-  const create = homeEmpty(page).getByTestId('home-empty-create-project');
-  await expect(create).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await create.click();
-  await expect(wizard(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-});
-
-Then('the wizard offers to edit the repository', async ({ e2e }) => {
-  const error = wizard(e2e.window).getByTestId('wizard-error');
-  // #107: a refused import names its cause (no network offline, no such repository online)
-  await expect(error).toHaveAttribute('data-error', /^(repo-not-found|repo-no-access|no-network)$/, { timeout: IMPORT_TIMEOUT });
-  await expect(error.getByTestId('wizard-edit-repo')).toBeVisible();
-});
-
-When('I edit the repository in the wizard', async ({ e2e }) => {
-  const page = e2e.window;
-  await wizard(page).getByTestId('wizard-edit-repo').click();
-  await expect(wizard(page).getByTestId('wizard-repo')).toBeEditable();
-  await expect(wizard(page).getByTestId('wizard-name')).toBeEditable();
-});

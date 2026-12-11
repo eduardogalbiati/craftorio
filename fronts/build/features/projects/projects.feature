@@ -68,57 +68,6 @@ Feature: Projects, a screen of the menu with a page per project
   # creating a project is the new-project wizard only, whose workflows step onboarding.feature covers; the
   # project's Overview cards are project-workflows-729.feature's.
 
-  # #741: an onboarding closed before Finish is not lost. The project's card says "Onboarding not finished"
-  # and its Continue (or New project with the same repository) reopens the wizard on the step it was left on
-  # (here step 3, Analysis & workflows) with the picks made there; Finish marks it finished. The reachable
-  # repository is a local git repository in the scenario's scratch folder (as in features/onboarding.feature).
-  # not merged with the next scenario (#220): both import the one ready repository, and the second
-  # import resumes the first one's onboarding.
-  @issue-741
-  Scenario: An onboarding closed on its third step resumes there with its picks from the card's Continue, and Finish marks it finished
-    Given the app is open
-    And a local git repository with some code is ready to import
-    When I open "Projects" in the sidebar
-    And I choose New project in the Projects screen's header
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "resume-741"
-    And I go to the next step of the wizard
-    Then the wizard is on its "analysis" step
-    When I choose "Define manually" in the wizard's suggested workflows
-    And I pick "Local merge · tests first" for the suggested "feature" workflow
-    And I close the project wizard
-    Then the project wizard is not shown
-    And the project "resume-741" on the Projects screen says its onboarding is not finished and offers Continue
-    When I continue the onboarding of the project "resume-741" from the Projects screen
-    Then the wizard is on its "analysis" step
-    And the suggested "feature" workflow still has "Local merge · tests first" picked
-    When I go to the next step of the wizard
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page of "resume-741" is open
-    When I open "Projects" in the sidebar
-    Then the project "resume-741" on the Projects screen does not say its onboarding is not finished
-
-  @issue-741
-  Scenario: New project with the repository of an unfinished onboarding resumes it on its third step with its picks
-    Given the app is open
-    And a local git repository with some code is ready to import
-    When I open "Projects" in the sidebar
-    And I choose New project in the Projects screen's header
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "again-741"
-    And I go to the next step of the wizard
-    Then the wizard is on its "analysis" step
-    When I choose "Define manually" in the wizard's suggested workflows
-    And I pick "Local merge · tests first" for the suggested "feature" workflow
-    And I close the project wizard
-    And I choose New project in the Projects screen's header
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "again-741"
-    And I go to the next step of the wizard
-    Then the wizard is on its "analysis" step
-    And the suggested "feature" workflow still has "Local merge · tests first" picked
-
   # #741: a card's Edit opens the project's settings, no longer the old New / Edit project dialog.
   # #267: the settings are no longer one long collapsible form but five sections listed on the left, each with a
   # summary of what it has chosen. The Workflows section has a row per kind with the new-project wizard's tiles;

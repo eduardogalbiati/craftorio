@@ -1474,11 +1474,6 @@ When('I click {string} on the city', async ({ e2e }, label) => {
   await button.click();
 });
 
-Then('the city shows no analysis error', async ({ e2e }) => {
-  await expect(visible(tab(e2e.window).getByTestId('project-city-analysis-error'))).toHaveCount(0);
-  await expect(tab(e2e.window)).not.toContainText(/has no folder|n[ãa]o tem pasta/i);
-});
-
 // The project's folder is gone from this machine while its City is on screen (no reload: the window's
 // cached project list still names the folder). The folder is moved aside, so the project entry keeps
 // its path but nothing is there (projects.listProjects reports exists: false).

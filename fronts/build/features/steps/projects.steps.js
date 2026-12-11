@@ -137,17 +137,6 @@ When('I follow the link {string}', async ({ e2e }, text) => {
 // #741: the project dialog is gone; a project's settings (#472's toggles among them) are
 // project-settings.steps.js's.
 
-// #643: Projects › New project opens the project wizard (onboarding.steps.js).
-// data-testid="projects-empty": the Projects screen's empty state (no project yet), holding its own
-// "New project" button; the header's "New project" comes first in the screen (its page head).
-Then('the Projects screen says there is no project yet', async ({ e2e }) => {
-  await expect(projectsScreen(e2e.window).getByTestId('projects-empty')).toBeVisible({ timeout: LOAD_TIMEOUT });
-});
-
-When("I choose New project in the Projects screen's empty state", async ({ e2e }) => {
-  await projectsScreen(e2e.window).getByTestId('projects-empty').getByRole('button', { name: 'New project', exact: true }).click();
-});
-
 When("I choose New project in the Projects screen's header", async ({ e2e }) => {
   const screen = projectsScreen(e2e.window);
   await expect(screen).toBeVisible({ timeout: LOAD_TIMEOUT });
@@ -201,16 +190,6 @@ const openSettingsFromCard = async (page, name) => {
 // the project's settings, without expecting the old dialog (what opens is checked by the next step)
 When('I open the settings of the project {string} from the Projects screen', async ({ e2e }, name) => {
   await openSettingsFromCard(e2e.window, name);
-});
-
-// #846: the project page's "Start workflow", reached from the project's card, opens the Start panel on that
-// project (its Start button data-testid="start-workflow")
-When('I open the project {string} from the Projects screen and choose Start workflow', async ({ e2e }, name) => {
-  await openFromCard(e2e.window, name);
-  const start = visible(projectPage(e2e.window).getByRole('button', { name: 'Start workflow', exact: true })).first();
-  await expect(start).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await start.click();
-  await expect(e2e.window.getByTestId('start-workflow')).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
 // #27: the project page's own "Start workflow" (pt-BR "Iniciar workflow"), not a Projects card's; it opens the

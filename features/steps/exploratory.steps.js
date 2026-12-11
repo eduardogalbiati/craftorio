@@ -16,13 +16,6 @@ const { cliId: toolId } = require('../support/tools');
 const CHECK_TIMEOUT = 45000;
 const setup = (page) => page.getByTestId('setup');
 
-// P4: a first start where an http(s) repository URL is answered as not found without the network
-// (CRAFTORIO_E2E_REPO_ACCESS, the hook of onboarding.steps.js, simulation only): nothing leaves the machine.
-// A local folder is never simulated, so the edit to the local repository stays a real import.
-Given('the app is open on a new workspace where GitHub says the repository I import does not exist', async ({ e2e }) => {
-  await e2e.open({ empty: true, env: { CRAFTORIO_E2E_REPO_ACCESS: 'not-found' } });
-});
-
 // a first start (empty workspace and data folder) on a machine whose AI CLIs answer as ready or signed out
 // (the E2E hooks of orchestrator-ai-choice.steps.js, simulation only)
 Given('the app is open on a new workspace of a machine where {string} and {string} are ready', async ({ e2e }, first, second) => {

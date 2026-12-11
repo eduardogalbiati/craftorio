@@ -116,8 +116,8 @@ test('#354 the New project entry points (Start drawer +, header "New project…"
   const app = page({ projects: [], storage: { 'craftorio.currentProject': '' } });
   await app.boot();
   const opened = [];
-  const wizardOpen = () => { const w = app.created.find((e) => e.id === 'project-wizard'); return !!w && w.hidden !== true; };
-  const closeWizard = () => app.run('window.ProjectWizard.close()');
+  const wizardOpen = () => { const w = app.created.find((e) => e.id === 'project-import'); return !!w && w.hidden !== true; };
+  const closeWizard = () => app.run('window.ProjectImport.close()');
   await app.click('#btn-drawer-new-project');
   await app.settle(10);
   opened.push(wizardOpen());
@@ -172,7 +172,7 @@ test('#354 with no project, the Projects screen shows the empty state, whose New
   app.el('#project-modal-title').textContent = '';
   await clickRendered(app, btn);
   await app.settle(10);
-  const wizard = app.created.find((e) => e.id === 'project-wizard');
+  const wizard = app.created.find((e) => e.id === 'project-import');
   assert.equal(!!wizard && wizard.hidden !== true, true, 'the wizard is shown');
   assert.equal(app.el('#project-modal-title').textContent, '', 'the old dialog was not opened');
 });

@@ -201,30 +201,11 @@
     },
     {
       "front": "build",
-      "suite": "project-wizard-analysis",
-      "parent": "project-wizard",
-      "folder": "fronts/build/features/project-wizard/analysis",
-      "sources": [
-        "fronts/build/views/projects/project-wizard-activity*",
-        "fronts/build/views/projects/project-wizard-costs*",
-        "fronts/build/views/projects/project-wizard-terminal*",
-        "fronts/build/views/projects/project-wizard.*",
-        "packages/engine/service/areas/project-onboarding*",
-        "packages/shared/onboarding-model*"
-      ],
-      "budget": {
-        "scenarios": 15,
-        "stepDefinitions": 92
-      }
-    },
-    {
-      "front": "build",
       "suite": "project-wizard-import",
       "parent": "project-wizard",
       "folder": "fronts/build/features/project-wizard/import",
       "sources": [
         "fronts/build/views/projects/project-import*",
-        "fronts/build/views/projects/project-wizard.*",
         "packages/engine/service/areas/project-onboarding*",
         "packages/shared/onboarding-model*"
       ],
@@ -235,88 +216,18 @@
     },
     {
       "front": "build",
-      "suite": "project-wizard-new-project",
-      "parent": "project-wizard",
-      "folder": "fronts/build/features/project-wizard/new-project",
-      "sources": [
-        "fronts/build/views/projects/project-wizard-cli*",
-        "fronts/build/views/projects/project-wizard-docs*",
-        "fronts/build/views/projects/project-wizard-folder*",
-        "fronts/build/views/projects/project-wizard-new-folder*",
-        "fronts/build/views/projects/project-wizard.*",
-        "packages/engine/service/areas/project-onboarding*",
-        "packages/shared/onboarding-model*"
-      ],
-      "budget": {
-        "scenarios": 24,
-        "stepDefinitions": 103
-      }
-    },
-    {
-      "front": "build",
       "suite": "project-wizard-next-steps",
       "parent": "project-wizard",
       "folder": "fronts/build/features/project-wizard/next-steps",
       "sources": [
-        "fronts/build/views/projects/project-wizard-resume*",
-        "fronts/build/views/projects/project-wizard-tray*",
-        "fronts/build/views/projects/project-wizard.*",
+        "fronts/analyser/views/project/project.js",
+        "fronts/build/views/projects/project-import-tray*",
         "packages/engine/service/areas/project-onboarding*",
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 7,
-        "stepDefinitions": 57
-      }
-    },
-    {
-      "front": "build",
-      "suite": "project-wizard-review",
-      "parent": "project-wizard",
-      "folder": "fronts/build/features/project-wizard/review",
-      "sources": [
-        "fronts/build/views/projects/project-wizard-docs*",
-        "fronts/build/views/projects/project-wizard-review*",
-        "fronts/build/views/projects/project-wizard.*",
-        "packages/engine/service/areas/project-onboarding*",
-        "packages/shared/onboarding-model*"
-      ],
-      "budget": {
-        "scenarios": 13,
-        "stepDefinitions": 94
-      }
-    },
-    {
-      "front": "build",
-      "suite": "project-wizard-sources",
-      "parent": "project-wizard",
-      "folder": "fronts/build/features/project-wizard/sources",
-      "sources": [
-        "fronts/build/views/projects/project-wizard-repos*",
-        "fronts/build/views/projects/project-wizard.*",
-        "packages/engine/service/areas/project-onboarding*",
-        "packages/shared/onboarding-model*"
-      ],
-      "budget": {
-        "scenarios": 16,
-        "stepDefinitions": 81
-      }
-    },
-    {
-      "front": "build",
-      "suite": "project-wizard-workflows",
-      "parent": "project-wizard",
-      "folder": "fronts/build/features/project-wizard/workflows",
-      "sources": [
-        "fronts/build/views/projects/project-wizard-work-model*",
-        "fronts/build/views/projects/project-wizard-workflows*",
-        "fronts/build/views/projects/project-wizard.*",
-        "packages/engine/service/areas/project-onboarding*",
-        "packages/shared/onboarding-model*"
-      ],
-      "budget": {
-        "scenarios": 19,
-        "stepDefinitions": 91
+        "scenarios": 8,
+        "stepDefinitions": 63
       }
     },
     {

@@ -1,4 +1,4 @@
-@screen-project-wizard-analysis
+@screen-project-wizard-next-steps
 Feature: A project whose dependencies were never installed says so once, plainly, and lets you try again
   On a freshly imported repository nobody ran npm ci in, the project's rule checks (`npm run check`)
   cannot run. The run stops once, without sending the developer back, at a gate that says in one line,
@@ -37,21 +37,3 @@ Feature: A project whose dependencies were never installed says so once, plainly
     And I switch the run to its details
     Then the gate card of the step "Developer check" waits for my approval
     And no gate card says the project's dependencies are not installed
-
-  @issue-30
-  Scenario: Importing a repository with a lockfile and no installed dependencies offers to install them
-    Given the app is open
-    And a local git repository with a lockfile and no installed dependencies is ready to import
-    When I open "Settings" in the sidebar
-    And I open the "General" settings tab
-    And I choose "Português (Brasil)" as the "Interface" language
-    And I open the project wizard
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "deps-30"
-    And I go to the next step of the wizard
-    And I define the workflows manually and continue, leaving the analysis for later
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page of "deps-30" is open
-    And the project page shows the Next steps card
-    And the Next steps card offers to install the dependencies with "npm ci"

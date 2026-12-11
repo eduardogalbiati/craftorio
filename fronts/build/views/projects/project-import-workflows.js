@@ -93,7 +93,7 @@
         const kind = DW.typeKind(type);
         if (kind && own()[type]) tuned[kind] = e;
         // an adjustment to what the type already runs is not written
-        else if (!kind && before.find((/** @type {any} */ r) => r.type === type)?.name !== e.name) others[DW.kindOfType(type)] = e;
+        else if (!kind && before.find((/** @type {any} */ r) => r.type === type)?.name !== e.name) others[DW.kindOfType(type) || type] = e;
       }
       const out = Object.keys(tuned).length ? DW.kindsPatch(base, cur().manifest, tuned) : {};
       /** @type {Record<string, any>} */

@@ -6,22 +6,6 @@ Feature: A just-onboarded project's Backlog does not ask for a Backlog Refresh
   so, instead of "never refreshed". The import is simulated (CRAFTORIO_SIMULATION_ONLY=1, a local git
   repository in the scenario's scratch folder); the Backlog Refresh interval is the default, 24 hours.
 
-  @issue-784
-  Scenario: Right after the onboarding, the project's Backlog shows no refresh banner
-    Given the app is open
-    And a local git repository is ready to import
-    When I open the project wizard
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "fresh-784"
-    And I go to the next step of the wizard
-    And I define the workflows manually and continue, leaving the analysis for later
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page of "fresh-784" is open
-    When I open "Backlog" in the sidebar
-    And I choose the project "fresh-784" in the header
-    Then the Backlog shows no Backlog Refresh banner
-
   # The project is written as the onboarding leaves it, added 3 days ago; its base got 2 commits since.
   @issue-784
   Scenario: A project added days ago whose base got merges since shows the banner, counted since it was added

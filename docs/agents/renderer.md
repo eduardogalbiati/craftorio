@@ -13,10 +13,7 @@ Read this before changing anything in the UI: the UI kit (`packages/ui-kit/`), a
 - [Terminal buttons on machine steps](renderer/machine-step-terminals.md): Live terminals for suite, e2e, check and screenshots steps (#465) and the base check's line.
 - [The Oracle's panel and drawer](renderer/oracle.md): The Oracle's states, unread badge, pasted images and memory form (#171).
 - [Page security and shared code](renderer/page-security.md): No bundler, a window that never navigates, sanitized HTML without forms, the IPC guard and the shared dual-load modules.
-- [The full-screen project import](renderer/project-import.md): The new import of a project (#606, part 1: choosing the project, the reading and what was understood), behind a switch.
-- [Project wizard: where the documents live](renderer/project-wizard-docs.md): How the new-project wizard asks where a project's intents, specs and plans are written (#304) and what it saves.
-- [Project wizard: a folder on this computer](renderer/project-wizard-folder.md): How the new-project wizard imports any local folder (#98): what step 2 says about it and what the engine does.
-- [The new-project wizard](renderer/project-wizard.md): The first project's onboarding: the wizard, its progress tray, the review and the project page's Next steps card (#629).
+- [The full-screen project import](renderer/project-import.md): The one way a project enters Craftorio (#606, #607): choosing it, the reading, what was understood, the four questions,
 - [Prompt fields: pasted images and the prompt cache](renderer/prompt-fields.md): Images pasted into prompt fields (#130) and the prompt cache's Next turn and Continue line (#320).
 - [The run's 3D view](renderer/run-3d.md): The full-screen 3D overlay of a run: what it draws, its model, its four HUD cards (Step visits, Cost with $/M, Tokens, Elapsed) and how to capture it.
 - [The Run screen: artifacts, tabs, gates and diffs](renderer/run-screen.md): Artifact previews and the image viewer, the Run screen's tabs, the gate layout, the diff viewer and the expanded run row.

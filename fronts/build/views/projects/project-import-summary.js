@@ -179,6 +179,7 @@
 
     // ---- the line's clicks and fields --------------------------------------------------------------------------------------
 
+    /** @returns {'draw'} */
     function closeEdit() {
       const c = cur();
       const key = c.editing;

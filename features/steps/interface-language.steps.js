@@ -247,10 +247,6 @@ Then('the open screen shows none of these English texts:', async ({ e2e }, table
   await expectNoneOfTheseTexts(openScreen(e2e.window), table, 'the open screen');
 });
 
-Then('the Product Owner\'s drawer shows none of these English texts:', async ({ e2e }, table) => {
-  await expectNoneOfTheseTexts(poDrawerPart(e2e.window), table, 'the Product Owner\'s drawer');
-});
-
 Then('the Start panel shows none of these English texts:', async ({ e2e }, table) => {
   await expectNoneOfTheseTexts(startPanelPart(e2e.window), table, 'the Start panel');
 });

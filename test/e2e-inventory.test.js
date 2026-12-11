@@ -271,13 +271,13 @@ const SPLIT_IDS = [
   'build/roadmap', 'build/run', 'build/workflows', 'shell/settings',
 ];
 // the 23 sub-suites of #221, the 6 of #223 and build/project-wizard-import (#606), fixed so that a
-// sub-suite added, renamed or dropped is a deliberate change
+// sub-suite added, renamed or dropped is a deliberate change; #607 dropped the old dialog's five
+// (analysis, new-project, review, sources, workflows) with the dialog
 const SUB_IDS = [
   'ai/agents-and-oracle-agents', 'ai/agents-and-oracle-oracle',
   'analyser/city-and-quality-city', 'analyser/city-and-quality-quality', 'analyser/city-and-quality-ways-of-working',
   'build/backlog-board', 'build/backlog-local',
-  'build/project-wizard-analysis', 'build/project-wizard-import', 'build/project-wizard-new-project',
-  'build/project-wizard-next-steps', 'build/project-wizard-review', 'build/project-wizard-sources', 'build/project-wizard-workflows',
+  'build/project-wizard-import', 'build/project-wizard-next-steps',
   'build/roadmap-board', 'build/roadmap-findings', 'build/roadmap-items',
   'build/roadmap-releases', 'build/roadmap-stage-actions', 'build/roadmap-states',
   'build/run-3d', 'build/run-chat', 'build/run-gates', 'build/run-start',

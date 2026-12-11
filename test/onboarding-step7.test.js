@@ -19,7 +19,8 @@ const ROOT = path.join(__dirname, '..');
 // #21: new-workflows is a new project's step 3 (its own heading and suggestions line)
 const MODES = ['start', 'repository', 'cloning', 'access-error', 'analysis', 'new-workflows', 'review'];
 const PROJECT_PAGE = path.join(ROOT, 'fronts', 'analyser', 'views', 'project', 'project.js');
-const WIZARD = path.join(ROOT, 'fronts', 'build', 'views', 'projects', 'project-wizard.js');
+// #607: the full-screen import took the old dialog's place (project-wizard.js left)
+const WIZARD = path.join(ROOT, 'fronts', 'build', 'views', 'projects', 'project-import.js');
 const CATALOGS = path.join(ROOT, 'packages', 'shared', 'i18n');
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const catalogs = () => ({ en: readJson(path.join(CATALOGS, 'en.json')), pt: readJson(path.join(CATALOGS, 'pt-BR.json')) });
@@ -64,10 +65,11 @@ test('every onboarding.* key the wizard and the Next steps card use is in both c
 
 test('docs: a page for the wizard in docs/agents/renderer/ and the decisions of #629 in decisions.md', () => {
   const dir = path.join(ROOT, 'docs', 'agents', 'renderer');
-  const pages = fs.readdirSync(dir).filter((f) => /onboarding|wizard/i.test(f) && f.endsWith('.md'));
-  assert.ok(pages.length > 0, 'docs/agents/renderer/ has a page whose name mentions onboarding or wizard');
+  // #607: the full-screen import's page took the old dialog's (project-wizard.md left with it)
+  const pages = fs.readdirSync(dir).filter((f) => /onboarding|wizard|project-import/i.test(f) && f.endsWith('.md'));
+  assert.ok(pages.length > 0, 'docs/agents/renderer/ has a page whose name mentions onboarding, wizard or the import');
   const body = pages.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
-  assert.match(body, /project-wizard\.js/, 'the page names the wizard\'s file');
+  assert.match(body, /project-import\.js/, 'the page names the import\'s file');
   assert.match(body, /#629/, 'the page cites #629');
   const decisions = fs.readFileSync(path.join(ROOT, 'docs', 'agents', 'decisions.md'), 'utf8');
   assert.match(decisions, /#629\b/, 'decisions.md records the decisions of #629');

@@ -5,28 +5,6 @@ Feature: The project decides which workflow runs, by default and for each kind o
   Owner gives each issue its kind and that kind's workflow, with a badge, a summary of the plan by
   kind and a Feature | Fix | Other control ("Outro" in Portuguese) on each recommendation.
 
-  # The manifest lists "feature" first, so only its `default` can make "test-backfill" the default. A
-  # repository imported without a provider has no synced backlog: the scenario gives it one, because the
-  # Product Owner reads it. A request of eight words or more gets a simulated draft at once.
-  @issue-790
-  Scenario: A project imported from a repository with a default shows it as the default in the Product Owner's select
-    Given the app is open
-    And a local git repository whose manifest has "test-backfill" as its default workflow is ready to import
-    When I open the project wizard
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "default-790"
-    And I go to the next step of the wizard
-    And I define the workflows manually and continue, leaving the analysis for later
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page shows the Next steps card
-    Given the backlog of "default-790" has the open issue "Show the order total"
-    When I click "Open the PO" in the Next steps card
-    Then the Product Owner's chat is open on "Register an issue" for the project "default-790"
-    When I ask the Product Owner "Let customers export their orders as a CSV file from the orders screen"
-    Then the Product Owner answers
-    And the Product Owner's workflow select shows "test-backfill" as the default
-
   @issue-790
   Scenario: Settings no longer has a default development workflow
     Given the app is open

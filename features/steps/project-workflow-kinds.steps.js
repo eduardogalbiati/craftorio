@@ -80,27 +80,8 @@ function writeBacklog(e2e, name, issues) {
 
 // ---- #790: the manifest's default --------------------------------------------------------------------
 
-// the default is listed last: the first build workflow of the manifest is another one
-Given('a local git repository whose manifest has {string} as its default workflow is ready to import', async ({ e2e }, name) => {
-  if (!e2e.scratch) throw new Error('no scratch folder: open the app first');
-  const folder = path.join(e2e.scratch, 'folders', 'sample-repo');
-  writeFiles(folder, {
-    'README.md': '# sample-repo\n',
-    'package.json': JSON.stringify({ name: 'sample-repo', private: true, scripts: { test: 'node -e ""' } }, null, 2),
-    '.multiagent/project.yaml': `version: 1\ndefault: ${stem(name)}\nworkflows:\n  - name: feature\n    category: solo\n  - name: ${stem(name)}\n    category: solo\n`,
-  });
-  commitAll(e2e.scratch, folder);
-  e2e.localRepo = pathToFileURL(folder).href;
-});
-
 Given('the backlog of {string} has the open issue {string}', async ({ e2e }, name, title) => {
   writeBacklog(e2e, name, [{ title }]);
-});
-
-Then("the Product Owner's workflow select shows {string} as the default", async ({ e2e }, name) => {
-  const select = poDrawer(e2e.window).getByRole('combobox', { name: 'Workflow of the filed issue', exact: true });
-  await expect(select).toHaveValue(fileOf(name), { timeout: LOAD_TIMEOUT });
-  await expect(select.locator('option:checked')).toContainText('(default)');
 });
 
 Then('Settings has no {string} control', async ({ e2e }, label) => {
@@ -173,18 +154,6 @@ function ownDefaultManifest(own) {
   };
 }
 
-Given('a local git repository whose manifest declares its own workflow {string} as its default is ready to import', async ({ e2e }, own) => {
-  if (!e2e.scratch) throw new Error('no scratch folder: open the app first');
-  const folder = path.join(e2e.scratch, 'folders', 'hero-repo');
-  writeFiles(folder, {
-    'README.md': '# hero-repo\n',
-    'package.json': JSON.stringify({ name: 'hero-repo', private: true, scripts: { test: 'node -e ""' } }, null, 2),
-    ...ownDefaultManifest(own),
-  });
-  commitAll(e2e.scratch, folder);
-  e2e.localRepo = pathToFileURL(folder).href;
-});
-
 // What a clone of that repository leaves, without the wizard: the project's record names the repository's own
 // workflow as its default, and no commit of it is accepted (no acceptedWorkflows)
 Given('the workspace has a project {string} whose repository declares its own workflow {string} as its default, not accepted yet', async ({ e2e }, name, own) => {
@@ -198,15 +167,6 @@ Given('the workspace has a project {string} whose repository declares its own wo
   const project = projects.updateProject(dir, created.id, { repo: `https://github.com/example/${name}`, workflows, defaultWorkflow: own });
   writeFiles(project.folder, ownDefaultManifest(own));
   commitAll(e2e.scratch, project.folder);
-  await e2e.window.reload();
-  await e2e.window.waitForLoadState('domcontentloaded');
-});
-
-// The workspace's remembered last workflow (settings.lastWorkflow, as the Start panel leaves it), another project's
-// choice: the Start panel of a project must not open on it. The app reloads to read it.
-Given('the last workflow used is {string}', async ({ e2e }, name) => {
-  const workspace = engine('domains', 'workspace', 'workspace');
-  workspace.writeSettings(openWorkspace(e2e), { lastWorkflow: fileOf(name) });
   await e2e.window.reload();
   await e2e.window.waitForLoadState('domcontentloaded');
 });

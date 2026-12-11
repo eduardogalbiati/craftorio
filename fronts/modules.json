@@ -935,20 +935,14 @@
     "build/project-wizard": {
       "layer": 4,
       "suites": [
-        "build/project-wizard-analysis",
         "build/project-wizard-import",
-        "build/project-wizard-new-project",
-        "build/project-wizard-next-steps",
-        "build/project-wizard-review",
-        "build/project-wizard-sources",
-        "build/project-wizard-workflows"
+        "build/project-wizard-next-steps"
       ],
       "tests": "fronts/build/test/project-wizard",
       "namespaces": [
         "onboarding",
         "project_import",
-        "question",
-        "ways_of_working"
+        "question"
       ],
       "files": [
         "fronts/build/views/projects/project-import*"
@@ -960,7 +954,6 @@
         "createDiscoveryCard",
         "createOnboarding",
         "finishOnboarding",
-        "forkOnboarding",
         "inspectOnboardingFolder",
         "listProjects",
         "listWorkflows",
@@ -975,11 +968,8 @@
         "retryOnboarding",
         "saveOnboardingWizard",
         "seedEstimate",
-        "setupGitOnboarding",
         "startOnboarding",
-        "switchToSshOnboarding",
-        "updateProject",
-        "workLocallyOnboarding"
+        "updateProject"
       ]
     },
     "build/projects": {
@@ -1024,6 +1014,7 @@
         "fileAndAddLabel",
         "hasInterface",
         "installNextStepDeps",
+        "languageNames",
         "loadNextStepAwaiting",
         "loadNextStepDeps",
         "loadNextStepIdeas",
@@ -1050,6 +1041,7 @@
         "pushNoticeMarkup",
         "pvRemember",
         "pvStored",
+        "questionsOffered",
         "readFacts",
         "refreshProjects",
         "rememberNextSteps",
@@ -1070,24 +1062,15 @@
         "addRefactorToRoadmap",
         "architectureFacts",
         "architectureReport",
-        "createOnboarding",
         "getRepositoryPerformance",
         "installOnboardingDeps",
         "listProjectRuns",
         "listProjects",
         "listSeeds",
-        "listWorkflows",
-        "onOnboardingChanged",
-        "onboardingAccounts",
-        "onboardingRepos",
-        "onboardingStatus",
         "openPath",
         "pickFolder",
         "projectInputHints",
         "removeProject",
-        "retryOnboarding",
-        "saveOnboardingWizard",
-        "startOnboarding",
         "startRun",
         "suggestLocalPreview",
         "switchToSshOnboarding",

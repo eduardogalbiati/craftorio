@@ -24,9 +24,6 @@ const { Given, When, Then } = require('./fixtures');
 const LOAD_TIMEOUT = 30000;
 const ANALYSIS_TIMEOUT = 120000;
 
-const wizard = (page) => page.getByTestId('project-wizard');
-const review = (page) => wizard(page).getByTestId('wizard-review');
-const firstFinding = (page) => review(page).getByTestId('wizard-review-findings').getByTestId('wizard-review-finding').first();
 const projectsScreen = (page) => page.getByTestId('projects-screen').filter({ visible: true }).first();
 const projectCard = (page, name) => projectsScreen(page).getByTestId('project-card').filter({ hasText: name }).first();
 
@@ -46,34 +43,3 @@ function repositoryWithRemote(scratch, name, remote) {
   git(['remote', 'add', 'origin', remote]);
   return pathToFileURL(folder).href;
 }
-
-Given('a local git repository whose remote is {string} is ready to import', async ({ e2e }, remote) => {
-  if (!e2e.scratch) throw new Error('no scratch folder: open the app first');
-  const name = remote.replace(/\.git$/, '').split('/').pop() || 'remote-repo';
-  e2e.localRepo = repositoryWithRemote(e2e.scratch, name, remote);
-});
-
-Then('the Projects screen shows the repository {string} for the project {string}, not the folder\'s file URL', async ({ e2e }, repo, name) => {
-  const card = projectCard(e2e.window, name);
-  await expect(card).toBeVisible({ timeout: LOAD_TIMEOUT });
-  // the card shows the repository short (acme/widget) and keeps the whole URL in its title
-  await expect(card.locator('.pj-card-repo')).toHaveAttribute('title', repo);
-  await expect(card).not.toContainText('file://');
-});
-
-When("I create an issue from the review's first finding", async ({ e2e }) => {
-  const row = firstFinding(e2e.window);
-  await expect(row).toBeVisible({ timeout: ANALYSIS_TIMEOUT });
-  const button = row.getByTestId('wizard-review-create-issue');
-  await expect(button).toBeEnabled();
-  await button.click();
-});
-
-// filed: the row's buttons give way to the issue's link ("#<n>"); a failure would leave the buttons and a toast
-Then("the review's first finding links to its issue", async ({ e2e }) => {
-  const row = firstFinding(e2e.window);
-  const link = row.getByTestId('wizard-review-finding-issue');
-  await expect(link).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(link).toHaveText(/#\d+/);
-  await expect(row.getByTestId('wizard-review-create-issue')).toHaveCount(0);
-});

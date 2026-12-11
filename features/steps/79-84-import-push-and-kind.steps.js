@@ -36,9 +36,6 @@ const IMPORT_TIMEOUT = 45000;
 const ANALYSIS_TIMEOUT = 120000;
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wizard = (page) => page.getByTestId('project-wizard');
-const review = (page) => wizard(page).getByTestId('wizard-review');
-const pushNotice = (page) => wizard(page).getByTestId('wizard-push-notice');
 const gateCard = (page) => page.getByTestId('run-gate').filter({ visible: true }).first();
 
 // a git repository with one commit of the given files (fixed identity, no machine config), under the
@@ -58,32 +55,6 @@ function makeRepository(scratch, rel, files) {
 }
 
 // ---- #79: the clone can push, or the wizard says what to run ------------------------------------------------------
-
-Given('the app is open where git cannot push to the repositories I import until its credentials are set up', async ({ e2e }) => {
-  await e2e.open({ env: { CRAFTORIO_E2E_REPO_PUSH: '1', CRAFTORIO_E2E_GIT_PUSH: '0' } });
-});
-
-Then('the wizard warns that the clone cannot push and says to run {string}', async ({ e2e }, command) => {
-  const notice = pushNotice(e2e.window);
-  await expect(notice).toBeVisible({ timeout: IMPORT_TIMEOUT });
-  await expect(notice).toContainText(/can.?t push|cannot push/i);
-  await expect(notice).toContainText(command);
-});
-
-Then("the push warning offers a button to set up git's credentials", async ({ e2e }) => {
-  const button = pushNotice(e2e.window).getByTestId('wizard-push-fix');
-  await expect(button).toHaveRole('button');
-  await expect(button).toBeEnabled();
-});
-
-When("I set up git's credentials from the push warning", async ({ e2e }) => {
-  await pushNotice(e2e.window).getByTestId('wizard-push-fix').click();
-});
-
-Then('the wizard no longer warns that the clone cannot push', async ({ e2e }) => {
-  await expect(pushNotice(e2e.window)).toHaveCount(0, { timeout: IMPORT_TIMEOUT });
-  await expect(wizard(e2e.window)).toBeVisible();
-});
 
 Given("the app is open where a simulated run's CI step opens no pull request because {string}", async ({ e2e }, reason) => {
   await e2e.open({ env: { CRAFTORIO_E2E_CI_NO_PR: reason } });
@@ -112,165 +83,15 @@ Then('the gate card does not say {string}', async ({ e2e }, words) => {
 //   does not set it, keeps only the setup-git button); the transport reads HTTPS, "no SSH key".
 //   No ssh, no git push, no network.
 
-const switchSsh = (page) => pushNotice(page).getByTestId('wizard-push-switch-ssh');
-
 Given('the app is open where git cannot push to the repositories I import over HTTPS but can over SSH', async ({ e2e }) => {
   await e2e.open({ env: { CRAFTORIO_E2E_REPO_PUSH: '1', CRAFTORIO_E2E_GIT_PUSH: '0', CRAFTORIO_E2E_GIT_SSH: '1' } });
 });
 
-Given('the app is open where git cannot push to the repositories I import, over HTTPS or over SSH', async ({ e2e }) => {
-  await e2e.open({ env: { CRAFTORIO_E2E_REPO_PUSH: '1', CRAFTORIO_E2E_GIT_PUSH: '0', CRAFTORIO_E2E_GIT_SSH: '0' } });
-});
-
-Given('the app is open where this computer has an SSH key the git host accepts', async ({ e2e }) => {
-  await e2e.open({ env: { CRAFTORIO_E2E_REPO_PUSH: '1', CRAFTORIO_E2E_GIT_SSH: '1' } });
-});
-
-Then('the wizard warns that the clone cannot push', async ({ e2e }) => {
-  const notice = pushNotice(e2e.window);
-  await expect(notice).toBeVisible({ timeout: IMPORT_TIMEOUT });
-  await expect(notice).toContainText(/can.?t push|cannot push/i);
-});
-
-Then('the push warning offers a button to switch to SSH', async ({ e2e }) => {
-  const button = switchSsh(e2e.window);
-  await expect(button).toHaveRole('button');
-  await expect(button).toBeEnabled();
-  await expect(button).toContainText(/switch to ssh/i);
-});
-
-When('I switch to SSH from the push warning', async ({ e2e }) => {
-  await switchSsh(e2e.window).click();
-});
-
-Then('the push warning does not offer to switch to SSH', async ({ e2e }) => {
-  await expect(pushNotice(e2e.window)).toBeVisible({ timeout: IMPORT_TIMEOUT });
-  await expect(switchSsh(e2e.window)).toHaveCount(0);
-  await expect(pushNotice(e2e.window).getByRole('button', { name: /switch to ssh/i })).toHaveCount(0);
-});
-
-Then('the wizard says the repository was cloned over {string} because {string}', async ({ e2e }, transport, why) => {
-  const line = wizard(e2e.window).getByTestId('wizard-clone-transport');
-  await expect(line).toBeVisible({ timeout: IMPORT_TIMEOUT });
-  await expect(line).toContainText(new RegExp(`\\b${escapeRe(transport)}\\b`));
-  await expect(line).toContainText(new RegExp(escapeRe(why), 'i'));
-});
-
 // ---- #84: a local folder's name, a docs-only repository's kind ----------------------------------------------------
 
-Given('a local git repository in the folder {string} is ready to import', async ({ e2e }, rel) => {
-  if (!e2e.scratch) throw new Error('no scratch folder: open the app first');
-  const name = rel.split('/').pop();
-  e2e.localFolder = makeRepository(e2e.scratch, rel, {
-    'README.md': `# ${name}\n`,
-    'package.json': JSON.stringify({ name, private: true, scripts: { test: 'node -e ""' } }, null, 2),
-    'index.js': 'module.exports = () => 42;\n',
-  });
-});
-
-Given('a local git repository with only a README and a LICENSE is ready to import', async ({ e2e }) => {
-  if (!e2e.scratch) throw new Error('no scratch folder: open the app first');
-  const folder = makeRepository(e2e.scratch, 'docs-repo', {
-    'README.md': '# Notes\n\nA handbook kept in plain text.\n',
-    LICENSE: 'MIT License\n\nCopyright (c) 2026 E2E\n',
-  });
-  e2e.localRepo = require('url').pathToFileURL(folder).href;
-});
-
-// the folder's plain path (as typed on this computer, no file:// URL), typed key by key in the git URL field
-When("I type the local repository's folder path in the wizard", async ({ e2e }) => {
-  if (!e2e.localFolder) throw new Error('no local folder: use "a local git repository in the folder {string} is ready to import" first');
-  const field = wizard(e2e.window).getByTestId('wizard-repo');
-  await field.clear();
-  await field.pressSequentially(e2e.localFolder);
-  await expect(field).toHaveValue(e2e.localFolder);
-});
-
-Then('the wizard says the repository will be cloned into the folder {string}', async ({ e2e }, folder) => {
-  const line = wizard(e2e.window).getByTestId('wizard-clone-into');
-  await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
-  // "<workspace>/repos/<folder>": the last part of the path is the folder itself
-  await expect(line).toContainText(new RegExp(`[\\\\/]${escapeRe(folder)}(?![\\w.-])`));
-  await expect(line).not.toContainText(new RegExp(`[\\w.]-${escapeRe(folder)}`));
-});
-
-Then('the workspace has the repository cloned into the folder {string}', async ({ e2e }, folder) => {
-  const repos = path.join(e2e.scratch, 'workspace', 'repos');
-  await expect.poll(() => fs.existsSync(path.join(repos, folder, '.git')), { message: `${folder} cloned in ${repos}`, timeout: IMPORT_TIMEOUT }).toBe(true);
-  const others = fs.readdirSync(repos).filter((d) => d !== folder && d.endsWith(`-${folder}`));
-  expect(others, `no other clone folder ending in -${folder}`).toEqual([]);
-});
-
-// The review's Project type: the kinds are tiles (data-testid="wizard-kind-tile", data-value="<kind>", its title the
-// kind's whole label such as "Backend (no UI)", the picked one aria-pressed="true"; "Detect from the files",
-// data-value="", only while no kind is known). The select (wizard-kind-select) stays in the DOM, not shown, with the
-// same options and the same pick.
-const kindSelect = (page) => review(page).getByTestId('wizard-kind-select');
-const kindTiles = (page) => review(page).getByTestId('wizard-kind-tile');
 const tileLabels = (tiles) => tiles.evaluateAll((els) => els.map((el) => (el.getAttribute('title') || '').trim()));
-const kindTile = (page, label) => kindTiles(page).and(review(page).locator(`[title="${label}"]`));
-// the picked tile's label ('' while none is picked); the select, not shown, must agree with it
-async function selectedKindLabel(page) {
-  const picked = await tileLabels(review(page).locator('[data-testid="wizard-kind-tile"][aria-pressed="true"]'));
-  const selected = await kindSelect(page).evaluate((el) => (el.selectedOptions?.[0]?.textContent ?? el.textContent ?? '').trim());
-  if (picked.length !== 1 || picked[0] !== selected) return `tiles: ${JSON.stringify(picked)}, select: ${JSON.stringify(selected)}`;
-  return picked[0];
-}
-
-Then("the review's Project type is not {string}", async ({ e2e }, label) => {
-  await expect(kindTiles(e2e.window).first()).toBeVisible({ timeout: ANALYSIS_TIMEOUT });
-  await expect.poll(() => selectedKindLabel(e2e.window), { timeout: LOAD_TIMEOUT }).toMatch(/^(?!tiles: )/);
-  await expect.poll(() => selectedKindLabel(e2e.window), { timeout: LOAD_TIMEOUT }).not.toBe(label);
-  await expect(kindTile(e2e.window, label)).not.toHaveAttribute('aria-pressed', 'true');
-  await expect(review(e2e.window).getByTestId('wizard-kind-detected').filter({ hasText: label })).toHaveCount(0);
-});
-
-// a documentation kind picked (or detected), or no kind with the words "not detected" / "choose" next to it (the
-// field: its title line with the "Detected: …" mark, and its tiles)
-Then("the review's Project type reads documentation or asks me to choose one", async ({ e2e }) => {
-  const page = e2e.window;
-  await expect(kindTiles(page).first()).toBeVisible({ timeout: ANALYSIS_TIMEOUT });
-  const field = kindSelect(page).locator('xpath=ancestor::div[1]');
-  await expect.poll(async () => {
-    const picked = await selectedKindLabel(page);
-    if (picked.startsWith('tiles: ')) return false;
-    const around = await field.innerText();
-    return /document|docs/i.test(picked) || /not detected|choose/i.test(`${picked}\n${around}`);
-  }, { message: 'the Project type reads documentation, or says it was not detected and asks to choose', timeout: LOAD_TIMEOUT }).toBe(true);
-});
-
 // ---- #57: a new project asks its kind, an import keeps "Detect from the files" ---------------------------------
 // Steps of features/850-851-852-project-wizard-step3-review.feature's @issue-57 scenarios, written before the code.
 // For a new project the tiles are the kinds (Frontend, Full-stack, Backend (no UI)...) with no "Detect from the
 // files" (onboarding.kind_detect); for an import whose kind is not known yet that tile is there, picked. The kind
 // picked is saved on the project at Finish (the project's `kind`).
-
-Then("the review's Project type offers {string}, {string} and {string}", async ({ e2e }, a, b, c) => {
-  const page = e2e.window;
-  await expect(kindTiles(page).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
-  for (const label of [a, b, c]) {
-    await expect.poll(() => tileLabels(kindTiles(page)), { message: `the Project type offers "${label}"`, timeout: LOAD_TIMEOUT }).toContain(label);
-    await expect(kindTile(page, label)).toBeVisible();
-    await expect(kindTile(page, label)).toBeEnabled();
-  }
-});
-
-Then("the review's Project type does not offer {string}", async ({ e2e }, label) => {
-  const page = e2e.window;
-  await expect(kindTiles(page).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
-  expect(await tileLabels(kindTiles(page)), `the Project type's tiles`).not.toContain(label);
-  expect(await kindSelect(page).locator('option').evaluateAll((els) => els.map((el) => (el.textContent || '').trim())), `the Project type's options`).not.toContain(label);
-});
-
-Then("the review's Project type has {string} picked", async ({ e2e }, label) => {
-  const page = e2e.window;
-  await expect(kindTiles(page).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect.poll(() => selectedKindLabel(page), { message: `the Project type has "${label}" picked`, timeout: LOAD_TIMEOUT }).toBe(label);
-});
-
-When("I pick {string} as the review's Project type", async ({ e2e }, label) => {
-  const tile = kindTile(e2e.window, label);
-  await expect(tile).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await tile.click();
-  await expect.poll(() => selectedKindLabel(e2e.window), { timeout: LOAD_TIMEOUT }).toBe(label);
-});

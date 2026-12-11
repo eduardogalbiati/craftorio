@@ -208,18 +208,6 @@ Then('the Backlog offers {string} once', async ({ e2e }, name) => {
 const drawer = (page, title) => page.getByRole('dialog').filter({ visible: true })
   .filter({ has: page.getByRole('heading', { name: title, exact: true }) }).first();
 
-// the button is the Backlog's only primary one, enabled
-Then("the Backlog's primary button is {string}", async ({ e2e }, name) => {
-  const page = e2e.window;
-  const button = openScreen(page).getByRole('button', { name, exact: true }).filter({ visible: true });
-  await expect(button).toHaveCount(1, { timeout: LOAD_TIMEOUT });
-  await expect(button).toBeEnabled({ timeout: LOAD_TIMEOUT });
-  await expect(button).toHaveClass(/\bprimary\b/);
-  const primaries = await openScreen(page).getByRole('button').filter({ visible: true })
-    .evaluateAll((els) => els.filter((el) => el.classList.contains('primary')).map((el) => el.textContent.trim()));
-  expect(primaries, "the Backlog's primary buttons").toEqual([name]);
-});
-
 // the drawer is a dialog titled `title`, which says `where` (the project and the backlog kind), and not the Start panel
 Then('the {string} drawer opens, naming {string}', async ({ e2e }, title, where) => {
   const page = e2e.window;
@@ -257,35 +245,6 @@ When('I click {string} in the {string} drawer', async ({ e2e }, name, title) => 
   const button = drawer(e2e.window, title).getByRole('button', { name, exact: true });
   await expect(button).toBeEnabled({ timeout: LOAD_TIMEOUT });
   await button.click();
-});
-
-// #277: New issue's "what is this issue?" picker (data-testid="issue-type-picker", a select or a radiogroup):
-// each type of the comma-separated list is an option (its text holds the type id, beside its plain name and
-// meaning), and `chosen` is the one selected (the suggestion from the request)
-Then('the issue type picker offers {string}, with {string} selected', async ({ e2e }, types, chosen) => {
-  const picker = e2e.window.getByTestId('issue-type-picker').filter({ visible: true }).first();
-  await expect(picker).toBeVisible({ timeout: LOAD_TIMEOUT });
-  // each option as [its value, its text]: the value may be the id ("fix", "type:fix") and the text its plain name
-  const read = () => picker.evaluate((el) => [...el.querySelectorAll('option, [role="radio"], input[type="radio"]')].map((o) => ({
-    value: o.value || o.dataset.type || '',
-    text: `${o.textContent || ''} ${o.getAttribute('aria-label') || ''} ${o.closest('label')?.textContent || ''}`,
-    checked: !!(o.selected || o.checked || o.getAttribute('aria-checked') === 'true'),
-  })));
-  const is = (o, t) => o.value === t || o.value === `type:${t}` || new RegExp(`\\b${t}\\b`).test(o.text);
-  const offered = await read();
-  for (const t of types.split(',').map((s) => s.trim()).filter(Boolean)) {
-    expect(offered.some((o) => is(o, t)), `the type "${t}" is offered (${offered.map((o) => o.value || o.text.trim()).join(', ')})`).toBe(true);
-  }
-  await expect.poll(async () => (await read()).filter((o) => o.checked).some((o) => is(o, chosen)), { timeout: LOAD_TIMEOUT }).toBe(true);
-});
-
-// #288, #403: a checkbox of the drawer by its label, offered unticked and enabled, e.g. New issue's "Breaks
-// compatibility" (data-testid="issue-breaking-checkbox", role checkbox)
-Then('the {string} drawer offers the checkbox {string}, unticked', async ({ e2e }, title, label) => {
-  const box = drawer(e2e.window, title).getByRole('checkbox', { name: label, exact: true });
-  await expect(box).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(box).toBeEnabled();
-  await expect(box).not.toBeChecked();
 });
 
 // checked once the run's other choices are drawn ("the run shows the pill …" before it)

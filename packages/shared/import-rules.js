@@ -112,7 +112,7 @@
   }
 
   /** A catalog text, its {name}s filled and its plural form for one person or a team. */
-  function say(/** @type {string} */ key, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team, /** @type {string} */ lang) {
+  function say(/** @type {string} */ key, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team, /** @type {string | undefined} */ lang = undefined) {
     return i18n().t(key, { ...names, count: team ? 2 : 1 }, lang);
   }
 

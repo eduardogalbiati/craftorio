@@ -5,38 +5,6 @@ Feature: In simulation, a project with no repository gets its first issue in its
   files its draft there too. The Backlog and the roadmap card mark these issues as simulated, and one action removes
   them all (#38). A project with a repository still only previews the filing.
 
-  # Until #38 Create + roadmap only said "Preview (simulated): nothing was filed…", the Backlog stayed at 0 and the
-  # Roadmap empty, and a simulated issue run ended with no issue filed. A request of eight words or more gets a
-  # simulated draft at once.
-  @issue-38
-  Scenario: The Product Owner's Create + roadmap gives a new project with no repository a simulated issue on a roadmap stage, which runs as a simulation
-    Given the app is open
-    When I open the project wizard
-    And I choose to create a new project in the wizard
-    And I name the new project "Garden Log"
-    And I go to the next step of the wizard
-    Then the wizard is on its "analysis" step
-    When I go to the next step of the wizard
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page of "Garden Log" is open
-    When I click "Open the PO" in the Next steps card
-    Then the Product Owner's chat is open on "Register an issue" for the project "Garden Log"
-    When I ask the Product Owner "Let gardeners export their planting log as a CSV file from the log screen"
-    Then the Product Owner answers
-    And the Product Owner's drawer shows a draft of the issue, ready to create
-    When I click "Create + roadmap" on the Product Owner's draft
-    Then the Product Owner says the issue was filed in the local backlog
-    When I close the Product Owner
-    And I open "Backlog" in the sidebar
-    And I choose the project "Garden Log" in the header
-    Then the local backlog lists 1 issue, marked as simulated
-    When I open the Roadmap
-    Then the roadmap has one stage, whose one item is marked as simulated
-    When I run stage 1 of the roadmap as a simulation
-    And I show all the items of the roadmap
-    Then stage 1 of the roadmap has started
-
   # not merged with "Create and plan" below and the 39-73 local-backlog states (#220): one walk would chain
   # four issue runs, and "the issue run waits for my review" / "the run ends successfully" would then read
   # whichever run is newest; kept apart until those steps name their run

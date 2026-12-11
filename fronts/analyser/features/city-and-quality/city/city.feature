@@ -434,30 +434,6 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     Then the city says the analysis failed with "O projeto não tem pasta nesta máquina", to clone the project again or to point its folder from the "Configurações" tab
     And the city's retry shows no cost estimate in US$
 
-  # #732: "Analyze this project" on the City reads the project's own folder, not the window's cached
-  # project list. A project the wizard just imported (a local git repository with some code, its file://
-  # URL; the clone done, the analysis skipped, no reload) analyses at once instead of failing with "The
-  # project has no folder". The steps of the wizard are features/steps/onboarding.steps.js's.
-  @webgl @issue-732
-  Scenario: A project the wizard just imported is analysed from its City without a "no folder" error
-    Given the app is open
-    And a local git repository with some code is ready to import
-    When I open the project wizard
-    And I choose to import a repository in the wizard
-    And I enter the local repository and the project name "city-732"
-    And I go to the next step of the wizard
-    Then the progress tray shows the project "city-732" as ready
-    When I define the workflows manually and continue, leaving the analysis for later
-    Then the wizard is on its "review" step
-    When I finish the wizard
-    Then the project page of "city-732" is open
-    When I open the "City" project tab
-    Then the City tab shows the project city
-    And no project map run has started
-    When I click "Analyze this project" on the city
-    Then the city shows no analysis error
-    And a project map run has started
-
   # #782: a project with more than half of its files not measured has no useful Quadrant, so it opens in Churn
   # and the legend says what is missing and why. 5 of the 6 files are Rust: 83%. With lizard on the machine the
   # Rust files are measured, so the scenario skips itself there, as the #385 ones do. The reload makes sure the

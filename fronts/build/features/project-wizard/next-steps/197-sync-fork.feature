@@ -1,4 +1,4 @@
-@screen-project-wizard-sources
+@screen-project-wizard-next-steps
 Feature: A fork that fell behind the original says so on Projects and syncs with the original in one click
   A project that is a fork (Fork + PR: origin is my fork, upstream is the original) shows how far it is
   behind the original (and ahead of it), on its Projects card and on its page, with a "Sync with the original"

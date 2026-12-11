@@ -1,4 +1,4 @@
-@screen-project-wizard-review
+@screen-project-wizard-next-steps
 Feature: The owner sees the checks found in a project before a run, and can change them or turn them off
   After each developer commit a run checks the project's own rules: the workflow's `check_command`, else the
   `check` script, else the linter and the type checker the project itself configures (#50). What was found

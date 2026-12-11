@@ -1,6 +1,6 @@
 /* #267: the project's Settings as a page of sections (project-settings.js): the sections' list on the left, the
    open section beside it, one save bar at the bottom; at a narrow window (the app's minimum, 1100 wide) the list is
-   a row of pills above the section. The Workflows rows reuse the wizard's tiles (project-wizard.css). */
+   a row of pills above the section. The Workflows rows reuse the kit's tiles (workflow-tiles.css). */
 
 .ps-page { padding: 0; }
 .ps-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 0; align-items: start; }

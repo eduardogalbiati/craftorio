@@ -20,12 +20,16 @@ var ReleaseVersion;
 var displayName;
 /** @type {typeof import('../shared/i18n')} */
 var I18n;
+/** @type {typeof import('../shared/import-rules')} */
+var ImportRules;
 /** @type {typeof import('../shared/issue-types')} */
 var IssueTypes;
 /** @type {typeof import('../shared/mockup-model')} */
 var MockupModel;
 /** @type {typeof import('../shared/onboarding-model')} */
 var OnboardingModel;
+/** @type {typeof import('../shared/oracle-ready-answers')} */
+var OracleReadyAnswers;
 /** @type {typeof import('../shared/platforms/github')} */
 var PlatformGitHub;
 /** @type {typeof import('../shared/platforms/gitlab')} */
@@ -140,6 +144,7 @@ var api;
 /** @type {PageObject} */ var PullsPreview;
 /** @type {PageObject} */ var PullsReviewAs;
 /** @type {PageObject} */ var PullsView;
+/** @type {PageObject} */ var Question;
 /** @type {any} */ var SetupRows;
 /** @type {PageFunction} */ var refreshBacklog;
 /** @type {PageObject} */ var ReleaseName;
