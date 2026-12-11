@@ -12,6 +12,15 @@ const { engineGitEnv, withSafeGit } = require('../engine-git');
 const I18n = require('@craftorio/shared/i18n');
 const { evalExpr, render } = require('./templates');
 
+// #613: how many commits origin/<base> has that neither the worktree's HEAD nor the local base has; 0 without an
+// origin/<base> (a project with no remote) or when git fails
+function originAhead(wt) {
+  try {
+    const out = execFileSync('git', withSafeGit(['rev-list', '--count', `refs/remotes/origin/${wt.base}`, '--not', 'HEAD', `refs/heads/${wt.base}`, '--']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return Number(out.trim()) || 0;
+  } catch { return 0; }
+}
+
 const shipMethods = {
   // What a `ship:` transition needs before it does anything, its `merge: local` included (#260). Only
   // the owner's own answer ships: a gate answered by anything else (the supervisor, a timeout,
@@ -36,6 +45,10 @@ const shipMethods = {
       } catch {
         throw new Error(`ship: the local ${wt.base} has commits this run did not check (it moved since the suites ran). Stop this run and check the release again; nothing was merged or pushed.`);
       }
+      // #613 Local mode: the push of the local base is refused while origin's work branch has commits neither the
+      // version nor the local base has; say it before the merge, so the local base is not changed for nothing
+      const ahead = originAhead(wt);
+      if (ahead) throw Object.assign(new Error(`ship: origin/${wt.base} has ${ahead} commit(s) this version has not: Test again brings them and runs the suites again; nothing was merged or pushed.`), { code: 'origin_ahead' });
     });
   },
 
@@ -64,7 +77,8 @@ const shipMethods = {
       if (this.wf.steps.find((s) => s.id === next)?.type !== 'pr_monitor') {
         throw Object.assign(new Error(`the version waits for its pull request to ${production}${r.url ? `: ${r.url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed; nothing was tagged.`), { code: 'pull_request', url: r.url || '' });
       }
-      const release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', commit: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
+      // `tested`, never `commit`: a release with a commit is a shipped one (settleRelease), and nothing is shipped yet
+      const release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', tested: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
       this.ctx.release = release;
       // recorded in the log's `vars` (#606): a recovery during the wait, which lasts hours or days, rebuilds
       // ctx.release from it (resume.js seedRecovery)

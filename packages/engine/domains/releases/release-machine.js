@@ -25,6 +25,7 @@ const {
   shipRemoteRelease,
   shipVersion,
 } = require('./release-production');
+const { originUrl } = require('../local/local-push');
 
 // the real adapter's operations; runCommand: the adapter's command runner (a transition's action, #470)
 /** @param {{ runCommand: (cmd: string, opts?: any) => Promise<any> }} helpers */
@@ -35,13 +36,14 @@ function real({ runCommand }) {
     // #613: `remote` (Remote and Fork modes) ships the run's commit on top of origin's work branch; `tests` and
     // `language` write the version's pull request
     // one branch in Remote and Fork modes: shipRemoteRelease (the local base is not needed)
-    ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en' }) => {
-      if (production && production !== base) return shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language });
+    ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en', resumed = false }) => {
+      if (production && production !== base) return shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language, resumed });
       return remote ? shipRemoteRelease({ repo, base, tag, expect }) : shipRelease({ repo, base, tag, expect });
     },
-    // #613: origin's work branch read again before the Ship gate (what the team pushed while the suites ran)
+    // #613: origin's work branch read again before the Ship gate (what the team pushed while the suites ran); a
+    // repository without origin (Local, one branch) has nothing to read
     /** @param {any} o */
-    fetchBase: ({ repo, base }) => fetchBranches(repo, [base]),
+    fetchBase: async ({ repo, base }) => ((await originUrl(repo)) ? fetchBranches(repo, [base]) : null),
     // #613: the CI run a release's tag started, from the platform (never an agent's link)
     /** @param {any} o */
     ciRun: ({ repo, ref }) => ciRunOf({ repo, ref }),
@@ -71,9 +73,10 @@ function real({ runCommand }) {
 // the simulated adapter's operations: nothing ships, pushes or closes; the writes say what a real run would set
 function simulated() {
   return {
-    // #613: a version going up by pull request waits for the team's approval (a fictitious link, nothing opened)
+    // #613: a version going up by pull request waits for the team's approval (a fictitious link, nothing opened);
+    // only in Remote and Fork modes (`remote`), the ones whose workflow path waits (a Local version ships as before)
     /** @param {any} [opts] */
-    ship: (opts = {}) => Promise.resolve(opts.production && opts.production !== opts.base && opts.landing === 'pull_request' && !opts.resumed
+    ship: (opts = {}) => Promise.resolve(opts.remote && opts.production && opts.production !== opts.base && opts.landing === 'pull_request' && !opts.resumed
       ? { skipped: true, waiting: 'pull_request', url: 'https://example.invalid/pull/1', landed: false, tagged: false, output: '[mock] release pull request not opened' }
       : { skipped: true, output: '[mock] release not pushed, not tagged' }),
     fetchBase: () => Promise.resolve(null),

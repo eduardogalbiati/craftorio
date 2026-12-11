@@ -704,7 +704,8 @@ module.exports = (ctx) => {
     const { ws } = ctx;
     // a real release that went out (it has its commit) is shipped whatever the run did next (a build
     // that failed after the push and the tag); a simulated one only when its run succeeded
-    const shipped = summary.release && (summary.release.commit || summary.status === 'success') ? summary.release : null;
+    // #613: a version still waiting for its pull request (the run stopped during the wait) is not shipped
+    const shipped = summary.release && !summary.release.waiting && (summary.release.commit || summary.status === 'success') ? summary.release : null;
     const outcome = shipped ? 'shipped' : summary.status === 'cancelled' ? 'held' : 'failed';
     const line = roadmaps.readRoadmap(ws.backlog, projectId).stages.find((s) => isRelease(s) && s.runId === runId);
     if (shipped && !summary.mock) recordShipped(projectId, runId, summary, line);

@@ -25,7 +25,9 @@
 //   fetched origin/<work>) without the local work branch, which only fast-forwards when it has nothing of its own; a
 //   pull request opened is a wait ({ waiting: 'pull_request', url }), its description from releaseBody;
 //   shipRemoteRelease: the same for a one-branch project (the tested commit to origin/<base>, then the tag);
-//   checkBeforeShip / pushWorkBranch: the checks and the work branch's push both Ships share;
+//   checkBeforeShip / pushWorkBranch: the checks and the work branch's push both Ships share; checkLandedWithMore:
+//   production got the tested commit with changes nobody tested (the pull request merged later work too): code
+//   `landed_with_more`, nothing pushed nor tagged, the owner decides;
 // - ciRunOf: the CI run a tag started, read from the platform (its link and state never come from an agent);
 // - closeDeliveredIssues: an issue delivered into a work branch that is not the default one is commented and closed
 //   (or kept open until the release), as the platform does not close it.
@@ -34,6 +36,7 @@
 
 const { git, identityArgs, tryGit } = require('../../engine/git-exec');
 const { runText } = require('../../engine/probes');
+const { issueList } = require('../../engine/closing-trailer');
 const { classifyPushRefusal } = require('../../engine/push-refusal');
 const { fastForwardBase } = require('../../engine/worktree');
 const {
@@ -82,7 +85,7 @@ async function divergence({ repo, work, production, fetch = true }) {
 
 // #613: the commits of a range (git log arguments), merges left out, oldest first, with the issues each closes
 const commitsIn = (repo, args) => closingCommits(repo, ['--no-merges', '--reverse', ...args]).catch(() => []);
-const issuesOf = (commits) => [...new Set(commits.flatMap((c) => c.issues || []))].sort((a, b) => a - b);
+const issuesOf = (commits) => issueList(commits.flatMap((c) => c.issues || []));
 const productionExcluded = async (repo, production) => (await remoteHead(repo, production) ? [`^refs/remotes/origin/${production}`] : []);
 
 /**
@@ -123,7 +126,7 @@ function releaseBody({ commits, issues, tests = null, language = 'en' }) {
   const lines = [`## ${t('engine.release_pr_body_changes')}`, ...commits.map((c) => `- ${c.subject} (${c.sha.slice(0, 8)})`)];
   if (issues.length) lines.push('', `## ${t('engine.release_pr_body_issues')}`, ...issues.map((n) => `- #${n}`));
   const suites = Object.entries(tests || {}).filter(([, r]) => r && (r.passed != null || r.failed != null));
-  if (suites.length) lines.push('', `## ${t('engine.release_pr_body_tests')}`, ...suites.map(([k, r]) => `- ${k}: ${r.passed ?? 0} passed, ${r.failed ?? 0} failed`));
+  if (suites.length) lines.push('', `## ${t('engine.release_pr_body_tests')}`, ...suites.map(([k, r]) => `- ${I18n.t('engine.release_pr_body_suite', { suite: k, passed: r.passed ?? 0, failed: r.failed ?? 0 }, language)}`));
   return lines.join('\n');
 }
 
@@ -268,6 +271,30 @@ async function checkBeforeShip(repo, base, production, commit, name) {
   return landed;
 }
 
+// #613: <head> squashes the version: its parent is behind <commit> and every file the version changed since that parent
+// reads as in <commit> (production sitting on an earlier version's merge, the pull request closed, has not the files)
+async function squashOf(repo, head, commit) {
+  if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${head}^1`], repo))) return false;
+  if (!(await isAncestor(repo, `${head}^1`, commit))) return false;
+  const files = String((await tryGit(['diff', '--name-only', `${head}^1`, commit], repo)) || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  if (!files.length) return false;
+  return (await tryGit(['diff', '--quiet', head, commit, '--', ...files], repo)) !== null;
+}
+
+// #613: production holds the tested commit plus changes nobody tested (the version's pull request, from the work
+// branch, merged what the team pushed while it waited; `resumed`, after that merge, a squash of both too): nothing is
+// pushed nor opened, the owner decides (code `landed_with_more`, the commits production has beyond the tested one)
+async function checkLandedWithMore(repo, production, commit, resumed) {
+  const head = await remoteHead(repo, production);
+  if (!head || head === commit) return;
+  const merged = await isAncestor(repo, commit, head);
+  const squashed = resumed && !merged && !(await isAncestor(repo, head, commit)) && await squashOf(repo, head, commit);
+  if (!merged && !squashed) return;
+  const more = merged ? await commitsIn(repo, [head, `^${commit}`]) : [];
+  const list = more.map((c) => `${c.sha.slice(0, 8)} ${c.subject}`).join('; ');
+  throw fail(`${production} got the version with changes that were not tested${list ? ` (${list})` : ''}: check them, then tag ${production} by hand or make a new version. Nothing was pushed nor tagged.`, 'landed_with_more', { commits: more });
+}
+
 const checkTestedCommit = async (repo, commit) => {
   if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`], repo))) throw new Error(`The tested commit ${String(commit).slice(0, 8)} is not in ${repo}. Nothing was pushed.`);
 };
@@ -290,13 +317,14 @@ async function pushWorkBranch(repo, base, head, commit, name, untouched) {
  * request (`landing` pull_request, or a protected production refusing the push). A pull request opened: code
  * `pull_request` with its URL; once merged, shipping again only tags.
  * @param {{ repo: string, base: string, production: string, tag: string, expect?: string|null, landing?: string,
- *   openPullRequest?: ((o: any) => Promise<any>)|null, remote?: boolean, tests?: any, language?: string }} o
+ *   openPullRequest?: ((o: any) => Promise<any>)|null, remote?: boolean, tests?: any, language?: string,
+ *   resumed?: boolean }} o
  *   expect: the commit the release was checked on; a local work branch at another commit ships nothing
  *   remote (#613, Remote and Fork modes): shipRemoteVersion, from the run's own copy, the local work branch not needed
  *   tests, language (#613): the pull request's description (releaseBody)
  */
-async function shipVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, remote = false, tests = null, language = 'en' }) {
-  if (remote) return shipRemoteVersion({ repo, base, production, tag, expect, landing, openPullRequest, tests, language });
+async function shipVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, remote = false, tests = null, language = 'en', resumed = false }) {
+  if (remote) return shipRemoteVersion({ repo, base, production, tag, expect, landing, openPullRequest, tests, language, resumed });
   const local = await tryGit(['rev-parse', '--verify', '--quiet', `refs/heads/${base}^{commit}`], repo);
   if (!local) throw new Error(`The local branch ${base} does not exist.`);
   if (expect && local !== expect) throw fail(`The local ${base} is at ${local.slice(0, 8)}, not at the commit the release was checked on (${String(expect).slice(0, 8)}): check the release again. Nothing was pushed.`, 'moved');
@@ -330,9 +358,10 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
  * failure: { waiting: 'pull_request', url } (the URL the platform's CLI answered); once merged, a second call
  * only tags (`resumed`).
  * @param {{ repo: string, base: string, production: string, tag: string, expect?: string|null, landing?: string,
- *   openPullRequest?: ((o: any) => Promise<any>)|null, tests?: any, language?: string }} o
+ *   openPullRequest?: ((o: any) => Promise<any>)|null, tests?: any, language?: string, resumed?: boolean }} o
+ *   resumed: a second call after the version's pull request merged (checkLandedWithMore accepts a squash)
  */
-async function shipRemoteVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, tests = null, language = 'en' }) {
+async function shipRemoteVersion({ repo, base, production, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, tests = null, language = 'en', resumed = false }) {
   const name = tagName(tag);
   if (!name) throw new Error('A release needs a name or version to tag.');
   await fetchBranches(repo, [base, production]);
@@ -342,6 +371,7 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
   await checkTestedCommit(repo, commit);
   // said before anything goes out: production changed by hand, or a tag naming another commit
   const landed = await checkBeforeShip(repo, base, production, commit, name);
+  if (!landed) await checkLandedWithMore(repo, production, commit, resumed);
   const goes = await whatGoesUp({ repo, work: base, production, commit, fetch: false });
   const workAt = landed ? head : await pushWorkBranch(repo, base, head, commit, name, `${production} and the tag were not touched.`);
   const byPullRequest = landing === 'pull_request';

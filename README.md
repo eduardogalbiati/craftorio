@@ -1433,10 +1433,14 @@ A project works one of two ways, set in Project settings › General › Branch:
   - `pull_request` (the default in Remote and Fork modes, a team working by pull request): Craftorio
     opens the pull request from the work branch to production with `gh` / `glab`; its description
     lists the changes and issues since production, in the project's language, with the suites'
-    counts. The run then **waits** at `wait_approval` ("waiting for the team to approve the
-    version", with the link the platform's CLI returned, never one written by a model), sees the
-    merge by itself (a `pr_monitor`, as a feature's run does) and puts the tag. A pull request
-    closed without merging stops at **Version's pull request closed** (Try again / Stop). A pull
+    counts. In Remote and Fork modes the run then **waits** at `wait_approval` ("waiting for the
+    team to approve the version", with the link the platform's CLI returned, never one written by a
+    model), sees the merge by itself (a `pr_monitor`, as a feature's run does) and puts the tag; in
+    Local mode it stops at **Ship failed**: merge it, then Try again. A pull request
+    closed without merging stops at **Version's pull request closed** (Try again / Stop). A team
+    that merged more into the work branch while the version waited lands those changes too: the
+    run then puts no tag and says what production holds beyond the tested commit
+    (`landed_with_more`), for the owner to decide. A pull
     request merged with a squash counts as landed too: one commit on what production had, with
     exactly the tested commit's files.
   The tag goes on production after the commit landed (`domains/releases/release-production.js`).
@@ -1449,7 +1453,9 @@ A project works one of two ways, set in Project settings › General › Branch:
   in the log. A project with one branch and no remote is unchanged.
 - **The remote moved while the suites ran**: the Ship gate says what is new (`remote_moved`) and
   offers **Test again** (brings it into the release's branch and runs the suites again) or Ship
-  what was tested. The Ship gate also lists what goes up (changes and issues between production
+  what was tested. In Local mode the push of the local branch is refused while origin has changes
+  the version has not: the gate says so, Ship stops before merging anything and **Ship failed**
+  offers Test again. The Ship gate also lists what goes up (changes and issues between production
   and the version, in the person's language, the same list before the first version) and says
   "N changes are not in this version" when origin has more.
 - **Issues delivered into the work branch**: GitHub and GitLab close an issue only when its pull

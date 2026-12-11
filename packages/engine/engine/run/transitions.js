@@ -27,6 +27,7 @@ const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
 const { isLooping, loopConfig, parseDuration } = require('./load');
 const { decisionKey } = require('./outputs');
+const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeDeliveredIssues (after a PR/MR merged)
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
@@ -400,27 +401,6 @@ const methods = {
     return next;
   },
 
-  // #613: a feature's PR/MR merged into a work branch that is not the repository's default (develop, with main the
-  // default): the platform does not close its issues, so Craftorio comments and closes them (release-production.js
-  // closeDeliveredIssues), or keeps them open until the version goes up (the project's `close_issues_at: release`). Not for
-  // the version's own pull request (ctx.release.waiting), nor a simulation. Never fails the step: it logs.
-  async closeDeliveredIssues(step, commit) {
-    const wt = this.worktree;
-    if (!wt?.repo || !wt.base || !this.machine?.closeDeliveredIssues || this.ctx.release?.waiting) return;
-    try {
-      const issues = await mergeClosingIssues(this);
-      if (!issues.length) return;
-      // the project's setting (runSettings.close_issues_at, setup.js resolveRunSettings) or the run's own input
-      const until = [this.runSettings?.close_issues_at,this.ctx.inputs?.close_issues_at].some((v) => String(v || '').trim() === 'release') ? 'release' : 'merge';
-      // the default branch is read from origin by closeDeliveredIssues (never the clone's checked-out branch)
-      const r = await this.machine.closeDeliveredIssues({ repo: wt.repo, branch: wt.base, issues, commit: commit || '', dir: path.join(this.runDir || wt.dir, 'tmp'), until, language: this.repositoryLanguageCode?.() || 'en' });
-      const said = r.skipped || [r.closed.length ? `closed ${r.closed.map((c) => `#${c.number}`).join(', ')} (delivered into ${wt.base})` : '', r.kept.length ? `kept ${r.kept.map((n) => `#${n}`).join(', ')} open until the version goes up` : '', r.failed.length ? `could not close ${r.failed.map((f) => `#${f.number} (${f.error})`).join(', ')}` : ''].filter(Boolean).join('; ');
-      if (said) this.emitEvent('log', { level: r.failed.length ? 'warn' : 'info', step_id: step.id, message: `issues: ${said}` });
-    } catch (e) {
-      this.emitEvent('log', { level: 'warn', step_id: step.id, message: `issues: could not close the delivered issues (${String(e?.message || e).split('\n')[0]})` });
-    }
-  },
-
   // A probe call of pollStep / pollParent; a check that cannot run (or `missing`: why it cannot start)
   // becomes the `error` state, "<what> (<reason>)", so the agent is called instead.
   async probeOrError(step, stats, args, what, missing) {
@@ -764,7 +744,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods);
+Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)

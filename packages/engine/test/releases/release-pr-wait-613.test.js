@@ -117,6 +117,69 @@ test('#613 once the team merged the version\'s pull request, Ship again only put
   assert.equal(remoteTag(f, 'v1.1.0'), merge);
 });
 
+// the team pushes to the work branch from the other clone (it may be on production after mergePullRequest)
+function teamPushesToWork(f, file, subject, issue) {
+  git(f.other, 'fetch', '-q', 'origin');
+  git(f.other, 'checkout', '-q', '-B', f.work, `origin/${f.work}`);
+  onWorkOther(f, file, subject, issue);
+}
+
+test('#613 the work branch moved while the version waited and its pull request merged both: Ship again says production got untested changes, tags nothing, opens nothing', async (t) => {
+  const { shipVersion } = require('../../domains/releases/release-production');
+  const f = twoBranchRepo(t);
+  if (!f) return;
+  const tested = await remoteVersion(f);
+  const asked = [];
+  const openPullRequest = async (o) => { asked.push(`${o.head}->${o.base}`); return { url: 'https://github.com/o/r/pull/9' }; };
+  const args = { repo: f.repo, base: 'develop', production: 'main', tag: 'v1.1.0', expect: tested, remote: true, landing: 'pull_request', openPullRequest };
+  const first = await shipVersion(args);
+  assert.equal(first.waiting, 'pull_request');
+  teamPushesToWork(f, 'untested.txt', 'feat: untested', 14);
+  const developBefore = remoteHead(f, 'develop');
+  const merge = mergePullRequest(f);
+  await assert.rejects(shipVersion({ ...args, resumed: true }), (e) => {
+    assert.equal(e.code, 'landed_with_more');
+    assert.match(e.message, /feat: untested/);
+    assert.deepEqual((e.commits || []).map((c) => c.subject).filter((s) => /untested/.test(s)), ['feat: untested']);
+    return true;
+  });
+  assert.equal(remoteTag(f, 'v1.1.0'), '', 'nothing tagged');
+  assert.equal(remoteHead(f, 'main'), merge, 'production as the team left it');
+  assert.equal(remoteHead(f, 'develop'), developBefore, 'the work branch not pushed');
+  assert.equal(remoteHead(f, 'release/v1.1.0'), '', 'no release branch pushed');
+  assert.deepEqual(asked, ['develop->main'], 'no second pull request');
+});
+
+test('#613 a second version whose pull request was closed: Try again (resumed) opens it again, although production sits on the first version\'s merge', async (t) => {
+  const { shipVersion } = require('../../domains/releases/release-production');
+  const f = twoBranchRepo(t);
+  if (!f) return;
+  // v1.1.0 goes up by pull request and is tagged on its merge (a merge commit the work branch has not)
+  const first = await remoteVersion(f);
+  const openPullRequest = async () => ({ url: 'https://github.com/o/r/pull/9' });
+  const v1 = { repo: f.repo, base: 'develop', production: 'main', tag: 'v1.1.0', expect: first, remote: true, landing: 'pull_request', openPullRequest };
+  await shipVersion(v1);
+  const merge1 = mergePullRequest(f);
+  await shipVersion({ ...v1, resumed: true });
+  assert.equal(remoteTag(f, 'v1.1.0'), merge1);
+  // v1.2.0: one more change on develop, the version made in a new copy of origin/develop
+  teamPushesToWork(f, 'pay.txt', 'feat: pay', 15);
+  const dir = path.join(f.tmp, 'worktrees', 'pr-613-v2');
+  await prepareWorktree({ repo: f.repo, base: f.work, dir, remote: true });
+  const tested = commit(dir, 'VERSION', '1.2.0\n', 'chore: version 1.2.0');
+  const asked = [];
+  const reopen = async (o) => { asked.push(`${o.head}->${o.base}`); return { url: 'https://github.com/o/r/pull/10' }; };
+  const v2 = { repo: f.repo, base: 'develop', production: 'main', tag: 'v1.2.0', expect: tested, remote: true, landing: 'pull_request', openPullRequest: reopen };
+  const out = await shipVersion(v2);
+  assert.equal(out.waiting, 'pull_request');
+  // the team closed the pull request without merging; the owner presses Try again (the run still waits: resumed)
+  const again = await shipVersion({ ...v2, resumed: true });
+  assert.deepEqual({ waiting: again.waiting, url: again.url, tagged: again.tagged }, { waiting: 'pull_request', url: 'https://github.com/o/r/pull/10', tagged: false });
+  assert.equal(asked.length, 2, 'the pull request is opened again');
+  assert.equal(remoteHead(f, 'main'), merge1, 'production untouched');
+  assert.equal(remoteTag(f, 'v1.2.0'), '');
+});
+
 test('#613 release.yaml waits for the release pull request (pr_monitor): merged puts the tag, closed is asked about', () => {
   const wf = yaml.load(fs.readFileSync(path.join(ROOT, 'workflows', 'release.yaml'), 'utf8'));
   const step = (id) => wf.steps.find((s) => s.id === id);
