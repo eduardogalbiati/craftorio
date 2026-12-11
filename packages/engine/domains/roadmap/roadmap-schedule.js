@@ -19,6 +19,11 @@
 // - stuckWaits(roadmap, at): when a stage's waits never end by itself (every planned item waits, nothing of the roadmap
 //   at work), the text naming them ('#415 waits for #413, planned in a later stage'); stageStart(roadmap, at, ...):
 //   roadmap.js stageStep's items to start, or the roadmap paused with that text.
+// #640 Files as they are now: an item's checked `fileMap` (roadmap-files.js) replaces its issues' lists, a running
+// item's `changedFiles` (what its run really changed) count too, a folder meets a file under it; an item with files to
+// review never starts beside another ('files to review: lost.js'); rebuildOrder(roadmap, previous): who waits for whom
+// and why, what changed since `previous`, the clashes with the order set by hand (sameOrder: nothing new);
+// freeLane(roadmap, { issues }): small or technical-debt issues that meet nothing at work, offered while an item waits.
 
 'use strict';
 
@@ -30,9 +35,15 @@ const {
   issueKey,
   issueLabel,
 } = require('@craftorio/shared/roadmap-model');
-const { parseExpectedFiles } = require('../../engine/expected-files');
+const { complexityOf } = require('@craftorio/shared/issue-complexity');
+const { issueTypeOf } = require('@craftorio/shared/issue-types');
+const { parseExpectedFiles, touches } = require('../../engine/expected-files');
 const { itemIssues } = require('../backlog/issues');
 const { parentWaits } = require('./roadmap-dependency');
+const {
+  pickable,
+  plannedKeys,
+} = require('./roadmap-pickable');
 
 /** @typedef {{ number: number, body?: string, links?: { dependsOn?: number[], blocks?: number[] } }} LinkedIssue */
 
@@ -83,10 +94,18 @@ function findCycles(numbers, deps) {
 /** @param {Map<number, number[]>} deps @param {number} n @returns {number[]} */
 const depsOf = (deps, n) => deps.get(n) || [];
 
-// the expected files two issues share, in the first one's order
+// #640: an issue's files: the checked map's (`files`, asIssue) else its body's list
+const filesOf = (i) => i.files || parseExpectedFiles(i.body);
+// #640: two entries meet: the same path, or a file under a folder entry (either side; `src/home/` never meets `src/home-page/x.js`)
+const meet = (a, b) => a === b || touches(a, b) || touches(b, a);
+// the names a wait shows: each path's last part
+const baseNames = (files) => files.map((f) => path.posix.basename(f.replace(/\/$/, ''))).join(', ');
+
+// the expected files two issues share, in the first one's order; #640: against the second one's files and what its run
+// really changed (`changed`, a running item's)
 const sharedFiles = (a, b) => {
-  const theirs = new Set(parseExpectedFiles(b.body));
-  return parseExpectedFiles(a.body).filter((f) => theirs.has(f));
+  const theirs = [...filesOf(b), ...(b.changed || [])];
+  return filesOf(a).filter((f) => theirs.some((t) => meet(f, t)));
 };
 
 /**
@@ -135,8 +154,7 @@ function filesWait(issue, running) {
   for (const r of Array.isArray(running) ? running : []) {
     const files = sharedFiles(issue, r);
     if (!files.length) continue;
-    const names = files.map((f) => path.posix.basename(f.replace(/\/$/, '')));
-    return { waitsFor: r.number, files, reason: `waits for #${r.number}: same file${names.length > 1 ? 's' : ''} ${names.join(', ')}` };
+    return { waitsFor: r.number, files, reason: `waits for #${r.number}: same file${files.length > 1 ? 's' : ''} ${baseNames(files)}` };
   }
   return null;
 }
@@ -170,11 +188,25 @@ function dependencyNote(issues) {
 // an item's platform issues: a link "#n" names one of them, never a local L-n (#207)
 const linked = (item) => itemIssues(item).filter((i) => !isLocalRef(i));
 
-// an item as one issue for the checks: its first issue's number, the text of all its issues, their links
+// an item as one issue for the checks: its first issue's number, the text of all its issues, their links; #640: its
+// checked file map's files (roadmap-files.js), the paths to review, what its run really changed (roadmap-status.js)
 const asIssue = (item) => {
   const issues = itemIssues(item);
-  return { number: issues[0]?.number, body: issues.map((i) => i.body || '').join('\n'), numbers: linked(item).map((i) => i.number), deps: issues.flatMap((i) => linksOf(i).dependsOn || []) };
+  const map = item.fileMap;
+  return {
+    number: issues[0]?.number, body: issues.map((i) => i.body || '').join('\n'), numbers: linked(item).map((i) => i.number), deps: issues.flatMap((i) => linksOf(i).dependsOn || []),
+    ...(Array.isArray(map?.files) ? { files: map.files } : {}), review: Array.isArray(map?.review) ? map.review : [], changed: item.changedFiles || [],
+  };
 };
+
+// #640: an item with files to review never starts beside another (running, or chosen in the same step): its own
+// paths, else the first other's, name why
+function reviewWait(own, others) {
+  if (!others.length) return '';
+  if (own.review.length) return `files to review: ${baseNames(own.review)}`;
+  const other = others.find((o) => o.review.length);
+  return other ? `waits for #${other.number}: its files to review ${baseNames(other.review)}` : '';
+}
 
 /**
  * What the roadmap's links say about its items: the issues of its unfinished items (each with its item), the issues on
@@ -202,7 +234,20 @@ function waitReason(item, state, others, holds) {
   if (held) return `waits for #${held}`;
   const outside = deps.find((d) => !state.onRoadmap.has(d) && holds(issueKey({ number: d })));
   if (outside) return `depends on #${outside}, not in the roadmap`;
-  return item.allowSharedFiles ? '' : filesWait(own, others.map(asIssue))?.reason || '';
+  return filesHold(item, others);
+}
+
+/**
+ * #640 Why an item's files keep it from starting beside `others` (running, or started in the same step), or '': its
+ * files (or theirs) to review, a file it shares with one of them (unless the owner allowed it). The service's last
+ * look right before a start (packages/engine/service/roadmap-files.js) uses it with the item's fresh file map.
+ * @param {any} item @param {any[]} others
+ * @returns {string}
+ */
+function filesHold(item, others) {
+  const own = asIssue(item);
+  const near = others.map(asIssue);
+  return reviewWait(own, near) || (item.allowSharedFiles ? '' : filesWait(own, near)?.reason || '');
 }
 
 // whether a dependency outside the roadmap holds: with `open(key)` (the backlog knows the issue open) only an issue known
@@ -287,6 +332,92 @@ function stageStart(roadmap, at, { name, pause, ...options }) {
   return { roadmap: stuck ? pause(roadmap, `${name}: ${stuck}. Fix the links or move the items, then Resume.`) : roadmap, start };
 }
 
+// a wait's identity: who waits for whom
+const pairKey = (w) => `${w.number}>${w.waitsFor}`;
+
+/**
+ * #640 The roadmap's order built again from its items' file maps (pure; the stages are not changed): each pair that
+ * waits, with its reason (a dependency: 'waits for #413'; a file two unfinished items share: the later one listed waits
+ * for the earlier one, never a running one for a planned one), what changed against `previous` (a wait `added` or
+ * `removed`), and where the order set by hand clashes with a dependency (an item listed before the one it depends on).
+ * A finished item holds nobody.
+ * @param {any} roadmap
+ * @param {{ waits?: any[] } | null} [previous] the order built last time (none: no change to tell)
+ * @returns {{ waits: Array<{ number: number, waitsFor: number, files: string[], reason: string }>,
+ *   changes: Array<{ number: number, waitsFor: number, change: 'added' | 'removed', reason: string }>,
+ *   clashes: Array<{ number: number, waitsFor: number, reason: string }> }}
+ */
+function rebuildOrder(roadmap, previous = null) {
+  const open = roadmap.stages.flatMap((s) => s.items || []).filter((x) => !isFinished(x)).map((x) => ({ x, i: asIssue(x) })).filter(({ i }) => Number.isInteger(i.number));
+  const { holder } = linkState(roadmap);
+  const at = new Map(open.map(({ x }, n) => [x, n]));
+  /** @type {Map<string, { number: number, waitsFor: number, files: string[], reason: string }>} */
+  const waits = new Map();
+  const clashes = [];
+  for (const { x, i } of open) {
+    for (const d of i.deps.filter((n) => !i.numbers.includes(n) && holder.has(n) && holder.get(n) !== x)) {
+      const w = { number: i.number, waitsFor: d, files: [], reason: `waits for #${d}` };
+      if (!waits.has(pairKey(w))) waits.set(pairKey(w), w);
+      if (at.get(x) < at.get(holder.get(d))) clashes.push({ number: i.number, waitsFor: d, reason: `#${i.number} depends on #${d}, listed after it` });
+    }
+  }
+  open.forEach((a, n) => {
+    for (const b of open.slice(n + 1)) {
+      if (a.x.status === 'running' && b.x.status === 'running') continue;
+      const [waiter, held] = b.x.status === 'running' ? [a, b] : [b, a];
+      // the owner let the waiting one run beside items that share its files (the card's "Run anyway"): no wait
+      if (waiter.x.allowSharedFiles) continue;
+      const shared = filesWait(waiter.i, [held.i]);
+      const w = shared && { number: waiter.i.number, waitsFor: held.i.number, files: shared.files, reason: shared.reason };
+      if (w && !waits.has(pairKey(w))) waits.set(pairKey(w), w);
+    }
+  });
+  const before = new Map((previous?.waits || []).map((w) => [pairKey(w), w]));
+  const changes = previous ? [
+    ...[...waits.values()].filter((w) => !before.has(pairKey(w))).map((w) => ({ number: w.number, waitsFor: w.waitsFor, change: /** @type {const} */ ('added'), reason: w.reason })),
+    ...[...before.values()].filter((w) => !waits.has(pairKey(w))).map((w) => ({ number: w.number, waitsFor: w.waitsFor, change: /** @type {const} */ ('removed'), reason: String(w.reason || '') })),
+  ] : [];
+  return { waits: [...waits.values()], changes, clashes };
+}
+
+/**
+ * #640 Whether two orders say the same (the same pairs that wait and clash): the stored order's `changes` (what changed
+ * last time) are kept when a dispatch finds nothing new; its waits and clashes are the new ones (their reasons and files).
+ * @param {any} a @param {any} b
+ */
+const sameOrder = (a, b) => ['waits', 'clashes'].every((k) => JSON.stringify((a?.[k] || []).map(pairKey).sort()) === JSON.stringify((b?.[k] || []).map(pairKey).sort()));
+
+// #640: work a free lane may take: complexity 2 or less, or technical debt (type:refactor)
+const SMALL_COMPLEXITY = 2;
+const FREE_LANE_OFFERS = 5;
+const isSmall = (i) => (complexityOf(i) ?? Infinity) <= SMALL_COMPLEXITY || issueTypeOf(i) === 'refactor';
+
+/**
+ * #640 A free lane while the feature's next item waits (a planned item with a `waitReason`; none: null): the backlog's
+ * issues new work may pick up (roadmap-pickable.js, the live roadmap's rule), small or technical debt, with a list of
+ * expected files that meets nothing of the feature (the running items' files and what their runs really changed, and
+ * the files of the planned items that wait). Offered, never started. `why` says why there is no offer.
+ * @param {any} roadmap the roadmap with its items' statuses and wait reasons (advance's, or the view's markWaits)
+ * @param {{ issues?: any[] }} [options] the backlog's issues with their runs (backlog.js linkRuns)
+ * @returns {{ offers: Array<{ number: number, title: string, files: string[] }>, why: string } | null}
+ */
+function freeLane(roadmap, { issues = [] } = {}) {
+  const items = roadmap.stages.flatMap((s) => s.items || []);
+  const waiting = items.filter((x) => x.status === 'planned' && x.waitReason);
+  if (!waiting.length) return null;
+  const near = [...items.filter((x) => x.status === 'running'), ...waiting].map(asIssue);
+  const taken = { planned: plannedKeys(roadmap) };
+  const small = (Array.isArray(issues) ? issues : [])
+    .filter((i) => pickable(i, taken) && isSmall(i))
+    .map((i) => ({ i, files: parseExpectedFiles(i.body) }))
+    .filter(({ files }) => files.length);
+  const offers = small.filter(({ files }) => !near.some((r) => sharedFiles({ files }, r).length))
+    .slice(0, FREE_LANE_OFFERS).map(({ i, files }) => ({ number: i.number, title: String(i.title || ''), files }));
+  const names = near.map((r) => `#${r.number}`).join(', ');
+  const why = offers.length ? '' : small.length ? `Every small or technical-debt issue meets a file of ${names}.` : 'No open small or technical-debt issue off the roadmap lists its expected files.';
+  return { offers, why };
+}
+
 /**
  * The owner's override kept on a cleaned item (roadmap.js cleanItem): run beside items that share its files.
  * @param {any} raw the item as saved
@@ -298,8 +429,12 @@ const sharedFilesField = (raw, old) => ((raw?.allowSharedFiles ?? old?.allowShar
 module.exports = {
   dependencyMap,
   dependencyNote,
+  filesHold,
   filesWait,
+  freeLane,
   markWaits,
+  rebuildOrder,
+  sameOrder,
   scheduleOrder,
   sharedFilesField,
   stageStart,

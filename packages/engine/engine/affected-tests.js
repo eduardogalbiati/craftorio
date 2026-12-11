@@ -65,9 +65,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 // the planted fsmonitor and hooks off (engine-git.js); the environment stays the caller's (the test runner's shell)
-const { withSafeGit } = require('./engine-git');
+const { gitSync } = require('./engine-git');
 const {
   escapeRegExp,
   withoutComments,
@@ -129,7 +128,7 @@ const isSlow = (f) => SLOW.test(f);
 
 function git(root, args) {
   // core.quotePath=false: a non-ASCII file name comes back as it is, not quoted and escaped (#282)
-  return execFileSync('git', withSafeGit(['-c', 'core.quotePath=false', ...args]), { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, maxBuffer: 64e6 });
+  return gitSync(root, ['-c', 'core.quotePath=false', ...args], { env: process.env });
 }
 const lines = (s) => String(s || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map(slash);
 

@@ -1,0 +1,53 @@
+// @ts-check
+// Backlog › Roadmap: what the check after a merge found (#640), used by backlog-roadmap.js. itemHtml: on a planned
+// item's row, the files that moved since its issue was written (`item.fileMap.changes`, the old path and the new
+// ones; the issue's own text is never rewritten) and the ones to review (`item.fileMap.review`: split or gone, the
+// item does not start beside another until its list is worked out again). orderHtml: under the stages, the order
+// built again from the map (`roadmap.fileOrder`: who waits for whom and why, what changed since the last time, where
+// the order set by hand clashes with a dependency) and the free lane (`roadmap.freeLane`: small or technical-debt
+// issues that meet nothing at work, or why the lane stays empty). Each part is drawn only with something to say.
+// Uses app.js globals (esc, t). The engine side: domains/roadmap/roadmap-files.js and roadmap-schedule.js.
+(() => {
+  const code = (p) => `<code>${esc(p)}</code>`;
+  const issue = (n) => `#${esc(n)}`;
+
+  function changeHtml(c) {
+    const to = (c.to || []).length ? c.to.map(code).join(', ') : `<span class="muted">${esc(t('backlog_roadmap.files.gone'))}</span>`;
+    return `<li>${code(c.from)} → ${to}</li>`;
+  }
+
+  function itemHtml(x) {
+    const map = x?.fileMap;
+    if (!map) return '';
+    const changes = (map.changes || []).filter((c) => (c.to || []).length);
+    const moved = changes.length ? `<div class="small muted rm-files" data-testid="roadmap-item-files-changed" title="${esc(t('backlog_roadmap.files.changed_hint'))}">
+      <span>${esc(t('backlog_roadmap.files.changed'))}</span><ul class="rm-files-list">${changes.map(changeHtml).join('')}</ul></div>` : '';
+    const review = (map.review || []).length ? `<div class="small warn-text rm-files" data-testid="roadmap-item-files-review" title="${esc(t('backlog_roadmap.files.review_hint'))}">
+      <span class="badge warn">${esc(t('backlog_roadmap.files.review'))}</span> ${map.review.map(code).join(', ')}</div>` : '';
+    return moved + review;
+  }
+
+  const waitLine = (w) => `<li data-testid="roadmap-order-wait">${esc(t('backlog_roadmap.order.waits_for', { number: issue(w.number), waitsFor: issue(w.waitsFor) }))} <span class="muted">${esc(w.reason || '')}</span></li>`;
+  const changeLine = (c) => `<li data-testid="roadmap-order-change"><span class="badge">${esc(t(c.change === 'removed' ? 'backlog_roadmap.order.no_longer_waits' : 'backlog_roadmap.order.now_waits'))}</span> ${issue(c.number)} → ${issue(c.waitsFor)} <span class="muted">${esc(c.reason || '')}</span></li>`;
+  const clashLine = (c) => `<li data-testid="roadmap-order-clash" class="warn-text"><span class="badge warn">${esc(t('backlog_roadmap.order.clash'))}</span> ${issue(c.number)} → ${issue(c.waitsFor)} <span class="muted">${esc(c.reason || '')}</span></li>`;
+
+  function fileOrderHtml(o) {
+    const waits = o?.waits || [], changes = o?.changes || [], clashes = o?.clashes || [];
+    if (!waits.length && !changes.length && !clashes.length) return '';
+    return `<section class="rm-order small" data-testid="roadmap-order" aria-label="${esc(t('backlog_roadmap.order.title'))}">
+      <div class="rm-order-title">${esc(t('backlog_roadmap.order.title'))}</div>
+      <ul class="rm-files-list">${clashes.map(clashLine).join('')}${changes.map(changeLine).join('')}${waits.map(waitLine).join('')}</ul></section>`;
+  }
+
+  function freeLaneHtml(lane) {
+    if (!lane) return '';
+    const offers = (lane.offers || []).map((o) => `<li data-testid="roadmap-free-lane-offer" title="${esc((o.files || []).join('\n'))}">${issue(o.number)} ${esc(o.title || '')}</li>`).join('');
+    const body = offers ? `<ul class="rm-files-list">${offers}</ul>` : `<div class="muted" data-testid="roadmap-free-lane-why">${esc(lane.why || '')}</div>`;
+    return `<section class="rm-order small" data-testid="roadmap-free-lane" aria-label="${esc(t('backlog_roadmap.free_lane.title'))}">
+      <div class="rm-order-title" title="${esc(t('backlog_roadmap.free_lane.hint'))}">${esc(t('backlog_roadmap.free_lane.title'))}</div>${body}</section>`;
+  }
+
+  const orderHtml = (r) => (r ? fileOrderHtml(r.fileOrder) + freeLaneHtml(r.freeLane) : '');
+
+  window.RoadmapFiles = { itemHtml, orderHtml };
+})();

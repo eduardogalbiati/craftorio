@@ -227,6 +227,8 @@
  * @property {string} [dependsOn] the id of the earlier item it builds on, issue 738 (its run starts from that branch)
  * @property {boolean} [waiting] in memory only, never stored
  * @property {object} [run] in memory only, never stored
+ * @property {{ files: string[], changes: { kind: 'moved' | 'split' | 'gone', from: string, to: string[] }[], review: string[] }} [fileMap] its expected files checked against the main branch (#640); the issue's text is not rewritten
+ * @property {string[]} [changedFiles] what its running run really changed (#640), in memory only, never stored
  */
 
 /**
@@ -267,6 +269,8 @@
  * @property {string} [budgetWaived]
  * @property {string | null} [releaseHold]
  * @property {string[]} [removedReleases]
+ * @property {{ waits: object[], changes: object[], clashes: object[] }} [fileOrder] the order built again from the items' file maps (#640, roadmap-schedule.js rebuildOrder)
+ * @property {{ offers: { number: number, title: string, files: string[] }[], why: string } | null} [freeLane] what may use a free lane (#640, roadmap-schedule.js freeLane), in the view only
  */
 
 /**

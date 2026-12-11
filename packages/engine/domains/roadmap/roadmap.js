@@ -99,6 +99,7 @@ const {
   dependsOnField,
   forgetGoneParents,
 } = require('./roadmap-dependency');
+const { fileMapField } = require('./roadmap-files'); // #640: an edit keeps the item's checked file map
 const { sharedFilesField, stageStart } = require('./roadmap-schedule');
 const { workflowFallbackField } = require('./roadmap-fallback');
 const { findingsField } = require('./roadmap-findings');
@@ -197,7 +198,7 @@ function persisted(roadmap) {
     stages: normalizeStages(roadmap.stages || [], true).map(({ pause: _p, ...s }) => ({
       ...s,
       // `waiting`, `pr` (#797), `run` (#194: its progress), `waitReason` (#381), an open item's `missingTasks` (#548: its run gives them) are the screen's
-      items: (s.items || []).map(({ waiting: _w, pr: _p, run: _r, waitReason: _wr, missingTasks: m, ...x }) => (isFinished(x) ? { ...x, ...(m && { missingTasks: m }) } : { ...x, status: 'planned', error: x.runId ? null : x.error || null })),
+      items: (s.items || []).map(({ waiting: _w, pr: _p, run: _r, waitReason: _wr, changedFiles: _cf, missingTasks: m, ...x }) => (isFinished(x) ? { ...x, ...(m && { missingTasks: m }) } : { ...x, status: 'planned', error: x.runId ? null : x.error || null })),
     })),
   };
 }
@@ -295,7 +296,7 @@ function cleanItem(raw, known, previous) {
     inputs: Object.fromEntries(Object.entries(raw.inputs && typeof raw.inputs === 'object' ? raw.inputs : {}).filter(([, v]) => typeof v !== 'string' || v.trim())), mock: !!raw.mock, // #785: never a blank input
     ...(reason ? { reason } : {}), ...(modeReason ? { modeReason } : {}), ...(origin ? { origin } : {}), ...(source ? { source } : {}), ...(then ? { then } : {}), ...(cost ? { cost } : {}), ...sharedFilesField(raw, old),
     // #738: the item it builds on (roadmap-dependency.js), #807: stacks on, #159: Security findings (#161: prioritizedAt), #278: workflow fallback
-    ...(agentOverrides ? { agentOverrides } : {}), ...dependsOnField(raw, old), ...stacksOnField(raw, old), ...findingsField(raw, old), ...workflowFallbackField(raw, old, workflow),
+    ...(agentOverrides ? { agentOverrides } : {}), ...dependsOnField(raw, old), ...stacksOnField(raw, old), ...findingsField(raw, old), ...workflowFallbackField(raw, old, workflow), ...fileMapField(old),
     ...issues[0], issues,
     ...runState(state),
   };

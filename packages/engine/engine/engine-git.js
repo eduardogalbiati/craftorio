@@ -64,10 +64,25 @@ function gitLogSync(dir, args) {
   }
 }
 
+/**
+ * An engine git run synchronously (no turn of the event loop: a dispatch's read, affected-tests.js), its output as
+ * text; throws when git fails. `env`: the environment (default engineGitEnv; affected-tests.js passes process.env, the
+ * test runner copies few files); `timeout` in ms (none by default).
+ * @param {string} cwd @param {string[]} args
+ * @param {{ env?: NodeJS.ProcessEnv, timeout?: number, maxBuffer?: number }} [options]
+ * @returns {string}
+ */
+function gitSync(cwd, args, { env, timeout, maxBuffer = 64e6 } = {}) {
+  return require('child_process').execFileSync('git', withSafeGit(args), {
+    cwd, env: env || engineGitEnv(), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer, ...(timeout ? { timeout } : {}),
+  });
+}
+
 module.exports = {
   engineGitEnv,
   GIT_TRANSPORT,
   gitLogSync,
+  gitSync,
   noHooksDir,
   safeGitArgs,
   withSafeGit,
