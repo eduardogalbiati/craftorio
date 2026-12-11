@@ -7657,8 +7657,8 @@
   "pulls_preview.viewed_label": "Marcar {path} como visto",
   "pulls_preview.where_review": "revisão",
 
-  "question.ai_failed": "O Oráculo não conseguiu responder ({error}). As opções e as perguntas prontas continuam funcionando.",
-  "question.ask_placeholder": "Pergunte ao Oráculo sobre esta escolha",
+  "question.ai_failed": "O Oracle não conseguiu responder ({error}). As opções e as perguntas prontas continuam funcionando.",
+  "question.ask_placeholder": "Pergunte ao Oracle sobre esta escolha",
   "question.ask_send": "Perguntar",
   "question.continue": "Continuar",
   "question.how_it_works": "Como funciona",
