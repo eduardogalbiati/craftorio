@@ -112,6 +112,8 @@ async function runEach(entries, args, runSuite) {
     ...worst,
     status,
     command: joinTestCommands(entries),
+    // #601: the joined line as given, not one entry's (each entry's own command is wrapped by runSuite)
+    step_command: joinTestCommands(entries),
     commands,
     exit_code: outs.find((o) => o.exit_code)?.exit_code ?? worst.exit_code,
     duration_ms: outs.reduce((n, o) => n + (o.duration_ms || 0), 0),

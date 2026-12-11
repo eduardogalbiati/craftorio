@@ -219,6 +219,22 @@
     },
     {
       "front": "build",
+      "suite": "project-wizard-import",
+      "parent": "project-wizard",
+      "folder": "fronts/build/features/project-wizard/import",
+      "sources": [
+        "fronts/build/views/projects/project-import*",
+        "fronts/build/views/projects/project-wizard.*",
+        "packages/engine/service/areas/project-onboarding*",
+        "packages/shared/onboarding-model*"
+      ],
+      "budget": {
+        "scenarios": 14,
+        "stepDefinitions": 58
+      }
+    },
+    {
+      "front": "build",
       "suite": "project-wizard-new-project",
       "parent": "project-wizard",
       "folder": "fronts/build/features/project-wizard/new-project",
@@ -327,8 +343,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 23,
-        "stepDefinitions": 97
+        "scenarios": 24,
+        "stepDefinitions": 103
       }
     },
     {

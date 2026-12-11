@@ -23,7 +23,8 @@
   const MODEL_PICKS = ['source', 'repository', 'name', 'analyzeLater'];
   // #142: alsoApp, "Also use the app's workflows" survives Review and accept's close
   // #304: docs, where the documents live ({ where, repo?, name?, visibility? })
-  const OWN_PICKS = ['workflowsMode', 'workflows', 'kind', 'idea', 'workModel', 'alsoApp', 'types', 'docs'];
+  // #606: corrections, the new import's "What I understood" corrections ({ <fact key>: text }), kept for the questions
+  const OWN_PICKS = ['workflowsMode', 'workflows', 'kind', 'idea', 'workModel', 'alsoApp', 'types', 'docs', 'corrections'];
 
   window.ProjectWizardResume = function ({ close, cur, names, remember, render, toAnalysis }) {
     const sent = new Map(); // projectId → the last step and picks sent (JSON)

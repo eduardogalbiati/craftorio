@@ -67,6 +67,8 @@
 // re-recorded, two runs gave the same events, the same number as before.
 // #612: the ci step's schema has an optional `pr_text` (the parts the engine writes the PR's body from), so its three
 // simulated answers carry one: re-recorded, 412 events.
+// #601: a suite's output gains `step_command` (the command as given, before the engine's wrapping; three suite
+// steps): re-recorded, 412 events, nothing else changed.
 require('../../../domains/run').useRunComposition(); // #499: these tests start runs, so they hand the run its composition
 const test = require('node:test');
 const assert = require('node:assert/strict');
