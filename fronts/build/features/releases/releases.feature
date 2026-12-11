@@ -60,28 +60,28 @@ Feature: Releases
     When I choose "Ship" on the gate card
     Then the run says "waiting for the team to approve the version" with the link to the version's pull request, not "The release was not shipped completely" nor "Try again"
 
-  # #613: a Local release whose origin is ahead asks first (a new path: a question before the suites, then origin
-  # moving again while the run works). The team's next change is pushed while the question waits: bringing takes
-  # what the question named, so at Ship the run says what is new, offers to test again or ship what was tested, and
-  # says what the version leaves out. Budget (build/releases): scenarios 23 -> 24 (this scenario: no scenario walks a
-  # question before the suites nor a remote that moves during the run); stepDefinitions 97 -> 105: the 7 #613
-  # phrases of releases.steps.js (the team seed, the team's push, the overview's counts, the question before the
-  # suites, origin moved at Ship, what goes up with its issues, the approval wait) say what no definition of the
-  # suite says, and "the gate card says {string}" (features/steps/run-environment.steps.js) is reused for the first time.
+  # #613: a Local release whose origin is ahead asks first (a new path: a question before the suites). The person
+  # tests the local one: at Ship the gate lists what goes up (the local develop's #21 and #22 since main), says what
+  # the version leaves out (the team's 2 changes) and offers to test again or ship what was tested. A simulated run
+  # skips every transition `action:` (machine-actions.js runAction), so the scenario never depends on "Bring them"'s
+  # merge nor on the fetch before Ship: what origin got while the suites ran (remote_moved) is unit-tested
+  # (release-ship-gate-613). Budget (build/releases): scenarios 23 -> 24 (this scenario: no scenario walks a question
+  # before the suites); stepDefinitions 97 -> 103: the 5 #613 phrases of releases.steps.js (the team seed, the
+  # overview's counts, the question before the suites, what goes up with its issues, the approval wait) say what no
+  # definition of the suite says, and "the gate card says {string}" (features/steps/run-environment.steps.js) is
+  # reused for the first time.
   @issue-613
-  Scenario: A Local release whose origin is ahead asks to bring the team's changes first, and Ship says what moved since
+  Scenario: A Local release whose origin is ahead asks to bring the team's changes first, and Ship says what the version leaves out
     Given the app is open
     And the demo project releases develop to main in "local" mode with no version yet, develop holds the issues "#21" and "#22" main lacks, and origin/develop has 2 team changes not here
     When I open "Releases" in the sidebar
     And I click "Run the release checks" on the Releases screen
     Then the run asks before any suite runs, recommending "Bring them"
     And the gate card says "the team has 2 changes you do not have here"
-    When the team pushes the change "Tighten the login rate limit (#33)" to origin/develop
-    And I choose "Bring them" on the gate card
-    Then the Ship gate says the team pushed "Tighten the login rate limit (#33)" after the run started
-    And the gate card offers "Test again" and "Ship what was tested"
-    And the Ship gate lists what goes up to main with the issues "#21" and "#32"
-    And the gate card says "1 change is not in this version"
+    When I choose "Test the local one" on the gate card
+    Then the Ship gate lists what goes up to main with the issues "#21" and "#22"
+    And the gate card offers "Test again" and "Ship"
+    And the gate card says "2 changes are not in this version"
 
   # #290: a release run that needed a fix gets a "Release summary" step before the Ship gate. The
   # simulated run is started with its unit suite red on the first round (the fix, then both suites

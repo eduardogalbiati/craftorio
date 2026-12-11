@@ -40,18 +40,12 @@ const {
   projectPlatform,
 } = require('@craftorio/shared/platforms');
 const I18n = require('@craftorio/shared/i18n');
-const fs = require('fs');
-const path = require('path');
 const {
   closingCommits,
+  commentAndClose,
   pushBase,
 } = require('../local/local-push');
-const {
-  execCli,
-  fetchIssue,
-  issueCloseCommand,
-  issueSaveCommand,
-} = require('../backlog/backlog');
+const { execCli } = require('../backlog/backlog');
 const { pushTag, tagName, tagsAt } = require('./releases');
 
 const PUSH_TIMEOUT_MS = 120e3;
@@ -375,6 +369,7 @@ async function pushRef(repo, commit, branch, movedText) {
  * @returns {Promise<{ closed: { number: number, commit: string }[], already: number[], kept: number[], failed: { number: number, error: string }[], skipped?: string }>}
  */
 async function closeDeliveredIssues({ repo, branch, defaultBranch = null, issues = [], commit, dir, exec = execCli, until = 'merge', platform = null, language = 'en' }) {
+  /** @type {{ closed: { number: number, commit: string }[], already: number[], kept: number[], failed: { number: number, error: string }[] }} */
   const out = { closed: [], already: [], kept: [], failed: [] };
   const wanted = [...new Set(issues.map(Number))].filter((n) => n > 0);
   if (!wanted.length) return out;
@@ -384,22 +379,7 @@ async function closeDeliveredIssues({ repo, branch, defaultBranch = null, issues
   const p = url && projectPlatform({ repo: url, platform });
   if (!p) return { ...out, skipped: `origin (${url || 'none'}) is not a GitHub or GitLab repository: nothing to close there` };
   const text = `${I18n.t('engine.release_issue_delivered_comment', { branch, commit }, language)}\n`;
-  for (const number of wanted) {
-    try {
-      const issue = await fetchIssue({ platform: p.id, repo: url, number, exec });
-      if (issue?.state !== 'open') { out.already.push(number); continue; }
-      const file = path.join(dir, `delivered-issue-${number}.md`);
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(file, text);
-      const comment = issueSaveCommand({ platform: p.id, repo: url, number, mode: 'comment', file, text });
-      await exec(comment.cli, comment.args);
-      const close = issueCloseCommand({ platform: p.id, repo: url, number });
-      await exec(close.cli, close.args);
-      out.closed.push({ number, commit });
-    } catch (e) {
-      out.failed.push({ number, error: String(e?.message || e).split('\n')[0] });
-    }
-  }
+  await commentAndClose({ out, platform: p.id, url, numbers: wanted, dir, exec, file: 'delivered-issue', commitOf: () => commit, textOf: () => text });
   return out;
 }
 

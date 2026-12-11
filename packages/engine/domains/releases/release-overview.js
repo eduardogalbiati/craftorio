@@ -306,6 +306,20 @@ function flowsOf({ list, roadmap, next, shipped, now }) {
   };
 }
 
+// The next release's facts beyond its issues: nothing to release, its version, intent, base and what goes up (#613)
+/** @param {any} next @param {{ list: any, latest: any, ahead: number | null, intent: any, base: string | null, goesUp: any }} o */
+function decorateNext(next, { list, latest, ahead, intent, base, goesUp }) {
+  // nothing since the last release (no commit since its tag, no issue, no release run): the screen says so and
+  // offers no release to start (owner, 2026-12-04)
+  if (latest && ahead === 0 && !next.issues.length && !list?.run) next.nothing = { version: latest.version, tag: latest.tag, date: latest.date };
+  // the last version as it was recorded (a leading "v" kept for the suggestion)
+  next.version = versionOf(next, String(latest?.name || ''), list.next?.version || list.line?.name || '', intent);
+  // #280: the same intent for the screen's Suggest version button (release-name.js suggest)
+  next.intent = { commits: intent?.commits || [], changesets: intent?.changesets || [] };
+  next.base = base;
+  if (goesUp) next.goesUp = { commits: (goesUp.commits || []).length, issues: (goesUp.issues || []).map((/** @type {any} */ i) => Number(i.number ?? i)) };
+}
+
 /**
  * What the redesigned Releases screen draws (fronts/build/views/releases/releases.js).
  * ahead: the commits on the base since the newest shipped tag (readCommitsSinceTag), null when unknown.
@@ -324,15 +338,7 @@ function buildOverview({ list, project = null, roadmap = null, code = {}, now = 
   const shipped = stables.length ? stables : mains;
   if (shipped[0]) shipped[0].latest = true;
   const next = list ? nextOf(list) : null;
-  // the last version as it was recorded (a leading "v" kept for the suggestion)
-  // nothing since the last release (no commit since its tag, no issue, no release run): the screen says so and
-  // offers no release to start (owner, 2026-12-04)
-  if (next && shipped[0] && ahead === 0 && !next.issues.length && !list?.run) next.nothing = { version: shipped[0].version, tag: shipped[0].tag, date: shipped[0].date };
-  if (next) next.version = versionOf(next, String(shipped[0]?.name || ''), list.next?.version || list.line?.name || '', intent);
-  // #280: the same intent for the screen's Suggest version button (release-name.js suggest)
-  if (next) next.intent = { commits: intent?.commits || [], changesets: intent?.changesets || [] };
-  if (next) next.base = base;
-  if (next && goesUp) next.goesUp = { commits: (goesUp.commits || []).length, issues: (goesUp.issues || []).map((i) => Number(i.number ?? i)) };
+  if (next) decorateNext(next, { list, latest: shipped[0], ahead, intent, base, goesUp });
   return {
     projectId: list?.projectId || null,
     flow: flowOf(project),

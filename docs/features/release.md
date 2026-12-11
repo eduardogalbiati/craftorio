@@ -192,11 +192,31 @@ A project works one of two ways, set in Project settings › General › Branch:
     earlier version's pull request merge, a merge commit whose files are exactly the tested commit's.
     A protected production that refuses the push gets a pull request instead.
   - `pull_request` (the default in Remote and Fork modes, a team working by pull request): Craftorio
-    opens the pull request from the work branch to production with `gh` / `glab` and the run stops
-    at Ship failed with its link. Merge it, then **Try again**: production already holds the commit,
-    so only the tag is put. A pull request merged with a squash counts as landed too: one commit on
-    what production had, with exactly the tested commit's files.
+    opens the pull request from the work branch to production with `gh` / `glab`; its description
+    lists the changes and issues since production, in the project's language, with the suites'
+    counts. The run then **waits** at `wait_approval` ("waiting for the team to approve the
+    version", with the link the platform's CLI returned, never one written by a model), sees the
+    merge by itself (a `pr_monitor`, as a feature's run does) and puts the tag. A pull request
+    closed without merging stops at **Version's pull request closed** (Try again / Stop). A pull
+    request merged with a squash counts as landed too: one commit on what production had, with
+    exactly the tested commit's files.
   The tag goes on production after the commit landed (`domains/releases/release-production.js`).
+- **Where the version comes from (#613)**: in Remote and Fork modes (input `mode`, filled by the
+  app) the version is made from **origin's work branch**, fetched at the start; the version's
+  commit is made on top of it in the run's own copy and goes up from there. The person's local
+  branch is not needed nor changed, except a fast-forward when it has nothing of its own. In
+  Local mode, a remote that is ahead is asked about before anything is tested (**The team has new
+  changes**: "the team has 2 changes you do not have here", **Bring them** recommended), never only
+  in the log. A project with one branch and no remote is unchanged.
+- **The remote moved while the suites ran**: the Ship gate says what is new (`remote_moved`) and
+  offers **Test again** (brings it into the release's branch and runs the suites again) or Ship
+  what was tested. The Ship gate also lists what goes up (changes and issues between production
+  and the version, in the person's language, the same list before the first version) and says
+  "N changes are not in this version" when origin has more.
+- **Issues delivered into the work branch**: GitHub and GitLab close an issue only when its pull
+  request enters the default branch. When a feature's pull request merges into a work branch that
+  is not the default one, Craftorio comments on each issue (naming the branch and the commit) and
+  closes it; with the run input `close_issues_at: release` they stay open until the version goes up.
 - **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
   to production and the tag start, and tells their result; Craftorio does not publish again.
 - **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`, Local mode) starts from production (the
@@ -214,7 +234,7 @@ A project works one of two ways, set in Project settings › General › Branch:
   keep merge commits (`keep_merges: true`), so production's commits brought in stay ancestors even
   when another run moved the local work branch meanwhile.
 - **Stopping halfway**: a work branch that moved since the check (`moved`), a refused push
-  (`push_refused`), a pull request waiting (`pull_request`) or a diverged pair (`diverged`) leaves
+  (`push_refused`) or a diverged pair (`diverged`) leaves
   production as it was and nothing tagged. A restart finds production already at the commit and
   only tags; a second Ship does nothing.
 
@@ -223,7 +243,7 @@ A project works one of two ways, set in Project settings › General › Branch:
 
  1 release run   ─► version + notes on work ─► suites ─► Ship gate: "N commits go up to <production>"
  2 Ship          ─► check production and the tag ─► push work ─► merge (or pull request) ─► tag
- 3 pull request  ─► merged by the team ─► Try again ─► tag only
+ 3 pull request  ─► wait_approval (the run waits) ─► merged by the team ─► tag only
 ```
 
 Full Git Flow (a `release/x` branch, its fixes going back) is not supported yet.

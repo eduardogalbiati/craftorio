@@ -28,7 +28,8 @@ const shipMethods = {
       if (by !== 'user' && !afterMerge) throw Object.assign(new Error(`ship: only the owner's own answer at the gate ships a release (${step.id} was answered by ${by || 'nobody'}); nothing was merged or pushed.`), { fatal: true });
       const wt = this.worktree;
       if (!wt) throw new Error('ship needs the run\'s git worktree (orchestrator.worktree on a git repository).');
-      if (wt.remote !== false) return;
+      // prepareWorktree records `remote` (a boolean): a worktree without it is a local one, checked as before
+      if (wt.remote === true) return;
       try {
         execFileSync('git', withSafeGit(['merge-base', '--is-ancestor', `refs/heads/${wt.base}`, 'HEAD']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, windowsHide: true, timeout: 10000, stdio: 'ignore' });
       } catch {
@@ -52,7 +53,7 @@ const shipMethods = {
     // #613: a remote run ships from its own copy (origin's work branch); the suites' counts and the repository's
     // language write the version's pull request; a second Ship after the team's merge only tags (`resumed`)
     const resumed = !!this.ctx.release?.waiting;
-    const remote = production ? { remote: wt?.remote !== false, steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {};
+    const remote = production ? { remote: wt?.remote === true, steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {};
     const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}), ...remote });
     // #613: the version's pull request is open: the run waits for the team (wait_approval, a pr_monitor on its link,
     // which comes from the platform's CLI, never from an agent)

@@ -552,16 +552,15 @@ Then("the cut line dialog's error says {string}", async ({ e2e }, text) => {
 // What the screens expose (NEW for #613, the developer adds them):
 // - Ship gate: data-testid="ship-goes-up" (#588) lists the changes and the issues between production (main) and the
 //   version, the same list before the first version (no tag: everything develop has that main lacks);
-// - Ship gate: data-testid="release-remote-moved", shown when origin/<work branch> moved after the run read it: it
-//   names each new change (its subject); the card then offers "Test again" and "Ship what was tested", and says
-//   "N change(s) is/are not in this version";
+// - Ship gate: offers "Test again" next to "Ship", and says "N change(s) is/are not in this version" when origin's
+//   work branch has changes the version has not (what origin got while the suites ran is unit-tested: a simulated
+//   run skips every transition `action:`, so neither "Bring them"'s merge nor the fetch before Ship runs here);
 // - after Ship in Remote mode (a pull request to production): the run says "waiting for the team to approve the
 //   version" with a link to that pull request; never the ship_failed gate ("The release was not shipped
 //   completely", "Try again") and never a failed status.
 // Assumptions: the question of a Local run whose origin is ahead is a gate of the release run, before the suites
-// (its title says "the team has N changes you do not have here", its recommended option "Bring them"); bringing
-// merges what the question named (origin/develop as the run read it: a change pushed while it waits is not
-// brought); a simulated release reads git like a real one (the repositories are local, nothing goes to a network).
+// (its title says "the team has N changes you do not have here", its recommended option "Bring them"); a simulated
+// release reads git like a real one in its templates (the repositories are local, nothing goes to a network).
 const ORIGIN_613 = 'origin-613.git';
 const TEAM_613 = 'team-clone-613';
 const SHIP_TIMEOUT = 120000;
@@ -609,13 +608,6 @@ Given('the demo project releases develop to main in {string} mode with no versio
   await e2e.window.waitForLoadState('domcontentloaded');
 });
 
-// the team pushes one more change from its clone; the demo folder does not fetch it
-When('the team pushes the change {string} to origin\\/develop', async ({ e2e }, subject) => {
-  const clone = path.join(e2e.scratch, TEAM_613);
-  commit613(e2e, clone, `src/team-${Date.now()}.js`, subject);
-  git613(e2e, clone, ['push', '-q', 'origin', 'develop']);
-});
-
 // The Releases screen before the first version: what develop holds that main lacks is counted (rl-kpis and the
 // next release), never "0 commits" / "0 issues" ("10 commits" is not "0 commits")
 Then('the Releases screen counts the changes of the first version, not {string} nor {string}', async ({ e2e }, zeroA, zeroB) => {
@@ -646,17 +638,6 @@ Then('the run asks before any suite runs, recommending {string}', async ({ e2e }
   const suites = fs.readFileSync(events, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     .filter((e) => e.type === 'step.started' && ['unit', 'e2e'].includes(e.step_id));
   expect(suites, 'the suites that started before the question').toEqual([]);
-});
-
-// the Ship gate says origin moved after the run read it, naming the new change (data-testid release-remote-moved,
-// possibly in the card's collapsed Details)
-Then('the Ship gate says the team pushed {string} after the run started', async ({ e2e }, subject) => {
-  const card = visibleGate(e2e.window);
-  const moved = card.getByTestId('release-remote-moved');
-  await expect(moved, 'the Ship gate says origin moved').toBeAttached({ timeout: SHIP_TIMEOUT });
-  if (!(await moved.isVisible())) await card.getByTestId('gate-details').locator(':scope > summary').click();
-  await expect(moved).toBeVisible();
-  await expect(moved).toContainText(subject);
 });
 
 // what goes up from production to the version (#588's ship-goes-up): at least one change, and these issues

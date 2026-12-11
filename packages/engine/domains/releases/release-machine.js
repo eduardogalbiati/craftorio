@@ -19,6 +19,7 @@ const {
 } = require('./releases');
 const {
   bringFix,
+  closeDeliveredIssues,
   shipVersion,
 } = require('./release-production');
 
@@ -43,6 +44,9 @@ function real({ runCommand }) {
     // close given 10 s first)
     /** @param {any} o */
     closeLeftOpen: (o) => closeLeftOpen({ ...o, settleMs: 10e3 }),
+    // #613: a feature merged into a work branch that is not the default one: its issues closed with a comment
+    /** @param {any} o */
+    closeDeliveredIssues: (o) => closeDeliveredIssues(o),
     // #46: the product's own version command runs as a transition's action does
     /** @param {any} opts */
     writeProductVersion: ({ passthrough = [], ...opts }) => writeProductVersion({ ...opts, mock: false, run: (/** @type {string} */ cmd, /** @type {any} */ o) => runCommand(cmd, { ...o, passthrough }) }),
@@ -64,6 +68,7 @@ function simulated() {
     pushBase: () => Promise.resolve({ skipped: true, pushed: false, commits: [], output: '[mock] local base not pushed' }),
     bringFix: () => Promise.resolve({ brought: false, commit: null, skipped: true }),
     closeLeftOpen: () => Promise.resolve({ closed: [], already: [], failed: [], skipped: '[mock] no issue closed' }),
+    closeDeliveredIssues: () => Promise.resolve({ closed: [], kept: [], failed: [], skipped: '' }),
     // runs and writes nothing: say what a real run would set
     /** @param {any} opts */
     writeProductVersion: ({ passthrough: _, ...opts }) => writeProductVersion({ ...opts, mock: true }),
