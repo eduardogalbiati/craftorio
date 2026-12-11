@@ -9,7 +9,7 @@
 // folder (shared by every workspace and every run's scratch workspace on this machine).
 // A child process started by the holder (the screenshots step runs `npm run screenshot`) inherits
 // the slot: the holder passes its token in SCREENSHOT_SLOT_ENV, and the child does not wait for it.
-// The `suite` slot (#455): one whole-suite round at a time per machine (the suite step, an agent's
+// The `suite` slot (#455): one whole-suite round at a time per machine, or up to CRAFTORIO_SUITE_SEATS (see Seats below) (the suite step, an agent's
 // full `npm test`), with its own inherit variable SUITE_SLOT_ENV and a hold limit above the
 // suite's largest timeout (SUITE_MAX_HOLD_MS). Each name has its defaults in SLOT_DEFAULTS.
 // The line (#645): first come, first served. Who has to wait leaves a numbered place next to the slot,
@@ -41,10 +41,17 @@ const ANALYSIS_MAX_HOLD_MS = 45 * 60e3;
 
 const PLACE_STALE_MS = 60e3; // well above the polls (1 s)
 
+// Seats: how many may hold a slot at once (1 unless said). The suite slot takes CRAFTORIO_SUITE_SEATS, read by the
+// engine's own process (owner, 2026-12-11: two issues testing at once when the machine has the memory); a seat past the
+// first is taken only while the machine has at least CRAFTORIO_SUITE_SEAT_FREE_MB free (default 8000): a whole suite
+// can take several GB, and too little memory kills test processes in the middle (false failures).
+const posIntEnv = (k, d) => { const n = Number(process.env[k]); return Number.isInteger(n) && n > 0 ? n : d; };
+const SEAT_FREE_MB = () => posIntEnv('CRAFTORIO_SUITE_SEAT_FREE_MB', 8000);
+
 const SLOT_DEFAULTS = {
   [ANALYSIS_SLOT]: { maxHoldMs: ANALYSIS_MAX_HOLD_MS, env: ANALYSIS_SLOT_ENV },
   [SCREENSHOT_SLOT]: { maxHoldMs: MAX_HOLD_MS, env: SCREENSHOT_SLOT_ENV },
-  [SUITE_SLOT]: { maxHoldMs: SUITE_MAX_HOLD_MS, env: SUITE_SLOT_ENV },
+  [SUITE_SLOT]: { maxHoldMs: SUITE_MAX_HOLD_MS, env: SUITE_SLOT_ENV, seats: () => Math.min(4, posIntEnv('CRAFTORIO_SUITE_SEATS', 1)) },
 };
 const defaultsOf = (name) => SLOT_DEFAULTS[name] || SLOT_DEFAULTS[SCREENSHOT_SLOT];
 
@@ -53,6 +60,11 @@ const defaultsOf = (name) => SLOT_DEFAULTS[name] || SLOT_DEFAULTS[SCREENSHOT_SLO
 const machineSlotDir = () => path.join(os.tmpdir(), 'craftorio', 'locks');
 const slotDir = () => process.env.CRAFTORIO_LOCKS_DIR || machineSlotDir();
 const slotFile = (name, dir = slotDir()) => path.join(dir, `${name}.slot`);
+// seat 1 is the slot's own file (what slotHolder reads), seat n > 1 is <name>.seat<n>.slot
+const seatFile = (name, n, dir = slotDir()) => (n === 1 ? slotFile(name, dir) : path.join(dir, `${name}.seat${n}.slot`));
+const seatsOf = (name, seats) => posInt(seats ?? (typeof defaultsOf(name).seats === 'function' ? defaultsOf(name).seats() : defaultsOf(name).seats)) || 1;
+const posInt = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+const freeMB = () => Math.round(os.freemem() / 1048576);
 
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
@@ -60,9 +72,8 @@ function pidAlive(pid) {
 
 const readSlot = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 
-/** Who holds the slot now ({ pid, host, token, started, holder }), null when it is free (a stale holder is removed). */
-function slotHolder(name, { dir = slotDir(), maxHoldMs = defaultsOf(name).maxHoldMs } = {}) {
-  const file = slotFile(name, dir);
+// Who holds one seat's file now, null when it is free (a stale holder is removed)
+function holderOf(file, maxHoldMs) {
   if (!fs.existsSync(file)) return null;
   const held = readSlot(file);
   let mtime = Date.now();
@@ -73,6 +84,11 @@ function slotHolder(name, { dir = slotDir(), maxHoldMs = defaultsOf(name).maxHol
   if (!stale) return held || { pid: null };
   try { fs.unlinkSync(file); } catch { /* another waiter removed it */ }
   return null;
+}
+
+/** Who holds the slot now ({ pid, host, token, started, holder }), null when it is free (a stale holder is removed). Seat 1. */
+function slotHolder(name, { dir = slotDir(), maxHoldMs = defaultsOf(name).maxHoldMs } = {}) {
+  return holderOf(slotFile(name, dir), maxHoldMs);
 }
 
 const PLACE_FILE = /^(\d+)-[0-9a-f]+\.wait$/;
@@ -130,33 +146,40 @@ const lineText = (queue) => (queue?.place > 1 ? `place ${queue.place} in line, a
 
 // One try: { release, token } when taken, { held } when someone else has it or is before this one in the
 // line (`place`: the caller's place, its file; also build-cache.js's Cargo target slots, #200)
-function tryTake(name, { dir = slotDir(), maxHoldMs = defaultsOf(name).maxHoldMs, holder = '', inherit = process.env[defaultsOf(name).env], place = null } = {}) {
-  const file = slotFile(name, dir);
-  const current = slotHolder(name, { dir, maxHoldMs });
-  // the slot of the process that started this one
-  if (current && inherit && current.token === inherit) return { release: () => {}, token: inherit, inherited: true };
-  if (current) return { held: current };
+function tryTake(name, { dir = slotDir(), maxHoldMs = defaultsOf(name).maxHoldMs, holder = '', inherit = process.env[defaultsOf(name).env], place = null, seats, freeMb = freeMB, minFreeMb = SEAT_FREE_MB() } = {}) {
+  const n = seatsOf(name, seats);
+  const held = [];
+  let free = 0;
+  for (let i = 1; i <= n; i++) {
+    const current = holderOf(seatFile(name, i, dir), maxHoldMs);
+    // the slot of the process that started this one
+    if (current && inherit && current.token === inherit) return { release: () => {}, token: inherit, inherited: true };
+    if (current) held.push(current);
+    else if (!free && (i === 1 || held.length === 0 || freeMb() >= minFreeMb)) free = i;
+  }
+  if (!free) return { held: held[0] || { pid: null } };
   const [first] = aheadOf(name, { dir, place });
   if (first) return { held: first };
   fs.mkdirSync(dir, { recursive: true });
+  const file = seatFile(name, free, dir);
   const token = crypto.randomBytes(8).toString('hex');
   try {
-    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, host: os.hostname(), token, started: Date.now(), holder }), { flag: 'wx' });
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, host: os.hostname(), token, started: Date.now(), holder, ...(free > 1 ? { seat: free } : {}) }), { flag: 'wx' });
   } catch (e) {
     if (e.code === 'EEXIST') return { held: readSlot(file) || { pid: null } };
     throw e;
   }
   const release = () => { if (readSlot(file)?.token === token) { try { fs.unlinkSync(file); } catch { /* gone */ } } };
-  return { release, token };
+  return { release, token, ...(free > 1 ? { seat: free } : {}) };
 }
 
 /**
- * @typedef {{ dir?: string, waitMs?: number, pollMs?: number, onWait?: (holder?: any, queue?: { place: number, ahead: string[], asked: number }) => void, holder?: string, maxHoldMs?: number, inherit?: string, askedAt?: number | null }} WaitOptions
+ * @typedef {{ dir?: string, seats?: number, freeMb?: () => number, minFreeMb?: number, waitMs?: number, pollMs?: number, onWait?: (holder?: any, queue?: { place: number, ahead: string[], asked: number }) => void, holder?: string, maxHoldMs?: number, inherit?: string, askedAt?: number | null }} WaitOptions
  */
 
 // One wait in the line, shared by the two waits below: attempt() → the slot once it is this one's turn,
 // else null; it throws after waitMs. leave() gives the place up, however the wait ended.
-function waitInLine(name, /** @type {WaitOptions} */ { dir, waitMs = WAIT_MS, onWait = () => {}, holder, maxHoldMs, inherit, askedAt }) {
+function waitInLine(name, /** @type {WaitOptions} */ { dir, waitMs = WAIT_MS, onWait = () => {}, holder, maxHoldMs, inherit, askedAt, seats, freeMb, minFreeMb }) {
   const t0 = Date.now();
   const asked = askedAt || t0;
   let place = null;
@@ -164,7 +187,7 @@ function waitInLine(name, /** @type {WaitOptions} */ { dir, waitMs = WAIT_MS, on
   return {
     attempt() {
       place?.keep();
-      const r = tryTake(name, { dir, holder, maxHoldMs, inherit, place: place?.file });
+      const r = tryTake(name, { dir, holder, maxHoldMs, inherit, place: place?.file, seats, ...(freeMb ? { freeMb } : {}), ...(minFreeMb ? { minFreeMb } : {}) });
       if (r.release) return { ...r, waitedMs: Date.now() - t0 };
       place ??= joinLine(name, { dir, holder, asked });
       const ahead = aheadOf(name, { dir, place: place.file });
@@ -225,6 +248,7 @@ module.exports = {
   MAX_HOLD_MS,
   SCREENSHOT_SLOT,
   SCREENSHOT_SLOT_ENV,
+  seatFile,
   slotDir,
   slotFile,
   slotHolder,
