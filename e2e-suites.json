@@ -9,7 +9,6 @@
     "!*.md",
     "!packages/shared/i18n/**"
   ],
-  "everyScreenInRuns": false,
   "suites": [
     {
       "front": "ai",

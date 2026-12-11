@@ -4,16 +4,16 @@ What `ci.yml` runs of the E2E suite on a pull request, in how many shards, and h
 
 ## What runs
 
-A pull request runs the smoke set and the suites of the screens it touched (owner decision of
-2026-12-07, the mapping of #218). A file every screen loads selects every suite (#522). A PR that
-touches no screen runs the smoke set alone. The full suite still runs every night (`e2e-nightly.yml`).
+A pull request runs every suite, whatever it touched (owner decision of 2026-12-11; from 2026-12-07 until then, the
+smoke set and the screens it touched): only what passed everything reaches `main`. A docs-only PR runs none. The full
+suite still runs every night (`e2e-nightly.yml`).
 
 By hand (Actions › CI › Run workflow) the smoke set runs alone; `e2e_every_suite` runs every suite in
 shards, as a PR that touches every screen would. Use it to measure the E2E part of such a PR.
 
 ## Two jobs: `e2e-plan`, then `e2e (<i>/<n>)`
 
-- **`e2e-plan`**: `scripts/e2e-affected.js` maps the PR's files to suites and splits them in shards
+- **`e2e-plan`**: `scripts/e2e-affected.js --all` takes every suite and splits them in shards
   (`shardPlan`). Its log names each suite with the files that chose it, then each shard.
 - **`e2e (<i>/<n>)`**: one job per shard, Ubuntu (the `-linux` visual baselines), one worker
   (auto on a 4-vCPU runner). Both lanes of `playwright.config.js` run, `@visual` one at a time.

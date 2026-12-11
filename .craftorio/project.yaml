@@ -31,15 +31,15 @@ kinds:
     whole_test_command: "npm run test:affected"
     ui_folders: [packages/ui-kit/, fronts/, apps/desktop/renderer/, apps/web/renderer/]
     steps_folders: [features/steps, fronts/ai/features/steps, fronts/analyser/features/steps, fronts/build/features/steps, fronts/plan/features/steps]
-    # #571 (owner 2026-12-10): other projects run the whole suite by default; this repository keeps its
-    # selection (it has packages/engine/modules.json with contracts and e2e-suites.json) to go on validating it
-    suite_scope: module
-    e2e_selection: changed
-  fix: { name: fix, mode: remote, suite_scope: module }
-  # #571: the other workflows with a unit suite keep the selection too (kindOfFile resolves their kind);
+    # Owner, 2026-12-11: every workflow runs both suites whole, as any project by default (#571): only what passed
+    # everything reaches main, and a release has nothing left to find. The module selection stays as an option.
+    suite_scope: full
+    e2e_selection: full
+  fix: { name: fix, mode: remote, suite_scope: full }
+  # the other workflows with a unit suite run it whole too (kindOfFile resolves their kind);
   # `remote` is the mode their entry already took for a project with a repository (default-workflow.js kindEntry)
-  chore: { name: chore, mode: remote, suite_scope: module }
-  refactor: { name: refactor, mode: remote, suite_scope: module }
+  chore: { name: chore, mode: remote, suite_scope: full }
+  refactor: { name: refactor, mode: remote, suite_scope: full }
 products:
   - id: app
     folder: apps/desktop

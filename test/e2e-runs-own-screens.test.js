@@ -1,5 +1,5 @@
-// Owner, 2026-12-11: a run of this repository tests the screens it touched plus @smoke, not every screen because
-// a shared file changed (e2e-suites.json `"everyScreenInRuns": false`); every suite runs on main in batches.
+// e2e-suites.json `"everyScreenInRuns": false`: a run tests the screens it touched plus @smoke, not every screen because
+// a shared file changed. This repository used it for one morning and runs every suite again (owner, 2026-12-11).
 // CI (scripts/e2e-affected.js) keeps every suite for such a file (#522, test/e2e-wide-change-522.test.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,6 +35,7 @@ test('the default and CI still take every suite for a shared file', () => {
   assert.equal(affected({ root: ROOT, files: [SHARED] }).count, every.length);
 });
 
-test('this repository turns it on for its runs', () => {
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'e2e-suites.json'), 'utf8')).everyScreenInRuns, false);
+test('this repository leaves it off: its runs and its pull requests take every suite (owner, 2026-12-11)', () => {
+  assert.notEqual(JSON.parse(fs.readFileSync(path.join(ROOT, 'e2e-suites.json'), 'utf8')).everyScreenInRuns, false);
+  assert.match(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'), /"pull_request" \]; then node scripts\/e2e-affected\.js --all\b/);
 });

@@ -128,7 +128,7 @@ test('#563 a shard that finished has no annotation; a missing report is said pla
 test('#563 ci.yml: e2e runs e2e-plan\'s shards, inside its limit, and `test` needs every shard', () => {
   const ci = yaml.load(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8'));
   const plan = ci.jobs['e2e-plan'];
-  assert.ok(plan.steps.some((s) => /scripts\/e2e-affected\.js --base HEAD\^1/.test(s.run || '')));
+  assert.ok(plan.steps.some((s) => (s.run || '').includes('then node scripts/e2e-affected.js --all')), 'a pull request takes every suite (owner, 2026-12-11)');
   assert.match(plan.outputs.matrix, /steps\.sel\.outputs\.matrix/);
   const e2e = ci.jobs.e2e;
   assert.deepEqual(e2e.needs, 'e2e-plan');
