@@ -32,6 +32,30 @@ test('#598 guard: a database named for production stops, even on the local machi
   assert.ok(r.reasons.some((x) => x.includes('MONGO_URL')), JSON.stringify(r.reasons));
 });
 
+test('#598 guard: a port, a user, a password and a test database name are safe; the password never shows', () => {
+  const r = check({ PGPORT: '5432', POSTGRES_DB: 'shop_test', POSTGRES_USER: 'postgres', POSTGRES_PASSWORD: 'hunter2-secret', MYSQL_PORT: '3306' });
+  assert.equal(r.safe, true, JSON.stringify(r.reasons));
+  const bad = check({ POSTGRES_PASSWORD: 'hunter2-secret', DATABASE_URL: 'postgres://u:hunter2-secret@db.example.com/shop' });
+  assert.equal(bad.safe, false);
+  assert.equal(bad.reasons.some((x) => x.includes('hunter2-secret')), false, 'a reason never repeats the password');
+});
+
+test('#598 guard: PGHOST, a DSN or a bare host away from this machine stops; a .test or .local host does not', () => {
+  assert.equal(check({ PGHOST: 'db.internal.example.com' }).safe, false);
+  assert.ok(check({ PGHOST: 'db.internal.example.com' }).reasons.some((x) => x.includes('PGHOST')));
+  assert.equal(check({ SENTRY_DSN: 'https://key@o1.ingest.sentry.io/1' }).safe, false);
+  assert.equal(check({ REDIS_HOST: 'cache.example.com:6379' }).safe, false);
+  assert.equal(check({ PGHOST: 'localhost', REDIS_HOST: 'redis.test', MONGO_URI: 'mongodb://mongo.local:27017/shop_test' }).safe, true);
+});
+
+test('#598 guard: a database name variable stops only on a production name; an empty value is ignored', () => {
+  assert.equal(check({ PGDATABASE: 'shop_prod' }).safe, false);
+  assert.ok(check({ POSTGRES_DB: 'production' }).reasons.some((x) => x.includes('POSTGRES_DB')));
+  assert.equal(check({ PGDATABASE: 'product_catalog_test' }).safe, true, '"product" is not "prod"');
+  assert.equal(check({ DATABASE_URL: '', NODE_ENV: '' }).safe, true);
+  assert.equal(check({ NODE_ENV: 'test', RAILS_ENV: 'development' }).safe, true);
+});
+
 test('#598 guard: a production variable stops', () => {
   const r = check({ NODE_ENV: 'production' });
   assert.equal(r.safe, false);

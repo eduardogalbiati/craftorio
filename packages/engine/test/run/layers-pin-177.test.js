@@ -33,10 +33,10 @@ function tempDir(t, prefix) {
 
 test('#177 the workflow vocabulary lists every machine step type, the feature modules\' ones included', () => {
   assert.deepEqual([...MACHINE_STEP_TYPES], [
-    'check', 'commit_check', 'dependency_check', 'docs_check', 'format_check', 'human_approval', 'human_edit', 'measure',
-    'pr_monitor', 'project_map', 'push_base', 'push_docs', 'record_docs', 'record_release', 'refactor_proposals',
-    'release_notes', 'release_version', 'screenshots', 'secret_scan', 'security_rerun', 'suite', 'test_ids',
-    'visual_baselines', 'workflow',
+    'break_on_purpose', 'check', 'commit_check', 'dependency_check', 'docs_check', 'format_check', 'human_approval',
+    'human_edit', 'measure', 'pr_monitor', 'probe_report', 'project_map', 'push_base', 'push_docs', 'record_docs',
+    'record_release', 'refactor_proposals', 'release_notes', 'release_version', 'screenshots', 'secret_scan',
+    'security_rerun', 'suite', 'test_ids', 'throwaway_copy', 'visual_baselines', 'workflow',
   ]);
 });
 

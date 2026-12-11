@@ -26,8 +26,8 @@ const load = () => require('../../domains/triggers/triggers');
 
 const WORKFLOWS = { workflows: ['software-development', 'fix'] };
 
-test('#568 the three trigger kinds are the known ones', () => {
-  assert.deepEqual([...load().TRIGGER_KINDS].sort(), ['ci_failed', 'issue_labeled', 'pr_comment']);
+test('#568 the trigger kinds are the known ones (#598 added config_changed)', () => {
+  assert.deepEqual([...load().TRIGGER_KINDS].sort(), ['ci_failed', 'config_changed', 'issue_labeled', 'pr_comment']);
 });
 
 test('#568 valid rules of the three kinds are accepted with no problem', () => {

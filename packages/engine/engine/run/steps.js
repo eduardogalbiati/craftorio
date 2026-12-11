@@ -9,6 +9,7 @@
 'use strict';
 
 const { methods: affectedRoundMethods } = require('./affected-round');
+const { methods: breakOnPurposeMethods } = require('./break-on-purpose');
 const { methods: historyGuardMethods } = require('./history-guard');
 const { methods: commitCheckStepMethods } = require('./commit-check-step');
 const { methods: dependencyCheckStepMethods } = require('./dependency-check-step');
@@ -19,13 +20,15 @@ const { methods: projectMapStepsMethods } = require('./project-map-steps');
 const { methods: recordReleaseStepMethods } = require('./record-release-step');
 const { methods: secretScanStepMethods } = require('./secret-scan-step');
 const { methods: testRequestsMethods } = require('./test-requests');
+const { methods: throwawayCopyMethods } = require('./throwaway-copy');
 const { PLAIN_MACHINE_STEPS } = require('./plain-machine-steps'); // machine steps: type → method
 
-/** @typedef {typeof affectedRoundMethods & typeof commitCheckStepMethods & typeof dependencyCheckStepMethods & typeof formatCheckStepMethods & typeof historyGuardMethods & typeof machineStepsMethods & typeof measureStepMethods & typeof projectMapStepsMethods & typeof secretScanStepMethods & typeof testRequestsMethods} StepParts */
+/** @typedef {typeof affectedRoundMethods & typeof breakOnPurposeMethods & typeof commitCheckStepMethods & typeof dependencyCheckStepMethods & typeof formatCheckStepMethods & typeof historyGuardMethods & typeof machineStepsMethods & typeof measureStepMethods & typeof projectMapStepsMethods & typeof secretScanStepMethods & typeof testRequestsMethods & typeof throwawayCopyMethods} StepParts */
 
 // the step modules' method sets, in the order they join WorkflowRun.prototype
 const STEP_METHODS = [
   affectedRoundMethods,
+  breakOnPurposeMethods,
   historyGuardMethods,
   commitCheckStepMethods,
   dependencyCheckStepMethods,
@@ -36,6 +39,7 @@ const STEP_METHODS = [
   recordReleaseStepMethods,
   secretScanStepMethods,
   testRequestsMethods,
+  throwawayCopyMethods,
 ];
 
 module.exports = {

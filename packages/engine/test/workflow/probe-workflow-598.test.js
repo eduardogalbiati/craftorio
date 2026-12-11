@@ -77,11 +77,95 @@ test('#598 probe: the throwaway copy comes before every check, build and test, t
   assert.ok(report > brk && report > suite, 'the report comes after the break and the suite');
 });
 
-test('#598 probe merges nothing and pushes nothing to the base', () => {
+test('#598 probe merges nothing, pushes nothing to the base, publishes and deploys nothing', () => {
   const wf = load();
-  const merges = wf.steps.flatMap((s) => (s.transitions || []).filter((tr) => tr.merge).map(() => s.id));
-  assert.deepEqual(merges, [], 'no merge: transition');
-  assert.equal(indexOfType(wf, 'push_base'), -1, 'no push_base step');
+  const merges = wf.steps.flatMap((s) => (s.transitions || []).filter((tr) => tr.merge || tr.ship).map(() => s.id));
+  assert.deepEqual(merges, [], 'no merge: or ship: transition');
+  const publishing = wf.steps.filter((s) => ['push_base', 'push_docs', 'record_release', 'release_version', 'release_notes'].includes(s.type)).map((s) => s.id);
+  assert.deepEqual(publishing, [], 'no step that pushes the base or publishes a release');
+});
+
+// ---- the routing, walked through the engine's own condition evaluator (no run is started) -----------------
+// The design (craftorio-docs intents/2026-12-10-project-import/assets/sonda.md): at most 3 tries for each step,
+// then "could not" and it goes on; a red suite from the start still gets the break (it counts only if a new test
+// fails); no tests: the tests and the break are skipped and said. A walk starts at the step displayed "Install",
+// with `answer(step, visit)` giving each step's output (an agent's answer or a machine step's result), and follows
+// the first transition whose `when` holds (a step's `skip:` first), applying its `set:`, until the report.
+function walk(wf, inputs, answer) {
+  const { evalExpr, render, stepSkip } = require('../../engine/run/templates');
+  const byId = new Map(wf.steps.map((s) => [s.id, s]));
+  const start = wf.steps.find((s) => /^install/i.test(String(s.display || s.id)));
+  assert.ok(start, 'a step displayed Install');
+  const scope = { inputs, vars: {}, steps: {} };
+  const visits = {};
+  const path = [];
+  let step = start;
+  for (let guard = 0; guard < 60 && step; guard++) {
+    if (step.type === 'probe_report') { path.push(step.id); return { path, visits, reachedReport: true }; }
+    const skipped = stepSkip(step, scope);
+    if (skipped) { step = byId.get(skipped.goto); continue; }
+    visits[step.id] = (visits[step.id] || 0) + 1;
+    path.push(step.id);
+    const output = answer(step, visits[step.id]);
+    scope.steps[step.id] = { output };
+    const here = { ...scope, output };
+    const tr = (step.transitions || []).find((t) => evalExpr(t.when, here));
+    if (!tr || tr.goto === 'end') return { path, visits, reachedReport: false };
+    for (const [k, v] of Object.entries(tr.set || {})) scope.vars[k] = typeof v === 'string' ? render(v, here) : v;
+    step = byId.get(tr.goto);
+  }
+  return { path, visits, reachedReport: false };
+}
+const INPUTS = { install_command: 'npm ci', build_command: 'npm run build', check_command: 'npm run lint', test_command: 'npm test', open_pr: false };
+const agentAnswer = { status: 'pass', branch: 'probe/x', summary: 'done', commands: [], command: 'npm install --force', reason: 'the lockfile is old' };
+const isAgent = (s) => !!s.agent;
+
+test('#598 probe: a step that keeps failing is tried at most three times, then the probe goes on to the report', () => {
+  const wf = load();
+  const result = walk(wf, INPUTS, (s) => {
+    if (isAgent(s)) return agentAnswer;
+    if (/^install/i.test(String(s.display || s.id))) return { status: 'fail', failure_kind: 'environment', message: 'npm ERR! code ERESOLVE' };
+    if (s.type === 'break_on_purpose') return { status: 'pass', file: 'src/math.js', description: 'a + b became a - b' };
+    return { status: 'pass' };
+  });
+  const install = wf.steps.find((s) => /^install/i.test(String(s.display || s.id))).id;
+  assert.equal(result.visits[install], 3, `install tried 3 times; path: ${result.path.join(' > ')}`);
+  assert.equal(result.reachedReport, true, `the report is reached; path: ${result.path.join(' > ')}`);
+});
+
+test('#598 probe: a red suite from the start is what was already broken, and the break still runs', () => {
+  const wf = load();
+  const result = walk(wf, INPUTS, (s) => {
+    if (isAgent(s)) return agentAnswer;
+    if (s.type === 'suite') return { status: 'fail', failure_kind: 'tests', failed: ['cart totals rounds down'] };
+    if (s.type === 'break_on_purpose') return { status: 'pass', file: 'src/math.js', description: 'a + b became a - b' };
+    return { status: 'pass' };
+  });
+  const brk = wf.steps.find((s) => s.type === 'break_on_purpose').id;
+  assert.equal(result.visits[brk], 1, `the break runs once; path: ${result.path.join(' > ')}`);
+  assert.equal(result.reachedReport, true, `path: ${result.path.join(' > ')}`);
+});
+
+test('#598 probe: no tests, the break on purpose is skipped and the probe goes on to the report', () => {
+  const wf = load();
+  const result = walk(wf, { ...INPUTS, test_command: '' }, (s) => {
+    // the Oracle sees no test command worth trying in a project without tests
+    if (isAgent(s)) return { ...agentAnswer, command: '', reason: 'the project has no tests' };
+    if (s.type === 'suite') return { status: 'not_run', no_command: true };
+    return { status: 'pass' };
+  });
+  const brk = wf.steps.find((s) => s.type === 'break_on_purpose').id;
+  assert.equal(result.visits[brk] || 0, 0, `no break without tests; path: ${result.path.join(' > ')}`);
+  assert.equal(result.reachedReport, true, `path: ${result.path.join(' > ')}`);
+});
+
+test('#598 probe: without the pull request allowed, no pull request step runs', () => {
+  const wf = load();
+  const result = walk(wf, INPUTS, (s) => (isAgent(s) ? agentAnswer : s.type === 'break_on_purpose' ? { status: 'pass', file: 'src/math.js', description: 'x' } : { status: 'pass' }));
+  const prSteps = wf.steps.filter((s) => /pull request|pull_request|\bpr\b/i.test(`${s.id} ${s.display || ''}`)).map((s) => s.id);
+  assert.ok(prSteps.length > 0, 'a pull request step exists');
+  assert.deepEqual(prSteps.filter((id) => result.visits[id]), [], `path: ${result.path.join(' > ')}`);
+  assert.equal(result.reachedReport, true);
 });
 
 test('#598 probe: a mistake is a discovery, nothing before the report ends the run', () => {

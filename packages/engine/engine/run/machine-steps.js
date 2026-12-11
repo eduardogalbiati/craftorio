@@ -703,8 +703,8 @@ const methods = {
   },
 
   // `type: check` (#404): the project's rule checks in the run's checkout (packages/engine/engine/check-step.js),
-  // `command` rendered (empty: the project's `check` script), `timeout` optional, the log under
-  // logs/check-<visit>.log; `dir` (#63) runs it in another folder, for a workflow with no worktree (never
+  // `command` rendered (empty: the project's `check` script), `timeout` optional, the log under logs/check-<visit>.log
+  // (check-<step id>-<visit>.log when the workflow has several check steps, #598, the probe); `dir` (#63) runs it in another folder, for a workflow with no worktree (never
   // swept: the run does not own it). Output: { kind: 'check', status: pass | fail | skipped, command,
   // findings, message, round } (+ failure_kind, cause and environment on a failure, #30: the
   // workflow sends an environment failure to its check_environment gate, never back to develop). #50: without a
@@ -717,7 +717,7 @@ const methods = {
     const guards = this.machine?.simulated ? '' : listed;
     const timeoutMs = step.timeout ? parseDuration(render(String(step.timeout), this.ctx).trim(), undefined) : undefined;
     const dir = step.dir ? render(String(step.dir), this.ctx).trim() : this.ctx.worktree_dir;
-    const logFile = path.join(this.runDir, 'logs', `check-${st.visits}.log`);
+    const logFile = path.join(this.runDir, 'logs', (this.wf?.steps || []).filter((s) => s.type === 'check').length > 1 ? `check-${step.id}-${st.visits}.log` : `check-${st.visits}.log`);
     const onLog = ({ command: cmd, logFile: log }) => this.emitEvent('step.log', { step_id: step.id, path: `logs/${path.basename(log)}`, command: cmd });
     const baseCheckout = step.dir ? null : () => this.suiteBase();
     const output = { ...(await checkStep.runCheck({ baseCheckout, dir, command, guards, logFile, env: { ...childEnv(process.env, { passthrough: this.envPassthrough() }), ...capabilities.AGENT_ENV, ...(this.buildEnv || {}) }, testWorkers: this.workers?.testWorkers, timeoutMs, signal: this.abort.signal, sweep: !step.dir && !!this.worktree?.dir, onLog })), round: st.visits };

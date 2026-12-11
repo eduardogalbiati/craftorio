@@ -24,6 +24,7 @@ const {
   samePath,
   worktreeRuns,
 } = require('../../engine/worktree');
+const { cleanupRunCopies } = require('../../engine/run/throwaway-copy');
 const {
   memoryProblem,
   sharedMemoryGuard,
@@ -824,6 +825,7 @@ module.exports = (ctx) => {
       worktreesDir: ctx.ws.worktrees, runsDir: ctx.ws.runs,
       active: activeWorktreeDirs,
     });
+    cleanupRunCopies({ runsDir: ctx.ws.runs, active: () => [...active.keys(), ...[...active.values()].map((r) => r.throwawayCopy).filter(Boolean)] }); // #598
     try { pruneDepsCache({ cacheDir: path.join(ctx.ws.cache, 'deps') }); } catch (e) { console.error('dependency cache cleanup:', e.message); }
     // #200: the Rust build cache under its 30 GB cap, never a slot a run's checkout holds
     try { pruneBuildCache({ cacheDir: path.join(ctx.ws.cache, 'cargo') }); } catch (e) { console.error('build cache cleanup:', e.message); }

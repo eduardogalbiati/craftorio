@@ -57,6 +57,7 @@
   const EDITS_TESTS_MESSAGE = 'edits_tests must be true, false or "paths".';
   // Step types without an agent: the engine does the work (no supervisor, no stall check, no agent keys)
   const MACHINE_STEP_TYPES = [
+    'break_on_purpose',
     'check',
     'commit_check',
     'dependency_check',
@@ -66,6 +67,7 @@
     'human_edit',
     'measure',
     'pr_monitor',
+    'probe_report',
     'project_map',
     'push_base',
     'push_docs',
@@ -79,6 +81,7 @@
     'security_rerun',
     'suite',
     'test_ids',
+    'throwaway_copy',
     'visual_baselines',
     'workflow',
   ];
@@ -114,7 +117,7 @@
 
   // Where a step field applies: every step type, a list of types, or every type except some
   const AGENT_STEPS = { except: MACHINE_STEP_TYPES };
-  const NO_AGENT_TYPES = ['check', 'commit_check', 'dependency_check', 'docs_check', 'format_check', 'measure', 'pr_monitor', 'project_map', 'push_base', 'push_docs', 'record_docs', 'record_release', 'refactor_proposals', 'release_version', 'screenshots', 'secret_scan', 'security_rerun', 'suite', 'test_ids', 'visual_baselines'];
+  const NO_AGENT_TYPES = ['break_on_purpose', 'check', 'commit_check', 'dependency_check', 'docs_check', 'format_check', 'measure', 'pr_monitor', 'probe_report', 'project_map', 'push_base', 'push_docs', 'record_docs', 'record_release', 'refactor_proposals', 'release_version', 'screenshots', 'secret_scan', 'security_rerun', 'suite', 'test_ids', 'throwaway_copy', 'visual_baselines'];
   // The protected gates: only the person ends them; human_edit (#647) also takes the person's edit
   // requests, each a turn of its named agent, while it waits
   const GATE = ['human_approval', 'human_edit'];

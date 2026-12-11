@@ -17,16 +17,14 @@
 
 'use strict';
 
-const path = require('path');
 const work = require('./refactor-proposals-run');
 
 const methods = {
   // where the step works: { folder, wsRoot, projectId }
   refactorProposalsPlace(step) {
-    const projectId = this.projectId || this.ctx.inputs?.project_id || null;
-    const folder = this.ctx.inputs?.repo_path || this.ctx.inputs?.project_path || null;
+    const { folder, wsRoot, projectId } = this.runPlace();
     if (!projectId || !folder) throw new Error(`Step "${step.id}": refactor proposals need the project (the run's project, or the input project_id) and its folder (the input repo_path).`);
-    return { folder, wsRoot: path.dirname(path.dirname(this.runDir)), projectId };
+    return { folder, wsRoot, projectId };
   },
 
   async runRefactorProposalsStep(step) {

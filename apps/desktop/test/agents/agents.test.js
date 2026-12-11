@@ -254,6 +254,10 @@ test('listAgents(dir, { workflowsDir }) lists every agent of every workflow afte
     // #421: the review of a PR a person opened: the code reviewer and the UI Reviewer
     'workflow:pr-review.yaml:reviewer',
     'workflow:pr-review.yaml:ui_reviewer',
+    // #598: the probe's unblocker (a short turn when a step is stuck), its harmless change and its pull request
+    'workflow:probe.yaml:unblocker',
+    'workflow:probe.yaml:developer',
+    'workflow:probe.yaml:ci_pusher',
     'workflow:refactor.yaml:test_writer',
     'workflow:refactor.yaml:developer',
     'workflow:refactor.yaml:reviewer',

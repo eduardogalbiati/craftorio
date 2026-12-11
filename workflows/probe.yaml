@@ -1,0 +1,427 @@
+# =============================================================================
+# Workflow: Probe (#598, part of #594 project import)
+# Goes the whole way in a copy that is thrown away, merges nothing and reports what it learned.
+# Orchestrator AI (#97): written for Claude; the AI chosen in the Setup or Settings › Agents & CLIs runs it.
+#   copy ─┬─ tests point to a database or service that is not a test one ─► guard (you) ─┐
+#         └──────────────────────────────────────────────────────────────────────────────┴─► install ─► build ─► checks ─► suite
+#   suite ─► break ─► suite_after_break ─► deliver ─┬─ open_pr ─► pull_request ─(branch left)─► pr_cleanup ─┐
+#                                                   └──────────────────────────────────────────────────────┴─► report ─► end
+#   any stuck command ─► retry_command (≤ 3 tries per step) ─► the same step with the command it proposed
+#   - copy (throwaway_copy, no agent): a clone of the repository outside it, under the workspace's probe-copies;
+#     its origin is your remote's URL, never your folder. Your folder, branches and remote stay as they were; the
+#     copy goes at the report, at the run's end (also stopped halfway) or at the app's next cleanup. It says the
+#     limits before: the time and cost of the project's last probe.
+#   - guard (you): only when the tests point to a database or service that does not look like a test one (its
+#     address, its name, a production variable). Reject: nothing runs, the report says the probe stopped.
+#   - install, build, checks, suite (no agent): the project's own commands as they are, in the copy; an empty
+#     install or build command skips it, an empty checks command runs the project's linters. A mistake is a
+#     discovery: every step goes on to the next one, a failure included.
+#   - retry_command: a short turn only when a command is stuck (an install or build that fails, an environment
+#     failure); it proposes another command, at most three tries for each step. What worked is in the report.
+#   - break, suite_after_break (no agent): one operator turned around in a source with logic: did a test notice?
+#     No tests to run: no break, the report says nothing broken on purpose was checked.
+#   - deliver: a harmless change taken through the steps of a delivery, in the copy. pull_request only when
+#     open_pr is on: its branch starts from the remote's default branch (never the person's unpushed commits),
+#     opened, its checks read (15 minutes at most), then closed with its branch removed; pr_cleanup closes what it
+#     left. Nothing is merged.
+#   - report (probe_report, no agent): the run's result, kept for the project (<workspace>/probe/<project>/) and
+#     compared with the last probe.
+# =============================================================================
+apiVersion: craftorio/v1
+kind: Workflow
+
+metadata:
+  name: probe
+  version: 0.1.0
+  description: "Goes the whole way on a throwaway copy: install, build, checks, tests, one break on purpose, a harmless change delivered (a pull request if allowed). Merges nothing; reports what worked, what was already broken and what nobody noticed."
+  tags: [probe, build, local]
+  category: build
+
+inputs:
+  repo_path:
+    label: "Repository"
+    type: string
+    required: true
+    description: Local repository path (a git repository). The probe works in a copy; this folder is left as it is.
+  # #598: off unless you allow it; read by deliver's transition
+  open_pr:
+    label: "Open a pull request"
+    type: boolean
+    default: false
+    description: "On: the harmless change is pushed to a branch of your remote, its pull request opened, its checks read, then closed with its branch removed. Off: nothing leaves your computer."
+  install_command:
+    label: "Install command"
+    group: Tests
+    project: true
+    type: string
+    default: ""
+    description: "The project's install command (e.g. npm ci, pip install -r requirements.txt). Empty: no install step."
+  build_command:
+    label: "Build command"
+    group: Tests
+    project: true
+    type: string
+    default: ""
+    description: "The project's build command (e.g. npm run build, cargo build). Empty: no build step."
+  check_command:
+    label: "Checks command"
+    group: Tests
+    project: true
+    type: string
+    default: ""
+    description: "The project's own checks (lint, types, formatting), e.g. npm run lint. Empty: the project's check script, else the linter and type checker found in it."
+  test_command:
+    type: string
+    default: ""
+    label: Test command
+    label_key: workflow_texts.fix_test_command_label
+    help_key: workflow_texts.fix_test_command_desc
+    group: Tests
+    project: true
+    description: "The project's whole-suite command (e.g. npm test, cargo test). Empty: found from the project's files (package.json, go.mod, Cargo.toml, pom.xml, build.gradle, *.csproj, pyproject.toml)."
+  git_platform:
+    label: "Git platform"
+    label_key: workflow_texts.fix_git_platform_label
+    group: How it runs
+    project: true
+    type: string
+    enum: [gh, gl]
+    default: gh
+    options: { gh: GitHub, gl: GitLab }
+    show_if: "open_pr"
+    description: "Where the pull request is opened (merge request on GitLab), when Open a pull request is on."
+
+providers:
+  claude:
+    type: claude-code
+    command: claude
+    args: ["-p", "--output-format", "stream-json", "--verbose", "--model", "{{ model }}"]
+    effort_args: ["--effort", "{{ effort }}"]
+    resume_args: ["--resume", "{{ session_id }}"]
+    skill_args: ["--add-dir", "{{ skill_dir }}"]
+
+x-tools:
+  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:go, bash:mvn, bash:gradle, bash:dotnet, bash:cargo]
+  vcs: &vcs [bash:git, bash:gh, bash:glab]
+
+defaults:
+  fresh_after_idle: 55m
+  # the throwaway copy (the copy step sets it): no agent works in your folder
+  working_dir: "{{ worktree_dir }}"
+  timeout: 30m
+  max_context: 100k
+  retry:
+    max_attempts: 2
+    backoff: exponential
+    initial_delay: 10s
+
+# no worktree: the copy that is thrown away is the copy step's
+orchestrator:
+  provider: claude
+  model: claude-sonnet-5-5
+  supervisor:
+    enabled: true
+    on_call: true
+    max_interventions: 2
+    max_cost_usd: 2
+  # a cost limit, and install and build stop at 30 minutes; a long suite is told, and cut by you, never by a clock
+  limits:
+    max_total_cost_usd: 10
+
+agents:
+  # a short turn: another command for a stuck step (not the app's Oracle, whose name is never translated)
+  unblocker:
+    provider: claude
+    model: claude-sonnet-5-5
+    session: handoff
+    capabilities: { tools: [read, *toolchains], web: false }
+    skills: [gate-text]
+    system_prompt: |
+      You help a probe of a project that runs unattended in a throwaway copy. A command of the project got stuck:
+      you read its log and the project's files and propose one other command for the same step. You never change
+      the project's files, never install anything globally and never push.
+  developer:
+    provider: claude
+    model: claude-sonnet-5-5
+    session: persistent
+    capabilities: { tools: [*toolchains, edit, read, write], web: false }
+    skills: [commit-message, gate-text]
+    system_prompt: |
+      You are the developer of a probe: in a throwaway copy of the project you make one harmless change and take
+      it through the steps of a delivery, to learn whether they work. Never push unless your prompt says so;
+      nothing is ever merged. You run unattended: record your assumption and go on.
+  # its checks are read for 15 minutes at most, well inside its 45: the turn ends with the pull request closed; one
+  # attempt, so a push is never repeated (pr_cleanup closes what a failed turn left)
+  ci_pusher:
+    provider: claude
+    model: claude-sonnet-5-5
+    session: handoff
+    timeout: 45m
+    retry: { max_attempts: 1 }
+    capabilities: { tools: [read, *vcs], web: false }
+    skills: ["ci-pipeline-{{ inputs.git_platform }}", gate-text]
+    system_prompt: |
+      You are the CI Pusher of a probe. You push the probe's branch, open its pull request, read its checks, then
+      close it and delete its branch. You never merge, and you never push a commit that is not the probe's.
+
+steps:
+  # #598: the copy that is thrown away, before anything runs
+  - id: copy
+    type: throwaway_copy
+    display: Copy
+    transitions:
+      - when: "output.status == 'fail'"
+        goto: report
+      - when: "not output.test_targets.safe"
+        goto: guard
+      - when: "vars.install_command or inputs.install_command"
+        goto: install
+      - when: "vars.build_command or inputs.build_command"
+        goto: build
+      - when: "true"
+        goto: checks
+
+  # #598: the tests point to a database or service that does not look like a test one: nothing runs before you say
+  - id: guard
+    type: human_approval
+    display: Test targets
+    recommend: "reject: {% filter translated('engine.probe_guard_recommend') %}the tests could write to it; approve only when it is a test one.{% endfilter %}"
+    summary: "{% filter translated('engine.probe_guard_what') %}The tests point to a database or service that does not look like a test one.{% endfilter %}"
+    message: |
+      {% filter translated('engine.probe_guard_reasons') %}The project's tests point to a database or service that does not look like a test one:{% endfilter %}
+      {% for r in steps.copy.output.test_targets.reasons %}- {{ r }}
+      {% endfor %}{% filter translated('engine.probe_guard_choices') %}Running them in the copy could write to it. Approve to run the probe's install, build, checks and tests anyway; reject to stop here: the report says the probe stopped before the tests.{% endfilter %}
+    transitions:
+      - when: "rejected"
+        goto: report
+        set: { probe_stopped: "yes" }
+      - when: "vars.install_command or inputs.install_command"
+        goto: install
+      - when: "vars.build_command or inputs.build_command"
+        goto: build
+      - when: "true"
+        goto: checks
+
+  # install and build in a new copy have no cache: 30 minutes each (said in the copy's log), never the check's 10.
+  # Every `< 3` below is report.js MAX_TRIES: at most three tries of a step's command.
+  - id: install
+    type: check
+    display: Install
+    dir: "{{ worktree_dir }}"
+    command: "{{ vars.install_command or inputs.install_command }}"
+    timeout: 30m
+    transitions:
+      - when: "output.status == 'fail' and (vars.install_tries or 1) | int < 3"
+        goto: retry_command
+        set: { retry_step: install, install_tries: "{{ (vars.install_tries or 1) | int + 1 }}" }
+      - when: "vars.build_command or inputs.build_command"
+        goto: build
+      - when: "true"
+        goto: checks
+
+  - id: build
+    type: check
+    display: Build
+    dir: "{{ worktree_dir }}"
+    command: "{{ vars.build_command or inputs.build_command }}"
+    timeout: 30m
+    transitions:
+      - when: "output.status == 'fail' and (vars.build_tries or 1) | int < 3"
+        goto: retry_command
+        set: { retry_step: build, build_tries: "{{ (vars.build_tries or 1) | int + 1 }}" }
+      - when: "true"
+        goto: checks
+
+  # the project's own checks (lint, types, formatting): a finding is what was already broken, not a stuck command
+  - id: checks
+    type: check
+    display: Checks
+    dir: "{{ worktree_dir }}"
+    command: "{{ vars.check_command or inputs.check_command }}"
+    transitions:
+      - when: "output.status == 'fail' and output.failure_kind == 'environment' and (vars.checks_tries or 1) | int < 3"
+        goto: retry_command
+        set: { retry_step: checks, checks_tries: "{{ (vars.checks_tries or 1) | int + 1 }}" }
+      - when: "true"
+        goto: suite
+
+  # the project's tests as they are: their failures are what was already broken
+  - id: suite
+    type: suite
+    display: Tests
+    scope: full
+    command: "{{ vars.test_command or inputs.test_command }}"
+    transitions:
+      - when: "(output.status == 'blocked' or (output.status == 'fail' and output.failure_kind == 'environment') or (output.status == 'not_run' and output.no_command)) and (vars.suite_tries or 1) | int < 3"
+        goto: retry_command
+        set: { retry_step: suite, suite_tries: "{{ (vars.suite_tries or 1) | int + 1 }}" }
+      # no tests (or none that could run): nothing would notice a break, so it is skipped and said in the report
+      - when: "output.status in ['not_run', 'blocked']"
+        goto: deliver
+      - when: "true"
+        goto: break
+
+  # #598: one thing broken on purpose, in a part with logic
+  - id: break
+    type: break_on_purpose
+    display: Break on purpose
+    transitions:
+      - when: "output.status == 'pass'"
+        goto: suite_after_break
+      - when: "true"
+        goto: deliver
+
+  # did a test notice? A red suite here is the good answer
+  - id: suite_after_break
+    type: suite
+    display: Tests after the break
+    scope: full
+    command: "{{ vars.test_command or inputs.test_command }}"
+    transitions:
+      - when: "true"
+        goto: deliver
+
+  # a harmless change through the steps of a delivery, in the copy
+  - id: deliver
+    agent: developer
+    display: Deliver a change
+    prompt: |
+      You work in a throwaway copy of the project (`{{ worktree_dir }}`); nothing you do here reaches the person's folder.
+      {% if steps.break.output and steps.break.output.status == 'pass' %}First undo the break made on purpose: `git checkout -- {{ steps.break.output.file }}`.
+      {% endif %}{% if inputs.open_pr %}The branch will be pushed: start it from the remote's own default branch, never
+      from the copy's HEAD (it may hold commits the person has not pushed): `git fetch origin`, then
+      `git switch -c probe/{{ run_id or 'run' }} origin/<default branch>` (`git remote show origin` names it).
+      {% endif %}Make one harmless change (a comment or a line of the README), then take it through the steps of a
+      delivery: a branch `probe/{{ run_id or 'run' }}`, a commit following the project's convention, and the
+      project's own pre-commit checks if it has any. Never push. Answer `status: pass` when every step worked,
+      `fail` with what stopped it otherwise, the branch, and the commands you ran (one per line).
+    output_schema:
+      type: object
+      required: [status, branch, summary]
+      properties:
+        status:   { type: string, enum: [pass, fail] }
+        branch:   { type: string }
+        summary:  { type: string }
+        commands: { type: array, items: { type: string } }
+    transitions:
+      # #598: a pull request only if you allowed it
+      - when: "inputs.open_pr and output.status == 'pass'"
+        goto: pull_request
+      - when: "true"
+        goto: report
+
+  - id: pull_request
+    agent: ci_pusher
+    display: Pull request
+    prompt: |
+      In the throwaway copy (`{{ worktree_dir }}`, its origin is the project's remote), branch `{{ steps.deliver.output.branch }}`.
+      First `git fetch origin` and count `git rev-list --count origin/<default branch>..{{ steps.deliver.output.branch }}`:
+      more than the probe's own commit means the branch carries the person's unpushed work: push nothing and answer
+      `fail` saying so. Otherwise push it, open its pull request (merge request on GitLab) titled "Probe: a harmless
+      change (closed by itself)", read its checks until they end or for 15 minutes at most, then close it without
+      merging and delete its remote branch, whatever the checks say.
+      Answer `status: pass` when it was opened, read and closed, `fail` otherwise; the pull request's URL, the checks
+      and how each ended, and whether the branch was removed.
+    output_schema:
+      type: object
+      required: [status, summary]
+      properties:
+        status:         { type: string, enum: [pass, fail] }
+        summary:        { type: string }
+        pr_url:         { type: string }
+        checks:         { type: string }
+        branch_removed: { type: boolean }
+    transitions:
+      - when: "output.branch_removed"
+        goto: report
+      - when: "true"
+        goto: pr_cleanup
+
+  # #598: the pull request or its branch left behind: closed and removed (the report and the run's end also delete
+  # the probe/ branch the copy pushed)
+  - id: pr_cleanup
+    agent: ci_pusher
+    display: Close the pull request
+    prompt: |
+      In the throwaway copy (`{{ worktree_dir }}`), the probe's pull request for branch
+      `{{ steps.deliver.output.branch }}`{% if steps.pull_request.output and steps.pull_request.output.pr_url %} ({{ steps.pull_request.output.pr_url }}){% endif %}
+      may still be open or its branch still on the remote. Close it without merging if it is open and delete the
+      remote branch if it is there. Push nothing. Answer `status: pass` when neither is left, `fail` otherwise.
+    output_schema:
+      type: object
+      required: [status, summary]
+      properties:
+        status:         { type: string, enum: [pass, fail] }
+        summary:        { type: string }
+        branch_removed: { type: boolean }
+    transitions:
+      - when: "true"
+        goto: report
+
+  # #598: a mistake is a discovery: a short turn proposes another command for the stuck step, at most three tries
+  - id: retry_command
+    agent: unblocker
+    display: Another command
+    prompt: |
+      The probe's step `{{ vars.retry_step }}` got stuck in the throwaway copy (`{{ worktree_dir }}`):
+      {{ steps[vars.retry_step].output.message }}
+      {% if steps[vars.retry_step].output.log %}Its log: {{ steps[vars.retry_step].output.log }} (a relative path is in the run folder, {{ run_dir }}){% endif %}
+      Read the log and the project's files (its README, CI files, manifests) and propose one other command for this
+      step, run from the copy's root. Answer an empty `command` when you see none worth trying.
+    output_schema:
+      type: object
+      required: [command, reason]
+      properties:
+        command: { type: string }
+        reason:  { type: string }
+    transitions:
+      - when: "output.command and vars.retry_step == 'install'"
+        goto: install
+        set: { install_command: "{{ output.command }}" }
+      - when: "output.command and vars.retry_step == 'build'"
+        goto: build
+        set: { build_command: "{{ output.command }}" }
+      - when: "output.command and vars.retry_step == 'checks'"
+        goto: checks
+        set: { check_command: "{{ output.command }}" }
+      - when: "output.command and vars.retry_step == 'suite'"
+        goto: suite
+        set: { test_command: "{{ output.command }}" }
+      # no other command: the probe goes on with the next step
+      - when: "vars.retry_step == 'install' and (vars.build_command or inputs.build_command)"
+        goto: build
+      - when: "vars.retry_step in ['install', 'build']"
+        goto: checks
+      - when: "vars.retry_step == 'checks'"
+        goto: suite
+      # a suite that still has nothing to run: no break without tests
+      - when: "steps.suite.output and steps.suite.output.status in ['not_run', 'blocked']"
+        goto: deliver
+      - when: "true"
+        goto: break
+
+  # #598: the report as data, the run's result, kept for the project; the copy is thrown away
+  - id: report
+    type: probe_report
+    display: Report
+    transitions:
+      - when: "true"
+        goto: end
+
+groups:
+  - name: Copy
+    steps: [copy, guard]
+  - name: Build
+    steps: [install, build, checks, retry_command]
+  - name: Test
+    steps: [suite, break, suite_after_break]
+  - name: Deliver
+    steps: [deliver, pull_request, pr_cleanup]
+  - name: Report
+    steps: [report]
+
+outputs:
+  report:
+    type: object
+    description: "The probe's report: each step (worked, time, what to do), what was broken before, what nobody noticed, the commands that work, and the comparison with the last probe."
+    value: "{{ steps.report.output.report | to_json if steps.report.output else '{}' }}"

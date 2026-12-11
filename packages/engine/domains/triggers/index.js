@@ -16,6 +16,16 @@ module.exports = {
    */
   get claimEvent() { return require('./triggers').claimEvent; },
   /**
+   * #598 The config_changed event of a project from the fingerprint of its settings and CI files at HEAD.
+   * @returns {typeof import('./triggers').configEvents}
+   */
+  get configEvents() { return require('./triggers').configEvents; },
+  /**
+   * #598 The files whose change at HEAD is a config_changed event.
+   * @returns {typeof import('./triggers').CONFIG_FILES}
+   */
+  get CONFIG_FILES() { return require('./triggers').CONFIG_FILES; },
+  /**
    * The watcher that polls each project's platform events and starts the runs their rules name.
    * @returns {typeof import('./triggers').createTriggerWatcher}
    */

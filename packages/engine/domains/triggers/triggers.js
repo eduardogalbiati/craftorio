@@ -3,6 +3,10 @@
 //   { on: issue_labeled, label: ready, workflow: software-development, inputs: { issues: ["{{ event.issue.number }}"] } }
 //   { on: pr_comment, mention: "@orchestrator", workflow: fix }
 //   { on: ci_failed, branch: main, workflow: fix }
+//   { on: config_changed, workflow: probe }   (#598: the project's settings or CI files changed at HEAD)
+// config_changed is read locally, not on the platform: configEvents compares a fingerprint of the files at the
+// checkout's HEAD (.craftorio/project.yaml, .gitlab-ci.yml, .github/workflows) with the first one seen
+// (<stateDir>/<project>.config.json), so turning triggers on never starts a run; each new fingerprint is one event.
 // A rule names one of the manifest's own workflows (accepted per commit with them, #485); a rule that
 // cannot be used is a problem shown on the project screen and is ignored, never started.
 //
@@ -31,10 +35,13 @@
 // or a CI run of a fork's code (its branch name is the fork's choice). A comment's text that reaches a run's
 // inputs is the commenter's: the run's task starts with eventNotice (as an outside issue's, #90).
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const TRIGGER_KINDS = ['issue_labeled', 'pr_comment', 'ci_failed'];
+const TRIGGER_KINDS = ['issue_labeled', 'pr_comment', 'ci_failed', 'config_changed'];
+// #598: the files whose change at HEAD is a config_changed event
+const CONFIG_FILES = ['.craftorio/project.yaml', '.gitlab-ci.yml', '.github/workflows'];
 const DEFAULT_INTERVAL_MS = 2 * 60 * 1000;
 // the longest wait after consecutive rate limits
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
@@ -53,7 +60,7 @@ const str = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim
 const isMapping = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 
 // the field each kind needs (null: optional) and its error
-const REQUIRED = { issue_labeled: 'label', pr_comment: 'mention', ci_failed: null };
+const REQUIRED = { issue_labeled: 'label', pr_comment: 'mention', ci_failed: null, config_changed: null };
 
 // One raw rule -> { rule } or { problem }
 function validateRule(raw, i, names) {
@@ -102,7 +109,30 @@ function matchEvent(rule, event) {
   if (rule.on === 'issue_labeled') return event.label === rule.label;
   if (rule.on === 'pr_comment') return typeof event.body === 'string' && event.body.includes(rule.mention);
   if (rule.on === 'ci_failed') return !rule.branch || event.branch === rule.branch;
+  if (rule.on === 'config_changed') return true;
   return false;
+}
+
+/**
+ * #598 The config_changed event of a project, from the fingerprint of its CONFIG_FILES at HEAD (e.g. `git ls-tree
+ * HEAD -- <files>`): none the first time (the fingerprint is kept as the one to compare with), nor while it is
+ * unchanged, nor when the fingerprint is null (no folder, not git); else one event whose id is the fingerprint's,
+ * so the watcher's seen ids start each change once.
+ * @param {{ fingerprint: string | null, stateDir: string, project: string }} opts
+ */
+function configEvents({ fingerprint, stateDir, project }) {
+  if (fingerprint == null) return [];
+  const file = path.join(stateDir, `${project}.config.json`);
+  let first = null;
+  try { first = JSON.parse(fs.readFileSync(file, 'utf8')).fingerprint ?? null; } catch { /* the first look */ }
+  if (first == null) {
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ fingerprint }, null, 2));
+    return [];
+  }
+  if (first === fingerprint) return [];
+  const id = `config_changed:${crypto.createHash('sha1').update(fingerprint).digest('hex').slice(0, 16)}`;
+  return [{ kind: 'config_changed', id, url: null, files: [...CONFIG_FILES] }];
 }
 
 /**
@@ -305,6 +335,8 @@ function createTriggerWatcher({ project, rules = [], readEvents, startRun, comme
 
 module.exports = {
   claimEvent,
+  CONFIG_FILES,
+  configEvents,
   createTriggerWatcher,
   DEFAULT_INTERVAL_MS,
   eventNotice,

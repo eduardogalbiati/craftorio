@@ -50,16 +50,22 @@ function personRepo(t, files) {
   return { repo, remote };
 }
 
-// what the person would see of their repository
-const snapshot = ({ repo, remote }) => ({
+// what the person sees of their repository while the copy lives: the copy may be a clone or a worktree on its own
+// branch (sonda.md: "um worktree, numa branch sonda/<data>"), so their branch list may hold the copy's own branch
+// until it is thrown away
+const working = ({ repo, remote }) => ({
   head: git(repo, 'rev-parse', 'HEAD'),
   branch: git(repo, 'branch', '--show-current'),
-  branches: git(repo, 'branch', '--list', '--format=%(refname:short)'),
   status: git(repo, 'status', '--porcelain'),
   remotes: git(repo, 'remote', '-v'),
-  worktrees: git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length,
   remoteBranches: git(remote, 'branch', '--list', '--format=%(refname:short)'),
   files: fs.readdirSync(repo).sort().join(','),
+});
+// and once the copy is thrown away: everything as it was, its branches and worktrees too
+const snapshot = (person) => ({
+  ...working(person),
+  branches: git(person.repo, 'branch', '--list', '--format=%(refname:short)'),
+  worktrees: git(person.repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length,
 });
 
 test('#598 the throwaway copy is outside the person\'s folder and has the project\'s files', async (t) => {
@@ -76,11 +82,12 @@ test('#598 work in the copy leaves the person\'s folder, branches and remote as 
   const root = temp(t, 'probe-copies-598-');
   const step = copyStep();
   const { dir } = await step.makeThrowawayCopy({ repo: person.repo, root });
-  git(dir, 'switch', '-q', '-c', 'probe/harmless-change');
+  // a harmless change committed on the copy's own branch, files the install leaves next to it
   write(dir, { 'NOTES.md': 'a harmless change\n', 'node_modules/x/index.js': '1\n' });
   git(dir, 'add', 'NOTES.md');
   git(dir, 'commit', '-q', '-m', 'probe: a harmless change');
-  assert.deepEqual(snapshot(person), before, 'while the copy lives');
+  const was = Object.fromEntries(Object.entries(before).filter(([k]) => k !== 'branches' && k !== 'worktrees'));
+  assert.deepEqual(working(person), was, 'while the copy lives');
   await step.removeThrowawayCopy(dir);
   assert.equal(fs.existsSync(dir), false, 'the copy is thrown away');
   assert.deepEqual(snapshot(person), before, 'after the copy is thrown away');
@@ -92,7 +99,9 @@ test('#598 stopped halfway or the app closed: the copies left behind are cleaned
   const root = temp(t, 'probe-copies-598-');
   const step = copyStep();
   const { dir } = await step.makeThrowawayCopy({ repo: person.repo, root });
-  git(dir, 'switch', '-q', '-c', 'probe/halfway');
+  write(dir, { 'NOTES.md': 'halfway\n' });
+  git(dir, 'add', 'NOTES.md');
+  git(dir, 'commit', '-q', '-m', 'probe: halfway');
   // the run stops here: nobody calls removeThrowawayCopy; the next start cleans up
   await step.cleanupThrowawayCopies(root);
   assert.equal(fs.existsSync(dir), false, 'the copy left behind is gone');
@@ -114,6 +123,30 @@ test('#598 the break on purpose changes one source file with logic, never a test
   assert.notEqual(fs.readFileSync(path.join(dir, 'src', 'math.js'), 'utf8'), MATH, 'the source file changed');
   assert.equal(fs.readFileSync(path.join(dir, 'test', 'math.test.js'), 'utf8'), MATH_TEST, 'the test untouched');
   assert.equal(fs.readFileSync(path.join(dir, 'README.md'), 'utf8'), '# Shop\n\nreturn a + b\n', 'the doc untouched');
+});
+
+test('#598 the break on purpose never touches an import or export line', async (t) => {
+  const dir = temp(t, 'probe-break-598-');
+  // every line but the last one would have a swap (a + b, a - b): only the last may change
+  const mod = 'import { a } from \'./a\'; // a + b\nexport const sum = (x, y) => x + y;\nconst twice = (x) => x + x;\n';
+  write(dir, { 'src/mod.js': mod });
+  const result = await breakStep().breakOnPurpose({ dir });
+  assert.ok(result, 'something was broken');
+  const lines = fs.readFileSync(path.join(dir, 'src', 'mod.js'), 'utf8').split('\n');
+  assert.equal(lines[0], 'import { a } from \'./a\'; // a + b');
+  assert.equal(lines[1], 'export const sum = (x, y) => x + y;');
+  assert.notEqual(lines[2], 'const twice = (x) => x + x;', 'the plain line changed instead');
+});
+
+test('#598 the break on purpose prefers a line that returns, even in a later file', async (t) => {
+  const dir = temp(t, 'probe-break-598-');
+  const first = 'let total = 0;\ntotal = total + 1;\n';
+  const later = 'function sub(a, b) {\n  return a - b;\n}\n';
+  write(dir, { 'src/a.js': first, 'src/b.js': later });
+  const result = await breakStep().breakOnPurpose({ dir });
+  assert.equal(String(result?.file).replace(/\\/g, '/'), 'src/b.js');
+  assert.equal(fs.readFileSync(path.join(dir, 'src', 'a.js'), 'utf8'), first, 'the first file untouched');
+  assert.notEqual(fs.readFileSync(path.join(dir, 'src', 'b.js'), 'utf8'), later);
 });
 
 test('#598 the break on purpose finds nothing to break in a copy with no logic', async (t) => {

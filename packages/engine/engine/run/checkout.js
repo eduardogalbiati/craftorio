@@ -528,6 +528,9 @@ const methods = {
   async finishWorktree(status) {
     const log = (level, message) => this.emitEvent('log', { level, message });
     if (status !== 'paused' && removeRunTmp(this.runDir)) log('info', `worktree: removed the run's temp folder ${path.join(this.runDir, 'tmp')}`);
+    const copy = status !== 'paused' ? this.throwawayCopy : null; // #598: the probe's copy its report did not remove (a stopped run's)
+    if (copy) await this.dropRunProbeBranches(); // a run stopped during its pull request: its branch goes too
+    if (copy) log('info', `worktree: ${this.removeRunThrowawayCopy() ? 'removed' : 'could not remove (the next cleanup will)'} the throwaway copy ${copy}`);
     methods.releaseBuildSlots.call(this);
     const wt = this.worktree;
     if (!wt) return;

@@ -138,6 +138,12 @@
         "domains/po/"
       ]
     },
+    "probe": {
+      "layer": 3,
+      "paths": [
+        "domains/probe/"
+      ]
+    },
     "project": {
       "layer": 3,
       "paths": [

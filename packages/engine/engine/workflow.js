@@ -467,6 +467,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     let error = null;
     try {
       await this.setupWorktree();
+      current = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
       await this.startResumed();
       while (current !== 'end') {
         if (current === 'fail') throw new Error('Workflow routed to "fail" (retry limit reached).');

@@ -8,6 +8,8 @@
 //   on purpose that no test noticed), `commands` ({ <step id>: the command that worked }) and `complete`.
 //   A step given as { id, status: 'pass' | 'fail' | 'none' | 'skipped', duration_ms, tries: [{ command, status }] }.
 // - canTryAgain(tries): another try is proposed only while no try passed and fewer than MAX_TRIES (3) were made.
+// - breakNoticed(before, after): two suite results { status, failed: [test names] }; the break counts as noticed
+//   only when a test fails after it that did not fail before (a red suite from the start, sonda.md).
 // - compareReports(previous, current) → { first, newly_failing, fixed } (step ids, sorted).
 // - estimateLimits(previous) → { known, duration_ms, cost_usd }: the limits said before a probe starts.
 // - saveReport(workspace, projectId, report) / lastReport(workspace, projectId).
@@ -56,13 +58,63 @@ test('#598 a red suite: what was already broken is reported and the probe goes o
   assert.equal(stepOf(r, 'delivery').worked, true, 'the steps after it are still reported');
 });
 
-test('#598 no tests: the step says what to do and the break went unnoticed', () => {
+test('#598 no tests: the tests step says what to do, no break is reported, nothing is counted unnoticed', () => {
+  // sonda.md, "Sem testes": the break is not checked (probe_report builds no break row; its message says so,
+  // probe-run-steps-598.test.js)
   const steps = [...HEALTHY.slice(0, 3), { id: 'tests', status: 'none', duration_ms: 0, tries: [] }];
-  const r = report().buildReport({ steps, broken_before: [], break: { file: 'src/math.js', description: 'a + b became a - b', noticed: false } });
+  const r = report().buildReport({ steps, broken_before: [], break: null });
   assert.equal(stepOf(r, 'tests').worked, false);
   assert.ok(String(stepOf(r, 'tests').what_to_do || '').length > 0);
-  assert.deepEqual(r.unnoticed.map((u) => u.file), ['src/math.js']);
+  assert.equal(r.break == null, true);
+  assert.deepEqual(r.unnoticed, []);
   assert.equal('tests' in r.commands, false, 'no command recorded for a step that never worked');
+});
+
+test('#598 no tests: a break step given as skipped is reported as not worked and says what to do', () => {
+  // sonda.md, "Sem testes": steps 4 and 6 are skipped and said (the assertions of fc9178d20)
+  const steps = [...HEALTHY.slice(0, 3), { id: 'tests', status: 'none', duration_ms: 0, tries: [] }, { id: 'break', status: 'skipped', duration_ms: 0, tries: [] }];
+  const r = report().buildReport({ steps, broken_before: [], break: null });
+  assert.equal(stepOf(r, 'break').worked, false);
+  assert.ok(String(stepOf(r, 'break').what_to_do || '').length > 0, 'the skipped break is said');
+  assert.deepEqual(r.unnoticed, []);
+});
+
+test('#598 a step not asked for says nothing to do and is left out of the comparison', () => {
+  const { buildReport, compareReports } = report();
+  const notAsked = { id: 'pull_request', status: 'not_asked', duration_ms: 0, tries: [] };
+  const before = buildReport({ steps: [pass('install', 'npm ci'), pass('pull_request', 'gh pr create')], broken_before: [] });
+  const now = buildReport({ steps: [pass('install', 'npm ci'), notAsked], broken_before: [] });
+  assert.equal(stepOf(now, 'pull_request').asked, false);
+  assert.equal(stepOf(now, 'pull_request').what_to_do || '', '');
+  const diff = compareReports(before, now);
+  assert.deepEqual(diff.newly_failing, [], 'not asked is not newly failing');
+  assert.deepEqual(diff.fixed, []);
+});
+
+test('#598 the break went unnoticed: the report names the file and what was broken', () => {
+  const r = report().buildReport({ steps: HEALTHY, broken_before: [], break: { file: 'src/math.js', description: 'a + b became a - b', noticed: false } });
+  assert.deepEqual(r.unnoticed.map((u) => u.file), ['src/math.js']);
+  assert.equal(r.unnoticed[0].description, 'a + b became a - b');
+});
+
+test('#598 a red suite from the start: the break counts as noticed only when a test that passed before fails', () => {
+  // sonda.md, "Suíte vermelha desde o começo": the break only counts if a new test fails
+  const { breakNoticed } = report();
+  const before = { status: 'fail', failed: ['cart totals rounds down'] };
+  assert.equal(breakNoticed(before, { status: 'fail', failed: ['cart totals rounds down'] }), false, 'the same failures: nobody noticed');
+  assert.equal(breakNoticed(before, { status: 'fail', failed: ['cart totals rounds down', 'add sums two numbers'] }), true, 'a new failure');
+  assert.equal(breakNoticed({ status: 'pass', failed: [] }, { status: 'fail', failed: ['add sums two numbers'] }), true, 'green before, red after');
+  assert.equal(breakNoticed({ status: 'pass', failed: [] }, { status: 'pass', failed: [] }), false, 'still green: nobody noticed');
+});
+
+test('#598 no permission to push: the pull request step says what to do, the rest of the report stands', () => {
+  // sonda.md, "Sem permissão para enviar": step 7 becomes "could not push" with the fix in one line
+  const pr = { id: 'pull_request', status: 'fail', duration_ms: 3000, tries: [{ command: 'git push origin probe/x', status: 'fail' }], message: 'remote: Permission to acme/shop.git denied' };
+  const r = report().buildReport({ steps: [...HEALTHY, pr], broken_before: [] });
+  assert.equal(stepOf(r, 'pull_request').worked, false);
+  assert.ok(String(stepOf(r, 'pull_request').what_to_do || '').length > 0);
+  assert.deepEqual(r.steps.filter((s) => s.id !== 'pull_request').map((s) => s.worked), [true, true, true, true]);
+  assert.equal(r.complete, true);
 });
 
 test('#598 no install possible: the install says what to do, the later steps are reported as skipped', () => {

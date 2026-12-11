@@ -35,7 +35,7 @@ test('#176 pin: validateTriggers keeps the valid rules and refuses an unknown ev
     validateTriggers([{ on: 'issue_labeled', label: 'go', workflow: 'feature.yaml' }], { workflows: ['feature.yaml'] }),
     { triggers: [{ on: 'issue_labeled', workflow: 'feature.yaml', inputs: {}, label: 'go' }], problems: [], refused: [] },
   );
-  const problem = 'triggers[0]: unknown event "nope" (one of issue_labeled, pr_comment, ci_failed).';
+  const problem = 'triggers[0]: unknown event "nope" (one of issue_labeled, pr_comment, ci_failed, config_changed).';
   assert.deepEqual(validateTriggers([{ on: 'nope', workflow: 'zzz.yaml' }], { workflows: ['feature.yaml'] }), {
     triggers: [],
     problems: [problem],

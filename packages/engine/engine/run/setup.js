@@ -271,6 +271,16 @@ const methods = {
       steps: Object.fromEntries(this.wf.steps.map((s) => [s.id, named(s.id, s)])),
     };
   },
+
+  // #598: where a module's step works (refactor proposals, the probe): the run's project (or the input project_id),
+  // its folder (the input repo_path, else project_path) and the workspace (the runs folder's parent); null when unknown
+  runPlace() {
+    return {
+      projectId: this.projectId || this.ctx.inputs?.project_id || null,
+      folder: this.ctx.inputs?.repo_path || this.ctx.inputs?.project_path || null,
+      wsRoot: path.dirname(path.dirname(this.runDir)),
+    };
+  },
 };
 
 module.exports = {

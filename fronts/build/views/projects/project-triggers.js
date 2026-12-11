@@ -14,6 +14,7 @@ window.ProjectTriggers = (() => {
     if (rule.on === 'issue_labeled') return t('project.triggers.event_issue_labeled', { label: rule.label || '?' });
     if (rule.on === 'pr_comment') return t('project.triggers.event_pr_comment', { mention: rule.mention || '?' });
     if (rule.on === 'ci_failed') return rule.branch ? t('project.triggers.event_ci_failed', { branch: rule.branch }) : t('project.triggers.event_ci_failed_any');
+    if (rule.on === 'config_changed') return t('project.triggers.event_config_changed'); // #598
     return rule.on || t('project.triggers.event_unknown');
   }
 

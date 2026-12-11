@@ -9,7 +9,9 @@
 'use strict';
 
 // why, by kind of export
-const AGENT = 'starts an agent CLI turn: refused in simulation (CRAFTORIO_SIMULATION_ONLY=1), needs a scripted provider';
+// #598: added to an entry that has no contract test yet; tested by test/triggers/config-changed-598.test.js
+const CONFIG = 'the config_changed trigger (#598): triggers has no contract test yet, see test/triggers/config-changed-598.test.js';
+const AGENT ='starts an agent CLI turn: refused in simulation (CRAFTORIO_SIMULATION_ONLY=1), needs a scripted provider';
 const LATER = 'the module got its entry before #178: its contract test comes in its own PR (step 6 of #172)';
 const PROCESS = 'spawns a program of the machine (python): its answer depends on what is installed';
 
@@ -116,8 +118,10 @@ module.exports = [
   { module: 'security', export: 'toolsFor', reason: LATER },
   { module: 'security', export: 'view', reason: LATER },
   { module: 'security', export: 'writeState', reason: LATER },
+  { module: 'triggers', export: 'CONFIG_FILES', reason: CONFIG },
   { module: 'triggers', export: 'authorizeActor', reason: LATER },
   { module: 'triggers', export: 'claimEvent', reason: LATER },
+  { module: 'triggers', export: 'configEvents', reason: CONFIG },
   { module: 'triggers', export: 'createTriggerWatcher', reason: LATER },
   { module: 'triggers', export: 'eventNotice', reason: LATER },
   { module: 'triggers', export: 'readEvents', reason: LATER },

@@ -959,6 +959,7 @@ module.exports = {
   restoreWork,
   retireWorktree,
   runBranch,
+  runState,
   syncForkBase,
   syncWithBase,
   tryGit,

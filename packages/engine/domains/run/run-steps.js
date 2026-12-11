@@ -1,7 +1,8 @@
 // @ts-check
 // The composition of the run's steps (#177): the machine steps and the machine adapter's operations the modules
 // above the run own (security: `security_rerun`, the dependency check's inputs; releases: `release_version`,
-// `release_notes`, ship, push_main and the release writes; refactor: `refactor_proposals`), listed here so the run
+// `release_notes`, ship, push_main and the release writes; refactor: `refactor_proposals`; probe, #598:
+// `throwaway_copy`, `break_on_purpose`, `probe_report`), listed here so the run
 // (packages/engine/engine/) never requires them. run-composition.js hands this list to the run's step registry
 // (engine/run/step-registry.js) at start (#499: the service, the CLI).
 // A new module-owned step: its module gives its methods (and its adapter's operations) in a file, and this list names
@@ -19,6 +20,7 @@ module.exports = {
       require('../security/security-rerun-step').methods,
       require('../releases/release-steps').methods,
       require('../refactor/refactor-proposals-steps').methods,
+      require('../probe/probe-steps').methods,
     ];
   },
   // the run's plain machine steps: step type → WorkflowRun method (#179)

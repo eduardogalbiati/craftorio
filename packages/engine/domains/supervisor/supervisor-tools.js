@@ -99,6 +99,11 @@ function dedupeField(agents, field) {
   }));
 }
 const dedupeSkills = (agents) => dedupeField(dedupeField(agents, 'skills'), 'model');
+// Nor the gate-text skill (#598: probe.yaml pushed the list over MAX_CHARS again; 31 bundled agents carry it): it
+// shapes how an agent words what a gate shows (#438), not what the agent does; read_workflow has it. Before the empty
+// skills are dropped: an agent with only gate-text reads with no skills.
+const GATE_TEXT = 'gate-text';
+const withoutGateText = (agents) => Object.fromEntries(Object.entries(agents || {}).map(([k, v]) => [k, Array.isArray(v?.skills) ? { ...v, skills: v.skills.filter((s) => s !== GATE_TEXT) } : v]));
 const compactAgents = (agents) => dedupeSkills(withoutToolsWord(dedupeCapabilities(Object.fromEntries(Object.entries(agents || {}).map(([k, v]) => [k, oneSkill(Object.fromEntries(Object.entries(v).filter(([f, x]) => !(f === 'session' && x === 'persistent') && !(f === 'skills' && Array.isArray(x) && !x.length) && !namedByModel(v, f, x)).map(([f, x]) => [f, f === 'capabilities' ? compactCapabilities(x) : x])))])))));
 // Nor the routes its `next` already lists (#285: ci.yaml and revert.yaml together pushed the list over MAX_CHARS
 // again): the roadmap card's station entries (packages/engine/service/areas/workflows.js); a route `next` lacks stays.
@@ -161,6 +166,21 @@ const compactOutputs = (outputs) => Object.fromEntries(Object.entries(outputs ||
 // Nor a tag its `mode` input's values already list (#573: the push_after_merge input on eight workflows pushed the
 // list over MAX_CHARS again; 15 bundled workflows carry `local` and `remote` tags): `inputs.mode.enum` says it.
 const compactTags = (tags, category, name, inputs) => (Array.isArray(tags) ? tags.filter((t) => t !== category && t !== name && !(inputs?.mode?.enum || []).includes(t)) : tags);
+// Nor an input an earlier workflow of the list already gave under the same name (#598: probe.yaml pushed the list over
+// MAX_CHARS again; git_platform, mode, ci, push_after_merge and language repeat across most bundled workflows): it
+// reads `{"as":"<workflow>"}` (that workflow's file without .yaml), only when shorter; an object, as every input is.
+// The agents keep their per-workflow dedupe: a skills or capabilities `as <agent>` names an agent of the same workflow.
+const stem = (file) => String(file || '').replace(/\.ya?ml$/, '');
+const shorter = (value, ref) => (JSON.stringify(ref).length < JSON.stringify(value).length ? ref : value);
+function dedupeInputs(list) {
+  const seen = new Map();
+  return list.map((w) => (w.inputs ? { ...w, inputs: Object.fromEntries(Object.entries(w.inputs).map(([k, v]) => {
+    const key = `${k}=${JSON.stringify(v)}`;
+    if (seen.has(key)) return [k, shorter(v, { as: seen.get(key) })];
+    seen.set(key, stem(w.file));
+    return [k, v];
+  })) } : w));
+}
 // An empty map reads as absent (undefined: JSON.stringify leaves the field out)
 const nonEmpty = (map) => (map && Object.keys(map).length ? map : undefined);
 
@@ -170,7 +190,7 @@ function supervisorTools(ctx) {
   return [
     {
       name: 'list_workflows',
-      description: 'The workflows of the workspace: file, name, description, inputs, agents (provider, model, skills, capabilities) and steps (a next of "self" is the step itself).',
+      description: 'The workflows of the workspace: file, name, description, inputs, agents (provider, model, skills, capabilities) and steps (a next of "self" is the step itself; an input {"as":"<workflow>"} is that earlier workflow\'s same input).',
       inputSchema: obj(),
       // The fields the description names, not the screen's extras (builderProblems alone is a fifth of
       // the payload): the whole list must stay under MAX_CHARS, or clip() cuts the JSON mid-string.
@@ -199,8 +219,9 @@ function supervisorTools(ctx) {
       // pushed them over again): read_workflow has it.
       // Nor an empty outputs map (#438: the gate-text skill on the agents pushed them over again): a workflow with no
       // outputs reads the same without the field.
-      run: () => JSON.stringify(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
-        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutUi(a, 'color', 'display', 'isolated', 'max_context', 'runs_on')), steps: compactSteps(steps) }))),
+      // Nor an input an earlier workflow already gave (#598): `{"as":"<workflow>"}`.
+      run: () => JSON.stringify(dedupeInputs(ctx.listWorkflows().map(({ file, origin, name, version, description, category, tags, inputs, outputs, agents: a, steps }) => (
+        { file, origin, name, version, description, category, tags: compactTags(tags, category, name, inputs), inputs: compactInputs(withoutUi(inputs, 'label', 'label_key', 'help_key', 'options', 'options_key', 'description', 'group', 'show_if', 'project', 'main')), outputs: nonEmpty(compactOutputs(withoutUi(outputs, 'value', 'description'))), agents: compactAgents(withoutGateText(withoutUi(a,'color', 'display', 'isolated', 'max_context', 'runs_on'))), steps: compactSteps(steps) })))),
     },
     {
       name: 'read_workflow',

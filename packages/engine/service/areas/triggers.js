@@ -28,6 +28,7 @@ const issues = require('../../domains/backlog/issues');
 const runPr = require('../../domains/run/run-pr');
 const runs = require('../../domains/run/runs');
 const simulation = require('../../engine/simulation');
+const { gitOut } = require('../common');
 const { withProjectDefaults } = require('../seed-runs');
 const triggers = require('../../domains/triggers');
 
@@ -112,13 +113,20 @@ module.exports = (ctx) => {
     return started;
   }
 
-  // the platform's events of a project (never read under simulation-only)
-  function readerOf(project) {
+  // #598 the project's own config_changed event (local: its settings and CI files at the checkout's HEAD)
+  function configEventsOf(project) {
+    const fingerprint = project.folder && project.exists ? gitOut(project.folder, ['ls-tree', 'HEAD', '--', ...triggers.CONFIG_FILES]) : null;
+    return triggers.configEvents({ fingerprint, stateDir: stateDir(), project: plain(project.id) });
+  }
+
+  // the platform's events of a project (never read under simulation-only), and its local config_changed one
+  function readerOf(project, rules = []) {
     const platform = backlog.platformOf(project);
     const repo = issues.parseRepoUrl(project.repo)?.path;
     return async ({ since }) => {
-      if (simulation.simulationOnly() || !repo) return [];
-      return triggers.readEvents({ platform, repo, since, exec: issues.execCli });
+      const local = rules.some((r) => r.on === 'config_changed') ? configEventsOf(project) : [];
+      if (simulation.simulationOnly() || !repo) return local;
+      return [...local, ...(await triggers.readEvents({ platform, repo, since, exec: issues.execCli }))];
     };
   }
 
@@ -205,7 +213,7 @@ module.exports = (ctx) => {
       if (watchers.get(project.id)?.key === key) continue;
       const watcher = triggers.createTriggerWatcher({
         project: plain(project.id), rules, stateDir: stateDir(), intervalMs, enabled: true,
-        readEvents: readerOf(project),
+        readEvents: readerOf(project, rules),
         authorize: authorizerOf(project),
         startRun: (args) => startTriggeredRun(project, args),
         comment: commenterOf(project),
