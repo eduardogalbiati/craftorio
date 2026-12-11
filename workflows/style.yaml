@@ -14,8 +14,8 @@
 #     (`style: format with the project formatter (#n)`). It fails: the run stops as failed and names the files
 #     (a change of logic is a refactor: the refactor or chore workflow).
 #   - suite: the affected tests, a quick check that nothing broke.
-#   - merged into the local base (merge_blocked on a conflict, you decide), then push_main pushes it (no agent,
-#     #861; fragments/local-merge-pipeline.yaml).
+#   - merged into the local base (merge_blocked on a conflict, you decide), then push_main pushes it when the
+#     project's push_after_merge is on (#573: off by default; no agent, #861; fragments/local-merge-pipeline.yaml).
 # =============================================================================
 apiVersion: craftorio/v1
 kind: Workflow
@@ -23,7 +23,7 @@ kind: Workflow
 metadata:
   name: style
   version: 0.1.0
-  description: "Formatting only, with no agent: the project's formatter, a proof that the diff is formatting only (a change of logic stops the run), the affected tests, then merged into the local base branch and pushed (push main)."
+  description: "Formatting only, with no agent: the project's formatter, a proof that the diff is formatting only (a change of logic stops the run), the affected tests, then merged into the local base branch (pushed only when Push after the merge is on)."
   tags: [style, format, local, worktree]
   category: build
 
@@ -53,6 +53,20 @@ inputs:
     type: string
     default: main
     description: The branch the work starts from and lands on.
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   format_command:
     label: "Format command"
     group: Checks

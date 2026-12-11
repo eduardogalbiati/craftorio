@@ -2,7 +2,8 @@
 # software-development-local-hero: the change lands with `merge: local` (#425: from clean_history, which
 # verify_change or the owner's approval goes to); a merge that fails goes to
 # resolve_merge (the developer rebases and resolves on the run's branch), and merge_blocked asks the
-# owner when that cannot go on. Once merged, push_main pushes the local base (#630; the engine, #861); a push
+# owner when that cannot go on. Once merged, push_main pushes the local base when the project's push_after_merge
+# is on (#630; the engine, #861; #573: off by default, the merge stays local); a push
 # rejected because origin moved goes back to resolve_merge (#370). A step `{ id, fragment: local-merge-pipeline }`
 # gets the body under its id; the step's own keys win (packages/engine/engine/run/load.js, expandFragments).
 # The branch named (#284): run_branch (the worktree's branch, set before resolve_merge, checkout.js ensureRunBranch),
@@ -133,9 +134,12 @@ steps:
   # here (2 rounds, then the owner). A push that did not land for another reason (auth, network, a protected
   # branch: `failed`) ends the run as failed with the reason, never as a plain success. The exception (#861's
   # decision): an origin that is the person's own folder, dirty or diverged there, ends merged locally with the commands.
+  # #573: only when the project turned it on (push_after_merge, one choice for the whole project, "no" by default:
+  # the change stays on the person's computer and the run's end says so).
   push_main:
     type: push_base
     display: Push main
+    push: "{{ inputs.push_after_merge }}"
     transitions:
       # push_rejected_after: the merge error known at the rejection (its `at`). A transition's `set:` only runs when
       # its merge succeeds, so a later merge failure cannot clear push_rejected: resolve_merge's prompt tells the

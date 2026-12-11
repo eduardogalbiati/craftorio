@@ -21,7 +21,10 @@
 //   project, `project.runDefaults`, e.g. Advanced's check command) > the repository's (`repository[kind].inputs`,
 //   .craftorio/project.yaml `kinds`) > what was detected in its files (`detected`, the run defaults) > the
 //   workflow's default; `origins[key]`: run | project | repository | detected | workflow; a value outside the
-//   enum is skipped (the next source is); another kind's values never apply;
+//   enum is skipped (the next source is); another kind's values never apply, except #573 a project-wide
+//   input (`PROJECT_WIDE`, the push after a local merge): only Feature's value (saved, then repository),
+//   for every workflow, also one with no kind; savedKind(kind, key): the kind a value is saved under
+//   (Feature for a project-wide input, whatever tab shows it);
 // - chosen(inputs, defs, project): the inputs worth saving on an item: never a blank one, never one equal
 //   to what is shown anyway; an input the workflow does not declare stays;
 // - toBoolean(k, v), startValue(k, def, v), startNames(defs, given): the start's own rules, which
@@ -42,6 +45,15 @@
     unit_command: (d) => d.test_command,
     e2e_suite: (d) => (d.e2e_tests == null ? undefined : d.e2e_tests === 'off' ? 'skip' : 'run'),
   };
+
+  // #573: one choice for the whole project: these inputs, saved once (under Feature, where Settings shows
+  // them), apply to every workflow that declares them
+  const PROJECT_WIDE = [
+    'push_after_merge',
+  ];
+  const PROJECT_WIDE_KIND = 'feature';
+  // the kind a project parameter is saved under: Feature's for a project-wide one, whatever tab shows it
+  const savedKind = (kind, key) => (PROJECT_WIDE.includes(key) ? PROJECT_WIDE_KIND : kind);
 
   const given = (v) => v !== undefined && v !== null;
   const blank = (v) => !given(v) || (typeof v === 'string' && !v.trim());
@@ -99,12 +111,16 @@
     const origins = {};
     const mine = kind ? own(project?.workflowInputs, kind) : undefined;
     const repo = kind ? own(own(repository, kind), 'inputs') : undefined;
+    const shared = own(project?.workflowInputs, PROJECT_WIDE_KIND);
+    const sharedRepo = own(own(repository, PROJECT_WIDE_KIND), 'inputs');
     for (const [k, def] of Object.entries(workflow?.inputs || {})) {
       if (def?.project !== true) continue;
+      // #573: a project-wide input reads only the value saved under Feature (the project's, then the repository's)
+      const wide = PROJECT_WIDE.includes(k);
       const picks = [
         ['run', blank(own(run, k)) ? undefined : run[k]],
-        ['project', taken(def, own(mine, k)) ?? taken(def, own(project?.runDefaults, k))],
-        ['repository', taken(def, own(repo, k))],
+        ['project', taken(def, own(wide ? shared : mine, k)) ?? taken(def, own(project?.runDefaults, k))],
+        ['repository', taken(def, own(wide ? sharedRepo : repo, k))],
         ['detected', projectValue(k, def, detected)],
         ['workflow', def.default],
       ];
@@ -198,6 +214,7 @@
     resolveProjectInputs,
     resolveRunInputs,
     sameValue,
+    savedKind,
     shownDefault,
     startNames,
     startValue,

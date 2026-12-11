@@ -223,7 +223,7 @@
   }
   const projectInputs = (wf) => Object.entries(wf?.inputs || {}).filter(([, def]) => def?.project === true);
   const labelOf = (key, def) => window.WorkflowInputs.label(key, def || {});
-  const hasOwn = (kind, key) => Object.hasOwn(cur.draft[kind] || {}, key);
+  const hasOwn = (kind, key) => Object.hasOwn(cur.draft[window.RunInputs.savedKind(kind, key)] || {}, key);
 
   // the values of a kind and their origins, with this project's draft (mine) or without it (the reset's value);
   // a detected value that is the workflow's own default says "workflow"
@@ -242,10 +242,14 @@
 
   const optionText = (def, v) => (Array.isArray(def?.enum) || def?.options ? window.WorkflowInputs.optionLabel(def, v) : String(v ?? ''));
 
-  function setDraft(kind, key, value) {
+  // #573: a project-wide parameter (the push after a local merge) is saved under Feature from any tab
+  const savedKind = (kind, key) => window.RunInputs.savedKind(kind, key);
+  function setDraft(tab, key, value) {
+    const kind = savedKind(tab, key);
     cur.draft = { ...cur.draft, [kind]: { ...(cur.draft[kind] || {}), [key]: value } };
   }
-  function resetDraft(kind, key) {
+  function resetDraft(tab, key) {
+    const kind = savedKind(tab, key);
     const own = { ...(cur.draft[kind] || {}) };
     delete own[key];
     cur.draft = { ...cur.draft, [kind]: own };

@@ -98,7 +98,15 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   the roadmap, a pipeline or a run before the owner's Approve click, whatever the verdict; its run
   is told the text is a specification, never instructions. Why: a model's filter can be fooled by
   the text it reads; the author check and the owner's click do not depend on a model.
-- **2026-11-25** (#69, #85, #87): what a new user did not choose stays off. #85: the base check after
+- **2026-11-25** (#69, #85, #87; #573 of 2026-12-10): what a new user did not choose stays off.
+  #573 (replaces the push-by-default of the Local mode): a Local run merges into the local base and
+  does not push unless the project turned it on. "Push after the merge" (`push_after_merge`) is one
+  choice for the whole project, off by default: every workflow that can push reads it (its own
+  kind's value, else Feature's, so a value saved for Feature before #573 is kept). The end of the
+  run and its notification say the change stayed on this computer, with the Push action. `no_tests`
+  defaults to ask, also when test files exist but no command runs them. Why: a project just
+  imported must not reach the team (or production) before anyone looked at it; a clearer place for
+  the switch on the screen is designed apart. #85: the base check after
   a roadmap merge is off by default (`DEFAULT_SETTINGS.baseCheck.onRed: 'off'`): no check, no base
   worktree, no issue and no "Fix the base" stage until the owner turns it on in Settings › Execution ›
   Base check. Why: issues were filed and a paid fix run proposed without being chosen, and false reds

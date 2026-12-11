@@ -2,10 +2,14 @@
 // The output of a Local run's push_main (`type: push_base`, run/machine-steps.js runPushBaseStep, #861), plain
 // functions (not WorkflowRun methods: the push_base tests run runPushBaseStep on a run without them):
 // - keepsMergeLocal(step, ctx): `push` on the step (a template) says "no": the local base stays unpushed, the run
-//   ends merged and the owner pushes it when they want (feature.yaml push_after_merge);
-// - keptLocal(run, step, output): records that choice (ctx.local_push, an action.executed and an info log);
+//   ends merged and the owner pushes it when they want. #573: fragments/local-merge-pipeline.yaml's push_main
+//   reads the project's push_after_merge in every workflow that can push, "no" by default; a step with no `push`
+//   (a hand-written workflow) still pushes;
+// - keptLocal(run, step, output): records that choice (ctx.local_push, an action.executed and an info log); a
+//   repository with no origin (#73, the machine's git) says so instead, with `no_remote`;
 // - pushOutput(r, base, rebasedOnto, out): the step's output from pushBase's result `r` (domains/local/local-push.js):
-//   pushed, summary (with the commands to run by hand, #861), reason, rejected; #370 `rebased_onto` and "<base> had
+//   pushed, summary (with the commands to run by hand, #861), reason, rejected; #573 `no_remote` (no origin) and
+//   `on_remote` (nothing to push, origin already has it), which the notification tells apart; #370 `rebased_onto` and "<base> had
 //   moved: rebased onto <sha> and pushed" once the push after a rejection lands;
 // - pushRejected(run, wt, output) (#370): origin/<base> moved, the push was rejected: the local base goes back on the
 //   fetched origin/<base> (the machine adapter's rewindBase → base-update.js rewindToOrigin) and the output gets
@@ -17,13 +21,24 @@
 
 const path = require('path');
 const { render } = require('./templates');
-const { mergeClosingIssues } = require('./closing-issues');
+const {
+  mergeClosingIssues,
+  runOrigin,
+} = require('./closing-issues');
+
+const NO_REMOTE_SAID = 'Merged locally, this project has no remote.';
 
 /** @param {any} step @param {any} ctx */
 const keepsMergeLocal = (step, ctx) => step.push !== undefined && /^(no|false|off)$/i.test(render(String(step.push), ctx).trim());
 
+/** #573: the repository has no origin (#73), read with the machine's git; a machine without git: false
+ * @param {any} run @returns {Promise<boolean>} */
+const lacksOrigin = async (run) => typeof run.machine?.git === 'function' && !(await runOrigin(run));
+
 /** @param {any} run @param {any} step @param {any} output */
-function keptLocal(run, step, output) {
+async function keptLocal(run, step, output) {
+  // #73: a project with no remote has nothing to send: said so, not "kept local" with a Push it cannot use
+  if (await lacksOrigin(run)) output = { ...output, summary: NO_REMOTE_SAID, reason: NO_REMOTE_SAID, no_remote: true };
   run.ctx.local_push = { pushed: false, target: null, how: null, reason: output.reason };
   run.emitEvent('action.executed', { command: 'push: local base', skipped: true, output: output.summary });
   run.emitEvent('log', { level: 'info', kind: 'push_base', step_id: step.id, message: output.summary });
@@ -41,13 +56,14 @@ function pushOutput(r, base, rebasedOnto, out) {
   const where = r.target ? ` to ${r.target}` : '';
   const pushedSaid = `${r.how === 'fast-forward' ? 'Fast-forwarded' : 'Pushed'} ${n} commit${n === 1 ? '' : 's'} of ${base}${where}.`;
   const landed = rebasedOnto ? `${base} had moved: rebased onto ${rebasedOnto.slice(0, 8)} and pushed. ${pushedSaid}` : pushedSaid;
-  const said = r.noRemote ? 'Merged locally, this project has no remote.' : r.pushed ? landed
+  const onRemote = !r.noRemote && !r.pushed && !r.reason && !n;
+  const said = r.noRemote ? NO_REMOTE_SAID : r.pushed ? landed
     : r.reason || (n ? `Nothing pushed${where}.` : `Nothing to push: origin/${base} already has the local ${base}.`);
   const commands = r.commands || [];
   // the run's summary carries the commands once; the reason stays short (the chat shows each log line apart)
   const summary = commands.length ? `${said}\nTo bring the commits over:\n${commands.join('\n')}` : said;
   const reason = r.noRemote ? said : r.reason || said;
-  return out(!!r.pushed, summary, { target: r.target || null, how: r.how || null, reason, commands, rejected: !!r.rejected, issues: r.issues || [], ...(r.pushed && rebasedOnto ? { rebased_onto: rebasedOnto } : {}) });
+  return out(!!r.pushed, summary, { target: r.target || null, how: r.how || null, reason, commands, rejected: !!r.rejected, issues: r.issues || [], ...(r.noRemote ? { no_remote: true } : {}), ...(onRemote ? { on_remote: true } : {}), ...(r.pushed && rebasedOnto ? { rebased_onto: rebasedOnto } : {}) });
 }
 
 /** @param {any} run @param {{ repo: string, base: string }} wt @param {any} output */

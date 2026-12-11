@@ -33,6 +33,9 @@
 // - #267 resolveProjectInputs({ workflow, kind, repository, detected, project, run }) → { values, origins }:
 //   the `project: true` inputs (Settings › Workflow parameters): the run > this project's `workflowInputs[kind]`
 //   > the repository's kinds > the detected run defaults > the workflow; the rule lives in run-inputs.js too.
+//   #573: push_after_merge is one choice for the whole project: every workflow that can push reads
+//   its own kind's value, else Feature's (a value saved for Feature before #573 is kept), else the
+//   workflow's default "no" (the local merge is not pushed).
 // - savedProfile(root, projectId): the last ways-of-working analysis' profile (the seed's model
 //   answer under <workspace>/architecture), or null.
 // Where each input's project value comes from: docs/readme/040-workflows.md (Project run defaults).

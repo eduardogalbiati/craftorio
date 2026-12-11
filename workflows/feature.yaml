@@ -166,7 +166,7 @@ kind: Workflow
 metadata:
   name: feature
   version: 0.3.0
-  description: "Tests first: the test writer writes the acceptance tests from the issue before any code, the developer implements until they pass (never editing them), then review, the suite, build and verification. Code first: the developer writes the code and its unit tests first, the test writer the acceptance tests after it. Local mode: the local merge, then push main. Remote mode: a pull request and its CI. Fork + PR mode: a pull request from your fork to the original."
+  description: "Tests first: the test writer writes the acceptance tests from the issue before any code, the developer implements until they pass (never editing them), then review, the suite, build and verification. Code first: the developer writes the code and its unit tests first, the test writer the acceptance tests after it. Local mode: the local merge, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Fork + PR mode: a pull request from your fork to the original."
   tags: [dev, review, test, tests-first, tdd, build, local, remote, worktree]
   # Dashboard category: plan (Plan & Design), build (Code & Build) or monitor (Monitor & Improve).
   category: build
@@ -257,19 +257,21 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
   # Local mode: whether the run pushes the local base once merged (push_main). No: the change lands in the
   # local base and stays there; the owner pushes when they want (owner, 2026-12-03, for Craftorio).
+  # #573 (owner, 2026-12-10): "no" by default, and one choice for the whole project: every workflow that can push
+  # declares it and reads the value saved here (packages/shared/run-inputs.js PROJECT_WIDE).
   push_after_merge:
     label: "Push after the merge"
     group: How it runs
     project: true
     type: string
     enum: ["yes", "no"]
-    default: "yes"
+    default: "no"
     options: { "yes": "Push the local base", "no": "Keep it local" }
     show_if: "mode == 'local'"
-    description: "Local mode: once the change is merged into the local base, push it (yes) or keep it local for you to push when you want (no)."
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   # #184: what the project's CI runs on (the project's run default: the triggers of its CI files, else Ways of
   # working); none or release: a Remote / Fork + PR run opens the pull request with no CI wait (pr_open)
   ci:
@@ -526,16 +528,17 @@ inputs:
     project: true
     options: { ask: Ask, continue: Continue }
     description: "When the suite still fails but every failing test is outside the change (its test file reaches no changed file, passes alone, or fails or hangs on the base too). Ask: the test_failed gate waits for you, as for any red suite. Continue: the run goes on to the build and the merge, reported as not tested green. A failure in the change always asks."
-  # #71: the owner's policy for a project with no test command and no test file
+  # #71: the owner's policy for a project with no test command and no test file; #573: ask by default, also for
+  # test files with no known command to run them
   no_tests:
     type: string
     enum: [continue, ask]
-    default: continue
+    default: ask
     label: A project with no tests
     group: Tests
     project: true
     options: { continue: Continue, ask: Ask }
-    description: "When the project has no test command and no test file. Continue: the run goes on to the build, reported as not tested because the project has no tests. Ask: the test_failed gate waits for you. A project with test files and no known command goes on to the build, reported as not tested: no test command."
+    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the test_failed gate waits for you, nothing having been tested. Continue: the run goes on to the build, reported as not tested (the project has no tests, or no test command)."
   # #148: the light path (packages/engine/engine/light-path.js, the `light_path` filter). Named route, not
   # path: an input named like /path|dir/ is filled with the project folder and drawn as a folder picker
   route:
@@ -2576,7 +2579,7 @@ steps:
   # preexisting_failures, or the step's own rerun of the failing files on the base, #211) never
   # count. A suite that cannot run (its command not found) goes to test_failed; a project with no
   # tests (#71, `not_run`) goes on to the build unless `no_tests: ask`; test files with no command
-  # found (#81, `not_run` + `no_command`) always go on to the build. No timeout: it comes from the
+  # found (#81, `not_run` + `no_command`) too (#573: `ask` is the default, both stop at test_failed). No timeout: it comes from the
   # project's recent suite durations (#210).
   # scope affected (#212, #304): each round runs the test files the change reaches (import graph since
   # the base, plus the files that failed before). #521: they are the run's gate, no whole suite follows;
@@ -2611,11 +2614,12 @@ steps:
         goto: build
         set: { tested: "" }
       # #81: test files but no test runner (a plain HTML site, a Markdown-only repository): a known gap,
-      # not a gate; the build and the verification run, the change reported as not tested: no test command
-      - when: "output.status == 'not_run' and output.no_command and (inputs | light_path(vars))"
+      # not a gate; the build and the verification run, the change reported as not tested: no test command.
+      # #573: unless `no_tests: ask` (the default): nothing was tested, test_failed asks
+      - when: "output.status == 'not_run' and output.no_command and inputs.no_tests != 'ask' and (inputs | light_path(vars))"
         goto: verify_change
         set: { tested: "no test command" }
-      - when: "output.status == 'not_run' and output.no_command"
+      - when: "output.status == 'not_run' and output.no_command and inputs.no_tests != 'ask'"
         goto: build
         set: { tested: "no test command" }
       # #71: a project with no tests is not a failure (no E2E scenario either: it would be a test file)
@@ -2807,6 +2811,7 @@ steps:
     summary: |
       {% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_could_not_run', { reason: steps.suite.output.reason | one_line(160) }) %}The project's test suite could not run: {{ steps.suite.output.reason | one_line(160) }}{% endfilter %}
       {% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_tests') %}The suite was not run: the project has no tests.{% endfilter %}
+      {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_command') %}The suite was not run: no known command runs the project's test files, so nothing was tested.{% endfilter %}
       {% elif previous_step == 'suite' %}{% filter translated('engine.test_failed_suite_red', { rounds: steps.suite.visits, count: steps.suite.output.failures | length }) %}The test suite still fails after {{ steps.suite.visits }} round(s): {{ steps.suite.output.failures | length }} failing test(s) of this run.{% endfilter %}
       {{ steps.suite.output | suite_lines }}
       {% elif previous_step == 'heal' %}{% filter translated('engine.test_failed_heal_blocked', { summary: steps.heal.output.summary | one_line(160) }) %}The E2E healer could not run the scenarios: {{ steps.heal.output.summary | one_line(160) }}{% endfilter %}
@@ -2816,16 +2821,17 @@ steps:
       {% else %}{% filter translated('engine.test_failed_tests_red') %}Tests still fail after 3 rounds of fixes.{% endfilter %}
       - {{ steps.test.output.failure_report | one_line(120) }}
       {% endif %}
-    recommend: "{% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}stop: {% filter translated('engine.test_failed_recommend_blocked') %}set the workflow's test_command input, then resume the run.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_tests') %}only the owner answers (they set no_tests to ask). The project has no tests, so nothing was tested.{% endfilter %}{% else %}stop: {% filter translated('engine.test_failed_recommend_red') %}the change is not tested green; look at the failures, then resume the run.{% endfilter %}{% endif %}"
+    recommend: "{% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}stop: {% filter translated('engine.test_failed_recommend_blocked') %}set the workflow's test_command input, then resume the run.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_tests') %}only the owner answers (they set no_tests to ask). The project has no tests, so nothing was tested.{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_recommend_no_command') %}only the owner answers (they set no_tests to ask). No known command runs the project's test files, so nothing was tested.{% endfilter %}{% else %}stop: {% filter translated('engine.test_failed_recommend_red') %}the change is not tested green; look at the failures, then resume the run.{% endfilter %}{% endif %}"
     # named choices (#223), like build_failed: the same two answers as an Approve / Reject gate
     choices:
-      - { id: continue, label: "Continue to the build anyway", label_key: engine.test_failed_continue, help: "The build and the verification run; the change is reported as {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}not tested: the project has no tests{% else %}not tested green{% endif %}.", help_key: "engine.test_failed_continue_help{% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}_no_tests{% endif %}" }
+      - { id: continue, label: "Continue to the build anyway", label_key: engine.test_failed_continue, help: "The build and the verification run; the change is reported as {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}not tested: the project has no tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}not tested: no test command{% else %}not tested green{% endif %}.", help_key: "engine.test_failed_continue_help{% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}_no_tests{% elif steps.suite.output.status == 'not_run' and previous_step not in ['test', 'e2e', 'heal'] %}{{ '_no_command' }}{% endif %}" }
       - { id: stop,     label: "Stop the run", label_key: engine.test_failed_stop, help: "Ends the run as failed; nothing is merged and its branch keeps the work to resume it.", help_key: engine.test_failed_stop_help }
     message: |
       {% if steps.suite.output.status == 'blocked' and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_could_not_run', { reason: steps.suite.output.reason }) %}The project's test suite could not run:
       {{ steps.suite.output.reason }}{% endfilter %}
       {% filter translated('engine.test_failed_set_command') %}Set the workflow's `test_command` input (e.g. npm test) when the project's files do not give it.{% endfilter %}
       {% elif steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_tests_ask') %}The suite was not run: the project has no tests, so nothing was tested (the input `no_tests: ask` asks you before the run goes on).{% endfilter %}
+      {% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_no_command_ask') %}The suite was not run: the project has test files but no known command to run them, so nothing was tested (the input `no_tests: ask` asks you before the run goes on). Set the workflow's `test_command` input to run them.{% endfilter %}
       {% elif previous_step == 'suite' %}{% filter translated('engine.test_failed_suite_details', { count: steps.suite.visits }) %}The project's test suite still fails after {{ steps.suite.visits }} round(s):{% endfilter %}
       {{ steps.suite.output | suite_failures }}
       {% elif previous_step == 'heal' or previous_step == 'e2e' %}{% filter translated('engine.test_failed_e2e_details', { count: steps.heal.visits or 0 }) %}The issue's E2E scenarios (and the @smoke journeys) are not green after {{ steps.heal.visits or 0 }} healing round(s):{% endfilter %}
@@ -2835,7 +2841,7 @@ steps:
       {{ steps.test.output.failure_report }}
       {% endif %}
       {{ tests_plan | tests_plan_text(tests_plan_items) }}
-      {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_tests') %}Continue to the build anyway: the change is reported as not tested: the project has no tests. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% else %}{% filter translated('engine.test_failed_answers') %}Continue to the build anyway: the change is reported as not tested green. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% endif %}
+      {% if steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_tests') %}Continue to the build anyway: the change is reported as not tested: the project has no tests. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% elif steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] %}{% filter translated('engine.test_failed_answers_no_command') %}Continue to the build anyway: the change is reported as not tested: no test command. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% else %}{% filter translated('engine.test_failed_answers') %}Continue to the build anyway: the change is reported as not tested green. Stop the run: the run ends as failed (its branch keeps the work to resume it).{% endfilter %}{% endif %}
     transitions:
       # #81: a suite with test files but no test command, resumed at this gate: never "no tests"
       - when: "choice == 'continue' and steps.suite.output.status == 'not_run' and steps.suite.output.no_command and previous_step not in ['test', 'e2e', 'heal'] and (inputs | light_path(vars))"
@@ -3352,10 +3358,9 @@ steps:
 # -----------------------------------------------------------------------------
 # What the run hands to the next one when it finishes (#134): `then` at start, or a gate choice's.
   # #630 (closes #617): Local mode's last step pushes the local base (the project auto-push is gone);
-  # #861: the engine pushes it (type: push_base in the fragment), no agent
+  # #861: the engine pushes it (type: push_base in the fragment), no agent; #573: only when push_after_merge is on
   - id: push_main
     fragment: local-merge-pipeline
-    push: "{{ inputs.push_after_merge }}"
 
   # ============================ REMOTE MODE ==================================
   # #630: the pull request, its CI and the team's merge (fragments/pr-pipeline.yaml)

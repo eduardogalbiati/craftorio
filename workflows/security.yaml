@@ -53,7 +53,7 @@ kind: Workflow
 metadata:
   name: security
   version: 0.1.0
-  description: "Fixes a security finding (a dependency, a code finding, a leaked secret, a malicious package) and proves it with the tool that found it plus the dependency scanners. A major upgrade is tried apart and you decide; a leaked secret stops at the rotation and history gates. Local mode: merged and pushed. Remote mode: a pull request and its CI. Suggests a patch release."
+  description: "Fixes a security finding (a dependency, a code finding, a leaked secret, a malicious package) and proves it with the tool that found it plus the dependency scanners. A major upgrade is tried apart and you decide; a leaked secret stops at the rotation and history gates. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Suggests a patch release."
   tags: [security, fix, review, test, local, remote, worktree]
   category: build
 
@@ -89,7 +89,22 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    show_if: "mode == 'local'"
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   # #184: what the project's CI runs on (the project's run default: the triggers of its CI files, else Ways of
   # working); none or release: a Remote / Fork + PR run opens the pull request with no CI wait (pr_open)
   ci:
@@ -134,10 +149,10 @@ inputs:
   no_tests:
     type: string
     enum: [continue, ask]
-    default: continue
+    default: ask
     label: A project with no tests
     options: { continue: Continue, ask: Ask }
-    description: "When the project has no test command and no test file. Continue: the run goes on, reported as not tested. Ask: the verify_failed gate waits for you."
+    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on to the verification, reported as not tested (the project has no tests, or no test command)."
   # the finding's data (security-workflow.js runInputsOf); a secret's value is never an input
   tool:
     label: "Tool"
@@ -833,19 +848,20 @@ steps:
     fragment: dev-pipeline
     command: "{{ inputs.test_command }}"
     transitions:
-      - when: "(output.status == 'pass' or (output.status == 'not_run' and (output.no_command or inputs.no_tests != 'ask'))) and inputs.kind == 'secret'"
+      # #573: no tests, or test files with no known command, go on only with no_tests: continue (ask is the default)
+      - when: "(output.status == 'pass' or (output.status == 'not_run' and inputs.no_tests != 'ask')) and inputs.kind == 'secret'"
         goto: rotation_gate
         set: { tested: "{{ '' if output.status == 'pass' else ('no test command' if output.no_command else 'no tests') }}" }
-      - when: "(output.status == 'pass' or (output.status == 'not_run' and (output.no_command or inputs.no_tests != 'ask'))) and inputs.mode != 'local' and inputs.ci != 'pr+release' and (worktree_dir | commits_ahead(inputs.base_branch)) == 0"
+      - when: "(output.status == 'pass' or (output.status == 'not_run' and inputs.no_tests != 'ask')) and inputs.mode != 'local' and inputs.ci != 'pr+release' and (worktree_dir | commits_ahead(inputs.base_branch)) == 0"
         goto: end
         message: "Nothing to merge (already on {{ inputs.base_branch }}): the run's branch has no commit ahead of it."
-      - when: "(output.status == 'pass' or (output.status == 'not_run' and (output.no_command or inputs.no_tests != 'ask'))) and inputs.mode != 'local' and inputs.ci != 'pr+release'"
+      - when: "(output.status == 'pass' or (output.status == 'not_run' and inputs.no_tests != 'ask')) and inputs.mode != 'local' and inputs.ci != 'pr+release'"
         goto: pr_open
         set: { tested: "{{ '' if output.status == 'pass' else ('no test command' if output.no_command else 'no tests') }}" }
-      - when: "(output.status == 'pass' or (output.status == 'not_run' and (output.no_command or inputs.no_tests != 'ask'))) and inputs.mode != 'local'"
+      - when: "(output.status == 'pass' or (output.status == 'not_run' and inputs.no_tests != 'ask')) and inputs.mode != 'local'"
         goto: ci
         set: { tested: "{{ '' if output.status == 'pass' else ('no test command' if output.no_command else 'no tests') }}" }
-      - when: "output.status == 'pass' or (output.status == 'not_run' and (output.no_command or inputs.no_tests != 'ask'))"
+      - when: "output.status == 'pass' or (output.status == 'not_run' and inputs.no_tests != 'ask')"
         merge: local
         goto: push_main
         on_error: resolve_merge

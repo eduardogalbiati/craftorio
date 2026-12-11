@@ -66,7 +66,10 @@ const {
   parsePrReview,
   readManifest,
 } = require('./project-manifest');
-const { fits } = require('@craftorio/shared/run-inputs');
+const {
+  fits,
+  savedKind,
+} = require('@craftorio/shared/run-inputs');
 // #98: a plain folder's import (a new repository from a copy of its files) and its size limit
 const {
   commitFolderFiles,
@@ -575,20 +578,21 @@ function cleanParamValue(def, v) {
 
 // #267: the project's own workflow parameters, { <kind>: { <input>: value } }, cleaned against `workflows`
 // ({ <kind>: { inputs } }, each kind's workflow): only its `project: true` inputs, values inside their enum;
-// a kind without a workflow is dropped; nothing left: null
+// a kind without a workflow is dropped; nothing left: null. #573: a project-wide input given under another kind
+// is saved under Feature's (savedKind), unless Feature's own value is given too
 function cleanWorkflowInputs(value, workflows) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const out = {};
   for (const [kind, given] of Object.entries(value)) {
     const defs = workflows?.[kind]?.inputs;
     if (!defs || !given || typeof given !== 'object' || Array.isArray(given)) continue;
-    const kept = {};
     for (const [k, v] of Object.entries(given)) {
       if (defs[k]?.project !== true) continue;
+      const target = savedKind(kind, k);
+      if (target !== kind &&Object.hasOwn(value[target] || {}, k)) continue;
       const clean = cleanParamValue(defs[k], v);
-      if (clean !== undefined) kept[k] = clean;
+      if (clean !== undefined) out[target] = { ...out[target], [k]: clean };
     }
-    if (Object.keys(kept).length) out[kind] = kept;
   }
   return Object.keys(out).length ? out : null;
 }

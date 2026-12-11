@@ -17,6 +17,7 @@
 // packages/engine/service/areas/interface-language.js); what they quote (titles, messages, commands) is not translated.
 // #417: the notification center keeps one item per run (isRunLifecycle marks the notices that update it), and a
 // finished roadmap's notice (roadmapFinishedNotice) is translated too and opens the Roadmap.
+// #573: a run that merged into the local base says whether it was pushed or stayed on this computer (mergedNotice).
 
 const { t } = require('@craftorio/shared/i18n');
 
@@ -69,7 +70,7 @@ function runNotice(ev, run = {}, { gateLink } = {}) {
     }
     case 'workflow.finished': {
       const label = STATUS_LABEL[ev.status] || ev.status;
-      const ok = ev.status === 'success' ? (ev.summary?.local_merge ? t('notify.merged_locally', { base: ev.summary.local_merge.base }) : '') : ev.error;
+      const ok = ev.status === 'success' ? mergedNotice(ev.summary) : ev.error;
       const status = STATUS_LABEL[ev.status] ? t(`notify.status.${label}`) : label;
       return lifecycle(notice(ev.status === 'success' ? 'succeeded' : label, t('notify.run_finished', { status, name: name() }), ok));
     }
@@ -86,6 +87,19 @@ function runNotice(ev, run = {}, { gateLink } = {}) {
     default:
       return accountNotice(ev, notice, name);
   }
+}
+
+// #573: a Local run's end says where its change is: pushed (push_main's output `pushed`), or kept on this
+// computer with the Push action to send it; a project with no remote (`no_remote`): merged, nowhere to send it;
+// origin already had it (`on_remote`): as pushed; a workflow with no push_main step: merged locally, not pushed yet
+function mergedNotice(summary) {
+  const merge = summary?.local_merge;
+  if (!merge) return '';
+  const out = summary.steps?.push_main?.output;
+  if (out?.no_remote) return t('notify.merged_no_remote', { base: merge.base });
+  if (out?.pushed === true || out?.on_remote) return t('notify.merged_pushed', { base: merge.base });
+  if (out?.pushed === false) return t('notify.kept_local', { base: merge.base });
+  return t('notify.merged_locally', { base: merge.base });
 }
 
 // #312: an account hit its usage limit and the turn moved to the provider's next account; or none is left

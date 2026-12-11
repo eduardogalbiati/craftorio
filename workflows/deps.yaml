@@ -30,7 +30,7 @@ kind: Workflow
 metadata:
   name: deps
   version: 0.1.0
-  description: "Updates a dependency or build tool (or a group's outdated ones) with its lockfile, then proves it: dependency guard, install, build, whole suite, secret scan. A breaking major gets developer rounds with the changelog, then your decision. Local: merged and pushed; Remote: a pull request whose CI builds every platform."
+  description: "Updates a dependency or build tool (or a group's outdated ones) with its lockfile, then proves it: dependency guard, install, build, whole suite, secret scan. A breaking major gets developer rounds with the changelog, then your decision. Local: merged, pushed only when Push after the merge is on; Remote: a pull request whose CI builds every platform."
   tags: [deps, build, local, remote, worktree]
   category: build
 
@@ -94,7 +94,22 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    show_if: "mode == 'local'"
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   # #184: a project whose CI does not run on pull requests gets the pull request with no CI wait (pr_open)
   ci:
     label: "CI on pull requests"

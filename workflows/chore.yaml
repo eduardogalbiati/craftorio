@@ -22,7 +22,7 @@ kind: Workflow
 metadata:
   name: chore
   version: 0.1.0
-  description: "Small maintenance with few steps and a cheap model: develop, the rule checks, a review only when production code changes, the test suite. Local mode: merged into the local base branch, then pushed (push main). Remote mode: a pull request and its CI."
+  description: "Small maintenance with few steps and a cheap model: develop, the rule checks, a review only when production code changes, the test suite. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI."
   tags: [chore, maintenance, local, remote, worktree]
   category: build
 
@@ -60,7 +60,22 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    show_if: "mode == 'local'"
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   # #184: what the project's CI runs on; none or release: a Remote / Fork + PR run opens the pull request with no CI wait (pr_open)
   ci:
     label: "CI on pull requests"
@@ -144,12 +159,12 @@ inputs:
   no_tests:
     type: string
     enum: [continue, ask]
-    default: continue
+    default: ask
     label: A project with no tests
     group: Tests
     project: true
     options: { continue: Continue, ask: Ask }
-    description: "When the project has no test command and no test file. Continue: the run goes on, reported as not tested because the project has no tests. Ask: the verify_failed gate waits for you."
+    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on to the verification, reported as not tested (the project has no tests, or no test command)."
 
 providers:
   claude:
@@ -351,7 +366,8 @@ steps:
     transitions:
       - when: "output.status == 'fail' and output.failure_kind == 'environment'"
         goto: check_environment
-      - when: "output.status == 'blocked' or (output.status == 'not_run' and not output.no_command and inputs.no_tests == 'ask')"
+      # #573: no tests, or test files with no known command, ask by default (no_tests: ask)
+      - when: "output.status == 'blocked' or (output.status == 'not_run' and inputs.no_tests == 'ask')"
         goto: verify_failed
       - when: "output.status not in ['pass', 'not_run']"
         goto: develop

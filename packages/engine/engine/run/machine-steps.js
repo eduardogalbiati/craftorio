@@ -542,7 +542,7 @@ const methods = {
       this.emitEvent('action.executed', { command: 'push: local base', skipped: true, output: output.summary });
       return output;
     }
-    if (keepsMergeLocal(step, this.ctx)) return keptLocal(this, step, out(false, `Merged into the local ${wt.base}, not pushed (push after the merge: no): push it when you want.`));
+    if (keepsMergeLocal(step, this.ctx)) return keptLocal(this, step, out(false, `Merged into the local ${wt.base} on this computer, not pushed: the change was not sent to the remote (Push after the merge is off). Send it with Push in the Backlog when you want.`));
     let output;
     let noRemote = false;
     // #370: the origin/<base> commit an earlier visit's rejected push rebased the run onto (resolve_merge)

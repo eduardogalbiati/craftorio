@@ -28,7 +28,8 @@ const { MANIFEST_FILE } = require('../project/project-manifest');
 
 const CRAFTORIO_DIR = path.posix.dirname(MANIFEST_FILE);
 
-// #630 (spec R6): local merges into the local base and pushes main as the workflow's last step;
+// #630 (spec R6): local merges into the local base and pushes main as the workflow's last step (#573: only
+// when the project's push_after_merge is on);
 // remote opens a pull request. ci: what the CI runs on. tests: E2E first when the project has an E2E suite.
 // The values and their labels: the onboarding's profile (packages/shared/onboarding-model.js).
 const MODES = PROFILE.mode;
@@ -243,7 +244,12 @@ const STACK_INPUTS = {
   parent_branch: { label: 'Parent branch', type: 'string', default: '', description: 'The branch of the previous roadmap stage this run stacks on: the run starts from it and its pull request targets it. Empty: the base branch.' },
   parent_pr: { label: 'Parent pull request', type: 'string', default: '', description: 'The URL of the pull request this one builds on: the run follows its new commits and, once it merged, moves its pull request\'s base to the base branch.' },
 };
-const modeInputs = (s) => (s.mode === 'fork' ? FORK_INPUTS : s.mode === 'local' ? {} : STACK_INPUTS);
+// #573 Local: push_main pushes the local base only when the project turned it on (one choice for the whole
+// project, saved under Feature, packages/shared/run-inputs.js PROJECT_WIDE; "no" by default)
+const LOCAL_INPUTS = {
+  push_after_merge: { label: 'Push after the merge', label_key: 'workflow_texts.feature_push_after_merge_label', help_key: 'workflow_texts.feature_push_after_merge_desc', options_key: 'workflow_texts.feature_push_after_merge_opt', group: 'How it runs', project: true, type: 'string', enum: ['yes', 'no'], default: 'no', options: { yes: 'Push the local base', no: 'Keep it local' }, description: 'Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default).' },
+};
+const modeInputs = (s) => (s.mode === 'fork' ? FORK_INPUTS : s.mode === 'local' ? LOCAL_INPUTS : STACK_INPUTS);
 const withE2e = (s) => s.tests === 'unit+e2e' && !!s.e2eCommand;
 
 // the project's E2E command as a step, after the unit suite (#630: tests unit+e2e)
@@ -318,7 +324,7 @@ function changeAgents(s, facts, order) {
 }
 
 const landsText = (s) => (s.mode === 'local'
-  ? 'then merges it into the local base branch and pushes it (push_main). No pull request.'
+  ? 'then merges it into the local base branch, pushed only when Push after the merge is on (push_main). No pull request.'
   : s.mode === 'fork'
     ? `then pushes it to your fork and opens a pull request against the original${s.ci === 'pr+release' ? ', waits for its CI' : ''}; the maintainers merge it.`
     : `then opens a pull request${s.ci === 'pr+release' ? ' and waits for its CI' : ''}; the team merges it.`);

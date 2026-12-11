@@ -28,7 +28,7 @@ metadata:
   name: sync-fork
   version: 0.1.0
   # kept short: list_workflows (the supervisor's tool) must stay under its MAX_CHARS
-  description: "Merges the original's base branch (upstream) into a fork, keeping the fork's commits; the developer resolves conflicts, then the suite runs and you approve. Local: merged and pushed to your fork. Remote: a pull request on your fork. Never pushes to the original."
+  description: "Merges the original's base branch (upstream) into a fork, keeping the fork's commits; the developer resolves conflicts, then the suite runs and you approve. Local: merged, pushed to your fork only when Push after the merge is on. Remote: a pull request on your fork. Never pushes to the original."
   tags: [fork, sync, merge, local, remote, worktree]
   category: build
 
@@ -49,7 +49,22 @@ inputs:
     enum: [local, remote]
     default: local
     options: { local: "Local", remote: "Remote (pull request)" }
-    description: "Local: merged into the local base branch, then the run pushes it to your fork (origin). Remote: the run pushes its branch to your fork and opens a pull request there; you merge it on the platform."
+    description: "Local: merged into the local base branch, pushed to your fork (origin) only when Push after the merge is on. Remote: the run pushes its branch to your fork and opens a pull request there; you merge it on the platform."
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    show_if: "mode == 'local'"
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   git_platform:
     label: "Git platform"
     type: string

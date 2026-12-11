@@ -32,7 +32,7 @@ kind: Workflow
 metadata:
   name: fix
   version: 0.1.0
-  description: "Reproduces a bug, fixes it with its regression test, reviews, tests and verifies it. Local mode: merged into the local base branch, then pushed (push main). Remote mode: a pull request and its CI. Hotfix mode: from the last release tag, shipped as a patch."
+  description: "Reproduces a bug, fixes it with its regression test, reviews, tests and verifies it. Local mode: merged into the local base branch, pushed only when Push after the merge is on. Remote mode: a pull request and its CI. Hotfix mode: from the last release tag, shipped as a patch."
   tags: [fix, review, test, local, remote, worktree]
   category: build
 
@@ -105,7 +105,22 @@ inputs:
     enum: [local, remote, fork]
     default: local
     options: { local: "Local", remote: "Remote (pull request)", fork: "Fork + PR" }
-    description: "Local: merged into the local base branch, then the run pushes it (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+    description: "Local: merged into the local base branch, pushed only when Push after the merge is on (push main). Remote: the run pushes its branch, opens a pull request and waits for its CI; the team merges it on the platform. Fork + PR (no push access to the original): the run pushes its branch to your fork (origin) and opens the pull request against the original (upstream); the maintainers merge it."
+  # #573: one choice for the whole project (saved as Feature's, packages/shared/run-inputs.js PROJECT_WIDE), "no" by
+  # default: the change stays in the local base and the run says so
+  push_after_merge:
+    label: "Push after the merge"
+    label_key: workflow_texts.feature_push_after_merge_label
+    help_key: workflow_texts.feature_push_after_merge_desc
+    options_key: workflow_texts.feature_push_after_merge_opt
+    group: How it runs
+    project: true
+    type: string
+    enum: ["yes", "no"]
+    default: "no"
+    options: { "yes": "Push the local base", "no": "Keep it local" }
+    show_if: "mode == 'local'"
+    description: "Local mode, for every workflow of the project: once the change is merged into the local base, push it to the remote (yes) or keep it on your computer for you to push when you want (no, the default)."
   # #184: what the project's CI runs on (the project's run default: the triggers of its CI files, else Ways of
   # working); none or release: a Remote / Fork + PR run opens the pull request with no CI wait (pr_open)
   ci:
@@ -207,12 +222,12 @@ inputs:
   no_tests:
     type: string
     enum: [continue, ask]
-    default: continue
+    default: ask
     label: A project with no tests
     group: Tests
     project: true
     options: { continue: Continue, ask: Ask }
-    description: "When the project has no test command and no test file. Continue: the run goes on, reported as not tested because the project has no tests. Ask: the verify_failed gate waits for you. A project with test files and no known command goes on to the verification, reported as not tested: no test command."
+    description: "When the project has no test command and no test file, or test files with no known command to run them. Ask (the default): the verify_failed gate waits for you, nothing having been tested. Continue: the run goes on to the verification, reported as not tested (the project has no tests, or no test command)."
 
 providers:
   claude:
@@ -447,8 +462,9 @@ steps:
         goto: verify_change
         set: { tested: "" }
       # #81: test files but no test runner (a plain HTML site, a Markdown-only repository): a known gap,
-      # not a gate; the verification runs, the change reported as not tested: no test command
-      - when: "output.status == 'not_run' and output.no_command"
+      # not a gate; the verification runs, the change reported as not tested: no test command.
+      # #573: unless `no_tests: ask` (the default): nothing was tested, verify_failed asks
+      - when: "output.status == 'not_run' and output.no_command and inputs.no_tests != 'ask'"
         goto: verify_change
         set: { tested: "no test command" }
       # #71: a project with no tests is not a failure (no_tests: ask keeps the gate)
@@ -496,9 +512,10 @@ steps:
     transitions:
       # #71: no_tests: ask and an Approve right after the suite: on to the verification, as Continue does
       # (verify_change and code_review open this gate after their own rounds: their Approve lands the change)
-      - when: "approved and steps.suite.output and steps.suite.output.status == 'not_run' and not steps.suite.output.no_command and previous_step not in ['code_review', 'verify_change']"
+      # #573: test files with no known command, asked the same way: reported as not tested: no test command
+      - when: "approved and steps.suite.output and steps.suite.output.status == 'not_run' and previous_step not in ['code_review', 'verify_change']"
         goto: verify_change
-        set: { tested: "no tests" }
+        set: { tested: "{{ 'no test command' if steps.suite.output.no_command else 'no tests' }}" }
       - when: "approved and breaking"
         goto: migration_notes
         set: { tested: "{{ ('no test command' if steps.suite.output.no_command else 'no tests') if steps.suite.output and steps.suite.output.status == 'not_run' else vars.tested or '' }}" }
