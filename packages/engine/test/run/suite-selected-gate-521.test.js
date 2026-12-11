@@ -354,7 +354,8 @@ test('#521 a suite step whose same_test_files renders empty keeps its selected g
 
 // the scope a run gets by default: the step's own, or the default of the input it names
 function defaultScope(wf, step) {
-  const m = /^\{\{\s*inputs\.(\w+)\s*\}\}$/.exec(String(step.scope || '').trim());
+  // #614: a run whose tests are left to its pull request has a scope of its own; by default the input decides
+  const m = /^\{\{\s*(?:'changed' if inputs\.tests_where == 'ci' else )?inputs\.(\w+)\s*\}\}$/.exec(String(step.scope || '').trim());
   if (!m) return { scope: step.scope, input: null };
   const input = wf.inputs?.[m[1]] || null;
   return { scope: input?.default, input };

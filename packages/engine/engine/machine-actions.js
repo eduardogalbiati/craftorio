@@ -170,6 +170,18 @@ function real() {
       sel.files.sort();
       return sel;
     },
+    // #614 `scope: changed` (tests on the project's CI): only the test files the run wrote or changed since the
+    // base (deleted ones left out) plus the repository-wide guards; never the whole suite, never an E2E scenario
+    changedTests({ root, base, remote = true }) {
+      if (!root || !base) return { mode: 'changed', files: [], reasons: {}, changed: [], why: 'the run has no worktree or base branch: no test file of the run to run' };
+      const changed = changedFiles(root, base, { remote });
+      const reasons = {};
+      for (const f of changed) if (isTest(f) && fs.existsSync(path.join(root, f))) reasons[f] = 'written or changed by the run';
+      const own = Object.keys(reasons).length;
+      for (const f of guardFiles(root)) reasons[f] ??= 'repository-wide guard (test/guards.json)';
+      const files = Object.keys(reasons).sort();
+      return { mode: 'changed', files, reasons, changed, why: `${own} test file(s) written or changed by the run, ${files.length - own} guard(s); the whole suite runs on the project's CI` };
+    },
     // #200: a Cargo workspace's `cargo test` narrowed to the crates the change touches and their
     // dependents (cargo-affected.js): { command, crates }, null when there is nothing to narrow
     async affectedCrates({ root, base, command, env, remote = true }) {
@@ -264,6 +276,11 @@ function simulated({ sequences = null } = {}) {
       mode: 'affected', files: [...SIMULATED_FILES],
       reasons: { [SIMULATED_FILES[0]]: 'imports src/simulated.js', [SIMULATED_FILES[1]]: 'imports src/simulated.js (through src/simulated-user.js)' },
       changed: ['src/simulated.js'], slow: [], why: `${SIMULATED_FILES.length} test file(s) reach the 1 changed file(s) (simulated)`,
+    }),
+    // #614: the simulated change wrote one test file
+    changedTests: () => ({
+      mode: 'changed', files: [SIMULATED_FILES[0]], reasons: { [SIMULATED_FILES[0]]: 'written or changed by the run' },
+      changed: ['src/simulated.js', SIMULATED_FILES[0]], why: "1 test file(s) written or changed by the run, 0 guard(s); the whole suite runs on the project's CI (simulated)",
     }),
     captureScreenshots: (opts) => captureScreenshots({ ...opts, mock: true }),
     provider: () => ({ type: 'mock' }),

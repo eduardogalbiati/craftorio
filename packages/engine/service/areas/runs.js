@@ -249,14 +249,12 @@ module.exports = (ctx) => {
     return all.filter((r) => (countSimulations || !r.mock) && !lends(r) && !onlyWaits(r));
   }
 
-  // #423: a live run that only waits holds no slot: in its PR monitor (#809, no agent: it may wait days for a person's
-  // merge), at an open human gate (a person's answer; #395's parked items included), or queued for a slot again
-  // (slotAgain); `waits`: the reservation of a run recovered while it waited (startWorkflowRun). Every gate's answer
-  // waits for a slot again (engine/run/gates.js requestApproval); `editing`: an edit request's agent turn at an open
-  // human_edit gate (#647) is work and holds a slot.
-  const onlyWaits = (r) => !!r.slotQueued || !!r.waits || (!r.editing && (!!r.prMonitor || r.approvals?.size > 0));
-  // a run recovered while it only waited (areas/recover.js: in its PR monitor, #809, or at an open human gate)
-  const recoveredWaiting = (recover) => !!(recover?.prMonitor || recover?.atGate);
+  // #423: a live run that only waits holds no slot: in its PR monitor (#809, may wait days for a merge), at an open
+  // human gate (#395's parked items included), queued for a slot again (slotAgain), #614 on the CI's checks (`ciWait`,
+  // tests_where ci); `waits`: a run recovered while it waited (startWorkflowRun). Every gate's answer waits for a slot
+  // again (gates.js requestApproval); `editing`: an edit request's turn at a human_edit gate (#647) holds a slot.
+  const onlyWaits = (r) => !!r.slotQueued || !!r.waits || !!r.ciWait || (!r.editing && (!!r.prMonitor || r.approvals?.size > 0));
+  const recoveredWaiting = (recover) => !!(recover?.prMonitor || recover?.atGate || recover?.ciWait); // areas/recover.js
 
   // #423: the Roadmap's and the Runs list's "3/3 working · 5 waiting" (runs:slots): the runs holding a slot, the
   // limit (the project's when it has one), the live runs that only wait; of one project when `projectId` is given
@@ -268,6 +266,7 @@ module.exports = (ctx) => {
       used: slotHolders(live, { countSimulations: c.countSimulations }).filter(mine).length,
       max: projectId && c.perProject ? c.perProject : c.max,
       waiting: live.filter((r) => mine(r) && onlyWaits(r)).length,
+      onCi: /* #614 "· 2 on their pull request" */ live.filter((r) => mine(r) && !!r.ciWait && !r.slotQueued).length,
     };
   }
 
@@ -636,6 +635,7 @@ module.exports = (ctx) => {
         if (problems.length) throw new Error(problems.join('\n'));
       }
       budgetAt.set(run.runId, baselineAt);
+      if (recover?.ciWait) Object.assign(run, { ciWait: recover.ciWait }); // #614: it goes on waiting without a slot
       active.set(run.runId, run);
       // runs/<id>/owner.json with a heartbeat (#112): another app process sees the run as running, not interrupted
       run.owner = recover?.owner || runOwner.claimRun(run.runDir);

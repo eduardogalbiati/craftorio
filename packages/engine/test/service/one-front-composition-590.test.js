@@ -47,7 +47,7 @@ const { createServer } = require('../../server');
 // pulls:submitReview's code, reason and details).
 // main's channels with #345's and #346's (mockups:documents, mockups:link) together, and #424's runs:queue;
 // #500: releases:start's base; #596's runs:overview and runs:changed
-const MAIN_CONTRACT = '4a43c19b6c12';
+const MAIN_CONTRACT = '00054401c264';
 const TOKEN = 'test-token-0123456789';
 
 const CHANNEL = (id) => `// the ${id} front's channel\nmodule.exports = (ctx) => [{ channel: '${id}:ping', method: '${id}Ping', schema: { result: { type: 'object' } }, fn: () => ({ pong: ctx.${id}Word() }) }];\n`;

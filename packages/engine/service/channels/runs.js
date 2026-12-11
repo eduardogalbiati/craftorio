@@ -158,7 +158,7 @@ module.exports = (ctx) => [
     channel: 'runs:slots',
     method: 'runSlots',
     params: ['projectId'],
-    schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ used: NUMBER, max: NUMBER, waiting: NUMBER }, ['used', 'max', 'waiting']) },
+    schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ used: NUMBER, max: NUMBER, waiting: NUMBER, onCi: NUMBER }, ['used', 'max', 'waiting']) },
     fn: (opts) => ctx.runSlots(opts?.projectId || null),
   },
   // #424: the run queue (who waits for a free slot, in order) and the runs that only wait, of one project or all

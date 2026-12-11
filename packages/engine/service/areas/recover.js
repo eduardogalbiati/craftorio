@@ -64,6 +64,15 @@ module.exports = (ctx) => {
     return !!next && events.some((e) => e.type === 'step.started' && e.step_id === next && e.step_type === 'pr_monitor');
   }
 
+  // #614: the run died waiting for its pull request's checks with its tests on the CI (its next step's last event a
+  // probe that kept waiting): it needs no slot to go on waiting (it takes one when there is work, leaveCiWait)
+  function inCiWait(events) {
+    const next = runStateFromEvents(events).nextStep;
+    if (!next || events.find((e) => e.type === 'workflow.started')?.inputs?.tests_where !== 'ci') return false;
+    const last = events.findLast((e) => e.step_id === next && /^(step|agent)\./.test(String(e.type)) && e.type !== 'step.log');
+    return last?.type === 'step.probe' && ['poll', 'rerun'].includes(last.action) ? next : false;
+  }
+
   // #423: the run died waiting at a human gate (asked and not answered)
   const atGate = (events) => !!runStateFromEvents(events).openGate;
 
@@ -77,7 +86,7 @@ module.exports = (ctx) => {
         await ctx.startWorkflowRun({
           file: spec.file, inputs: spec.inputs, mock: spec.mock, projectId: spec.projectId, issues: spec.issues, agentOverrides: spec.agentOverrides,
           then: started.then || null, from: started.from || null,
-          recover: { runId: c.runId, events: c.events, worktree: spec.worktree, personas: spec.personas, owner: c.owner, prMonitor: inPrMonitor(c.events), atGate: atGate(c.events) },
+          recover: { runId: c.runId, events: c.events, worktree: spec.worktree, personas: spec.personas, owner: c.owner, prMonitor: inPrMonitor(c.events), atGate: atGate(c.events), ciWait: inCiWait(c.events) },
         });
       } catch (e) {
         c.owner.release();

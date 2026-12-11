@@ -1,0 +1,89 @@
+# Test fixture (#614): tests on the project's CI. The inputs refuse tests_where ci in Local mode or with a CI that
+# does not run on pull requests; the suite runs only the run's own test files (scope changed); the ci step waits
+# for the pull request's checks (injected probe), a red one goes to the developer, and the run is reported tested
+# (vars.tested cleared) only once the checks are green.
+apiVersion: craftorio/v1
+kind: Workflow
+metadata:
+  name: fixture-tests-on-ci
+inputs:
+  mode: { type: string, enum: [local, remote, fork], default: remote }
+  ci: { type: string, enum: [pr+release, release, none], default: pr+release }
+  tests_where:
+    type: string
+    enum: [local, ci]
+    default: ci
+    refuse:
+      - when: "tests_where == 'ci' and mode == 'local'"
+        reason: "Tests on the project's CI need the Remote or Fork + PR mode."
+      - when: "tests_where == 'ci' and ci != 'pr+release'"
+        reason: "Tests on the project's CI need a CI that runs on pull requests."
+agents:
+  pusher: { provider: claude, model: mock-model, session: handoff }
+  dev:    { provider: claude, model: mock-model, session: handoff }
+steps:
+  - id: suite
+    type: suite
+    command: "npm test"
+    scope: "{{ 'changed' if inputs.tests_where == 'ci' else 'full' }}"
+    transitions:
+      - when: "output.status == 'pass'"
+        goto: ci
+        set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
+      - when: "true"
+        goto: end
+        status: failed
+  - id: ci
+    agent: pusher
+    goal:
+      description: "CI green"
+      until: "output.ci_status == 'success' or output.ci_status == 'untested'"
+      on_exhausted: stuck
+    loop:
+      interval: 1s
+      max_duration: 1h
+    wait:
+      probe: pr_checks
+      target: "{{ steps.ci.output.pr_url }}"
+      output: { ci_status: success }
+      infra_output: { ci_status: failed, failure_class: infra, failure_log: "{{ probe.detail }}" }
+      no_trigger_output: { ci_status: untested }
+      grace: 1h
+    prompt: "Push the branch, open the PR and check CI."
+    output_schema:
+      type: object
+      required: [pr_url, ci_status]
+      properties:
+        pr_url:      { type: string }
+        ci_status:   { type: string, enum: [pending, failed, success, untested] }
+        failure_log: { type: string }
+        failure_class: { type: string, enum: [code, infra, unknown] }
+    transitions:
+      - when: "output.ci_status == 'success' and vars.tested == 'awaiting CI'"
+        goto: end
+        set: { tested: "" }
+      - when: "output.ci_status == 'untested' and vars.tested == 'awaiting CI'"
+        goto: end
+        set: { tested: "not tested on CI" }
+      - when: "output.ci_status == 'success' or output.ci_status == 'untested'"
+        goto: end
+      - when: "output.ci_status == 'pending'"
+        goto: ci
+      - when: "output.ci_status == 'failed' and output.failure_class == 'infra'"
+        goto: stuck
+      - when: "output.ci_status == 'failed'"
+        delegate:
+          agent: dev
+          prompt: "CI failed: {{ output.failure_log }}"
+        goto: ci
+        max_visits: 5
+        on_exhausted: stuck
+  - id: stuck
+    type: human_approval
+    message: "CI did not pass."
+    transitions:
+      - when: "approved"
+        goto: ci
+      - when: "rejected"
+        goto: end
+        status: failed

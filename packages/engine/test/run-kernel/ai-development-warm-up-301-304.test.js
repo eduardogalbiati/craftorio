@@ -79,7 +79,7 @@ test('ai-development-local-hero (#301): red_check goes to warm_up on the first v
 
 test('ai-development-local-hero (#304, #175): the suite step runs with the scope of its suite_scope input, and its transitions are unchanged', () => {
   let suite = loadWorkflow(WORKFLOW).steps.find((s) => s.id === 'suite');
-  assert.equal(suite.scope, '{{ inputs.suite_scope }}');
+  assert.equal(suite.scope, "{{ 'changed' if inputs.tests_where == 'ci' else inputs.suite_scope }}"); // #614
   assert.equal(suite.type, 'suite');
   // #396 added the owner's policy (a red only outside the change goes on) before the fix rounds
   // #71 added the project with no tests (not_run): it goes on, or to the gate with no_tests: ask
@@ -93,7 +93,8 @@ test('ai-development-local-hero (#304, #175): the suite step runs with the scope
   assert.deepEqual(suite.transitions.map((tr) => tr.goto), ['e2e', 'build', 'build', 'build', 'test_failed', 'test_failed', 'check_environment', 'e2e', 'build', 'test', 'suite']);
   // #522: the e2e step also runs for a branch that changed a file every screen loads (e2e_wide)
   // #571: and on every run when the whole E2E suite is the selection (e2e_selection full)
-  const e2eRuns = "inputs.e2e_tests == 'write_and_run' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))";
+  // #614: never when the tests are left to the pull request
+  const e2eRuns = "inputs.e2e_tests == 'write_and_run' and inputs.tests_where != 'ci' and (steps.acceptance_tests.output.e2e_scope == 'scenarios' or inputs.e2e_selection == 'full' or (inputs.e2e_selection != 'smoke' and (worktree_dir | e2e_wide(inputs.base_branch)) | length))";
   assert.deepEqual(suite.transitions.map((tr) => tr.when), [
     `output.status == 'pass' and ${e2eRuns}`,
     "output.status == 'pass'",

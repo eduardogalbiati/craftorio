@@ -16,7 +16,7 @@ const {
   startNames,
   startValue,
 } = require('@craftorio/shared/run-inputs');
-const { inputsRead, render } = require('./templates');
+const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
 const { MACHINE_STEP_TYPES } = require('./load');
 const { parsePrFooter } = require('./pr-footer');
@@ -27,6 +27,16 @@ function checkRequiredUnless(inputs, out) {
   for (const [k, def] of Object.entries(inputs || {})) {
     const other = def.required_unless;
     if (other && blank(out[k]) && blank(out[other])) throw new Error(`Required input not provided: ${k} (or ${other})`);
+  }
+}
+
+// #614 `refuse: [{ when, reason }]` on an input: a combination of inputs the run does not start with (`when`, an
+// expression over the inputs by name, e.g. tests on the CI in Local mode); the start fails with the reason
+function checkRefusals(inputs, out) {
+  for (const def of Object.values(inputs || {})) {
+    for (const r of Array.isArray(def?.refuse) ? def.refuse : []) {
+      if (r?.when && evalExpr(String(r.when), out)) throw new Error(r.reason || `Refused inputs: ${r.when}`);
+    }
   }
 }
 
@@ -57,6 +67,7 @@ const methods = {
       out[k] = v;
     }
     checkRequiredUnless(this.wf.inputs, out);
+    checkRefusals(this.wf.inputs, out);
     // #148: a workflow with a `route` input says at its start which path it takes and why
     if (this.wf.inputs?.route) {
       const atStart = lightPath(out);

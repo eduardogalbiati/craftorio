@@ -133,6 +133,24 @@ inputs:
     options: { "pr+release": "Runs on pull requests", release: "Main and tags only", none: "No CI" }
     show_if: "mode != 'local'"
     description: "Runs on pull requests: the run waits for the pull request's checks. Main and tags only, or No CI: the run opens the pull request, says it was not tested on CI and hands it over with no wait."
+  # #614 (owner 2026-12-11): where the tests run is a choice, and the limits are per machine. ci: the tests are
+  # written as always; here only the fast checks and the run's own test files (suite scope `changed`, no E2E);
+  # the whole suite runs on the pull request's checks, waited for with no run slot (transitions.js ciWait)
+  tests_where:
+    label: "Where the tests run"
+    group: Tests
+    project: true
+    type: string
+    enum: [local, ci]
+    default: local
+    options: { local: "On this computer", ci: "Leave the tests to the pull request" }
+    show_if: "mode != 'local'"
+    refuse:
+      - when: "tests_where == 'ci' and mode == 'local'"
+        reason: "The tests can be left to the pull request only in the Remote or Fork + PR mode: Local mode opens no pull request."
+      - when: "tests_where == 'ci' and ci != 'pr+release'"
+        reason: "The tests can be left to the pull request only when the project's CI runs on pull requests (CI on pull requests: Runs on pull requests)."
+    description: "On this computer (the default): every round runs the suite here. Leave the tests to the pull request (Remote and Fork + PR, a CI that runs on pull requests): the tests are written as always, but here only the fast checks and the test files this run wrote or changed run; the whole suite runs on the pull request's checks, a red check goes back to the developer, and waiting for them takes no run slot of this computer."
   # #738 Fork + PR: a dependent roadmap item starts from its parent's branch on the fork (set by the roadmap)
   parent_branch:
     label: "Parent branch"
@@ -473,11 +491,11 @@ steps:
   - id: suite
     fragment: dev-pipeline
     command: "{{ inputs.test_command }}"
-    scope: "{{ inputs.suite_scope }}"
+    scope: "{{ 'changed' if inputs.tests_where == 'ci' else inputs.suite_scope }}"
     transitions:
       - when: "output.status == 'pass'"
         goto: verify_change
-        set: { tested: "" }
+        set: { tested: "{{ 'awaiting CI' if inputs.tests_where == 'ci' else '' }}" }
       # #81: test files but no test runner (a plain HTML site, a Markdown-only repository): a known gap,
       # not a gate; the verification runs, the change reported as not tested: no test command.
       # #573: unless `no_tests: ask` (the default): nothing was tested, verify_failed asks

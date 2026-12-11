@@ -249,7 +249,7 @@
     "name": "suite step: scope unknown",
     "kind": "type",
     "yaml": "agents:\n  dev:\n    provider: mock\n  rev:\n    provider: mock\nsteps:\n  - id: build\n    agent: dev\n    prompt: Build it.\n    transitions:\n      - goto: gate\n  - transitions:\n      - goto: gate\n    id: suite\n    type: suite\n    scope: some\n  - id: gate\n    type: human_approval\n    transitions:\n      - when: approved\n        goto: end\n",
-    "error": "Step \"suite\": scope must be affected, failed, module or full."
+    "error": "Step \"suite\": scope must be affected, changed, failed, module or full."
   },
   {
     "name": "suite step: scope as a template",
