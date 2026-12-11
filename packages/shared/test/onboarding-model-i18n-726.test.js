@@ -23,7 +23,7 @@ const PT = catalog('pt-BR');
 // today's (before #726) English texts of the model: none may show once resolved in pt-BR
 const ENGLISH = [
   // PROFILE_LABELS
-  'Local: merge, then push main', 'Remote: pull requests', 'No CI: the local suite only', 'On releases only',
+  'Local: merge, pushed only when you turn it on', 'Remote: pull requests', 'No CI: the local suite only', 'On releases only',
   'On pull requests and releases', 'Unit tests', 'Unit and E2E',
   // CHOICES
   'Remote PRs · E2E first', 'Remote PRs · code first', 'Local merge · E2E first', 'Local merge · code first',

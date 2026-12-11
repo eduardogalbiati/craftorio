@@ -81,9 +81,9 @@ Feature: Project wizard › Analysis & workflows: the ways of working profile, t
       | starts from the last tag                      |
       | no CI file was found                         |
     And the wizard's "ways of working profile" shows none of these English texts:
-      | Local: merge, then push main |
-      | No CI: the local suite only  |
-      | Unit tests                   |
+      | Local: merge, pushed only when you turn it on |
+      | No CI: the local suite only                   |
+      | Unit tests                                    |
 
   @issue-726
   Scenario: Switching the interface language with the wizard open re-renders the suggested workflows and keeps the pick

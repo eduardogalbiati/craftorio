@@ -83,7 +83,7 @@ test('ai-development-local-hero (#304, #175): the suite step runs with the scope
   assert.equal(suite.type, 'suite');
   // #396 added the owner's policy (a red only outside the change goes on) before the fix rounds
   // #71 added the project with no tests (not_run): it goes on, or to the gate with no_tests: ask
-  // #81 added test files with no test command (not_run + no_command): always on to the build
+  // #81 added test files with no test command (not_run + no_command): on to the build (#573: unless no_tests: ask)
   // #148 put a light-path twin (goto verify_change) before each transition to the build
   const isLightTwin = (tr) => tr.goto === 'verify_change' && /light_path/.test(tr.when || '');
   const twins = suite.transitions.filter(isLightTwin);
@@ -97,7 +97,7 @@ test('ai-development-local-hero (#304, #175): the suite step runs with the scope
   assert.deepEqual(suite.transitions.map((tr) => tr.when), [
     `output.status == 'pass' and ${e2eRuns}`,
     "output.status == 'pass'",
-    "output.status == 'not_run' and output.no_command",
+    "output.status == 'not_run' and output.no_command and inputs.no_tests != 'ask'", // #573: no_tests: ask stops it too
     "output.status == 'not_run' and inputs.no_tests != 'ask'",
     "output.status == 'not_run'",
     "output.status == 'blocked'",

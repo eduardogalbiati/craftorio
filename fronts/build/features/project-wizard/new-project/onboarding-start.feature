@@ -78,7 +78,7 @@ Feature: Project wizard › Start: the first step, a first start from the empty 
     And I choose to create a new project in the wizard
     Then the wizard's title reads "Create new project"
     And the new project starts with "README and .gitignore"
-    And the wizard asks "How changes reach main" with "Local merge, then push main" chosen
+    And the wizard asks "How changes reach main" with "Local merge, pushed only when you turn it on" chosen
     And the wizard asks "CI (automatic builds and tests)" with "None" chosen
     And the wizard asks "How you release" with "Milestones (tags)" chosen
     And the wizard asks "What you are building" with "Full-stack" chosen

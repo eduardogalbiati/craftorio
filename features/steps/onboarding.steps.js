@@ -682,12 +682,12 @@ Then('the wizard shows the ways of working profile', async ({ e2e }) => {
 //   wizard-new-folder: the folder line "<workspace>/repos/<slug>" (#99; "<workspace>/projects/<slug>" before);
 // - data-testid="wizard-question" data-question="mode|ci|release": a question group, its title ("Where
 //   changes land", "CI", "How you release") and its chips (class wizard-chip, role button, the chosen one
-//   aria-pressed="true"), each chip reading its label first ("Local: merge here, push main").
+//   aria-pressed="true"), each chip reading its label first ("Local merge, pushed only when you turn it on").
 // The repository is made in the scratch workspace (CRAFTORIO_WORKSPACE, features/support/app.js).
 
 const question = (page, title) => wizard(page).getByTestId('wizard-question').filter({ hasText: title });
 // an answer is a tile (wizard-chip: an icon, a short title, one line) whose accessible name is the answer's whole
-// label ("Local merge, then push main")
+// label ("Local merge, pushed only when you turn it on")
 const chip = (page, title, label) => question(page, title).getByRole('button', { name: label, exact: true });
 const workspaceFolder = (e2e, rel) => {
   if (!e2e.scratch) throw new Error('no scratch folder: open the app first');

@@ -312,8 +312,8 @@ test('#632 create step: "How will you work on it?" asks how changes reach main, 
 
 test('#632 create step: "How changes reach main" offers Local and Pull requests', { timeout: 20000 }, async () => {
   const app = await atCreate();
-  assertLabels(chipTexts(app, 'mode'), [['Local', 'Merge here, then push main'], ['Pull requests', 'Review on the remote repository']]);
-  assert.deepEqual(chipLabels(app, 'mode'), ['Local merge, then push main', 'Pull requests on the remote repository']);
+  assertLabels(chipTexts(app, 'mode'), [['Local', 'Merge here; push when you want'], ['Pull requests', 'Review on the remote repository']]);
+  assert.deepEqual(chipLabels(app, 'mode'), ['Local merge, pushed only when you turn it on', 'Pull requests on the remote repository']);
 });
 
 test('#632 create step: "CI" offers None, On releases and PRs and releases', { timeout: 20000 }, async () => {
@@ -332,7 +332,7 @@ test('#632 create step: "How you release" offers Milestones (tags), Every merge,
 test('#632 create step: the picked chips by default are Local, None (CI) and Milestones (tags)', { timeout: 20000 }, async () => {
   const app = await atCreate();
   const picked = ['mode', 'ci', 'release'].map((q) => pressedOf(app, q));
-  assert.deepEqual(picked, [['Local Merge here, then push main'], ['None No CI for now'], ['Milestones A tag when a milestone closes']]);
+  assert.deepEqual(picked, [['Local Merge here; push when you want'],['None No CI for now'], ['Milestones A tag when a milestone closes']]);
 });
 
 // the closing line was removed with the layout rework (the owner's decision): the column ends with its questions

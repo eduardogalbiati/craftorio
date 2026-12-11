@@ -21,7 +21,7 @@ Feature: The project wizard's step 3 and review say what really happens
     Given the app is open
     When I open the project wizard
     And I choose to create a new project in the wizard
-    And I answer "Local merge, then push main" to "How changes reach main" in the wizard
+    And I answer "Local merge, pushed only when you turn it on" to "How changes reach main" in the wizard
     And I answer "Local only" to "Where the documents live" in the wizard
     And I name the new project "Garden Log"
     And I go to the next step of the wizard
@@ -31,7 +31,7 @@ Feature: The project wizard's step 3 and review say what really happens
     When I go to the next step of the wizard
     Then the wizard is on its "review" step
     And the review's "City" card says its analysis is left for later, and where to start it
-    And the review's project card says "Local merge, then push main"
+    And the review's project card says "Local merge, pushed only when you turn it on"
     And the review's project card says "Local only"
     And the review does not say "The analyses were skipped: you can start them later."
     And the review does not say "Read by the Ways of working profile when it is done."

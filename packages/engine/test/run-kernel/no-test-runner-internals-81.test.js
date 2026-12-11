@@ -9,12 +9,23 @@ const { loadWorkflow, evalExpr, render } = require('../../engine/workflow');
 const workflow = (name) => loadWorkflow(path.join(__dirname, '..', '..', '..', '..', 'workflows', `${name}.yaml`));
 const NO_COMMAND = { status: 'not_run', no_command: true, reason: 'no test command', message: 'The suite was not run: no test command.' };
 
-test('#81 no test command goes on whatever no_tests says (it is not the no-tests policy)', () => {
+// #573: no test command follows the no-tests policy now: continue goes on, ask (the default) stops at the gate
+const suiteRoute = (name, noTests) => {
+  const step = workflow(name).steps.find((s) => s.id === 'suite');
+  const ctx = { inputs: { no_tests: noTests, e2e_tests: 'off' }, vars: {}, steps: { suite: { output: NO_COMMAND } }, output: NO_COMMAND };
+  const tr = step.transitions.find((x) => x.when === undefined || evalExpr(x.when, ctx));
+  return [tr.goto, tr.set];
+};
+
+test('#81 #573 no test command with no_tests: continue goes on, reported as not tested: no test command', () => {
   for (const [name, on] of [['feature', 'build'], ['fix', 'verify_change']]) {
-    const step = workflow(name).steps.find((s) => s.id === 'suite');
-    const ctx = { inputs: { no_tests: 'ask', e2e_tests: 'off' }, vars: {}, steps: { suite: { output: NO_COMMAND } }, output: NO_COMMAND };
-    const tr = step.transitions.find((x) => x.when === undefined || evalExpr(x.when, ctx));
-    assert.deepEqual([tr.goto, tr.set], [on, { tested: 'no test command' }]);
+    assert.deepEqual(suiteRoute(name, 'continue'), [on, { tested: 'no test command' }], name);
+  }
+});
+
+test('#573 no test command with no_tests: ask stops at the workflow\'s gate', () => {
+  for (const [name, gate] of [['feature', 'test_failed'], ['fix', 'verify_failed']]) {
+    assert.equal(suiteRoute(name, 'ask')[0], gate, name);
   }
 });
 

@@ -52,7 +52,7 @@ const PROFILED = {
 
 // today's (before #726) English texts of the model: none may show with the interface in pt-BR
 const ENGLISH = [
-  'Local: merge, then push main', 'Remote: pull requests', 'No CI: the local suite only', 'On releases only',
+  'Local: merge, pushed only when you turn it on', 'Remote: pull requests', 'No CI: the local suite only', 'On releases only',
   'On pull requests and releases', 'Unit tests', 'Unit and E2E',
   'Remote PRs · E2E first', 'Remote PRs · code first', 'Local merge · E2E first', 'Local merge · code first',
   'Code + unit, then E2E · remote PR', 'Code + unit · remote PR', 'Code + unit, then E2E · local merge',

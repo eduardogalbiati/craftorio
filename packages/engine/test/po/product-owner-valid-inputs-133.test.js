@@ -1,6 +1,6 @@
 // #133: a Product Owner plan keeps only the inputs its workflow would accept, and the PO's prompt names
 // the allowed values of each enum input. Acceptance tests written before the code, on the real bundled
-// workflows/feature.yaml (`no_tests`: enum [continue, ask], default continue).
+// workflows/feature.yaml (`no_tests`: enum [continue, ask], default ask since #573).
 // Seams: productOwner.normalizeAnswer and ask (the model stubbed at providers.runTurn).
 // Contract the developer provides (chosen here):
 // - a group input its workflow declares with an `enum` and whose value is not one of it (the same rule
@@ -78,9 +78,10 @@ test('#133 the dropped undeclared input is named in the group\'s warnings', () =
   assert.ok(warningsOf(out).some((w) => w.includes('not_an_input')), `warnings: ${JSON.stringify(out.warnings)}`);
 });
 
-test('#133 a valid enum value (no_tests: ask) is kept, with no warning about it', () => {
-  const out = normalized(group({ inputs: { no_tests: 'ask' } }));
-  assert.deepEqual([out.inputs?.no_tests, warningsOf(out).some((w) => w.includes('no_tests'))], ['ask', false]);
+// #573: ask became no_tests' default (a value equal to the default is not copied), so the kept value is continue
+test('#133 a valid enum value (no_tests: continue) is kept, with no warning about it', () => {
+  const out = normalized(group({ inputs: { no_tests: 'continue' } }));
+  assert.deepEqual([out.inputs?.no_tests, warningsOf(out).some((w) => w.includes('no_tests'))], ['continue', false]);
 });
 
 test('#133 an old mode: validated on feature.yaml reaches the group as validation: validated, with no warning', () => {

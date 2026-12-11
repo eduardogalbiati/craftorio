@@ -589,7 +589,7 @@ function cleanWorkflowInputs(value, workflows) {
     for (const [k, v] of Object.entries(given)) {
       if (defs[k]?.project !== true) continue;
       const target = savedKind(kind, k);
-      if (target !== kind &&Object.hasOwn(value[target] || {}, k)) continue;
+      if (target !== kind && Object.hasOwn(value[target] || {}, k)) continue;
       const clean = cleanParamValue(defs[k], v);
       if (clean !== undefined) out[target] = { ...out[target], [k]: clean };
     }
