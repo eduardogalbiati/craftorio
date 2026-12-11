@@ -31,7 +31,7 @@ const evidence = require('../../domains/evidence/evidence');
 const expectedFiles = require('../expected-files');
 const { recordStep } = require('../record-docs-step');
 const scenarios = require('../scenarios');
-const { screenEntries } = require('../screenshot-step');
+const { screenEntries, slotWaitTeller } = require('../screenshot-step');
 const suiteStep = require('../suite-step');
 const { routedStatus } = require('../suite-no-command'); // #71
 const { blockedScriptsOf } = require('../suite-environment'); // #232
@@ -144,10 +144,7 @@ const methods = {
         timeoutMs: parseDuration(step.timeout, undefined),
         log: (level, message) => this.emitEvent('log', { level, message }),
         // another run (or agent) is capturing: one Electron screenshot at a time on the machine (#199)
-        onSlotWait: (holder) => {
-          this.emitEvent('screenshots.waiting', { step_id: step.id, holder_pid: holder?.pid ?? null, holder: holder?.holder || null });
-          this.emitEvent('log', { level: 'info', kind: 'screenshot_slot', message: `${step.id}: waiting for the screenshot slot (held by pid ${holder?.pid ?? '?'}${holder?.holder ? `, ${holder.holder}` : ''})` });
-        },
+        onSlotWait: slotWaitTeller(this, step.id),
         // #276: each capture's process tree is watched by the memory guard
         onSpawn: (pid) => { watch?.stop(); watch = this.watchMemory({ rootPid: pid, stepId: step.id }); },
         // #465: the captures' output in logs/screenshots-<visit>.log, followed by the step's live terminal

@@ -83,7 +83,8 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
   `cost_not_recorded`), its ephemeral session closes, and that agent's next turn of the step gets
   the `<previous_attempt>` block (factor 9) after its prompt. A persistent session continues on the
   account that opened it (#312); an account gone since leaves it behind and the agent starts from its
-  handoff note. A run that cannot start again (a busy slot, low
+  handoff note. A run that waited for the machine's suite slot keeps its place in the line (#645,
+  [machine-slot.md](machine-slot.md)). A run that cannot start again (a busy slot, low
   memory, the budget) gives `owner.json` back, stays `interrupted` and is reported at once. Never a second copy: a run another live
   process owns is left (#112; #7: a terminal run, `scripts/run.js`, owns its folder too; the engine's
   `refuseLiveWorktree`, `packages/engine/engine/run/checkout.js`, never reuses a resumed run's worktree

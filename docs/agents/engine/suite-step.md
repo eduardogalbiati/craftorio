@@ -44,7 +44,7 @@ The orchestrator runs the project's whole test suite (`type: suite`, #177): comm
   that release run ends. The check takes the machine-wide `suite` slot (#527, like a run's
   whole-suite round, #455) before its `npm test` and frees it on every exit (green, red, error);
   while a run holds it the check waits, logs "base check waiting for the suite slot" in the server
-  log and shows `waiting` on the Roadmap's base-check card. Before the suite the checkout gets its
+  log and shows `waiting` and its place ([machine-slot.md](machine-slot.md)) on the Roadmap's base-check card. Before the suite the checkout gets its
   dependencies (#598, `depsFor` in `packages/engine/service/areas/base-health.js`): the shared cache
   when it serves the project (a workspaces monorepo included, #599), else the project's own install
   (`npm ci --no-audit --no-fund` for npm), its time and output in the check's log

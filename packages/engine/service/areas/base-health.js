@@ -156,7 +156,7 @@ module.exports = (ctx) => {
     const logFile = logOf(project.id);
     fs.rmSync(logFile, { force: true });
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
-    announce(project.id, { status: 'running', message: null, holder: null, commit: commit || null, log: logFile, startedAt: new Date().toISOString(), endedAt: null, failures: null, error: null });
+    announce(project.id, { status: 'running', message: null, holder: null, place: null, ahead: [], commit: commit || null, log: logFile, startedAt: new Date().toISOString(), endedAt: null, failures: null, error: null });
     const command = detectTestCommand(cwd);
     if (!command) {
       // #71: no test file either: nothing to run, not a failure
@@ -225,8 +225,9 @@ module.exports = (ctx) => {
   // #527: the wait for the machine-wide suite slot, in the server log and on the Roadmap
   const slotFor = (project) => ({
     holder: `base-check ${project.id}`,
-    onWait: (holder) => announce(project.id, {
-      status: 'waiting', message: 'base check waiting for the suite slot', holder: holder?.holder || null,
+    // #645: place, ahead: its place in the line and who waits before it
+    onWait: (holder, queue) => announce(project.id, {
+      status: 'waiting', message: 'base check waiting for the suite slot', holder: holder?.holder || null, place: queue?.place ?? null, ahead: queue?.ahead || [],
       commit: null, startedAt: null, endedAt: null, failures: null, error: null,
     }),
   });

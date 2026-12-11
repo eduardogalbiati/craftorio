@@ -131,6 +131,8 @@ module.exports = (ctx) => {
         status: r.status, mock: !!r.mock, startedAt: r.startedAt || null, finishedAt: r.finishedAt || null, waiting, gate, atGate,
         progress, groups: r.groups || [], agentNames: r.agentNames || null, stepNames: r.stepNames || null, workflow: r.workflow || null, error: r.error || null,
         stepTimes: times, history: count,
+        // #645: it waits for its turn to test on this computer: { holder, place, ahead } (engine/suite-slot.js)
+        suiteWait: live?.suiteWait || null,
         tested: r.tested || null, // #71: 'no tests' / 'not green' (#396)
         // #614: the commit the run merged (the card's Merge station is done with it); #797: or its PR did
         mergedCommit: r.localMerge?.commit || r.outputs?.merged_commit || x.mergedCommit || null,
