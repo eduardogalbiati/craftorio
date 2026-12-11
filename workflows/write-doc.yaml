@@ -634,7 +634,7 @@ steps:
       The plan {% if inputs.docs_repo %}{{ inputs.docs_repo }}/{% endif %}{{ inputs.docs_folder or 'docs/work' }}/{{ inputs.item }}/plan.md was accepted and merged into {{ inputs.docs_branch or inputs.base_branch }}{% if inputs.docs_repo %} of the project's documents repository{% endif %}.
       Read its `## Order of work` and file one issue per step, in order, in the project's
       repository: the title "{{ inputs.title or inputs.item }}: <the step's short name>", exactly the
-      title the sign-off previewed to the owner: the
+      title the sign-off previewed to the owner (its stepName rule): the
       short name is the step's bold lead when it starts with one (`**CSV builder** (R2). Create …` gives
       `CSV builder`), else its text up to the first colon, dash, parenthesis or sentence end, without
       Markdown marks (no `**`, backticks or links), word for word otherwise; taken from plan.md{% if inputs | doc_translation(worktree_dir) %}, or from
