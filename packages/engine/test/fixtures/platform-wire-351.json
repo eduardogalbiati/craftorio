@@ -326,15 +326,14 @@
     "result": {
       "cli": "gh",
       "args": [
-        "issue",
-        "edit",
-        "12",
-        "--repo",
-        "o/r",
-        "--body-file",
-        "doc.md"
+        "api",
+        "--method",
+        "PATCH",
+        "repos/o/r/issues/12",
+        "-F",
+        "body=@doc.md"
       ],
-      "display": "gh issue edit 12 --repo o/r --body-file doc.md"
+      "display": "gh api --method PATCH repos/o/r/issues/12 -F body=@doc.md"
     }
   },
   "github: comment on an issue": {
@@ -452,13 +451,12 @@
       ],
       [
         "gh",
-        "issue",
-        "edit",
-        "12",
-        "--repo",
-        "o/r",
-        "--add-label",
-        "archived"
+        "api",
+        "--method",
+        "POST",
+        "repos/o/r/issues/12/labels",
+        "-f",
+        "labels[]=archived"
       ]
     ],
     "result": {
@@ -525,13 +523,12 @@
       ],
       [
         "gh",
-        "issue",
-        "edit",
-        "12",
-        "--repo",
-        "o/r",
-        "--add-label",
-        "archived"
+        "api",
+        "--method",
+        "POST",
+        "repos/o/r/issues/12/labels",
+        "-f",
+        "labels[]=archived"
       ],
       [
         "gh",
@@ -564,13 +561,10 @@
       ],
       [
         "gh",
-        "issue",
-        "edit",
-        "12",
-        "--repo",
-        "o/r",
-        "--remove-label",
-        "archived"
+        "api",
+        "--method",
+        "DELETE",
+        "repos/o/r/issues/12/labels/archived"
       ]
     ],
     "result": {

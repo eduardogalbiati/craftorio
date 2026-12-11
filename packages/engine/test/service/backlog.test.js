@@ -189,7 +189,8 @@ test('backlog:save-doc: preview works for a finished, accepted run started from 
   const out = await api['backlog:save-doc']({ runId, mode: 'replace', preview: true });
   assert.equal(out.preview, true);
   assert.equal(out.issue.number, 29);
-  assert.match(out.command, /^gh issue edit 29/);
+  // #612: the body is replaced through the REST API, read from a file (gh issue edit fails on gh 2.46)
+  assert.match(out.command, /^gh api --method PATCH repos\/o\/r\/issues\/29 -F body=@/);
 });
 
 test('backlog:save-doc: a real save (preview:false) on a non-mock run is refused by simulation-only', async (t) => {

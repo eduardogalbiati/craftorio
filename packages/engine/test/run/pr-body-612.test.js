@@ -160,7 +160,12 @@ test('#612 no workflow, fragment, skill or engine file runs gh pr edit or gh iss
       if (['node_modules', 'test', '.git'].includes(e.name)) continue;
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(js|ya?ml|md)$/.test(e.name) && /\bgh (pr|issue) edit\b/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(ROOT, p));
+      else if (/\.(js|ya?ml|md)$/.test(e.name)) {
+        // what a file runs, not what it says: a .js line comment naming the old command is fine
+        let text = fs.readFileSync(p, 'utf8');
+        if (e.name.endsWith('.js')) text = text.split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
+        if (/\bgh (pr|issue) edit\b/.test(text)) found.push(path.relative(ROOT, p));
+      }
     }
   };
   for (const d of ['packages/engine', 'fragments', 'workflows', 'skills']) walk(path.join(ROOT, d));

@@ -379,6 +379,24 @@ test('restoreIssues: a failure is reported for that issue and leaves it archived
   assert.equal(cached(dir, 12).state, 'open');
 });
 
+// #612: the label goes through the REST API now, which answers 404 when the issue no longer has it (`gh issue
+// edit --remove-label` did not fail there): the issue is still restored
+test('restoreIssues (GitHub): an issue without the archived label (the DELETE answers 404) is still reopened', async (t) => {
+  const restoreIssues = restoreFn();
+  const dir = tmp(t);
+  writeCache(dir, [archivedIssue(12, { labels: [] })]);
+  const gh = fakePlatform({
+    labels: ['archived'],
+    issues: { 12: { state: 'closed', labels: [] } },
+    fail: (cli, args) => (args[0] === 'api' && args.includes('DELETE') ? new Error('gh: Label does not exist (HTTP 404)') : null),
+  });
+
+  const res = await restoreIssues({ platform: 'github', repo: GH_REPO, numbers: [12], dir, projectId: 'demo', exec: gh.exec });
+
+  assert.deepEqual(res.results.map((r) => [r.number, r.ok]), [[12, true]], JSON.stringify(res.results));
+  assert.equal(cached(dir, 12).state, 'open');
+});
+
 // ---- the Product Owner ignores archived issues ---------------------------------------------------
 
 test('backlogReport: an archived issue (closed, label archived) is not in the report, even when the owner selected it; a plain closed selection still is', () => {

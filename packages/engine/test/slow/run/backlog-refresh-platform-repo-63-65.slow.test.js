@@ -129,7 +129,9 @@ test('#63 #65 backlog-refresh: an answer echoing the repository the prompt names
     }),
   });
   assert.equal(r.finished.status, 'success', r.finished.error);
-  assert.deepEqual(r.ghCalls.map((c) => [c[1], c[2], c[c.indexOf('--repo') + 1]]), [['view', '5', 'owner/finance-app'], ['edit', '5', 'owner/finance-app']]);
+  // #612: the body is replaced through the REST API (gh api --method PATCH repos/<repo>/issues/<n>), not gh issue edit
+  const where = (c) => (c[0] === 'api' ? ['api', c.includes('PATCH') ? 'PATCH' : '', c.find((a) => /^repos\//.test(a))] : [c[1], c[2], c[c.indexOf('--repo') + 1]]);
+  assert.deepEqual(r.ghCalls.map(where), [['view', '5', 'owner/finance-app'], ['api', 'PATCH', 'repos/owner/finance-app/issues/5']]);
 });
 
 test('#65 backlog-refresh: an answer with 0 reviewed issues and an unexpected repo ends the run without the apply_failed gate', { timeout: 60000 }, async (t) => {

@@ -938,7 +938,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       // `type: workflow` steps (#174): the run that started this one, the runs this one started
       ...(this.parent ? { parent_run: this.parent } : {}),
       ...(this.childRuns.length ? { child_runs: this.childRuns, children_cost_usd: +this.childrenCostUsd().toFixed(6) } : {}),
-      sessions, ...this.prTextSummary(), // #612: PR/MR texts the engine could not set, said again at the end
+      sessions, ...this.prTextSummary?.(), // #612: PR/MR texts the engine could not set, said again at the end
     };
     // #225: result.md, the run's first artifact, written before the event that refreshes the lists
     writeResultSummary(this.runDir, { ...summary, error: err?.message || null });

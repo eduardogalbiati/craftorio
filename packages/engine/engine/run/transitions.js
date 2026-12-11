@@ -13,6 +13,10 @@
 const fs = require('fs');
 const path = require('path');
 const I18n = require('@craftorio/shared/i18n');
+const {
+  findPlatform,
+  PLATFORMS,
+} = require('@craftorio/shared/platforms');
 const { sleep } = require('../providers');
 const { parseTarget } = require('../probes');
 const { ciTriggerMethods } = require('../ci-triggers');
@@ -722,8 +726,10 @@ Object.assign(methods, prFixMethods, prAutoMergeMethods, ciTriggerMethods, waitP
 function retargetHint(output, base) {
   const ownPr = parseTarget(String(output?.pr_url || '').trim());
   const own = String(ownPr?.id || output?.pr_number || '').trim();
-  const ghHost = ownPr && ownPr.platform === 'gh' && ownPr.host !== 'github.com' ? ` --hostname ${ownPr.host}` : '';
-  return `move its PR/MR's base to ${base} (\`gh api --method PATCH${ghHost} repos/${ownPr?.repo || '<owner>/<repo>'}/pulls/${own || '<its PR number>'} -f base=${base}\`, \`glab mr update ${own || '<its MR>'} --target-branch ${base}\`) and push the branch (\`git push --force-with-lease origin HEAD\`)`;
+  // the adapter of its URL writes its command (its host); an unknown URL lists every platform's
+  const owner = findPlatform(ownPr?.platform);
+  const commands = (owner ? [owner] : PLATFORMS).map((p) => `\`${p.retargetHint({ host: owner ? ownPr?.host : undefined, repo: ownPr?.repo, number: own, base })}\``);
+  return `move its PR/MR's base to ${base} (${commands.join(', ')}) and push the branch (\`git push --force-with-lease origin HEAD\`)`;
 }
 
 // #809: how often the PR monitor reads its PR/MR: about once a minute, every 5 minutes once nothing

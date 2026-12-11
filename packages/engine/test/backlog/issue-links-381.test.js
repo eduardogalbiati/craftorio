@@ -15,12 +15,24 @@ const sharedLinks = () => require('@craftorio/shared/issue-links');
 const LINKS = { dependsOn: [328], blocks: [] };
 const API_ANSWER = '{"id": 9328, "number": 328, "iid": 328}';
 
-// `failApi`: every `<cli> api` call rejects (the dependencies API is not available)
+// #612: on GitHub the issue's body is replaced through the REST API (`gh api --method PATCH repos/<repo>/issues/<n>
+// -F body=@<file>`), so that call is the body edit, not the dependencies API
+const isBodyPatch = (args) => args[0] === 'api' && args.includes('PATCH') && args.some((a) => /^body=@/.test(a));
+
+// one call as the fake records it; a REST body field's file is read at once (the caller may remove it afterwards)
+function recorded(cli, args) {
+  const call = { cli, args: args.map(String) };
+  const field = call.args.find((a) => /^body=@/.test(a));
+  if (field) call.text = require('node:fs').readFileSync(field.slice('body=@'.length), 'utf8');
+  return call;
+}
+
+// `failApi`: every `<cli> api` call of the dependencies API rejects (it is not available)
 function fakeCli({ failApi = false } = {}) {
   const calls = [];
   const exec = async (cli, args) => {
-    calls.push({ cli, args: args.map(String) });
-    if (args[0] === 'api') {
+    calls.push(recorded(cli, args));
+    if (args[0] === 'api' && !isBodyPatch(args.map(String))) {
       if (failApi) throw new Error('HTTP 404: Not Found');
       return API_ANSWER;
     }
@@ -29,7 +41,16 @@ function fakeCli({ failApi = false } = {}) {
   return { exec, calls };
 }
 const joined = (call) => call.args.join(' ');
-const isEdit = (number) => (c) => c.args.includes('issue') && (c.args.includes('edit') || c.args.includes('update')) && c.args.includes(String(number));
+const isEdit = (number) => (c) => (isBodyPatch(c.args) && c.args.some((a) => a.endsWith(`/issues/${number}`)))
+  || (c.args.includes('issue') && (c.args.includes('edit') || c.args.includes('update')) && c.args.includes(String(number)));
+// the text an edit call sets: inline (--body <text>), from a file (--body-file <path>, -F) or a REST field (body=@<path>)
+function editedText(edit) {
+  const fs = require('node:fs');
+  if (typeof edit.text === 'string') return edit.text;
+  const i = edit.args.findIndex((a) => a === '--body' || a === '-b' || a === '--body-file' || a === '-F');
+  if (i < 0) return '';
+  return edit.args[i] === '--body-file' || edit.args[i] === '-F' ? fs.readFileSync(edit.args[i + 1], 'utf8') : edit.args[i + 1];
+}
 
 test('#381 GitHub: the issue dependencies API is used when it answers: method native', async () => {
   const cli = fakeCli();
@@ -47,27 +68,21 @@ test('#381 GitHub fallback: the edited body has the Depends on section', async (
   const cli = fakeCli({ failApi: true });
   await backlogLinks().writeIssueLinks({ platform: 'github', repo: 'o/r', number: 362, body: 'Intro.', links: LINKS, exec: cli.exec });
   const edit = cli.calls.find(isEdit(362));
-  // the body is passed either inline (--body <text>) or through a file (--body-file <path>)
-  const fs = require('node:fs');
-  const i = edit.args.findIndex((a) => a === '--body' || a === '-b' || a === '--body-file' || a === '-F');
-  const text = edit.args[i] === '--body-file' || edit.args[i] === '-F' ? fs.readFileSync(edit.args[i + 1], 'utf8') : edit.args[i + 1];
-  assert.equal(text.includes('## Depends on\n- #328'), true);
+  assert.equal(editedText(edit).includes('## Depends on\n- #328'), true);
 });
 
 // added after the review: with no body given, the fallback reads the issue's current body and keeps it
 test('#381 GitHub fallback without a body keeps the issue\'s current text', async () => {
   const calls = [];
   const exec = async (cli, args) => {
-    calls.push({ cli, args: args.map(String) });
-    if (args[0] === 'api') throw new Error('HTTP 404: Not Found');
+    calls.push(recorded(cli, args));
+    if (args[0] === 'api' && !isBodyPatch(args.map(String))) throw new Error('HTTP 404: Not Found');
     if (args.includes('view')) return JSON.stringify({ number: 362, body: 'Existing text of the issue.' });
     return '';
   };
   await backlogLinks().writeIssueLinks({ platform: 'github', repo: 'o/r', number: 362, links: LINKS, exec });
   const edit = calls.find(isEdit(362));
-  const fs = require('node:fs');
-  const i = edit ? edit.args.findIndex((a) => a === '--body' || a === '-b' || a === '--body-file' || a === '-F') : -1;
-  const text = i < 0 ? '' : (edit.args[i] === '--body-file' || edit.args[i] === '-F' ? fs.readFileSync(edit.args[i + 1], 'utf8') : edit.args[i + 1]);
+  const text = edit ? editedText(edit) : '';
   assert.deepEqual([text.includes('Existing text of the issue.'), text.includes('## Depends on\n- #328')], [true, true]);
 });
 

@@ -155,6 +155,8 @@
     WRITE_PERMISSIONS: ['admin', 'maintain', 'write'],
     // `gh api` → { permission } of `login` on the repository (an error, 404, for a stranger)
     permissionCommand: ({ host, path }, login) => cmd(['api', `repos/${path}/collaborators/${login}/permission`, ...github.apiHostArgs({ host })]),
+    // #807/#612: the command a stacked run's agent runs to move its PR's base (REST: the number, never the URL)
+    retargetHint: ({ host, repo, number, base }) => `gh api --method PATCH${host ? github.apiHostArgs({ host }).map((a) => ` ${a}`).join('') : ''} repos/${repo || '<owner>/<repo>'}/pulls/${number || '<its PR number>'} -f base=${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
     cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `${host}/${path}`),
@@ -203,7 +205,8 @@
     // #612: through the REST API too (`gh issue edit` fails on gh 2.46): POST adds the label, DELETE removes it
     issueLabelCommand: ({ target, n, label, add }) => (add
       ? github.issueApiCommand(target, n, ['--method', 'POST'], '/labels', ['-f', `labels[]=${label}`])
-      : github.issueApiCommand(target, n, ['--method', 'DELETE'], `/labels/${encodeURIComponent(label)}`, [])),
+      // #612: the REST DELETE answers 404 when the issue lacks the label (`gh issue edit` did not fail): done already
+      : { ...github.issueApiCommand(target, n, ['--method', 'DELETE'], `/labels/${encodeURIComponent(label)}`, []), notFoundOk: true }),
     // `gh issue list|view --json` → the app's issue (packages/engine/domains/backlog/issues.js adds `tasks`)
     parseIssue: (i) => ({
       number: i.number,

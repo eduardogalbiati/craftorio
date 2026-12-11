@@ -88,7 +88,7 @@ const CASES = {
   'gitlab: close an issue': () => pure(() => backlog().issueCloseCommand({ platform: 'gitlab', repo: GL, number: 7 })),
   'github: archive an issue (close, label)': () => withExec([['label list', [{ name: 'bug' }]]], (exec) => backlog().archiveIssues({ platform: 'github', repo: GH, numbers: [12], exec })),
   'gitlab: archive an issue (close, label)': () => withExec([], (exec) => backlog().archiveIssues({ platform: 'gitlab', repo: GL, numbers: [7], exec })),
-  'github: archive undone when labelling fails (reopen)': () => withExec([['label list', [{ name: 'archived' }]], ['--add-label', new Error('label refused')]], (exec) => backlog().archiveIssues({ platform: 'github', repo: GH, numbers: [12], exec })),
+  'github: archive undone when labelling fails (reopen)': () => withExec([['label list', [{ name: 'archived' }]], ['labels[]=archived', new Error('label refused')]], (exec) => backlog().archiveIssues({ platform: 'github', repo: GH, numbers: [12], exec })), // #612: the label goes through gh api
   'github: restore an issue (reopen, unlabel)': () => withExec([], (exec) => backlog().restoreIssues({ platform: 'github', repo: GH, numbers: [12], exec })),
   'gitlab: restore an issue (reopen, unlabel)': () => withExec([], (exec) => backlog().restoreIssues({ platform: 'gitlab', repo: GL, numbers: [7], exec })),
   'github: archive confirmation': () => pure(() => archive().archiveConfirmText([12, 13], 'github')),

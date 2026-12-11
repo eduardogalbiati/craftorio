@@ -119,6 +119,8 @@
     pullPipeline,
     pullReview,
     pullState,
+    // #807/#612: the command a stacked run's agent runs to move its MR's target branch
+    retargetHint: ({ number, base }) => `glab mr update ${number || '<its MR>'} --target-branch ${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
     cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `https://${host}/${path}`),

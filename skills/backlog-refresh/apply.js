@@ -132,7 +132,14 @@ function platformApi(platform, target, cli) {
     setBody(n, body, file) { cli('gh', ['api', '--method', 'PATCH', ...hostArgs, `repos/${repo}/issues/${n}`, '-F', `body=@${file}`]); },
     setLabels(n, add, remove) {
       cli('gh', ['api', '--method', 'POST', ...hostArgs, `repos/${repo}/issues/${n}/labels`, '-f', `labels[]=${add}`]);
-      for (const o of remove) cli('gh', ['api', '--method', 'DELETE', ...hostArgs, `repos/${repo}/issues/${n}/labels/${encodeURIComponent(o)}`]);
+      // a 404 is an issue without that label: nothing to remove (`gh issue edit --remove-label` did not fail there)
+      for (const o of remove) {
+        try {
+          cli('gh', ['api', '--method', 'DELETE', ...hostArgs, `repos/${repo}/issues/${n}/labels/${encodeURIComponent(o)}`]);
+        } catch (e) {
+          if (!/\b404\b|Not Found/i.test(`${e.stderr || ''} ${e.message || ''}`)) throw e;
+        }
+      }
     },
     close(n, comment, done) {
       cli('gh', ['issue', 'close', String(n), '--repo', repo, '--reason', done ? 'completed' : 'not planned', '--comment', comment]);

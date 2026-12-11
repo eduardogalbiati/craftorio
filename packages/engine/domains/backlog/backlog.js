@@ -489,11 +489,17 @@ async function ensureArchivedLabel({ platform, repo, exec }) {
 }
 
 // Runs `steps` in order; when one fails, runs the undo of the steps already done (best effort) and rethrows.
+// #612: a step whose command allows it (`notFoundOk`, the REST label removal) and answers 404 had nothing to do.
 async function runSteps(steps, exec) {
   const done = [];
   try {
     for (const s of steps) {
-      await exec(s.cli, s.args);
+      try {
+        await exec(s.cli, s.args);
+      } catch (e) {
+        if (s.notFoundOk && /\b404\b|Not Found/i.test(String(e?.message || e))) continue;
+        throw e;
+      }
       done.unshift(s);
     }
   } catch (e) {

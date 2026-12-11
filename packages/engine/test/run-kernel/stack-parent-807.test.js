@@ -86,7 +86,11 @@ test('#807 parent squash-merged: the stacked branch sits on origin/main and the 
   const st = turn();
   await poll(run, st);
   assert.deepEqual([st.parentMerged, git(dir, 'rev-parse', 'HEAD~1')], [true, squashed]);
-  assert.match(String(st.probeNews?.detail), /--base main\b/);
+  // #612: the base moves through the REST API (gh pr edit fails on older gh), on the run's own PR
+  const detail = String(st.probeNews?.detail);
+  assert.match(detail, /repos\/acme\/widgets\/pulls\/9\b/);
+  assert.match(detail, /\bbase=main\b/);
+  assert.doesNotMatch(detail, /gh pr edit/);
 });
 
 test('#807 parent closed without merge: the stacked run does not go on, a gate offers rebase onto the base or stop', async () => {

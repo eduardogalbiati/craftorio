@@ -33,8 +33,9 @@ test('#162 labelEstimates: a platform issue gets complexity:n through exec, its 
   const repo = 'https://github.com/o/r';
   const done = await poLabels.labelEstimates({ dir, projectId: 'p', stages, issues, platform: 'github', repo, exec });
   const none = await poLabels.labelEstimates({ dir, projectId: 'p', stages, issues, platform: 'github', repo, exec: null });
-  const kinds = calls.map((c) => `${c[1]} ${c[2]}`);
-  assert.deepEqual([done, kinds, none], [[7, 6], ['label list', 'label create', 'issue edit', 'issue edit'], []]);
+  // #612: the label is added through the REST API (POST repos/<repo>/issues/<n>/labels), not gh issue edit
+  const kinds = calls.map((c) => (c[1] === 'api' ? `api ${c.find((a) => /^repos\//.test(a))}` : `${c[1]} ${c[2]}`));
+  assert.deepEqual([done, kinds, none], [[7, 6], ['label list', 'label create', 'api repos/o/r/issues/7/labels', 'api repos/o/r/issues/6/labels'], []]);
 });
 
 test('#162 labelEstimates on GitLab: the issue is updated with complexity:n, no label listed or created first', async (t) => {
