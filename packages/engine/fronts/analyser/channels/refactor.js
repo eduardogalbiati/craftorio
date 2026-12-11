@@ -40,6 +40,7 @@ const cadenceRules = require('@craftorio/engine/domains/refactor/refactor-cadenc
 const commits = require('@craftorio/engine/domains/discovery/discovery-commit');
 const conflictMaps = require('@craftorio/engine/domains/project/conflict-map');
 const facts = require('@craftorio/engine/domains/project/architecture-facts');
+const { securityRoot } = require('@craftorio/engine/domains/security-store/security-store');
 const notifier = require('@craftorio/engine/domains/workspace/notifications');
 const outcomes = require('../domains/refactor-outcome');
 const priority = require('@craftorio/engine/domains/refactor/refactor-priority');
@@ -330,7 +331,7 @@ module.exports = (ctx) => {
 
   // #154 a finding of the Security tab: filed under its own title, text and `security` label ({ issue, issueUrl }),
   // and planned on the Security workflow (#159, planSecurityIssue below), in a "Security" stage when no stage is open
-  ctx.fileSecurityIssue = (projectId, { id, title, text: body, label }) => fileIssueOf(projectOf(projectId), { id: `security-${id}`, title }, { issue: { title, text: body, label }, draftsRoot: path.join(ctx.ws.root, 'security') });
+  ctx.fileSecurityIssue = (projectId, { id, title, text: body, label }) => fileIssueOf(projectOf(projectId), { id: `security-${id}`, title }, { issue: { title, text: body, label }, draftsRoot: securityRoot(ctx.ws.root) });
   // #158: a finding of a public repository: a local issue (never pushed) ({ issue, issueUrl: null }); #207: it is
   // "L-n" everywhere (`local: true`), numbered past the synced ones still so a number alone is rarely ambiguous
   ctx.fileSecurityLocalIssue = async (projectId, { title, text: body, label }) => {

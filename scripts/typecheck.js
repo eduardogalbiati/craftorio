@@ -155,6 +155,7 @@ const CHECKED = [
   'packages/engine/domains/run/run-costs.js',
   'packages/engine/domains/run/run-filters.js',
   'packages/engine/domains/run/run-steps.js',
+  'packages/engine/domains/security-store/security-store.js',
   'packages/engine/domains/security/allow-scripts.js',
   'packages/engine/domains/security/dependency-guard.js',
   'packages/engine/domains/security/index.js',

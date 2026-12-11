@@ -174,3 +174,11 @@ test('a failed tool keeps its earlier findings and records the error', () => {
   assert.equal(state.tools['osv-scanner'].status, 'failed');
   assert.equal(findings.view(state, { now: at(2) }).counts.open, 7);
 });
+
+test('#597 the tab lists the most severe first, then the highest CVSS (the order the grades name)', () => {
+  const state = findings.emptyState();
+  state.lastRun = 'run-1';
+  const f = (id, severity, cvss) => ({ id, kind: 'dependency', severity, cvss, package: id, ids: [], tools: [], firstRun: 'run-1' });
+  state.findings = { a: f('a', 'high', 7.1), b: f('b', 'high', 8.8), c: f('c', 'critical', null), d: f('d', 'low', 9.9) };
+  assert.deepEqual(findings.view(state, { now: at(2) }).findings.map((x) => x.id), ['c', 'b', 'a', 'd']);
+});

@@ -143,13 +143,14 @@ const page = () => {
 // 816 on main; 823 with cancelChoiceDialog (#511), KeepAwakeLabel, keepAwakeWork and keepAwakeText (#519),
 // LabPanel and hideToast (#388), Dialog (#389); 824 with openHomeRun (#566: Home opens a document's gate in Documents);
 // 826 with the import rules and their data (#595, packages/shared/import-rules*.js);
-// 827 with Question (#591: the UI kit's question component)
-test('#246 the whole page runs without errors and adds 827 globals to the window', () => {
+// 827 with Question (#591: the UI kit's question component);
+// 828 with SecurityFindingState (#597: the finding rules the Security tab and the project grades share)
+test('#246 the whole page runs without errors and adds 828 globals to the window', () => {
   const full = page();
   assert.equal(full.errors.length, 0, full.errors.map((e) => `${e.script}: ${e.message}`).join('\n'));
   const before = new Set(Object.keys(loadApp({ only: () => false }).sandbox));
   const added = Object.keys(full.sandbox).filter((k) => !before.has(k));
-  assert.equal(added.length, 827);
+  assert.equal(added.length, 828);
 });
 
 for (const [mod, byType] of Object.entries(PAGE_GLOBALS)) {

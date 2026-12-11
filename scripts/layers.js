@@ -64,6 +64,7 @@ const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/security/security-parsers.js',
   'packages/engine/domains/security/security-tools.js',
   'packages/engine/domains/security/security-workflow.js',
+  'packages/engine/domains/security-store/security-store.js',
   'packages/engine/domains/session/app-sessions.js',
   'packages/engine/domains/session/session-cache.js',
   'packages/engine/domains/workspace/app-root.js',

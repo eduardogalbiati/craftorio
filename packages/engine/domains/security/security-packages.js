@@ -18,8 +18,9 @@
 'use strict';
 
 const path = require('path');
+const { severityRank: rank } = require('@craftorio/shared/security-finding-state');
 const { isMalicious, packageKey } = require('./security-findings');
-const { majorOf, SEVERITIES } = require('./security-parsers');
+const { majorOf } = require('./security-parsers');
 const { highest } = require('./security-workflow');
 
 // the order the packages are shown in: a malicious package first
@@ -28,7 +29,6 @@ const KIND_ORDER = ['malicious', 'dependencies', 'major', 'unfixed', 'code', 'se
 const isOpen = (f) => f && (f.state === 'new' || f.state === 'known');
 const unique = (list) => [...new Set(list.filter(Boolean))];
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const rank = (severity) => { const i = SEVERITIES.indexOf(severity); return i < 0 ? SEVERITIES.length : i; };
 const worst = (list) => Math.min(...list.map((f) => rank(f.severity)));
 const ecosystemOf = (f) => String(f.ecosystem || 'npm');
 const folderOf = (file) => `${path.posix.dirname(String(file || '').replace(/\\/g, '/'))}/`;

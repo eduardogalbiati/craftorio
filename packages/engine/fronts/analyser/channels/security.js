@@ -79,6 +79,7 @@ const { defaultBranch } = require('@craftorio/engine/domains/project/architectur
 const { updateDefaultBranch } = require('@craftorio/engine/domains/project/default-branch-update');
 const projects = require('@craftorio/engine/domains/project/projects');
 const runPr = require('@craftorio/engine/domains/run/run-pr');
+const { securityRoot } = require('@craftorio/engine/domains/security-store/security-store');
 const {
   knownVisibility,
   projectPlatform,
@@ -142,7 +143,7 @@ const FINDING = shape({
 const VIEW = shape({ findings: listOf(FINDING), counts: COUNTS, lastRun: nullable(STRING), ran: BOOL, advisory: BOOL }, ['findings', 'counts', 'ran']);
 
 module.exports = (ctx) => {
-  const root = () => path.join(ctx.ws.root, 'security');
+  const root = () => securityRoot(ctx.ws.root);
   const projectOf = (projectId) => seedRuns.projectOf(ctx, projectId);
   const simulated = () => simulation.simulationOnly();
   // the runs in progress: project id → { queue: tool ids left, current: tool id }

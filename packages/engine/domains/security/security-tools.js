@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const Platforms = require('@craftorio/shared/platforms');
+const FindingState = require('@craftorio/shared/security-finding-state');
 
 // the platform whose alerts are read today (Dependabot, code scanning, secret scanning): GitHub, the first adapter
 const ALERTS_PLATFORM = Platforms.PLATFORMS[0];
@@ -39,17 +40,12 @@ const TOOLS = [
 const AVAILABLE_PHASE = 2;
 // Temporarily disabled (the owner, 2026-12-06: their audit rules flood the tab with false positives): listed with
 // state `paused` ("Temporarily disabled"), never run by Run all, Update the stale ones or the rescan after a merge,
-// and their findings are left out of the tab (security-findings.js view). Take a tool off this list to bring it back.
+// and their findings are left out of the tab (security-findings.js view) and of the project panel's grades (#597).
+// The list is packages/shared/security-finding-state.js PAUSED: take a tool off it to bring it back.
 // A simulation (CRAFTORIO_SIMULATION_ONLY: the tests, the screenshots) keeps every tool, so the recorded outputs of
 // security-demo.js still read as before.
-const PAUSED = new Set([
-  'semgrep',
-  'zizmor',
-]);
-// the simulation switch read as engine/simulation.js simulationOnly reads it (this utility area may not require it)
-const simulationOnly = (env) => /^(1|true|yes|on)$/i.test(String(env.CRAFTORIO_SIMULATION_ONLY || '').trim());
 /** Whether tool `id` is temporarily disabled (PAUSED), outside a simulation. */
-const isPaused = (id, env = process.env) => PAUSED.has(id) && !simulationOnly(env);
+const isPaused = (id, env = process.env) => FindingState.isPaused(id, env);
 // infrastructure as code Trivy's misconfiguration scanner reads at the project's top folder (Terraform, Compose)
 const IAC_FILE = /^(.+\.tf|docker-compose.*\.ya?ml|compose\.ya?ml)$/i;
 

@@ -265,6 +265,12 @@
         "domains/security/"
       ]
     },
+    "security-store": {
+      "layer": 3,
+      "paths": [
+        "domains/security-store/"
+      ]
+    },
     "service": {
       "layer": 4,
       "paths": [

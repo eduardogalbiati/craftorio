@@ -16,62 +16,46 @@
 //   owner's decision of 2026-11-29: fixed at the merge, without waiting for the next run).
 // - view: the findings as the tab reads them, each with its state (new: first seen in the last run; known;
 //   fixed; accepted), sorted by severity, and the counts. A finding that only temporarily disabled tools report
-//   (security-tools.js PAUSED) is left out, and stays in the store for when the tool comes back.
-// - isMalicious (#159): a dependency with a MAL- id; sameDependency: a package and a shared CVE / GHSA id.
+//   (PAUSED in packages/shared/security-finding-state.js) is left out, and stays in the store for when the tool
+//   comes back.
+// - isMalicious (#159, from packages/shared/security-finding-state.js): a dependency with a MAL- id;
+//   sameDependency: a package and a shared CVE / GHSA id.
 // Fixed findings leave the store after KEEP_FIXED_DAYS. No process, no network: only the store's file.
 
 'use strict';
 
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-// #597: the finding's state lives in packages/shared, so the project panel's grades read the same rule
-const { stateOf } = require('@craftorio/shared/security-finding-state');
+// #597: the finding's state, its order and the paused tools live in packages/shared/security-finding-state.js, and
+// the store's file in domains/security-store/security-store.js, so the project panel's grades read the same rules
+// and the same file
+const {
+  bySeverity,
+  isMalicious,
+  severityRank: rank,
+  shownNow,
+  stateOf,
+} = require('@craftorio/shared/security-finding-state');
+const {
+  emptySecurityStore: emptyState,
+  readSecurityStore: readState,
+  writeSecurityStore: writeState,
+} = require('../security-store/security-store');
+
+/** @typedef {import('../security-store/security-store').SecurityStore} State */
 const reviewGate = require('./review-gate');
 const { compareVersions, isMajorUpgrade, SEVERITIES } = require('./security-parsers');
-const { isPaused } = require('./security-tools');
 
-const VERSION = 1;
 const DAY = 864e5;
-const KEEP_FIXED_DAYS = 90;
 const RECENT_FIXED_DAYS = 30;
 const MAX_REASON = 500;
 // whose words lead when two tools name the same finding
 const TOOL_ORDER = ['npm-audit', 'osv-scanner', 'trivy', 'gitleaks', 'semgrep', 'electronegativity', 'zizmor', 'actionlint', 'platform-alerts'];
 
-const rank = (severity) => { const i = SEVERITIES.indexOf(severity); return i < 0 ? SEVERITIES.length : i; };
 const toolRank = (id) => { const i = TOOL_ORDER.indexOf(id); return i < 0 ? TOOL_ORDER.length : i; };
 const lower = (s) => String(s || '').toLowerCase();
 // a package's name as two tools may spell it (PyPI: Flask_Cors, flask-cors and flask.cors are one package)
 const packageKey = (s) => lower(s).replace(/[-_.]+/g, '-');
 const hash = (text) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 16);
-
-const fileOf = (root, projectId) => path.join(root, path.basename(String(projectId)), 'findings.json');
-/** @typedef {{ version: number, lastRun: string | null, tools: Record<string, any>, findings: Record<string, any> }} State */
-/** @returns {State} */
-const emptyState = () => ({ version: VERSION, lastRun: null, tools: {}, findings: {} });
-
-/** The project's store, an empty one when there is none (or it cannot be read). */
-function readState(root, projectId) {
-  try {
-    const saved = JSON.parse(fs.readFileSync(fileOf(root, projectId), 'utf8'));
-    if (!saved || typeof saved !== 'object' || typeof saved.findings !== 'object' || !saved.findings) return emptyState();
-    return { ...emptyState(), ...saved, tools: saved.tools || {} };
-  } catch {
-    return emptyState();
-  }
-}
-
-/** Saves the store, without the findings fixed more than KEEP_FIXED_DAYS ago. */
-function writeState(root, projectId, state, now = new Date()) {
-  const limit = now.getTime() - KEEP_FIXED_DAYS * DAY;
-  const findings = Object.fromEntries(Object.entries(state.findings).filter(([, f]) => !f.fixedAt || Date.parse(f.fixedAt) > limit));
-  const file = fileOf(root, projectId);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ ...state, version: VERSION, findings }, null, 2)}\n`);
-  fs.renameSync(tmp, file);
-}
 
 const sameCommit = (a, b) => !a || !b || a.startsWith(b) || b.startsWith(a);
 
@@ -285,21 +269,15 @@ function fixGroupOf(f) {
   return `finding:${f.id}`;
 }
 
-/** #159: a dependency finding with a MAL- id is a malicious package (removed, never upgraded). */
-const isMalicious = (f) => f.kind === 'dependency' && (f.ids || []).some((id) => /^MAL-/i.test(String(id)));
-
 /**
  * The findings as the tab reads them → { findings, counts }. Each finding: its fields, `state`, `group` (the fix it
  * shares), `fixedDate` and `acceptedExpired` (its accepted risk ended at its date). `filedOf(filed)` adds where
  * a filed finding's issue is (its stage, its issue's and PR's state).
  */
-// whether the tab shows finding `f`: not when every tool that reports it is temporarily disabled (a review note, with
-// no tool, is shown)
-const shownNow = (f) => !(f.tools || []).length || !f.tools.every((id) => isPaused(id));
-
 function view(state, { now = new Date(), filedOf = (x) => x } = {}) {
   const recent = now.getTime() - RECENT_FIXED_DAYS * DAY;
-  const findings = Object.values(state.findings).filter(shownNow).map((f) => {
+  // not the findings only temporarily disabled tools report (shared/security-finding-state.js shownNow)
+  const findings = Object.values(state.findings).filter((f) => shownNow(f, process.env)).map((f) => {
     const { reports, firstRun, ...rest } = f;
     const s = stateOf(f, state, now);
     const fixedDate = s === 'fixed' ? f.fixedAt || f.filed?.doneAt || null : null;
@@ -311,7 +289,7 @@ function view(state, { now = new Date(), filedOf = (x) => x } = {}) {
       acceptedExpired: !!f.accepted && s !== 'accepted' && s !== 'fixed',
       filed: f.filed ? filedOf(f.filed) : null,
     };
-  }).sort((a, b) => rank(a.severity) - rank(b.severity) || (b.cvss || 0) - (a.cvss || 0) || a.id.localeCompare(b.id));
+  }).sort(bySeverity);
   const open = findings.filter((f) => f.state === 'new' || f.state === 'known');
   const counts = {
     open: open.length,
