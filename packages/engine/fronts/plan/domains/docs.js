@@ -336,7 +336,9 @@ function lint(doc, source, translation) {
 function applyDraft(dir, { item, doc, source, translation, folder }) {
   const f = files(dir, item, doc, DOCS, folder);
   const en = String(source ?? '');
-  const pt = translation == null ? null : String(translation);
+  const pt = translation == null || translation === '' ? null : String(translation);
+  // #580: a document that keeps a translation (its skeleton has one) gets none from an answer without it
+  if (pt === null && readText(f.full(f.translation)) !== null) return { commit: null, problems: [`The draft has no translation, but ${f.translation} is kept beside it: answer translation_text too.`] };
   const problems = lint(doc, en, pt);
   if (problems.length) return { commit: null, problems };
   const written = pt === null ? [f.source] : [f.source, f.translation];

@@ -295,7 +295,7 @@ steps:
       local backlog; search no platform then). Prose in the language the Language line names.
     output_schema:
       type: object
-      required: [repo, summary, kind, evidence, files, files_count, blast_radius, impact, complexity, duplicates, in_flight, grouping, grouping_reason, nearby, areas, labels_missing, follow_ups, epic, assumptions]
+      required: [repo, type_labels, summary, kind, evidence, files, files_count, blast_radius, impact, complexity, duplicates, in_flight, grouping, grouping_reason, nearby, areas, labels_missing, follow_ups, epic, assumptions]
       properties:
         repo:    { type: string }
         # #580 the repository already uses `type:<t>` labels: only then an issue gets one (#277)

@@ -202,7 +202,9 @@ module.exports = (ctx) => {
   function writeDraft(r, output) {
     if (!savedBase(r.runId)?.fresh) return;
     const dir = runFolderOf(r);
-    docs.applyDraft(dir, { item: r.inputs.item, doc: r.inputs.document || 'intent', source: output.source_text, translation: output.translation_text || null, folder: runDocsFolder(r) });
+    const { problems } = docs.applyDraft(dir, { item: r.inputs.item, doc: r.inputs.document || 'intent', source: output.source_text, translation: output.translation_text || null, folder: runDocsFolder(r) });
+    // #580 a draft refused (e.g. no translation for a document that keeps one) is said, not dropped in silence
+    if (problems?.length) console.error(`Documents: the draft of ${r.inputs.item} was not written: ${problems.join(' ')}`);
   }
 
   // #366 the reviewer's verdict kept with the commits it read (the document's live changes when it finished, one undone
