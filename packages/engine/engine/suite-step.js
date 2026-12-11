@@ -51,7 +51,8 @@
 // timed_out, timeout_ms, running, alone, failures, flaky, preexisting, preexisting_failures, base_check,
 // in_change, outside_change, reason, message, slot_waited_ms (#610: the wait for the machine's suite slot, when 1 s or
 // more) }; `no_command: true` on a `not_run` with test files but
-// no command found (#81). `blocked`: the suite could not run (no worktree, a folder git cannot list,
+// no command found (#81), `no_test_ran: true` on one whose command ran no test or whose selection is empty (#578:
+// a pass means that tests ran; a runner whose counts are not read says "not counted"). `blocked`: the suite could not run (no worktree, a folder git cannot list,
 // the command not found, or #400 the shell refused the command line: the log's last
 // line is a refusal of SHELL_REFUSALS and the log holds no test result, reason quoting that line).
 // It never throws and never calls the supervisor: the transitions route the result (back to the test
@@ -95,7 +96,11 @@ const {
   writeFileList,
 } = require('./suite-command-line');
 const { saveCoverage } = require('../domains/evidence/coverage-summary');
-const { parseCounts } = require('./suite-counts');
+const {
+  countsNote,
+  parseCounts,
+  ranNoTest,
+} = require('./suite-counts');
 const { clean, fileOf } = require('./output-lines');
 const {
   ERROR_LINES,
@@ -103,7 +108,14 @@ const {
   sameTest,
 } = require('./suite-failures'); // #109
 const { suiteSlotRun } = require('./suite-slot');
-const { noTests, notRunMessage, suiteWithoutCommand } = require('./suite-no-command'); // #71
+// #71, #578
+const {
+  noTestRan,
+  noTests,
+  noTestSelected,
+  notRunMessage,
+  suiteWithoutCommand,
+} = require('./suite-no-command');
 const { excusedOnBase } = require('./suite-last-green');
 const { environmentFailure } = require('./suite-environment'); // #232: blockedScripts → failure_kind 'environment'
 const { aloneCommand, flakyLines, flakyNote, rerunFailedAlone } = require('./suite-flaky'); // #146
@@ -353,6 +365,9 @@ function narrowToFiles(out, { files, mock, coverage, cwd, testWorkers, platform,
 
 // Whether the output shows that tests ran: a passed or failed count above 0 (`pass 0` / `passed: 0` ran none), or a failure
 const testsRan = (text, cwd) => Object.values(parseCounts(text)).some((n) => n > 0) || parseFailures(text, { cwd }).length > 0;
+
+// #578: a round that ended by itself (not cut, not cancelled) without running a test
+const endedWithNoTest = (out, text, signal) => !out.timed_out && !signal?.aborted && ranNoTest(text, out.exit_code);
 
 // #400: why the shell refused the command line (its last log line) when no test ran, or null: not a failure an agent can fix.
 function shellRefusal(r, text, report, cwd) {
@@ -681,7 +696,7 @@ function writeLogHeader(logFile, out, { mock, childEnv, timeoutWhy, baseCommit, 
 // the project's command); base: async () => { dir, commit } | null, the base checkout (#211);
 // baseCacheDir: the base results' cache; run: runCommand (replaceable).
 // files (#212): only these test files (the affected tests, or the files an agent asked for), with
-// the command filtered to them (`filteredCommand`); an empty list passes without running anything,
+// the command filtered to them (`filteredCommand`); an empty list runs nothing and is `not_run` (#578),
 // and a command that cannot take files runs whole. selection: why these files (affected-tests.js),
 // kept in the output; logName: the log's name (default suite-<round>). Only whole-suite runs
 // measure the history the timeouts come from. Output adds scope (full | files), selection, passed, failed.
@@ -721,7 +736,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
   const finish = () => {
     const pre = `${out.preexisting.length ? ` (${plural(out.preexisting.length, 'pre-existing failure')} not counted: they fail on the base too)` : ''}${flakyNote(out.flaky)}${generatedNote(out.new_baselines)}`;
     const classes = out.in_change != null ? ` (${[out.in_change ? `${out.in_change} ${IN_CHANGE}` : '', out.outside_change ? `${out.outside_change} ${OUTSIDE_CHANGE}` : ''].filter(Boolean).join(', ')})` : '';
-    out.message = out.status === 'pass' ? `${what()} passed in round ${round}${out.command ? ` (\`${out.command}\`)` : ''}${pre}.`
+    out.message = out.status === 'pass' ? `${what()} passed in round ${round}${out.command ? ` (\`${out.command}\`)` : ''}${countsNote(out)}${pre}.`
       : out.status === 'fail' ? failMessage(out, { what: what(), round, classes, pre, wholeTests })
         : notRunMessage(out);
     return out;
@@ -747,9 +762,8 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
   if (Array.isArray(files)) {
     if (!files.length) {
       out.scope = 'files';
-      out.status = 'pass';
-      out.message = `No test file to run in round ${round}: ${selection?.why || 'none selected'}.`;
-      return out;
+      Object.assign(out, noTestSelected(selection?.why)); // #578: nothing was tested
+      return finish();
     }
     ({ measure, tooLong, list } = narrowToFiles(out, { files, mock, coverage, cwd, testWorkers, platform, log }));
   }
@@ -807,6 +821,8 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     if (out.reason) { out.duration_ms = Date.now() - t0; return finish(); }
   }
   out.duration_ms = Date.now() - t0;
+  // #578: the command ended and ran no test: never a pass, nor a duration the next timeouts learn from
+  if (endedWithNoTest(out, text, signal)) { Object.assign(out, noTestRan(out.command)); return finish(); }
   // a run that ended (not cut by the timeout, not cancelled) measures the suite for the next timeouts
   if (!mock && measure && !out.timed_out && !signal?.aborted) recordDuration(hist, out.duration_ms);
   Object.assign(out, parseCounts(text));

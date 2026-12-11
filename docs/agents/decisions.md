@@ -310,6 +310,13 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   invented (no fallback `node --test`: the test files may not even be JS). A given command that
   cannot run still opens the gate.
   Why: a flaky or hanging test the change never touched held the roadmap for hours at the gate (#386).
+  #578: "passed" means that tests ran. A command that ran no test, or an empty selection, is `not_run` and
+  follows `no_tests`; a change of documents only still lands without a suite, and so does a round with no file
+  left to run after an earlier round of the run whose other tests passed. feature and chore run the suite
+  after a merge conflict of any size; style and test never merge by themselves on `not_run` (a gate asks);
+  test runs the whole suite once before its merge; chore reviews and builds a change of build files or
+  dependencies, read from the diff. Not changed: fix, deps, security and revert still merge a resolved
+  conflict after the developer's focused tests only (fragments/local-merge-pipeline.yaml).
   #395: the roadmap can move on past an item or a stage without answering its human
   gate ("Move on": the item is `parked`, which counts as finished for its stage, and the next stage
   starts without its change). The gate stays the owner's: nothing answers, stops or closes it. A gate
