@@ -4,7 +4,9 @@
 // column of .rnb-split (workflows-runs.css) less the card's border and the body's padding; the sessions
 // table's columns, each as wide as its widest cell, must fit it (a table never gets narrower than its
 // cells: the rest of the card, laid out on the same grid track, comes out as wide and is cut on the right).
-// A short cell, such as the cost "10,4k tokens", stays on one line.
+// A short cell, such as the cost "10,4k tokens", stays on one line. A narrower card gives its columns up
+// in a stated order (Turns and Next turn, Tokens, Provider · model) and keeps the agent, the status, the
+// cost and the actions; narrower still, the table scrolls inside its own box (.pr-sessions-box).
 // No browser: @craftorio/ui-kit/test/css-layout.js cascades the stylesheets (their @media rules for the
 // window's width, their @container rules for the card's width) onto the markup the page draws, as #512 does.
 const test = require('node:test');
@@ -116,9 +118,11 @@ for (const viewport of VIEWPORTS) {
       const table = elements(body).find((e) => e.classes.has('pr-sessions'));
       const tableWidth = tableNeed(L, table).need;
       if (tableWidth > inner + 0.5) found.push(`the body's grid track is ${Math.round(tableWidth)}px (the sessions table) in a ${Math.round(inner)}px card`);
-      for (const id of ['cost-by-model', 'run-card-repository']) {
-        const el = elements(body).find((e) => e.attrs['data-testid'] === id);
-        assert.ok(el, `the card draws [data-testid="${id}"]`);
+      for (const id of ['run-card-actions', 'cost-by-model', 'run-card-repository']) {
+        const found0 = elements(body).find((e) => e.attrs['data-testid'] === id);
+        assert.ok(found0, `the card draws [data-testid="${id}"]`);
+        // the actions are measured with the run id on their left (their row)
+        const el = id === 'run-card-actions' ? found0.parent : found0;
         found.push(...L.overflows(el, Math.max(inner, tableWidth)).map((x) => `${id}: ${x}`));
         if (tableWidth > inner + 0.5) found.push(`${id}: laid out ${Math.round(tableWidth)}px wide, its last ${Math.round(tableWidth - inner)}px cut ("${textOf(el).replace(/\s+/g, ' ').trim().slice(-40)}")`);
       }
@@ -133,4 +137,40 @@ test('#562 a session\'s cost and tokens ("10,4k tokens") stay on one line (pt-BR
   assert.ok(cells.length >= RUN.sessions.length, 'every session row and the total have a cost cell');
   const broken = cells.filter((c) => /\s/.test(textOf(c).trim()) && L.computed(c).wrap !== 'nowrap').map((c) => `"${textOf(c).trim()}"`);
   assert.deepEqual(broken, [], `cost cells that break onto two lines: ${broken.join(', ')}`);
+});
+
+// a card of `width` px (the .pr-body container's content box): the sheet, the body, its table's shown headers
+async function narrowCard(width) {
+  const L = layoutOf(styleSheet(SHEETS, { viewport: 1366, container: width }));
+  const body = elements(parseHtml(await openCard())).find((e) => e.classes.has('pr-body'));
+  const table = elements(body).find((e) => e.classes.has('pr-sessions'));
+  const shown = elements(table).filter((e) => e.tag === 'th' && L.computed(e).display !== 'none').map((th) => textOf(th).trim() || '(ações)');
+  return { L, body, table, shown };
+}
+
+// the order the narrowing card gives its columns up in: Turns and Next turn, Tokens, Provider · model
+const KEPT = ['Agente', 'Status', 'Custo', '(ações)'];
+const NARROWING = [
+  [1000, ['Agente', 'Provedor · modelo', 'Status', 'Turnos', 'Tokens', 'Custo', 'Próximo turno', '(ações)']],
+  [900, ['Agente', 'Provedor · modelo', 'Status', 'Tokens', 'Custo', '(ações)']],
+  [800, ['Agente', 'Provedor · modelo', 'Status', 'Custo', '(ações)']],
+  [700, KEPT],
+  [520, KEPT],
+];
+for (const [width, columns] of NARROWING) {
+  test(`#562 a ${width}px card shows ${columns.length} session columns and they fit it (pt-BR)`, async () => {
+    const { L, table, shown } = await narrowCard(width);
+    assert.deepEqual(shown.map((h) => h.replace(/\s+/g, ' ')), columns);
+    const { need, detail } = tableNeed(L, table);
+    assert.ok(need <= width + 0.5, `the sessions table needs ${Math.round(need)}px in a ${width}px card\n${detail}`);
+  });
+}
+
+test('#562 narrower than its narrowest layout, the sessions table scrolls inside its own box, not the card', async () => {
+  const width = 360;
+  const { L, body, table, shown } = await narrowCard(width);
+  assert.deepEqual(shown, KEPT, 'the agent, the status, the cost and the actions stay');
+  assert.ok(tableNeed(L, table).need > width, 'the fixture is wider than this card');
+  assert.match(L.computed(table.parent).overflowX, /^(auto|scroll)$/, 'the table sits in a box that scrolls sideways (.pr-sessions-box)');
+  assert.match(L.computed(body).gridTemplateColumns, /^minmax\(\s*0/, 'the card\'s body track is never wider than the card (minmax(0, 1fr))');
 });

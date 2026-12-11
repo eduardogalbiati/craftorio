@@ -304,18 +304,18 @@ function projectRunBody(r, pv) {
     </div>
     ${r.error ? `<pre class="pr-error">${esc(r.error)}</pre>` : ''}
     ${runTaskBlock(r)}
-    ${sessions.length ? `<table class="u-table pr-sessions">
-      <thead><tr><th>${t('run_list.agent')}</th><th>${t('run_list.provider_model')}</th><th>${t('run_list.status')}</th><th class="num">${t('run_list.turns')}</th><th class="num">${t('run_list.tokens_2')}</th><th class="num">${t('run_list.cost_2')}</th><th>${t('run_list.next_turn')}</th><th></th></tr></thead>
+    ${sessions.length ? `<div class="pr-sessions-box"><table class="u-table pr-sessions">
+      <thead><tr><th>${t('run_list.agent')}</th><th class="pr-c-model">${t('run_list.provider_model')}</th><th>${t('run_list.status')}</th><th class="num pr-c-turns">${t('run_list.turns')}</th><th class="num pr-c-tokens">${t('run_list.tokens_2')}</th><th class="num">${t('run_list.cost_2')}</th><th class="pr-c-next">${t('run_list.next_turn')}</th><th></th></tr></thead>
       <tbody>${[...sessions].sort((a, b) => isOrchSession(b) - isOrchSession(a)).map((s) => {
         const m = pv.msgs.get(`${r.runId}:${s.id}`);
         return `<tr data-session="${esc(s.id)}" data-agent="${esc(s.agent)}" data-testid="run-session-card">
           <td><b title="${esc(s.agent)}">${esc(agentLabel(s.agent, r.agentNames))}</b> <span class="muted small mono">${esc(s.id)}</span></td>
-          <td>${sessionProviderCell(s)}</td>
+          <td class="pr-c-model">${sessionProviderCell(s)}</td>
           <td><span class="status st-${esc(s.status)}" data-status="${esc(s.status)}"><span class="status-dot"></span>${esc(StatusPill.statusLabel(s.status))}</span></td>
-          <td class="num mono">${fmtNum(s.turns)}</td>
-          ${tokensCell(s.tokens)}
+          <td class="num mono pr-c-turns">${fmtNum(s.turns)}</td>
+          ${tokensCell(s.tokens, 'pr-c-tokens')}
           ${sessionCostCell(s)}
-          ${nextTurnCell(s)}
+          ${nextTurnCell(s, Date.now(), 'pr-c-next')}
           <td class="pr-term">
             <span class="small ${m?.error ? 'error' : 'muted'}" data-term-msg>${esc(m?.text || '')}</span>
             ${termButtons('live', isOrchSession(s) ? t('run_list.follow_the_orchestrator_log') : '')}
@@ -324,7 +324,7 @@ function projectRunBody(r, pv) {
         </tr>`;
       }).join('')}</tbody>
       ${sessionsTotalRow(sessions)}
-    </table>${runCostByModel(sessions)}` : `<p class="muted small">${t('run_list.no_agent_sessions_in_this_run')}</p>`}
+    </table></div>${runCostByModel(sessions)}` : `<p class="muted small">${t('run_list.no_agent_sessions_in_this_run')}</p>`}
     ${runColumnsBlock(r, pv)}
   </div>`;
 }
@@ -506,10 +506,12 @@ function refreshRunRow(runId) {
 // A session's tokens (sessionView: input + output + cache read + cache write, as on the Usage
 // screen): the compact total, the exact breakdown on hover; — when the session has none (the engine).
 const TOKEN_PARTS = [['input', 'Input'], ['output', 'Output'], ['cache_read', 'Cache read'], ['cache_write', 'Cache write'], ['reasoning', 'Reasoning (counted in output)']];
-function tokensCell(t) {
-  if (!t?.total) return '<td class="num mono muted">—</td>';
+// `cls`: the column's class (#562: the sessions table drops its columns by class on a narrow card)
+function tokensCell(t, cls = '') {
+  const c = cls ? ` ${cls}` : '';
+  if (!t?.total) return `<td class="num mono muted${c}">—</td>`;
   const tip = TOKEN_PARTS.map(([k, label]) => `${label}: ${fmtNum(t[k])}`).join('\n');
-  return `<td class="num mono" title="${esc(tip)}">${fmtTok(t.total)}</td>`;
+  return `<td class="num mono${c}" title="${esc(tip)}">${fmtTok(t.total)}</td>`;
 }
 // #233: a cost that includes an estimate (attempts stopped before their result, priced from their
 // model calls), or that misses a stopped attempt of a run recorded before costs were estimated.
@@ -587,8 +589,9 @@ function sessionsTotalRow(sessions) {
   const cost = SessionCost.runCost(sessions, state.usage?.prices); // #72
   const tokens = Object.fromEntries([...TOKEN_PARTS.map(([k]) => [k, sum((s) => s.tokens?.[k])]), ['total', sum((s) => s.tokens?.total)]]);
   const dollars = !showsTokens();
-  return `<tfoot><tr class="pr-total"><td colspan="3">${t('run_list.total')}</td><td class="num mono">${fmtNum(sum((s) => s.turns))}</td>
-    ${tokensCell(tokens)}<td class="num mono" data-testid="run-total-cost"${dollars && cost.approx ? approxTitle() : ''}>${runCostText(cost, fmtUsd)}${dollars ? costMarks(sum((s) => s.costEstimatedUsd), sessions.some((s) => s.costNotRecorded)) : ''}</td><td></td><td></td></tr></tfoot>`;
+  // one cell per column, no colspan (#562): a column the narrow card drops goes in this row too
+  return `<tfoot><tr class="pr-total"><td>${t('run_list.total')}</td><td class="pr-c-model"></td><td></td><td class="num mono pr-c-turns">${fmtNum(sum((s) => s.turns))}</td>
+    ${tokensCell(tokens, 'pr-c-tokens')}<td class="num mono" data-testid="run-total-cost"${dollars && cost.approx ? approxTitle() : ''}>${runCostText(cost, fmtUsd)}${dollars ? costMarks(sum((s) => s.costEstimatedUsd), sessions.some((s) => s.costNotRecorded)) : ''}</td><td class="pr-c-next"></td><td></td></tr></tfoot>`;
 }
 // #143: a run's or a total's detail: its tokens (input + output) per model, the model's US$ beside
 // where known (never $0.00 for an unknown one, #117), and the cache tokens apart (far cheaper).
@@ -607,9 +610,9 @@ function runCostByModel(sessions) {
 }
 // #320: how the session's next turn starts (apps/desktop/renderer/session-cache.js): the text leads, the
 // colour follows (warm green, cold orange); — for a closed session. Run screen too (views/run/run.js).
-function nextTurnCell(s, now = Date.now()) {
+function nextTurnCell(s, now = Date.now(), cls = '') {
   const t = SessionCache.currentTurn(s, now);
-  return `<td class="next-turn small"${t ? ` data-next-turn="${esc(t.kind)}"` : ''} data-testid="session-next-turn" title="${esc(SessionCache.turnTitle(t))}">${esc(SessionCache.turnText(t, now, nextTurnWords))}</td>`;
+  return `<td class="next-turn small${cls ? ` ${cls}` : ''}"${t ? ` data-next-turn="${esc(t.kind)}"` : ''} data-testid="session-next-turn" title="${esc(SessionCache.turnTitle(t))}">${esc(SessionCache.turnText(t, now, nextTurnWords))}</td>`;
 }
 // #117: the next turn's words in the interface language (the gate card's keys, gate-panel.js)
 function nextTurnWords(key, en) {

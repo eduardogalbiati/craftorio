@@ -888,6 +888,18 @@ body.resizing-dock .term-body { pointer-events: none; }
 .pr-arts-head .muted { text-transform: none; letter-spacing: 0; } /* "4 of 8", as read */
 @container (min-width: 900px) { .pr-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .pr-cols.pr-cols-one { grid-template-columns: 1fr; } }
 .pr-col { min-width: 0; }
+/* #562: nothing in the open card widens it (one track as wide as the card, not as its widest part:
+   the sessions table used to stretch the tokens per model and the Repository line past the card's
+   right edge). The table gives up its columns as the card narrows, in this order: Turns and Next
+   turn, then Tokens, then Provider · model (the agent, the status, the cost and the actions stay);
+   then the two terminal groups stack; narrower still, the table scrolls inside its own box. */
+.pr-body { grid-template-columns: minmax(0, 1fr); }
+.pr-sessions-box { overflow-x: auto; }
+.pr-sessions td.num { white-space: nowrap; }
+@container (max-width: 959px) { .pr-sessions .pr-c-turns, .pr-sessions .pr-c-next { display: none; } }
+@container (max-width: 829px) { .pr-sessions .pr-c-tokens { display: none; } }
+@container (max-width: 759px) { .pr-sessions .pr-c-model { display: none; } }
+@container (max-width: 639px) { .pr-term { white-space: normal; } .pr-term .term-btns { white-space: nowrap; } }
 .pr-arts .ap-filters { margin-bottom: 8px; }
 .pr-arts-cat + .pr-arts-cat { margin-top: 8px; }
 .pr-arts-cat-head { margin-bottom: 4px; }
