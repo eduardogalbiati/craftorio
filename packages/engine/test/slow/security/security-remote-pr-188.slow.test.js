@@ -97,7 +97,7 @@ test.describe('#188 security run in Remote mode: the PR steps', { concurrency: t
       inputs: { ...LODASH, mode: 'remote' },
       mockSequences: { security_rerun: { final_check: [withoutLodash()] }, ci_status: ['failed'], failure_class: ['infra'] },
       worktrees: true,
-      answer: (ev) => (ev.step_id === 'ci_failed' ? 'stop' : undefined),
+      answer: (ev) => (ev.step_id === 'ci_failed' ? { choice: 'stop' } : undefined), // #646: the gate's own Stop (ends failed), not the helper's 'stop' (cancels the run)
     });
     assert.equal(failed.stalled, null, failed.stalled?.error);
     assert.equal(failed.finished?.status, 'failed', failed.transitions.join(', '));
