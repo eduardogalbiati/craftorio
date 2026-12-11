@@ -695,6 +695,7 @@ module.exports = (ctx) => {
       // items may start in its place, as after a run's end
       if (givesSlotBack(run, ev)) dispatchSoon();
     }
+    run.once('interrupted', () => runEnded(run)); // #651: stopped for a restart, no workflow.finished; its mark stays
     adoptResumedRun(run, resume);
     run.start();
     return { runId: run.runId, runDir: run.runDir };

@@ -182,7 +182,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   workflow declares no `fallbacks` (see fallbackChain).
   // accounts (#312): { <provider>: [{ name, dir, enabled }] } Settings' accounts per provider, in order (an
   //   account is a CLI config folder); accountCooldownMs: how long an account at its usage limit stays out
-  //   when the message gives no reset time (default 1 h). See packages/engine/engine/run/accounts.js.
+  //   when the message gives no reset time (default 1 h); accountsOutFile (#651): the workspace's file of the
+  //   accounts out and until when (null: kept in this run only). See packages/engine/engine/run/accounts.js.
   // models (#262): { <model id>: { timeout_factor?, max_total_cost_usd? } } Settings' limits per model; the
   //   workflow's own `models` win per model (see modelLimits).
   // nightLimits (#337): () => tonight's limits ({ multiplier } | { values }) or null, called at each check
@@ -201,7 +202,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -281,7 +282,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.models = { ...(models || {}), ...(this.wf.models || {}) };
     this.providerFallbacks = fallbacks || {};
     this.fallbackAt = new Map(); // agent -> { chain, index } of its fallback chain (fallbackChain)
-    this.setupAccounts(accounts, accountCooldownMs); // #312 (packages/engine/engine/run/accounts.js)
+    this.setupAccounts(accounts, accountCooldownMs, accountsOutFile); // #312, #651 (packages/engine/engine/run/accounts.js)
     // #337: tonight's limits, read at each check (effectiveLimits); the highest granted so far stays
     this.nightLimits = typeof nightLimits === 'function' ? nightLimits : null;
     this.grantedLimits = null;
@@ -494,13 +495,10 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     } catch (e) {
       ({ status, error } = this.endOfError(e, current));
     }
+    // #651: stopped for the engine's restart (stop, run/resume.js): no end, the next start recovers it as it was
+    if (this.stoppedFor === 'restart') return this.leaveForRestart();
     const uiFiles = await this.closeWorktree(status);
     this.finish(status, error, uiFiles);
-  }
-
-  stop() {
-    this.abort.abort();
-    for (const a of this.approvals.values()) a.reject(new Error('Cancelled'));
   }
 
   // How an error ends the run at step `current`: cancelled (stopped), paused (#368: Resume continues
@@ -780,11 +778,10 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       prompt += this.humanAnswerNote(st.humanAnswer);
       st.humanAnswer = null;
     }
-    // #607: this agent's turn of the step was cut by the app's crash: what it did, as a retry gets it
-    if (st.lostTurns?.[agentName]) {
-      prompt += `\n\n---\n${st.lostTurns[agentName]}`;
-      delete st.lostTurns[agentName];
-    }
+    // #607: this agent's turn of the step was cut by the app's crash (#651: or an orderly stop): what it did and
+    // the work in its folder; agentTurn continues its conversation when it can (cutTurn, resume.js)
+    const cutTurn = await this.lostTurnNote(st, agentName);
+    if (cutTurn) prompt += `\n\n---\n${cutTurn.text}`;
     prompt += this.runNotes(step); // restored work, #403 base sync (gates.js)
     if (!step.agents) st.delegate_result = null; // consumed (in a fan-out, after all of them)
     // step skills go in the prompt itself; the name can be a template ("{{ inputs.document_skill }}")
@@ -802,7 +799,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     // images (#129): those of the inputs its prompt uses, and those of the last gate's feedback
     const attachments = [...this.stepAttachments(step.prompt), ...this.gateImages];
     if (!step.agents) this.gateImages = []; // consumed (in a fan-out, after all of them)
-    const opts = { stepId: step.id, hint, skills, capabilities: step.capabilities, editsTests: editsTestsOf(step.edits_tests, scope), editsCode: step.edits_code, protectFiles: step.protect_files, handsOverTests: rebaseGuard.handsOverTests(step), attachments };
+    const opts = { stepId: step.id, hint, skills, capabilities: step.capabilities, editsTests: editsTestsOf(step.edits_tests, scope), editsCode: step.edits_code, protectFiles: step.protect_files, handsOverTests: rebaseGuard.handsOverTests(step), attachments, cutTurn };
     const countTools = (r) => {
       // cutRecs: the turns of this visit cut by their request budget before this one (#302)
       for (const rec of [...(r.cutRecs || []), r.turnRec]) if (rec) st.turnRecs?.push(rec);
@@ -868,7 +865,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     const child = new WorkflowRun({
       file: found, inputs, mock: this.mock, runsDir: this.ctx.runs_dir, skillsDirs: this.skillsDirs.filter((d) => d !== BUNDLED_SKILLS),
       budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent,
-      accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, orchestrator: this.orchestratorAI, // #97
+      accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, accountsOutFile: this.accountsOutFile, orchestrator: this.orchestratorAI, // #97
       contextGuardRail: this.contextGuardRail, // #309: the child pauses at the parent's guard rail
       ...(this.stopProcesses === null ? { stopProcesses: null } : {}), idleWarnMs: this.idleWarnMs, serverForegroundMs: this.serverForegroundMs, testWorkers: this.workers?.testWorkers, suiteWorkers: this.workers?.suite,
       notices: [{ level: 'info', message: `Child run of ${this.runId} (step ${parent.step_id}${label ? `, ${label}` : ''}).` }],

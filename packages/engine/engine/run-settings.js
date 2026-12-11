@@ -4,7 +4,7 @@
 // callbacks, child runs, the PR probe, peer sessions) stay in runs.js.
 //
 //   runOptionsFromSettings({ settings, ws, mock, activeRuns }) -> { memoryGuard, idleWarnMs, models, fallbacks,
-//     accounts, accountCooldownMs, language, testWorkers, suiteWorkers, orchestrator, contextGuardRail }
+//     accounts, accountCooldownMs, accountsOutFile, language, testWorkers, suiteWorkers, orchestrator, contextGuardRail }
 //     activeRuns (#272): () => the real runs active in the engine now (missing: the run is alone)
 //   configureGuardFromSettings(settings) -> the shared memory guard (#276), or null when turned off
 //
@@ -13,6 +13,7 @@
 // over the previous configuration. runOptionsFromSettings calls it, and the run service before the
 // waits for memory of a run start (runs.js applyMemorySettings).
 
+const path = require('path');
 const { orchestratorOf } = require('@craftorio/shared/orchestrator-models');
 const {
   configureMemoryGuard,
@@ -60,6 +61,8 @@ function runOptionsFromSettings({ settings, ws, mock, activeRuns = null }) {
     // #312: provider accounts and their cooldown
     accounts: settingsAccounts(settings),
     accountCooldownMs: settingsAccountCooldownMs(settings),
+    // #651: the accounts out, and until when, kept over a restart and shared by the runs (run/accounts.js)
+    accountsOutFile: ws?.root ? path.join(ws.root, 'accounts-out.json') : null,
     // #327: Settings › Language, read at each turn (a change reaches the run at its next turn)
     language: () => readSettings(ws).language,
     // #367: the machine profile's test workers per run (auto from this machine, or the owner's)
