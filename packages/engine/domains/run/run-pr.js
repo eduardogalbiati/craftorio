@@ -114,6 +114,24 @@ async function fetchPrState(pr, { reader = readJson } = {}) {
   return DISPLAY[p.id](await reader(c.cli, c.args));
 }
 
+// #596: the runs' summary names a PR's state by what it waits for: RUN_PR_STATES, from the lists' state (the adapters'
+// pullState: merged, closed, conflict, failing → checks_failed, pending → checks_running) and the review a branch rule
+// still requires (GitHub reviewDecision REVIEW_REQUIRED, GitLab detailed_merge_status not_approved); any other open
+// one (draft, ready) is open.
+const RUN_PR_STATES = ['checks_failed', 'checks_running', 'closed', 'conflict', 'merged', 'open', 'waiting_approval'];
+const LIST_TO_RUN_STATE = { closed: 'closed', conflict: 'conflict', failing: 'checks_failed', merged: 'merged', pending: 'checks_running' };
+// { url } → { state (RUN_PR_STATES), detail } read from GitHub/GitLab (one `pr view` / `mr view`, as fetchPrState)
+async function fetchRunPrState(pr, { reader = readJson } = {}) {
+  const t = parseTarget(pr?.url);
+  if (!t || t.kind !== 'pr') return { state: 'unknown', detail: 'not a pull/merge request URL' };
+  const p = resolvePlatform(t.platform);
+  const c = p.requestViewCommand(t, `${REQUEST_FIELDS},reviewDecision,latestReviews`);
+  const json = await reader(c.cli, c.args);
+  const shown = DISPLAY[p.id](json);
+  const state = LIST_TO_RUN_STATE[shown.state] || (p.pullReview(json).status === 'required' ? 'waiting_approval' : 'open');
+  return { ...shown, state };
+}
+
 // ---- the PR monitor's card (#809) -----------------------------------------------------------------
 // What the pr_monitor step shows of a PR/MR, read with no LLM: { state (as fetchPrState), detail,
 // ci: { status: passed | failed | running | manual (GitLab: waits for a manual job) | none (no CI on PRs), failed: [jobs] },
@@ -230,7 +248,7 @@ async function glMonitor(mr, t, reader, url) {
   const approvedBy = (approvals?.approved_by || []).map((a) => a.user?.username).filter(Boolean);
   // #509: an approval is missing only when one is left or GitLab says not_approved; `approved: false` alone is any
   // MR nobody approved (GitLab CE and projects with no approval rule answer it), not a required review
-  const approvalMissing = approvals?.approvals_left > 0 || (mr.detailed_merge_status || mr.merge_status) === 'not_approved';
+  const approvalMissing = approvals?.approvals_left > 0 || gitlab.pullReview(mr).status === 'required';
   const review = changesBy.length ? { status: 'changes_requested', by: changesBy }
     : approvalMissing ? { status: 'required', by: [] }
       : approvedBy.length ? { status: 'approved', by: approvedBy } : { status: 'none', by: [] };
@@ -416,7 +434,8 @@ const prEnded = (state) => ['closed', 'merged'].includes(state);
 
 // PR states by URL, with the time they were read. An ended PR (prEnded) is not read again;
 // the others are read again after `ttlMs` (finished runs: on demand, when shown).
-function prCache({ reader, ttlMs = 5 * 60 * 1000, now = Date.now } = {}) {
+// `fetch`: how a PR is read (#596: fetchRunPrState for the runs' summary), fetchPrState by default.
+function prCache({ reader, ttlMs = 5 * 60 * 1000, now = Date.now, fetch = fetchPrState } = {}) {
   const byUrl = new Map(); // url → { state, detail, mergedCommit?, checkedAt, at }
   const pending = new Map(); // url → promise
   const fresh = (hit, maxAgeMs) => hit && (prEnded(hit.state) || now() - hit.at < maxAgeMs);
@@ -428,7 +447,7 @@ function prCache({ reader, ttlMs = 5 * 60 * 1000, now = Date.now } = {}) {
       const hit = byUrl.get(pr.url);
       if (fresh(hit, maxAgeMs)) return withRead(pr, hit);
       if (!pending.has(pr.url)) {
-        pending.set(pr.url, fetchPrState(pr, { reader })
+        pending.set(pr.url, fetch(pr, { reader })
           .catch((e) => ({ state: 'unknown', detail: `could not read the PR: ${e.message}` }))
           .then((s) => {
             const at = now();
@@ -744,6 +763,7 @@ module.exports = {
   defaultTitle,
   fetchPrMonitor,
   fetchPrState,
+  fetchRunPrState,
   GH_REPLY,
   ghPrDisplay,
   glMrDisplay,
@@ -773,6 +793,7 @@ module.exports = {
   readRepoVisibility,
   replyText,
   replyToFixed,
+  RUN_PR_STATES,
   runOfPull,
   urlKey,
   withRead,

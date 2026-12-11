@@ -169,6 +169,16 @@ module.exports = (ctx) => [
     schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ queued: listOf(OBJECT), waiting: listOf(OBJECT) }, ['queued', 'waiting']) },
     fn: (opts) => ctx.runQueue(opts?.projectId || null),
   },
+  // #596: every project's runs in one summary (waiting with the question, live, the last ended, each run's PR) and its
+  // overall state (RunsOverview, packages/shared/types.js); pushed on runs:changed as it changes
+  {
+    channel: 'runs:overview',
+    method: 'runsOverview',
+    schema: { result: shape({ state: { type: 'string', enum: ['normal', 'waiting', 'failed'] }, waiting: listOf(OBJECT), live: listOf(OBJECT), ended: listOf(OBJECT) }, ['state', 'waiting', 'live', 'ended']) },
+    fn: () => ctx.runsOverview(),
+  },
+  // #596: the runs' summary, pushed as it changes (RunsOverview)
+  { event: 'runs:changed', method: 'onRunsChanged' },
   // opts (#200): { offset, limit, filter, showSim, q, upTo } for one page, or { ids } for just those rows
   {
     channel: 'runs:list',

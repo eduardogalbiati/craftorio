@@ -371,6 +371,24 @@
  *   providerAccounts?: any, recovered?: any, resumeImages?: any, serverForegroundMs?: number }} RunFields
  */
 
+/**
+ * #596: a run's pull/merge request in the runs' summary. `state` is null while it is unread or cannot be read
+ * (no CLI, not signed in, a simulated run).
+ * @typedef {{ number: number | null, url: string | null,
+ *   state: 'checks_failed' | 'checks_running' | 'closed' | 'conflict' | 'merged' | 'open' | 'waiting_approval' | null }} RunsOverviewPr
+ */
+
+/**
+ * #596: the summary of every project's runs (channel runs:overview, pushed on runs:changed; service/runs-overview.js):
+ * the runs at an open human gate (`waiting`, with the gate's question), the others in progress (`live`), the last
+ * ended ones, newest first (`ended`), and one overall state, the gravest first (failed > waiting > normal).
+ * @typedef {object} RunsOverview
+ * @property {'normal' | 'waiting' | 'failed'} state
+ * @property {{ runId: string, title: string, projectId: string | null, projectName: string | null, question: string, since: string | null, pr: RunsOverviewPr | null }[]} waiting
+ * @property {{ runId: string, title: string, projectId: string | null, projectName: string | null, step: string | null, since: string | null, elapsedMs: number, pr: RunsOverviewPr | null }[]} live
+ * @property {{ runId: string, title: string, projectId: string | null, projectName: string | null, status: string, finishedAt: string | null, pr: RunsOverviewPr | null }[]} ended
+ */
+
 // The one value of this module: every `type` of RunEvent, sorted (test/types-346.test.js keeps it
 // equal to the union). Browser: window.CoreTypes; Node: module.exports.
 (function (root) {

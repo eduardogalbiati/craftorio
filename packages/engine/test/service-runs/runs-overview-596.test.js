@@ -33,6 +33,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { setupWorkspace } = require('../../domains/workspace/workspace');
 const { GATE_WORKFLOW, gitRepo, makeService, openGateFixture, until } = require('../service/helpers');
 
 const PR_STATES = ['checks_failed', 'checks_running', 'closed', 'conflict', 'merged', 'open', 'waiting_approval'];
@@ -117,11 +118,12 @@ async function setup(t, { offline = false } = {}) {
     for (const l of lines.slice(1)) events.emit('run:event', l);
   };
   // an ended run on disk; `pr`: { number, url } opened by one of its steps
-  const ended = (runId, { projectId, status = 'success', finishedAt = Date.now() - 30 * MIN, pr = null } = {}) => {
+  // `resumedFrom`: the run id it resumes
+  const ended = (runId, { projectId, status = 'success', finishedAt = Date.now() - 30 * MIN, pr = null, resumedFrom = null } = {}) => {
     const dir = path.join(ws.runs, runId);
     fs.mkdirSync(dir, { recursive: true });
     const started = finishedAt - 20 * MIN;
-    const lines = [{ type: 'workflow.started', ts: iso(started), run_id: runId, workflow: 'fixture-issue', file: 'fixture-issue.yaml', project_id: projectId, inputs: { task: `Task of ${runId}` } }];
+    const lines = [{ type: 'workflow.started', ts: iso(started), run_id: runId, workflow: 'fixture-issue', file: 'fixture-issue.yaml', project_id: projectId, inputs: { task: `Task of ${runId}` }, ...(resumedFrom ? { resumed_from: { run_id: resumedFrom } } : {}) }];
     if (pr) lines.push({ type: 'step.finished', ts: iso(finishedAt - MIN), run_id: runId, step_id: 'open_pr', visit: 1, status: 'success', output: { pr_url: pr.url, pr_number: pr.number } });
     fs.writeFileSync(path.join(dir, 'events.jsonl'), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
     fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({
@@ -129,11 +131,21 @@ async function setup(t, { offline = false } = {}) {
       started_at: iso(started), finished_at: iso(finishedAt), duration_ms: 20 * MIN,
     }));
   };
+  // a run folder with no end (no summary.json) this process does not run: `owner` alive in another app process
+  // (running elsewhere), none: the app closed in its middle (interrupted)
+  const unfinished = (runId, { projectId, step = null, owner = false, startedAt = Date.now() - 10 * MIN } = {}) => {
+    const dir = path.join(ws.runs, runId);
+    fs.mkdirSync(dir, { recursive: true });
+    const lines = [{ type: 'workflow.started', ts: iso(startedAt), run_id: runId, workflow: 'fixture-issue', file: 'fixture-issue.yaml', project_id: projectId, inputs: { task: `Task of ${runId}` } }];
+    if (step) lines.push({ type: 'step.started', ts: iso(startedAt + 1000), run_id: runId, step_id: step, visit: 1, step_type: 'agent', agent: 'a' });
+    fs.writeFileSync(path.join(dir, 'events.jsonl'), `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    if (owner) fs.writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ pid: 424242, host: 'another-machine-596', started_at: iso(startedAt), heartbeat_at: iso(Date.now()) }));
+  };
   const overview = async () => {
     assert.equal(typeof ctx.runsOverview, 'function', 'ctx.runsOverview() is the summary of the runs');
     return ctx.runsOverview();
   };
-  return { service, api, ws, ctx, events, pf, project, live, ended, overview, pushes };
+  return { service, api, ws, ctx, events, pf, project, live, ended, unfinished, overview, pushes };
 }
 
 const gate = (id, message) => ({ approval_id: `${id}:1`, step_id: 'review', message, choices: [], requested_at: iso(Date.now() - 2 * MIN) });
@@ -308,8 +320,11 @@ test('#596 pushed as it changes: a run that ends moves to `ended`', async (t) =>
 
 // ---- the channel, through the whole service ---------------------------------------------------------------------
 test('#596 the runs:overview channel answers on an empty workspace, and runs:changed is relayed to the windows', async (t) => {
-  const { api } = makeService(t);
+  const { service, api } = makeService(t);
   assert.equal(typeof api['runs:overview'], 'function', 'channel runs:overview');
+  // the preload exposes the push by its manifest entry (as run:meta's onRunMeta)
+  const entry = service.manifest.find((e) => e.event === 'runs:changed');
+  assert.equal(entry?.method, 'onRunsChanged');
   const o = await api['runs:overview']();
   assert.deepEqual([o.state, o.waiting, o.live, o.ended], ['normal', [], [], []]);
   const { PUSHED_EVENTS } = require('../../service/manifest');
@@ -336,4 +351,82 @@ test('#596 a real (simulated) run at its gate is pushed as waiting with its ques
 test('#596 the summary\'s type is declared in packages/shared/types.js (RunsOverview)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../../../shared/types.js'), 'utf8');
   assert.match(src, /@typedef[^@]*?\bRunsOverview\b/);
+});
+
+// ---- review round 1: what the fix commit (442f0fe33) changed ----------------------------------------------------
+test('#596 a pull request whose state changes on the platform: after run:meta, the new state is pushed without another reading', async (t) => {
+  const s = await setup(t);
+  const p = await s.project('alpha');
+  const runId = '20261210-100000-aaaaaaaa';
+  const pr = { number: 103, url: ghUrl(103) };
+  s.pf.byNumber.set(103, { number: 103, url: ghUrl(103), ...GH.checks_running });
+  s.live(runId, { projectId: p.id, step: 'pr_monitor', pr });
+  await s.overview();
+  await until(() => s.pushes.some((o) => prOf(o, runId)?.state === 'checks_running'));
+  s.pf.byNumber.set(103, { number: 103, url: ghUrl(103), ...GH.checks_failed });
+  // the lists' cache read it again (run-meta refreshLivePr) and pushed the run's meta: no runs:overview call after it
+  s.events.emit('run:meta', { runId, pr: { ...pr, state: 'failing' } });
+  await until(() => s.pushes.some((o) => prOf(o, runId)?.state === 'checks_failed'));
+});
+
+test('#596 a failed run that a later run resumes no longer makes the state failed (pushed when the resuming run starts)', async (t) => {
+  const s = await setup(t);
+  const p = await s.project('alpha');
+  s.ended('20261209-100000-ffffffff', { projectId: p.id, status: 'failed' });
+  assert.equal((await s.overview()).state, 'failed');
+  s.ended('20261210-090000-rrrrrrrr', { projectId: p.id, status: 'success', finishedAt: Date.now() - MIN, resumedFrom: '20261209-100000-ffffffff' });
+  s.events.emit('run:event', { type: 'workflow.started', ts: iso(Date.now()), run_id: '20261210-090000-rrrrrrrr', resumed_from: { run_id: '20261209-100000-ffffffff' } });
+  await until(() => s.pushes.some((o) => o?.state === 'normal'));
+  assert.equal((await s.overview()).state, 'normal');
+});
+
+test('#596 an interrupted run (no end, nobody runs it) is in `ended` with no finishedAt and makes the state failed, until a run resumes it', async (t) => {
+  const s = await setup(t);
+  const p = await s.project('alpha');
+  s.unfinished('20261209-100000-iiiiiiii', { projectId: p.id, step: 'develop' });
+  const o = await s.overview();
+  const e = o.ended.find((x) => x.runId === '20261209-100000-iiiiiiii');
+  assert.deepEqual([o.state, e?.finishedAt, o.live.length], ['failed', null, 0]);
+  s.ended('20261210-090000-rrrrrrrr', { projectId: p.id, status: 'success', finishedAt: Date.now() - MIN, resumedFrom: '20261209-100000-iiiiiiii' });
+  s.events.emit('run:event', { type: 'workflow.finished', ts: iso(Date.now()), run_id: '20261210-090000-rrrrrrrr', status: 'success' });
+  await until(() => s.pushes.some((o2) => o2?.state === 'normal'));
+});
+
+test('#596 a run in progress in another app process is live, with the step it is in', async (t) => {
+  const s = await setup(t);
+  const p = await s.project('alpha');
+  const startedAt = Date.now() - 10 * MIN;
+  s.unfinished('20261210-100000-oooooooo', { projectId: p.id, step: 'write_tests', owner: true, startedAt });
+  const o = await s.overview();
+  const r = o.live.find((x) => x.runId === '20261210-100000-oooooooo');
+  assert.deepEqual([o.state, o.ended.length, r?.projectId, r?.step, Date.parse(r?.since)], ['normal', 0, p.id, 'write tests', startedAt]);
+});
+
+test('#596 a run ending while the run folders are being read is not missed by the next reading', async (t) => {
+  const s = await setup(t);
+  const p = await s.project('alpha');
+  s.ended('20261209-100000-cccccccc', { projectId: p.id });
+  const first = s.ctx.runsOverview(); // its read of the run folders is under way
+  s.ended('20261210-100000-nnnnnnnn', { projectId: p.id, status: 'failed', finishedAt: Date.now() });
+  s.events.emit('run:event', { type: 'workflow.finished', ts: iso(Date.now()), run_id: '20261210-100000-nnnnnnnn', status: 'failed' });
+  await first;
+  const o = await s.overview();
+  assert.deepEqual([o.state, o.ended.some((e) => e.runId === '20261210-100000-nnnnnnnn')], ['failed', true]);
+});
+
+test('#596 another workspace: the previous workspace\'s ended runs are not in the summary', async (t) => {
+  const { service, api } = makeService(t);
+  const runsDir = service.workspace().runs;
+  const dir = path.join(runsDir, '20261209-100000-cccccccc');
+  fs.mkdirSync(dir, { recursive: true });
+  const at = Date.now() - 30 * MIN;
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), `${JSON.stringify({ type: 'workflow.started', ts: iso(at), run_id: '20261209-100000-cccccccc', workflow: 'fixture-issue', file: 'fixture-issue.yaml', inputs: { task: 'x' } })}\n`);
+  fs.writeFileSync(path.join(dir, 'summary.json'), JSON.stringify({ run_id: '20261209-100000-cccccccc', workflow: 'fixture-issue', status: 'failed', mock: false, sessions: [], progress: [], started_at: iso(at), finished_at: iso(at + MIN), duration_ms: MIN }));
+  const before = await api['runs:overview']();
+  assert.deepEqual([before.state, before.ended.map((e) => e.runId)], ['failed', ['20261209-100000-cccccccc']]);
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-overview-596-ws2-'));
+  t.after(() => fs.rmSync(other, { recursive: true, force: true }));
+  service.setWorkspace(setupWorkspace(other, { persist: false }));
+  const after = await api['runs:overview']();
+  assert.deepEqual([after.state, after.ended], ['normal', []]);
 });

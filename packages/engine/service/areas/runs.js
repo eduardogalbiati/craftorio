@@ -53,6 +53,7 @@ const notifier = require('../../domains/workspace/notifications');
 const nightLimits = require('../../domains/night/night-limits');
 const machineProfile = require('../../domains/machine/machine-profile');
 const { createRunQueue } = require('../run-queue');
+const { createRunsOverview } = require('../runs-overview');
 const {
   commitIdentity,
   identityNotice,
@@ -80,6 +81,7 @@ module.exports = (ctx) => {
   function stopDispatchTimers() {
     for (const t of dispatchTimers) clearTimeout(t);
     dispatchTimers.clear();
+    stopOverviewPush();
     if (memoryRetry) { clearInterval(memoryRetry); memoryRetry = null; }
     // the stray check (#390) runs again with the next workspace
     sharedMemoryGuard()?.watchStrays(null);
@@ -378,8 +380,7 @@ module.exports = (ctx) => {
     // #423: which runs hold a slot (the others only wait: "waiting · out of the queue")
     const holders = new Set(slotHolders([...active.values()], { countSimulations: concurrency().countSimulations }));
     return [...active.values()].map((r) => {
-      let gates = r.pendingGates();
-      try { if (ctx.store) gates = ctx.store.openGates(r.runId); } catch (e) { console.error('index.db gates:', e.message); }
+      let gates = openGates(r);
       // while Phone gates is on, each gate with its phone page link (#226; Home's "What needs you", #255)
       const phoneLink = ctx.phoneGateLink?.();
       if (phoneLink) gates = gates.map((g) => ({ ...g, phoneUrl: phoneLink(r.runId, g.approval_id) }));
@@ -400,6 +401,8 @@ module.exports = (ctx) => {
       };
     });
   }
+  // #596: every project's runs summary (runs:overview, pushed on runs:changed) and the gates a run waits at
+  const { openGates, runsOverview, stopOverviewPush } = createRunsOverview({ active, runLabel, ctx, runs, projects });
   // The human gates a run in progress has passed (decided, or confirmed at resume): stopping it asks first (#112).
   const passedGates = (run) => run.wf.steps.filter((s) => s.type === 'human_approval' && run.ctx.steps[s.id]?.output).map((s) => s.id);
 
@@ -854,6 +857,7 @@ module.exports = (ctx) => {
     runIsLive,
     runQueue,
     runSlots,
+    runsOverview,
     runWorkflow,
     slotProblem,
     startWorkflowRun,

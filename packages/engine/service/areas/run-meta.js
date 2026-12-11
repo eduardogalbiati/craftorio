@@ -6,6 +6,8 @@
 // #169: the first time a run's PR is read merged, the run's project's default branch is brought up to its remote
 // (domains/project/default-branch-update.js, #137's rules), in the background: every tab then reads the merged code.
 // A merge commit the local branch already contains is skipped without a fetch (hasCommit).
+// #596: overviewPr, a run's PR as the runs' summary shows it (run-pr.js RUN_PR_STATES), from a second cache read in
+// the background (run-pr.js fetchRunPrState: it also reads the review a branch rule requires).
 
 const path = require('path');
 const {
@@ -33,6 +35,22 @@ module.exports = (ctx) => {
 
   // #797: a PR read through the same cache the lists use (areas/roadmap.js: the PRs its items wait for)
   const refreshPr = (pr, options) => prs.refresh(pr, options);
+
+  // #596: a run's PR as the runs' summary shows it ({ number, url, state }: run-pr.js RUN_PR_STATES, null while
+  // unread or unreadable), from its own cache: a reading never waits for the platform. A PR not read yet (or older
+  // than the cache's 5 minutes, an ended one never) is read in the background; `onRead` is called when a read ends.
+  // maxAgeMs 0 reads it again now (the PR's state changed in the lists' cache: run:meta { pr }).
+  const runStates = runPr.prCache({ reader: host.readPrJson, fetch: runPr.fetchRunPrState });
+  function overviewPr(pr, mock, onRead = () => {}, { maxAgeMs = undefined } = {}) {
+    if (!pr) return null;
+    const shown = (hit) => ({ number: pr.number ?? null, url: pr.url ?? null, state: runPr.RUN_PR_STATES.includes(hit?.state) ? hit.state : null });
+    if (unreadPr(mock) || !pr.url) return shown(null);
+    const before = runStates.get(pr.url);
+    runStates.refresh(pr, maxAgeMs === undefined ? undefined : { maxAgeMs })
+      .then((after) => { if (after?.checkedAt !== before?.checkedAt) onRead(); })
+      .catch((e) => console.error('run PR:', e.message));
+    return shown(before);
+  }
 
   // #169: a run's PR read merged → its project's default branch follows (once per PR), never for a simulated run;
   // a merge the local branch already contains (an old run in a list) needs no fetch
@@ -95,6 +113,7 @@ module.exports = (ctx) => {
 
   return {
     liveTitle,
+    overviewPr,
     refreshLivePr,
     refreshPr,
     runPrState,

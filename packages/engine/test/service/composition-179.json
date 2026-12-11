@@ -198,6 +198,7 @@
    "runs:list",
    "runs:logTail",
    "runs:mergePr",
+   "runs:overview",
    "runs:prState",
    "runs:queue",
    "runs:resume",

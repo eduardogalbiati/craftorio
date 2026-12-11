@@ -59,12 +59,17 @@
     return ['passed', 'none'].includes(ci.status) && ['mergeable', 'can_be_merged'].includes(m.detailed_merge_status || m.merge_status) ? 'ready' : 'open';
   }
 
-  // #812: one `glab mr list --output json` entry → a PR card's entry; the review from detailed_merge_status (the list
-  // has no approvals)
+  // #812: an MR's review from its merge status alone (the list has no approvals): { status, by: [] }
+  // (#596: the runs' summary reads it too, as github.js pullReview)
+  function pullReview(m) {
+    const ms = m.detailed_merge_status || m.merge_status || '';
+    return { status: ms === 'requested_changes' ? 'changes_requested' : ms === 'not_approved' ? 'required' : 'none', by: [] };
+  }
+
+  // #812: one `glab mr list --output json` entry → a PR card's entry; the review from detailed_merge_status
   function parsePull(m) {
     const ci = pullCi(pullPipeline(m));
-    const ms = m.detailed_merge_status || m.merge_status || '';
-    const review = { status: ms === 'requested_changes' ? 'changes_requested' : ms === 'not_approved' ? 'required' : 'none', by: [] };
+    const review = pullReview(m);
     const conflict = pullConflict(m);
     const draft = !!(m.draft || m.work_in_progress);
     const state = pullState(m);
@@ -112,6 +117,7 @@
     pullCi,
     pullConflict,
     pullPipeline,
+    pullReview,
     pullState,
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)

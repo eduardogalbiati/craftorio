@@ -1,5 +1,5 @@
 {
- "hash": "141d4b7081b4",
+ "hash": "4a43c19b6c12",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -17765,6 +17765,10 @@
    "hash": "deb008e58e3799f0"
   },
   {
+   "event": "runs:changed",
+   "method": "onRunsChanged"
+  },
+  {
    "channel": "runs:closePr",
    "method": "closeRunPr",
    "params": [
@@ -17968,6 +17972,50 @@
     }
    },
    "hash": "7bf9050fc9374c80"
+  },
+  {
+   "channel": "runs:overview",
+   "method": "runsOverview",
+   "schema": {
+    "result": {
+     "type": "object",
+     "properties": {
+      "state": {
+       "type": "string",
+       "enum": [
+        "normal",
+        "waiting",
+        "failed"
+       ]
+      },
+      "waiting": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "live": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "ended": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     },
+     "required": [
+      "state",
+      "waiting",
+      "live",
+      "ended"
+     ]
+    }
+   },
+   "hash": "de1ea97a248f5334"
   },
   {
    "channel": "runs:prState",
