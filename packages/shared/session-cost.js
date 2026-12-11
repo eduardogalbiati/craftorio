@@ -56,6 +56,8 @@
 
   function sessionCost(s, prices = {}) {
     const recorded = recordedCost(s);
+    // a simulated session costs what it recorded (simulated_cost), never its tokens at a priced model's rates
+    if (s.provider === 'mock') return recorded || 0;
     if (recorded != null || !prices) return recorded;
     const price = priceOf(s.model, prices);
     return price ? tokensCost(s.tokens || {}, price, s.cache_lifetime_ms ?? s.cacheLifetimeMs) : null;

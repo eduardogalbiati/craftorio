@@ -207,7 +207,8 @@ test('ai-development-local-hero (#151): the design-system skill holds the app\'s
   assert.ok(fs.existsSync(skillPath), 'skills/design-system/SKILL.md exists');
   const skill = fs.readFileSync(skillPath, 'utf8');
   assert.match(skill, /^---\r?\nname: design-system\r?\n/);
-  assert.match(skill, /packages\/ui-kit\/style\.css/, 'it names where the tokens come from');
+  // #580: the skill names no path of this repository: the project's shared stylesheet, its `:root` tokens
+  assert.match(skill, /shared stylesheet[^.]*`:root`|`:root`[^.]*shared stylesheet/, 'it names where the tokens come from');
   const css = fsRead('packages', 'ui-kit', 'style.css');
   for (const token of ['--bg', '--panel', '--border', '--text', '--muted', '--accent', '--radius']) {
     assert.ok(css.includes(`${token}:`), `${token} is a style.css token`);
