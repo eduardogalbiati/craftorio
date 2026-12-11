@@ -151,6 +151,12 @@ for (const name of CODE_WORKFLOWS) {
     assert.equal(afterGreenSuite(name, dir), 'e2e');
   });
 
+  test(`#619 ${name}.yaml: e2e_selection changed runs the E2E step for a code change that reaches no everyScreen file`, (t) => {
+    const suites = { everyScreen: ['src/shell/**'], suites: { cart: { folder: 'features/cart', sources: ['src/cart/**'] } } };
+    const dir = repoWith(t, { ...CODE_CHANGE, 'e2e-suites.json': JSON.stringify(suites) });
+    assert.equal(afterGreenSuite(name, dir, { e2e_selection: 'changed' }), 'e2e');
+  });
+
   test(`#619 ${name}.yaml: a docs-only change runs no E2E suite`, (t) => {
     const dir = repoWith(t, DOCS_CHANGE);
     const next = afterGreenSuite(name, dir);

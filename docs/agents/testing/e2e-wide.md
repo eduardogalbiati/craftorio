@@ -38,7 +38,8 @@ and `security` have feature's E2E settings (`e2e_tests`, `e2e_command`, `e2e_sel
 the tests run here (not `tests_where: ci`, #614), the branch changes code (a change of documents only runs none,
 `isDocFile`), and `e2e_selection` full (the default) or `changed` (the command's `--changed <base>` runs the suites
 of the screens the branch touched); `smoke` runs none: these workflows write no scenario. `tests_where` is declared
-in all six (project value). A scenario red on the base too never counts (the suite step's base check). In an E2E
+in all six (project value). A scenario red on the base too never counts (the suite step's base check;
+a `--grep` round, `changed`, runs the failed scenarios' tags there, without `--changed`). In an E2E
 round (a step id `e2e`, not the mock) the import graph cannot reach a `.feature`, so `suite-step.js` `classifyE2e`
 counts every failure left after the base check as in the change: only a scenario red or hung on the base too is
 outside it (`in_change` 0) and takes no round of fixes: `suite_red_outside_change` ask stops at the workflow's
