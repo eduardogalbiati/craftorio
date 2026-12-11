@@ -351,6 +351,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 .s-subtitle { font-size: 13px; color: var(--muted); margin: 24px 0 8px; font-weight: 600; }
 .s-group { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
 .s-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 16px; }
+.s-row[hidden] { display: none; }
 .s-row + .s-row { border-top: 1px solid var(--border); }
 .s-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* #517: a path in a description (the voice model's folder) wraps inside the column instead of running past it */

@@ -146,13 +146,14 @@ const page = () => {
 // 827 with Question (#591: the UI kit's question component);
 // 828 with SecurityFindingState (#597: the finding rules the Security tab and the project grades share);
 // 829 with OracleReadyAnswers (#602: the Oracle's ready answers beside a question);
-// 831 with ProjectBranches and renderHotfixBranches (#611: packages/shared/project-branches.js, the Start panel's hotfix note)
-test('#246 the whole page runs without errors and adds 831 globals to the window', () => {
+// 831 with ProjectBranches and renderHotfixBranches (#611: packages/shared/project-branches.js, the Start panel's hotfix note);
+// 833 with ProjectImport and ProjectImportScreens (#606: the full-screen project import, behind its switch)
+test('#246 the whole page runs without errors and adds 833 globals to the window', () => {
   const full = page();
   assert.equal(full.errors.length, 0, full.errors.map((e) => `${e.script}: ${e.message}`).join('\n'));
   const before = new Set(Object.keys(loadApp({ only: () => false }).sandbox));
   const added = Object.keys(full.sandbox).filter((k) => !before.has(k));
-  assert.equal(added.length, 831);
+  assert.equal(added.length, 833);
 });
 
 for (const [mod, byType] of Object.entries(PAGE_GLOBALS)) {

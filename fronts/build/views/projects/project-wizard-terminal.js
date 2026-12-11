@@ -13,6 +13,8 @@
 // - scroll(): the terminal to its last line, after each draw of the step;
 // - onClick(e), before the wizard's: the toggle (cur().terminalOpen, the step drawn again); true when handled;
 // - stop(): the timer, when the wizard closes.
+// #606: ids ({ toggle, log }) names the toggle's test id and the log's id and test id (the new import's import-terminal);
+// the wizard's by default.
 // Plain text lines, not xterm: the lines stay readable (innerText) and the last one is scrolled into view.
 // Uses app.js globals (api, esc, t, timeOf: the owner's time zone) and window.AgentChat.elapsed (m:ss).
 
@@ -21,7 +23,7 @@
   // the engine's line prefix: [ISO time], shown as the local clock time
   const STAMP = /^\[(\d{4}-\d\d-\d\dT[^\]]+)\]\s?/;
 
-  window.ProjectWizardTerminal = function ({ cur, jobOf, jobs, renderSoon }) {
+  window.ProjectWizardTerminal = function ({ cur, jobOf, jobs, renderSoon, ids = { toggle: 'wizard-analysis-terminal-toggle', log: 'wizard-analysis-terminal' } }) {
     let timer = null;
     let reads = 0; // only the latest read applies
 
@@ -58,12 +60,12 @@
       if (!logPath()) return '';
       const open = isOpen();
       return `<div class="wizard-analysis-term">
-          <button type="button" class="link-btn small" data-act="terminal-toggle" data-testid="wizard-analysis-terminal-toggle" aria-controls="wizard-analysis-terminal" aria-expanded="${open}">${esc(t(open ? 'onboarding.terminal_hide' : 'onboarding.terminal_show'))}</button>
-          <div class="wizard-analysis-terminal mono" id="wizard-analysis-terminal" role="log" aria-live="polite" tabindex="0" data-testid="wizard-analysis-terminal" data-log-path="${esc(logPath())}"${open ? '' : ' hidden'}>${body()}</div>
+          <button type="button" class="link-btn small" data-act="terminal-toggle" data-testid="${ids.toggle}" aria-controls="${ids.log}" aria-expanded="${open}">${esc(t(open ? 'onboarding.terminal_hide' : 'onboarding.terminal_show'))}</button>
+          <div class="wizard-analysis-terminal mono" id="${ids.log}" role="log" aria-live="polite" tabindex="0" data-testid="${ids.log}" data-log-path="${esc(logPath())}"${open ? '' : ' hidden'}>${body()}</div>
         </div>`;
     }
 
-    const node = () => document.getElementById('wizard-analysis-terminal');
+    const node = () => document.getElementById(ids.log);
     // to the last line (after each draw of the step too)
     function scroll() {
       const el = node();
@@ -121,7 +123,7 @@
       if (!c || e.target?.closest?.('[data-act]')?.dataset.act !== 'terminal-toggle') return false;
       c.terminalOpen = !isOpen();
       renderSoon();
-      document.querySelector('[data-testid="wizard-analysis-terminal-toggle"]')?.focus?.();
+      document.querySelector(`[data-testid="${ids.toggle}"]`)?.focus?.();
       read(); // opened: the lines written while it was collapsed
       return true;
     }

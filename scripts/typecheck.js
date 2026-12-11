@@ -46,6 +46,8 @@ const CHECKED = [
   'fronts/build/views/backlog/backlog-po-reorganize.js',
   'fronts/build/views/backlog/backlog-roadmap-meters.js',
   'fronts/build/views/backlog/backlog-roadmap.js',
+  'fronts/build/views/projects/project-import-screens.js',
+  'fronts/build/views/projects/project-import.js',
   'fronts/build/views/projects/project-wizard-docs.js',
   'fronts/build/views/projects/project-wizard-folder.js',
   'fronts/build/views/projects/project-wizard-new-folder.js',

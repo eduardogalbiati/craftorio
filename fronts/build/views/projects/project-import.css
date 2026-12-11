@@ -1,0 +1,72 @@
+/* #606: the new project import, full screen (project-import.js / project-import-screens.js). Measures from the
+   approved design (craftorio-docs assets/issues/project-import/layout.md): a 48 px band on top, the options column
+   624 px wide and the Oracle's 320 px beside it (32 between), centred; under 980 px for both (a window under 1044 px),
+   the Oracle goes above the options. Spaces are steps of the 4 px scale (4 8 12 16 24 32 48), colours only from the tokens. */
+.project-import:not([hidden]) { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); color: var(--text); overflow: hidden; }
+.project-import .pi-header { flex: 0 0 48px; display: flex; align-items: center; gap: 8px; padding: 0 32px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.project-import .pi-back { min-width: 32px; min-height: 32px; }
+.project-import .pi-crumb { flex: 1; min-width: 0; margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+.project-import .pi-body { flex: 1; overflow: auto; padding: 48px 32px 32px; }
+
+.project-import .pi-column { display: flex; flex-direction: column; gap: 24px; width: 624px; max-width: 100%; min-width: 0; }
+.project-import .pi-centered { margin: 0 auto; }
+.project-import .pi-two { display: flex; align-items: flex-start; justify-content: center; gap: 32px; }
+.project-import .pi-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; }
+.project-import .pi-line { margin: -16px 0 0; font-size: 13px; line-height: 20px; }
+
+.project-import .pi-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.project-import .pi-pill { min-height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; cursor: pointer; }
+.project-import .pi-pill.active { border-color: var(--accent); color: var(--accent); }
+.project-import .pi-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.project-import .pi-field input { min-height: 32px; font-size: 13px; }
+.project-import .pi-inline { display: flex; align-items: center; gap: 8px; }
+.project-import .pi-inline input { flex: 1; min-width: 0; }
+
+.project-import .pi-repo-slot { display: flex; flex-direction: column; gap: 8px; }
+.project-import .pi-repos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.project-import .pi-repo { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); text-align: left; font-size: 13px; cursor: pointer; }
+.project-import .pi-repo:hover:not([disabled]) { border-color: var(--accent); }
+.project-import .pi-repo[disabled] { cursor: default; opacity: .6; }
+.project-import .pi-repo-name { min-width: 0; }
+.project-import .pi-taken { color: var(--amber); }
+.project-import .pi-quiet { display: flex; gap: 24px; flex-wrap: wrap; }
+.project-import .pi-quiet .link-btn { display: inline-flex; align-items: center; gap: 8px; }
+
+.project-import .pi-note { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); font-size: 13px; line-height: 20px; }
+.project-import .pi-note p { margin: 0; }
+.project-import .pi-note.error { border-color: var(--red); }
+.project-import .pi-note.warn { border-color: var(--amber); }
+.project-import .pi-name-note { display: flex; flex-direction: column; gap: 4px; margin-top: -16px; }
+.project-import .pi-name-note p { margin: 0; }
+.project-import .pi-folder-state { margin: 0; }
+.project-import .pi-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.project-import .pi-actions-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.project-import .pi-primary { min-height: 48px; padding: 0 24px; font-size: 16px; }
+
+.project-import .pi-clone { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.project-import .pi-clone-line { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
+.project-import .pi-facts, .project-import .pi-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.project-import .pi-fact, .project-import .pi-understood { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); font-size: 13px; line-height: 20px; }
+.project-import .pi-fact-label, .project-import .pi-line-label { flex: 0 0 160px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.project-import .pi-fact-value, .project-import .pi-line-value { flex: 1; min-width: 0; font-weight: 600; }
+.project-import .pi-understood.editing { border-color: var(--accent); }
+.project-import .pi-understood.editing .pi-inline { flex: 1; min-width: 240px; }
+.project-import code { font-family: var(--mono); line-height: 1; }
+
+.project-import .pi-oracle { flex: 0 0 320px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 0; }
+.project-import .pi-face { width: 48px; height: 48px; }
+.project-import .pi-bubble { margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); font-size: 13px; line-height: 20px; }
+
+.project-import button:focus-visible, .project-import input:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* the title takes the focus on each new screen (a screen reader says it), never a ring */
+.project-import .pi-title:focus { outline: none; }
+
+/* under 980 px for both columns (layout.md §3), a window under 1044 px (980 + the body's 2 × 32 padding): the Oracle
+   above the options, face beside its bubble */
+@media (max-width: 1043px) {
+  .project-import .pi-two { flex-direction: column-reverse; align-items: center; gap: 24px; }
+  .project-import .pi-oracle { position: static; flex: none; width: 624px; max-width: 100%; flex-direction: row; align-items: flex-start; }
+  .project-import .pi-bubble { flex: 1; }
+  .project-import .pi-body { padding-top: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .project-import * { transition: none !important; animation: none !important; } }

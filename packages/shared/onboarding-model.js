@@ -20,7 +20,10 @@
 //   mode / ci / tests (the engine's workflow-compose.js reads them too);
 // - #725 workflowsColumnState({ mode, profileJob }): step 3's right column, 'choose' | 'analyzing' |
 //   'failed' | 'analyzed' | 'manual', from the owner's choice and the profile job; FAILURE_CODES: the
-//   codes of a failed job the engine knows (failureOf in project-onboarding.js) and the wizard words;
+//   codes of a failed job the engine knows (failureOf in project-onboarding.js) and the wizard words; jobFailure(job,
+//   noReason) its words as { key, params }; CLONED (the statuses with the clone there), ONBOARDING_JOBS (the
+//   analysis jobs) and forkPending(state) (#738: a fork offer waiting) are the wizard's and #606's import's one rule;
+// - #606 IMPORT_STEPS: the new import's saved steps (reading, understood); SAVED_STEPS (STEPS' ids and them) is what the engine's saveWizard takes;
 // - costSummary(analyses): { total, parts: [{ id, estimate }], unknown: [id] } for the checked
 //   [{ id, estimate, checked }]; a missing estimate is null (unknown), never $0;
 // - repoNameFromUrl(url): the clone's folder name under <workspace>/repos, owner-repo (the engine's
@@ -247,6 +250,22 @@
   // analyzing (the profile job not ended), failed (it failed, or answered no valid profile), analyzed or manual
   // #725: a failed job's known codes, the one list of the engine (its short reason) and the wizard (its words)
   const FAILURE_CODES = ['cli-missing', 'invalid-ranking', 'no-folder', 'no-profile', 'refused', 'timeout'];
+  // a failed job's words as { key, params } (the interface translates them): its code's own key when known
+  /** @param {any} job @param {string} noReason the text when the job gave no reason */
+  function jobFailure(job, noReason = '') {
+    const reason = job?.reason || job?.error || noReason;
+    return FAILURE_CODES.includes(job?.code)
+      ? { key: `onboarding.job_failed_${job.code.replace(/-/g, '_')}`, params: { cli: job.cli || '', reason } }
+      : { key: 'onboarding.job_failed', params: { reason } };
+  }
+  // the onboarding's state: the clone is there (CLONED statuses), its jobs (ONBOARDING_JOBS, the terminal's and
+  // the costs'), a fork offer waiting for the person's choice (#738); the one rule of the wizard and #606's import
+  const CLONED = ['ready', 'analyzing', 'analyzed'];
+  const ONBOARDING_JOBS = ['facts', 'profile', 'projectMap'];
+  const forkPending = (o) => ['suggested', 'failed'].includes(o?.fork?.status);
+  // #606: the new import's own saved steps (saveWizard takes them besides STEPS' ids)
+  const IMPORT_STEPS = ['reading', 'understood'];
+  const SAVED_STEPS = [...STEPS.map((x) => x.id), ...IMPORT_STEPS];
 
   function workflowsColumnState(/** @type {{ mode?: string, profileJob?: any }} */ { mode, profileJob } = {}) {
     if (mode === 'manual') return 'manual';
@@ -353,15 +372,19 @@
 
   const api = {
     CHOICES,
+    CLONED,
     CREATE_ANSWERS,
     CREATE_DEFAULTS,
     DEFAULT,
     DEFAULT_WORK_MODEL,
     FAILURE_CODES,
+    IMPORT_STEPS,
     KIND_LABELS,
+    ONBOARDING_JOBS,
     PROFILE,
     PROFILE_LABELS,
     PROJECT_KINDS,
+    SAVED_STEPS,
     STEPS,
     WORK_MODELS,
     back,
@@ -369,10 +392,12 @@
     ciChoice,
     costSummary,
     displayNameFromUrl,
+    forkPending,
     forkSuggestion,
     initialState,
     isGitUrl,
     isRepoSlug,
+    jobFailure,
     nameRequired,
     newProjectFolderName,
     next,
