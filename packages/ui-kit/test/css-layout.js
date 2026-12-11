@@ -342,14 +342,21 @@ function layoutOf(sheet) {
   function inlineRun(el, avail) {
     let widest = 0;
     let run = 0;
-    const brk = () => { widest = Math.max(widest, run); run = 0; };
+    let spaced = false; // the line ends in a space (#562: a nowrap line collapses a run of spaces to one)
+    const brk = () => { widest = Math.max(widest, run); run = 0; spaced = false; };
     const walk = (node) => {
       if (node.text != null) {
         const owner = node.parent;
         const nowrap = cs(owner).wrap === 'nowrap';
         const anywhere = !nowrap && breakAnywhere(owner);
         for (const ch of node.text) {
-          if (/\s/.test(ch) && ch !== ' ') { if (!nowrap) { brk(); continue; } run += CH; continue; }
+          if (/\s/.test(ch) && ch !== ' ') {
+            if (!nowrap) { brk(); continue; }
+            if (!spaced && run > 0) run += CH;
+            spaced = true;
+            continue;
+          }
+          spaced = false;
           run += CH;
           if (anywhere) { widest = Math.max(widest, CH); run = 0; } else if (ch === '-' && !nowrap) brk();
         }
@@ -359,8 +366,11 @@ function layoutOf(sheet) {
       if (d === 'none' || outOfFlow(node)) return;
       if (isBlockLevel(d)) { brk(); return; }
       if (isAtomic(d) || node.tag === 'svg' || node.tag === 'img') {
+        const w = node.tag === 'svg' || node.tag === 'img' ? Number(node.attrs.width) || 12 : atomWidth(node, avail);
+        // #562: on a nowrap line an atomic inline (a button, an inline-flex group) is no break opportunity
+        if (cs(node.parent).wrap === 'nowrap') { run += w; spaced = false; return; }
         brk();
-        run = node.tag === 'svg' || node.tag === 'img' ? Number(node.attrs.width) || 12 : atomWidth(node, avail);
+        run = w;
         brk();
         return;
       }
