@@ -482,7 +482,7 @@ inputs:
     project: true
     type: array
     default: []
-    description: "The project's UI folders, repository-relative (one per line; ./ for pages at the root). A change under one of them takes its screenshots and the UI review; the test id check looks for the ids there. Empty: a changed page or component (.html, .jsx, .tsx, .vue, .svelte) counts as a UI change."
+    description: "The project's UI folders, repository-relative (one per line; ./ for pages at the root). A change under one of them takes its screenshots and the UI review; the test id check looks for the ids there. Empty: a changed page or component (.html, .jsx, .vue, .astro, or a .php, .jsp, .ejs, .cshtml or other template that outputs markup...) counts as a UI change."
   steps_folders:
     label: "Step definition folders"
     group: Tests
@@ -2712,6 +2712,17 @@ steps:
       # #570: stopped (nothing moved) with no failing scenario: nothing for the healer to repair
       - when: "output.status == 'fail' and output.no_failed_test"
         goto: test_failed
+      # #619, #396: red only outside the change (every failing scenario red on the base too, or reaching no
+      # changed file: in_change 0) is not this run's red: no healing round. Continue goes on as not tested green
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue' and (inputs | light_path(vars))"
+        goto: verify_change
+        set: { tested: "not green" }
+      - when: "output.status == 'fail' and output.in_change == 0 and inputs.suite_red_outside_change == 'continue'"
+        goto: build
+        set: { tested: "not green" }
+      - when: "output.status == 'fail' and output.in_change == 0"
+        goto: test_failed
+        set: { tested: "not green" }
       # a red scenario: the only way to an agent; 2 healing rounds, then the gate
       - when: "output.status == 'fail'"
         goto: heal

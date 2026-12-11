@@ -7,6 +7,8 @@
 //   muted, the name leading, private/public and "updated 2 days ago"); wizard-repo-more past five, wizard-repo-none
 //   when the filter keeps none. #103: a pasted URL of the picked platform's host filters as its owner/name (with a
 //   trailing / or .git); a URL of another host lists nothing; 'owner/name/' filters as 'owner/name'.
+// - filterQuery(text), typedRepo(text) and updatedAgo(iso) too: #606's new import lists and reads the repositories with
+//   the same rules (typedRepo: `owner/name` as the picked provider's https URL, any other address as typed).
 // Uses app.js globals (esc, t, uiLocale) and window.Platforms (parseRepoUrl).
 
 (function () {
@@ -52,6 +54,15 @@
         : text && !w.projectId && mine.length ? `<p class="muted small" data-testid="wizard-repo-none">${esc(t('onboarding.repo_list_none'))}</p>` : '';
     }
 
-    return { repoList };
+    // the repository the import sends: the short form of the placeholder and of mock-2 (`acme/shop`, no scheme,
+    // no `@` or `:`) is the picked provider's https URL; a URL or a local folder stays as typed
+    const SHORT_REPO = /^[A-Za-z0-9_][\w.-]*(\/[\w.-]+)+$/;
+    /** @param {string} text */
+    const typedRepo = (text) => {
+      const repo = String(text || '').trim();
+      return SHORT_REPO.test(repo) ? repoUrl(repo.replace(/\.git$/, '')) : repo;
+    };
+
+    return { filterQuery, repoList, typedRepo, updatedAgo };
   };
 })();

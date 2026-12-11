@@ -8,12 +8,13 @@
 //   remote or that branch; never throws.
 // - namedPaths(text): the files and folders a run's task (its issues' bodies) names as its design or contract: a
 //   backticked path on a line that says "design", "contract" or "documents repository"; `where` is 'docs' when the
-//   line places it in the documents repository, else 'repo'. Not looked for: a path marked as new (`(new)` after it,
+//   line places it in the documents repository (by those words, or by its name, `docsName`: "of acme/docs"), else
+//   'repo'; `within` is the folder named before it on the same line ("`designs/cart/`: `mockup.html`"). Not looked for: a path marked as new (`(new)` after it,
 //   "new file", "create" or "add" right before it, or the target of "move … to", "rename … to", "split … into"), a
 //   placeholder (`<name>`, `*`), a URL, and the `## Expected files` sections (the files the change touches,
 //   expected-files.js).
 // - missingNamed({ text, docsRepo, repo }): those of namedPaths not on disk, with the folder each was looked for in
-//   ({ path, where, looked_in }). A path in the documents repository is not looked for when the project has none
+//   ({ path, where, looked_in }); a name is also there when it is inside its `within` folder. A path in the documents repository is not looked for when the project has none
 //   (docsRepo empty), nor a repository path without its folder.
 // - contractMissingOf(ctx): the run summary's `contract_missing` (workflow.js finish), {} when the run went on
 //   with everything the issue names.
@@ -85,23 +86,29 @@ function asPath(token) {
   return p.includes('/') || /\.[a-z0-9]{1,8}$/i.test(p) ? p : null;
 }
 
+// whether a line names the documents repository by its name: `craftorio-docs` or `owner/craftorio-docs`, a word of its own
+const saysRepo = (line, name) => !!name && new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(line);
+
 /**
  * @param {string} text
- * @returns {Array<{ path: string, where: 'docs' | 'repo' }>}
+ * @param {{ docsName?: string }} [options] the documents repository's name, without its owner
+ * @returns {Array<{ path: string, where: 'docs' | 'repo', within?: string }>}
  */
-function namedPaths(text) {
-  /** @type {Array<{ path: string, where: 'docs' | 'repo' }>} */
+function namedPaths(text, { docsName = '' } = {}) {
+  /** @type {Array<{ path: string, where: 'docs' | 'repo', within?: string }>} */
   const out = [];
   let expected = false;
   for (const line of String(text || '').split(/\r?\n/)) {
     const heading = HEADING.exec(line);
     if (heading) { expected = EXPECTED.test(heading[1]); continue; }
     if (expected || !CONTRACT_LINE.test(line)) continue;
-    const where = DOCS_LINE.test(line) ? 'docs' : 'repo';
+    const where = DOCS_LINE.test(line) || saysRepo(line, docsName) ? 'docs' : 'repo';
+    let folder = '';
     for (const m of line.matchAll(CODE)) {
       const marked = !!m[2] || NEW_BEFORE.test(line.slice(0, m.index));
       const p = marked ? null : asPath(m[1]);
-      if (p && !out.some((o) => o.path === p && o.where === where)) out.push({ path: p, where });
+      if (p && !out.some((o) => o.path === p && o.where === where)) out.push({ path: p, where, ...(folder ? { within: folder } : {}) });
+      if (p && p.endsWith('/') && p.indexOf('/') < p.length - 1) folder = p;
     }
   }
   return out;
@@ -113,10 +120,11 @@ function namedPaths(text) {
  */
 function missingNamed({ text, docsRepo = '', repo = '' }) {
   const out = [];
-  for (const n of namedPaths(text)) {
+  const there = (root, p) => fs.existsSync(path.join(root, ...p.replace(/\/$/, '').split('/')));
+  for (const { within, ...n } of namedPaths(text, { docsName: docsRepo ? path.basename(docsRepo) : '' })) {
     const root = n.where === 'docs' ? docsRepo : repo;
     if (!root || !fs.existsSync(root)) continue;
-    if (!fs.existsSync(path.join(root, ...n.path.replace(/\/$/, '').split('/')))) out.push({ ...n, looked_in: root });
+    if (!there(root, n.path) && !(within && there(root, `${within}${n.path}`))) out.push({ ...n, looked_in: root });
   }
   return out;
 }

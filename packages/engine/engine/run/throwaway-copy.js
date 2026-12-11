@@ -11,7 +11,7 @@
 // - methods: makeRunThrowawayCopy(repo, root) and removeRunThrowawayCopy(), the run's own copy (this.throwawayCopy);
 //   restoreRunThrowawayCopy(current), a resumed or recovered run's copy back (workflow.js start);
 //   dropRunProbeBranches(), the probe's pushed branch deleted from the remote (the report, the run's end: stopped
-//   halfway during its pull request).
+//   halfway during its pull request); #610 runThrowawayCopyCommands(dir), the install and build commands its files say.
 // Git through the engine's runner (git-exec.js: no hook, no fsmonitor, the allowlisted environment).
 
 'use strict';
@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const { git, tryGit } = require('../git-exec');
 const { runState } = require('../worktree');
+const { projectCommands } = require('./project-commands');
 
 /**
  * @param {{ repo: string, root: string, id?: string }} opts
@@ -97,6 +98,14 @@ const methods = {
     const { dir } = await makeThrowawayCopy({ repo, root, id: this.runId || undefined });
     this.throwawayCopy = dir;
     return dir;
+  },
+
+  /**
+   * #610 The install and build commands the copy's files say (project-commands.js), for a probe given none.
+   * @param {string} dir @returns {{ install_command: string, build_command: string }}
+   */
+  runThrowawayCopyCommands(dir) {
+    return projectCommands(dir);
   },
 
   /** @returns {boolean} whether the run's copy is gone (true when it has none) */

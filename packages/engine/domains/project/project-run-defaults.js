@@ -22,7 +22,9 @@
 //   when the project's package.json has that script; no E2E unless an E2E suite was found (and the
 //   profile does not say unit tests only). A backend project gets no UI default: ui_folders [],
 //   screenshots off, e2e_tests off, steps_folders []. #80: pages at the root give the UI folder './'
-//   (the `ui_files` filter reads it as the root-level files); only folders the project has are listed.
+//   (the `ui_files` filter reads it as the pages, styles and scripts anywhere); only folders the project has are
+//   listed. #576: pages made on the server (PHP, JSP, EJS, Razor...) count when they output markup
+//   (engine/project-pages.js findUiFolders).
 //   #57: an empty project (a README and dotfiles, what "Create new project" makes) has kind null, undecided:
 //   screenshots stay on with no UI folder, so a first change with UI files gets its screenshots and review.
 // - resolveRunInputs({ typed, roadmap, project, workflow }) → { values, sources }: per input of the
@@ -53,10 +55,8 @@ const { workspaceFolders } = require('./npm-workspaces');
 const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
 const { hasTestFiles } = require('../../engine/test-paths');
 const { ciKindOf } = require('../../engine/ci-triggers');
-const {
-  NON_UI_DIRS,
-  UI_FILE,
-} = require('../../engine/test-ids');
+const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
+const { findUiFolders, readSmall } = require('../../engine/project-pages');
 const { detectLanguage, listBranches } = require('./project-inputs');
 const {
   modeOfPicks,
@@ -82,8 +82,6 @@ const OVERRIDABLE = ['base_behind', 'base_branch', 'check_command', 'e2e_command
 const WEB_DEPS = ['@angular/core', '@sveltejs/kit', 'next', 'nuxt', 'preact', 'react', 'react-dom', 'solid-js', 'svelte', 'vue'];
 const SERVER_DEPS = ['@hapi/hapi', '@nestjs/core', 'express', 'fastify', 'hono', 'koa', 'next', 'nuxt'];
 const E2E_CONFIGS = ['cypress.config.js', 'cypress.config.ts', 'playwright.config.js', 'playwright.config.ts', 'playwright.config.mjs'];
-// folders that hold several apps: the UI folder is one level deeper (apps/web/)
-const CONTAINERS = new Set(['apps', 'packages', 'services']);
 const STEPS_FOLDERS = ['features/steps', 'e2e/steps', 'tests/e2e/steps'];
 const MAX_DEPTH = 4;
 
@@ -93,7 +91,6 @@ const exists = (folder, rel) => { try { return fs.existsSync(path.join(folder, r
 
 /** #218: whether the project maps its screens to E2E suites (e2e-suites.json): its E2E command knows --changed / --all-lanes. */
 const hasE2eSuites = (folder) => !!folder && exists(folder, 'e2e-suites.json');
-const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 
 // #141: desktop shells: their main process is the project's server side
 const DESKTOP_DEPS = [
@@ -105,22 +102,19 @@ const DESKTOP_DEPS = [
 const CREATE_SERVER = /\bcreateServer\s*\(/;
 const HTTP_MODULE = /['"](?:node:)?https?['"]/;
 
-// #141: an entry file larger than this is not read (a bundle, not a hand-written server entry)
-const MAX_ENTRY_BYTES = 512 * 1024;
 // #141: how Node resolves an entry without its extension or naming a folder (`"main": "server"`, `"main": "lib"`)
 const ENTRY_CANDIDATES = ['', '.js', '.cjs', '.mjs', '/index.js', '/index.cjs', '/index.mjs'];
 
 // #141: the text of a package's entry (`main` / `bin`), resolved as Node does (ENTRY_CANDIDATES); '' when it
-// leaves the package's folder, is no regular file or is larger than MAX_ENTRY_BYTES (a FIFO or a device would
-// block the synchronous read)
+// leaves the package's folder, is no regular file or is too large (readSmall; a FIFO or a device would block the
+// synchronous read)
 function entryText(dir, entry) {
   for (const suffix of ENTRY_CANDIDATES) {
     const file = path.resolve(dir, entry + suffix);
     const rel = path.relative(dir, file);
     if (rel.startsWith('..') || path.isAbsolute(rel)) return '';
-    let stat;
-    try { stat = fs.statSync(file); } catch { continue; }
-    if (stat.isFile()) return stat.size > MAX_ENTRY_BYTES ? '' : readText(file);
+    const text = readSmall(file);
+    if (text != null) return text;
   }
   return '';
 }
@@ -141,36 +135,6 @@ function detectE2eCommand(folder) {
   const name = Object.keys(scripts).find((s) => /(^|:)e2e$/.test(s));
   return name ? `npm run ${name}` : null;
 }
-
-// the folders holding the project's UI files (pages, components), e.g. ['web/'], ['apps/desktop/'];
-// #80: pages at the repository root (index.html) give the root folder './' (its root-level files)
-function uiFolders(folder) {
-  const found = new Set();
-  const walk = (rel, depth) => {
-    let entries;
-    try { entries = fs.readdirSync(path.join(folder, rel), { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const child = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (!NON_UI_DIRS.has(e.name) && !e.name.startsWith('.') && depth < MAX_DEPTH) walk(child, depth + 1);
-      } else if (!rel && UI_FILE.test(e.name)) {
-        found.add('./');
-      } else if (UI_FILE.test(e.name)) {
-        const parts = rel.split('/');
-        found.add(`${(CONTAINERS.has(parts[0]) && parts[1] ? parts.slice(0, 2) : parts.slice(0, 1)).join('/')}/`);
-      }
-    }
-  };
-  walk('', 0);
-  return [...found].sort();
-}
-
-// #84: a document, not code: text and markup documents, images, and the extensionless files a repository keeps
-// next to them, upper-case only (LICENSE, README, NOTICE…: Makefile, Dockerfile and scripts are code); dotfiles
-// (.gitignore, .editorconfig) are neither
-const DOC_EXTENSION = /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|org|pdf|png|jpe?g|gif|svg|webp|ico)$/i;
-const DOC_NAME = /^[A-Z][A-Z0-9_-]*$/;
-const isDocFile = (/** @type {string} */ name) => DOC_EXTENSION.test(name) || DOC_NAME.test(name);
 
 // #84: whether the folder holds a file other than documents (isDocFile) or dotfiles, up to MAX_DEPTH (the
 // dependencies and dot folders aside)
@@ -217,7 +181,7 @@ function projectFacts(folder) {
   const otherToolchain = String(detectLanguage(folder) || '').split(',').some((l) => l && l !== 'js');
   const server = otherToolchain || deps.some((d) => SERVER_DEPS.includes(d) || DESKTOP_DEPS.includes(d))
     || packages.some((p) => startsHttpServer(p.dir, p.json)) || ['server', 'api'].some((d) => isDir(path.join(folder, d)));
-  const ui = uiFolders(folder);
+  const ui = findUiFolders(folder);
   const e2eCommand = detectE2eCommand(folder);
   const e2eSuite = !!e2eCommand || E2E_CONFIGS.some((f) => exists(folder, f));
   const hasUi = webFramework || ui.length > 0;

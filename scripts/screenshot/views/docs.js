@@ -12,7 +12,7 @@
 // phase issues and Start the Build; decisions: offline-mode's intent at its Open questions, the
 // decision cards and "Record N decisions" (#327).
 // #328 (frames C3, C3b, C4a-f) writer: write-doc's spec with two requests queued on their passages and a third passage
-// selected, the writer's drawer open in Queue mode; queue: the same with the queue open; moment-draft, moment-applying,
+// selected, the writer's drawer open; queue: the same with the queue open; moment-draft, moment-applying,
 // moment-reviewing (with the drawer and its queue, as C4c), moment-merging: a followed run in that moment, past runs
 // giving each moment's usual duration (DocsActions.follow's pastRuns).
 // #333 interview-understanding (frame C7b): offline-mode's intent in its interview, the understanding card;
@@ -87,22 +87,21 @@ async function selectIn(section, { click, js, pause }) {
   await pause(300);
 }
 
-// #328 a request queued on a section's passage: Queue on the selection, the request typed and sent
+// #328 a request queued on a section's passage: the request typed and sent. #566: no Queue on the selection any more;
+// with no run waiting at its edit gate the request waits in "Your requests" by itself (docs-writer.js syncMode)
 async function queueOn(section, text, page) {
   await selectIn(section, page);
-  await page.click('[data-docs-selection-action="queue"]');
   await page.js(`const i = document.querySelector('#docs-writer-drawer [data-testid="agent-chat-input"]');
     if (i) { i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); }`);
   await page.click('#docs-writer-drawer [data-testid="agent-chat-send"]');
   await page.pause(300);
 }
 
-// #328 C3: two requests queued, a third passage selected and Queue chosen; the drawer stays open
+// #328 C3: two requests queued and a third passage selected (#566: the selection opens the drawer); the drawer stays open
 async function writerWithQueue(page) {
   await queueOn('requirements', 'Follow the recommendation', page);
   await queueOn('design', 'A new menu in the sidebar', page);
   await selectIn('areas-of-concern', page);
-  await page.click('[data-docs-selection-action="queue"]');
 }
 
 // #328 C4: a followed run in one moment, its start `ago` seconds back; past runs give each moment's usual duration

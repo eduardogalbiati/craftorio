@@ -206,6 +206,20 @@
     requestBodyCommand: (t) => gitlab.requestViewCommand(t),
     parseRequestBody: (out) => String(JSON.parse(out || '{}').description ?? ''),
     requestBodySaveCommand: (t, { file }) => gitlab.projectApiCommand({ ...t, host: t.host || OWN_HOST }, `merge_requests/${t.id}`, ['-X', 'PUT', '-F', `description=@${file}`]),
+    // #616: an evidence image of the MR's description, uploaded to the project (POST projects/<path>/uploads, the
+    // company's GitLab through --hostname); parseEvidenceUpload → the link it answered, null without one. The endpoint
+    // takes a multipart file, which `glab api -F file=@x` never sends (it sends the file's text as a field): `form` is
+    // the multipart/form-data body the caller wrote for `file` with `boundary` (run/pr-evidence.js uploadForm)
+    evidenceUploadCommand: (t, { file, form = `${file}.form`, boundary = 'craftorio-evidence' }) => gitlab.projectApiCommand({ ...t, host: t.host || OWN_HOST }, 'uploads',
+      ['-X', 'POST', '-H', `Content-Type: multipart/form-data; boundary=${boundary}`, '--input', form]),
+    parseEvidenceUpload(out, t) {
+      let r;
+      try { r = JSON.parse(String(out || '')); } catch { return null; }
+      const host = t?.host || OWN_HOST;
+      if (r && typeof r.full_path === 'string' && r.full_path) return `https://${host}${r.full_path.startsWith('/') ? '' : '/'}${r.full_path}`;
+      if (r && typeof r.url === 'string' && r.url && t?.repo) return `https://${host}/${t.repo}${r.url.startsWith('/') ? '' : '/'}${r.url}`;
+      return null;
+    },
     // #810: the merge from the app is a merge commit (no --squash / --rebase); GitLab has no merge that ignores
     // the approval rules (admin → null)
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => (admin ? null

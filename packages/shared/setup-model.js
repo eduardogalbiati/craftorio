@@ -3,6 +3,8 @@
 // #643: the Setup lost its Workflows step, and preselectedWorkflows with it.
 // - statusBadge(tool): { label, state } for an envDetails entry ({ id, path, connected, checking });
 //   state is 'checking' | 'missing' | 'signed-out' | 'ready';
+// - AGENT_TOOLS: the ids of the AI CLIs; noAgentReady(tools): #606, true when env:details answered and none of them is
+//   ready (installed and signed in), so nothing can ask an AI;
 // - requiredTools(opts): #97, the required CLI ids, sorted: the orchestrator AI chosen in the Setup
 //   (opts.orchestrator, settings.orchestratorProvider: 'claude' | 'codex'; anything else is claude) and git;
 // - toolRequirement(id, opts): 'Required' or 'Optional: <what it enables>';
@@ -29,6 +31,7 @@
   const requiredTools = (opts) => [orchestratorOf(opts?.orchestrator), 'git'].sort();
   const forge = () => t('setup.forge');
 
+  const AGENT_TOOLS = ['claude', 'codex', 'grok'];
   const toolName = (id) => NAMES[id] || String(id || '');
   /** A workflow's id in settings.hiddenWorkflows: its file name without .yaml. */
   const workflowId = (file) => String(file || '').replace(/\.ya?ml$/i, '');
@@ -38,6 +41,11 @@
     if (!tool?.path) return { label: t('setup.status.missing'), state: 'missing' };
     if (!tool.connected) return { label: t('setup.status.signed_out'), state: 'signed-out' };
     return { label: t('setup.status.ready'), state: 'ready' };
+  }
+
+  /** @param {any} tools env:details' list; not read (no list, an empty one) is not "none" */
+  function noAgentReady(tools) {
+    return Array.isArray(tools) && tools.length > 0 && !tools.some((x) => AGENT_TOOLS.includes(x?.id) && statusBadge(x).state === 'ready');
   }
 
   function toolRequirement(id, opts) {
@@ -100,10 +108,12 @@
   }
 
   const api = {
+    AGENT_TOOLS,
     codexModelsWarning,
     installHintText,
     missingLabel,
     missingRequirements,
+    noAgentReady,
     requiredTools,
     requirementBadges,
     statusBadge,

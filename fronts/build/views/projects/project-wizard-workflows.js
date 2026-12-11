@@ -61,12 +61,7 @@
 
   window.ProjectWizardColumn = function ({ costHint, cur, icons, jobOf, renderSoon }) {
     const M = window.OnboardingModel;
-    const jobReason = (job) => {
-      const reason = job?.reason || job?.error || t('onboarding.no_reason');
-      return M.FAILURE_CODES.includes(job?.code)
-        ? t(`onboarding.job_failed_${job.code.replace(/-/g, '_')}`, { cli: job.cli || '', reason })
-        : t('onboarding.job_failed', { reason });
-    };
+    const jobReason = (job) => { const f = M.jobFailure(job, t('onboarding.no_reason')); return t(f.key, f.params); };
 
     // #726: a model text in the interface's language: a key, { key, params } (each param a key or
     // { key, params } too), or an array of those joined with ' · '
@@ -110,7 +105,7 @@
     // #738: the repository can't be pushed to (gh's permissions.push false): wizard-fork-notice suggests a
     // fork (wizard-create-fork) or working locally (wizard-work-locally) on the repository step; a failed
     // fork keeps the notice with its reason (the owner tries again or works locally)
-    const forkPending = (o) => ['suggested', 'failed'].includes(o?.fork?.status);
+    const forkPending = M.forkPending;
     // #126: the fork made (or reused) while the clone runs: its URL and wizard-fork-waiting (the remotes are set
     // once the clone ends), no buttons
     const forkWaiting = (o) => ['created', 'reused'].includes(o?.fork?.status) && o.status === 'cloning';

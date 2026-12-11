@@ -22,7 +22,7 @@ Home's empty state (`home-empty-create-project`, `packages/ui-kit/views/dashboar
 Projects › New project (`projects.js`) and the Setup's First project step (`packages/ui-kit/setup.js`, #643),
 each through `window.Actions.call('openProjectWizard')`: the ui-kit never imports the build front, so
 Home has no fallback when the action is not registered (#741: the old New / Edit project dialog is gone).
-A card's Edit opens the project's page with its settings open (`project-settings`,
+Behind a developer's switch they open the full-screen import instead ([project-import.md](project-import.md), #606). A card's Edit opens the project's page with its settings open (`project-settings`,
 `fronts/analyser/views/project/project-settings.js`): the one place to edit a project's name, folder,
 repository, base branch, local preview and per-project flags, next to its ways of working and workflows.
 

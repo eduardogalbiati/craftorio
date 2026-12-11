@@ -263,6 +263,8 @@
       number: p.number, title: p.title, url: p.url, draft: !!p.isDraft, body: p.body, closing: (p[CLOSING_FIELD] || []).map((i) => i.number),
     })),
     // t: parseTargetUrl's { host, repo, id }; fields: gh's --json list
+    // #614 the PR as the REST API gives it ({ base: { ref, sha } ... }): what an older gh's `pr view` cannot say
+    pullApiCommand: (t) => cmd(['api', `repos/${t.repo}/pulls/${t.id}`, ...github.apiHostArgs({ host: t.host })]),
     requestViewCommand: (t, fields) => cmd(['pr', 'view', String(t.id), '--repo', `${t.host}/${t.repo}`, '--json', fields]),
     // #467: the description of a PR (read, then saved again from a file) → its text
     requestBodyCommand: (t) => github.requestViewCommand(t, 'body'),
@@ -270,6 +272,10 @@
     // #612: saved through the REST API (`gh pr edit` reads Projects (classic) and fails on gh 2.46), the body read
     // from the file as written (headings, lists, line breaks)
     requestBodySaveCommand: (t, { file }) => cmd(['api', '--method', 'PATCH', ...github.apiHostArgs({ host: t.host || OWN_HOST }), `repos/${t.repo}/pulls/${t.id}`, '-F', `body=@${file}`]),
+    // #616: an evidence image of the PR's body, stored on a branch of its own (engine/run/pr-evidence.js) and linked
+    // by commit: it renders for a signed-in member of a private repository and stays after the merge (never
+    // raw.githubusercontent.com, which needs a token there); GitHub Enterprise on its own host
+    evidenceImageUrl: (t, { commit, file }) => `https://${t.host || OWN_HOST}/${t.repo}/blob/${commit}/${file}?raw=true`,
     // #810: the merge from the app is always a merge commit (never --squash / --rebase / --auto); admin ignores
     // the branch protection (the account's permission is checked before), deleteBranch the project's setting
     requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`, '--merge', ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),

@@ -48,6 +48,11 @@ const {
 const { rewindToOrigin } = require('./base-update'); // #370
 const { ensurePrCloses } = require('./pr-closing'); // #467
 const {
+  evidenceBodyEdit,
+  prRepoVisibility,
+  publishPrEvidence,
+} = require('./run/pr-evidence'); // #616
+const {
   confirmedFailures,
   readStore,
   recordSightings,
@@ -124,7 +129,21 @@ function real() {
     // no shell) → { exit_code, output }; the platform tokens pass, as for runAction (probes.js runText)
     prCommand: ({ cli, args }) => runText(cli, args, { timeout: 120000, keep: 4000 }).then((r) => ({ skipped: false, ...r })),
     // #467: the run's PR/MR description gets a `Closes #<n>` line per issue it does not close (pr-closing.js)
-    ensurePrCloses: ({ url, issues, dir, body }) => ensurePrCloses({ url, issues, dir, body, exec: (cli, args) => runCli(cli, args) }),
+    // #616 `evidence`: the run's evidence section, replaced in the description read (run/pr-evidence.js)
+    ensurePrCloses: ({ url, issues, dir, body, evidence }) => ensurePrCloses({
+      url,
+      issues,
+      dir,
+      body,
+      ...(typeof evidence === 'string' ? { evidence: evidenceBodyEdit(evidence) } : {}),
+      exec: (cli, args) => runCli(cli, args),
+    }),
+    // #616: the run's evidence for the PR/MR body (run/pr-evidence.js): the images published where the adapter keeps
+    // them, the section written; the repository's visibility read first (unknown = public: text only)
+    async publishPrEvidence(o) {
+      const visibility = await prRepoVisibility(o.prUrl, (cli, args) => runCli(cli, args));
+      return publishPrEvidence({ ...o, visibility, cli: ({ cli, args }) => runCli(cli, args) });
+    },
     // #402: the PR watcher re-runs an infrastructure failure's jobs once (probes.js rerunCommands) → { ok } or { error }
     async rerunJobs({ target, jobs = [] }) {
       const cmds = rerunCommands(target, jobs);
@@ -258,6 +277,8 @@ function simulated({ sequences = null } = {}) {
     // #402: nothing reaches the platform (never prCommand here: it reads the PR merged)
     rerunJobs: () => Promise.resolve({ skipped: true, output: '[mock] failed jobs not re-run' }),
     ensurePrCloses: () => Promise.resolve({ added: [], skipped: '[mock] PR description not read' }),
+    // #616: nothing is published nor pushed
+    publishPrEvidence: () => Promise.resolve({ section: '', published: [], warnings: [], skipped: '[mock] PR evidence not published' }),
     // #184: the probes are scripted (mockSequences.probes): a PR always gets checks, the grace stays
     ciRunsOnPrs: () => true,
     // nothing runs: the log says so and the result is `mockResult` (mockSequences.suite)

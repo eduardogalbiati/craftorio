@@ -45,10 +45,12 @@
 // In or outside the change (#396): every counted failure gets `class` (in the change | outside the
 // change) and `class_reason` from the import graph (affected-tests.js classifyFailures, changedFiles();
 // without changedFiles, no class); `in_change` / `outside_change` count them, for a workflow's policy
-// on a suite red only outside the change.
+// on a suite red only outside the change. #619: in an E2E round (stepId e2e, stable_e2e…) a failure the
+// base check left is in the change: a scenario imports no production code, the graph cannot place it.
 // Output: { kind: 'suite', status: pass | fail | blocked | not_run (#71, suite-no-command.js), round, command, log, exit_code, duration_ms,
 // timed_out, timeout_ms, running, alone, failures, flaky, preexisting, preexisting_failures, base_check,
-// in_change, outside_change, reason, message }; `no_command: true` on a `not_run` with test files but
+// in_change, outside_change, reason, message, slot_waited_ms (#610: the wait for the machine's suite slot, when 1 s or
+// more) }; `no_command: true` on a `not_run` with test files but
 // no command found (#81). `blocked`: the suite could not run (no worktree, a folder git cannot list,
 // the command not found, or #400 the shell refused the command line: the log's last
 // line is a refusal of SHELL_REFUSALS and the log holds no test result, reason quoting that line).
@@ -298,10 +300,22 @@ function recordDuration(history, ms) {
   } catch { /* a cache: the next run measures again */ }
 }
 
-// Why the base check cannot run `files` on its own command line, or null: the command cannot take
-// single files, or (#400) too many of them for the platform's command line.
-function baseFilesSkip(command, files, platform, cwd = null) {
-  const filtered = filteredCommand(command, files, cwd);
+// The base check's command for the `failures` of `files`: filtered to the files or, when the round greps
+// E2E scenarios (#619: `e2e_selection: changed`), to the failed scenarios' tags without `--changed`
+// (suite-flaky.js aloneCommand); null when the command takes neither.
+function baseCheckCommand(command, failures, files, cwd = null) {
+  return aloneCommand(command, failures.filter((f) => files.includes(f.file)), () => filteredCommand(command, files, cwd));
+}
+// A file's key in the base cache: with the command in a `--grep` round, which runs only some of its scenarios
+function baseCacheKey(command, failures, file) {
+  const grepped = aloneCommand(command, failures.filter((f) => f.file === file), () => null);
+  return grepped ? `${file} | ${grepped}` : file;
+}
+
+// Why the base check cannot run the `failures` of `files` on its own command line, or null: the command
+// cannot take single files, or (#400) too many of them for the platform's command line.
+function baseFilesSkip(command, failures, files, platform, cwd = null) {
+  const filtered = baseCheckCommand(command, failures, files, cwd);
   if (!filtered) return singleFilesMessage(command);
   return fitsCommandLine(filtered, platform) ? null : `${overCommandLine(files.length, platform)}: not checked on the base`;
 }
@@ -411,7 +425,7 @@ async function checkOnBase({ command, failures, base, mock, env, timeoutMs = nul
     return { onBase: failures.filter((f) => f.file === MOCK_BASE_FILE), info };
   }
   if (typeof base !== 'function') { info.reason = 'the run has no base checkout'; return { onBase: [], info }; }
-  info.reason = baseFilesSkip(command, files, platform, cwd);
+  info.reason = baseFilesSkip(command, failures, files, platform, cwd);
   if (info.reason) return { onBase: [], info };
   const b = await prepareBase(base, info);
   if (!b) return { onBase: [], info };
@@ -419,16 +433,17 @@ async function checkOnBase({ command, failures, base, mock, env, timeoutMs = nul
   const present = files.filter((f) => exists(b.dir, f));
   const cacheFile = baseCacheFile(cacheDir, info.commit);
   const cache = cacheFile ? readJson(cacheFile) : {};
-  info.cached = present.filter((f) => Array.isArray(cache[f]?.failing));
-  const baseFailing = info.cached.flatMap((f) => cache[f].failing.map((test) => ({ test, file: f })));
+  const key = (f) => baseCacheKey(command, failures, f);
+  info.cached = present.filter((f) => Array.isArray(cache[key(f)]?.failing));
+  const baseFailing = info.cached.flatMap((f) => cache[key(f)].failing.map((test) => ({ test, file: f })));
   const toRun = present.filter((f) => !info.cached.includes(f));
   if (toRun.length) {
-    const { r, found } = await runOnBase(filteredCommand(command, toRun, b.dir), `${toRun.length} failing test file(s)`, { ...opts, b });
+    const { r, found } = await runOnBase(baseCheckCommand(command, failures, toRun, b.dir), `${toRun.length} failing test file(s)`, { ...opts, b });
     baseFailing.push(...found);
     info.ran = toRun;
     // cached only when the base run ended and every failure it found belongs to one of its files
     if (endedOnBase(r, found) && found.every((f) => f.file && toRun.some((t) => sameFile(t, f.file)))) {
-      cacheOnBase(cacheFile, toRun, (f) => found.filter((x) => sameFile(x.file, f)).map((x) => x.test));
+      cacheOnBase(cacheFile, toRun.map(key), (k) => found.filter((x) => sameFile(x.file, toRun.find((f) => key(f) === k))).map((x) => x.test));
     }
   }
   info.status = 'done';
@@ -588,11 +603,23 @@ function classify(failures, { mock, cwd, changedFiles }) {
   return classifyFailures({ root: cwd, changed: Array.isArray(changed) ? changed : null, failures });
 }
 
+// #619: an E2E round (step `e2e`, `stable_e2e`…): a scenario drives the app, it imports no production code,
+// so the import graph cannot place it; a failure left once the base check took the ones red on the base too
+// is the change's own (only those red or hanging on the base stay outside). checkedOnBase: the base check
+// ran to its end; skipped or cut, the reason does not say the scenario is green there.
+const E2E_STEP = /(^|_)e2e(_|$)/;
+function classifyE2e(failures, checkedOnBase) {
+  const reason = checkedOnBase ? 'an E2E scenario red on the branch, not on the base' : 'cannot tell: an E2E scenario is not in the import graph';
+  return failures.map((f) => (f.class ? f : { ...f, class: IN_CHANGE, class_reason: reason }));
+}
+
 // runSuite's failures with their class and `in_change` / `outside_change` (#396), when the caller
 // gives the run's changed files (the engine does).
-function classifyOutput(out, { mock, cwd, changedFiles }) {
+function classifyOutput(out, { mock, cwd, changedFiles, stepId = null }) {
   if (!out.failures.length || changedFiles == null) return;
-  out.failures = classify(out.failures, { mock, cwd, changedFiles });
+  out.failures = !mock && E2E_STEP.test(String(stepId || ''))
+    ? classifyE2e(out.failures, out.base_check?.status === 'done' && !out.base_check.reason)
+    : classify(out.failures, { mock, cwd, changedFiles });
   out.in_change = out.failures.filter((f) => f.class === IN_CHANGE).length;
   out.outside_change = out.failures.length - out.in_change;
 }
@@ -727,6 +754,8 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     ({ measure, tooLong, list } = narrowToFiles(out, { files, mock, coverage, cwd, testWorkers, platform, log }));
   }
   const wrap = (cmd) => (mock ? cmd : cargoNoFailFast(withWorkers(coverage ? coverageCommand(cmd, cwd) : cmd, testWorkers)));
+  // #601: the command as given or proposed, before the engine's wrapping (the probe reports this one)
+  out.step_command = stepCommand;
   out.command = wrap(out.command);
   // #233: a files round's command already names its files (filteredCommand cannot filter it again): the
   // base check filters the step's whole command, wrapped as a whole round's
@@ -744,7 +773,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     onLog?.({ path: out.log, command: out.command, timeout_ms: out.timeout_ms, stall_ms: out.stall_ms });
   }
   // #455: a whole-suite round waits for the machine-wide suite slot; the wait is not the round's time
-  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run });
+  const runRound = await suiteSlotRun({ slot, mock, scope: out.scope, signal, logFile, run, out });
   const t0 = Date.now();
   let text = '';
   if (mock) {
@@ -824,7 +853,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     const tail = clean(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-ERROR_LINES).join('\n');
     out.failures.push({ test: '(unrecognized failure)', file: '', error: `exit ${out.exit_code ?? '?'}${tail ? `: ${tail}` : ''}`.slice(0, 400) });
   }
-  classifyOutput(out, { mock, cwd, changedFiles });
+  classifyOutput(out, { mock, cwd, changedFiles, stepId });
   // #570: a stopped round none of whose tests failed (nothing for a healer or a developer to fix)
   markNoFailedTest(out);
   Object.assign(out, { status: out.failures.length ? 'fail' : 'pass' }, environmentFailure(out.failures, blockedScripts)); // #232: blockedScripts

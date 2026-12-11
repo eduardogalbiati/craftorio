@@ -45,9 +45,16 @@ test('#651 fix outputs: the merged commit, the PR and the suite of the run', () 
   assert.equal(text('fix', 'merged_commit', scope), 'abc');
   assert.equal(text('fix', 'pr_url', scope), 'https://x/pr/1');
   const ev = value('fix', 'evidence', scope);
-  assert.deepEqual([ev.suite, ev.e2e, ev.screenshots, ev.axe], [{ status: 'pass', passed: 40, failed: 0 }, 'not run', [], []]);
+  // #619: a fix runs the E2E suite too; a run where it did not run says "not run" as feature does
+  assert.deepEqual([ev.suite, ev.e2e?.status, ev.screenshots, ev.axe], [{ status: 'pass', passed: 40, failed: 0 }, 'not run', [], []]);
   assert.equal(typeof ev.screenshots_reason === 'string' && ev.screenshots_reason.length > 0, true, 'a fix names why it took no screenshots');
   assert.equal(text('fix', 'pr_url', { steps: {}, run: {} }), '');
+});
+
+test('#619 fix evidence: the E2E suite of the run, with its counts', () => {
+  const scope = { steps: { suite: { output: { status: 'pass', passed: 40, failed: 0 } }, e2e: { output: { status: 'pass', passed: 12, failed: 0 } } }, run: { issues: [] } };
+  const ev = value('fix', 'evidence', scope);
+  assert.deepEqual([ev.e2e?.status, ev.e2e?.passed, ev.e2e?.failed], ['pass', 12, 0]);
 });
 
 test('#651 write-doc issues: the filed issues, or an empty list', () => {
