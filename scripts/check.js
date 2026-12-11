@@ -14,7 +14,12 @@
 // scripts/front-modules.js), a screen module and its E2E suites agreeing on files (#248, scripts/e2e-screens.js), every new front test file in its module's test folder, the root ones
 // frozen in a shrinking list (#506, scripts/front-test-folders.js) and the typecheck (the
 // ratchet, with the rule for new files and the silenced lines of #52, and the checker), and no screen drawing its own
-// inline <svg> icon outside the kit's icons.js (#503, scripts/inline-icons.js). One line per finding (`<rule>: <what broke and how to fix it>`), then
+// inline <svg> icon outside the kit's icons.js (#503, scripts/inline-icons.js). Since #654 the house rules
+// that lived only as tests run here too, with the code their tests import: no page focus() without
+// { preventScroll: true } (#208, scripts/focus-scroll.js) and no platform literal outside the platform
+// adapters (#351, scripts/platform-literals.js). One line per finding (`<rule>: <what broke and how to fix it>`);
+// a finding a command fixes (a generated file) ends with `[fix: <command>]`, which the engine's
+// rule_check runs and commits by itself (packages/engine/engine/check-step.js). Then
 // `checks: pass` or `checks: N finding(s)` and exit 1. The suite still runs the rule tests.
 //
 //   npm run check                       every rule on this checkout
@@ -31,6 +36,7 @@ const { checkE2eScreenFiles } = require('./e2e-screen-files');
 const { checkScreenModules } = require('./e2e-screens');
 const { checkE2eSuites } = require('./e2e-suite-rule');
 const { checkFileSizes } = require('./file-size-ratchet');
+const { checkFocusScroll } = require('./focus-scroll');
 const { checkFrontModules } = require('./front-modules');
 const { checkFrontTestFolders } = require('./front-test-folders');
 const { checkGenerated } = require('./generated-files');
@@ -38,6 +44,7 @@ const { checkInlineIcons } = require('./inline-icons');
 const { checkLayers, checkModuleCoverage } = require('./layers');
 const { lintFiles } = require('./lint-lists');
 const { checkModuleCycle } = require('./module-cycle');
+const { checkPlatformLiterals } = require('./platform-literals');
 const { checkTestFixtures } = require('./test-fixture-rule');
 const { checkTestOwners } = require('./test-owner-rule');
 const { checkRatchet, checkSilenced, typecheck } = require('./typecheck');
@@ -77,6 +84,8 @@ const RULES = [
   ['front-modules', (root) => checkFrontModules(root).map((p) => p.message)],
   ['front-test-folders', (root) => checkFrontTestFolders(root).map((p) => p.message)],
   ['inline-icons', (root) => checkInlineIcons(root).map((p) => p.message)],
+  ['focus-scroll', (root) => checkFocusScroll(root).map((p) => p.message)],
+  ['platform-literals', (root) => checkPlatformLiterals(root).map((p) => p.message)],
   ['typecheck', async (root) => [
     ...checkRatchet({ root }).map((p) => p.message),
     ...checkSilenced({ root }).map((p) => p.message),

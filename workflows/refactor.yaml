@@ -595,6 +595,7 @@ steps:
       {% endif %}
       In `files_changed`, list the files you changed; in `summary`, the moves you made and anything
       you left (a bug you saw, a rename the issue did not name) with the reason.
+      {{ worktree_dir | check_before_answer(inputs.check_command) }}
     stall:
       same_output_fields: [commit_sha, summary, files_changed]
     output_schema:

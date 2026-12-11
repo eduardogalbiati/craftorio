@@ -193,4 +193,6 @@ fields (references between steps, agents, transitions, groups) are the named rul
   takes the step's normal failure path (on-call supervisor, then `on_error`), before review, verify or merge. When
   it passes, `output.branch` is the worktree's real branch (git), never the agent's text. Read-only agents, fan-out
   steps, a question to the owner (`ask_human`) and runs without a worktree are not checked.
+- Before it finishes (#654, the `check_before_answer` filter in feature, fix, refactor and chore) the developer runs the check command last, fixes, runs it again until it passes on its last commit; a `[fix: <command>]` finding (a generated file) it fixes by that command.
+  `rule_check` stays the safety net after each commit; in a real run it runs a `[fix: …]` command itself, then commits (`check-step.js`).
 - `providers.<p>.skill_args` (claude `--add-dir {{ skill_dir }}`), `prompt_file_arg` (grok).
