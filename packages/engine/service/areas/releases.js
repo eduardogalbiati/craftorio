@@ -37,6 +37,7 @@
 const fs = require('fs');
 const path = require('path');
 const { readStore: readBaseHealth } = require('../../engine/base-health-store');
+const { packageScript } = require('../../engine/package-script');
 const simulation = require('../../engine/simulation');
 const { loadWorkflow } = require('../../engine/workflow');
 const backlog = require('../../domains/backlog/backlog');
@@ -662,10 +663,8 @@ module.exports = (ctx) => {
 
   // The project's package.json script of that name (its command, truthy), else '' (#580: e2eLanesInput reads the command).
   function npmScript(folder, script) {
-    try {
-      const command = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')).scripts?.[script];
-      return typeof command === 'string' ? command : '';
-    } catch { return ''; }
+    const command = packageScript(`npm run ${script}`, folder);
+    return typeof command === 'string' ? command : '';
   }
 
   const readSummary = (runId) => {

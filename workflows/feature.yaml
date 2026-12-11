@@ -725,7 +725,9 @@ agents:
       {% if inputs.issue or (inputs.issues | length) %}End every commit message with one line per issue this run implements,
       `Closes #<number>` (the numbers from: {{ inputs.issue }}{% for u in inputs.issues %} {{ u }}{% endfor %}):
       GitHub closes them when the local {{ inputs.base_branch }} is pushed.
-      {% endif %}Commit messages: `{{ commit_prefix('feature') }}: <imperative subject> (#<n>)` (commit-message skill), or the project's own convention.
+      {% endif %}{% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent commits, with the issue's number (#<n>).
+      {% else %}Commit messages: `{{ commit_prefix('feature') }}: <imperative subject> (#<n>)` (commit-message skill), or the project's own convention.
+      {% endif %}
       When you finish a requested fix, report the commit hash.
 
   reviewer:

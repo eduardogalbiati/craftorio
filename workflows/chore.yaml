@@ -309,9 +309,12 @@ agents:
       runs), false when it only touches build files, configs, dependencies' versions, docs or tests: a change
       of production code gets a code review. The orchestrator finds a change of build files or dependencies
       by itself: it is reviewed and built too.
-      Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('chore') }}`, e.g.
       `{{ commit_prefix('chore') }}: <imperative subject> (#<n>)`.
+      {% endif %}
   reviewer:
     provider: claude
     model: claude-sonnet-5-5

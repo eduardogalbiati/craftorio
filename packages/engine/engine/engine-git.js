@@ -7,6 +7,7 @@
 // environment (engineGitEnv: child-env.js, plus what git's own transport and signing need: the platform
 // tokens for the credential helper, the SSH agent, the proxies, GnuPG), never the app's other keys.
 // The engine's `--no-verify` on its commits and pushes stays as it was.
+// gitLogSync(dir, args) (#580): a short synchronous `git log` read with both, '' when git cannot read it.
 
 'use strict';
 
@@ -47,9 +48,26 @@ function engineGitEnv(base = process.env, extra = {}) {
   };
 }
 
+/**
+ * #580 a short synchronous read of a checkout's history (`git log <args>`, safe and allowlisted like every engine
+ * git): its output, '' when git cannot read it (no repository, no git, a timeout). Read by repository-language.js
+ * (the language of the recent commits) and conventional-commits.js (their style).
+ * @param {string} dir @param {string[]} args the git log arguments @returns {string}
+ */
+function gitLogSync(dir, args) {
+  try {
+    return require('child_process').execFileSync('git', withSafeGit(['log', ...args]), {
+      cwd: dir, env: engineGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, windowsHide: true,
+    });
+  } catch {
+    return '';
+  }
+}
+
 module.exports = {
   engineGitEnv,
   GIT_TRANSPORT,
+  gitLogSync,
   noHooksDir,
   safeGitArgs,
   withSafeGit,

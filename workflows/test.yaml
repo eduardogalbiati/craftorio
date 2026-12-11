@@ -179,7 +179,9 @@ agents:
       describe the bug precisely (test, file, error, probable cause) and the orchestrator files a
       fix issue for it. Run only focused tests: the orchestrator runs your new files after your step,
       then three more times to catch flaky ones. Commit test files only, on the run's branch.
-      Commit messages: `{{ commit_prefix('test') }}: <imperative subject> (#<n>)` (commit-message skill).
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent commits.
+      {% else %}Commit messages: `{{ commit_prefix('test') }}: <imperative subject> (#<n>)` (commit-message skill).
+      {% endif %}
       Never push, tag or publish. Keep your context small (context-economy).
 
   # files the fix issue of a real bug; reads only, changes no file

@@ -71,7 +71,10 @@ const { FLOW_OF } = require('../releases/release-overview');
 const { validBranchName } = require('../../engine/base-ref');
 const { compareSemver } = require('../releases/semver');
 const { WORKFLOW_CATEGORIES } = require('../workflow/workflow-categories');
-const { DOCS_FOLDER } = require('../../engine/work-item');
+const {
+  DOCS_FOLDER,
+  DOCS_TRANSLATION,
+} = require('../../engine/work-item');
 const {
   isGitUrl,
   isRepoSlug,
@@ -279,9 +282,15 @@ function parseDocs(doc, errors) {
   if (!folder) { errors.push(`${shape}: folder "${d.folder}" must be a relative folder inside the repository.`); return null; }
   const repo = d.repo == null ? null : docsRepo(d.repo);
   if (d.repo != null && !repo) { errors.push(`${shape}: repo "${d.repo}" is neither <owner>/<name> nor a git URL.`); return null; }
-  // #580 `translation`: the language tag of the copy each document keeps (work-item.js docsTranslation); none by default
-  const translation = str(d.translation);
-  return translation ? { repo, folder, translation } : { repo, folder };
+  // #580 `translation`: the language tag of the copy each document keeps (work-item.js docsTranslation); none by
+  // default; a tag the documents flow does not keep a copy in is refused like any other value
+  if (d.translation == null) return { repo, folder };
+  const translation = languageTag(d.translation);
+  if (!translation || Language.repositoryCode(translation) !== DOCS_TRANSLATION) {
+    errors.push(`${MANIFEST_FILE}: docs.translation "${d.translation}" is not a language the documents keep a copy in (${DOCS_TRANSLATION}).`);
+    return { repo, folder };
+  }
+  return { repo, folder, translation: DOCS_TRANSLATION };
 }
 
 // #46: one product -> { id, folder, tag_prefix, version_command, paths } or the reasons it is refused

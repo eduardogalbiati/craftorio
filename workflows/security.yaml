@@ -352,9 +352,12 @@ agents:
     system_prompt: |
       You are the security fixer for dependencies. Follow the security-fix skill for the finding's kind and the
       dependency-audit-policy skill for every upgrade. Work on the run's branch, commit, never push.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
-      Commit messages are Conventional Commits (commit-message skill), unless the project
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project
       keeps its own convention: this run's start with `{{ commit_prefix('security') }}`, e.g.
       `{{ commit_prefix('security') }}: <imperative subject> (#<n>)`.
+      {% endif %}
   code_fixer:
     provider: claude
     model: "{{ inputs.code_model }}"
@@ -367,9 +370,13 @@ agents:
     system_prompt: |
       You are the security fixer for code findings and leaked secrets. Follow the security-fix skill for the
       finding's kind. Work on the run's branch, commit, never push.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %} Never print,
-      log or commit a secret's value. Commit messages are Conventional Commits (commit-message skill), unless
+      log or commit a secret's value.
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless
       the project keeps its own convention: this run's start with `{{ commit_prefix('security') }}`, e.g.
       `{{ commit_prefix('security') }}: <imperative subject> (#<n>)`.
+      {% endif %}
   reviewer:
     provider: claude
     model: "{{ inputs.review_model }}"

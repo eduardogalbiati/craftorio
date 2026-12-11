@@ -67,12 +67,13 @@ orchestrator:
 
 # -----------------------------------------------------------------------------
 agents:
-  # read-only; the workflow files and the skill folders referenced in the logs are given to read (Codex reads any path)
+  # read-only; the workflow files and the skills folder its own skill comes from (where the skills the logs
+  # cite live) are given to read (Codex reads any path)
   retro:
     provider: claude
     model: claude-haiku-5-5
     session: ephemeral
-    read_dirs: ["{{ workflows_dir }}"]
+    read_dirs: ["{{ workflows_dir }}", "{{ skill_dir('run-retrospective') }}/.."]
     capabilities: { tools: [read], web: false }
     skills: [run-retrospective]
     system_prompt: |

@@ -227,7 +227,8 @@ agents:
       behaviour is gone. Never rewrite history: never reset, rebase, amend or force-push the revert commits.
       Never push. Never weaken or skip a test. You run unattended: record your assumption and go on.
       A revert commit is `revert: <original subject>` with `This reverts commit <sha>.` in its body; any other
-      commit of yours is a Conventional Commit starting with `{{ commit_prefix('fix') }}`.
+      commit of yours {% if (worktree_dir | commit_style) == 'free' %}follows the style of the project's recent
+      commits{% else %}is a Conventional Commit starting with `{{ commit_prefix('fix') }}`{% endif %}.
   # runs the regression on the reverted branch: reads and runs, never edits
   tester:
     color: "#2E86AB"

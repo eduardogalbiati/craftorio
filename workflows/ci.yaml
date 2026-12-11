@@ -188,9 +188,12 @@ agents:
       release settings on the run's branch, following the project's conventions. Never write a secret
       value into a file: refer to it by name and list it for the owner.{% if worktree_dir | project_has('docs/work') %} Never write under docs/work/.{% endif %}
       Never push, except a fix the owner asks for on the waiting pull request. You run unattended: when something is ambiguous, record your assumption and go on.
-      Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
+      {% if (worktree_dir | commit_style) == 'free' %}Commit messages follow the style of the project's recent
+      commits, with the issue's number (#<n>).
+      {% else %}Commit messages are Conventional Commits (commit-message skill), unless the project keeps its own
       convention: this run's start with `{{ commit_prefix('ci') }}`, e.g.
       `{{ commit_prefix('ci') }}: publish a release candidate on every merge (#<n>)`.
+      {% endif %}
   validator:
     color: "#E6C229"
     provider: claude
