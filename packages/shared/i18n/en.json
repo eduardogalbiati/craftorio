@@ -11478,6 +11478,8 @@
   "workflow_texts.write_doc_docs_folder_desc": "The folder of the work items, relative to the documents repository (docs/work by default).",
   "workflow_texts.write_doc_docs_branch_label": "Documents branch",
   "workflow_texts.write_doc_docs_branch_desc": "The documents repository's base branch (its default branch); empty, the base branch above.",
+  "workflow_texts.write_doc_docs_translation_label": "Documents translation",
+  "workflow_texts.write_doc_docs_translation_desc": "pt-BR keeps a Português (Brasil) translation next to the document (also kept when the project's manifest declares it or the item has one).",
   "workflow_texts.write_doc_base_branch_desc": "The local branch the run starts from and merges into at the accept (the Documents screen passes the project's default branch).",
   "workflow_texts.write_doc_base_branch_label": "Base branch",
   "workflow_texts.write_doc_document_desc": "The stage document to write.",
