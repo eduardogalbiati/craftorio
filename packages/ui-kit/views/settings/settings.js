@@ -23,7 +23,7 @@ let settingsSection = 'general';
 function showSettingsTab(name) {
   const tab = name === 'phone' ? 'notifications' : name;
   settingsSection = tab;
-  if (state.view === 'settings' && typeof paintNav === 'function') paintNav();
+  if (typeof paintNav === 'function' && state.view === 'settings') paintNav();
   document.querySelectorAll('.settings-tab').forEach((b) => {
     const on = b.dataset.stab === tab;
     b.classList.toggle('active', on);

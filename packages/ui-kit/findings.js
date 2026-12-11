@@ -85,11 +85,16 @@
     button.innerHTML = `${window.Icons.icon('crosshair')}<span>${t('findings.findings')}</span>${window.ViewRegistry?.LAB_BADGE || ''}`;
     // not a screen of the sidebar: app.js's navigation never sees this click
     button.addEventListener('click', (e) => { e.stopPropagation(); open(); });
-    // #622 in Automation's Developer-mode group (nav-groups.js), at its end
+  }
+
+  // #622 in Automation's Developer-mode group (nav-groups.js), at its end. The first refresh runs as this file
+  // loads, before view-registry.js draws the areas: a later one moves the button there from the menu's root,
+  // where it would show in every area
+  function placeButton() {
     const menu = document.querySelector('nav.sidebar .area-list[data-area="automation"] .nav-group[data-group="developer"] .nav-group-items')
-      || document.querySelector('nav.sidebar .sidebar-menu');
-    if (menu) menu.append(button);
-    else document.body.appendChild(button);
+      || document.querySelector('nav.sidebar .sidebar-menu')
+      || document.body;
+    if (button.parentNode !== menu) menu.appendChild(button);
   }
 
   async function refresh() {
@@ -106,6 +111,7 @@
     // awaits: the window's query string is final by then)
     if (window.MockupEditor?.isWindowPage?.()) { visible = false; return false; }
     mountButton();
+    placeButton();
     button.classList.toggle('hidden', !visible);
     return visible;
   }

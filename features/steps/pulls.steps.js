@@ -4,7 +4,7 @@
 // is pr-merge.steps.js's (#810), reused. Locators are roles and data-testid only (skills/ui-conventions).
 //
 // What the screen exposes (the renderer's contract for these steps):
-// - the sidebar's entry "PRs" (GitHub) / "MRs" (GitLab), a role="button" in the navigation; inside it
+// - the Build area's entry "Pull requests" (GitHub; the scenarios' "PRs") / "Merge requests" (GitLab), a role="button"; inside it
 //   data-testid="pulls-menu-count"  how many pull requests need me (a number), absent at 0
 // - data-testid="pulls-screen"         the screen
 // #231: the PRs screen IS the former lab Preview (pulls-preview.js), for everyone: no tab bar (no
@@ -39,6 +39,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
+const { SIDEBAR_ALIASES, findScreen } = require('../support/area-menu');
 const { LOAD_TIMEOUT, escapeRe, runScreenId } = require('../support/run-screen');
 const { startedRuns } = require('../support/started-runs');
 const workflows = require('../support/workflows');
@@ -51,7 +52,13 @@ const MINUTE = 60000;
 const GROUPS = { 'Need you': 'needYou', Waiting: 'waiting', Others: 'others' };
 
 const entryName = (name) => new RegExp(`^${escapeRe(name)}(\\s+\\d+)?$`);
-const menuEntry = (page, name) => page.getByRole('navigation').getByRole('button', { name: entryName(name) });
+// #622: the entry's label in the new menu ("PRs" → "Pull requests"), looked up in each area's menu
+const menuLabel = (name) => SIDEBAR_ALIASES[name]?.item || name;
+async function menuEntry(page, name) {
+  const entry = await findScreen(page, menuLabel(name));
+  expect(entry, `a screen "${menuLabel(name)}" in an area of the bar`).not.toBeNull();
+  return entry;
+}
 const screen = (page) => page.getByTestId('pulls-screen').filter({ visible: true }).first();
 const pullCards = (scope) => scope.getByTestId('pulls-preview-entry');
 const pullCard = (scope, number) => pullCards(scope).and(scope.locator(`[data-number="${number}"]`));
@@ -165,16 +172,16 @@ async function reloadWithPulls(e2e) {
 // ---- the menu's entry --------------------------------------------------------------------------------
 
 Then('the {string} menu entry counts {int} pull request(s) that need(s) me', async ({ e2e }, name, count) => {
-  const entry = menuEntry(e2e.window, name);
+  const entry = await menuEntry(e2e.window, name);
   await expect(entry).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(entry.getByTestId('pulls-menu-count')).toHaveText(String(count), { timeout: READ_TIMEOUT });
 });
 
 Then('the {string} menu entry shows no count', async ({ e2e }, name) => {
-  const entry = menuEntry(e2e.window, name);
+  const entry = await menuEntry(e2e.window, name);
   await expect(entry).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(entry.getByTestId('pulls-menu-count')).toHaveCount(0);
-  await expect(entry).toHaveAccessibleName(entryName(name));
+  await expect(entry).toHaveAccessibleName(entryName(menuLabel(name)));
   await expect(entry).not.toHaveAccessibleName(/\d/);
 });
 

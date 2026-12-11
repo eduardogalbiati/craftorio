@@ -20,6 +20,7 @@
 
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
+const { railArea } = require('../support/area-menu');
 
 // "at once": the answer's own HTTP reply updates the window; no push arrives while the relay holds them
 const AT_ONCE = 5000;
@@ -96,7 +97,7 @@ When('the browser stops receiving live updates from the engine', async ({ e2e })
 When('the browser\'s live connection to the engine drops', async ({ e2e }) => {
   const relay = relayOf(e2e);
   // the UI is up and its channel connected before it is cut
-  await expect(e2e.window.getByRole('navigation').getByRole('button', { name: /^Home\b/ })).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(railArea(e2e.window, 'Home')).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect.poll(() => relay.links.size, { timeout: LOAD_TIMEOUT, message: 'the browser\'s live connection is open' }).toBeGreaterThan(0);
   relay.down = true;
   relay.cutAll();

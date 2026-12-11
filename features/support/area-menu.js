@@ -12,7 +12,8 @@
 // Locators are roles and data-testid only (skills/ui-conventions). No test() or describe() here.
 
 const { expect } = require('@playwright/test');
-const { LOAD_TIMEOUT } = require('./run-screen');
+
+const LOAD_TIMEOUT = 30000; // its own: run-screen.js requires this file
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // a menu entry by its label; a count badge may follow it ("Backlog 2", or "Night watch ☾ 0" while a watch is
@@ -22,8 +23,9 @@ const rail = (page) => page.getByTestId('nav-rail');
 const areaMenu = (page) => page.getByTestId('area-menu').filter({ visible: true });
 const railArea = (page, name) => rail(page).getByRole('button', { name, exact: true });
 const areaItem = (page, name) => areaMenu(page).getByRole('button', { name: entryName(name) });
-// the area's screens shown: its buttons but the project selector (a lab screen is hidden out of Developer mode)
-const areaScreens = (page) => areaMenu(page).locator('button:not([data-testid="project-selector"])').filter({ visible: true });
+// the area's screens shown: its buttons but the project selector and Findings, which opens an overlay over the
+// window (a lab screen is hidden out of Developer mode)
+const areaScreens = (page) => areaMenu(page).locator('button:not([data-testid="project-selector"]):not([data-testid="findings-button"])').filter({ visible: true });
 // the bar's buttons that open a panel, not an area
 const NOT_AREAS = new Set(['rail-runs', 'rail-oracle', 'rail-notices']);
 
@@ -80,6 +82,20 @@ async function findScreen(page, name) {
   return null;
 }
 
+// every entry the menu offers, whatever the area shown: [{ area, label, lab }], read without opening anything, so a
+// Then leaves the open screen as it is. An entry hidden in its own area (a lab screen out of Developer mode, or its
+// group) is not offered; an area's list hidden because another area is shown does not count.
+async function menuEntries(page) {
+  await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  return page.getByTestId('area-menu').getByRole('button', { includeHidden: true }).evaluateAll((buttons) => buttons.flatMap((b) => {
+    const area = b.closest('div[data-area]');
+    if (!area) return []; // the project selector, the sidebar's runs
+    for (let n = b; n !== area; n = n.parentElement) if (getComputedStyle(n).display === 'none') return [];
+    const badge = b.querySelector('[data-testid="nav-lab-badge"]');
+    return [{ area: area.dataset.area, label: (b.querySelector('span')?.textContent || '').trim(), lab: badge ? badge.textContent.trim() : null }];
+  }));
+}
+
 // opens the area that holds the screen, then the screen (SIDEBAR_ALIASES for the old menu's names)
 async function openScreen(page, name) {
   const alias = SIDEBAR_ALIASES[name] || {};
@@ -120,5 +136,18 @@ async function eachScreen(page, check) {
 }
 
 module.exports = {
-  SIDEBAR_ALIASES, areaIds, areaItem, areaMenu, areaScreens, eachScreen, entryName, escapeRe, findScreen, openScreen, rail, railArea, showArea,
+  SIDEBAR_ALIASES,
+  areaIds,
+  areaItem,
+  areaMenu,
+  areaScreens,
+  eachScreen,
+  entryName,
+  escapeRe,
+  findScreen,
+  menuEntries,
+  openScreen,
+  rail,
+  railArea,
+  showArea,
 };

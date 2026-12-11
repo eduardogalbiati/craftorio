@@ -16,7 +16,17 @@ const { FEATURE } = require('../support/workflows');
 
 const root = path.join(__dirname, '..', '..');
 const {
-  SIDEBAR_ALIASES, areaIds, areaItem, areaMenu, eachScreen, entryName, escapeRe, findScreen, openScreen, rail, railArea,
+  SIDEBAR_ALIASES,
+  areaIds,
+  areaItem,
+  areaMenu,
+  eachScreen,
+  entryName,
+  escapeRe,
+  menuEntries,
+  openScreen,
+  rail,
+  railArea,
 } = require('../support/area-menu');
 
 const header = (page) => page.getByRole('banner');
@@ -86,13 +96,15 @@ Then('the sidebar offers {string}', async ({ e2e }, name) => {
     await expect.soft(rail(page).getByTestId(`rail-${alias.area}`), `the area "${name}" in the bar`).toBeVisible();
     return;
   }
-  expect.soft(await findScreen(page, alias.item || name), `a screen "${name}" in an area of the bar`).not.toBeNull();
+  await expect.soft.poll(async () => (await menuEntries(page)).map((e) => e.label), `a screen "${name}" in an area of the bar`).toContain(alias.item || name);
 });
 
 // #622: no area's menu holds a screen by that name (the bar's own buttons, the Oracle and the notices, are
-// panels, not screens)
+// panels, not screens; Settings' items are its sections, "Notifications" one of them)
 Then('the sidebar does not offer {string}', async ({ e2e }, name) => {
-  expect(await findScreen(e2e.window, name), `no area of the bar holds a screen "${name}"`).toBeNull();
+  const screens = async () => (await menuEntries(e2e.window)).filter((e) => e.area !== 'settings').map((e) => e.label);
+  expect((await screens()).length, 'the menu has screens').toBeGreaterThan(5);
+  await expect.poll(screens, `no area of the bar holds a screen "${name}"`).not.toContain(name);
 });
 
 // #412: the run's status is on the Run screen's tab row (run-screen-status), no longer in the header.

@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
+const { openScreen } = require('../../../../features/support/area-menu');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -38,7 +39,7 @@ Given('a finished demo run {string} with {}', async ({ e2e }, fragment, _data) =
 // first: the list shows the latest 80), and its Open run button goes to the Run screen
 When('I open the demo run {string}', async ({ e2e }, fragment) => {
   const page = e2e.window;
-  await page.getByRole('navigation').getByRole('button', { name: /^Home(\s+\d+)?$/ }).click();
+  await openScreen(page, 'Home');
   await page.getByTestId('home-tab-analytics').click();
   await page.getByRole('tablist', { name: 'Analytics' }).getByRole('tab', { name: 'Run', exact: true }).click();
   await page.getByTestId('an-run-search').fill(fragment);
@@ -57,7 +58,7 @@ When('I open the run\'s Artifacts tab', async ({ e2e }) => {
 // #254: the Artifacts screen is the Artifacts tab of Workflows › Runs (no sidebar entry of its own)
 When('I open the Artifacts tab of Runs', async ({ e2e }) => {
   const page = e2e.window;
-  await page.getByRole('navigation').getByRole('button', { name: /^Runs(\s+\d+)?$/ }).click();
+  await openScreen(page, 'Runs');
   await page.getByRole('main').getByRole('tab', { name: 'Artifacts', exact: true }).click();
 });
 
