@@ -17,6 +17,11 @@ module.exports = {
    */
   get docsLocation() { return require('./docs-location').docsLocation; },
   /**
+   * The project panel's grades, A to E, from the analyses' facts, with three suggestions (#597).
+   * @returns {typeof import('./project-grades').gradeProject}
+   */
+  get gradeProject() { return require('./project-grades').gradeProject; },
+  /**
    * The entries of a lock file's packages.
    * @returns {typeof import('./lock-entries').lockEntries}
    */
@@ -56,6 +61,11 @@ module.exports = {
    * @returns {typeof import('./projects').readProject}
    */
   get readProject() { return require('./projects').readProject; },
+  /**
+   * A project's grades from what the workspace's analyses already keep (#597).
+   * @returns {typeof import('./project-grades').readProjectGrades}
+   */
+  get readProjectGrades() { return require('./project-grades').readProjectGrades; },
   /**
    * Where a run starts, lands and is brought afterwards: an urgent fix from and to production (#588).
    * @returns {typeof import('./project-branches').runBranches}

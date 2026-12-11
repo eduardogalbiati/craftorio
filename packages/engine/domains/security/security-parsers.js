@@ -17,7 +17,7 @@
 
 'use strict';
 
-const SEVERITIES = ['critical', 'high', 'medium', 'low'];
+const { SEVERITIES } = require('@craftorio/shared/security-finding-state');
 const ID_PATTERN = /\b(CVE-\d{4}-\d{4,}|GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})\b/gi;
 
 /** A tool's severity word as one of SEVERITIES ('moderate' is medium, 'info' low); `fallback` when unknown. */

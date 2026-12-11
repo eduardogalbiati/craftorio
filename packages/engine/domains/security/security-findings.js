@@ -25,6 +25,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+// #597: the finding's state lives in packages/shared, so the project panel's grades read the same rule
+const { stateOf } = require('@craftorio/shared/security-finding-state');
 const reviewGate = require('./review-gate');
 const { compareVersions, isMajorUpgrade, SEVERITIES } = require('./security-parsers');
 const { isPaused } = require('./security-tools');
@@ -281,14 +283,6 @@ function noteDone(state, doneOf, now = new Date()) {
 function fixGroupOf(f) {
   if (f.kind === 'dependency' && f.fixedIn) return `upgrade:${packageKey(f.package)}@${f.fixedIn}`;
   return `finding:${f.id}`;
-}
-
-/** The state of finding `f` at `now`: fixed, accepted, new (first seen in the store's last run) or known. */
-function stateOf(f, state, now = new Date()) {
-  const doneAt = f.filed?.doneAt;
-  if (f.fixedAt || (doneAt && !(f.lastSeen > doneAt))) return 'fixed';
-  if (f.accepted && Date.parse(f.accepted.until) > now.getTime()) return 'accepted';
-  return f.firstRun && f.firstRun === state.lastRun ? 'new' : 'known';
 }
 
 /** #159: a dependency finding with a MAL- id is a malicious package (removed, never upgraded). */

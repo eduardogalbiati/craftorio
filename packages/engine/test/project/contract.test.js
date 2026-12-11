@@ -24,6 +24,7 @@ test('#178 the project entry keeps its contract', async (t) => {
   const fixtures = {
     detectLanguage: { args: [repo] },
     docsLocation: { args: [projects, 'demo'] },
+    gradeProject: { args: [{ security: null, quality: null, tests: null, probe: null, activity: null }, { now: new Date() }] },
     lockEntries: { args: [{ '': { name: 'repo' }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', hasInstallScript: true } }] },
     noBaseBranch: { args: [{ name: 'Demo' }] },
     projectBaseBranch: { args: [{ runDefaults: { base_branch: 'develop' }, folder: repo }] },
@@ -33,6 +34,7 @@ test('#178 the project entry keeps its contract', async (t) => {
     projectPlatformOf: { args: [{ repo: 'https://gitlab.com/o/r' }] },
     readManifest: { args: [repo] },
     readProject: { args: [projects, 'demo'] },
+    readProjectGrades: { args: [ws, 'demo', { now: new Date() }] },
     slugify: { args: ['My Project!'] },
     subfolders: { args: [path.join(repo, 'packages'), (dir) => fs.existsSync(path.join(dir, 'package.json'))] },
     withRepositoryLanguage: { args: [{ language: 'en' }, repo] },
