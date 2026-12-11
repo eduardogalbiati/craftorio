@@ -13,7 +13,7 @@
 //   workflow-acceptance            the card's acceptance state: "Not accepted" / "Accepted ..."
 //   workflow-accept                the card's Accept button (a repository workflow not accepted yet)
 //   workflows-manifest-error       the screen's report of a malformed repository manifest (role alert or status)
-//   nav-workflows-acceptance       #794: the sidebar's orange indicator on the "Definitions" entry: text = the
+//   nav-workflows-acceptance       #794: the menu's orange indicator on Automation's "Workflows" entry (#622): text = the
 //                                  count of the current project's repository workflows waiting for acceptance,
 //                                  title names them; hidden with none
 //   workflows-tab-acceptance       the same on the Workflows screen's Definitions tab
@@ -32,6 +32,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
+const { showScreen } = require('../../../../features/support/area-menu');
 
 const root = path.join(__dirname, '..', '..', '..', '..');
 const LOAD_TIMEOUT = 30000;
@@ -239,11 +240,16 @@ async function expectCountNaming(page, testid, count, name) {
 
 const expectNoCount = (page, testid) => expect(indicator(page, testid)).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 
+// #622: the count is on Automation's Workflows entry, so its area is shown first (a hidden menu has no count to see)
+const showWorkflowsEntry = async (page) => expect(await showScreen(page, 'Workflows'), 'the menu has a Workflows entry').not.toBeNull();
+
 Then('the sidebar shows {int} workflow(s) waiting for acceptance, naming {string}', async ({ e2e }, count, name) => {
+  await showWorkflowsEntry(e2e.window);
   await expectCountNaming(e2e.window, 'nav-workflows-acceptance', count, name);
 });
 
 Then('the sidebar shows no workflow waiting for acceptance', async ({ e2e }) => {
+  await showWorkflowsEntry(e2e.window);
   await expectNoCount(e2e.window, 'nav-workflows-acceptance');
 });
 

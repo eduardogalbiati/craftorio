@@ -129,7 +129,8 @@ async function openScreen(page, name) {
   const screen = await showScreen(page, target);
   if (!screen) throw new Error(`no area of the bar holds the screen "${target}"${alias.item ? ` (the old menu's "${name}")` : ''}`);
   await screen.click();
-  if (alias.tab) await page.getByRole('tablist', { name: 'Workflows', exact: true }).getByRole('tab', { name: alias.tab, exact: true }).click();
+  // a tab may carry a count too ("Definitions 1", a workflow waiting for acceptance)
+  if (alias.tab) await page.getByRole('tablist', { name: 'Workflows', exact: true }).getByRole('tab', { name: entryName(alias.tab) }).click();
 }
 
 // every screen the menu opens: each area of the bar, then each screen of its menu (an area without screens,
