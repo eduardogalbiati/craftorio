@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { analyzeReleaseProcess } = require('../../domains/releases/release-analysis');
 const { makeCase } = require('../fixtures/team-repos');
 
@@ -91,6 +92,49 @@ for (const [name, file, line] of [['git-flow', DEPLOY, 11], ['git-flow-other-nam
     makeCase(name, dir, { cfgDir: tmp(t, 'ra-605-gitcfg-') });
     const out = await analyzeReleaseProcess(dir);
     assert.notEqual(out.flow, 'per-merge', 'somebody decides when the work branch goes up to production');
+    assert.equal(out.pieces.versions, 'now-and-then', 'the versions tagged by hand on production');
     assert.equal(at(out).includes(`${file}:${line}`), true, `publishes: ${JSON.stringify(at(out))}`);
   });
 }
+
+test('#605 develop goes up to main that deploys, no version tagged yet: not each change (manual)', async (t) => {
+  const dir = tmp(t, 'ra-605-untagged-');
+  makeCase('git-flow', dir, { cfgDir: tmp(t, 'ra-605-gitcfg-') });
+  execFileSync('git', ['-C', dir, 'tag', '-d', 'v1.0.0', 'v1.0.1', 'v1.1.0'], { stdio: 'ignore' });
+  const out = await analyzeReleaseProcess(dir);
+  assert.equal(out.pieces.versions, 'none');
+  assert.equal(out.flow, 'manual', 'somebody decides when develop goes up to main');
+  assert.equal(at(out).includes(`${DEPLOY}:11`), true, `publishes: ${JSON.stringify(at(out))}`);
+});
+
+test('#605 how versions are cut is its own fact, apart from what reaches the clients', async (t) => {
+  const deployOnly = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN }), { tags: [] });
+  assert.equal(deployOnly.pieces.versions, 'none');
+  const milestones = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN, [RELEASE]: releaseOn('  push:', "    tags: ['v*']") }), { tags: ['v1.0.0'] });
+  assert.equal(milestones.pieces.versions, 'milestone');
+  const scheduled = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN, [RELEASE]: releaseOn('  schedule:', "    - cron: '0 9 * * 1'") }), { tags: [] });
+  assert.equal(scheduled.pieces.versions, 'schedule');
+  const tool = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN, '.releaserc.json': '{}\n' }), { tags: [] });
+  assert.equal(tool.pieces.versions, 'each-change');
+  const candidates = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN }), { tags: ['v1.0.0-rc.1', 'v1.0.0'] });
+  assert.equal(candidates.pieces.versions, 'candidates');
+  assert.equal(candidates.flow, 'rc-stable');
+});
+
+test('#605 deploy and versions tagged by hand now and then: the versions win (manual)', async (t) => {
+  const out = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN }), { tags: ['v1.0.0', 'v1.4.0'] });
+  assert.equal(out.pieces.versions, 'now-and-then');
+  assert.equal(out.flow, 'manual');
+  assert.deepEqual(at(out), [`${DEPLOY}:11`]);
+});
+
+test('#605 deploy and tags every other Monday, no scheduled job: the dates of the tags say the schedule (train)', async (t) => {
+  const tags = ['2026-09-07', '2026-09-21', '2026-10-05', '2026-10-19'].map((d, i) => ({ tag: `v1.${i}.0`, date: `${d}T15:00:00.000Z` }));
+  const out = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN }), { tags });
+  assert.equal(out.pieces.versions, 'schedule');
+  assert.equal(out.flow, 'train');
+  // the same tags on no fixed day: now and then
+  const loose = tags.map((x, i) => ({ ...x, date: new Date(Date.parse(x.date) + i * 26 * 3600 * 1000).toISOString() }));
+  const other = await analyzeReleaseProcess(folderWith(t, { [DEPLOY]: DEPLOY_MAIN }), { tags: loose });
+  assert.equal(other.pieces.versions, 'now-and-then');
+});

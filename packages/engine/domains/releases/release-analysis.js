@@ -23,6 +23,16 @@
 //                                       file relative with '/', the line 1-based. The production branch: main / master,
 //                                       or the one only receiving merges in the history (branch-roles.js),
 //                                       read only when a CI file publishes on push to another branch.
+//                                       #605 pieces.versions, how versions are cut, apart from what reaches the
+//                                       clients (publishes): candidates (-rc.N tags) | each-change (a release tool, a
+//                                       CI line cutting a version on push to production: a package or a release
+//                                       published, a tag) | schedule (a scheduled release job, or stable tags on one
+//                                       weekday a week or two apart) | milestone (CI on tag pushes) | now-and-then
+//                                       (stable tags) | none. The flow follows it (rc-stable, per-merge, train,
+//                                       milestone, manual); with no version, a production branch that deploys is
+//                                       per-merge, unless work enters another branch first and goes up to it
+//                                       (develop → main: manual, somebody decides when). `tags` may also be
+//                                       [{ tag, date }] (dates read the schedule).
 //   The CI files are read by engine/ci-triggers.js (ciFiles, githubEvents, BASE_BRANCHES).
 //   flowSuggestion(flow)               → { title, body } of the "change flow" issue (a RELEASE_FLOWS flow)
 
@@ -51,10 +61,17 @@ const {
 } = require('./semver');
 
 const RC_TAG = /-rc\.?\d+$/i;
+// #605: a stable version's tag (v1.2.0, 1.2.0, pkg@1.2.0): a name ending in a version with no prerelease
+const STABLE_TAG = /(^|[^\w.])v?\d+\.\d+\.\d+$/;
+// #605: the lines that cut a version (publishing a package or a release, a tag), the first of PUBLISH_LINES
+const VERSION_LINE = /\b(npm|pnpm|yarn)\s+publish\b|\bgh\s+release\s+create\b|\bgit\s+tag\b|changesets\/action|\bsemantic-release\b/;
+// #605: tags on a schedule: at least this many stable tags, all on one weekday, each a week or two after the last
+const PACED_TAGS = 3;
+const DAY = 24 * 3600 * 1000;
 // #581: what "goes to the clients", one line each: publishing a package or a release, pushing an image, copying to a
 // server, a deploy command or step, a production environment (building an image alone is not)
 const PUBLISH_LINES = [
-  /\b(npm|pnpm|yarn)\s+publish\b|\bgh\s+release\s+create\b|\bgit\s+tag\b|changesets\/action|\bsemantic-release\b/,
+  VERSION_LINE,
   /\b(docker|podman|buildah)\s+push\b|\bpush:\s*true\b/,
   /\b(rsync|scp|sftp)\s|\baws\s+s3\s+(sync|cp)\b|appleboy\/scp-action/,
   /\b(kubectl\s+(apply|rollout|set\s+image)|helm\s+(upgrade|install))\b/,
@@ -66,6 +83,8 @@ const PUBLISH_LINES = [
 const publishLines = (text) => String(text || '').split(/\r?\n/)
   .map((t, i) => ({ line: i + 1, text: t.trim() }))
   .filter(({ text: t }) => !t.startsWith('#') && PUBLISH_LINES.some((re) => re.test(t)));
+// #605: a CI file with a line that cuts a version (not a deploy alone)
+const cutsVersion = (text) => publishLines(text).some(({ text: t }) => VERSION_LINE.test(t));
 const SIGNING = /\bsha256sum\b|SHA256SUMS|\bchecksums?\b|\bcosign\b|\bgpg\s+--detach-sign\b|\bminisign\b/i;
 const SEMANTIC_RELEASE_FILES = ['.releaserc', '.releaserc.json', '.releaserc.yaml', '.releaserc.yml', '.releaserc.js', '.releaserc.cjs', 'release.config.js', 'release.config.cjs', 'release.config.mjs'];
 const CHANGELOG_FILES = ['CHANGELOG.md', 'CHANGES.md', 'HISTORY.md'];
@@ -95,8 +114,8 @@ const publishesOf = (file, text, branch) => publishLines(text).map((p) => ({ fil
 function readGithub(files, production) {
   const workflows = files.filter((f) => f.file !== GITLAB_CI_FILE);
   if (!workflows.length) return null;
-  /** @type {{ onTag: boolean, schedule: boolean, mainPublish: boolean, releaseText: string, publishes: object[] }} */
-  const out = { onTag: false, schedule: false, mainPublish: false, releaseText: '', publishes: [] };
+  /** @type {{ onTag: boolean, schedule: boolean, mainPublish: boolean, mainCuts: boolean, releaseText: string, publishes: object[] }} */
+  const out = { onTag: false, schedule: false, mainPublish: false, mainCuts: false, releaseText: '', publishes: [] };
   for (const { doc: read, text, file } of workflows) {
     const doc = read === INVALID ? tolerant(text) : read;
     if (doc === INVALID) continue;
@@ -112,6 +131,7 @@ function readGithub(files, production) {
     out.onTag ||= onTag;
     out.schedule ||= schedule;
     out.mainPublish ||= mainPublish;
+    out.mainCuts ||= mainPublish && cutsVersion(text);
   }
   return out;
 }
@@ -127,21 +147,29 @@ function readGitlab(files, production) {
     onTag: /\$CI_COMMIT_TAG\b|^\s*-\s*tags\s*$|only:\s*\[?\s*tags/m.test(text),
     schedule: /\$CI_PIPELINE_SOURCE\s*==\s*["']schedule["']/.test(text) && found,
     mainPublish,
+    mainCuts: mainPublish && cutsVersion(text),
     releaseText: text,
     publishes: mainPublish ? publishesOf(GITLAB_CI_FILE, text, onBranch[1] || null) : [],
   };
 }
 
 // #581: the branches a version goes to: main / master, and the production branch the history says (branch-roles.js),
-// read only when a CI file publishes on push to another branch
+// read only when a CI file publishes on push to another branch. #605: { branches, roles }, roles the branch-roles.js
+// answer when it was read (null when not)
 async function productionBranches(folder, files) {
   const docOf = ({ doc, text }) => (doc === INVALID ? tolerant(text) : doc);
   const named = files.filter((f) => f.file !== GITLAB_CI_FILE && docOf(f) !== INVALID).flatMap((f) => listOf(githubEvents(docOf(f)).push?.branches));
   const gitlabOther = files.some((f) => f.file === GITLAB_CI_FILE && /\$CI_COMMIT_BRANCH\s*==/.test(f.text));
-  if (!gitlabOther && named.every((b) => BASE_BRANCHES.includes(b))) return BASE_BRANCHES;
+  if (!gitlabOther && named.every((b) => BASE_BRANCHES.includes(b))) return { branches: BASE_BRANCHES, roles: null };
+  const roles = await rolesOf(folder, files);
+  const { release } = roles;
+  return { branches: release && !BASE_BRANCHES.includes(release) ? [...BASE_BRANCHES, release] : BASE_BRANCHES, roles };
+}
+
+// #581: where work starts and where a version goes (branch-roles.js), what the CI deploys from as a sign
+async function rolesOf(folder, files) {
   const run = (dir, argv) => git(argv, dir).then((out) => String(out).trim(), () => null);
-  const { release } = await branchRoles(folder, run, { defaultBranch: await defaultBase(folder).catch(() => null), deploysFrom: deploysOf(files) });
-  return release && !BASE_BRANCHES.includes(release) ? [...BASE_BRANCHES, release] : BASE_BRANCHES;
+  return branchRoles(folder, run, { defaultBranch: await defaultBase(folder).catch(() => null), deploysFrom: deploysOf(files) });
 }
 
 // #581: the branches whose push runs a CI line that goes to the clients (GitHub `on: push: branches`, GitLab
@@ -218,13 +246,14 @@ function finding(id, detail = '') {
 /**
  * The project's release process, read from its files.
  * @param {string} folder
- * @param {{ tags?: string[] }} [opts]
+ * @param {{ tags?: Array<string | { tag: string, date?: string | null }> }} [opts]
  */
 async function analyzeReleaseProcess(folder, { tags } = {}) {
-  const names = Array.isArray(tags) ? tags.map(String) : (await readTags(folder, git)).map((t) => t.tag);
+  const read = Array.isArray(tags) ? tags.map((t) => (typeof t === 'string' ? { tag: t, date: null } : t)) : await readTags(folder, git);
+  const names = read.map((t) => String(t.tag));
   const pkg = readJson(path.join(folder, 'package.json'));
   const files = ciFiles(folder);
-  const production = await productionBranches(folder, files);
+  const { branches: production, roles } = await productionBranches(folder, files);
   const gh = readGithub(files, production);
   const gl = readGitlab(files, production);
   const ci = [gh, gl].flatMap((c) => (c ? [c] : []));
@@ -245,8 +274,13 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
     // #581: both can be true (a weekly train that tags -rc.N candidates first)
     schedule: ci.some((c) => c.schedule),
     releaseCandidates: hasRc,
+    // #605: how versions are cut, apart from what reaches the clients (`publishes`)
+    versions: versionsOf({ hasRc, tool: toolTags(versioning), mainCuts: ci.some((c) => c.mainCuts), scheduled: ci.some((c) => c.schedule), ciOnTag, tags: read }),
   };
-  const flow = detectedFlow({ hasRc, ciPublishes: ci.some((c) => c.mainPublish), scheduled: pieces.schedule, pieces });
+  const deploys = ci.some((c) => c.mainPublish);
+  // #605: work entering another branch first goes up to production when somebody decides, read only when it matters
+  const promoted = deploys && pieces.versions === 'none' ? goesUp(roles || await rolesOf(folder, files).catch(() => null)) : false;
+  const flow = detectedFlow({ versions: pieces.versions, deploys, promoted });
   const findings = findingsOf({ pieces, hasCi: ci.length > 0, ciPublishes, hasRc, releaseText, version: releaseSemver(pkg?.version), newest: newestStableSemver(names) });
   return { flow, pieces, findings, publishes: ci.flatMap((c) => c.publishes) };
 }
@@ -255,14 +289,43 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
 const toolTags = (versioning) => versioning === 'semantic-release' || versioning === 'release-please';
 
 /**
- * The flow by priority: rc-stable > per-merge > train > milestone > manual.
- * @param {{ hasRc: boolean, ciPublishes: boolean, scheduled: boolean, pieces: { versioning: string, ciOnTag: boolean } }} facts
+ * #605: how versions are cut, by priority: candidates (-rc.N tags) > each-change (a release tool, or a CI line that
+ * cuts a version on push to production) > schedule (a scheduled release job, or stable tags on one weekday a week or
+ * two apart) > milestone (CI on tag pushes) > now-and-then (stable tags) > none.
+ * @param {{ hasRc: boolean, tool: boolean, mainCuts: boolean, scheduled: boolean, ciOnTag: boolean, tags: Array<{ tag: string, date?: string | null }> }} facts
  */
-function detectedFlow({ hasRc, ciPublishes, scheduled, pieces }) {
-  if (hasRc) return 'rc-stable';
-  if (toolTags(pieces.versioning) || ciPublishes) return 'per-merge';
-  if (scheduled) return 'train';
-  return pieces.ciOnTag ? 'milestone' : 'manual';
+function versionsOf({ hasRc, tool, mainCuts, scheduled, ciOnTag, tags }) {
+  if (hasRc) return 'candidates';
+  if (tool || mainCuts) return 'each-change';
+  const stable = tags.filter((t) => STABLE_TAG.test(String(t.tag)) && !RC_TAG.test(String(t.tag)));
+  if (scheduled || pacedTags(stable)) return 'schedule';
+  if (ciOnTag) return 'milestone';
+  return stable.length ? 'now-and-then' : 'none';
+}
+
+/** #605: PACED_TAGS stable tags or more, all on one weekday (UTC), each 6 to 15 days after the one before. */
+function pacedTags(stable) {
+  const at = stable.map((t) => Date.parse(String(t.date || ''))).filter(Number.isFinite).sort((a, b) => a - b);
+  if (at.length < PACED_TAGS || at.length < stable.length) return false;
+  const day = new Date(at[0]).getUTCDay();
+  return at.every((t, i) => new Date(t).getUTCDay() === day && (i === 0 || (t - at[i - 1] >= 6 * DAY && t - at[i - 1] <= 15 * DAY)));
+}
+
+/** #605: work enters one branch and goes up to another (develop → main): somebody decides when. */
+const goesUp = (roles) => !!roles?.base && !!roles?.release && roles.base !== roles.release;
+
+/**
+ * The flow: the versions' own pace (candidates rc-stable, each-change per-merge, schedule train, milestone,
+ * now-and-then manual); with no version, a production branch that deploys each change is per-merge unless the work
+ * goes up to it from another branch (manual), else manual.
+ * @param {{ versions: string, deploys: boolean, promoted: boolean }} facts
+ */
+function detectedFlow({ versions, deploys, promoted }) {
+  if (versions === 'candidates') return 'rc-stable';
+  if (versions === 'each-change') return 'per-merge';
+  if (versions === 'schedule') return 'train';
+  if (versions === 'milestone') return 'milestone';
+  return versions === 'none' && deploys && !promoted ? 'per-merge' : 'manual';
 }
 
 /**

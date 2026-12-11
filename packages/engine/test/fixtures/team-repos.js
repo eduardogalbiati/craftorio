@@ -16,7 +16,8 @@
 // - authors: evidence.team.numbers.authors, people (robots left out, one person with two names once)
 // - testCommand: profile.testCommand
 // - tests: profile.tests
-// - flow: analyzeReleaseProcess(folder).flow
+// - flow: analyzeReleaseProcess(folder).flow (#605: Git Flow tags its versions by hand when develop goes up to
+//   main, so a deploy of main is not each change: manual)
 // - schedule / releaseCandidates: analyzeReleaseProcess(folder).pieces.schedule / .releaseCandidates
 // - publishes: [{ file, line }] each found in analyzeReleaseProcess(folder).publishes (what "goes to the
 //   clients" on the production branch, with the file, relative with '/', and the 1-based line as the reason)
@@ -336,13 +337,13 @@ const CASES = [
     name: 'git-flow',
     about: 'develop and main, release/x branches, an urgent fix merged into both, main pushes an image',
     build(g) { gitFlow(g, 'develop', 'main', '.github/workflows/deploy.yml', DOCKER_PUSH_ON('main')); },
-    expected: { mode: 'remote', baseBranch: 'develop', releaseBranch: 'main', authors: 3, flow: 'per-merge', publishes: [{ file: '.github/workflows/deploy.yml', line: 11 }] },
+    expected: { mode: 'remote', baseBranch: 'develop', releaseBranch: 'main', authors: 3, flow: 'manual', publishes: [{ file: '.github/workflows/deploy.yml', line: 11 }] },
   },
   {
     name: 'git-flow-other-names',
     about: 'Git Flow with branches of other names: told apart by what they do (integration takes work, prod receives it)',
     build(g) { gitFlow(g, 'integration', 'prod', '.github/workflows/ship.yml', RSYNC_ON('prod')); },
-    expected: { mode: 'remote', baseBranch: 'integration', releaseBranch: 'prod', flow: 'per-merge', publishes: [{ file: '.github/workflows/ship.yml', line: 10 }] },
+    expected: { mode: 'remote', baseBranch: 'integration', releaseBranch: 'prod', flow: 'manual', publishes: [{ file: '.github/workflows/ship.yml', line: 10 }] },
   },
   {
     name: 'three-fixed-branches',
