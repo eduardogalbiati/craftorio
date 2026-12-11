@@ -30,6 +30,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { WorkflowRun } = require('../../../engine/workflow');
 const { eventLanes } = require('../../../../../test/run-event-lanes');
+const { installGitleaks } = require('../../helpers/fake-gitleaks');
 process.env.CRAFTORIO_MOCK_DELAY_SCALE = '0.02';
 
 const root = path.join(__dirname, '..', '..', '..', '..', '..');
@@ -37,6 +38,7 @@ const BASELINE = path.join(root, 'packages', 'engine', 'test', 'fixtures', 'even
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', '-c', 'core.autocrlf=false', ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 
 test('#250 a mock run of ai-development-local-hero emits the same events, in the same order, as before the split', { timeout: 120000 }, async (t) => {
+  installGitleaks(t); // with none installed (CI) the end of the run says the scan did not happen: one more event
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'split-250-repo-'));
   t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5 }));
   git(repo, 'init', '-q');

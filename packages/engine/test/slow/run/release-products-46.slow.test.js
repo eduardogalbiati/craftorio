@@ -10,6 +10,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { WorkflowRun } = require('../../../engine/workflow');
+const { installGitleaks } = require('../../helpers/fake-gitleaks');
 
 process.env.CRAFTORIO_MOCK_DELAY_SCALE = '0.02';
 // No user git config (identity, hooks, aliases), as on CI; the run commits for real.
@@ -59,6 +60,7 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ head, root: version('
 
 // origin (bare) + repo (main checked out, everything on origin)
 function project(t, files) {
+  installGitleaks(t); // a release asks before sending when nothing scanned it: CI has no gitleaks
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'release-46-')));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
   const f = { tmp, origin: path.join(tmp, 'origin.git'), repo: path.join(tmp, 'repo'), log: path.join(tmp, 'unit.log') };
