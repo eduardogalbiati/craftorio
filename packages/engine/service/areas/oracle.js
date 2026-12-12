@@ -32,7 +32,8 @@
 //   permissions, content the Oracle read) and logs the night's in the night log; ctx.checkAction and
 //   ctx.restoreAction check a card before it waits and put back an action's backup (the owner's Undo).
 // - #560: a finished code run's review reads its facts here (reviewFacts: the issues by gh/glab, the
-//   commits and changed files by git), never by the model.
+//   commits and changed files by git), never by the model. #689: a project whose backlog was never synced reads
+//   its issues from its own repository; an issue read nowhere carries its `error` (the review says so).
 // - #602: oracleQuestion, the Oracle beside a question (domains/oracle/oracle-question.js: ready answers by text,
 //   a typed one in a short turn with no tool), its cost and time in <oracle dir>/questions.jsonl.
 // - #279: workflow.commit refuses a message that is not a Conventional Commit (engine/conventional-commits.js),
@@ -74,6 +75,7 @@ const {
   isLocalRef,
   issueKey,
 } = require('@craftorio/shared/roadmap-model');
+const { projectPlatform } = require('@craftorio/shared/platforms');
 
 
 const ELSEWHERE_MS = 60e3;
@@ -112,6 +114,22 @@ module.exports = (ctx) => {
     const p = projects.readProject(ctx.ws.projects, id);
     const platform = data.platform || workspace.readSettings(ctx.ws).backlogPlatform || backlog.DEFAULT_PLATFORM;
     return { id, data, platform, repo: data.repo || p?.repo };
+  };
+  // #689: where a run's issue is read for its review: the synced backlog's repository, else (a backlog never
+  // synced: a new user's project) the project's own repository on its platform
+  const reviewTarget = (projectId) => {
+    const id = pid(projectId);
+    if (backlog.readBacklog(ctx.ws.backlog, id)) {
+      const t = issueTarget(projectId);
+      if (!t.repo) throw new Error('the synced backlog names no repository');
+      return t;
+    }
+    let p = null;
+    try { p = projects.readProject(ctx.ws.projects, id); } catch { /* unknown project */ }
+    if (!p) throw new Error(`unknown project ${id || '(none)'}`);
+    const platform = projectPlatform(p)?.id;
+    if (!p.repo || !platform) throw new Error('the project has no repository on GitHub or GitLab');
+    return { id, platform, repo: p.repo };
   };
   const snapshotRoadmap = (a, projectId) => {
     const file = backupPath(a.id, 'roadmap.json');
@@ -509,12 +527,15 @@ module.exports = (ctx) => {
       const local = isLocalRef(ref);
       const copy = copies.find((i) => issueKey(i) === issueKey(ref)) || null;
       let read = null;
+      let error = null;
       try {
-        const t = issueTarget(projectId);
-        if (!local && t.repo) read = await backlog.fetchIssue({ platform: t.platform, repo: t.repo, number: Number(ref.number) });
-      } catch { /* the synced copy */ }
+        const t = reviewTarget(projectId);
+        if (!local) read = await backlog.fetchIssue({ platform: t.platform, repo: t.repo, number: Number(ref.number) });
+      } catch (e) { error = String(e?.message || e).split('\n')[0]; /* the synced copy */ }
       const i = read || copy || ref;
-      issues.push({ number: Number(ref.number), ...(local ? { local: true } : {}), title: i.title || ref.title || '', state: i.state || 'unknown', body: i.body || '' });
+      // #689: an issue neither read nor synced says why (the review says so, never "no task list")
+      const unread = !local && !read && !copy?.body && error ? { error } : {};
+      issues.push({ number: Number(ref.number), ...(local ? { local: true } : {}), title: i.title || ref.title || '', state: i.state || 'unknown', body: i.body || '', ...unread });
     }
     const wt = summary.worktree || {};
     const tip = !wt.branch_deleted && wt.branch ? wt.branch : summary.local_merge?.commit;

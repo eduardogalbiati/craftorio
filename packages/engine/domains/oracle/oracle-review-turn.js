@@ -26,6 +26,9 @@ async function reviewRun({ runId, summary }, { mock, reviewFacts, post, turn, pr
   const input = runReview.collectReviewInput({ summary, issues: facts.issues || [], commits: facts.commits || [], changedFiles: facts.changedFiles || [], rangeRead: facts.rangeRead });
   const issue = runReview.issueName(input.issues[0]);
   const base = { role: 'oracle', kind: 'review', runId: input.runId, workflow: input.workflow };
+  // #689: no task because an issue could not be read is not an issue with no task list
+  const unread = input.tasks.length ? null : input.issues.find((i) => i.error);
+  if (unread) return post({ ...base, complete: null, tasks: [], costUsd: 0, text: I18n.t('oracle_review.unread', { run: input.runId, issue, which: runReview.issueName({ number: unread.number, local: unread.local }), reason: unread.error }) });
   if (!input.tasks.length) return post({ ...base, complete: null, tasks: [], costUsd: 0, text: I18n.t('oracle_review.no_tasks', { run: input.runId, issue }) });
   if (mock) return post({ ...base, complete: null, tasks: [], costUsd: 0, simulated: true, text: I18n.t('oracle_review.simulated', { run: input.runId, issue, total: input.tasks.length }) });
   let res;

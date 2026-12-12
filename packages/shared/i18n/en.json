@@ -5920,6 +5920,7 @@
   "oracle_review.no_tasks": "Run {run} of {issue} finished: its issue has no task list to review against.",
   "oracle_review.simulated": "Run {run} of {issue}: simulated review, no model was called ({total} tasks to compare).",
   "oracle_review.unknown": "Run {run} of {issue}: the review could not tell whether {count} of {total} tasks are done: {tasks}.",
+  "oracle_review.unread": "Run {run} of {issue} finished: could not read {which}: {reason}.",
   "oracle_wake.agent_interrupted": "Run {run}: an agent was interrupted.",
   "oracle_wake.agent_interrupted_at": "Run {run}: an agent was interrupted at {step}.",
   "oracle_wake.run_elsewhere": "Run {run} is in progress in another app process.",
