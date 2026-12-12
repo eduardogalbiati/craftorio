@@ -69,7 +69,7 @@ test('live controls retain their names, the chain shortcut and the supervisor me
   const { el } = await runScreen();
   const actions = html(el('run-actions'));
   assert.match(actions, /data-chain="edit"[^>]*><svg class="ui-icon"/);
-  assert.match(actions, /class="sr-only">\+ When it finishes/);
+  assert.match(actions, /data-chain="edit"[^>]*aria-label="\+ When it finishes…"/);
   for (const id of ['btn-run-sup', 'btn-run-watch', 'btn-run-analytics']) assert.ok(actions.includes(`id="${id}"`));
   assert.match(html(el('btn-pause')), /class="sr-only">Pause after current step</);
   assert.match(html(el('btn-stop')), /class="sr-only">Stop</);
