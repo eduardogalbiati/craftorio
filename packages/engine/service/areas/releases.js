@@ -58,6 +58,7 @@ const {
   docsLocation,
   noBaseBranch,
   projectBaseBranch,
+  projectBaseBranchNow,
   projectBranches,
 } = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
@@ -204,6 +205,20 @@ module.exports = (ctx) => {
     const shas = mergedPrRuns(projectRuns(project)).map((r) => r.pr.mergedCommit).filter((sha) => !(sha in known));
     out.containing = { ...known, ...(await releases.containingTags(project.folder, shas, products, git)) };
     saveImport(project.id, out);
+    // #686: a backlog that is not synced has no labels: the next release's issues with none read theirs from the
+    // platform once (an issue the platform did not answer is asked again next time), so its sections and the
+    // suggested version follow the issues' types
+    if (platform && reader) {
+      const asked = out.issueLabels || {};
+      // labelled: by the synced backlog (a commit's type is only a stand-in)
+      const labelled = new Set((backlog.readBacklog(ctx.ws.backlog, project.id)?.issues || []).filter((i) => i.labels?.length).map((i) => Number(i.number)));
+      const missing = nextOf(project).issues.map((i) => i.number).filter((n) => !labelled.has(n) && !(n in asked));
+      if (missing.length) {
+        const read = await withTimeout(releases.readIssueLabels({ platform, repo, reader, numbers: missing }), force ? REFRESH_WAIT_MS : PLATFORM_WAIT_MS).catch(() => ({}));
+        out.issueLabels = { ...asked, ...read };
+        saveImport(project.id, out);
+      }
+    }
     return out;
   }
 
@@ -230,12 +245,32 @@ module.exports = (ctx) => {
 
   // The next release of a project: what merged locally since the last one (#274: the newest release by semver,
   // imported ones too), named by the cut line waiting.
+  // #686: what merged by pull request too (a run's merged PR no release tag holds, cache.containing), the commits on the
+  // base since the last tag that close or name an issue, and the issues' labels read from the platform (an unsynced
+  // backlog, refreshImport)
   function nextOf(project, list = projectRuns(project)) {
     const { ws } = ctx;
+    const history = mergedHistory(project, releases.readReleases(ws.releases, project.id), list);
+    const cache = readImport(project.id);
     return releases.nextRelease({
-      history: mergedHistory(project, releases.readReleases(ws.releases, project.id), list), runs: list, local: backlog.readLocal(ws.backlog, project.id),
+      history, runs: list, local: backlog.readLocal(ws.backlog, project.id),
       issues: backlog.readBacklog(ws.backlog, project.id)?.issues || [], version: waitingLine(project.id)?.name || '',
+      released: cache?.containing || null, commits: baseCommitsSince(project, history), platformLabels: cache?.issueLabels || null,
     });
+  }
+
+  // #686: the commits of the project's base since its last release tag, each with the issues it closes (`Closes #n`) or
+  // names in its subject (`(#n)`); none without a folder, a tag or when git cannot tell (read synchronously, like commitsUpTo)
+  function baseCommitsSince(project, history) {
+    const tag = releases.lastRelease(history)?.tag;
+    if (!project?.folder || !tag || !fs.existsSync(path.join(project.folder, '.git'))) return [];
+    const base = projectBaseBranchNow(project, gitOut) || 'HEAD';
+    // a team working by pull request merges on origin: its base as last fetched counts too
+    const origin = base !== 'HEAD' && gitOut(project.folder, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]) ? [`refs/remotes/origin/${base}`] : [];
+    const log = gitOut(project.folder, ['log', CLOSING_LOG_FORMAT, '--no-merges', base, ...origin, `^refs/tags/${tag}`, '--']);
+    return log ? parseClosingLog(log, { withMessage: true }).map((c) => ({
+      ...c, issues: [...new Set([...c.issues, ...[...String(c.subject).matchAll(/\(#(\d+)\)/g)].map((m) => Number(m[1]))])],
+    })) : [];
   }
 
   // #280: the commits since the last stable tag up to a candidate's commit, read synchronously for the screen, so

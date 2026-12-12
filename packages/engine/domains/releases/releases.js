@@ -2,9 +2,13 @@
 // <workspace>/releases/<project id>.json: { releases: [{ version, tag, date, commit, issues:
 // [{ number, title }], runs: [run id], cost (US$), tests: { unit: { status, passed, failed }, e2e },
 // notes, status: 'shipped' }], next: { notes } } (`readReleases`, `recordRelease`, `saveNextNotes`).
-// The next release is what merged locally since the last one (`nextRelease`, pure: the project's
-// runs that merged into the local base and the commits origin does not have), with notes generated
-// from its issues and runs (`releaseNotes`) until the owner edits them.
+// The next release is what merged since the last one (`nextRelease`, pure: the project's runs that merged into
+// the local base or, #686, by a pull request no release tag holds yet, the commits origin does not have and the
+// base's commits since the last tag that close or name an issue; an unsynced backlog's issues take their type from
+// the platform's labels, else from the commit's type), with notes generated from its issues and runs
+// (`releaseNotes`) until the owner edits them.
+// #685: a repository with no products releases its root CHANGELOG.md as a single product (`rootRelease`); a
+// shipped run with no review turn gets its summary from its steps (`releaseRunSummary`).
 // A release is checked by a run of the bundled release workflow (workflows/release.yaml: the whole
 // unit suite and the whole E2E suite, the developer only for a regression, with `historyText`), started
 // by a roadmap's cut line (packages/engine/domains/roadmap/roadmap.js) or from the Releases screen. Its `ship` gate is the
@@ -835,22 +839,46 @@ async function writeProductVersion({ dir, product, version, mock = false, branch
 
 /**
  * The next release (pure): what merged locally since the last one.
- * @param {{ history?: object, runs?: object[], local?: { commits?: { sha, subject, issues }[], issues?: number[] } | null, issues?: { number, title }[], version?: string }} o
+ * @param {{ history?: object, runs?: object[], local?: { commits?: { sha, subject, issues }[], issues?: number[] } | null, issues?: { number, title }[], version?: string,
+ *   released?: Record<string, string|null> | null, commits?: { sha?: string, subject: string, message?: string, issues: number[] }[], platformLabels?: Record<string, string[]> | null }} o
  *   runs: the project's runs (packages/engine/domains/run/runs.js listRuns); local: its commits not pushed (backlog.readLocal);
- *   issues: the synced backlog's issues (titles); version: the name of the cut line waiting, when there is one
+ *   issues: the synced backlog's issues (titles); version: the name of the cut line waiting, when there is one;
+ *   #686 released: the release tag holding each merged pull request's commit (null: none yet); commits: the base's
+ *   commits since the last tag with the issues they close or name; platformLabels: the issues' labels on the platform
  * @returns {{ version, since, issues: { number, title }[], runs: { runId, workflow, title, cost }[], commits: number, cost, notes, generated: boolean }}
  */
-function nextRelease({ history = null, runs = [], local = null, issues = [], version = '' } = {}) {
+function nextRelease({ history = null, runs = [], local = null, issues = [], version = '', released = null, commits = [], platformLabels = null } = {}) {
   const last = lastRelease(history);
   const since = last?.date || '';
+  const after = (r) => !since || String(r.finishedAt || r.startedAt || '') > since;
+  // #686: a run whose pull request merged counts like a Local merge, unless a release tag already holds its merge
+  // (`released`: { <merged commit>: tag | null }, the tags read by release-import.js; a commit not read yet: by date)
+  const prMerged = (r) => {
+    if (r.pr?.state !== 'merged') return false;
+    const sha = r.pr.mergedCommit;
+    return sha && released && Object.prototype.hasOwnProperty.call(released, sha) ? !released[sha] : after(r);
+  };
   const merged = runs
-    .filter((r) => !r.mock && r.status === 'success' && r.localMerge && (!since || String(r.finishedAt || r.startedAt || '') > since))
+    .filter((r) => !r.mock && r.status === 'success' && (r.localMerge ? after(r) : prMerged(r)))
     .sort((a, b) => String(a.startedAt || '').localeCompare(String(b.startedAt || '')));
   const titles = new Map((issues || []).map((i) => [Number(i.number), i.title]));
   const labels = new Map((issues || []).filter((i) => i.labels?.length).map((i) => [Number(i.number), i.labels]));
+  // #686: an unsynced backlog: the platform's labels of the issue, else the type of the commit that closes it
+  for (const [n, l] of Object.entries(platformLabels || {})) if (!labels.has(Number(n)) && Array.isArray(l) && l.length) labels.set(Number(n), l);
   const found = new Map();
   for (const r of merged) for (const i of r.issues || []) if (i?.number && !found.has(Number(i.number))) found.set(Number(i.number), i.title || titles.get(Number(i.number)) || '');
   for (const n of local?.issues || []) if (!found.has(Number(n))) found.set(Number(n), titles.get(Number(n)) || '');
+  // #686: the commits on the base since the last tag that close or name an issue (`Closes #n`, `(#n)`), with no run;
+  // a run's own pull request number is not an issue
+  const prs = new Set(runs.map((r) => Number(r.pr?.number)).filter(Boolean));
+  for (const c of commits || []) {
+    for (const n of (c.issues || []).map(Number)) {
+      if (!n || prs.has(n)) continue;
+      if (!found.has(n)) found.set(n, titles.get(n) || commitTitle(c.subject));
+      const own = commitLabels(c.message || c.subject);
+      if (!labels.has(n) && own.length) labels.set(n, own);
+    }
+  }
   // #436: the labels the Releases screen's "Suggest version" reads (only when the backlog has some)
   const list = [...found].map(([number, title]) => (labels.has(number) ? { number, title, labels: labels.get(number) } : { number, title })).sort((a, b) => a.number - b.number);
   // issues: the numbers the run worked on (the Releases screen's cost per issue, release-overview.js)
