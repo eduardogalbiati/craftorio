@@ -274,6 +274,8 @@
     if (o.issuesFailed != null && !o.runId && issuesFiledSince(o)) { o.issuesFailed = null; renderHead(); } // #568 filed since: no failure, no Try again
     const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
     if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
+    const nothing = signoff.nothingToFile(o); // #568 nothing left to create: no dead "Approve the plan" main button
+    if (nothing !== !!o.nothingToFile) { o.nothingToFile = nothing; renderHead(); }
     if (DocsPrimary.followRoadmap(o, signoff.creatingNow(o))) renderHead(); // #566 the issues just created: the Roadmap step opens
   }
 
@@ -937,6 +939,8 @@
       requests.leave(docs.open); docs.open = null; run.stop(); interview.clear();
       $('#docs-editor-area').classList.add('hidden');
       $('#docs-list-area').classList.remove('hidden');
+      // #568 back on the Items tab: the document just left is a card there, never hidden behind the Intents tab
+      docs.view = 'items'; DocsList.applyView('items');
     },
     show: () => { DocsNewItem.render(); return docs.open ? reload() : refresh(); },
   });

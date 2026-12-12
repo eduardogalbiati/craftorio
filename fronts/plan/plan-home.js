@@ -3,7 +3,8 @@
 // the "What needs you" rows of the discovery cards whose thread ends with a question (e.g. a grill-me
 // question), each with Answer, which opens the Inbox on the card (a card still in the Inbox) or the
 // Discovery board; #566: the documents whose write-doc run waits at a gate, each by its title, opening the
-// document's editor (window.DocsActions, views/docs/docs.js) in place of the run's gate row. A composition without this front shows none of it. Uses the globals of app.js
+// document's editor (window.DocsActions, views/docs/docs.js) in place of the run's gate row; #568: a plan whose issues
+// were created off the Roadmap (DocModel.itemState plan-accepted), opening the plan on its Roadmap step. A composition without this front shows none of it. Uses the globals of app.js
 // (showView, viewRegistry) at call time and the Inbox's window.InboxActions (views/inbox/inbox.js).
 (function () {
   // the cards whose question waits: a card that left the Inbox needs the Discovery board (#261) to be answered;
@@ -40,7 +41,13 @@
         title: it.title || it.item, detail: t('docs.open_to_validate'),
         button: { label: DOC_OPEN[it.runDoc] ? t(DOC_OPEN[it.runDoc]) : t('dashboard.open_run'), attr: 'data-home-doc', value: it.runId, primary: true },
       }));
-      return docs.concat((own.waiting || []).filter(canAnswer).map((c) => ({
+      // #568 a plan whose issues were created but are off the Roadmap (its run ended): its Roadmap step waits for me
+      const toPlace = (own.docs || []).filter((it) => !gates.has(it.runId) && window.DocModel?.itemState(it).state === 'plan-accepted').map((it) => ({
+        kind: 'gate', order: 10, since: null,
+        title: it.title || it.item, detail: t('docs.badge_plan_accepted'),
+        button: { label: t('docs.open_plan'), attr: 'data-home-plan', value: it.item, primary: true },
+      }));
+      return docs.concat(toPlace, (own.waiting || []).filter(canAnswer).map((c) => ({
         kind: 'card', order: 30, since: c.question?.ts || null,
         title: c.title || t('dashboard.discovery_card'), detail: [c.question?.author, c.question?.text].filter(Boolean).join(': '),
         button: { label: t('dashboard.answer'), attr: 'data-home-card', value: c.id, primary: true },
@@ -52,6 +59,8 @@
         const it = (own.docs || []).find((x) => x.runId === runId);
         return it ? window.DocsActions?.openDoc(it.item, it.runDoc, { runId }) : showView('docs');
       },
+      // #568: the plan's editor, on its Roadmap step
+      'data-home-plan': (item) => window.DocsActions?.openDoc(item, 'plan'),
       // Answer: the Inbox with the card open, else the Discovery board
       'data-home-card': (id, own) => {
         const card = (own.waiting || []).find((c) => c.id === id);

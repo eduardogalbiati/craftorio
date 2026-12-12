@@ -10,8 +10,8 @@
 // 3. the plan: "Approve the plan and create N issues", then, once they are created, the Roadmap step's main button "Put in
 //    stage N of the Roadmap" (docs:place-issues, api.placePlanOnRoadmap: today it places them in a new stage at the end,
 //    N = the roadmap's stages + 1), or leave them for later (a quiet button that places nothing);
-// 4. a new idea starts directly: the New item composer's main action writes the draft (no interview), the interview is
-//    under "More options";
+// 4. the New item composer's start: the owner revoked "More options" (PR #680): the choice "Start with an interview"
+//    (recommended, already chosen) / "Write directly" is shown open again, as before #568;
 // 5. leaving the editor and coming back lands on the same state with the same main button;
 // 6. creating the plan's issues fails (the GitHub CLI signed out): the screen says why and what to do and offers "Try
 //    again" as its main button (it used to show "Creating the issues… 0 of 4" and then go back with no message);
@@ -404,35 +404,44 @@ function concealed(html, mark) {
   return false;
 }
 
-test('#568 the New item composer\'s main action writes the draft directly: no interview asked of the writer', async () => {
+// the composer's how-to-start choices as drawn: [id, checked]
+const howChoices = (html) => elementsWith(html, 'data-docs-how=').map((b) => [attrsOf(b)['data-docs-how'], attrsOf(b)['aria-checked']]);
+
+test('#568 the New item composer starts with the interview by default: the writer is asked for it (PR #680)', async () => {
   const app = await composer();
   await type(app, 'docs-new-idea', IDEA);
+  await press(app, '#docs-new-start', { dataset: { testid: 'docs-new-start' } });
+  const [req] = app.callsTo('startRun').map(([r]) => r);
+  assert.notEqual(req, undefined, 'the composer started no writer');
+  assert.equal(req.inputs?.interview, true, `the writer's inputs: ${JSON.stringify(req.inputs)}`);
+});
+
+test('#568 the New item composer shows "Start with an interview" (chosen) and "Write directly" open, no "More options"', async () => {
+  const app = await composer();
+  const html = composerHtml(app);
+  assert.deepEqual({
+    choices: howChoices(html),
+    interviewShown: !concealed(html, 'data-testid="docs-new-how-interview"'),
+    directShown: !concealed(html, 'data-testid="docs-new-how-direct"'),
+    more: /\bMore options\b/.test(text(html)),
+  }, { choices: [['interview', 'true'], ['direct', 'false']], interviewShown: true, directShown: true, more: false }, `the composer: ${text(html).slice(0, 400)}`);
+});
+
+test('#568 "Write directly" picked in the composer: the writer is asked for no interview', async () => {
+  const app = await composer();
+  await type(app, 'docs-new-idea', IDEA);
+  await press(app, '[data-docs-how="direct"]', { dataset: { docsHow: 'direct' } });
   await press(app, '#docs-new-start', { dataset: { testid: 'docs-new-start' } });
   const [req] = app.callsTo('startRun').map(([r]) => r);
   assert.notEqual(req, undefined, 'the composer started no writer');
   assert.equal(req.inputs?.interview === true, false, `the writer was asked for an interview: ${JSON.stringify(req.inputs)}`);
 });
 
-test('#568 the New item composer has "More options", and the interview is not shown until it is opened', async () => {
-  const app = await composer();
-  const html = composerHtml(app);
-  assert.match(text(html), /\bMore options\b/, `the composer: ${text(html).slice(0, 400)}`);
-  assert.equal(concealed(html, 'data-testid="docs-new-how-interview"'), true, 'the interview choice is shown with "More options" closed');
-});
-
-test('#568 the interview is still a choice: picked, the writer is asked for it', async () => {
-  const app = await composer();
-  await type(app, 'docs-new-idea', IDEA);
-  await press(app, '[data-docs-how="interview"]', { dataset: { docsHow: 'interview' } });
-  await press(app, '#docs-new-start', { dataset: { testid: 'docs-new-start' } });
-  const [req] = app.callsTo('startRun').map(([r]) => r);
-  assert.equal(req?.inputs?.interview, true);
-});
-
-test('#568 in pt-BR the composer\'s main action is "Escrever a intenção" and its options are under "Mais opções"', async () => {
+test('#568 in pt-BR the composer\'s main action is "Escrever a intenção", its choices open with no "Mais opções"', async () => {
   const app = await composer('pt-BR');
   const go = String(app.el('#docs-new-start').textContent || '').trim() || text(fragment(composerHtml(app), 'data-testid="docs-new-start"'));
-  assert.deepEqual({ go, more: /\bMais opções\b/.test(text(composerHtml(app))) }, { go: 'Escrever a intenção', more: true });
+  const shown = text(composerHtml(app));
+  assert.deepEqual({ go, interview: shown.includes('Começar com entrevista'), more: /\bMais opções\b/.test(shown) }, { go: 'Escrever a intenção', interview: true, more: false });
 });
 
 // ---- 5. coming back: the same state, the same main button -----------------------------------------------------
@@ -689,6 +698,78 @@ test('#568 the card of a plan whose issues were created opens the editor at "Put
   await app.settle(30);
   const opened = app.callsTo('readDoc').map(([, item, d]) => `${item}/${d}`);
   assert.deepEqual(mainButtons(app), ['Put in stage 3 of the Roadmap'], `documents read after the card's click: ${opened.join(', ') || 'none (the editor did not open)'}`);
+});
+
+// the plan accepted, its issues created off the Roadmap, its run over: Home (the view `dashboard`) of p1
+const PLACED_PLAN = { doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, issues: CREATED, api: { planSignoff: async () => doneRecord(false) } };
+const homeBody = (app) => String(app.el('#home-body').innerHTML || '');
+const homeRows = (app) => elementsWith(homeBody(app), 'data-testid="home-needs-item"').map((r) => text(r).replace(/\s+/g, ' ').trim());
+
+test('#568 Home lists the plan whose issues wait off the Roadmap: its title, "Ready for the Roadmap" and "Open plan"', async () => {
+  const app = await editorApp(PLACED_PLAN);
+  app.run("showView('dashboard')");
+  await app.settle(30);
+  const rows = homeRows(app).filter((r) => r.includes('Write doc'));
+  assert.equal(rows.length, 1, `the "What needs you" rows: ${homeRows(app).join(' | ') || 'none'}`);
+  assert.deepEqual({ ready: rows[0].includes('Ready for the Roadmap'), open: rows[0].includes('Open plan'), button: homeBody(app).includes(`data-home-plan="${ITEM}"`) }, { ready: true, open: true, button: true }, rows[0]);
+});
+
+test('#568 Home lists no Roadmap row for a plan whose issues are not created yet', async () => {
+  const app = await editorApp({ ...PLACED_PLAN, issues: [] });
+  app.run("showView('dashboard')");
+  await app.settle(30);
+  assert.equal(homeBody(app).includes('data-home-plan='), false, `the "What needs you" rows: ${homeRows(app).join(' | ') || 'none'}`);
+});
+
+test('#568 Home\'s "Open plan" opens the plan\'s editor at "Put in stage 3 of the Roadmap"', async () => {
+  const app = await editorApp(PLACED_PLAN);
+  app.run("showView('dashboard')");
+  await app.settle(30);
+  await app.click('[data-home-plan]', { dataset: { homePlan: ITEM }, attrs: { 'data-home-plan': ITEM }, within: ['#view-dashboard'] });
+  await app.settle(30);
+  assert.deepEqual({ view: app.state().view, main: mainButtons(app) }, { view: 'docs', main: ['Put in stage 3 of the Roadmap'] });
+});
+
+// an accepted plan with no run whose issues are still to create, opened from its card: its button names them
+test('#568 an accepted plan whose issues are still to create has the one main button "Approve the plan and create 4 issues"', async () => {
+  const app = await editorApp({ doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' } });
+  await open(app, 'plan');
+  await app.settle(30);
+  assert.deepEqual(mainButtons(app), ['Approve the plan and create 4 issues'], `the screen: ${editorText(app).slice(0, 500)}`);
+});
+
+// the accepted plan's preview read with nothing left to create (each step names its issue, e.g. filed by the Product
+// Owner), its item listing none yet: approving again is no step of it (docs-primary.js's label from signoffAccept)
+test('#568 an accepted plan with nothing left to create never offers "Approve the plan" again as its main button', async (t) => {
+  const planMd = MD.plan;
+  t.after(() => { MD.plan = planMd; });
+  MD.plan = PLAN_FILED;
+  const app = await editorApp({ doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' } });
+  await open(app, 'plan');
+  await app.settle(30);
+  const before = app.apiCalls.length;
+  const main = buttons(app).find((b) => b.primary);
+  if (main) await clickButton(app, main);
+  const names = app.apiCalls.slice(before).map(([n]) => n);
+  assert.deepEqual({ approveAgain: mainButtons(app).filter((b) => /^Approve the plan\b/.test(b)), deadMain: !!main && !names.length },
+    { approveAgain: [], deadMain: false }, `the main buttons: ${mainButtons(app).join(' | ')}; calls after its click: ${names.join(', ') || 'none'}`);
+});
+
+// the menu's Documents entry from an open document: the list on its Items tab, even when the Intents tab was chosen
+test('#568 leaving a document through the menu\'s Documents lands on the Items tab, never on Intents', async () => {
+  const app = await editorApp();
+  await app.click('#docs-views', { dataset: { docsView: 'intents' }, attrs: { 'data-docs-view': 'intents' } });
+  await app.settle(10);
+  const before = app.el('#docs-intents').classList.contains('hidden');
+  await open(app, 'intent');
+  app.run("viewRegistry.get('docs').fromMenu(); showView('docs')");
+  await app.settle(30);
+  assert.deepEqual({
+    intentsBefore: before ? 'hidden' : 'shown',
+    items: app.el('#docs-list').classList.contains('hidden') ? 'hidden' : 'shown',
+    intents: app.el('#docs-intents').classList.contains('hidden') ? 'hidden' : 'shown',
+    editor: app.el('#docs-editor-area').classList.contains('hidden') ? 'hidden' : 'shown',
+  }, { intentsBefore: 'shown', items: 'shown', intents: 'hidden', editor: 'hidden' });
 });
 
 // ---- 8. no coloured stripe on one side, drawn as a narrow bar ----------------------------------------------------

@@ -129,7 +129,8 @@ async function clickPrimary(app) {
 const LABEL_TO_ACCEPT = { intent: 'Approve the intention and write the spec', spec: 'Approve the spec and write the plan', plan: 'Approve the plan' };
 const ACCEPT_HELP = { intent: '', spec: '', plan: '' };
 const NOT_ACCEPTED = { intent: 'proposed', spec: 'draft', plan: 'draft' };
-const NEXT_STAGE = { intent: 'Write the spec', spec: 'Write the plan', plan: 'Create the issues' };
+// #568 an accepted plan's button names the issues its sign-off lists (one in this mock), as its approve does
+const NEXT_STAGE = { intent: 'Write the spec', spec: 'Write the plan', plan: 'Approve the plan and create 1 issue' };
 
 // ---- a draft / proposed document without a run ------------------------------------------------------
 for (const doc of DOCS) {

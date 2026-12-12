@@ -16,8 +16,6 @@
 // #333 an intent starts with the interview ("Start with an interview", recommended and preselected) or "Write directly"
 // (DocsInterview.HOW, shown only while Intent is chosen, kept between items); the interview goes to write-doc as
 // req.interview, and ideaOf(item) gives the interview the idea an item was started from.
-// #568 (proposal documents-simple-flow) a new idea starts directly: "Write directly" is the default, the interview's
-// choice waits under the quiet "More options" toggle (docs-new-more, aria-expanded), no "Recommended" badge.
 (() => {
   const STARTS = ['intent', 'spec', 'plan'];
   // #648 Several writers: write-doc's Arena mode, two to five writers (three by default, as the old side panel)
@@ -32,8 +30,7 @@
   // run starts with the run's first events kept in early (the editor replays them), pinned the last item started
   // #333 how the interview or writing directly (an intent), ideas the idea each item was started from
   const HOW = window.DocsInterview.HOW;
-  // #568 a new idea writes directly (HOW[1]); the interview waits under "More options" (moreOpen)
-  const c = { idea: '', title: '', titleEdited: false, start: 'intent', how: HOW[1], moreOpen: false, writers: false, writerCount: SEVERAL_WRITERS, another: false, busy: false, error: '', early: [], pinned: null, ideas: {} };
+  const c = { idea: '', title: '', titleEdited: false, start: 'intent', how: window.DocsInterview.howDefault, writers: false, writerCount: SEVERAL_WRITERS, another: false, busy: false, error: '', early: [], pinned: null, ideas: {} };
   let hooks = { start: async () => null, changed: async () => {}, open: async () => {}, folder: () => 'docs/work', items: () => [] };
 
   const root = () => $('#docs-new-item');
@@ -67,14 +64,13 @@
     const [min, max, low, high] = (ESTIMATES[doc] || ESTIMATES.intent).map((n, i) => n + REVIEW_ESTIMATE[i]);
     return t('docs.new_estimate', { time: t('docs.new_minutes', { min, max }), cost: `${cost(low)}–${cost(high)}` });
   }
-  const howShown = () => c.start === 'intent' && c.moreOpen; // #568 under "More options"
   const writersLabel = () => t(c.writers ? 'docs.new_writers_on' : 'docs.new_writers_off');
 
   function ideaHtml() {
     const start = (doc) => `
             <button type="button" role="radio" class="docs-new-start-choice${c.start === doc ? ' active' : ''}" aria-checked="${c.start === doc}" data-testid="docs-new-start-${doc}" data-docs-start="${doc}">${word(doc)}<small>${t(`docs.start_${doc}_note`)}</small></button>`;
     const how = (id) => `
-            <button type="button" role="radio" class="docs-new-start-choice${c.how === id ? ' active' : ''}" aria-checked="${c.how === id}" data-testid="docs-new-how-${id}" data-docs-how="${id}">${t(`docs.interview_how_${id}`)}<small>${t(`docs.interview_how_${id}_desc`)}</small></button>`;
+            <button type="button" role="radio" class="docs-new-start-choice${c.how === id ? ' active' : ''}" aria-checked="${c.how === id}" data-testid="docs-new-how-${id}" data-docs-how="${id}">${t(`docs.interview_how_${id}`)}${id === 'interview' ? ` <span class="badge docs-decision-rec">${t('docs.interview_recommended')}</span>` : ''}<small>${t(`docs.interview_how_${id}_desc`)}</small></button>`;
     return `
         <div class="docs-new-head">
           <h2 id="docs-new-heading">${t('docs.new_what_is_the_idea')}</h2>
@@ -95,14 +91,13 @@
             <span id="docs-new-start-help" class="muted small" data-testid="docs-new-start-help">${t(`docs.start_${c.start}_help`)}</span>
           </div>
         </div>
-        <div class="docs-new-field docs-new-how" id="docs-new-how"${howShown() ? '' : ' hidden'}>
+        <div class="docs-new-field docs-new-how" id="docs-new-how"${c.start === 'intent' ? '' : ' hidden'}>
           <span class="docs-new-label" id="docs-new-how-title">${t('docs.interview_how_title')}</span>
           <div class="docs-new-starts" role="radiogroup" aria-labelledby="docs-new-how-title">${HOW.map(how).join('')}</div>
         </div>
         <p id="docs-new-error" class="error small" role="alert">${esc(c.error)}</p>
         <div class="docs-new-foot">
           <div class="docs-new-extras">
-            <button type="button" id="docs-new-more" class="btn ghost" data-testid="docs-new-more" aria-controls="docs-new-how" aria-expanded="${c.moreOpen}"${c.start === 'intent' ? '' : ' hidden'}>${t('docs.more_options')}</button>
             <button type="button" id="docs-new-screen-add" class="btn" data-testid="docs-new-screen-add" disabled title="${esc(t('docs.later_phase'))}">${t('docs.new_reference_screen')}</button>
             <button type="button" id="docs-new-writers" class="btn" data-testid="docs-new-writers" aria-pressed="${c.writers}" title="${esc(t('docs.several_writers_help'))}">${writersLabel()}</button>
             ${c.writers ? `<div class="seg sm" role="radiogroup" aria-label="${esc(t('docs.new_writers_count'))}" data-testid="docs-new-writer-count">${WRITER_COUNTS.map((n) => `<button type="button" role="radio" class="${c.writerCount === n ? 'active' : ''}" aria-checked="${c.writerCount === n}" data-writer-count="${n}">${n}</button>`).join('')}</div>` : ''}
@@ -143,9 +138,7 @@
       if (b && b.setAttribute) { b.setAttribute('aria-checked', String(c.start === doc)); b.classList?.toggle('active', c.start === doc); }
     }
     const howBox = $('#docs-new-how'); // #333 an intent's way to start
-    if (howBox) howBox.hidden = !howShown();
-    const more = $('#docs-new-more'); // #568
-    if (more && more.setAttribute) { more.hidden = c.start !== 'intent'; more.setAttribute('aria-expanded', String(c.moreOpen)); }
+    if (howBox) howBox.hidden = c.start !== 'intent';
     for (const id of HOW) {
       const b = document.querySelector(`#docs-new-item [data-docs-how="${id}"]`);
       if (b && b.setAttribute) { b.setAttribute('aria-checked', String(c.how === id)); b.classList?.toggle('active', c.how === id); }
@@ -201,8 +194,7 @@
     const choice = at('[data-docs-start]');
     if (choice) { c.start = STARTS.includes(choice.dataset.docsStart) ? choice.dataset.docsStart : 'intent'; return sync(); }
     const how = at('[data-docs-how]'); // #333
-    if (how) { c.how = HOW.includes(how.dataset.docsHow) ? how.dataset.docsHow : HOW[1]; return sync(); }
-    if (at('#docs-new-more')) { c.moreOpen = !c.moreOpen; return sync(); } // #568 the interview's choice shown or hidden
+    if (how) { c.how = HOW.includes(how.dataset.docsHow) ? how.dataset.docsHow : HOW[0]; return sync(); }
     const chip = at('[data-idea]');
     if (chip) {
       c.idea = chip.dataset.idea || '';
