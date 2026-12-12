@@ -160,12 +160,13 @@ function requiresProblem(appVersion, range) {
 
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
 const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
+const { PROFILE } = require('@craftorio/shared/onboarding-model');
 const CLOSE_ISSUES_AT = ['merge', 'release'];
-const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
+const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], preferenceErrors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
-const MODES = ['local', 'remote', 'fork'];
+const MODES = PROFILE.mode;
 
 /** Validate an explicit import preference before applying the default used by callers of parseAutoMerge. */
 function validateAutoMerge(value, errors) {
@@ -174,9 +175,10 @@ function validateAutoMerge(value, errors) {
     errors.push(`${MANIFEST_FILE}: auto_merge must be a mapping with enabled: true or false and optional method: ${AUTO_MERGE_METHODS.join(', ')}.`);
     return false;
   }
+  const before = errors.length;
   if (value.enabled !== undefined && typeof value.enabled !== 'boolean') errors.push(`${MANIFEST_FILE}: auto_merge.enabled must be true or false.`);
   if (value.method !== undefined && !AUTO_MERGE_METHODS.includes(value.method)) errors.push(`${MANIFEST_FILE}: auto_merge.method must be one of ${AUTO_MERGE_METHODS.join(', ')}.`);
-  return typeof value.enabled === 'boolean';
+  return errors.length === before && typeof value.enabled === 'boolean';
 }
 
 function importPreferences(doc, errors) {
@@ -391,7 +393,7 @@ function parseDefault(doc, list, errors) {
 }
 
 // #791: the manifest's `kinds` → { <kind>: { name, inputs } }, an entry it cannot use left out with its error
-function parseKinds(doc, list, errors) {
+function parseKinds(doc, list, errors, preferences) {
   const out = {};
   const kinds = doc.kinds;
   if (kinds == null) return out;
@@ -412,7 +414,10 @@ function parseKinds(doc, list, errors) {
     const file = otherFile(name, list);
     if (file) { errors.push(otherFileError(`kinds.${kind}`, name, file)); continue; }
     const { name: _n, ...inputs } = given;
-    if (inputs.mode != null && !MODES.includes(inputs.mode)) errors.push(`${MANIFEST_FILE}: kinds.${kind}.mode must be one of ${MODES.join(', ')}.`);
+    if (inputs.mode != null && !MODES.includes(inputs.mode)) {
+      preferences.push(`${MANIFEST_FILE}: kinds.${kind}.mode must be one of ${MODES.join(', ')}.`);
+      delete inputs.mode;
+    }
     out[kind] = { name, inputs };
   }
   return out;
@@ -444,8 +449,8 @@ function parseBranches(doc, errors) {
 
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
- * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
+ * project runs on the workspace's workflows as without one. Invalid import preferences are reported separately.
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], preferenceErrors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -471,7 +476,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.docs = parseDocs(doc, out.errors);
   out.merge_method = parseMergeMethod(doc.merge_method);
   out.auto_merge = parseAutoMerge(doc.auto_merge, out.merge_method);
-  Object.assign(out, importPreferences(doc, out.errors));
+  Object.assign(out, importPreferences(doc, out.preferenceErrors));
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.pr_evidence = parsePrEvidence(doc.pr_evidence);
@@ -503,10 +508,9 @@ function parseManifest(text, { appVersion } = {}) {
     if (workflow.name) seen.add(workflow.name);
     list.push(workflow);
   }
-  // #790, #791: the default and the kinds, each checked against the names above; a wrong name drops
-  // that value and counts as a manifest error like any other
-  out.default = parseDefault(doc, list, out.errors);
-  out.kinds = parseKinds(doc, list, out.errors);
+  // #723: an invalid default leaves the workflows available so the owner can choose one on import.
+  out.default = parseDefault(doc, list, out.preferenceErrors);
+  out.kinds = parseKinds(doc, list, out.errors, out.preferenceErrors);
   return out.errors.length ? { ...out, workflows: [], default: null, kinds: {} } : { ...out, workflows: list, ...parseTriggers(doc, list) };
 }
 
@@ -527,7 +531,7 @@ function readManifest(projectDir, opts = {}) {
   if (from === MANIFEST_FILE) return out;
   // T2c: the old folder's file, named as it is in the messages
   const named = (list) => (list || []).map((e) => (e.startsWith(MANIFEST_FILE) ? from + e.slice(MANIFEST_FILE.length) : e));
-  return { ...out, errors: named(out.errors), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
+  return { ...out, errors: named(out.errors), preferenceErrors: named(out.preferenceErrors), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
 }
 
 /**

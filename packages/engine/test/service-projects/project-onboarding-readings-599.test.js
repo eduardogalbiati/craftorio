@@ -213,12 +213,18 @@ test('#719 an unavailable test executable blocks activation until the command is
   const { ob, projectId, projectsDir } = await imported(t);
   await until(ob, projectId, allDone, 'every reading done');
   ob.saveWizard(projectId, { step: 'summary', picks: { source: 'import' } });
-  projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: 'fixture-uninstalled-tool test' } });
-  const status = ob.status(projectId);
-  assert.equal(status.status, 'blocked');
-  assert.deepEqual(status.missingTools.map(({ tool }) => tool), ['fixture-uninstalled-tool']);
-  assert.throws(() => ob.finish(projectId), /fixture-uninstalled-tool/);
-  assert.equal(projects.listProjects(projectsDir).find((p) => p.id === projectId)?.active, false);
+  for (const command of [
+    'fixture-uninstalled-tool test', 'fixture-uninstalled-tool test | echo output',
+    'echo output | fixture-uninstalled-tool test',
+    `echo starting${process.platform === 'win32' ? '&' : ';'} fixture-uninstalled-tool test`,
+  ]) {
+    projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: command } });
+    const status = ob.status(projectId);
+    assert.equal(status.status, 'blocked', command);
+    assert.deepEqual(status.missingTools.map(({ tool }) => tool), ['fixture-uninstalled-tool']);
+    assert.throws(() => ob.finish(projectId), /fixture-uninstalled-tool/);
+    assert.equal(projects.listProjects(projectsDir).find((p) => p.id === projectId)?.active, false);
+  }
   projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: '' } });
   assert.equal(ob.finish(projectId).wizard.finished, true);
 });
@@ -231,6 +237,15 @@ test('#723 an import containing only a README never starts a paid job', async (t
   assert.equal(out.status, 'ready');
   assert.notEqual(out.jobs.projectMap.status, 'running');
   assert.equal(log.includes('projectMap'), false);
+});
+
+test('#723 projects keep marked repository paths and can clear the choice', async (t) => {
+  const { ob, projectId, projectsDir } = await imported(t);
+  await until(ob, projectId, allDone, 'every reading done');
+  projects.updateProject(projectsDir, projectId, { sensitivePaths: ['includes\\config.php', 'pagamento/', 'pagamento', '../another-project'] });
+  assert.deepEqual(projects.readProject(projectsDir, projectId).sensitivePaths, ['includes/config.php', 'pagamento']);
+  projects.updateProject(projectsDir, projectId, { sensitivePaths: [] });
+  assert.deepEqual(projects.readProject(projectsDir, projectId).sensitivePaths, []);
 });
 
 test('#599 a project of today (no onboarding) stays active', async (t) => {

@@ -22,22 +22,40 @@ function joinTestCommands(entries) {
   return (entries || []).map((e) => (!e.folder || e.folder === '.' ? e.command : `(cd ${cd(e.folder)} && ${e.command})`)).join(' && ');
 }
 
-// the line's ` && `-separated parts outside parentheses
-function topLevelParts(line) {
+const shellEscape = (ch, quote, windows) => windows ? ch === '^' && !quote : ch === '\\' && quote !== "'";
+
+// Split only at operators outside quotes and groups. Keep redirected file descriptors together.
+function topLevelParts(line, { shell = false, platform = process.platform } = {}) {
   const parts = [];
+  const windows = platform === 'win32';
+  const separators = windows ? /[|&\n]/ : /[|&;\n]/;
+  const quotes = shell && windows ? '"' : '"\'';
   let depth = 0;
   let quote = '';
   let start = 0;
   for (let i = 0; i < line.length; i++) {
-    if (quote) { if (line[i] === quote) quote = ''; continue; }
-    if (line[i] === '"' || line[i] === "'") { quote = line[i]; continue; }
-    if (line[i] === '(') depth++;
-    else if (line[i] === ')') depth--;
-    else if (depth === 0 && line.startsWith(' && ', i)) { parts.push(line.slice(start, i)); start = i + 4; i += 3; }
+    const ch = line[i];
+    const next = line[i + 1];
+    if (shell && shellEscape(ch, quote, windows)) { i++; continue; }
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (quotes.includes(ch)) { quote = ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (depth !== 0) continue;
+    const redirection = ch === '&' && (/[<>]/.test(line[i - 1] || '') || next === '>');
+    const separator = shell ? !redirection && separators.test(ch) : line.startsWith(' && ', i);
+    if (!separator) continue;
+    parts.push(line.slice(start, i));
+    const length = shell ? (ch === next && /[|&]/.test(ch) ? 2 : 1) : 4;
+    i += length - 1;
+    start = i + 1;
   }
   parts.push(line.slice(start));
   return parts.map((p) => p.trim());
 }
+
+/** Simple shell segments that can start an executable, including either side of a pipeline. */
+const shellSegments = (line, platform) => topLevelParts(line, { shell: true, platform }).filter(Boolean);
 
 const IN_FOLDER = /^\(cd (?:"([^"]+)"|(\S+)) && (.+)\)$/;
 
@@ -60,7 +78,7 @@ module.exports = {
   cdPrefix,
   joinTestCommands,
   prefixed,
+  shellSegments,
   splitTestCommands,
-  topLevelParts,
   underFolder,
 };

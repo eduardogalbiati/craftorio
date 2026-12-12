@@ -201,7 +201,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, sensitivePaths, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -219,6 +219,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.runDir = path.join(runsDir, this.runId);
     this.skillsDirs = [...(skillsDirs || []), BUNDLED_SKILLS];
     this.projectId = projectId || null;
+    this.seedSensitivePaths(sensitivePaths, recover);
     this.ignoreInstallScripts = ignoreInstallScripts !== false; // #472: the cache install runs with --ignore-scripts; #166: on unless false
     this.issues = issues?.length ? issues : issue ? [issue] : null;
     this.issueTasks = issueTasks;
@@ -473,10 +474,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     let status = 'success';
     let error = null;
     try {
-      await this.setupWorktree();
-      current = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
-      if (await this.startResumed() === 'end') current = 'end'; // #691 a resumed run whose change already landed
-      else if (await this.checkIssueContract?.() === 'stop') current = 'end'; // #609 the issue's design is a precondition
+      current = await this.prepareFirstStep(current);
       while (current !== 'end') {
         if (current === 'fail') throw new Error('Workflow routed to "fail" (retry limit reached).');
         if (++guard > 500) throw new Error('Limit of 500 transitions reached.');
@@ -868,7 +866,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     if (!found) throw new Error(`Workflow not found: "${file}" (searched in ${dirs.join(', ')})`);
     const child = new WorkflowRun({
       file: found, inputs, mock: this.mock, runsDir: this.ctx.runs_dir, skillsDirs: this.skillsDirs.filter((d) => d !== BUNDLED_SKILLS),
-      budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent,
+      budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent, sensitivePaths: this.sensitivePaths,
       accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, accountsOutFile: this.accountsOutFile, orchestrator: this.orchestratorAI, // #97
       contextGuardRail: this.contextGuardRail, // #309: the child pauses at the parent's guard rail
       ...(this.stopProcesses === null ? { stopProcesses: null } : {}), idleWarnMs: this.idleWarnMs, serverForegroundMs: this.serverForegroundMs, testWorkers: this.workers?.testWorkers, suiteWorkers: this.workers?.suite,

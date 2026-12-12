@@ -43,7 +43,9 @@ from every door; there is no switch any more.
   `tests_where` (this computer, or the pull request when the project works with pull requests and its CI runs on
   them, #614), the kind, the language, the commands, the documents, the workflow of each kind of issue
   (`import-workflow[data-type]`), what the paid analyses may cost (`import-summary-cost`), then `import-activate`.
-  The language is read from the files. Sensitive paths found appear in `ask_first` and in the summary (#723).
+  The language is read from the files. Sensitive paths appear in `ask_first` and in the summary (#723).
+  The project record keeps the marked paths in `sensitivePaths`. A run asks the owner before starting
+  any work when this list is set. Leaving the paths unmarked clears the list.
 - Activate saves the settings (`updateProject`), then `finishOnboarding` makes the project active (#599) and its page
   opens with the Next steps card (#629). A failure stays on "All right?" with its reason and Activate again. Once active,
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)

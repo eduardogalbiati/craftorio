@@ -44,7 +44,7 @@ test('#719 a missing Go toolchain is found in the root and in a monorepo command
     const command = importCommandsOf(folder).test_command;
     assert.match(command, /go test \.\/\.\.\./);
     if (dir === 'api') assert.match(command, /cd api/);
-    assert.deepEqual(missingCommandTools(folder, command, { installed: (tool) => tool !== 'go' }), [{ tool: 'go', install: 'https://go.dev/doc/install' }]);
+    assert.deepEqual(missingCommandTools(folder, command, { installed: (tool) => tool !== 'go' }), [{ tool: 'go', install: 'https://go.dev/dl/' }]);
     assert.equal(values(await facts('tests', folder)).tests, 'none');
   }
 });
@@ -58,12 +58,49 @@ test('#719 an actual Go test source counts, and an exit-zero script is reported'
   assert.deepEqual(result.tests_pass_empty, ['exit 0']);
 });
 
+test('#719 Node discovers test/price.js and Vitest ignores support files without test names', async (t) => {
+  const folder = fixture(t, {
+    'package.json': '{"scripts":{"test":"vitest run --passWithNoTests"}}',
+    'tests/setup.ts': 'export {};', 'test/utils.js': 'module.exports = {};',
+  });
+  const out = values(await facts('tests', folder));
+  assert.equal(out.tests, 'none');
+  assert.deepEqual(out.tests_pass_empty, ['vitest run --passWithNoTests']);
+  const node = fixture(t, {
+    'backend/package.json': '{"scripts":{"test":"node --test"}}',
+    'backend/test/price.js': "require('node:test')('price', () => {});",
+  });
+  assert.equal(values(await facts('tests', node)).tests, 'unit');
+});
+
+test('#719 Windows resolves Maven and Gradle wrappers from the project folder', (t) => {
+  const folder = fixture(t, { 'mvnw.cmd': '@echo off\n', 'gradlew.bat': '@echo off\n' });
+  const machine = { env: { Path: '', Pathext: '.CMD;.BAT;.EXE' }, platform: 'win32', installed: () => false };
+  assert.deepEqual(missingCommandTools(folder, 'mvnw.cmd -B test && gradlew.bat test', machine), []);
+  assert.deepEqual(missingCommandTools(folder, 'missing-wrapper.cmd test', machine).map(({ tool }) => tool), ['missing-wrapper.cmd']);
+});
+
+test('#719 the executable scan respects shell quoting and file descriptor redirection', (t) => {
+  const folder = fixture(t, {});
+  const command = "echo 'example; text | inside quotes' 2>&1|missing-filter; missing-next";
+  const tools = missingCommandTools(folder, command, { platform: 'linux', installed: () => false });
+  assert.deepEqual(tools.map(({ tool }) => tool), ['missing-filter', 'missing-next']);
+});
+
+test('#719 only the Unix shell treats a semicolon as a command separator', (t) => {
+  const folder = fixture(t, {});
+  const opts = { installed: () => false };
+  const command = 'echo alpha;beta';
+  assert.deepEqual(missingCommandTools(folder, command, { ...opts, platform: 'linux' }).map(({ tool }) => tool), ['beta']);
+  assert.deepEqual(missingCommandTools(folder, command, { ...opts, platform: 'win32' }), []);
+});
+
 test('#719 each lockfile supplies the test, lint, typecheck and optional build commands', (t) => {
   const pkg = JSON.stringify({ packageManager: 'npm@10', scripts: { test: 'node --test', lint: 'next lint', typecheck: 'tsc --noEmit', build: 'next build' } });
   for (const [lock, manager] of [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lockb', 'bun']]) {
     const dir = fixture(t, { 'package.json': pkg, [lock]: '' });
     assert.deepEqual(importCommandsOf(dir), {
-      test_command: `${manager} test`, check_command: `${manager} run lint && ${manager} run typecheck`, build_command: `${manager} run build`,
+      test_command: manager === 'bun' ? 'bun run test' : `${manager} test`, check_command: `${manager} run lint && ${manager} run typecheck`, build_command: `${manager} run build`,
     });
   }
   const dir = fixture(t, { 'package.json': '{"scripts":{"check":"tsc","lint":"next lint"}}' });
@@ -151,9 +188,20 @@ test('#723 config, payment and nested SQL paths appear and prompt for a decision
   assert.equal(question.option, 'marked');
 });
 
-test('#723 invalid manifest preferences name each field and list what is accepted', () => {
-  const parsed = parseManifest('workflows: [{ name: feature }]\ndefault: banana\nmode: nuvem\nauto_merge: talvez\n');
-  assert.ok(parsed.errors.some((issue) => /default .*feature/.test(issue)));
-  assert.ok(parsed.errors.some((issue) => /mode.*local, remote, fork/.test(issue)));
-  assert.ok(parsed.errors.some((issue) => /auto_merge.*true or false/.test(issue)));
+test('#723 invalid manifest preferences name each field and keep the repository workflows', () => {
+  const parsed = parseManifest('workflows: [{ name: custom, file: workflows/custom.yaml }]\ndefault: banana\nmode: nuvem\nauto_merge: talvez\n');
+  assert.deepEqual(parsed.workflows.map(({ name }) => name), ['custom']);
+  assert.equal(parsed.default, null);
+  assert.deepEqual(parsed.errors, []);
+  assert.ok(parsed.preferenceErrors.some((issue) => /default .*custom/.test(issue)));
+  assert.ok(parsed.preferenceErrors.some((issue) => /mode.*local, remote, fork/.test(issue)));
+  assert.ok(parsed.preferenceErrors.some((issue) => /auto_merge.*true or false/.test(issue)));
+});
+
+test('#723 invalid auto-merge preferences preserve the manifest workflows', () => {
+  const parsed = parseManifest('workflows: [{ name: custom, file: workflows/custom.yaml }]\ndefault: custom\nauto_merge: { enabled: perhaps }\n');
+  assert.deepEqual(parsed.workflows.map(({ name }) => name), ['custom']);
+  assert.equal(parsed.default, 'custom');
+  assert.deepEqual(parsed.errors, []);
+  assert.match(parsed.preferenceErrors[0], /auto_merge\.enabled.*true or false/);
 });

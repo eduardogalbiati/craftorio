@@ -599,6 +599,7 @@ module.exports = (ctx) => {
         file: wfFile.file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], notices,
         // Run locally at gates: the project's override of the workflow's orchestrator.local_preview
         localPreview: project?.localPreview?.command ? project.localPreview : null,
+        sensitivePaths: project?.sensitivePaths,
         ignoreInstallScripts: installScriptsOff(project, fromUrl, notices),
         budget, prices: settings.prices, projectId, issues: runIssues(projectId, issues, resume, recover), issueTasks, resume, recover, attachments, mockSequences: mock ? mockSequences : null, then, from,
         agentOverrides, ownerCopy: wfFile.ownerCopy, docs: runDocs(project),

@@ -37,7 +37,6 @@ const { readsOf } = require('@craftorio/shared/import-rules');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
 const { missingCommandTools } = require('../../engine/check-tools');
-const { isTestSource } = require('../../engine/test-paths');
 const { isDocFile } = require('../../engine/e2e-wide');
 const {
   analyzeReleaseProcess,
@@ -204,11 +203,11 @@ async function readCi(/** @type {string} */ folder) {
 async function readTests(/** @type {string} */ folder) {
   const listed = isRepo(folder) ? await git(folder, ['ls-files', '-z']) : null;
   const paths = listed ? listed.split('\0').filter(Boolean) : folderFiles(folder);
-  const { tests, files, passingWithoutTests } = testsKindOf(folder, paths);
+  const { tests, testFile, passingWithoutTests } = testsKindOf(folder, paths);
   const pkg = await packageOf(folder);
   const { languages, framework, staticSite } = languageDetails(folder, paths);
   return [
-    fact('tests', tests, tests === 'none' ? '.' : testsWhere(pkg, files)),
+    fact('tests', tests, pkg?.scripts?.test && testFile ? 'package.json' : testFile || '.'),
     ...(passingWithoutTests.length ? [fact('tests_pass_empty', passingWithoutTests, 'package.json')] : []),
     ...(languages && languages !== 'other' ? [{ ...fact('languages', languages, '.'), framework, staticSite }] : []),
     ...(tests === 'none' && nearEmpty(folder, paths.filter((f) => !f.startsWith('.'))) ? [fact('near_empty', 'yes', '.')] : []),
@@ -220,13 +219,6 @@ async function readTests(/** @type {string} */ folder) {
 /** The project's package.json, or null. @returns {Promise<any>} */
 async function packageOf(/** @type {string} */ folder) {
   try { return JSON.parse(await fs.promises.readFile(path.join(folder, 'package.json'), 'utf8')); } catch { return null; }
-}
-
-// where the tests were seen: package.json's test script, else the first test file, else the project
-function testsWhere(/** @type {any} */ pkg, /** @type {any} */ files) {
-  if (pkg?.scripts?.test) return 'package.json';
-  const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && isTestSource(f));
-  return first || '.';
 }
 
 // docs: the README, the contributing guide and the AI tools' instructions, each with its first line (information only,

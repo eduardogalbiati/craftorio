@@ -25,13 +25,14 @@
 const fs = require('fs');
 const path = require('path');
 const { globListMatcher, TESTS_PATHS } = require('@craftorio/shared/globs');
+const { lockfileOf } = require('@craftorio/shared/project-toolchains.cjs');
 const { programOnPath } = require('./command-missing');
 const { isDependencyFolder, projectSubfolders } = require('./project-folders');
 const {
   cdPrefix,
   joinTestCommands,
+  shellSegments,
   splitTestCommands,
-  topLevelParts,
 } = require('./suite-command-parts');
 
 const exists = (dir, f) => { try { return fs.existsSync(path.join(dir, f)); } catch { return false; } };
@@ -67,20 +68,17 @@ function hasPythonTests(dir, rel = '', depth = 0) {
   });
 }
 
-const LOCKFILES = [
-  ['npm-shrinkwrap.json', 'npm'], ['package-lock.json', 'npm'], ['pnpm-lock.yaml', 'pnpm'],
-  ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun'],
-];
-
 /** The manager named by the lockfile, then by package.json, or null. */
 function packageManagerOf(dir, pkg = readJson(path.join(dir, 'package.json'))) {
-  return LOCKFILES.find(([file]) => exists(dir, file))?.[1] || /^(npm|pnpm|yarn|bun)@/.exec(pkg?.packageManager)?.[1] || null;
+  return lockfileOf((file) => exists(dir, file))?.manager || /^(npm|pnpm|yarn|bun)@/.exec(pkg?.packageManager)?.[1] || null;
 }
 
 function npmCommand(dir, inheritedManager) {
   const test = readJson(path.join(dir, 'package.json'))?.scripts?.test;
   // npm init's placeholder is not a suite
-  return typeof test === 'string' && test.trim() && !/no test specified/.test(test) ? `${packageManagerOf(dir) || inheritedManager || 'npm'} test` : null;
+  if (typeof test !== 'string' || !test.trim() || /no test specified/.test(test)) return null;
+  const manager = packageManagerOf(dir) || inheritedManager || 'npm';
+  return manager === 'bun' ? 'bun run test' : `${manager} test`;
 }
 
 function mavenCommand(dir) {
@@ -171,7 +169,7 @@ module.exports = {
   packageManagerOf,
   PYTHON_PROJECT_FILES,
   pythonProgram,
+  shellSegments,
   someFile,
   splitTestCommands,
-  topLevelParts,
 };

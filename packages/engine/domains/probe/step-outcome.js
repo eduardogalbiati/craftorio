@@ -30,21 +30,7 @@ const NOISE = /^\s*(?:at |Require stack|- \/|- [A-Za-z]:\\|\^+\s*$|code: |requir
 const TELLING = /error|cannot|can't|could not|not found|missing|no module|failed|denied|refused|unable/i;
 const LINE_MAX = 200;
 
-// where each program comes from
-const INSTALL_HINTS = [
-  [['go', 'gofmt'], 'https://go.dev/dl/'],
-  [['cargo', 'rustc', 'rustup'], 'https://rustup.rs'],
-  [['java', 'javac', 'mvn', 'gradle'], 'https://adoptium.net (a JDK), with Maven or Gradle'],
-  [['php', 'composer'], 'https://www.php.net/downloads and https://getcomposer.org'],
-  [['python', 'python3', 'py', 'pip', 'pip3', 'pytest'], 'https://www.python.org/downloads/'],
-  [['node', 'npm', 'npx'], 'https://nodejs.org'],
-  [['pnpm', 'yarn'], '`corepack enable` (it comes with Node.js)'],
-  [['dotnet'], 'https://dotnet.microsoft.com/download'],
-  [['ruby', 'bundle', 'bundler', 'rake', 'rspec'], 'https://www.ruby-lang.org/en/downloads/'],
-];
-
-/** @param {string} tool */
-const installHint = (tool) => INSTALL_HINTS.find(([names]) => names.includes(tool))?.[1] || null;
+const { installHint } = require('@craftorio/shared/project-toolchains.cjs');
 
 /** @param {string} command */
 function programOf(command) {

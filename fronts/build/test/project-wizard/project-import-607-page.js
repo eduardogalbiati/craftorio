@@ -32,7 +32,10 @@ const READING_OF = {
 };
 function readingsOf(facts) {
   const out = Object.fromEntries(['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'].map((id) => [id, { status: 'done', facts: [] }]));
-  for (const [key, value] of Object.entries(facts)) out[READING_OF[key] || 'ci'].facts.push({ key, value, where: 'package.json' });
+  for (const [key, value] of Object.entries(facts)) {
+    const found = key === 'sensitive' && Array.isArray(value) ? value.map((where) => ({ key, value: 'found', where })) : [{ key, value, where: 'package.json' }];
+    out[READING_OF[key] || 'ci'].facts.push(...found);
+  }
   return out;
 }
 
@@ -49,7 +52,7 @@ const HINTS = {
  * and picks; `project`: more of the project's record (null: no project yet); `manifest`, `hints`, `lang`, `settings`;
  * `api`: more window.api methods, over these. page.record: the fake engine's { project, wizard }.
  */
-async function importPage({ facts = ALONE, access = { push: true }, wizard = UNDERSTOOD, project = {}, manifest = null, hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
+async function importPage({ facts = ALONE, access = { push: true }, wizard = UNDERSTOOD, project = {}, manifest = null, repoWorkflows = [], hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
   const record = {
     wizard: clone(wizard),
     project: project && { id: PID, name: 'Web Shop', repo: REPO, folder: '/ws/repos/web-shop', status: 'ready', exists: true, active: false, onboarding: { ...clone(wizard), finished: false }, ...clone(project) },
@@ -59,7 +62,7 @@ async function importPage({ facts = ALONE, access = { push: true }, wizard = UND
     api: {
       getSettings: async () => ({ setupDone: true, language: { interface: lang }, ...settings }),
       listProjects: async () => (record.project ? [clone(record.project)] : []),
-      listWorkflows: async (opts) => (opts?.repositoryOnly ? [] : clone(WORKFLOWS)),
+      listWorkflows: async (opts) => clone(opts?.repositoryOnly ? repoWorkflows : WORKFLOWS),
       onboardingAccounts: async () => [],
       onboardingRepos: async () => [],
       onboardingStatus: async () => state(),

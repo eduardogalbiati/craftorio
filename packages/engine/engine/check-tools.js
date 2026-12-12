@@ -16,7 +16,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { binDirs, programOnPath } = require('./command-missing');
+const { installHint } = require('@craftorio/shared/project-toolchains.cjs');
+const { programInFolder, programOnPath } = require('./command-missing');
 const { packageScript } = require('./server-commands');
 const { packageScript: scriptBody } = require('./package-script');
 const {
@@ -24,8 +25,8 @@ const {
   GRADLE_BUILD_FILES,
   packageManagerOf,
   PYTHON_PROJECT_FILES,
+  shellSegments,
   splitTestCommands,
-  topLevelParts,
 } = require('./test-commands');
 
 const read = (dir, rel) => { try { return fs.readFileSync(path.join(dir, rel), 'utf8'); } catch { return ''; } };
@@ -179,18 +180,11 @@ function foundChecks(dir, { env = process.env, platform = process.platform } = {
   };
 }
 
-const INSTALL = {
-  bun: 'https://bun.sh/docs/installation', cargo: 'https://rustup.rs/', composer: 'https://getcomposer.org/download/',
-  dotnet: 'https://dotnet.microsoft.com/download', go: 'https://go.dev/doc/install', gradle: 'https://gradle.org/install/',
-  mvn: 'https://maven.apache.org/install.html', node: 'https://nodejs.org/download/', npm: 'https://nodejs.org/download/',
-  pnpm: 'https://pnpm.io/installation', python: 'https://www.python.org/downloads/', python3: 'https://www.python.org/downloads/',
-  bundle: 'https://bundler.io/', yarn: 'https://yarnpkg.com/getting-started/install',
-};
 const BUILTIN = /^(?:call|cd|echo|exit|export|printf|rem|set|test|true|false)$/i;
-const EXECUTABLE = /^(?:[\w]+=[^\s]+\s+)*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([\w./\\:-]+))(?=\s|$)/;
+const EXECUTABLE = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s]+)\s+)*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([\w./\\:-]+))(?=[\s<>]|$)/;
 
 /** The missing executables of detected commands. Inspect the command and its package script without running either. */
-function missingCommandTools(dir, command, { installed = programOnPath } = {}) {
+function missingCommandTools(dir, command, { env = process.env, platform = process.platform, installed = (tool) => programOnPath(tool, { env, platform }) } = {}) {
   if (!dir || !command) return [];
   const missing = [];
   const seen = new Set();
@@ -200,18 +194,19 @@ function missingCommandTools(dir, command, { installed = programOnPath } = {}) {
     seen.add(key);
     const cd = cdPrefix(line);
     if (cd) return inspect(path.resolve(cwd, cd.dir), cd.rest, manager);
-    for (const part of topLevelParts(line)) {
-      if (part.includes(' || ') || part.includes(' | ')) continue;
+    for (const part of shellSegments(line, platform)) {
+      if (part.startsWith('(') && part.endsWith(')')) { inspect(cwd, part.slice(1, -1).trim(), manager); continue; }
       const match = EXECUTABLE.exec(part);
       const tool = match && (match[1] || match[2] || match[3]);
       if (!tool || BUILTIN.test(tool)) continue;
-      const local = /[\\/]/.test(tool) ? fs.existsSync(path.resolve(cwd, tool)) : manager && binDirs(cwd).some((bin) => fs.existsSync(path.join(bin, process.platform === 'win32' ? `${tool}.cmd` : tool)));
+      const local = programInFolder(tool, cwd, { env, platform, script: !!manager });
       if (!local && !installed(tool)) {
-        const install = Object.hasOwn(INSTALL, tool) ? INSTALL[tool] : manager ? `${manager} install` : null;
+        const name = path.posix.basename(tool.replace(/\\/g, '/')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+        const install = installHint(name) || (manager ? `${manager} install` : null);
         missing.push({ tool, install });
         continue;
       }
-      const script = scriptBody(part, cwd);
+      const script = tool === 'bun' && /^bun\s+test\b/.test(part) ? null : scriptBody(part, cwd);
       if (typeof script === 'string' && !(tool === 'yarn' && fs.existsSync(path.join(cwd, '.pnp.cjs')))) inspect(cwd, script, tool);
     }
   };

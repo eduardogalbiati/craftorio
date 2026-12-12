@@ -409,14 +409,30 @@ test('#719 the optional build can be added to the checks, and the summary says w
 });
 
 test('#723 the invalid default workflow is explained and can be chosen during import', SLOW, async () => {
-  const page = await P.toSummary({ manifest: { errors: ['.craftorio/project.yaml: default "banana" must be one of: feature, fix.'] } });
-  assert.match(P.plain(P.part(page, 'import-manifest-errors')), /banana.*feature, fix/);
+  const page = await P.toSummary({
+    manifest: { errors: [], preferenceErrors: ['.craftorio/project.yaml: default "banana" must be one of: feature, custom.'] },
+    repoWorkflows: ['feature', 'custom'].map((name) => ({ name, file: `${name}.yaml`, origin: 'repository', category: 'build', accepted: true })),
+  });
+  assert.match(P.plain(P.part(page, 'import-manifest-errors')), /banana.*feature, custom/);
   const select = P.part(page, 'import-default-workflow');
   assert.ok(select);
-  select.value = 'fix';
+  select.value = 'custom';
   select.dispatchEvent(new page.dom.classes.Event('change', { bubbles: true }));
   await P.activate(page);
-  assert.equal(P.savedPatch(page).defaultWorkflow, 'fix');
+  assert.equal(P.savedPatch(page).defaultWorkflow, 'custom');
+  assert.ok(P.savedPatch(page).workflows.some(({ name, origin }) => name === 'custom' && origin === 'repository'));
+});
+
+test('#723 activation saves the sensitive paths when marked and clears them when unmarked', SLOW, async () => {
+  const paths = ['includes/config.php', 'pagamento'];
+  for (const option of ['marked', 'none']) {
+    const page = await P.toQuestions({ facts: { ...ALONE, sensitive: paths }, project: { sensitivePaths: ['old.sql'] } });
+    while (P.screen(page) !== 'ask_first') await P.answer(page);
+    await P.answer(page, option);
+    await P.agree(page);
+    await P.activate(page);
+    assert.deepEqual(P.savedPatch(page).sensitivePaths, option === 'marked' ? paths : []);
+  }
 });
 
 test('#723 the summary of a near-empty import neither estimates nor starts paid analysis', SLOW, async () => {

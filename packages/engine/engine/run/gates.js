@@ -136,7 +136,38 @@ const supervisedGate = (step, exhausted) => step.type === 'human_approval' && (s
 
 const stepAgentLabel = (s) => (s.agents ? s.agents.join(' · ') : s.agent || null);
 
+/** A recovery may reuse a human answer for the same paths in the same run. */
+function sensitiveApprovalIn(/** @type {any[]} */ events, /** @type {string[]} */ paths) {
+  const expected = JSON.stringify(paths);
+  const gate = events.findLast((e) => e.type === 'approval.requested' && e.owner_only && JSON.stringify(e.sensitive_paths) === expected);
+  return !!gate && events.some((e) => e.type === 'approval.resolved' && e.approval_id === gate.approval_id && e.by === 'user' && e.choice === 'allow');
+}
+
+const ownerGateFields = (step) => step.owner_only ? { owner_only: true, sensitive_paths: step.sensitive_paths } : {};
+
 const methods = {
+  seedSensitivePaths(/** @type {string[] | undefined} */ paths, /** @type {any} */ recover) {
+    this.sensitivePaths = Array.isArray(paths) ? [...paths].sort() : [];
+    this.sensitiveApproved = sensitiveApprovalIn(recover?.events || [], this.sensitivePaths);
+  },
+
+  /** Resolve the project owner's authorization before starting work. */
+  async approveSensitivePaths(/** @type {string} */ stepId) {
+    if (!this.sensitivePaths?.length || this.sensitiveApproved) return true;
+    const paths = this.sensitivePaths;
+    const what = I18n.t('engine.sensitive_paths_what', { count: paths.length });
+    const choices = ['allow', 'stop'].map((id) => ({ id, label: I18n.t(`engine.sensitive_paths_${id}`), help: I18n.t(`engine.sensitive_paths_${id}_help`) }));
+    const { answer } = await this.requestApproval({
+      id: stepId, raw: true, owner_only: true, sensitive_paths: paths,
+      message: [what, ...paths].join('\n'), choices,
+      shape: { what, recommend: null, no_recommendation: I18n.t('engine.sensitive_paths_decision'),
+        options: choices.map(({ id, help }) => ({ id, consequence: help })), details: paths },
+    });
+    if (answer === 'allow') return true;
+    this.endStatus = { status: 'cancelled', message: I18n.t('engine.sensitive_paths_stop_help') };
+    return false;
+  },
+
   // A step's visit starts (runStep): counted and recorded → the gate a recovery kept open (#451: the visit its log
   // started goes on, no second step.started), else null
   startVisit(step, st) {
@@ -333,6 +364,7 @@ const methods = {
       ...(diagnosis ? { supervisor: diagnosis } : {}),
       // #438: an engine gate (raw), for the card to guess an older record's status with the engine's rule
       ...(step.raw ? { raw: true } : {}),
+      ...ownerGateFields(step),
       // save_to_issue: <choice> (#125): a run about an issue also offers "<choice> and save to issue #n";
       // the answer is that choice (transitions unchanged) with intent save_to_issue
       ...(step.save_to_issue && this.issues?.[0] ? { save_to_issue: { choice: step.save_to_issue, issue: this.issues[0] } } : {}),
@@ -623,6 +655,7 @@ const methods = {
   resolveApproval(id, answer, by = 'user', feedback = '', intent = null, images = [], answeredBy = null) {
     const a = this.approvals.get(id);
     if (!a) return false;
+    if (a.gate?.owner_only && (by !== 'user' || !a.gate.choices?.some((c) => c.id === answer))) return false;
     const text = String(feedback ?? '').trim();
     if (!text && a.gate?.choices?.find((c) => c.id === answer)?.feedback_required) return false;
     // copied before the approval is taken: a failed copy throws and leaves the gate open to answer again

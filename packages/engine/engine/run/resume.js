@@ -311,7 +311,7 @@ function recoveryStateFromEvents(events) {
 // asked again (their step does not open a gate by itself)
 function keptGateOf(wf, state) {
   const gateStep = wf.steps.find((s) => s.id === state.openGate?.step);
-  return gateStep && GATE.includes(gateStep.type) && state.nextStep === gateStep.id ? state.openGateEvent : null;
+  return gateStep && GATE.includes(gateStep.type) && state.nextStep === gateStep.id && !state.openGateEvent?.owner_only ? state.openGateEvent : null;
 }
 
 // the turns still open after one event (`${session}\n${turn}` -> the turn): a message_sent opens one,
@@ -563,7 +563,8 @@ const methods = {
   // requested_at, no approval.requested), so the index and runs:active list it from that event on.
   startRecovered() {
     const r = this.recovered;
-    const kept = r.keptGate ? this.restoreGate(this.stepById(r.keptGate.step_id), r.keptGate) : null;
+    const kept = r.keptGate && (!this.sensitivePaths?.length || this.sensitiveApproved)
+      ? this.restoreGate(this.stepById(r.keptGate.step_id), r.keptGate) : null;
     this.emitEvent('run.recovered', {
       step_id: r.nextStep, after_seq: r.from, gate: !!r.nextStep && GATE.includes(this.wf.steps.find((s) => s.id === r.nextStep)?.type),
       ...(kept ? { kept_gate: kept } : {}),

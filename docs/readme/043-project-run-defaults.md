@@ -31,8 +31,9 @@ project's kind) and the facts read from the files; a value saved on the project
 
 ### What the import reads
 
-- **Tests and tools.** Test source files determine whether the import reports a suite. A project
-  without test files reports no tests even when it has a test command. The import calls out commands
+- **Tests and tools.** Test source files determine whether the import reports a suite. Node's built-in
+  runner discovers files such as `test/price.js`, while Vitest looks for `.test` and `.spec` files.
+  A project without test files reports no tests even when it has a test command. The import calls out commands
   such as `vitest run --passWithNoTests` or `exit 0` that can succeed without running tests. It checks
   the executables of the proposed test and check commands, including the package scripts they call.
   Install the named tools or change the commands before activating the project.
@@ -50,8 +51,10 @@ project's kind) and the facts read from the files; a value saved on the project
   Next.js and React are named, and a static HTML/CSS site is recognized. A README-only repository has
   no language yet and skips paid analyses. README names are case-insensitive and include `LEIA-ME.md`.
 - **Sensitive paths and settings.** The import shows configuration, payment, login and database paths,
-  including `pagamento/` and SQL files, in the question about where the AI should ask first. Invalid
-  `.craftorio/project.yaml` settings are shown with the accepted values for review in the import.
+  including `pagamento/` and SQL files, in the question about where the AI should ask first. If you
+  mark them, each project run waits for your authorization before starting its first workflow step.
+  The approval lists the paths and applies to that run. Invalid `.craftorio/project.yaml` settings
+  are shown with the accepted values for review in the import.
 
 **The project's kind** (backend / frontend / full-stack / documentation) is detected from the files
 (web frameworks, UI folders, a server, an E2E suite; #84: a repository with only documents, images,

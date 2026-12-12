@@ -5,4 +5,4 @@
 "@craftorio/shared": patch
 ---
 
-Show the tests, missing tools, checks, contributors, working style, and settings the project import actually finds.
+Show what the project import finds, block activation for missing tools, and ask before a run can edit marked paths.

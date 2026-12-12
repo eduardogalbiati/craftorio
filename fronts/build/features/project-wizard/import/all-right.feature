@@ -15,7 +15,7 @@ Feature: New project import › "All right?": everything else filled in, what an
     And I confirm what the import understood
     And I go on with every answer already marked in the import
     Then the new project import is open on its "summary" screen
-    And the import says how to install the missing tool "go" from "go.dev/doc/install"
+    And the import says how to install the missing tool "go" from "go.dev/dl/"
     When I activate the project in the import
     Then the import keeps "go-app" inactive because "go" is missing
 

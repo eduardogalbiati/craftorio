@@ -426,7 +426,7 @@
     }
 
     function manifestIssues() {
-      const errors = cur().manifest?.errors || [];
+      const errors = [...(cur().manifest?.errors || []), ...(cur().manifest?.preferenceErrors || [])];
       if (!errors.length) return '';
       return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
     }

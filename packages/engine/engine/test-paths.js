@@ -80,9 +80,30 @@ const hasTestFiles = (files, patterns) => [files].flat().flatMap(lines).some(tes
 
 // The import counts test sources. The edit guard also protects fixtures, helpers and documentation.
 const TEST_SOURCE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kts?|cs|fs|vb|php|rb|feature|sh|bats|lua|exs|swift|dart|cpp|c)$/i;
-const SUPPORT = /(?:^|\/)(?:fixtures?|testdata|snapshots?|__snapshots__)(?:\/|$)|(?:^|\/)conftest\.py$/i;
-const isTestSource = (file) => TEST_SOURCE.test(file) && !SUPPORT.test(file)
-  && (/\.go$/i.test(file) ? /_test\.go$/.test(file) : hasTestFiles(file));
+const SUPPORT = /(?:^|\/)(?:fixtures?|helpers?|testdata|snapshots?|__snapshots__)(?:\/|$)|(?:^|\/)(?:conftest|setup(?:tests)?|utils?)\.[^.]+$/i;
+const JS = /\.[cm]?[jt]sx?$/i;
+const JS_TEST = /(?:^|\/)(?:test(?:[-_][^/]+)?|[^/]+[._-](?:test|spec))\.[cm]?[jt]sx?$|(?:^|\/)__tests__\//i;
+const NODE_TEST_FILE = /(?:^|\/)(?:test(?:-[^/]+)?|[^/]+[._-]test)\.[cm]?[jt]s$|(?:^|\/)test\/.*\.[cm]?[jt]s$/;
+const NODE_TEST_COMMAND = /^node(?:\.exe)?\s+(?:.*\s)?--test(?:\s|$)/;
+const VITEST_COMMAND = /^(?:npx\s+|(?:pnpm|yarn|bun)\s+(?:exec\s+)?)?vitest(?:\s|$)/;
+const VITEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+function isTestSource(file) {
+  if (!TEST_SOURCE.test(file) || SUPPORT.test(file)) return false;
+  if (JS.test(file)) return JS_TEST.test(file);
+  if (/\.go$/i.test(file)) return /_test\.go$/.test(file);
+  if (/\.py$/i.test(file)) return /(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/.test(file);
+  return hasTestFiles(file);
+}
+
+/** The runner's JavaScript discovery rules for a file relative to its suite folder. */
+function testSourceMatcher(parts) {
+  const node = parts.some((part) => NODE_TEST_COMMAND.test(part));
+  const vitest = parts.some((part) => VITEST_COMMAND.test(part));
+  if (!node && !vitest) return isTestSource;
+  return (file) => JS.test(file)
+    ? (node && NODE_TEST_FILE.test(file)) || (vitest && VITEST_FILE.test(file))
+    : isTestSource(file);
+}
 
 // #71: whether the folder has a test file, committed or new (ignored ones out); null: git cannot list it
 async function folderHasTests(dir, patterns) {
@@ -410,5 +431,6 @@ module.exports = {
   testFileCounts,
   testMatcher,
   TESTS_PATHS,
+  testSourceMatcher,
   validateTestsPaths,
 };

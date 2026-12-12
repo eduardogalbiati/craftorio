@@ -43,7 +43,7 @@
     const isNew = () => cur().model.source === 'new';
     const docsFacts = (/** @type {string} */ key) => screens.docsFacts(cur().onboarding, key);
     const testFact = (/** @type {string} */ key) => cur().onboarding?.readings?.tests?.facts?.find((/** @type {any} */ f) => f.key === key);
-    const invalidDefault = () => cur().manifest?.errors?.some((/** @type {string} */ error) => /\.ya?ml:\s+default\b/.test(error));
+    const invalidDefault = () => cur().manifest?.preferenceErrors?.some((/** @type {string} */ error) => /\.ya?ml:\s+default\b/.test(error));
 
     // ---- the lines -----------------------------------------------------------------------------------------------
 
@@ -332,6 +332,7 @@
         ...(invalidDefault() && set.workflows.some((/** @type {any} */ workflow) => workflow.name === c.defaultWorkflow) ? { defaultWorkflow: c.defaultWorkflow } : {}),
         ...workflows.patch(record, set, mode),
         ...(c.kind ? { kind: c.kind } : {}),
+        ...(s.ask_first ? { sensitivePaths: s.ask_first === 'marked' ? answers.sensitivePaths() : [] } : {}),
         ...(docsPatch ? { docs: docsPatch } : {}),
         ...(platform ? { platform } : {}),
         ...(c.workModel ? { workModel: c.workModel } : {}),

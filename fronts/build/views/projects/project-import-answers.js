@@ -227,6 +227,7 @@
       const release = (p?.workflows || []).find((/** @type {any} */ w) => w.name === 'release')?.variant;
       const order = TEST_ORDER.toAnswer[inputs.test_order || hints?.runDefaults?.test_order];
       const answers = R.fromSettings({
+        ask_first: Array.isArray(p?.sensitivePaths) ? (p.sensitivePaths.length ? 'marked' : 'none') : undefined,
         auto_merge: typeof p?.autoMerge?.enabled === 'boolean' ? p.autoMerge : undefined,
         baseBranch: run.base_branch,
         mode: run.mode || hints?.runDefaults?.mode,

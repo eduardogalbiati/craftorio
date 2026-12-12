@@ -63,7 +63,8 @@ const {
   packageManagerOf,
   splitTestCommands,
 } = require('../../engine/test-commands');
-const { hasTestFiles, isTestSource } = require('../../engine/test-paths');
+const { hasTestFiles, isTestSource, testSourceMatcher } = require('../../engine/test-paths');
+const { prefixed, shellSegments, underFolder } = require('../../engine/suite-command-parts');
 const { packageScript } = require('../../engine/package-script');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
@@ -342,13 +343,18 @@ function testsKindOf(folder, files = null) {
   const listed = files ?? folderFiles(folder);
   const e2eCommand = detectE2eCommand(folder);
   const testCommand = testCommandOf(folder, listed);
-  const hasSources = [listed].flat().flatMap((line) => line.split(/\r?\n/)).some(isTestSource);
+  const paths = [listed].flat().flatMap((line) => line.split(/\r?\n/));
   const entries = testCommand ? splitTestCommands(testCommand) || testCommand.split(' && ').map((command) => ({ command, folder: '.' })) : [];
-  const passingWithoutTests = entries.flatMap(({ command, folder: rel }) => {
+  const suites = entries.map(({ command, folder: rel }) => {
     const script = packageScript(command, path.join(folder, rel)) || command;
-    return /^(?:exit\s+0|true)\s*$/.test(script) || (!hasSources && /\s--passWithNoTests(?:\s|$|=true)/.test(script)) ? [script] : [];
+    const file = underFolder(rel, paths).find(testSourceMatcher(shellSegments(script)));
+    return { script, testFile: prefixed(rel, file), rel };
   });
-  return { tests: !hasSources ? 'none' : e2eCommand ? 'unit+e2e' : 'unit', testCommand, e2eCommand, files: listed, passingWithoutTests };
+  const testFile = suites.find((suite) => suite.testFile)?.testFile
+    || paths.find((file) => isTestSource(file) && (e2eCommand || !suites.some(({ rel }) => rel === '.' || file.startsWith(`${rel}/`))));
+  const passingWithoutTests = suites.filter(({ script, testFile }) =>
+    /^(?:exit\s+0|true)\s*$/.test(script) || (!testFile && /\s--passWithNoTests(?:\s|$|=true)/.test(script))).map(({ script }) => script);
+  return { tests: !testFile ? 'none' : e2eCommand ? 'unit+e2e' : 'unit', testCommand, e2eCommand, files: listed, passingWithoutTests, testFile };
 }
 
 /** Commands to offer during import, including an optional build. */

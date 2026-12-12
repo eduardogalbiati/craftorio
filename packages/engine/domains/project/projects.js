@@ -463,6 +463,7 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   // #735: backend / frontend / full-stack as the owner confirmed it, and the run defaults edited on the project page
   if (patch.kind !== undefined) next.kind = cleanKind(patch.kind);
   if (patch.runDefaults !== undefined) next.runDefaults = cleanRunDefaults(patch.runDefaults);
+  if (Array.isArray(patch.sensitivePaths)) next.sensitivePaths = cleanSensitivePaths(patch.sensitivePaths);
   // #267: the project's own workflow parameters per kind, against its workflows (workflowKinds already patched)
   if (patch.workflowInputs !== undefined) next.workflowInputs = cleanWorkflowInputs(patch.workflowInputs, workflowsOf ? workflowsOf(next) : {});
   patchDocs(next, patch, dir, id);
@@ -554,6 +555,11 @@ function cleanDocs(v, dir, id) {
 }
 // #735: backend / frontend / full-stack, else null (detected from the facts)
 const cleanKind = (v) => (runDefaultsModule().KINDS.includes(v) ? v : null);
+
+function cleanSensitivePaths(paths) {
+  const clean = paths.filter((file) => typeof file === 'string').map((file) => file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''));
+  return [...new Set(clean.filter((file) => file && !/^(?:\/|[A-Za-z]:)|[\x00-\x1f]/.test(file) && !file.split('/').includes('..')))];
+}
 // #735: the run defaults the owner set on the project page, only the known keys, empty ones dropped
 function cleanRunDefaults(v) {
   const out = {};
@@ -743,9 +749,9 @@ const AFTER_CLONE = 'The repository could not be read without credentials: its w
 async function projectManifest(target, { exec, fetch = globalThis.fetch } = {}) {
   const { LEGACY_MANIFEST_FILE, MANIFEST_FILE, parseManifest } = require('./project-manifest');
   const entries = (text) => {
-    const { workflows, default: def, kinds, errors, release_flow: releaseFlow, docs, mode, auto_merge, autoMergeDeclared } = parseManifest(text);
+    const { workflows, default: def, kinds, errors, preferenceErrors, release_flow: releaseFlow, docs, mode, auto_merge, autoMergeDeclared } = parseManifest(text);
     // #475 and its `docs` when it declares one: the wizard's unanswered documents question then leaves it to the manifest
-    return { workflows, default: def, kinds, ...(releaseFlow ? { release_flow: releaseFlow } : {}), ...(docs ? { docs } : {}), ...(mode ? { mode } : {}), ...(autoMergeDeclared ? { auto_merge } : {}), ...(errors.length ? { errors } : {}) };
+    return { workflows, default: def, kinds, ...(releaseFlow ? { release_flow: releaseFlow } : {}), ...(docs ? { docs } : {}), ...(mode ? { mode } : {}), ...(autoMergeDeclared ? { auto_merge } : {}), ...(errors.length ? { errors } : {}), ...(preferenceErrors.length ? { preferenceErrors } : {}) };
   };
   if (target?.folder) {
     const file = [MANIFEST_FILE, LEGACY_MANIFEST_FILE].map((f) => path.join(String(target.folder), ...f.split('/'))).find((f) => fs.existsSync(f));

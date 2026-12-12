@@ -365,7 +365,7 @@
 /**
  * The options of a run (WorkflowRun's constructor comment says what each one is).
  * @typedef {{ file: string, inputs?: any, mock?: boolean, runsDir: string, skillsDirs?: string[], projectId?: string | null,
- *   issues?: RoadmapIssue[] | null, issue?: RoadmapIssue | null, issueTasks?: IssueTasks | null, notices?: { level: string, message: string }[] } & Record<string, any>} RunOptions
+ *   issues?: RoadmapIssue[] | null, issue?: RoadmapIssue | null, issueTasks?: IssueTasks | null, sensitivePaths?: string[], notices?: { level: string, message: string }[] } & Record<string, any>} RunOptions
  */
 
 /**
@@ -380,7 +380,7 @@
  * The fields of a WorkflowRun its constructor does not set: its areas' (packages/engine/engine/run/) and
  * the service's (`owner`, `pr`).
  * @typedef {{ accountCooldownMs?: number, accountsOutFile?: string | null, agentOverrides?: any, idleWarnMs?: number, owner?: any, endStatus?: { status: string, message: string } | null, ownerAgents?: any, personas?: any, pr?: any,
- *   providerAccounts?: any, recovered?: any, resumeImages?: any, serverForegroundMs?: number, stoppedFor?: 'owner' | 'restart' }} RunFields
+ *   providerAccounts?: any, recovered?: any, resumeImages?: any, sensitiveApproved?: boolean, sensitivePaths?: string[], serverForegroundMs?: number, stoppedFor?: 'owner' | 'restart' }} RunFields
  */
 
 /**

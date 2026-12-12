@@ -53,6 +53,16 @@ function inputValues(inputs, raw) {
 }
 
 const methods = {
+  /** @param {string} current */
+  async prepareFirstStep(current) {
+    if (current !== 'end' && current !== 'fail' && !await this.approveSensitivePaths(current)) return 'end';
+    await this.setupWorktree();
+    const next = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
+    if (await this.startResumed() === 'end') return 'end'; // #691 a resumed run whose change already landed
+    if (await this.checkIssueContract?.() === 'stop') return 'end'; // #609 the issue's design is a precondition
+    return next;
+  },
+
   resolveInputs(raw) {
     const out = {};
     const values = inputValues(this.wf.inputs || {}, raw);
