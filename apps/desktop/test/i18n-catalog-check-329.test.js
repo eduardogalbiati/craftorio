@@ -141,86 +141,77 @@ test('#329 (c) the files moved to the catalog show no visible text outside t()',
 // ---- (d) #243 every catalog namespace has an owner in fronts/modules.json ------------------------
 // A key's namespace is the prefix before its first dot; a module declares the namespaces it owns in
 // its `namespaces` list, the common ones under base/i18n (docs/agents/renderer/interface-language.md).
+// #696: the rules run on a small fixture repository (the live one is the check command's i18n-catalogs
+// rule, asserted above), so a change elsewhere in the repository never turns these red.
 const { namespaceOf } = catalogRules;
-const owners = () => catalogRules.namespaceOwners(ROOT); // namespace → [module]
+const os = require('os');
 
-test('#243 (d) every key of en.json is in a namespace a module of fronts/modules.json owns', () => {
-  const lines = catalogRules.orphanNamespaces(english(), owners());
-  assert.deepEqual(lines, [], lines.join('\n'));
-  assert.equal(catalogRules.orphanNamespaces({ 'nobody.key': 'x' }, owners()).length, 1);
-});
-
-test('#243 (d) a namespace not common (base/i18n) has one to three owner modules, and backlog. is build/backlog\'s', () => {
-  const byNs = owners();
-  const wrong = [...byNs].filter(([, mods]) => !mods.includes('base/i18n') && (mods.length < 1 || mods.length > 3))
-    .map(([ns, mods]) => `${ns}: ${mods.join(', ')}`);
-  assert.deepEqual(wrong, [], `namespaces with more than three owners: list them under base/i18n as common\n${wrong.join('\n')}`);
-  assert.equal((byNs.get('backlog') || []).includes('build/backlog'), true, `backlog: ${(byNs.get('backlog') || []).join(', ')}`);
-});
-
-// The namespaces a code text names: a quoted literal that is a key of en.json (`'backlog.title'`), or an
-// open prefix of keys followed by an interpolation (`backlog.status_${s}`, `backlog.${k}`).
-const LITERAL = /(['"`])([a-z][\w-]*\.[\w.-]*?)(?=\1|\$\{)/g;
-function namedNamespaces(text, keys) {
-  const out = new Set();
-  for (const m of text.matchAll(LITERAL)) {
-    const s = m[2];
-    const open = text.startsWith('${', m.index + m[0].length);
-    if (keys.has(s) || (open && [...keys].some((k) => k.startsWith(s)))) out.add(namespaceOf(s));
-  }
-  return out;
-}
-const keySet = () => new Set(Object.keys(english()));
-// namespace → Set(front module whose code names it); base/i18n (the catalogs' own module) left out
-function frontUsers() {
-  const { frontSourceFiles, frontModules, frontModulesOf } = require('../../../scripts/source-tree');
-  const map = frontModules(ROOT);
-  const keys = keySet();
-  const users = new Map();
-  for (const f of frontSourceFiles(ROOT).filter((x) => /\.(js|jsx|html)$/.test(x))) {
-    const mods = frontModulesOf(map, f).filter((m) => m !== 'base/i18n');
-    if (!mods.length) continue;
-    for (const ns of namedNamespaces(fs.readFileSync(path.join(ROOT, f), 'utf8'), keys)) {
-      for (const m of mods) users.set(ns, new Set([...(users.get(ns) || []), m]));
-    }
-  }
-  return users;
-}
-
-test('#243 (d) the owners of a namespace are the front modules naming its keys; more than three users: common (base/i18n)', () => {
-  const byNs = owners();
-  const users = frontUsers();
-  const wrong = [];
-  for (const [ns, mods] of byNs) {
-    const used = [...(users.get(ns) || [])].sort();
-    if (mods.includes('base/i18n')) continue;
-    if (used.length > 3) wrong.push(`${ns}: used by ${used.length} modules (${used.join(', ')}): common, list it under base/i18n`);
-    const missing = used.filter((m) => !mods.includes(m));
-    if (used.length <= 3 && missing.length) wrong.push(`${ns}: used by ${missing.join(', ')}, not among its owners (${mods.join(', ')})`);
-    const unused = mods.filter((m) => !used.includes(m));
-    if (unused.length) wrong.push(`${ns}: owned by ${unused.join(', ')}, whose code names none of its keys`);
-  }
-  assert.deepEqual(wrong, [], wrong.join('\n'));
-});
-
-test('#243 (d) engine_namespaces lists exactly the namespaces packages/engine names', () => {
-  const map = readJson(path.join(ROOT, 'fronts', 'modules.json'));
-  const keys = keySet();
-  const used = new Set();
-  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (!['node_modules', 'test'].includes(e.name)) walk(p); } else if (/\.js$/.test(e.name)) {
-      for (const ns of namedNamespaces(fs.readFileSync(p, 'utf8'), keys)) used.add(ns);
-    }
+// a repository with two front modules (a, b) and an engine file; `modules` overrides fronts/modules.json's
+function fixtureRoot(t, { modules, engineText = "t('eng.one')", en = { 'a.x': 'A', 'b.y': 'B', 'eng.one': 'E' } } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'i18n-d-696-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const put = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), typeof text === 'string' ? text : `${JSON.stringify(text)}\n`);
+  };
+  put('package.json', { name: 'fx', workspaces: ['fronts/*', 'packages/*'] });
+  put('fronts/a/package.json', { name: '@fx/a' });
+  put('fronts/a/a.js', "t('a.x');\n");
+  put('fronts/b/package.json', { name: '@fx/b' });
+  put('fronts/b/b.js', "t('b.y');\n");
+  put('packages/engine/package.json', { name: '@fx/engine' });
+  put('packages/engine/e.js', `${engineText}\n`);
+  put('packages/shared/i18n/en.json', en);
+  put('fronts/modules.json', modules || {
+    engine_namespaces: ['eng'],
+    modules: {
+      'base/i18n': { files: ['packages/shared/i18n/**'], namespaces: ['eng'] },
+      a: { files: ['fronts/a/**'], namespaces: ['a'] },
+      b: { files: ['fronts/b/**'], namespaces: ['b'] },
+    },
   });
-  walk(path.join(ROOT, 'packages', 'engine'));
-  const declared = new Set(map.engine_namespaces || []);
-  assert.deepEqual([...used].filter((ns) => !declared.has(ns)).sort(), [], 'namespaces packages/engine names, missing from engine_namespaces');
-  assert.deepEqual([...declared].filter((ns) => !used.has(ns)).sort(), [], 'engine_namespaces not named by packages/engine');
+  return dir;
+}
+const problems = (root) => catalogRules.checkI18nCatalogs(root).map((p) => p.message);
+
+test('#243 (d) a fixture whose namespaces all have their owners is clean', (t) => {
+  assert.deepEqual(problems(fixtureRoot(t)), []);
 });
 
-test('#243 (d) fronts/modules.json declares no namespace en.json lacks', () => {
-  const stale = catalogRules.staleNamespaces(english(), owners());
-  assert.ok(owners().size > 0, 'no module of fronts/modules.json declares `namespaces`');
-  assert.deepEqual(stale, [], `namespaces declared in fronts/modules.json without a key in en.json: ${stale.join(', ')}`);
+test('#243 (d) a key in a namespace no module owns is a finding naming the key', (t) => {
+  const lines = problems(fixtureRoot(t, { en: { 'a.x': 'A', 'b.y': 'B', 'eng.one': 'E', 'nobody.key': 'x' } }));
+  assert.equal(lines.filter((l) => /nobody\.key: the namespace "nobody" has no owner/.test(l)).length, 1, lines.join('\n'));
+  assert.equal(catalogRules.orphanNamespaces({ 'nobody.key': 'x' }, new Map()).length, 1);
+});
+
+test('#243 (d) a namespace more than three modules own, and one whose code is named by a module not among its owners, are findings', (t) => {
+  const i18n = { files: ['packages/shared/i18n/**'], namespaces: ['eng'] };
+  const four = ['a', 'c', 'd', 'e'].reduce((m, n) => ({ ...m, [n]: { files: [`fronts/${n}/**`], namespaces: ['a'] } }), {});
+  const lines = problems(fixtureRoot(t, { modules: { engine_namespaces: ['eng'], modules: { 'base/i18n': i18n, ...four, b: { files: ['fronts/b/**'], namespaces: ['b'] } } } }));
+  assert.equal(lines.some((l) => /namespace "a" has 4 owners/.test(l)), true, lines.join('\n'));
+  const missing = problems(fixtureRoot(t, { modules: { engine_namespaces: ['eng'], modules: { 'base/i18n': i18n, a: { files: ['fronts/a/**'], namespaces: ['a', 'b'] }, b: { files: ['fronts/b/**'], namespaces: [] } } } }));
+  assert.equal(missing.some((l) => /namespace "b" is used by b, not among its owners/.test(l)), true, missing.join('\n'));
+  assert.equal(missing.some((l) => /namespace "b" is owned by a, whose code names none of its keys/.test(l)), true, missing.join('\n'));
+});
+
+test('#243 (d) backlog. must be build/backlog\'s', (t) => {
+  const en = { 'a.x': 'A', 'b.y': 'B', 'eng.one': 'E', 'backlog.t': 'T' };
+  const modules = { engine_namespaces: ['eng'], modules: { 'base/i18n': { files: ['packages/shared/i18n/**'], namespaces: ['eng'] }, a: { files: ['fronts/a/**'], namespaces: ['a', 'backlog'] }, b: { files: ['fronts/b/**'], namespaces: ['b'] } } };
+  const root = fixtureRoot(t, { en, modules });
+  fs.writeFileSync(path.join(root, 'fronts', 'a', 'a.js'), "t('a.x'); t('backlog.t');\n");
+  assert.equal(problems(root).some((l) => /namespace "backlog" must be build\/backlog's/.test(l)), true, problems(root).join('\n'));
+});
+
+test('#243 (d) engine_namespaces lists exactly the namespaces packages/engine names', (t) => {
+  const lines = problems(fixtureRoot(t, { engineText: "t('a.x')" }));
+  assert.equal(lines.some((l) => /packages\/engine names the namespace "a"/.test(l)), true, lines.join('\n'));
+  assert.equal(lines.some((l) => /engine_namespaces lists "eng", which packages\/engine does not name/.test(l)), true, lines.join('\n'));
+});
+
+test('#243 (d) fronts/modules.json declares no namespace en.json lacks', (t) => {
+  const modules = { engine_namespaces: ['eng'], modules: { 'base/i18n': { files: ['packages/shared/i18n/**'], namespaces: ['eng'] }, a: { files: ['fronts/a/**'], namespaces: ['a', 'ghost'] }, b: { files: ['fronts/b/**'], namespaces: ['b'] } } };
+  const lines = problems(fixtureRoot(t, { modules }));
+  assert.equal(lines.some((l) => /namespace "ghost" has no key in en\.json/.test(l)), true, lines.join('\n'));
+  assert.deepEqual(catalogRules.staleNamespaces({ 'a.x': 'A' }, new Map([['a', ['m']], ['ghost', ['m']]])), ['ghost']);
+  assert.equal(namespaceOf('a.b.c'), 'a');
 });

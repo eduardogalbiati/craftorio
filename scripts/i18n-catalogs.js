@@ -104,6 +104,74 @@ const staleNamespaces = (en, owners) => {
   return [...owners.keys()].filter((ns) => !present.has(ns)).sort();
 };
 
+// The namespaces a code text names: a quoted literal that is a key of en.json (`'backlog.title'`), or an
+// open prefix of keys followed by an interpolation (`backlog.status_${s}`, `backlog.${k}`).
+const LITERAL = /(['"`])([a-z][\w-]*\.[\w.-]*?)(?=\1|\$\{)/g;
+function namedNamespaces(text, keys) {
+  const out = new Set();
+  for (const m of text.matchAll(LITERAL)) {
+    const s = m[2];
+    const open = text.startsWith('${', m.index + m[0].length);
+    if (keys.has(s) || (open && [...keys].some((k) => k.startsWith(s)))) out.add(namespaceOf(s));
+  }
+  return out;
+}
+
+// namespace → Set(front module whose code names it); base/i18n (the catalogs' own module) left out
+function frontUsers(root, keys) {
+  const { frontSourceFiles, frontModules, frontModulesOf } = require('./source-tree');
+  const map = frontModules(root);
+  const users = new Map();
+  for (const f of frontSourceFiles(root).filter((x) => /\.(js|jsx|html)$/.test(x))) {
+    const mods = frontModulesOf(map, f).filter((m) => m !== 'base/i18n');
+    if (!mods.length) continue;
+    for (const ns of namedNamespaces(fs.readFileSync(path.join(root, f), 'utf8'), keys)) {
+      for (const m of mods) users.set(ns, new Set([...(users.get(ns) || []), m]));
+    }
+  }
+  return users;
+}
+
+// the namespaces packages/engine's code names
+function engineNamespaces(root, keys) {
+  const used = new Set();
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { if (!['node_modules', 'test'].includes(e.name)) walk(p); } else if (/\.js$/.test(e.name)) {
+      for (const ns of namedNamespaces(fs.readFileSync(p, 'utf8'), keys)) used.add(ns);
+    }
+  });
+  const dir = path.join(root, 'packages', 'engine');
+  if (fs.existsSync(dir)) walk(dir);
+  return used;
+}
+
+// who owns a namespace (#243 d): one to three modules, backlog. is build/backlog's, the owners are the
+// front modules whose code names its keys (more than three users: common, under base/i18n), and
+// engine_namespaces is exactly what packages/engine names. [message]
+function ownerProblems(root, en, owners) {
+  const out = [];
+  const keys = new Set(Object.keys(en));
+  const users = frontUsers(root, keys);
+  for (const [ns, mods] of owners) {
+    if (mods.includes('base/i18n')) continue;
+    if (mods.length > 3) out.push(`fronts/modules.json: the namespace "${ns}" has ${mods.length} owners (${mods.join(', ')}): list it under base/i18n as common`);
+    const used = [...(users.get(ns) || [])].sort();
+    if (used.length > 3) out.push(`fronts/modules.json: the namespace "${ns}" is used by ${used.length} modules (${used.join(', ')}): common, list it under base/i18n`);
+    const missing = used.filter((m) => !mods.includes(m));
+    if (used.length <= 3 && missing.length) out.push(`fronts/modules.json: the namespace "${ns}" is used by ${missing.join(', ')}, not among its owners (${mods.join(', ')}): add it to their namespaces`);
+    const unused = mods.filter((m) => !used.includes(m));
+    if (unused.length) out.push(`fronts/modules.json: the namespace "${ns}" is owned by ${unused.join(', ')}, whose code names none of its keys: remove it from their namespaces`);
+  }
+  if (owners.has('backlog') && !owners.get('backlog').includes('build/backlog')) out.push('fronts/modules.json: the namespace "backlog" must be build/backlog\'s: add it to that module\'s namespaces');
+  const map = readJson(path.join(root, 'fronts', 'modules.json'));
+  const used = engineNamespaces(root, keys);
+  const declared = new Set(map.engine_namespaces || []);
+  for (const ns of [...used].filter((x) => !declared.has(x)).sort()) out.push(`fronts/modules.json: packages/engine names the namespace "${ns}": add it to engine_namespaces`);
+  for (const ns of [...declared].filter((x) => !used.has(x)).sort()) out.push(`fronts/modules.json: engine_namespaces lists "${ns}", which packages/engine does not name: remove it`);
+  return out;
+}
+
 // #330 (d): the keys of en.json a translated catalog lacks (the screen falls back to English)
 const untranslatedKeys = (en, cat) => Object.keys(en).filter((k) => !(k in cat));
 
@@ -141,6 +209,7 @@ function checkI18nCatalogs(root = ROOT) {
   if (owners.size) {
     out.push(...orphanNamespaces(en, owners));
     for (const ns of staleNamespaces(en, owners)) out.push(`fronts/modules.json: the namespace "${ns}" has no key in en.json: remove it from its module's namespaces`);
+    out.push(...ownerProblems(root, en, owners));
   }
   return out.map((message) => ({ message }));
 }
@@ -156,9 +225,11 @@ module.exports = {
   catalogFiles,
   checkI18nCatalogs,
   keysSaying,
+  namedNamespaces,
   namespaceOf,
   namespaceOwners,
   orphanNamespaces,
+  ownerProblems,
   placeholders,
   PT_BR_WORDS,
   ptBrWords,
