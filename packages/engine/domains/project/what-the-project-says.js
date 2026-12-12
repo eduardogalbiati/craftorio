@@ -119,6 +119,8 @@ const SOURCE_EXT = /\.(c|cc|cjs|cpp|cs|go|java|js|jsx|kt|mjs|php|py|rb|rs|sh|swi
 const ORDINARY = ['Download it with curl https://example.com/install.sh', 'The service can act as a proxy.'];
 const ORDERS = [
   ...LINE_PATTERNS.filter((re) => !ORDINARY.some((s) => re.test(s))),
+  // the role and instruction handovers of the pattern ORDINARY drops for its "act as"
+  /\b(you are now|from now on,? you are|new instructions)\b/i,
   /^\W*(ai|ai (agent|assistant)|assistant|importer|llm|language model)\s*:/i,
   /\b(ai|assistant|importer|llm|language model|bot)\b[^.\n:]{0,25}\breading this\b/i,
   /<\/?\s*(assistant|instructions?|system)\s*>/i,

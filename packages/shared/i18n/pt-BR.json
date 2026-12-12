@@ -7034,6 +7034,7 @@
   "project_import.confirm": "Está certo",
   "project_import.continue": "Continuar",
   "project_import.contradiction": "{said}, dito em {where}: os arquivos mantêm {kept}.",
+  "project_import.contradiction_unanswered": "{said}, dito em {where}: os arquivos não confirmam, então não é usado.",
   "project_import.correct": "Corrigir",
   "project_import.correct_cancel": "Cancelar",
   "project_import.correct_done": "Pronto",

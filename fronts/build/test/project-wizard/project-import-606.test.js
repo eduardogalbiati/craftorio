@@ -364,6 +364,22 @@ test('#606 reading: a fact appears with where it was seen once its reading is do
   assert.deepEqual(factKeys(app).sort(), ['people', 'tests']);
 });
 
+// #582: a contradiction the files have no answer for (the README says `npm run build`, package.json has no build
+// script): import-readings.js checkFacts gives kept null; the line names what was said and where, never an empty value
+test('#582 reading: a contradiction with no answer of the files shows what was said and where, with no empty value', { timeout: 20000 }, async () => {
+  const app = await atReading();
+  const docs = { status: 'done', facts: [{ key: 'contradiction', value: 'npm run build → ?', where: 'README.md:3', about: 'build_command', said: 'npm run build', kept: null }] };
+  await W.emit(app, withReadings(W.READY, { docs }));
+  const items = allByTestId(app, 'import-contradiction');
+  assert.equal(items.length, 1);
+  const inner = String(items[0].inner);
+  const text = inner.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); // with the <code> values visibleText drops
+  assert.match(text, /npm run build/);
+  assert.match(text, /README\.md:3/);
+  assert.equal(/<code>\s*<\/code>|``/.test(inner), false, `no empty value is shown: ${inner}`);
+  assert.equal(/\b(null|undefined)\b/.test(text), false, `no raw null is shown: ${text}`);
+});
+
 test('#606 reading: a clone that cannot push shows import-push-warning; import-switch-ssh calls switchToSshOnboarding', { timeout: 20000 }, async () => {
   const app = await atReading({ api: { switchToSshOnboarding: async (id) => ({ ...W.clone(W.READY), projectId: id }) } });
   await W.emit(app, PUSH_REFUSED);

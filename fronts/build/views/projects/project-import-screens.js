@@ -137,7 +137,9 @@
       const o = cur().onboarding;
       const code = (/** @type {any} */ s) => `\`${String(s ?? '')}\``;
       const item = (/** @type {any} */ f, /** @type {string} */ kind) => {
-        const text = esc(t(`project_import.${kind}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }))
+        // a contradiction the files give no answer to says so, never an empty `kept`
+        const key = kind === 'contradiction' && (f.kept == null || f.kept === '') ? 'contradiction_unanswered' : kind;
+        const text = esc(t(`project_import.${key}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }))
           .replace(/`([^`\n]+)`/g, '<code>$1</code>');
         return `<li class="pi-order" data-testid="import-${kind}">${icon(kind === 'contradiction' ? 'alert' : 'info')}<span>${text}</span></li>`;
       };
