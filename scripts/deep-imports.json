@@ -28,7 +28,7 @@
   "night -> run": 1,
   "oracle -> project": 1,
   "oracle -> run": 4,
-  "oracle -> workspace": 3,
+  "oracle -> workspace": 2,
   "po -> project": 2,
   "po -> workspace": 1,
   "project -> releases": 2,

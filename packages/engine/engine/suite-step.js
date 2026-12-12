@@ -85,7 +85,7 @@ const os = require('os');
 const path = require('path');
 const { OUTSIDE_CHANGE } = require('./affected-tests');
 const { classesNote, classifyOutput, MOCK_OUTSIDE_FILE } = require('./suite-classes'); // #396, #619, #684: its own module
-const { cdPrefix, filteredCommand, singleFilesMessage } = require('./filtered-command'); // #218: its own module
+const { filteredCommand, singleFilesMessage } = require('./filtered-command'); // #218: its own module
 const { parseAgentReport } = require('./agent-test-report');
 const { childEnv: allowlistedEnv } = require('./child-env');
 const { isMissingCode, programMissing } = require('./command-missing'); // #67
@@ -104,9 +104,10 @@ const {
   parseCounts,
   ranNoTest,
 } = require('./suite-counts');
-const { clean, fileOf, testFileOf } = require('./output-lines');
+const { clean, fileOf } = require('./output-lines');
 const {
   ERROR_LINES,
+  failuresIn,
   parseFailures,
   sameTest,
 } = require('./suite-failures'); // #109
@@ -359,14 +360,6 @@ function narrowToFiles(out, { files, mock, coverage, cwd, testWorkers, platform,
   log('warn', `suite: ${tooLong}: the whole suite runs`);
   return { measure: true, tooLong, list: false };
 }
-
-// #684: the failures a command printed, each file named as the project's (testFileOf: a command that
-// `cd`s into a subfolder names it from there, Playwright without its spec extension), so the import graph,
-// the base checkout and filteredCommand all know it
-const failuresIn = (text, cwd, command) => {
-  const dir = cdPrefix(command)?.dir || null;
-  return parseFailures(text, { cwd }).map((f) => (f.file ? { ...f, file: testFileOf(f.file, cwd, dir) } : f));
-};
 
 // Whether the output shows that tests ran: a passed or failed count above 0 (`pass 0` / `passed: 0` ran none), or a failure
 const testsRan = (text, cwd) => Object.values(parseCounts(text)).some((n) => n > 0) || parseFailures(text, { cwd }).length > 0;

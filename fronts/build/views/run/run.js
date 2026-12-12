@@ -25,13 +25,14 @@
 function renderRunGates() {
   const v = selectedView();
   const box = $('#run-gates');
+  const paint = () => v.gateAnalyses?.size && window.paintGateAnalyses(box, v.gateAnalyses);
   const gates = [...v.approvals.values()];
   // the gates answered from this window, until approval.resolved confirms them (#603)
   const answered = [...(v.answered?.values() || [])];
   box.classList.toggle('hidden', !gates.length && !answered.length);
   // the interface language too (#30: translated choices and causes redraw on a language change)
   const key = `${gates.map((g) => `${g.run_id}:${g.approval_id}`).join('|')}:${answered.map((a) => `${a.gate.approval_id}:${a.note}`).join('|')}:${runLabel(v.run)}:${window.I18n?.getLanguage?.() || ''}`;
-  if (box.dataset.key === key) return;
+  if (box.dataset.key === key) { paint(); return; }
   box.dataset.key = key;
   box.innerHTML = gates.map((g) => {
     // #438: the options as a choice list in the gate's order (Approve first, Stop / Reject last), the recommended one
@@ -48,13 +49,15 @@ function renderRunGates() {
     const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
     // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
     const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g);
+    const analysis = `<div class="small hidden" data-gate-analysis="${esc(g.approval_id)}"><b>${t('run.oracle_gate_analysis')}</b><p class="gate-card-what" data-testid="gate-oracle-analysis"></p></div>`;
     const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono">${esc(`${v.run ? `${runLabel(v.run)} · ` : ''}step: ${g.step_id}`)}</span></div>
-      ${card}${gateToolsHtml(g)}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message })}`;
+      ${card}${analysis}${gateToolsHtml(g)}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message })}`;
     const side = gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
     return `<div class="run-gate ${gateStatusClass(g)}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
   }).join('') + answered.map(({ gate: g, note }) => `<div class="run-gate run-gate-answered" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"><div class="run-gate-head"><b>${esc(note)}</b><span class="muted small mono">${esc(`step: ${g.step_id}`)}</span></div></div>`).join('');
   mountGateSides(box);
   paintGateApps();
+  paint();
 }
 
 // A click on a gate card's button answers that gate (true/false or a choice id) with the run's id,

@@ -129,7 +129,6 @@ const missingTasksOf = (status, endStatus) => (status === 'partial' && endStatus
 class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** @type {unknown} */ (EventEmitter)) {
   // budget: { [provider id]: { name, limitUsd, limitTokens, blockOnLimit, usedUsd, usedTokens } }
   // (this month's usage before this run, see packages/engine/domains/usage/usage.js); prices: USD per 1M tokens by model.
-  // projectId: the project the run belongs to (recorded in workflow.started and summary.json).
   // issues: [{ number, url, title }] the run implements (Backlog screen; several when a group of issues
   //   goes as one run), recorded the same way. `issue` (one issue, the option before groups) is still accepted.
   // resume: { runId, fromStep, steps: { id: { output, visits } }, sessions: { agent: providerSessionId }, handoffs: { agent: note },
@@ -202,7 +201,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -222,6 +221,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.projectId = projectId || null;
     this.ignoreInstallScripts = ignoreInstallScripts !== false; // #472: the cache install runs with --ignore-scripts; #166: on unless false
     this.issues = issues?.length ? issues : issue ? [issue] : null;
+    this.issueTasks = issueTasks;
     // #290 the project's separate documents repository ({ repo, folder }), where the item of the run's issue is found
     this.docs = docs?.repo ? { repo: String(docs.repo), folder: String(docs.folder || DOCS_FOLDER) } : null;
     this.then = chain.normalizeThen(then);
@@ -417,6 +417,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.emitEvent('workflow.started', {
       workflow: this.wf.metadata?.name, version: this.wf.metadata?.version, project_id: this.projectId,
       issues: this.issues || undefined, breaking: this.ctx.breaking || undefined, // #288 the run screens' badge (app.js runInfo)
+      issue_tasks: this.issueTasks, // #714: the checklist read at dispatch, separate from issue metadata
       contract: shownContract(this.ctx.contract), // #495 a move or change refactor
       file: path.basename(this.file), inputs: this.inputs, mock: this.mock, run_dir: this.runDir,
       run_settings: Object.keys(this.runSettings).length ? this.runSettings : undefined, // #439: resumeSpec gives them back

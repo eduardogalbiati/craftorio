@@ -20,7 +20,17 @@ function baseRefCandidates(base, { remote = true } = {}) {
   return remote ? [`origin/${base}`, base] : [base, `origin/${base}`];
 }
 
+/** Latest recorded base, including across a worktree recreation. HEAD is pinned to its saved commit.
+ * @param {any[]} events @param {any} ready */
+function effectiveWorktreeBase(events, ready) {
+  const saved = events.findLast((e) => e.type === 'worktree.rebased' && e.base_commit) || ready;
+  const ref = saved?.base_ref || (saved?.ref === 'HEAD' && !saved.reused ? 'HEAD' : null);
+  const commit = saved?.base_commit || (ref === 'HEAD' ? saved?.commit : null);
+  return { ref: ref === 'HEAD' ? commit : ref, commit };
+}
+
 module.exports = {
   baseRefCandidates,
+  effectiveWorktreeBase,
   validBranchName,
 };

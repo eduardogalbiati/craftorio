@@ -119,7 +119,7 @@
  */
 
 /**
- * @typedef {EventEnvelope & { type: 'workflow.started', workflow: string, version: any, project_id: string | null, file: string, inputs: Record<string, any>, mock: boolean, run_dir: string, cost_accounting: 'per_turn', agent_names: object, agents: Record<string, { provider: string, model: string, effort: string | null }>, display: object, steps: { id: string, type: string, agent: string | null }[], groups: any, issues?: object[], tests_plan?: object[], attachments?: object[], resumed_from?: { run_id: string, step: string }, carried_steps?: Record<string, { output: any, visits: number }>, then?: object, from?: object, parent_run?: object, personas?: object, agent_overrides?: object, run_settings?: { auto_merge?: object } }} WorkflowStartedEvent
+ * @typedef {EventEnvelope & { type: 'workflow.started', workflow: string, version: any, project_id: string | null, file: string, inputs: Record<string, any>, mock: boolean, run_dir: string, cost_accounting: 'per_turn', agent_names: object, agents: Record<string, { provider: string, model: string, effort: string | null }>, display: object, steps: { id: string, type: string, agent: string | null }[], groups: any, issues?: object[], issue_tasks?: IssueTasks, tests_plan?: object[], attachments?: object[], resumed_from?: { run_id: string, step: string }, carried_steps?: Record<string, { output: any, visits: number }>, then?: object, from?: object, parent_run?: object, personas?: object, agent_overrides?: object, run_settings?: { auto_merge?: object } }} WorkflowStartedEvent
  * @typedef {EventEnvelope & { type: 'workflow.finished', status: RunSummary['status'], error: string | null, summary: RunSummary, outputs?: Record<string, any>, then?: object, missing_tasks?: string[] }} WorkflowFinishedEvent
  * @typedef {EventEnvelope & { type: 'run.then', then: object, by: string }} RunThenEvent
  * @typedef {EventEnvelope & { type: 'log', level: string, message: string, kind?: string, step_id?: string, agent?: string, [field: string]: any }} LogEvent
@@ -133,7 +133,8 @@
  * @typedef {EventEnvelope & { type: 'release.shipped', tag: string, base: string, commit: string, pushed: boolean, commits: number, issues: object[] }} ReleaseShippedEvent
  * @typedef {EventEnvelope & { type: 'worktree.merged', branch: string, base: string, commit: string, checkout: any, rebased: boolean, base_commit: string }} WorktreeMergedEvent
  * @typedef {EventEnvelope & { type: 'worktree.history_cleaned', step_id: string, branch: string, before: string, after: string, replaced: number, commits: number }} WorktreeHistoryCleanedEvent
- * @typedef {EventEnvelope & { type: 'worktree.ready', dir: string, work_dir: string, repo: string, base: string, ref: string, commit: string, reused: boolean, recreated: boolean }} WorktreeReadyEvent
+ * @typedef {EventEnvelope & { type: 'worktree.ready', dir: string, work_dir: string, repo: string, base: string, ref: string, commit: string, reused: boolean, recreated: boolean, base_ref?: string, base_commit?: string }} WorktreeReadyEvent
+ * @typedef {EventEnvelope & { type: 'worktree.rebased', base_ref: string, base_commit: string, commit: string }} WorktreeRebasedEvent
  * @typedef {EventEnvelope & { type: 'deps.ready', for: string, dir: string, after: any, status: string, hit: boolean, lockfile: any, manager: any, key: any, entry: any, seconds: number, waited: any, reason: any, workspace_links?: number, scripts_blocked: string[] }} DepsReadyEvent
  * @typedef {EventEnvelope & { type: 'worktree.removed', dir: string, removed: boolean, branch: string | null, branch_deleted: boolean, wip_commit?: string, by?: 'cleanup' }} WorktreeRemovedEvent
  * @typedef {EventEnvelope & { type: 'worktree.kept', dir: string, branch: string | null }} WorktreeKeptEvent
@@ -143,6 +144,7 @@
  * @typedef {EventEnvelope & { type: 'budget.exceeded', provider: string, usd: number, tokens: number, limit_usd: number | null, limit_tokens: number | null, blocked: boolean }} BudgetExceededEvent
  * @typedef {EventEnvelope & { type: 'approval.requested', approval_id: string, step_id: string, message: string, choices: object[] | null, feedback: object | null, brief: any, approve?: { label: string, help: string }, reject?: { label: string, help: string }, report?: string, work_dir?: string, run_app?: true, local_preview?: object, diff_base?: string, supervisor?: object, raw?: true, shape?: { what: string, recommend: { option: string, reason: string } | null, no_recommendation?: string, options: { id: string, label?: string, consequence: string }[], before?: string, details: string[], status: string }, save_to_issue?: { choice: string, issue: object } }} ApprovalRequestedEvent
  * @typedef {EventEnvelope & { type: 'approval.resolved', approval_id: string, step_id?: string, approved?: boolean, choice?: string, by: string, wait_ms?: number, withdrawn?: true, reason?: string, intent?: string, answered_by?: string, via?: string, device?: string, commit?: string, feedback?: string, attachments?: object[], confirmed_at_resume?: true, note?: string }} ApprovalResolvedEvent
+ * @typedef {EventEnvelope & { type: 'oracle.gate_analysis', runId: string, approvalId: string, text: string, baseProof: { verdict: 'inconclusive on base' | 'green on base' | 'red on base', command?: string | null, output: string } | null, model: string, costUsd: number | null, durationMs: number, sessionId?: string, simulated?: boolean, tokens?: object }} OracleGateAnalysisEvent
  * @typedef {EventEnvelope & { type: 'file.saved', step_id: string, path: string, agent?: string }} FileSavedEvent
  * @typedef {EventEnvelope & { type: 'decision.logged', agent: string, step_id: string, count: number, path: string }} DecisionLoggedEvent
  * @typedef {EventEnvelope & { type: 'screenshots.waiting', step_id: string, holder_pid: number | null, holder: string | null }} ScreenshotsWaitingEvent
@@ -174,9 +176,9 @@
  * A line of events.jsonl: one of the event types above, told apart by `type`.
  * @typedef {WorkflowStartedEvent | WorkflowFinishedEvent | RunThenEvent | LogEvent | StepStartedEvent
  *   | StepFinishedEvent | StepTransitionEvent | StepGoalEvent | StepProbeEvent | StepWaitingEvent
- *   | ActionExecutedEvent | ReleaseShippedEvent | WorktreeMergedEvent | WorktreeHistoryCleanedEvent | WorktreeReadyEvent | DepsReadyEvent
+ *   | ActionExecutedEvent | ReleaseShippedEvent | WorktreeMergedEvent | WorktreeHistoryCleanedEvent | WorktreeReadyEvent | WorktreeRebasedEvent | DepsReadyEvent
  *   | WorktreeRemovedEvent | WorktreeKeptEvent | WorktreeProcessesStoppedEvent | LimitExceededEvent
- *   | LimitsExpandedEvent | BudgetExceededEvent | ApprovalRequestedEvent | ApprovalResolvedEvent
+ *   | LimitsExpandedEvent | BudgetExceededEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | OracleGateAnalysisEvent
  *   | FileSavedEvent | DecisionLoggedEvent | ScreenshotsWaitingEvent | MemoryHoldEvent | ChildStartedEvent
  *   | ChildFinishedEvent | SessionOpenedEvent | SessionStatusEvent | SessionClosedEvent | SessionUpdatedEvent
  *   | MessageSentEvent | SessionStreamEvent | MessageReceivedEvent | AttemptStoppedEvent | ProcessKilledEvent
@@ -356,15 +358,20 @@
  */
 
 /**
+ * The original checklist of each Roadmap issue, keyed by its run issue identity.
+ * @typedef {Record<string, { n: number, text: string }[]>} IssueTasks
+ */
+
+/**
  * The options of a run (WorkflowRun's constructor comment says what each one is).
  * @typedef {{ file: string, inputs?: any, mock?: boolean, runsDir: string, skillsDirs?: string[], projectId?: string | null,
- *   issues?: RoadmapIssue[] | null, issue?: RoadmapIssue | null, notices?: { level: string, message: string }[] } & Record<string, any>} RunOptions
+ *   issues?: RoadmapIssue[] | null, issue?: RoadmapIssue | null, issueTasks?: IssueTasks | null, notices?: { level: string, message: string }[] } & Record<string, any>} RunOptions
  */
 
 /**
  * What starts a run in the service (areas/runs.js startWorkflowRun).
  * @typedef {{ file: string, inputs?: any, mock?: boolean, mockSequences?: any, resume?: any, recover?: any, projectId?: string | null,
- *   issues?: RoadmapIssue[] | null, allowKeptWork?: boolean, notices?: { level: string, message: string }[], attachments?: any, then?: any,
+ *   issues?: RoadmapIssue[] | null, issueTasks?: IssueTasks | null, allowKeptWork?: boolean, notices?: { level: string, message: string }[], attachments?: any, then?: any,
  *   from?: any, parent?: any, onFinished?: ((event: any) => void) | null, signal?: AbortSignal | null,
  *   onSlotWait?: ((why: string) => void) | null, agentOverrides?: any, workspaceWorkflow?: boolean, orchestrator?: string | null }} RunStart
  */
@@ -415,6 +422,7 @@
     'local_preview.stopped',
     'log',
     'memory.hold',
+    'oracle.gate_analysis',
     'process.killed',
     'release.shipped',
     'run.then',
@@ -447,6 +455,7 @@
     'worktree.merged',
     'worktree.processes_stopped',
     'worktree.ready',
+    'worktree.rebased',
     'worktree.removed',
   ];
   const api = { RUN_EVENT_TYPES };

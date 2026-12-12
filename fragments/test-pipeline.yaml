@@ -37,7 +37,7 @@ steps:
       The orchestrator ran the whole suite after your last step and it failed. Only these tests
       fail (the full output is in `{{ run_dir }}/{{ steps.suite.output.log }}`: read only what
       you need, or have a sub-agent summarise it):
-      {{ steps.suite.output | suite_failures }}
+      {{ steps.suite.output | suite_failures | untrusted('suite-output') }}
       For each one: a test that is wrong or obsolete (yours or one the change made obsolete by an
       intended behaviour change) → fix the test and commit it; a failure caused by the production
       code → do NOT fix it, describe it in `failure_report` and set `tests_status: fail` (the
@@ -210,7 +210,7 @@ steps:
           prompt: |
             The project's test suite fails on branch `{{ steps.develop.output.branch }}` (no new
             tests were written in this run: unit_tests is run_existing):
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
             Fix the production code only: never change the tests (if you think a test is wrong or
             made obsolete by the intended change, say why in your answer). To check the fix, end

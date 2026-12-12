@@ -20,8 +20,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
 const backlog = require('../backlog/backlog');
 const platform = require('./oracle-platform');
 const projects = require('../project/projects');
@@ -45,7 +43,12 @@ const {
 const { readRunRecord } = require('../run/run-record');
 const { bundleStatus } = require('../seed/seed');
 const { readEvents } = require('../supervisor/supervisor');
-const { callTool, supervisorTools } = require('../supervisor/supervisor-tools');
+const { readSettings } = require('../workspace');
+const {
+  callTool,
+  supervisorTools,
+  wholeItems,
+} = require('../supervisor/supervisor-tools');
 
 const APP_PACKAGE = 'craftorio';
 // the agents the Oracle can delegate to (#123)
@@ -61,9 +64,6 @@ const REQUEST_TARGETS = [
   'po',
   'supervisor',
 ];
-const GIT_TIMEOUT_MS = 30e3;
-// #244: what one tool call may add to the Oracle's context (a result stays there for the whole session)
-const MAX_FILE_BYTES = 40 * 1024;
 const DEFAULT_LAST_EVENTS = 200;
 // #184: run_analysis without runIds or since reads the last day's runs, at most MAX_ANALYZED runs
 const DEFAULT_SINCE_MS = 24 * 3600e3;
@@ -100,45 +100,29 @@ function refusedGitCommand(command, args = []) {
   return bad ? `The option ${bad} can write or run a program, or read outside the project: refused.` : '';
 }
 
-/** `rel` inside `root`, or throws (no absolute path, no "..", no escape through a link). */
-function insidePath(root, rel) {
-  const base = fs.realpathSync(root);
-  const full = path.resolve(base, String(rel || '.'));
-  const real = fs.existsSync(full) ? fs.realpathSync(full) : full;
-  const r = path.relative(base, real);
-  if (r.startsWith('..') || path.isAbsolute(r)) throw new Error(`${rel} is outside the folder.`);
-  return real;
-}
-
-// A folder listing, or at most MAX_FILE_BYTES of a file from byte `offset`, with a note when more follows.
-function readInside(root, rel, offset = 0) {
-  const file = insidePath(root, rel);
-  const st = fs.statSync(file);
-  if (st.isDirectory()) {
-    return fs.readdirSync(file, { withFileTypes: true }).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)).sort().join('\n');
-  }
-  const start = Math.min(Math.max(0, Math.floor(Number(offset) || 0)), st.size);
-  const buf = Buffer.alloc(Math.min(MAX_FILE_BYTES, st.size - start));
-  const fd = fs.openSync(file, 'r');
-  try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-  const end = start + buf.length;
-  return end < st.size ? `${buf.toString('utf8')}\n… (cut: the file has ${st.size} bytes; read on with offset ${end})` : buf.toString('utf8');
-}
-
-function git(folder, command, args) {
-  const extra = ['diff', 'log', 'show'].includes(command) ? ['--no-ext-diff', '--no-textconv'] : [];
-  return new Promise((resolve, reject) => {
-    execFile('git', withSafeGit(['--no-pager', '--no-optional-locks', '-c', 'core.pager=cat', '-C', folder, command, ...extra, ...args]), {
-      timeout: GIT_TIMEOUT_MS, maxBuffer: 8e6, windowsHide: true, env: { ...engineGitEnv(), GIT_EXTERNAL_DIFF: '', GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' },
-    }, (err, stdout, stderr) => (err && !stdout ? reject(new Error(String(stderr || err.message).trim())) : resolve(stdout)));
-  });
-}
+const {
+  git,
+  insidePath,
+  MAX_FILE_BYTES,
+  readInside,
+} = require('./oracle-read');
 
 /**
  * The tools over a service ctx: the supervisor's, then the Oracle's own. `hooks` (filled by the
  * service once the Oracle exists): propose(input), delegate(input), watch(input).
  */
 function oracleTools(ctx, hooks = {}) {
+  const {
+    clipBytes,
+    latestSuiteFailures,
+    runBase,
+    runWorktree,
+  } = require('./oracle-gate-brief');
+  const worktree = (runId) => {
+    const wt = runWorktree(ctx.runFolder(runId));
+    if (!wt?.dir || !/^[a-f0-9]{40,64}$/i.test(wt.commit || '')) throw new Error('No saved run worktree is available.');
+    return wt;
+  };
   const hook = (name) => {
     if (typeof hooks[name] !== 'function') throw new Error(`${name} is not available here.`);
     return hooks[name];
@@ -158,7 +142,7 @@ function oracleTools(ctx, hooks = {}) {
     const p = orNull(() => projects.readProject(ws().projects, pid));
     const data = orNull(() => backlog.readBacklog(ws().backlog, pid));
     if (!p && !data) throw new Error(`Unknown project: ${id}`);
-    const kind = data?.platform || require('../workspace/workspace').readSettings(ws()).backlogPlatform || backlog.DEFAULT_PLATFORM;
+    const kind = data?.platform || readSettings(ws()).backlogPlatform || backlog.DEFAULT_PLATFORM;
     return { platform: kind, target: backlog.cliTarget(kind, data?.repo || p?.repo) };
   };
   const execCli = (cmd) => (ctx.execCli || backlog.execCli)(cmd.cli, cmd.args);
@@ -218,12 +202,54 @@ function oracleTools(ctx, hooks = {}) {
     {
       name: 'run_events',
       description: `One run's events (events.jsonl, live while it runs). activity: true adds the agents' tool calls and thinking, compacted. Only the last ${DEFAULT_LAST_EVENTS} events by default; last: only the last N events; all: true for every event.`,
-      inputSchema: obj({ runId: str('The run id'), activity: { type: 'boolean' }, last: { type: 'number' }, all: { type: 'boolean', description: 'Every event (large: prefer last)' } }, ['runId']),
-      run: ({ runId, activity, last, all } = {}) => {
+      inputSchema: obj({ runId: str('The run id'), activity: { type: 'boolean' }, last: { type: 'number' }, all: { type: 'boolean', description: 'Every event (large: prefer last)' }, stepId: str('Read all visits of this step, subject to the output cap') }, ['runId']),
+      run: ({ runId, activity, last, all, stepId } = {}) => {
         const events = runs.runEvents(ctx.runFolder(runId), { activity: !!activity });
+        if (stepId) {
+          const selected = events.filter((e) => e.step_id === stepId);
+          return wholeItems(Number(last) >= 1 ? selected.slice(-Math.floor(last)) : selected, 'step events', MAX_FILE_BYTES / 3);
+        }
         if (all) return json(events);
         return json(events.slice(-(Number(last) > 0 ? Math.floor(Number(last)) : DEFAULT_LAST_EVENTS)));
       },
+    },
+    {
+      name: 'run_diff',
+      description: 'Read the run branch diff against its effective base. Optional arguments: --stat, --name-only, --name-status, or -- paths.',
+      inputSchema: obj({ runId: str('The run id'), args: { type: 'array', items: { type: 'string' } } }, ['runId']),
+      run: async ({ runId, args = [] }) => {
+        const refused = refusedGitCommand('diff', args);
+        if (refused) throw new Error(refused);
+        const separator = args.indexOf('--');
+        const options = separator < 0 ? args : args.slice(0, separator);
+        if (options.some((option) => !['--stat', '--name-only', '--name-status'].includes(option))) {
+          throw new Error('Only diff display options and paths after -- are accepted.');
+        }
+        const wt = worktree(runId);
+        const base = await runBase(ctx.runFolder(runId));
+        if (!base) throw new Error('No saved run base is available.');
+        return clipBytes(await git(wt.dir, 'diff', [...options, `${base.tip}...HEAD`, '--',
+          ...(separator < 0 ? [] : args.slice(separator + 1))]), MAX_FILE_BYTES);
+      },
+    },
+    {
+      name: 'run_test_output',
+      description: 'Read the diagnostic for one failing test in the newest suite log.',
+      inputSchema: obj({ runId: str('The run id'), file: str('Test file'), test: str('Exact test name') }, ['runId', 'file', 'test']),
+      run: ({ runId, file, test }) => {
+        const runDir = ctx.runFolder(runId);
+        const match = (f) => f.file === file && f.test === test;
+        const failure = latestSuiteFailures(runDir, undefined, true).find(match) ||
+          latestSuiteFailures(runDir).find(match);
+        if (failure) return clipBytes(`${failure.file} — ${failure.test}\n${failure.error}`, MAX_FILE_BYTES);
+        throw new Error('The test diagnostic was not found in the newest suite log.');
+      },
+    },
+    {
+      name: 'run_worktree_file',
+      description: 'Read a file or directory in the run worktree, up to 40 KB per call.',
+      inputSchema: obj({ runId: str('The run id'), path: str('Path within the worktree'), offset: { type: 'number' } }, ['runId', 'path']),
+      run: ({ runId, path: rel, offset }) => clipBytes(readInside(worktree(runId).dir, rel, offset), MAX_FILE_BYTES + 256),
     },
     {
       name: 'run_file',
@@ -326,7 +352,7 @@ function oracleTools(ctx, hooks = {}) {
         if (focus === 'regressions') {
           const orNull = (read) => { try { return read(); } catch { return null; } };
           const issues = projects.listProjects(ws().projects).flatMap((p) => orNull(() => backlog.readBacklog(ws().backlog, p.id))?.issues || []);
-          const prices = orNull(() => require('../workspace/workspace').readSettings(ws()).prices) || {};
+          const prices = orNull(() => readSettings(ws()).prices) || {};
           return JSON.stringify(regressionsAnswer(runs.listRuns(ws().runs), { issues, prices }));
         }
         if (focus !== 'cost') {

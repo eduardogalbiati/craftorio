@@ -19,6 +19,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { checkAttachments, emptyUsage, seedClaudeTotal } = require('../providers');
 const { attemptSummary, noteToolCall } = require('./turns');
 const { unknownUsd } = require('@craftorio/shared/session-cost');
@@ -260,6 +262,7 @@ function monitorAfter(monitor, ev, monitors) {
 function recoveryStateFromEvents(events) {
   const outputs = {};
   const snapshots = {};
+  const instructionFiles = new Map();
   const turns = new Map(); // `${session}\n${turn}` -> the open turn
   const stopped = new Map(); // #651: the turns an orderly stop cut, by the same key
   const stepStarted = {}; // step id -> ts of its last step.started
@@ -275,6 +278,10 @@ function recoveryStateFromEvents(events) {
     if (ev.type === 'workflow.started') started ??= ev;
     if (ev.type === 'step.started') stepStarted[ev.step_id] = ev.ts ?? null;
     if (ev.session?.id && ev.session.agent !== 'orchestrator') snapshots[ev.session.id] = ev.session;
+    // The instructions log precedes the first turn, when session.opened has no file list yet.
+    if (ev.type === 'log' && ev.kind === 'instructions' && Array.isArray(ev.files)) {
+      instructionFiles.set(ev.session_id, ev.files);
+    }
     nSession = Math.max(nSession, num(ev.session_id, 's'));
     nApproval = Math.max(nApproval, num(ev.approval_id, 'a'));
     if (ev.type === 'step.finished') {
@@ -294,7 +301,7 @@ function recoveryStateFromEvents(events) {
   const id = state.openGate?.approval_id;
   const openGateEvent = id ? (events || []).findLast((e) => e.type === 'approval.requested' && e.approval_id === id) || null : null;
   return {
-    ...state, outputs, snapshots, lostTurns, seq, nSession, nApproval, lastFinished, openGateEvent,
+    ...state, outputs, snapshots, instructionFiles, lostTurns, seq, nSession, nApproval, lastFinished, openGateEvent,
     startedAt: started?.ts ? Date.parse(started.ts) : null,
   };
 }
@@ -367,8 +374,15 @@ async function folderWork(dir, since) {
   ].join('\n');
 }
 
+// #726: recovery of the same session keeps the prompt bytes already written for it.
+function instructionsFromSnapshot(files, sessionId, runDir) {
+  if (!Array.isArray(files)) return undefined;
+  const file = files.length ? path.join(runDir, 'instructions', `${sessionId}.md`) : null;
+  return !file || fs.existsSync(file) ? { files, file } : undefined;
+}
+
 // #607: a session as the engine holds it, back from its last recorded snapshot (sessions.js openSession)
-function sessionFromSnapshot(snap) {
+function sessionFromSnapshot(snap, runDir, loggedFiles) {
   const at = (v) => (v ? Date.parse(v) : null);
   return {
     id: snap.id, agent: snap.agent, provider: snap.provider, model: snap.model, effort: snap.effort || null,
@@ -381,6 +395,7 @@ function sessionFromSnapshot(snap) {
     ...(snap.cost_not_recorded ? { costNotRecorded: true } : {}),
     ...(snap.cli_total_cost_usd != null ? { cliTotalUsd: snap.cli_total_cost_usd } : {}),
     ...(snap.cost_estimate ? { costEstimate: { ...snap.cost_estimate }, cliOnlyUsd: unknownUsd(snap.cost_estimate) || 0 } : {}),
+    instructions: instructionsFromSnapshot(snap.instructions ?? loggedFiles, snap.id, runDir),
     lastTurnAt: at(snap.last_turn_at), contextTokens: snap.context_tokens ?? null, startContextTokens: snap.start_context_tokens ?? null,
   };
 }
@@ -495,7 +510,7 @@ const methods = {
     this.restoreLightPath();
     for (const [agent, note] of Object.entries(state.handoffs)) this.handoffNotes.set(agent, note);
     for (const snap of Object.values(state.snapshots)) {
-      const s = sessionFromSnapshot(snap);
+      const s = sessionFromSnapshot(snap, this.runDir, state.instructionFiles.get(snap.id));
       // #312: the folder of the account that opened it; an account gone since keeps the conversation
       // behind (it never moves to another account): the agent opens a new session from its handoff note
       s.accountDir = (s.account && this.enabledAccounts(s.provider).find((a) => a.name === s.account)?.dir) || null;

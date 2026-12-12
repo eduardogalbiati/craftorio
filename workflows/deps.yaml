@@ -395,7 +395,8 @@ steps:
       {% elif previous_step in ['build', 'build_failed'] %}The build failed after your update:
       {{ steps.build.output.report }}
       Fix it (the lockfile, a version constraint, the code the update broke) and commit.
-      {% elif previous_step in ['suite', 'suite_failed'] %}The test suite failed after your update: {{ steps.suite.output | suite_failures }}
+      {% elif previous_step in ['suite', 'suite_failed'] %}The test suite failed after your update:
+      {{ steps.suite.output | suite_failures | untrusted('suite-output') }}
       Fix what the update broke and commit.
       {% elif previous_step in ['dependency_check', 'dependency_found'] %}{{ steps.dependency_check.output | dependency_findings }}
       {% elif previous_step == 'dependency_gate' %}The owner refused the new dependencies (#166): remove them from the manifest and the lockfile, keep the update without them, and commit.
@@ -591,7 +592,7 @@ steps:
           agent: developer
           prompt: |
             The project's E2E suite fails after the update on branch `{{ steps.update.output.branch }}`:
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing scenarios' part).
             Fix what the update broke in the production code (never a scenario), run only the failing scenarios,
             commit and report the commit hash.
@@ -638,7 +639,8 @@ steps:
       The upstream changelog (breaking changes):
       {{ steps.update.output.changelog or 'none listed: read the release notes between the two versions' }}
       {% if build_broke %}The build: {{ steps.build.output.report }}
-      {% else %}The suite: {{ steps.suite.output | suite_failures }}
+      {% else %}The suite:
+      {{ steps.suite.output | suite_failures | untrusted('suite-output') }}
       {% endif %}
       Adapt the code to the new major version following the changelog's migration notes (the API it removed or
       renamed, the new defaults), keep the version the update took, run the focused tests of what you changed and

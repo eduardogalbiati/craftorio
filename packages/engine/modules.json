@@ -22,7 +22,6 @@
       "layer": 2,
       "paths": [
         "engine/affected-tests.js",
-        "engine/agent-test-report.js",
         "engine/build-cache.js",
         "engine/cargo-affected.js",
         "engine/check-findings.js",
@@ -40,9 +39,7 @@
         "engine/scenarios.js",
         "engine/server-commands.js",
         "engine/suite-command-line.js",
-        "engine/suite-counts.js",
         "engine/suite-environment.js",
-        "engine/suite-failures.js",
         "engine/suite-flaky.js",
         "engine/suite-last-green.js",
         "engine/suite-no-command.js",
@@ -125,6 +122,7 @@
         "domains/workspace/app-root.js",
         "domains/workspace/legacy-env.js",
         "domains/workspace/worker-client.js",
+        "engine/base-ref.js",
         "engine/child-env.js",
         "engine/engine-git.js",
         "engine/machine-slot.js",
@@ -391,6 +389,16 @@
         "domains/supervisor/"
       ]
     },
+    "test-output": {
+      "layer": 2,
+      "paths": [
+        "engine/agent-test-report.js",
+        "engine/output-lines.js",
+        "engine/suite-command-parts.js",
+        "engine/suite-counts.js",
+        "engine/suite-failures.js"
+      ]
+    },
     "transport": {
       "layer": 4,
       "paths": [
@@ -424,7 +432,6 @@
       "layer": 3,
       "paths": [
         "domains/run/run-owner.js",
-        "engine/base-ref.js",
         "engine/closing-trailer.js",
         "engine/git-exec.js",
         "engine/pr-review.js",
