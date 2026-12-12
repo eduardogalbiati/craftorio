@@ -58,5 +58,7 @@ module.exports = (ctx) => [
   // before Finish resumes there); Finish marks it finished. #606, #607: the import's screens (OnboardingModel.SAVED_STEPS)
   { channel: 'onboarding:save-wizard', method: 'saveOnboardingWizard', params: 'data', schema: { params: args({ projectId: PROJECT_ID, step: text(20, 'The import\'s screen (reading, understood, a question\'s id, summary), or a step of the wizard before it.'), picks: described(OBJECT, 'The owner\'s picks, kept as given.') }, ['projectId', 'step']), result: OBJECT }, fn: (data) => ctx.onboardingSaveWizard(data) },
   { channel: 'onboarding:finish', method: 'finishOnboarding', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: (opts) => ctx.onboardingFinish(opts) },
+  // #600: the deep analysis of an activated project again (its notice's "try again"); nothing starts while one runs
+  { channel: 'onboarding:deep-analysis', method: 'deepAnalysisOnboarding', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: (opts) => ctx.onboardingDeepAnalysis(opts) },
   { event: 'onboarding:changed', method: 'onOnboardingChanged' },
 ];
