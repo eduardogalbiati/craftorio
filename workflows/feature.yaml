@@ -1514,7 +1514,10 @@ steps:
       {% endif %}
       Your self-review's answer (#238): `requirements`, one row per criterion and task with its
       `file:line` or a `left_out_reason`; `reuse`, one row per Warm Up reuse item, `used` or a
-      `why_not`. A row with neither sends you back here.{% if steps.develop.output %}{% set wreuse = (steps.warm_up.output.reuse if steps.warm_up and steps.warm_up.output else none) or [] %}{% if wreuse | length %}
+      `why_not`. Prefix each issue checklist task's `criterion` with `[issue:task]` and a space,
+      for example `[714:2]` or `[L-8:2]`. Use the issue number (including L- for a local issue)
+      and the 1-based checklist position within that issue, even if you translate or summarize the task.
+      A row with neither evidence nor a reason sends you back here.{% if steps.develop.output %}{% set wreuse = (steps.warm_up.output.reuse if steps.warm_up and steps.warm_up.output else none) or [] %}{% if wreuse | length %}
       The Warm Up's reuse list (one `reuse` row each): {% for r in wreuse %}`{{ r.name }}` ({{ r.path }}:{{ r.line }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}{% endif %}{% if previous_step == 'develop' and vars.table_returned == 'yes' and steps.develop.output | developer_table_gaps | length %}
       Your previous answer had these rows with neither evidence nor reason, so the review was not called:
       {{ steps.develop.output | developer_table_gaps | to_yaml }}

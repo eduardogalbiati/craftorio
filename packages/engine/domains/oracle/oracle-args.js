@@ -31,8 +31,24 @@ function bareArgs() {
   return [...isolatedArgs(), '--tools', ''];
 }
 
+/** #714: share the gate output budget across the maximum number of tool turns. */
+function gateTokenArgs(args, maxTokens) {
+  const turns = Math.min(maxTokens, 5);
+  const env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.floor(maxTokens / turns)) };
+  const flags = [...args];
+  const settingsAt = flags.indexOf('--settings') + 1;
+  if (settingsAt) {
+    const settings = JSON.parse(flags[settingsAt]);
+    flags[settingsAt] = JSON.stringify({ ...settings, env: { ...settings.env, ...env } });
+  } else {
+    flags.push('--settings', JSON.stringify({ env }));
+  }
+  return [...flags, '--max-turns', String(turns)];
+}
+
 module.exports = {
   bareArgs,
+  gateTokenArgs,
   MCP_NAME,
   readOnlyArgs,
 };

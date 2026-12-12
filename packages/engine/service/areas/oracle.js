@@ -68,9 +68,25 @@ const workspace = require('../../domains/workspace/workspace');
 const { createBridge, mcpCommand } = require('../../domains/supervisor/supervisor-bridge');
 const { createOracleQuestion } = require('../../domains/oracle/oracle-question');
 const { createWake } = require('../../domains/oracle/oracle-wake');
+const {
+  latestSuite,
+  openGateIndex,
+  runBase,
+  runWorktree,
+  suiteEntries,
+} = require('../../domains/oracle/oracle-gate-brief');
 const { oracleTools } = require('../../domains/oracle/oracle-tools');
+const { effectiveWorktreeBase } = require('../../engine/base-ref');
+const { filteredCommand } = require('../../engine/filtered-command');
 const { resolveCommand } = require('../../engine/providers');
 const { stopProcessesIn } = require('../../engine/processes');
+const {
+  cdPrefix,
+  prefixed,
+  underFolder,
+} = require('../../engine/suite-command-parts');
+const { filesFor } = require('../../engine/suite-commands');
+const { sameTest } = require('../../engine/suite-failures');
 const {
   isLocalRef,
   issueKey,
@@ -93,6 +109,9 @@ module.exports = (ctx) => {
   const hooks = {};
   const tools = oracleTools(ctx, hooks);
   const bridge = createBridge({ tools: () => tools });
+  // #714: the gate turn gets only evidence tools, with no action or delegate hooks.
+  const gateBridge = createBridge({ tools: () => tools.filter((t) =>
+    ['run_diff', 'run_events', 'run_test_output', 'run_worktree_file'].includes(t.name)) });
   const oracles = new Map(); // workspace root → its Oracle (the workspace can change)
   const dir = () => ctx.ws.oracle || path.join(ctx.ws.root, 'oracle');
   const simulated = (opts) => !!opts?.mock || simulation.simulationOnly();
@@ -144,6 +163,86 @@ module.exports = (ctx) => {
     if (!p?.folder) throw new Error(`Unknown project: ${projectId}`);
     return oracleCheck.runCheck({ folder: p.folder, branch, command, checksDir: path.join(dir(), 'checks'), timeoutMs });
   };
+
+  async function checkGateBase({ runId, files, failures, mock }) {
+    if (mock || runMock(runId)) return { text: 'Simulated run: no base test was executed.' };
+    const runDir = ctx.runFolder(runId);
+    const events = supervisor.readEvents(runDir);
+    const wt = runWorktree(runDir, events);
+    const relativeFiles = files.map((file) => file.replaceAll('\\', '/').replace(/^\.\//, ''));
+    const base = await runBase(runDir, events);
+    if (!base || relativeFiles.some((file) =>
+      !/^[\w./@+-]+$/.test(file) || path.posix.isAbsolute(file) || file.split('/').includes('..'))) {
+      return { text: 'The checker needs a saved base and repository-relative test files.' };
+    }
+    const suite = latestSuite(runDir, events);
+    const workDir = path.relative(wt.dir, wt.work_dir || wt.dir);
+    /** @type {{ text: string, ok?: boolean, command?: string|null }[]} */
+    const replies = [];
+    const assigned = new Set();
+    const byFile = new Map();
+    for (const failure of failures.filter((item) => item.file && item.suiteLog)) {
+      const file = failure.file.replaceAll('\\', '/').replace(/^\.\//, '');
+      const logs = byFile.get(file) || new Set();
+      logs.add(failure.suiteLog);
+      byFile.set(file, logs);
+    }
+    const deadline = Date.now() + oracleCheck.QUICK_MS;
+    // Prefer a specific folder for old outputs whose saved failures have no command provenance.
+    const entries = suiteEntries(suite.output).flatMap((entry) => {
+      const cd = cdPrefix(entry.command);
+      const folder = cd ? path.posix.join(entry.folder, cd.dir) : entry.folder;
+      if ([entry.folder, cd?.dir].some((part) => part &&
+        (path.win32.isAbsolute(part) || part.split(/[\\/]/).includes('..')))) return [];
+      return [{ ...entry, folder, command: cd?.rest || entry.command }];
+    }).sort((a, b) => b.folder.length - a.folder.length);
+    for (const entry of entries) {
+      const recorded = relativeFiles.filter((file) => byFile.get(file)?.has(entry.log));
+      const legacy = relativeFiles.filter((file) => !byFile.has(file) && !assigned.has(file));
+      const own = [...underFolder(entry.folder, recorded), ...filesFor(entry, legacy)];
+      if (!own.length) continue;
+      for (const file of own) assigned.add(prefixed(entry.folder, file));
+      const timeoutMs = deadline - Date.now();
+      if (timeoutMs <= 0) { replies.push({ text: 'The base check reached its time limit.' }); break; }
+      try {
+        const result = await oracleCheck.runCheck({
+          folder: wt.repo, branch: base.tip,
+          scope: {
+            folder: path.join(workDir, entry.folder),
+            files: own,
+            commandFor: (present, cwd) => filteredCommand(entry.command, present.map((file) => `./${file}`), cwd),
+          },
+          checksDir: path.join(dir(), 'checks'), timeoutMs,
+        });
+        const reproduced = failures.some((failure) => failure.file && (!failure.suiteLog || failure.suiteLog === entry.log) &&
+          result.parsedFailures.some((other) => sameTest(
+            failure, { ...other, file: prefixed(entry.folder, other.file) }, { exactFile: true },
+          )));
+        const ok = result.timedOut || result.noTests ? undefined : reproduced ? false
+          : result.ok && !result.missingFiles.length ? true : undefined;
+        replies.push({ ...result, ok });
+      } catch (e) {
+        replies.push({ text: String(e.message || e) });
+      }
+    }
+    const unassigned = relativeFiles.filter((file) => !assigned.has(file));
+    const ok = replies.some((reply) => reply.ok === false) ? false
+      : replies.length && !unassigned.length && replies.every((reply) => reply.ok === true) ? true : undefined;
+    const text = replies.map((reply) => reply.text);
+    if (unassigned.length) text.push(`No recorded suite command for: ${unassigned.join(', ')}`);
+    return { command: replies.map((reply) => reply.command).filter(Boolean).join('\n'), text: text.join('\n\n'), ok };
+  }
+
+  const gateOpen = (runId, approvalId) => openGateIndex(supervisor.readEvents(ctx.runFolder(runId)), approvalId) >= 0;
+
+  function appendRunEvent(runId, event) {
+    const live = ctx.liveRun(runId);
+    if (live) live.emitEvent(event.type, event);
+    else {
+      const saved = { ts: new Date().toISOString(), run_id: runId, ...event };
+      fs.appendFileSync(path.join(ctx.runFolder(runId), 'events.jsonl'), JSON.stringify(saved) + '\n');
+    }
+  }
 
   // the step a retry resumes from (throws when the run cannot be retried)
   const retryStep = ({ runId }) => {
@@ -547,9 +646,10 @@ module.exports = (ctx) => {
   async function reviewRange(runId, summary) {
     const wt = summary.worktree || {};
     const tip = !wt.branch_deleted && wt.branch ? wt.branch : summary.local_merge?.commit;
-    let merged = null;
-    try { merged = supervisor.readEvents(ctx.runFolder(runId)).findLast((e) => e.type === 'worktree.merged' && e.base_commit); } catch { /* no events */ }
-    const from = merged?.base_commit || wt.commit;
+    const events = supervisor.readEvents(ctx.runFolder(runId));
+    const merged = events.findLast((e) => e.type === 'worktree.merged' && e.base_commit);
+    const ready = events.find((e) => e.type === 'worktree.ready');
+    const from = merged?.base_commit || effectiveWorktreeBase(events, ready).commit || wt.commit;
     let commits = [];
     let changedFiles = [];
     let rangeRead = false;
@@ -585,6 +685,7 @@ module.exports = (ctx) => {
         // the morning summary (#172): packages/engine/service/channels/nightwatch.js
         onNightEnd: (w) => ctx.events.emit('nightwatch:ended', w),
         reviewFacts,
+        appendRunEvent, gateBridge, gateChecker: checkGateBase, gateOpen,
       }));
     }
     return oracles.get(root);
@@ -600,10 +701,26 @@ module.exports = (ctx) => {
     events: ctx.events,
     settings: () => workspace.readSettings(ctx.ws),
     file: () => path.join(dir(), 'wake.json'),
+    runFolder: (runId) => ctx.runFolder(runId),
+    onGateError: (runId, approvalId, error) => appendRunEvent(runId, {
+      type: 'log', level: 'warn', kind: 'oracle_gate_brief', approval_id: approvalId,
+      message: `Gate briefing failed for ${approvalId}: ${error.message || error}`,
+    }),
+    issuesOf: async (runId) => {
+      const started = supervisor.readEvents(ctx.runFolder(runId)).find((event) => event.type === 'workflow.started');
+      const issues = started?.issues || (started?.issue ? [started.issue] : []);
+      const copies = started?.project_id ? synced(started.project_id) : [];
+      return Promise.all(issues.map((issue) => started?.issue_tasks?.[issueKey(issue)] || typeof issue.body === 'string'
+        ? issue : reviewIssue(issue, started?.project_id, copies)));
+    },
     projectOf: (runId) => ctx.liveRun(runId)?.projectId || null,
     projectRunning: (projectId) => roadmaps.readRoadmap(ctx.ws.backlog, projectId).state === 'running',
     // #560: the reviews' runs count in whether the batch is simulated
-    onWake: ({ lines, runIds, notices, reviews = [] }) => (ctx.ws ? get().wake({ lines, runIds, notices, reviews, mock: simulatedWake([...runIds, ...reviews.map((r) => r.runId)].every(runMock)) }) : { skipped: 'no-workspace' }),
+    onWake: ({ lines, runIds, notices, reviews = [], gates = [] }) => (ctx.ws ? get().wake({
+      lines, runIds, notices, reviews,
+      gates: gates.map((gate) => ({ ...gate, mock: simulatedWake(runMock(gate.runId)) })),
+      mock: simulatedWake([...runIds, ...reviews.map((r) => r.runId)].every(runMock)),
+    }) : { skipped: 'no-workspace' }),
     onChange: () => ctx.events.emit('oracle:changed', { kind: 'wake' }),
     nightWatch: () => !!ctx.ws && actions.watchState(dir(), workspace.readSettings(ctx.ws)).active,
   });

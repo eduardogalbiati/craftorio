@@ -27,6 +27,10 @@ const path = require('path');
 const { globListMatcher, TESTS_PATHS } = require('@craftorio/shared/globs');
 const { programOnPath } = require('./command-missing');
 const { isDependencyFolder, projectSubfolders } = require('./project-folders');
+const {
+  joinTestCommands,
+  splitTestCommands,
+} = require('./suite-command-parts');
 
 const exists = (dir, f) => { try { return fs.existsSync(path.join(dir, f)); } catch { return false; } };
 const someFile = (dir, re) => { try { return fs.readdirSync(dir).some((f) => re.test(f)); } catch { return false; } };
@@ -41,7 +45,6 @@ const TEST_FILE = globListMatcher(TESTS_PATHS);
 const PYTEST = /^python3? -m pytest$/;
 const MAX_DEPTH = 4;
 // a folder name that goes into a shell line unquoted
-const PLAIN_FOLDER = /^[\w./-]+$/;
 
 // #575: `python` when the PATH has it, else `python3` when it has that one, else `python` (as before)
 function pythonProgram(env = process.env) {
@@ -135,39 +138,6 @@ function detectTestCommands(dir) {
   const root = folderCommands(dir);
   if (root.length) return root.map((command) => ({ folder: '.', command }));
   return projectSubfolders(dir).flatMap((folder) => folderCommands(path.join(dir, folder)).map((command) => ({ folder, command })));
-}
-
-/** #575 The entries as one line: `cd <folder> && ` before each one outside the root, joined with ` && `; '' for none. */
-function joinTestCommands(entries) {
-  const cd = (folder) => (PLAIN_FOLDER.test(folder) ? folder : `"${folder}"`);
-  return (entries || []).map((e) => (!e.folder || e.folder === '.' ? e.command : `(cd ${cd(e.folder)} && ${e.command})`)).join(' && ');
-}
-
-// the line's ` && `-separated parts outside parentheses
-function topLevelParts(line) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === '(') depth++;
-    else if (line[i] === ')') depth--;
-    else if (depth === 0 && line.startsWith(' && ', i)) { parts.push(line.slice(start, i)); start = i + 4; i += 3; }
-  }
-  parts.push(line.slice(start));
-  return parts.map((p) => p.trim());
-}
-
-const IN_FOLDER = /^\(cd (?:"([^"]+)"|(\S+)) && (.+)\)$/;
-
-/** #575 The entries of a line joinTestCommands wrote → [{ folder, command }], or null (not such a line). */
-function splitTestCommands(line) {
-  const text = String(line || '').trim();
-  if (!text.startsWith('(cd ')) return null;
-  const entries = topLevelParts(text).map((p) => {
-    const m = IN_FOLDER.exec(p);
-    return m ? { folder: m[1] || m[2], command: m[3].trim() } : { folder: '.', command: p };
-  });
-  return entries.every((e) => e.command && !e.command.includes('(cd ')) ? entries : null;
 }
 
 /** #581: whether a command is only a pytest guessed from a Python project file */

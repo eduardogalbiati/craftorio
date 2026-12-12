@@ -477,6 +477,7 @@ const methods = {
     const log = (level, message) => this.emitEvent('log', { level, step_id: step.id, message });
     try {
       const r = await restackOnBase({ repo: wt.repo, dir: wt.workDir || wt.dir, base: this.ctx.inputs?.base_branch || wt.base, parentBranch: this.ctx.inputs?.parent_branch, fork: true, log });
+      this.emitEvent('worktree.rebased', { base_ref: r.base, base_commit: r.baseCommit, commit: r.commit });
       return `the parent PR/MR ${parent} merged: the engine rebased the branch onto ${r.base} (now at ${r.commit.slice(0, 8)}); ${then}`;
     } catch (e) {
       return `the parent PR/MR ${parent} merged, but the engine could not rebase the branch (${String(e?.message || e).split('\n')[0]}): rebase it onto the synced base yourself, then ${then}`;
@@ -515,6 +516,7 @@ const methods = {
       if (known && wt?.dir) {
         try {
           const moved = await restackOnBase({ repo: wt.repo, dir: wt.workDir || wt.dir, base, parentBranch, fork: false, log });
+          this.emitEvent('worktree.rebased', { base_ref: moved.base, base_commit: moved.baseCommit, commit: moved.commit });
           done = `the engine rebased the branch onto ${moved.base} (now at ${moved.commit.slice(0, 8)})`;
         } catch (e) { done = `the engine could not rebase the branch (${String(e?.message || e).split('\n')[0]}): ${done}`; }
       }
@@ -530,6 +532,7 @@ const methods = {
     if (!wt?.dir) return undefined;
     try {
       const moved = await restackOnParent({ repo: wt.repo, dir: wt.workDir || wt.dir, parentBranch, log });
+      if (moved.moved) this.emitEvent('worktree.rebased', { base_ref: moved.base, base_commit: moved.baseCommit, commit: moved.commit });
       if (moved.moved) st.restacked = `the parent branch ${parentBranch} got new commits: the engine rebased the branch onto ${moved.base} (now at ${moved.commit.slice(0, 8)}); push it (\`git push --force-with-lease origin HEAD\`)`;
     } catch (e) {
       this.stackHold = null;

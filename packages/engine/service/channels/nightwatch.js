@@ -81,8 +81,6 @@ const FINDINGS_BATCH_MS = 30e3;
 // a run's detector events kept in memory (the oldest are dropped), and how long after its last event
 const BUFFER_EVENTS = 2000;
 const BUFFER_KEEP_MS = 2 * 3600e3;
-// a run first seen mid-way: its workflow.started is read from this much of the head of its events.jsonl
-const HEAD_BYTES = 256 * 1024;
 const FINDING_LINE_CHARS = 1500;
 // #335: the step regressions are checked this long after a run's workflow.finished
 const REGRESSION_DELAY_MS = 10e3;
@@ -171,20 +169,8 @@ module.exports = (ctx) => {
 
   // a run first seen mid-way (the app restarted): its workflow.started, from the head of its events.jsonl
   function headOf(runId) {
-    let fd = null;
-    try {
-      fd = fs.openSync(path.join(ctx.ws.runs, path.basename(String(runId)), 'events.jsonl'), 'r');
-      const buf = Buffer.alloc(HEAD_BYTES);
-      const text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, HEAD_BYTES, 0));
-      for (const line of text.split('\n')) {
-        let e = null;
-        try { e = JSON.parse(line); } catch { continue; }
-        if (e?.type === 'workflow.started') return /** @type {{ event: any }} */ (night.selfHealingEvent(e)).event;
-      }
-    } catch { /* no events file: the detectors work without the run's project and issues */ } finally {
-      if (fd != null) fs.closeSync(fd);
-    }
-    return null;
+    const started = runs.firstEvent(path.join(ctx.ws.runs, path.basename(String(runId)), 'events.jsonl'));
+    return started?.type === 'workflow.started' ? /** @type {{ event: any }} */ (night.selfHealingEvent(started)).event : null;
   }
   function buffer(runId, event) {
     let b = healing.get(runId);

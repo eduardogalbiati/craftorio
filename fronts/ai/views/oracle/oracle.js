@@ -417,6 +417,11 @@
       return `<div class="sup-wmsg user"><div class="sup-wmsg-meta oracle-meta">${t('oracle.you')} ${esc(time(m.ts))}${m.screen ? ` · <span class="oracle-cut" title="${esc(m.screen)}">${esc(m.screen)}</span>` : ''}${m.unanswered ? ` · <span class="badge warn">${t('oracle.no_answer')}</span>` : ''}${m.refused ? ` · <span class="badge warn" title="${esc(m.refused.text || '')}">${t('oracle.not_sent')} ${m.refused.reason === 'daily-budget' ? t('oracle.daily_budget') : t('oracle.monthly_budget')}</span>` : ''}</div>${m.context?.label ? `<div class="oracle-cut small muted" title="${esc(m.context.label)}">${t('oracle.about')} ${esc(m.context.label)}</div>` : ''}<div class="oracle-text">${esc(m.text)}</div>${thumbsHtml(m.attachments)}</div>`;
     }
     if (m.kind === 'action' && m.action) return cardHtml(m);
+    if (m.kind === 'gate-analysis') {
+      const meta = M.metaParts(m, { fmtTime: time, fmtCost }).map(esc).join(' · ');
+      const proof = m.baseProof?.command ? `<details class="oracle-fold"><summary>${t('oracle.gate_base_check')}</summary><div class="oracle-text">${esc(m.baseProof.output)}</div></details>` : '';
+      return `<div class="sup-wmsg oracle-msg" data-testid="oracle-gate-analysis"><div class="sup-wmsg-meta oracle-meta">${avatar('xs')} ${t('oracle.gate_analysis_title')} · ${meta}</div><div class="oracle-text">${esc(m.text)}</div>${proof}</div>`;
+    }
     if (m.kind === 'delegation') {
       return `<div class="sup-wmsg system oracle-delegation${m.failed ? ' error' : ''}"><div class="sup-wmsg-meta oracle-meta">${M.delegationParts(m, { fmtTime: time, fmtCost }).map(esc).join(' · ')}${m.failed ? ` · <span class="pill pill-failed">${t('oracle.failed')}</span>` : ''}</div>
         <div class="oracle-cut small" title="${esc(m.question)}">${esc(m.question)}</div>

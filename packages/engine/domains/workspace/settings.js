@@ -103,7 +103,7 @@ const DEFAULT_SETTINGS = {
   // parkAfterMinutes (#395): the watch moves on past a roadmap run waiting this long at a human gate (skip permission)
   // #143: dailyBudgetTokens, its daily limit in tokens (0 = no cap)
   // #560: wakeOn `finished` also switches the review of each finished code run against its issue (oracle-run-review.js)
-  oracle: { dailyBudgetUsd: 20, dailyBudgetTokens: 0, compactAtTokens: 150000, wakeScope: 'all', wakeOn: ['finished', 'gate', 'interrupted', 'invalid', 'limit', 'merge', 'stall'], selfHealing: false, appUpdate: false, parkAfterMinutes: 15 },
+  oracle: { dailyBudgetUsd: 20, dailyBudgetTokens: 0, compactAtTokens: 150000, gateModel: 'claude-haiku-5-5', gateMaxTokens: 1024, wakeScope: 'all', wakeOn: ['finished', 'gate', 'interrupted', 'invalid', 'limit', 'merge', 'stall'], selfHealing: false, appUpdate: false, parkAfterMinutes: 15 },
   // USD per 1M tokens, for CLIs that do not report cost: { model: { input, output, cache_read } }
   prices: {},
   // #262: per provider, the ordered fallback chain of an agent whose workflow declares none:
