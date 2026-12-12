@@ -85,8 +85,10 @@ Then('the run slots show {int} working and {int} waiting', async ({ e2e }, worki
 
 Then('the gate card shows its summary and its buttons', async ({ e2e }) => {
   const card = e2e.window.getByTestId('run-gate').first();
-  await expect(card).toContainText('Approval required');
-  await expect(card).toContainText('step:');
+  await expect(card.getByText('Approval required', { exact: true })).toBeVisible();
+  await expect(card.getByTestId('gate-what')).toBeVisible();
+  await expect(card.getByTestId('gate-what')).toHaveText(/\S/);
+  await expect(card).toContainText(/step:\s*[\w.-]+/); // kept in the markup for the Oracle context
   const buttons = card.getByTestId('run-gate-choice');
   await expect(buttons.first()).toBeEnabled();
   expect(await buttons.count()).toBeGreaterThanOrEqual(2);
