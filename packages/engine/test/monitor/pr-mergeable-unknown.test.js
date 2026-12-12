@@ -42,3 +42,16 @@ test('#692 a real protection (mergeStateStatus BLOCKED) still offers the bypass 
   const o = runPr.mergeOptions(m, ADMIN);
   assert.deepEqual({ bypass: o.bypass, blockers: o.blockers }, { bypass: true, blockers: ['protection'] });
 });
+
+test('#692 a merge state GitHub already names (BLOCKED) wins over a mergeable still UNKNOWN', async () => {
+  const m = await read(pull({ mergeable: 'UNKNOWN', mergeStateStatus: 'BLOCKED' }));
+  assert.doesNotMatch(m.detail, /still computing/);
+  assert.match(m.detail, /\(blocked\)/);
+  assert.deepEqual(runPr.mergeOptions(m, ADMIN).blockers, ['protection']);
+});
+
+test('#692 a mergeable UNKNOWN with no merge state reads "still computing"', async () => {
+  const m = await read(pull({ mergeable: 'UNKNOWN' }));
+  assert.match(m.detail, /GitHub is still computing/);
+  assert.equal(runPr.mergeOptions(m, ADMIN).bypass, false);
+});

@@ -55,6 +55,7 @@ test('#179 domains/run exports the same names', () => {
   assert.deepEqual(Object.keys(run).sort(), [
     'artifactIndex',
     'ownerAlive',
+    'prOfOutput',
     'readOwner',
     'readRunRecord',
     'readRunSummary',

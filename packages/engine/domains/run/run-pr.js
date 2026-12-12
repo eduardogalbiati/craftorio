@@ -79,8 +79,12 @@ function ghPrDisplay(pr) {
 }
 
 // #692 GitHub computes a PR's mergeability lazily (after its base moved): `mergeable: UNKNOWN` (or that merge
-// state) says neither a conflict nor a protection yet. A conflict GitHub already names (DIRTY) is still one.
-const ghComputing = (pr) => !github.pullConflict(pr) && [pr.mergeable, pr.mergeStateStatus].some((v) => String(v || '').toUpperCase() === 'UNKNOWN');
+// state) says neither a conflict nor a protection yet. A conflict GitHub already names (DIRTY) is still one, and
+// a merge state GitHub already names (BLOCKED, CLEAN…) wins over an UNKNOWN `mergeable`.
+const ghComputing = (pr) => {
+  const unknown = (v) => String(v || '').toUpperCase() === 'UNKNOWN';
+  return !github.pullConflict(pr) && (pr.mergeStateStatus ? unknown(pr.mergeStateStatus) : unknown(pr.mergeable));
+};
 
 // `glab mr view <iid> --output json` → { state, detail }
 function glMrDisplay(mr) {
