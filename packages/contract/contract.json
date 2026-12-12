@@ -1,5 +1,5 @@
 {
- "hash": "e99eb282cbfb",
+ "hash": "d745dfcfdb4c",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -10194,6 +10194,35 @@
     }
    },
    "hash": "9595f3b5baba034e"
+  },
+  {
+   "channel": "onboarding:deep-analysis",
+   "method": "deepAnalysisOnboarding",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "198e2a2db0cfaf0e"
   },
   {
    "channel": "onboarding:finish",
