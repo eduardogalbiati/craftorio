@@ -46,6 +46,21 @@ function cargoFailures(lines) {
   return out;
 }
 
+// Vitest's failing tests (#688): " FAIL  <file> > Suite > test" then the error ("AssertionError: expected …")
+// up to the next "FAIL" or "⎯" line → [{ test, file, error }]. Jest's "FAIL <file>" takes the file too, but
+// Vitest writes no "● " line.
+function vitestFailures(lines, cwd) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*FAIL\s+(\S+\.\w+) > (.+)$/.exec(lines[i]);
+    if (!m) continue;
+    const err = [];
+    for (let j = i + 1; j < lines.length && !/^\s*(FAIL\s|⎯)/.test(lines[j]); j++) err.push(lines[j]);
+    out.push({ test: m[2].trim(), file: fileOf(m[1], cwd), error: firstLines(err) });
+  }
+  return out;
+}
+
 // The failing tests of a suite's output: [{ test, file, error }], at most MAX_FAILURES, deduplicated.
 // The agent reporter's JSON (#219) is read as is, with the failure's `line` and `kind` (file: a test
 // file that could not run); the runners' text formats are scraped otherwise.
@@ -114,15 +129,7 @@ function parseFailures(text, { cwd } = {}) {
     const t = /^\s*● (.+)$/.exec(lines[i]);
     if (t && jestFile && !/Console$/.test(t[1])) add(t[1], jestFile, firstLines(lines.slice(i + 1, i + 6)));
   }
-  // Vitest (#688): " FAIL  <file> > Suite > test" then the error ("AssertionError: expected …"); Jest's
-  // "FAIL <file>" above takes the file but Vitest writes no "● " line
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^\s*FAIL\s+(\S+\.\w+) > (.+)$/.exec(lines[i]);
-    if (!m) continue;
-    const err = [];
-    for (let j = i + 1; j < lines.length && !/^\s*(FAIL\s|⎯)/.test(lines[j]); j++) err.push(lines[j]);
-    add(m[2].trim(), fileOf(m[1], cwd), firstLines(err));
-  }
+  vitestFailures(lines, cwd).forEach((f) => add(f.test, f.file, f.error));
   // pytest: "FAILED tests/test_x.py::test_name - AssertionError: ..."
   for (const l of lines) {
     const m = /^FAILED (\S+?)::(\S+)(?: - (.*))?$/.exec(l.trim());

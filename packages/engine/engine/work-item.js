@@ -115,8 +115,14 @@ function sameWork(a, b) {
   const kb = issueKey(b);
   if (ka && kb) return sameIssue(ka, kb);
   if (ka || kb) return false;
-  const local = (/** @type {any} */ x) => RoadmapModel.issueKeyOf(x);
-  return a != null && a !== '' && local(a) === local(b);
+  return a != null && a !== '' && localKey(a) === localKey(b);
+}
+
+// #699 the "L-<n>" key (or the bare number) of a run issue that issueKey does not read (a local one)
+/** @param {unknown} x @returns {string | number} */
+function localKey(x) {
+  if (typeof x === 'number' || typeof x === 'string') return RoadmapModel.issueKeyOf(x);
+  return x && typeof x === 'object' ? RoadmapModel.issueKeyOf(/** @type {{ number?: number, local?: boolean }} */ (x)) : '';
 }
 
 // #699 how a run's issue is named in a message: `owner/repo#12` when its repository is known, "#12", "L-12" a local one
@@ -124,7 +130,7 @@ function sameWork(a, b) {
 function issueName(issue) {
   const key = issueKey(issue);
   if (key) return `${key.repo || ''}#${key.number}`;
-  const own = RoadmapModel.issueKeyOf(/** @type {any} */ (issue));
+  const own = localKey(issue);
   return typeof own === 'string' ? own : `#${own}`;
 }
 
