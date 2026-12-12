@@ -26,10 +26,11 @@ const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
 const { importRepository } = require('../../../features/support/import-repositories');
 
-// #720: every question of the rules is a mode (source is asked only of a folder with an address of its own)
+// #720: every question of the rules is a mode, but source (asked only of a folder with an address of its own) and
+// push (asked only with a remote server's address: a file:// import has none)
 const QUESTIONS = [
   'tasks', 'changes', 'test_environment', 'delivery', 'production_branch', 'work_branch', 'when_release', 'promote',
-  'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'push', 'ai_merge', 'tests_where',
+  'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'ai_merge', 'tests_where',
 ];
 const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', ...QUESTIONS, 'summary'];
 // the modes that import a repository of this computer
@@ -118,7 +119,8 @@ function sampleRepository(folder, { awaiting = false, repoWorkflows = false } = 
 // migrations folder, a sensitive place), or a repository with only main that is a package (delivery) or cuts its
 // versions by tag (when_release)
 function repositoryFor(mode, dir) {
-  const onlyMain = ['delivery', 'when_release'].includes(mode);
+  // publisher: asked only of a repository whose automation publishes each tag (the when_release one)
+  const onlyMain = ['delivery', 'when_release', 'publisher'].includes(mode);
   const { folder, url } = importRepository(dir, onlyMain ? 'one person with no tests' : 'a team with a develop branch');
   if (!onlyMain && mode !== 'ask_first') return url;
   const git = gitIn(folder, path.join(dir, 'empty.gitconfig'));
@@ -202,13 +204,15 @@ async function importUpTo(page, url, to) {
   await pressOn(page, 'import-next');
   if (to === 'understood') return;
   await pressOn(page, 'import-confirm');
+  const asked = [];
   for (let i = 0; i <= MAX_QUESTIONS; i++) {
     const screen = await js('return document.querySelector(\'[data-testid="project-import"]\').dataset.screen;');
     if (screen === to) return;
+    asked.push(screen);
     if (screen === 'summary') break;
     await pressOn(page, 'question-main', IMPORT_WAIT_MS);
   }
-  throw new Error(`the import never asked "${to}"`);
+  throw new Error(`the import never asked "${to}" (it showed ${asked.join(', ')})`);
 }
 
 // #632: gh signed in as a demo account, glab missing

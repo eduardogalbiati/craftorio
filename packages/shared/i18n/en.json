@@ -7174,6 +7174,7 @@
   "project_import.proof_none": "Nothing in the reading decides this: it is the usual choice.",
   "project_import.proof_where": "{said} Seen in `{where}`.",
   "project_import.said_base_branch": "Work lands on `{branch}` first, before production.",
+  "project_import.said_base_branch_main": "Work lands straight on `{branch}`.",
   "project_import.said_build_command": "It builds with `{value}`.",
   "project_import.said_can_push_no": "Your account cannot push to this repository.",
   "project_import.said_ci_none": "No continuous integration runs on the project.",

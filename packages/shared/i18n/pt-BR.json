@@ -7174,6 +7174,7 @@
   "project_import.proof_none": "Nada na leitura decide isto: é a escolha mais comum.",
   "project_import.proof_where": "{said} Visto em `{where}`.",
   "project_import.said_base_branch": "O trabalho entra primeiro em `{branch}`, antes da produção.",
+  "project_import.said_base_branch_main": "O trabalho entra direto em `{branch}`.",
   "project_import.said_build_command": "O build roda com `{value}`.",
   "project_import.said_can_push_no": "Sua conta não pode enviar para este repositório.",
   "project_import.said_ci_none": "Nenhuma integração contínua roda no projeto.",

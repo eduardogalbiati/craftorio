@@ -188,7 +188,11 @@
 
     /** #720: the facts whose sentence is not a value's own @type {Record<string, (f: any, ctx: { main: string, publishesNothing: boolean, testBranch: boolean }) => string>} */
     const SENTENCES = {
-      baseBranch: (f, ctx) => (ctx.testBranch && f.value !== ctx.main ? sayFact('base_branch', { branch: f.value }) : ''),
+      // the reading says where work lands, a test branch or straight on production's (#606: each fact is shown)
+      baseBranch: (f, ctx) => {
+        if (!known(f.value)) return '';
+        return sayFact(ctx.testBranch && f.value !== ctx.main ? 'base_branch' : 'base_branch_main', { branch: f.value });
+      },
       languages: (f) => { const text = factValue(f, false); return text ? sayFact('languages', { languages: text }) : ''; },
       mainPublishes: (f, ctx) => {
         if (f.value === 'customers' && f.evidence) return shownFact(f, false);

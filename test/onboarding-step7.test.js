@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..');
 const MODES = [
   'choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'tasks', 'changes', 'test_environment', 'delivery',
   'production_branch', 'work_branch', 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order',
-  'ask_first', 'push', 'ai_merge', 'tests_where', 'summary',
+  'ask_first', 'ai_merge', 'tests_where', 'summary',
 ];
 const PROJECT_PAGE = path.join(ROOT, 'fronts', 'analyser', 'views', 'project', 'project.js');
 // #607: the full-screen import took the old dialog's place (project-wizard.js left)
