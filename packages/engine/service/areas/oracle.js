@@ -523,20 +523,28 @@ module.exports = (ctx) => {
     const refs = (summary.issues || []).filter((i) => i && i.number != null);
     const copies = projectId ? synced(projectId) : [];
     const issues = [];
-    for (const ref of refs) {
-      const local = isLocalRef(ref);
-      const copy = copies.find((i) => issueKey(i) === issueKey(ref)) || null;
-      let read = null;
-      let error = null;
-      try {
-        const t = reviewTarget(projectId);
-        if (!local) read = await backlog.fetchIssue({ platform: t.platform, repo: t.repo, number: Number(ref.number) });
-      } catch (e) { error = String(e?.message || e).split('\n')[0]; /* the synced copy */ }
-      const i = read || copy || ref;
-      // #689: an issue neither read nor synced says why (the review says so, never "no task list")
-      const unread = !local && !read && !copy?.body && error ? { error } : {};
-      issues.push({ number: Number(ref.number), ...(local ? { local: true } : {}), title: i.title || ref.title || '', state: i.state || 'unknown', body: i.body || '', ...unread });
-    }
+    for (const ref of refs) issues.push(await reviewIssue(ref, projectId, copies));
+    return { issues, ...(await reviewRange(runId, summary)) };
+  }
+
+  // One issue of a run's review: read again from the platform, else its synced copy, else the run's own ref
+  async function reviewIssue(ref, projectId, copies) {
+    const local = isLocalRef(ref);
+    const copy = copies.find((i) => issueKey(i) === issueKey(ref)) || null;
+    let read = null;
+    let error = null;
+    try {
+      const t = reviewTarget(projectId);
+      if (!local) read = await backlog.fetchIssue({ platform: t.platform, repo: t.repo, number: Number(ref.number) });
+    } catch (e) { error = String(e?.message || e).split('\n')[0]; /* the synced copy */ }
+    const i = read || copy || ref;
+    // #689: an issue neither read nor synced says why (the review says so, never "no task list")
+    const unread = !local && !read && !copy?.body && error ? { error } : {};
+    return { number: Number(ref.number), ...(local ? { local: true } : {}), title: i.title || ref.title || '', state: i.state || 'unknown', body: i.body || '', ...unread };
+  }
+
+  // A run's own commits and changed files for its review, by git (see reviewFacts)
+  async function reviewRange(runId, summary) {
     const wt = summary.worktree || {};
     const tip = !wt.branch_deleted && wt.branch ? wt.branch : summary.local_merge?.commit;
     let merged = null;
@@ -554,7 +562,7 @@ module.exports = (ctx) => {
         rangeRead = true;
       } catch { /* the range could not be read */ }
     }
-    return { issues, commits, changedFiles, rangeRead };
+    return { commits, changedFiles, rangeRead };
   }
 
   // ---- the Oracle of the workspace -------------------------------------------------------------
