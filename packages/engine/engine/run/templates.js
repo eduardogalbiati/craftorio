@@ -405,7 +405,7 @@ tpl.addFilter('check_before_answer', (dir, command) => {
   const tools = !['', 'npm run check', given].includes(found)
     ? ' These are the project\'s own linter and type checker (#50): only what your change added goes back, leave the findings the base has.'
     : '';
-  return `Before your final answer, run the project's check command (\`${found || given || 'npm run check'}\` when it has one; no check command: say so) in the foreground, output in a log, after your last commit. Fix what it reports, commit and run it again, until it passes on your last commit. A finding that ends with \`[fix: <command>]\` (a generated file) is fixed in the same turn: run that command and commit what it wrote. Record the result in \`checks\` (\`checks: pass\` or the findings left). The orchestrator runs it again after your commit (rule_check) and sends failures back here.${tools}`;
+  return `Before your final answer, run the project's check command (\`${found || given || 'npm run check'}\`; none: say so) in the foreground, output in a log. Fix, commit and run it again until it passes on your last commit; for \`[fix: <command>]\` run that command, commit what it wrote. Result in \`checks\` (\`checks: pass\` or the findings left); rule_check reruns it.${tools}`;
 });
 
 // The numbers of the run's issues (#223: their BDD tags @issue-<n>), from `issue` and `issues` (URLs
