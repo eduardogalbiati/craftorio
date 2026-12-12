@@ -9,12 +9,15 @@
 //   looks again, "Go on without it" goes on and records it (the `contract_missing` log, ctx.contract_missing for
 //   the templates, summary.contract_missing, result.md), "Stop the run" ends it cancelled. Returns 'stop' when the run ends there, else null.
 // The documents clone is fetched in a simulated run too: it is the project's documents, not the run's work, and a
-// fast-forward never touches the person's changes there (refreshClone).
+// fast-forward never touches the person's changes there (refreshClone). Not for a run that writes the documents
+// repository itself (writesDocsRepo, #652: write-doc), whose acts bring the remote in when they publish.
 
 'use strict';
 
+const path = require('path');
 const I18n = require('@craftorio/shared/i18n');
 const { missingNamed, refreshClone } = require('../issue-contract');
+const { worktreeTarget } = require('./checkout');
 
 const CHOICES = ['retry', 'continue', 'stop'];
 
@@ -51,10 +54,21 @@ const methods = {
     return true;
   },
 
+  // #652 the run writes the documents repository itself (write-doc: its worktree is on docs_repo, a simulated run writes
+  // the clone): the clone is never moved under it. What a teammate published meanwhile comes in with the act's publish
+  // (channels/docs.js), a conflict when both changed the same section, never as a fast-forward that drops an answer.
+  writesDocsRepo(docsRepo) {
+    const cfg = this.wf?.orchestrator?.worktree;
+    if (!cfg) return false;
+    const { repo } = worktreeTarget(cfg, this.ctx);
+    return !!repo && path.resolve(repo) === path.resolve(docsRepo);
+  },
+
   async checkIssueContract() {
     if (this.recovered || this.carryIssueContract()) return null;
     const docsRepo = String(this.inputs?.docs_repo || '').trim();
-    if (docsRepo) await this.refreshDocsClone(docsRepo);
+    const refresh = !!docsRepo && !this.writesDocsRepo(docsRepo);
+    if (refresh) await this.refreshDocsClone(docsRepo);
     const text = this.issueContractText();
     const repo = this.ctx.worktree_dir || this.inputs?.repo_path || '';
     for (;;) {
@@ -62,7 +76,7 @@ const methods = {
       if (!missing.length) return null;
       const answer = await this.askMissingContract(missing);
       if (answer === 'retry') {
-        if (docsRepo) await this.refreshDocsClone(docsRepo);
+        if (refresh) await this.refreshDocsClone(docsRepo);
         continue;
       }
       const list = missing.map((m) => `${m.path} (looked for in ${m.looked_in})`).join('; ');

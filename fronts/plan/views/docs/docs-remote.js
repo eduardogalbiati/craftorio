@@ -5,7 +5,8 @@
 // copy, its acts marked Not published), news() (what arrived, one line each in #docs-remote-news and over the open
 // document), renderRemote() (the open document's #docs-remote-box: what arrived and, while one of its acts waits,
 // Not published with the reason; and, while a sync or an act said `stuck`, that this copy did not move to what is
-// published, #docs-copy-behind), published() (an act's `publish`: what arrived said, a conflict shown),
+// published, #docs-copy-behind; on another branch than the documents branch, #docs-copy-off-branch naming both),
+// published() (an act's `publish`: what arrived said, a conflict shown),
 // syncConflicts() (a sync that found the same section changed on both sides over the open document: its conflict
 // screen, docs-conflict.js; another document's waits for it, said by its card's badge) and startTimer() (the sync
 // every few minutes while the screen is shown; one fetch at a time: the channel shares one in flight).
@@ -21,20 +22,32 @@
     async function sync() {
       if (!docs.projectId || !api.syncDocs) return null;
       const out = await Promise.resolve(api.syncDocs(docs.projectId)).catch(() => null);
-      if (out) behind(out.stuck ? out.error : '');
+      if (out) behind(out.stuck ? out.error : '', out.offBranch);
       if (out?.arrived?.length) news(out.arrived);
       return out;
     }
 
-    // published, but this copy could not move to it (a change not committed in the way): said until a sync moves it
-    function behind(reason) {
-      if ((docs.behind || '') === (reason || '')) return;
+    // published, but this copy could not move to it (a change not committed in the way): said until a sync moves it.
+    // On another branch than the documents branch nothing is published: said with the branch, not as a copy behind
+    /** @param {string} reason @param {{ branch: string|null, base: string }|null} [off] */
+    function behind(reason, off = null) {
+      const key = off ? `${off.branch}|${off.base}` : '';
+      if ((docs.behind || '') === (reason || '') && (docs.offBranch || '') === key) return;
       docs.behind = reason || '';
+      docs.offBranch = key;
+      docs.offBranchAt = off;
       news(docs.news);
     }
-    const behindHtml = () => (docs.behind
-      ? `<p class="warn small" role="status" data-testid="docs-copy-behind" title="${esc(docs.behind)}">${esc(t('docs.copy_behind'))}</p>`
-      : '');
+    const behindHtml = () => {
+      const off = docs.offBranch ? docs.offBranchAt : null;
+      if (off) {
+        const text = off.branch ? t('docs.copy_off_branch', { branch: off.branch, base: off.base }) : t('docs.copy_detached', { base: off.base });
+        return `<p class="warn small" role="status" data-testid="docs-copy-off-branch">${esc(text)}</p>`;
+      }
+      return docs.behind
+        ? `<p class="warn small" role="status" data-testid="docs-copy-behind" title="${esc(docs.behind)}">${esc(t('docs.copy_behind'))}</p>`
+        : '';
+    };
 
     async function syncConflicts(out) {
       const o = docs.open;
@@ -45,7 +58,7 @@
     function news(arrived) {
       docs.news = arrived || [];
       const line = $('#docs-remote-news');
-      if (line) { line.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml(); line.hidden = !docs.news.length && !docs.behind; }
+      if (line) { line.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml(); line.hidden = !docs.news.length && !docs.behind && !docs.offBranch; }
       renderRemote();
     }
 
@@ -57,6 +70,7 @@
     async function published(publish) {
       if (!publish) return;
       if (publish.status === 'pushed') behind(publish.stuck ? publish.reason : '');
+      if (publish.offBranch) behind('', publish.offBranch);
       if (publish.arrived?.length) news(publish.arrived);
       if (publish.status === 'conflict' && docs.open) await showConflict();
     }

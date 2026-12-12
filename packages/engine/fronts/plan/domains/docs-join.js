@@ -42,11 +42,8 @@ function writerCli(providerId) {
   const registry = require('@craftorio/shared/providers');
   const id = registry.byId(providerId)?.definition ? providerId : DEFAULT_PROVIDER;
   const provider = registry.byId(id).definition;
-  const { normalize, providerArgs, dedupeFlags } = require('@craftorio/engine/engine/capabilities');
-  const claude = id === DEFAULT_PROVIDER;
-  const readOnly = claude ? ['--tools', 'Read,Glob,Grep', '--allowedTools', 'Read Glob Grep'] : [];
-  const caps = claude ? null : normalize({ tools: ['read'], web: false });
-  return { id, provider, extraArgs: dedupeFlags([...providerArgs(provider.type, { caps, isolated: true }).args, ...readOnly], provider.args || []) };
+  const { readOnlyTurnArgs } = require('@craftorio/engine/engine/capabilities');
+  return { id, provider, extraArgs: readOnlyTurnArgs(provider, { claude: id === DEFAULT_PROVIDER }) };
 }
 
 /** @param {{ conflict: any, cwd?: string, language?: string, simulated?: boolean, runTurn?: Function|null, provider?: string|null, model?: string|null, usageFile?: string|null, projectId?: string|null }} opts */

@@ -35,7 +35,9 @@ const CONFLICT = {
 };
 
 // the Documents screen of p1; `order` every api call's name from the moment the screen is shown
-async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [], beforeShow = () => {} } = {}) {
+// `resolve`: docs:resolve-conflict's answer (default: published)
+const PUSHED = async () => ({ commit: 'f1aaaaaaaa', publish: { status: 'pushed' } });
+async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [], beforeShow = () => {}, resolve = PUSHED } = {}) {
   const order = [];
   const logged = (name, fn) => async (...a) => { order.push(name); return fn(...a); };
   const app = loadApp({
@@ -53,7 +55,7 @@ async function documents({ sync = async () => ({ arrived: [], published: [] }), 
       listActiveRuns: async () => [],
       syncDocs: logged('syncDocs', sync),
       listDocConflicts: logged('listDocConflicts', async () => conflicts.map((c) => ({ ...c }))),
-      resolveDocConflict: logged('resolveDocConflict', async () => ({ commit: 'f1aaaaaaaa', publish: { status: 'pushed' } })),
+      resolveDocConflict: logged('resolveDocConflict', resolve),
     },
   });
   await app.boot();
@@ -182,4 +184,88 @@ test('#652 a conflict that arrives with the sync every few minutes, over the ope
     [before, app.callsTo('syncDocs').length - synced, shownMarkup(app).includes('data-testid="docs-conflict"'), shown.includes('Mine: the last runs.'), shown.includes('Theirs: every run.')],
     [false, 1, true, true, true],
   );
+});
+
+// ---- a copy that does not publish: on another branch, or behind what it published ----
+
+test('#652 a copy on another branch: the list says so, naming the branch and the documents branch', async () => {
+  const app = await documents({ sync: async () => ({ arrived: [], published: [], offBranch: { branch: 'feature', base: 'main' } }) });
+  const line = app.el('#docs-remote-news');
+  const html = String(line.innerHTML || '');
+  const said = text(html);
+  assert.deepEqual(
+    [line.hidden, html.includes('data-testid="docs-copy-off-branch"'), said.includes('feature'), said.includes('main'), html.includes('data-testid="docs-copy-behind"')],
+    [false, true, true, true, false],
+    html,
+  );
+});
+
+test('#652 a copy on no branch (detached): the list says so, naming the documents branch', async () => {
+  const detached = require('../../../../packages/shared/i18n/en.json')['docs.copy_detached'].replace('{base}', 'main');
+  const app = await documents({ sync: async () => ({ arrived: [], published: [], offBranch: { branch: null, base: 'main' } }) });
+  const line = app.el('#docs-remote-news');
+  const html = String(line.innerHTML || '');
+  const off = /<p\b[^>]*data-testid="docs-copy-off-branch"[^>]*>([\s\S]*?)<\/p>/.exec(html);
+  assert.deepEqual([line.hidden, off ? text(off[1]).trim() : null], [false, detached], html);
+});
+
+test('#652 a copy that could not move to what it published: the list says this copy is behind', async () => {
+  const app = await documents({ sync: async () => ({ arrived: [], published: [], stuck: true, error: 'Your local changes would be overwritten by merge.' }) });
+  const line = app.el('#docs-remote-news');
+  const html = String(line.innerHTML || '');
+  assert.deepEqual(
+    [line.hidden, html.includes('data-testid="docs-copy-behind"'), text(html).includes("This computer's copy still shows an older version")],
+    [false, true, true],
+    html,
+  );
+});
+
+// ---- two sections in conflict: an answer that is not the last one ----
+
+const PROBLEM_CONFLICT = {
+  item: ITEM, doc: 'spec', section: 'Problem',
+  mine: { text: '## Problem\n\nMine: people cannot keep their runs.\n' },
+  theirs: { text: '## Problem\n\nTheirs: people cannot share a run.\n', author: 'Bruno', at: new Date(Date.now() - 2 * 60e3).toISOString() },
+};
+const CHANGED_AGAIN = 'changed again on the remote before your answer was published'; // en.json docs.conflict_changed_again
+
+async function keepMine(app) {
+  const button = buttonOf(app, 'docs-conflict-mine');
+  assert.ok(button, 'no Keep mine button');
+  const dataset = {};
+  for (const [k, v] of Object.entries(button.attrs)) {
+    if (k.startsWith('data-')) dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  await app.click(button.attrs.id ? `#${button.attrs.id}` : '#t-conflict-mine', { dataset, attrs: button.attrs, within: ['#docs-conflict', '#docs-editor', '#docs-editor-area'] });
+  await app.settle(20);
+}
+const shownSection = (app) => /data-testid="docs-conflict" data-section="([^"]*)"/.exec(shownMarkup(app))?.[1] ?? null;
+
+test('#652 two sections in conflict: the first answered, the other section shows, with no alert', async () => {
+  const conflicts = [{ ...PROBLEM_CONFLICT }, { ...CONFLICT }];
+  // the answer is kept, the other section still waits: the remote's copy answers `conflict` and lists only the other one
+  const resolve = async (_p, _item, _doc, section) => {
+    conflicts.splice(conflicts.findIndex((c) => c.section === section), 1);
+    return { commit: null, publish: { status: 'conflict', reason: 'Another section waits for an answer.' } };
+  };
+  const app = await documents({ conflicts, resolve });
+  await openSpec(app);
+  const first = shownSection(app);
+  await keepMine(app);
+  const shown = shownText(app);
+  assert.deepEqual(
+    [first, shownSection(app), shown.includes('Theirs: every run.'), shown.includes(CHANGED_AGAIN)],
+    ['Problem', 'Requirements', true, false],
+  );
+});
+
+test('#652 two sections in conflict: the answered section comes back (changed again on the remote), the alert says so', async () => {
+  const conflicts = [{ ...PROBLEM_CONFLICT }, { ...CONFLICT }];
+  // the remote changed Problem again before the answer was published: both sections still listed
+  const resolve = async () => ({ commit: null, publish: { status: 'conflict', reason: 'Problem changed again.' } });
+  const app = await documents({ conflicts, resolve });
+  await openSpec(app);
+  await keepMine(app);
+  const shown = shownText(app);
+  assert.deepEqual([shownSection(app), shown.includes(`Problem ${CHANGED_AGAIN}`)], ['Problem', true]);
 });

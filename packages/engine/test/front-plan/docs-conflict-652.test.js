@@ -94,6 +94,55 @@ test('#652 join both: the section the person approved is published, the rest of 
   assert.deepEqual(await ana.call('docs:conflicts', { projectId: 'app' }), []);
 });
 
+// ---- Join both: the writer's proposal (fronts/plan/domains/docs-join.js proposeJoin, with an injected runTurn) ----
+// No model: a fake writer turn answers the joined section in a ```markdown block, with its cost and tokens.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { proposeJoin } = require('../../fronts/plan/domains/docs-join');
+
+function fakeWriter(calls) {
+  return async (o) => {
+    calls.push(o.prompt);
+    return { text: `Here is the joined section.\n\n\`\`\`markdown\n${JOINED}\`\`\`\n`, costUsd: 0.42, usage: { input: 1200, output: 300 }, providerSessionId: 'sess-join-1' };
+  };
+}
+const usageFileOf = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-join-652-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, 'docs', 'join-usage.jsonl');
+};
+
+test('#652 join both: the writer\'s text is proposed, nothing published until the person approves it', async (t) => {
+  const { tm, ana, brunoSha } = await conflicted(t);
+  const [c] = await ana.call('docs:conflicts', { projectId: 'app' });
+  const calls = [];
+  const proposed = await proposeJoin({ conflict: c, cwd: ana.dir, language: 'en', runTurn: fakeWriter(calls), usageFile: usageFileOf(t), projectId: 'app' });
+  assert.deepEqual(
+    [proposed.text, proposed.error ?? null, calls.length, calls[0].includes(ANA), calls[0].includes(BRUNO)],
+    [JOINED, null, 1, true, true],
+  );
+  // proposed only: the remote and the conflict untouched
+  assert.deepEqual([tm.originHead(), (await ana.call('docs:conflicts', { projectId: 'app' })).length], [brunoSha, 1]);
+  const approved = await resolve(tm, ana, 'join', { text: proposed.text });
+  assert.equal(approved.publish?.status, 'pushed', JSON.stringify(approved.publish));
+  assert.equal(tm.originShow(tm.specFile).includes('Joined: the screen lists every run, the last ones first.'), true);
+});
+
+test('#652 join both: the writer\'s turn cost is returned and recorded as a writer turn', async (t) => {
+  const { ana } = await conflicted(t);
+  const [c] = await ana.call('docs:conflicts', { projectId: 'app' });
+  const usageFile = usageFileOf(t);
+  const proposed = await proposeJoin({ conflict: c, cwd: ana.dir, language: 'en', runTurn: fakeWriter([]), usageFile, projectId: 'app' });
+  const lines = fs.readFileSync(usageFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(proposed.costUsd, 0.42);
+  assert.deepEqual(
+    lines.map((l) => [l.agent, l.projectId, l.costUsd, l.tokens?.input, l.tokens?.output, l.section]),
+    [['writer', 'app', 0.42, 1200, 300, 'Requirements']],
+  );
+});
+
 // ---- two sections of one document, one at a time ----
 
 const ANA_PROBLEM = 'Ana: people cannot keep their runs.';

@@ -11,8 +11,11 @@
 //   again on top of what arrived. own (the documents folder of the product's own repository): only the commits that
 //   touch nothing but `folder` are replayed, so product code never reaches the remote. After a push the copy is moved
 //   onto it: every local commit this publish did not replay (the product's own, an act committed while it ran) again
-//   on top of it, then `reset --keep`; a copy that cannot move keeps the answered conflicts for the next sync and its
-//   result says so (status 'pushed' with `stuck: true` and the `reason`; syncDocs: `error` and `stuck`).
+//   on top of it, then `reset --keep`; a copy that cannot move keeps the answered conflicts and the commits now on the
+//   remote (`done`, never replayed again) for the next sync, and its result says so (status 'pushed' with `stuck: true`
+//   and the `reason`; syncDocs: `error` and `stuck`). A copy on another branch than the documents branch (or detached)
+//   publishes nothing and is not moved: 'not_published' with `offBranch: { branch, base }` (syncDocs too), the reason
+//   naming the branch, and its acts kept as pending with that reason (the document and the list say Not published).
 //   A document's translation (`<doc>.<lang>.md`) belongs to the same item and document.
 //   status 'pushed' (on the remote, or nothing to publish), 'not_published' (the remote did not answer, or the content
 //   check found something: `reason`; the commits are kept and listed as pending until a later sync publishes them),
@@ -36,6 +39,7 @@ const path = require('path');
 const { execFile, execFileSync } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('./engine-git');
 const {
+  currentBranch,
   defaultBase,
   FETCH_TIMEOUT_MS,
   git,
@@ -50,6 +54,11 @@ const PUSH_TIMEOUT_MS = 120e3;
 const ATTEMPTS = 5;
 const CHOICES = ['mine', 'theirs', 'join'];
 const STUCK = 'This copy could not move to the newest version: a change not committed (or a local commit) is in the way of what arrived. Commit or undo it, then sync again.';
+/** @param {string|null} branch @param {string} base */
+const offBranch = (branch, base) => `This copy is on ${branch ? `the branch ${branch}` : 'no branch (a detached checkout)'}, not on ${base}, the documents branch: nothing is published from it. Switch to ${base}, then sync again.`;
+const notOnBase = (base) => `Made on another branch, not on ${base}, the documents branch: merge that branch into ${base} to publish it.`;
+/** @param {string} base */
+const withCode = (base) => `Merged into ${base} in a commit that also changes product code, which is never published: commit the document's change alone on ${base} to publish it.`;
 
 /**
  * git in the copy with its exit code and output (merge-tree answers 1 with a conflict; stdin for hash-object and
@@ -86,19 +95,25 @@ function stateFile(repo) {
     return dir ? path.resolve(repo, dir, STATE_FILE) : null;
   } catch { return null; }
 }
-/** @param {string} repo @returns {{ pending: any[], conflicts: any[] }} */
+/**
+ * pending: the acts waiting to be published; conflicts: the sections asked (and answered); done: the local commits
+ * already on the remote (replayed, or dropped by Keep theirs) while the copy could not move onto it, never replayed again
+ * @typedef {{ pending: any[], conflicts: any[], done: string[] }} State
+ */
+/** @param {string} repo @returns {State} */
 function readState(repo) {
   const file = stateFile(repo);
+  const list = (/** @type {any} */ v) => (Array.isArray(v) ? v : []);
   try {
     const s = JSON.parse(fs.readFileSync(String(file), 'utf8'));
-    return { pending: Array.isArray(s.pending) ? s.pending : [], conflicts: Array.isArray(s.conflicts) ? s.conflicts : [] };
-  } catch { return { pending: [], conflicts: [] }; }
+    return { pending: list(s.pending), conflicts: list(s.conflicts), done: list(s.done).map(String) };
+  } catch { return { pending: [], conflicts: [], done: [] }; }
 }
-/** @param {string} repo @param {{ pending: any[], conflicts: any[] }} s */
+/** @param {string} repo @param {State} s */
 function writeState(repo, s) {
   const file = stateFile(repo);
   if (!file) return;
-  if (!s.pending.length && !s.conflicts.length) { fs.rmSync(file, { force: true }); return; }
+  if (!s.pending.length && !s.conflicts.length && !s.done.length) { fs.rmSync(file, { force: true }); return; }
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
 }
 /** @param {string} repo */
@@ -208,11 +223,15 @@ async function changed(repo, c) {
   return (out || '').split('\n').filter(Boolean);
 }
 
-/** the commits to publish, oldest first: the copy's commits origin lacks (own: only the documents folder's) */
-async function toPublish(/** @type {string} */ repo, /** @type {string} */ from, /** @type {string} */ folder, /** @type {boolean} */ own) {
+/**
+ * the commits to publish, oldest first: the copy's commits origin lacks (own: only the documents folder's), without
+ * the ones already published (`done`)
+ */
+async function toPublish(/** @type {string} */ repo, /** @type {string} */ from, /** @type {string} */ folder, /** @type {boolean} */ own, /** @type {Set<string>} */ done = new Set()) {
   const list = ((await tryGit(['rev-list', '--reverse', '--first-parent', `${from}..HEAD`], repo)) || '').split('\n').filter(Boolean);
   const out = [];
   for (const commit of list) {
+    if (done.has(commit)) continue;
     const files = await changed(repo, commit);
     if (!files.length || (own && !files.every((f) => inFolder(f, folder)))) continue;
     out.push({ commit, files });
@@ -274,6 +293,19 @@ async function replay(repo, { onto, acts, folder, answers }) {
   return { tip };
 }
 
+/**
+ * a pending act is on the remote's `tip`: its commit, or the content its commit gave the document's files
+ * @param {string} repo @param {{ commit?: string, item: string, doc: string }} p @param {string} tip @param {string} folder
+ */
+async function reached(repo, p, tip, folder) {
+  if (!p.commit) return false;
+  if ((await run(['merge-base', '--is-ancestor', p.commit, tip], repo)).code === 0) return true;
+  const files = (await changed(repo, p.commit)).filter((f) => { const at = docOf(f, folder); return at?.item === p.item && at?.doc === p.doc; });
+  if (!files.length) return false;
+  for (const file of files) if ((await show(repo, p.commit, file)) !== (await show(repo, tip, file))) return false;
+  return true;
+}
+
 /** what came in between two commits of the remote, per author and document @param {string} repo */
 async function arrivedBetween(repo, /** @type {string|null} */ from, /** @type {string} */ to, /** @type {string} */ folder) {
   if (!from || from === to) return [];
@@ -294,21 +326,23 @@ async function arrivedBetween(repo, /** @type {string|null} */ from, /** @type {
 }
 
 /**
- * the copy moved onto what is published → true when it is there (false: the copy stays as it was, e.g. a change not
- * committed in the way, a local commit clashing with the remote). `done`: the commits this publish replayed (on the
- * remote now, or dropped by Keep theirs); every other local commit goes again on top of `tip`: the product's own
- * commits (own repository, never published) and an act committed while this publish ran (published by the next one).
- * HEAD moved while the new commits were made: made again from it, so no commit is left out.
+ * the copy moved onto what is published → null when it is there, else why it stays as it was (a change not committed
+ * in the way, a local commit clashing with the remote, HEAD switched to another branch meanwhile). `done`: the commits
+ * already on the remote (this publish's, or dropped by Keep theirs); every other local commit goes again on top of
+ * `tip`: the product's own commits (own repository, never published) and an act committed while this publish ran
+ * (published by the next one). HEAD moved while the new commits were made: made again from it, so none is left out.
  * @param {string} repo @param {{ base: string, tip: string, onto: string, done: Set<string> }} o
+ * @returns {Promise<string|null>}
  */
 async function realign(repo, { base, tip, onto, done }) {
-  if ((await tryGit(['symbolic-ref', '--short', '-q', 'HEAD'], repo)) !== base) return true;
+  const branch = await currentBranch(repo);
+  if (branch !== base) return offBranch(branch || null, base);
   const who = await identityArgs(repo);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const head = await ok(['rev-parse', 'HEAD'], repo);
     if ((await run(['merge-base', '--is-ancestor', head, tip], repo)).code === 0) {
       if ((await tryGit(['rev-parse', 'HEAD'], repo)) !== head) continue;
-      return (await run(['merge', '-q', '--ff-only', tip], repo)).code === 0;
+      return (await run(['merge', '-q', '--ff-only', tip], repo)).code === 0 ? null : STUCK;
     }
     // a rebase would replay the published acts and clash: the commits left go one by one on top of the remote
     const all = ((await tryGit(['rev-list', '--reverse', '--first-parent', `${onto}..${head}`], repo)) || '').split('\n').filter(Boolean);
@@ -316,15 +350,33 @@ async function realign(repo, { base, tip, onto, done }) {
     for (const commit of all.filter((c) => !done.has(c))) {
       if (!(await changed(repo, commit)).length) continue; // nothing in it: not carried
       const mt = await run(['merge-tree', '--write-tree', '--no-messages', `--merge-base=${commit}^1`, next, commit], repo);
-      if (mt.code !== 0) return false;
+      if (mt.code !== 0) return STUCK;
       const [name, email, date] = (await ok(['log', '-1', '--format=%an%x00%ae%x00%aI', commit], repo)).split('\u0000');
       const message = (await run(['log', '-1', '--format=%B', commit], repo)).raw;
       next = await ok([...who, 'commit-tree', mt.out.split('\n')[0].trim(), '-p', next], repo, { env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date }, input: message });
     }
     if ((await tryGit(['rev-parse', 'HEAD'], repo)) !== head) continue;
-    return (await run(['reset', '-q', '--keep', next], repo)).code === 0;
+    return (await run(['reset', '-q', '--keep', next], repo)).code === 0 ? null : STUCK;
   }
-  return false;
+  return STUCK;
+}
+
+/**
+ * the acts not published wait, each with the reason, until a later sync publishes them (docs:read / docs:list say it)
+ * @param {string} repo @param {State} state
+ * @param {{ from: string|null, folder: string, own: boolean, already: Set<string>, reason: string }} o
+ */
+async function keepWaiting(repo, state, { from, folder, own, already, reason }) {
+  const waiting = await toPublish(repo, from || 'HEAD~1', folder, own, already).catch(() => []);
+  const marks = new Map(state.pending.map((p) => [`${p.item}|${p.doc}`, p]));
+  for (const { commit, files } of waiting) {
+    for (const f of files) {
+      const at = docOf(f, folder);
+      if (at) marks.set(`${at.item}|${at.doc}`, { commit, ...at, reason, at_time: new Date().toISOString() });
+    }
+  }
+  for (const p of marks.values()) p.reason = reason;
+  writeState(repo, { pending: [...marks.values()], conflicts: state.conflicts, done: state.done });
 }
 
 /** @param {string} repo @param {string} base @returns {Promise<string|null>} the error, null when fetched */
@@ -339,21 +391,31 @@ async function fetchBase(repo, base) {
 
 /**
  * @param {string} repo @param {{ folder: string, own?: boolean }} o
- * @returns {Promise<{ status: string, reason?: string, stuck?: boolean, arrived: any[], published: any[], conflicts?: any[] }>}
+ * @returns {Promise<{ status: string, reason?: string, stuck?: boolean, offBranch?: { branch: string|null, base: string }, arrived: any[], published: any[], conflicts?: any[] }>}
  */
 async function publish(repo, { folder, own = false }) {
   const base = await defaultBase(repo);
   if (!base) return { status: 'not_published', reason: NO_BASE, arrived: [], published: [] };
+  // another branch checked out (the product's own repository on a feature branch): its commits are not the documents
+  // branch's acts (another person's among them), nothing is published from it and the copy is not moved
+  const branch = await currentBranch(repo);
   const tracking = `refs/remotes/origin/${base}`;
   const seen = await tryGit(['rev-parse', '--verify', '--quiet', `${tracking}^{commit}`], repo);
   const state = readState(repo);
+  const already = new Set(state.done);
+  if (branch !== base) {
+    // its acts are kept as Not published with the branch named (the document and the list say it), not as a copy behind
+    const why = offBranch(branch || null, base);
+    await keepWaiting(repo, state, { from: seen, folder, own, already, reason: why });
+    return { status: 'not_published', reason: why, offBranch: { branch: branch || null, base }, arrived: [], published: [] };
+  }
   let onto = seen;
   let reason = '';
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const unreachable = await fetchBase(repo, base);
     if (unreachable) { reason = unreachable; break; }
     onto = await ok(['rev-parse', `${tracking}^{commit}`], repo);
-    const acts = await toPublish(repo, onto, folder, own);
+    const acts = await toPublish(repo, onto, folder, own, already);
     const replayed = await replay(repo, { onto, acts, folder, answers: state.conflicts });
     const arrived = await arrivedBetween(repo, seen, onto, folder);
     if (replayed.conflict) {
@@ -366,7 +428,7 @@ async function publish(repo, { folder, own = false }) {
         const [author, at] = ((await tryGit(['log', '-1', '--format=%an%x00%aI', onto, '--', s.file], repo)) || '\u0000').split('\u0000');
         added.push({ ...docOf(s.file, folder), file: s.file, section: s.section, commit, mine: { text: s.mine }, theirs: { text: s.theirs, author, at } });
       }
-      writeState(repo, { pending: state.pending, conflicts: [...kept, ...added] });
+      writeState(repo, { pending: state.pending, conflicts: [...kept, ...added], done: state.done });
       return { status: 'conflict', reason: `${added.map((c) => `${c.section} of ${c.file}`).join(', ')} changed on both sides: answer it in the conflict screen.`, arrived, published: [], conflicts: added };
     }
     const tip = /** @type {string} */ (replayed.tip);
@@ -386,27 +448,30 @@ async function publish(repo, { folder, own = false }) {
       }
       await run(['update-ref', tracking, tip], repo);
     }
-    const published = state.pending.map((p) => ({ item: p.item, doc: p.doc }));
-    // the copy not moved (a change in the way): the answers stay, so the next sync replays them instead of asking again
-    const done = new Set(acts.map((a) => a.commit));
-    const moved = await realign(repo, { base, tip, onto, done }).catch(() => false);
-    writeState(repo, { pending: [], conflicts: moved ? [] : state.conflicts.filter((c) => c.choice) });
+    // a pending act is published when the remote has it: its commit, or its document's content in another commit (a
+    // squash made elsewhere). Else it stays marked Not published, with why: made on another branch, or merged locally
+    // with product code (own repository: that commit is never pushed)
+    const onRemote = await Promise.all(state.pending.map((p) => reached(repo, p, tip, folder)));
+    const published = state.pending.filter((_, i) => onRemote[i]).map((p) => ({ item: p.item, doc: p.doc }));
+    const left = [];
+    for (const [i, p] of state.pending.entries()) {
+      if (onRemote[i]) continue;
+      const merged = !!p.commit && (await run(['merge-base', '--is-ancestor', p.commit, 'HEAD'], repo)).code === 0;
+      left.push({ ...p, reason: merged ? withCode(base) : notOnBase(base), at_time: new Date().toISOString() });
+    }
+    // the copy not moved (a change in the way): the answers stay, and the commits now on the remote are kept as done,
+    // so the next sync neither replays them over their own published version nor asks their sections again
+    const done = new Set([...already, ...acts.map((a) => a.commit)]);
+    const stuck = await realign(repo, { base, tip, onto, done }).catch(() => STUCK);
+    writeState(repo, stuck
+      ? { pending: left, conflicts: state.conflicts.filter((c) => c.choice), done: [...done] }
+      : { pending: left, conflicts: [], done: [] });
     // published, but this copy still shows the older version: said, so the screen does not show it as the newest
-    if (!moved) return { status: 'pushed', reason: STUCK, stuck: true, arrived, published };
+    if (stuck) return { status: 'pushed', reason: stuck, stuck: true, arrived, published };
     return { status: 'pushed', arrived, published };
   }
   if (!reason) reason = `the remote's ${base} kept moving; tried ${ATTEMPTS} times`;
-  // the acts wait, each with the reason, until a later sync publishes them
-  const waiting = await toPublish(repo, onto || 'HEAD~1', folder, own).catch(() => []);
-  const marks = new Map(state.pending.map((p) => [`${p.item}|${p.doc}`, p]));
-  for (const { commit, files } of waiting) {
-    for (const f of files) {
-      const at = docOf(f, folder);
-      if (at) marks.set(`${at.item}|${at.doc}`, { commit, ...at, reason, at_time: new Date().toISOString() });
-    }
-  }
-  for (const p of marks.values()) p.reason = reason;
-  writeState(repo, { pending: [...marks.values()], conflicts: state.conflicts });
+  await keepWaiting(repo, state, { from: onto, folder, own, already, reason });
   const arrived = onto && onto !== seen ? await arrivedBetween(repo, seen, onto, folder) : [];
   return { status: 'not_published', reason, arrived, published: [] };
 }
@@ -426,6 +491,7 @@ function syncDocs(repo, o) {
     published: r.published || [],
     ...(r.status === 'not_published' || r.stuck ? { error: r.reason } : {}),
     ...(r.stuck ? { stuck: true } : {}),
+    ...('offBranch' in r && r.offBranch ? { offBranch: r.offBranch } : {}),
     ...(r.status === 'conflict' ? { conflicts: r.conflicts } : {}),
   })).finally(() => syncing.delete(key));
   syncing.set(key, p);
