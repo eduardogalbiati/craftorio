@@ -17,15 +17,21 @@
 
 const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
 const { importReadings } = require('../domains/project');
+const { readDeployments } = require('./project-import-deployments');
 
 const { READINGS } = importReadings;
 
 /**
  * The default readings: each read by code from the clone. #582 `ask`: the docs reading's one short AI turn
  * (domains/project/project-says-turn.js askPurpose with the service's Oracle); none: the code alone.
- * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any> }} [options]
+ * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any>, platformCli?: Parameters<typeof readDeployments>[2] }} [options]
  */
-const codeReadings = ({ ask } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, paid?: boolean }} */ { folder, paid }) => importReadings.read(r, { folder, ...(r === 'docs' && ask && paid ? { ask } : {}) })]));
+const codeReadings = ({ ask, platformCli } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, paid?: boolean, project?: any }} */ { folder, paid, project }) => importReadings.read(r, {
+  folder,
+  ...(r === 'history' ? { importUpstream: project?.importUpstream || project?.fork?.upstream } : {}),
+  ...(r === 'docs' && ask && paid ? { ask } : {}),
+  ...(r === 'ci' && platformCli && project?.repo ? { deployments: (/** @type {string} */ branch) => readDeployments(project, branch, platformCli) } : {}),
+})]));
 
 /** What each import question still waits for → { <question id>: { ready, readings } }. */
 const questionsOf = (/** @type {any} */ readings) => Object.fromEntries(QUESTIONS.map((/** @type {any} */ q) => [q.id, importReadings.waitsFor(q.id, readings)]));
@@ -71,7 +77,7 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     setReading(id, reading, { status: 'running' }, quiet);
     const paying = paysDocs(id, reading);
     try {
-      const out = await readings[reading]({ projectId: id, folder, paid: paying });
+      const out = await readings[reading]({ projectId: id, folder, paid: paying, project: projectOf(id) });
       const facts = Array.isArray(out?.facts) ? out.facts : [];
       if (!states.get(id)) return;
       const done = { status: 'done', facts, ...(out?.turn ? { turn: out.turn } : {}) };

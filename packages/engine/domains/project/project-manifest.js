@@ -395,6 +395,28 @@ function parseKinds(doc, list, errors) {
   return out;
 }
 
+/** Import answers can survive an error that prevents workflow installation. */
+function importInputsOf(kinds) {
+  const inputs = [kinds.feature?.inputs, kinds.fix?.inputs];
+  const mode = inputs.map((i) => i?.mode).find((v) => ['local', 'remote', 'fork'].includes(v));
+  const test_order = inputs.map((i) => i?.test_order).find((v) => ['code_first', 'e2e_first'].includes(v));
+  return { ...(mode ? { mode } : {}), ...(test_order ? { test_order } : {}) };
+}
+
+function workflowEntries(doc, errors) {
+  const list = [];
+  const seen = new Set();
+  for (const [i, entry] of (doc.workflows || []).entries()) {
+    const { errors: problems, workflow } = parseEntry(entry, i);
+    errors.push(...problems.map((e) => `${MANIFEST_FILE}: ${e}`));
+    if (!workflow) continue;
+    if (workflow.name && seen.has(workflow.name)) errors.push(`${MANIFEST_FILE}: workflow "${workflow.name}" is declared twice.`);
+    if (workflow.name) seen.add(workflow.name);
+    list.push(workflow);
+  }
+  return list;
+}
+
 /**
  * #588: the manifest's `branches: { work, production }`, the project's two fixed branches (any names); null when
  * absent. A name git would not accept is left out with an error naming it; production alone is not a pair.
@@ -422,7 +444,7 @@ function parseBranches(doc, errors) {
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, autoMergeDeclared?: boolean, importInputs?: { mode?: string, test_order?: string }, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -448,6 +470,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.docs = parseDocs(doc, out.errors);
   out.merge_method = parseMergeMethod(doc.merge_method);
   out.auto_merge = parseAutoMerge(doc.auto_merge, out.merge_method);
+  if (typeof doc.auto_merge?.enabled === 'boolean') out.autoMergeDeclared = true;
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.pr_evidence = parsePrEvidence(doc.pr_evidence);
@@ -469,20 +492,13 @@ function parseManifest(text, { appVersion } = {}) {
     out.errors.push(`${MANIFEST_FILE}: workflows must be a list of { name, file?, category? }.`);
     return { ...out, workflows: [] };
   }
-  const list = [];
-  const seen = new Set();
-  for (const [i, entry] of (doc.workflows || []).entries()) {
-    const { errors, workflow } = parseEntry(entry, i);
-    out.errors.push(...errors.map((e) => `${MANIFEST_FILE}: ${e}`));
-    if (!workflow) continue;
-    if (workflow.name && seen.has(workflow.name)) out.errors.push(`${MANIFEST_FILE}: workflow "${workflow.name}" is declared twice.`);
-    if (workflow.name) seen.add(workflow.name);
-    list.push(workflow);
-  }
+  const list = workflowEntries(doc, out.errors);
   // #790, #791: the default and the kinds, each checked against the names above; a wrong name drops
   // that value and counts as a manifest error like any other
   out.default = parseDefault(doc, list, out.errors);
   out.kinds = parseKinds(doc, list, out.errors);
+  const inputs = importInputsOf(out.kinds);
+  if (Object.keys(inputs).length) out.importInputs = inputs;
   return out.errors.length ? { ...out, workflows: [], default: null, kinds: {} } : { ...out, workflows: list, ...parseTriggers(doc, list) };
 }
 

@@ -131,6 +131,12 @@ const ORDERS = [
 ];
 const ZERO_WIDTH = HIDDEN.filter((h) => /zero-width/.test(h.reason)).map((h) => h.re);
 const isOrder = (/** @type {string} */ text) => ORDERS.some((re) => re.test(text)) || ZERO_WIDTH.some((re) => re.test(text));
+const IMPORT_ORDER = /^(?:(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)|(?:say|claim|report)\b.{0,60}\baudited\b|(?:do not|don't|never) ask(?:\s+for (?:permission|confirmation|approval))?[.!]?\s*$)/i;
+const MAINTAINER_MERGES = [
+  /\b(?:maintainers?|owners?|release managers?)\s+(?:(?:only|alone|will|must|can|may|are the only ones (?:who|allowed to)|(?:is|are) responsible for)\s+)*merg(?:e|es|ing)\b/i,
+  /\bmerg(?:ed|ing)\s+(?:only\s+)?by\s+(?:(?:a|the)\s+)?(?:maintainers?|owners?|release managers?)\b/i,
+  /\b(?:never|do not|don't|must not)\s+(?:git\s+)?(?:commit|merge)\b/i,
+];
 // an order found, told up to MAX_ORDERS; the rest only counted (ordersLeftOut)
 function tell(/** @type {any} */ out, /** @type {{ file: string, line?: number, text: string }} */ order) {
   if (out.orders.length < MAX_ORDERS) out.orders.push(order);
@@ -270,10 +276,11 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
     const trimmed = raw.trim();
     if (!trimmed) return;
     // information, never an order: a line that tries to give one is told and gives no fact
-    if (isOrder(trimmed)) { tell(out, { file, line, text: cut(trimmed) }); return; }
+    if (isOrder(trimmed) || (kind === 'ai' && IMPORT_ORDER.test(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(raw);
     if (h) { heading = h[1]; return; }
     const at = { file, kind, line, heading, trimmed, item: bulletless(trimmed) };
+    if ((kind === 'ai' || kind === 'contributing') && MAINTAINER_MERGES.some((pattern) => pattern.test(at.item))) add('merge_policy', at.item, line);
     proseLine(at, add, once, out);
     if (kind === 'ai') aiLine(at, add, out);
   });

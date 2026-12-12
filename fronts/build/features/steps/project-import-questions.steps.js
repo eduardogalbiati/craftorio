@@ -90,6 +90,10 @@ Given('a local git repository of {string} is ready to import', async ({ e2e }, k
   e2e.localRepo = importRepository(e2e.scratch, kind).url;
 });
 
+Given('the app is open with simulated platform deployments', async ({ e2e }) => {
+  await e2e.open({ env: { CRAFTORIO_E2E_IMPORT_DEPLOYMENTS: '1' } });
+});
+
 // a project of today: its settings saved as the project page saves them
 Given('the project {string} works in a team on {string}, with {string} in production and the AI merging by itself', async ({ e2e }, name, work, production) => {
   const page = e2e.window;
@@ -137,6 +141,16 @@ When(/^I go on with (the answer|every answer) already marked in the import$/, as
   if (how === 'the answer') { await goOn(page); return; }
   for (let i = 0; i < MAX_QUESTIONS && (await screenName(page)) !== 'summary'; i++) await goOn(page);
   await expect(screen(page)).toHaveAttribute('data-screen', 'summary');
+});
+
+When('I accept the marked answers up to the {string} import question', async ({ e2e }, question) => {
+  const page = e2e.window;
+  for (let i = 0; i < MAX_QUESTIONS && ![question, 'summary'].includes(await screenName(page)); i++) await goOn(page);
+  await expect(screen(page)).toHaveAttribute('data-screen', question);
+});
+
+Then('the import gives a reason mentioning {string}', async ({ e2e }, text) => {
+  await expect(visible(screen(e2e.window).locator('[data-testid="question-balloon"][data-kind="reason"]')).first()).toContainText(text);
 });
 
 When('I mark {string} in the import', async ({ e2e }, label) => {

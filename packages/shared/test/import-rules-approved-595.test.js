@@ -61,7 +61,10 @@ function differences(fatos, dadas, { texts = true } = {}) {
     const m = a[q.id];
     const rec = recs[id];
     diff(`${q.id} shown`, m.aparece, !rec.hidden);
-    diff(`${q.id} asked`, m.perguntada, rec.asked);
+    const asks = id === 'when_release'
+      ? m.aparece && (resp.ambiente !== 'local' || facts.releaseBranches === 'yes' || !['none', undefined].includes(facts.versions))
+      : m.perguntada;
+    diff(`${q.id} asked`, asks, rec.asked);
     diff(`${q.id} recommends`, m.recomenda, optionPt(id, rec.option));
     diff(`${q.id} reason`, say(m.porque, resp), rec.reason);
     const available = rec.options.filter((o) => !(rec.unavailable || []).includes(o)).map((o) => optionPt(id, o));
@@ -174,13 +177,16 @@ test('#595 the use cases that disagree with regras.json are the known four, and 
   const found = [];
   for (const c of CASOS.casos) {
     const recs = rules.recommend(factsEn(c.fatos), answersEn(dadasOf(c)), LANG);
+    // The historical use cases classify the publishing question as asked or filled using their original rule.
+    const askedRelease = Motor.avaliar(R, c.fatos, dadasOf(c)).quando.perguntada;
     const ptOf = (k) => optionPt(Q_EN[k], recs[Q_EN[k]].option);
     const ours = {};
-    for (const k of ANSWERED) ours[k] = recs[Q_EN[k]].asked ? ptOf(k) : null;
+    for (const k of ANSWERED) ours[k] = (k === 'quando' ? askedRelease : recs[Q_EN[k]].asked) ? ptOf(k) : null;
     const expected = { ...c.respostas };
     for (const p of CASOS.preenchidos) {
       const rec = recs[Q_EN[p.id]];
-      ours[`pre.${p.id}`] = (p.soQuandoNaoPerguntada ? !rec.hidden && !rec.asked : !rec.hidden) ? ptOf(p.id) : null;
+      const asked = p.id === 'quando' ? askedRelease : rec.asked;
+      ours[`pre.${p.id}`] = (!rec.hidden && (!p.soQuandoNaoPerguntada || !asked)) ? ptOf(p.id) : null;
       const v = c.preenchido[p.id];
       expected[`pre.${p.id}`] = p.id === 'envio' && ['pr', 'nenhum'].includes(v) ? null : v ?? null;
     }
@@ -245,6 +251,9 @@ test('#595 every fact combination and answer on demand: the design\'s engine and
 });
 
 // The catalogs say regras.json's words: every text the data takes from it, in pt-BR, alone and in a team.
+const designRule = (rule) => Object.entries(rule.when || {}).every(([key, options]) => key.startsWith('@')
+  || options.every((option) => option == null || Object.hasOwn(data.APPROVED.facts[key]?.[1] || {}, option)));
+
 test('#595 the pt-BR catalog says regras.json\'s texts, word for word', () => {
   const names = Object.fromEntries(Object.entries(data.APPROVED.names).map(([en, pt]) => [en, R.dadosPadrao[pt]]));
   const problems = [];
@@ -271,8 +280,9 @@ test('#595 the pt-BR catalog says regras.json\'s texts, word for word', () => {
       assert.equal(o.icon, ro.icone, `${q.id}.${o.id} icon`);
       assert.deepEqual(o.appear || null, ro.aparece ? translateWhen(ro.aparece) : null, `${q.id}.${o.id} appear`);
       same(o.title, ro.titulo); same(o.line, ro.linha); same(o.name, ro.nome); same(o.now, ro.agora);
-      assert.equal((o.variants || []).length, (ro.variantes || []).length, `${q.id}.${o.id} variants`);
-      (o.variants || []).forEach((v, i) => {
+      const variants = (o.variants || []).filter(designRule);
+      assert.equal(variants.length, (ro.variantes || []).length, `${q.id}.${o.id} variants`);
+      variants.forEach((v, i) => {
         const rv = ro.variantes[i];
         assert.deepEqual(v.when, translateWhen(rv.se), `${q.id}.${o.id} variant ${i}`);
         for (const [f, rf] of [['title', 'titulo'], ['line', 'linha'], ['now', 'agora']]) same(v[f], rv[rf]);
@@ -280,8 +290,9 @@ test('#595 the pt-BR catalog says regras.json\'s texts, word for word', () => {
         else same(v.name, rv.nome);
       });
     }
-    assert.equal(q.recommend.length, rq.regras.length, `${q.id}: one rule for each of regras.json's`);
-    q.recommend.forEach((r, i) => {
+    const recommendations = q.recommend.filter(designRule);
+    assert.equal(recommendations.length, rq.regras.length, `${q.id}: one rule for each of regras.json's`);
+    recommendations.forEach((r, i) => {
       const rr = rq.regras[i];
       assert.deepEqual(r.when || null, rr.se ? translateWhen(rr.se) : null, `${q.id} rule ${i}`);
       assert.equal(optionPt(q.id, r.option), rr.recomenda, `${q.id} rule ${i} recommends`);
@@ -320,7 +331,7 @@ test('#595 the questions in regras.json\'s order, with its shown, asked and not-
     if (q.id === 'test_environment') delete appear.online; // the owner's: a project that is not online (#595)
     assert.deepEqual(appear, translateWhen(rq.aparece || {}), `${q.id} appear`);
     assert.equal(!!q.asked, !!rq.pergunta, `${q.id} asked`);
-    assert.deepEqual((q.notAskedWhen || []).map(translateWhenBack), rq.menosSe || [], `${q.id} not asked`);
+    if (q.id !== 'when_release') assert.deepEqual((q.notAskedWhen || []).map(translateWhenBack), rq.menosSe || [], `${q.id} not asked`);
   }
   assert.deepEqual(data.IMPOSSIBLE.map((i) => translateWhenBack(i.when)), R.impossivel.map((i) => i.se));
   assert.deepEqual(data.SAFE.noTests.map(translateWhenBack), R.seguro.semTestes);

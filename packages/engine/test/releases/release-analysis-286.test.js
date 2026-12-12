@@ -204,7 +204,7 @@ test('#286 a release workflow on a schedule: the train flow, and no no-tag-build
 test('#286 -rc.N prerelease tags: the rc-stable flow, over a tag workflow', async (t) => {
   const { analyzeReleaseProcess } = load();
   const dir = folderWith(t, { '.github/workflows/release.yml': TAG_WORKFLOW(), 'package.json': pkg('1.0.0'), 'CHANGELOG.md': '# Changelog\n' });
-  const a = await analyzeReleaseProcess(dir, { tags: ['v1.0.0-rc.1', 'v1.0.0'] });
+  const a = await analyzeReleaseProcess(dir, { tags: ['v1.0.0-rc.1', 'v1.0.0-rc.2', 'v1.0.0'] });
   assert.equal(a.flow, 'rc-stable');
 });
 
@@ -302,7 +302,7 @@ test('#286 rc tags and npm publish --tag next: no prerelease-latest', async (t) 
   const { analyzeReleaseProcess } = load();
   const steps = '      - run: npm ci\n      - run: npm publish --tag next\n';
   const dir = folderWith(t, { '.github/workflows/release.yml': TAG_WORKFLOW(steps), 'package.json': pkg('1.0.0'), 'CHANGELOG.md': '# Changelog\n' });
-  const a = await analyzeReleaseProcess(dir, { tags: ['v1.0.0-rc.1', 'v1.0.0'] });
+  const a = await analyzeReleaseProcess(dir, { tags: ['v1.0.0-rc.1', 'v1.0.0-rc.2', 'v1.0.0'] });
   assert.equal(a.flow, 'rc-stable');
   assert.equal(ids(a).includes('prerelease-latest'), false);
 });
@@ -337,6 +337,7 @@ test('#286 without tags given, the tags are read from the folder\'s git reposito
   const f = fixture(t, 'canonical');
   if (!f) return t.skip('no canonical path spelling on this machine');
   git(f.repo, 'tag', 'v1.0.0-rc.1');
+  git(f.repo, 'tag', 'v1.0.0-rc.2');
   commit(f.repo, 'b.txt', 'b\n', 'two');
   git(f.repo, 'tag', 'v1.0.0');
   const a = await analyzeReleaseProcess(f.repo);

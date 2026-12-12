@@ -189,6 +189,24 @@ test('#599 a restart in the middle of the readings keeps the facts already told'
   assert.deepEqual({ history: s.readings?.history?.facts, sensitive: s.readings?.sensitive?.facts }, { history: FACTS.history, sensitive: FACTS.sensitive });
 });
 
+test('#717 and #718 resuming an import keeps the merge excerpt and deployment evidence', async (t) => {
+  const root = tmp(t);
+  const excerpt = { key: 'mergePolicy', value: 'maintainer', where: 'CONTRIBUTING.md:2', excerpt: 'The maintainer merges approved pull requests.' };
+  const deploy = { key: 'mainPublishes', value: 'customers', where: 'platform deployments',
+    evidence: { branch: 'main', production: 37, provider: 'Vercel', source: 'deployments', previews: true, previewSource: 'checks', sampled: true } };
+  const readings = { ...fakeReadings([]).readings, docs: async () => ({ facts: [excerpt] }), ci: async () => ({ facts: [deploy] }) };
+  const ob = make(root, { readings, jobs: fakeJobs([]) });
+  const { projectId } = await ob.start({ name: 'Deployment evidence', repo: GITHUB });
+  await until(ob, projectId, allDone, 'the readings saved');
+  await ob.saveWizard(projectId, { step: 'reading', picks: {} });
+  const log = [];
+  const resumed = make(root, { readings: fakeReadings(log).readings, jobs: fakeJobs(log) }).status(projectId);
+  assert.equal(resumed.wizard.step, 'reading');
+  assert.deepEqual(resumed.readings.docs.facts, [excerpt]);
+  assert.deepEqual(resumed.readings.ci.facts, [deploy]);
+  assert.equal(log.includes('docs') || log.includes('ci'), false);
+});
+
 // ---- not active until finished -----------------------------------------------------------------------
 
 test('#599 a project in configuration is listed as not active', async (t) => {

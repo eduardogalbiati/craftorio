@@ -145,7 +145,7 @@ async function landingRef(/** @type {string} */ folder, /** @type {string | null
 // HEAD), each null when git fails; shared by the simulated analysis and the import's history reading
 async function historyAnswersOf(/** @type {string} */ folder, /** @type {string | null | undefined} */ base) {
   const landed = await landingRef(folder, base);
-  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream] = await Promise.all([
+  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream, mergeCommitters] = await Promise.all([
     git(folder, ['shortlog', '-sne', 'HEAD']),
     git(folder, ['rev-list', '--merges', '--count', landed]),
     git(folder, ['rev-list', '--count', 'HEAD']),
@@ -155,8 +155,24 @@ async function historyAnswersOf(/** @type {string} */ folder, /** @type {string 
     git(folder, ['log', '--first-parent', '--no-merges', '--format=%aN <%aE>%x09%cE%x09%s', landed]),
     git(folder, ['ls-files']),
     git(folder, ['remote', 'get-url', 'upstream']),
+    git(folder, ['shortlog', '-sne', '--committer', '--first-parent', '--merges', landed]),
   ]);
-  return { landed, authors, merges, commits, tags, head, mergers, firstParent, files, upstream };
+  return { landed, authors, merges, commits, tags, head, mergers, firstParent, files, upstream, mergeCommitters };
+}
+
+// A maintainer repeatedly lands other people's work. The author of a squash cannot identify who landed it.
+function singleMerger(/** @type {string | null} */ shortlog) {
+  const mergers = shortlogOf(shortlog).filter(person);
+  return mergers.reduce((n, m) => n + m.n, 0) >= 2 && peopleOf(mergers.map((m) => m.identity)).count === 1;
+}
+
+// A remote can contain credentials. Keep its address for the reading without credentials or URL parameters.
+function upstreamAddress(/** @type {string} */ remote) {
+  try {
+    const url = new URL(remote);
+    if (url.hostname) return `${url.host}${url.pathname.replace(/\.git$/, '')}`;
+  } catch { /* scp-style address or local path */ }
+  return remote.replace(/^[^@/]+@(?=[^:/]+:)/, '').replace(/[?#].*$/, '').replace(/\.git$/, '');
 }
 
 module.exports = {
@@ -169,6 +185,8 @@ module.exports = {
   person,
   ROBOT,
   shortlogOf,
+  singleMerger,
   squashesOf,
   teamLandingOf,
+  upstreamAddress,
 };

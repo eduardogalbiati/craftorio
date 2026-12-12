@@ -1,5 +1,5 @@
 // @ts-check
-// #599: the import's readings (craftorio-docs intents/2026-12-10-project-import/): what code alone (git and the files,
+// #599: the import's readings (craftorio-docs intents/2026-12-10-project-import/): what code (git, files and platform deployments,
 // never a model) reads of a project from the clone on, while the person answers the import's questions. The onboarding
 // (service/areas/project-onboarding.js) runs each in the background and tells each fact once it is ready.
 // - READINGS: the readings' ids, in the order they run: history, branches, ci, tests, docs, sensitive;
@@ -44,7 +44,9 @@ const {
 const {
   git,
   historyAnswersOf,
+  singleMerger,
   teamLandingOf,
+  upstreamAddress,
 } = require('./git-history');
 const { listBranches } = require('./project-inputs');
 const { testsKindOf } = require('./project-run-defaults');
@@ -61,16 +63,20 @@ const {
 
 const READINGS = ['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'];
 
-// the reading each fact of the rules comes from; the facts of none (folder, remote, canPush; previews and
-// testBranchPublishes, no reading tells them) are known before the clone or asked
+// The reading each rules fact comes from. The wizard supplies other facts, such as folder and push access.
 const FACT_READING = {
   baseBranch: 'branches',
   ci: 'ci',
   history: 'history',
   landing: 'history',
   mainPublishes: 'ci',
+  mergeHistory: 'history',
+  mergePolicy: 'docs',
   online: 'tests',
   people: 'history',
+  platformCadence: 'ci',
+  platformPublishes: 'ci',
+  previews: 'ci',
   rc: 'ci',
   releaseBranch: 'branches',
   releaseBranches: 'branches',
@@ -118,18 +124,27 @@ async function branchRolesOf(/** @type {string} */ folder) {
   return { defaultBranch, ...(await branchRoles(folder, git, { defaultBranch, deploysFrom: deployBranches(folder) })) };
 }
 const rolesOf = (/** @type {string} */ folder) => once('roles', folder, () => branchRolesOf(folder));
+const releaseBranchesOf = (/** @type {string} */ folder) => once('release-branches', folder, async () => {
+  const refs = await git(folder, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
+  return String(refs || '').split('\n').some((ref) => /^refs\/(?:heads|remotes\/[^/]+)\/release\/.+/.test(ref));
+});
 
 // history: whether there is one, one person or many (robots apart, identities of one person merged), how changes land
-async function readHistory(/** @type {string} */ folder) {
+async function readHistory(/** @type {string} */ folder, /** @type {ReadOptions} */ { importUpstream } = {}) {
   if (!isRepo(folder)) return [];
   const roles = await rolesOf(folder);
-  const { commits, authors, merges, mergers, firstParent, upstream } = await historyAnswersOf(folder, roles?.base);
-  if (!Number(commits)) return [fact('history', 'empty', GIT_LOG)];
+  const { commits, authors, merges, mergers, firstParent, upstream, mergeCommitters } = await historyAnswersOf(folder, roles?.base);
+  const original = upstream || importUpstream;
+  const where = upstream ? 'git remote upstream' : 'platform repository metadata';
+  const fork = original ? [fact('landing', 'fork', where), fact('upstream', upstreamAddress(original), where)] : [];
+  if (!Number(commits)) return [fact('history', 'empty', GIT_LOG), ...fork];
   const { team, landing } = teamLandingOf({ authors, merges, mergers, firstParent, upstream });
   return [
     fact('history', 'yes', GIT_LOG),
     fact('people', team.count > 1 ? 'many' : 'one', GIT_LOG),
-    ...(landing.mode ? [fact('landing', landing.mode === 'local' ? 'direct' : 'reviewed', GIT_LOG)] : []),
+    ...fork,
+    ...(!fork.length && landing.mode ? [fact('landing', landing.mode === 'local' ? 'direct' : 'reviewed', GIT_LOG)] : []),
+    ...(team.count > 1 && singleMerger(mergeCommitters) ? [fact('mergeHistory', 'maintainer', GIT_LOG)] : []),
   ];
 }
 
@@ -137,34 +152,60 @@ async function readHistory(/** @type {string} */ folder) {
 async function readBranches(/** @type {string} */ folder) {
   if (!isRepo(folder)) return [];
   const roles = (await rolesOf(folder)) || {};
-  const refs = String(await git(folder, ['branch', '--all', '--format=%(refname:short)']) || '').split('\n').map((b) => b.trim());
+  const releases = await releaseBranchesOf(folder);
   const testBranch = !!roles.base && !!roles.release && roles.base !== roles.release;
   return [
     fact('testBranch', testBranch ? 'yes' : 'no', GIT_BRANCH),
     ...(roles.base ? [fact('baseBranch', roles.base, GIT_BRANCH)] : []),
     ...(roles.release ? [fact('releaseBranch', roles.release, GIT_BRANCH)] : []),
-    fact('releaseBranches', refs.some((b) => /(^|\/)release\//.test(b)) ? 'yes' : 'no', GIT_BRANCH),
+    fact('releaseBranches', releases ? 'yes' : 'no', GIT_BRANCH),
   ];
 }
 
 // ci: what the CI checks (engine/ci-triggers.js), with the files it read; what reaches the clients and how versions
 // are cut (release-analysis.js): a push to the production branch that publishes, a tag that builds, the versions'
 // pace and the release candidates (-rc.N tags)
-async function readCi(/** @type {string} */ folder) {
+async function readCi(/** @type {string} */ folder, /** @type {ReadOptions} */ { deployments } = {}) {
   const files = ciFiles(folder).map((f) => f.file);
   const where = files.join(', ') || '.';
   const repo = isRepo(folder);
-  const base = repo ? (await rolesOf(folder))?.base || null : null;
-  const out = [fact('ci', files.length ? ciKindOf(folder, { base }) : 'none', where)];
-  const release = repo ? await once('release', folder, () => analyzeReleaseProcess(folder)) : null;
+  const roles = repo ? await rolesOf(folder) : null;
+  const base = roles?.base || null;
+  const out = [fact('ci', ciKindOf(folder, { base }), where)];
+  if (!repo) return out;
+  const branch = roles?.release || roles?.defaultBranch;
+  const [release, releases, platform] = await Promise.all([
+    once('release', folder, () => analyzeReleaseProcess(folder)),
+    releaseBranchesOf(folder),
+    branch && deployments ? deployments(branch).catch(() => null) : null,
+  ]);
   if (!release) return out;
+  return [...out, ...publishingFacts({ release, platform, base, branch, where }), ...versionFacts(release, releases, where)];
+}
+
+/** @param {{ release: any, platform: any, base: string|null, branch: string, where: string }} opts */
+function publishingFacts({ release, platform, base, branch, where }) {
   const published = release.publishes?.[0];
+  const live = platform?.production > 0;
+  const proof = platform?.source === 'checks' ? 'platform checks' : 'platform deployments';
+  const previewProof = platform?.previewSource ? `platform ${platform.previewSource}` : proof;
+  const deploysWork = live && (!base || base === branch);
   return [
-    ...out,
-    fact('mainPublishes', published ? 'customers' : 'nothing', published ? `${published.file}${published.line ? `:${published.line}` : ''}` : where),
+    live ? { ...fact('mainPublishes', 'customers', proof), evidence: { ...platform, branch } }
+      : fact('mainPublishes', published ? 'customers' : 'nothing', published ? `${published.file}${published.line ? `:${published.line}` : ''}` : where),
+    ...(deploysWork ? [fact('platformPublishes', 'yes', proof)] : []),
+    ...(deploysWork && platform.cadence === 'per-merge' ? [fact('platformCadence', 'per-merge', proof)] : []),
+    ...(platform?.previews ? [fact('previews', 'yes', previewProof)] : []),
+  ];
+}
+
+/** @param {any} release @param {boolean} releases @param {string} where */
+function versionFacts(release, releases, where) {
+  const versions = /** @type {Record<string, string>} */ (VERSIONS)[release.pieces?.versions] || 'none';
+  return [
     fact('tagPublishes', release.pieces?.ciOnTag ? 'yes' : 'no', where),
-    fact('versions', /** @type {Record<string, string>} */ (VERSIONS)[release.pieces?.versions] || 'none', GIT_TAG),
-    fact('rc', release.pieces?.releaseCandidates ? 'yes' : 'no', GIT_TAG),
+    fact('versions', releases && versions === 'none' ? 'manual' : versions, versions === 'train' && release.pieces.schedule ? where : releases && versions === 'none' ? GIT_BRANCH : GIT_TAG),
+    fact('rc', releases || release.pieces?.releaseCandidates ? 'yes' : 'no', releases ? GIT_BRANCH : GIT_TAG),
   ];
 }
 
@@ -256,6 +297,7 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
   const says = await saysOf(folder);
   if (!says) return out;
   const { feeds, orders, rules } = says;
+  const mergePolicy = says.facts.find((/** @type {any} */ f) => f.key === 'merge_policy');
   // what the project is for: the AI turn's sentence when it gave one (project-says-turn.js), else the code's
   let asked = null;
   try { asked = ask ? await ask({ folder, says }) : null; } catch { /* a broken turn leaves the code's facts */ }
@@ -270,6 +312,7 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
     ...(feeds.test_command ? [fact('test_command', feeds.test_command.value, at(feeds.test_command))] : []),
     ...feeds.ask_first.map((/** @type {any} */ f) => fact('ask_first', f.value, at(f))),
     ...said,
+    ...(mergePolicy ? [{ ...fact('mergePolicy', 'maintainer', at(mergePolicy)), excerpt: mergePolicy.value }] : []),
     ...checkFacts(says.checks),
     ...rules.map((/** @type {any} */ r) => ({ ...fact('ai_rule', r.rule, at(r)), against: r.against })),
     ...orders.map((/** @type {any} */ o) => fact('order_found', o.text, at(o))),
@@ -279,7 +322,7 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
   return asked?.turn ? { facts, turn: asked.turn } : facts;
 }
 
-/** @typedef {{ ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }> }} ReadOptions */
+/** @typedef {{ ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }>, deployments?: (branch: string) => Promise<any>, importUpstream?: string }} ReadOptions */
 
 // sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
 // (#582: and each place the README or the AI instructions say not to touch, with its file:line, feeds the question
@@ -325,12 +368,12 @@ const READERS = {
  * @param {{ folder: string } & ReadOptions} opts
  * @returns {Promise<{ facts: { key: string, value: any, where: string }[], turn?: any }>}
  */
-async function read(id, { folder, ask }) {
+async function read(id, { folder, ...options }) {
   const reader = /** @type {Record<string, (folder: string, opts: ReadOptions) => Promise<any>>} */ (READERS)[id];
   if (!reader) throw new Error(`No reading named ${id}: one of ${READINGS.join(', ')}.`);
   if (!folder || !fs.existsSync(folder)) return { facts: [] };
   try {
-    const got = await reader(folder, { ask });
+    const got = await reader(folder, options);
     return Array.isArray(got) ? { facts: got } : got;
   } catch { return { facts: [] }; }
 }

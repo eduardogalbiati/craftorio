@@ -72,6 +72,11 @@
 
   const known = (/** @type {any} */ v) => v !== undefined && v !== null && v !== '';
 
+  /** @param {Record<string, any>} facts */
+  function nothingGoesToProduction(facts) {
+    return facts.mainPublishes === 'nothing' && facts.versions === 'none' && facts.tagPublishes !== 'yes';
+  }
+
   /** A value fits a question: one of its options, or any non-empty text when it has none. */
   function fits(/** @type {any} */ q, /** @type {any} */ value) {
     if (q.options) return idsOf(q).includes(value);
@@ -157,7 +162,8 @@
       const hidden = q.appear ? !matches(q.appear, f, effective) : false;
       const asked = !!q.asked && !hidden && !(q.notAskedWhen || []).some((/** @type {any} */ w) => matches(w, f, effective));
       const unavailable = (q.options || [])
-        .filter((/** @type {any} */ o) => !matches(o.appear, f, effective) || (rule.unavailable || []).includes(o.id))
+        .filter((/** @type {any} */ o) => (rule.unavailable || []).includes(o.id)
+          || (!matches(o.appear, f, effective) && !o.appearAlso?.some((/** @type {any} */ w) => matches(w, f, effective))))
         .map((/** @type {any} */ o) => o.id);
       const answer = a[q.id];
       const given = !hidden && fits(q, answer) && !unavailable.includes(answer);
@@ -331,6 +337,7 @@
     for (const x of q.notAskedWhen || []) scan(x);
     for (const o of q.options || []) {
       scan(o.appear);
+      for (const w of o.appearAlso || []) scan(w);
       if (texts) for (const v of o.variants || []) scan(v.when);
     }
     if (texts) for (const v of q.variants || []) scan(v.when);
@@ -481,6 +488,7 @@
     matches,
     namesOf,
     normalize,
+    nothingGoesToProduction,
     readsOf,
     recommend,
     say,

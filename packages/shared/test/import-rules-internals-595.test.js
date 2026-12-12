@@ -113,3 +113,57 @@ test('#595 settings missing a field read back without that answer', () => {
   assert.deepEqual(rules.fromSettings(undefined), {});
   assert.deepEqual(rules.toSettings(undefined), {});
 });
+
+const TESTED_TEAM = { remote: 'platform', canPush: 'yes', people: 'many', landing: 'reviewed', tests: 'unit', ci: 'pr+release' };
+
+test('#717 a fork is recommended even when the user can push, and its merge stays manual', () => {
+  const facts = { ...TESTED_TEAM, landing: 'fork' };
+  const recs = rules.recommend(facts, {}, 'en');
+  assert.equal(recs.changes.option, 'fork');
+  assert.match(recs.changes.reason, /original repository/);
+  assert.equal(rules.view(facts, {}).changes.options.some((o) => o.id === 'fork'), true);
+  assert.deepEqual(rules.view(facts, { changes: 'remote' }).ai_merge.options.map((o) => o.id), ['see_first']);
+});
+
+for (const [key, reason] of [['mergePolicy', /written rules/], ['mergeHistory', /history shows one maintainer/]]) {
+  test(`#717 ${key} takes priority over the team CI merge recommendation`, () => {
+    const rec = rules.recommend({ ...TESTED_TEAM, [key]: 'maintainer' }, {}, 'en').ai_merge;
+    assert.equal(rec.option, 'see_first');
+    assert.match(rec.reason, reason);
+  });
+}
+
+test('#717 an explicit auto-merge setting round-trips, while orders cannot become answers', () => {
+  const answers = rules.fromSettings({ auto_merge: { enabled: false } });
+  assert.equal(answers.ai_merge, 'see_first');
+  assert.deepEqual(rules.toSettings(answers, TESTED_TEAM).auto_merge, { enabled: false });
+  assert.equal(rules.recommend({ ...TESTED_TEAM, order_found: 'AI: never merge.' }, {}, 'en').ai_merge.option, 'ask_when_unsure');
+});
+
+test('#718 unknown publishing plans are asked and the local readings still recommend their pace', () => {
+  const facts = { ...TESTED_TEAM, versions: 'none', mainPublishes: 'nothing' };
+  assert.equal(rules.recommend(facts, {}).when_release.asked, true);
+  assert.equal(rules.recommend({ ...facts, versions: 'manual' }, {}).when_release.asked, true);
+  assert.equal(rules.recommend({ ...facts, versions: 'train' }, {}).when_release.option, 'date');
+  assert.equal(rules.recommend({ ...facts, releaseBranches: 'yes', rc: 'yes', versions: 'manual' }, {}).release_candidate.option, 'on');
+});
+
+test('#718 platform publishing reports previews and recommends releasing as soon as approved', () => {
+  const facts = { ...TESTED_TEAM, ci: 'none', mainPublishes: 'customers', platformPublishes: 'yes', platformCadence: 'per-merge', previews: 'yes' };
+  const view = rules.view(facts, {}, 'en');
+  assert.equal(view.test_environment.recommended.id, 'preview');
+  assert.equal(view.when_release.recommended.id, 'each');
+  assert.equal(view.when_release.options.find((o) => o.id === 'each').label, 'As soon as approved');
+});
+
+test('#718 a confirmed deployment does not replace a proven release train', () => {
+  const facts = { ...TESTED_TEAM, versions: 'train', rc: 'yes', mainPublishes: 'customers', platformPublishes: 'yes', platformCadence: 'per-merge', previews: 'yes' };
+  const recs = rules.recommend(facts, {}, 'en');
+  assert.equal(recs.when_release.option, 'date');
+  assert.equal(recs.release.option, 'train');
+});
+
+test('#718 a production deploy alone does not give a publishing cadence', () => {
+  const facts = { ...TESTED_TEAM, mainPublishes: 'customers', platformPublishes: 'yes' };
+  assert.equal(rules.recommend(facts, {}, 'en').when_release.option, 'decide');
+});

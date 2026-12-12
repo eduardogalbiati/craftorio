@@ -54,10 +54,27 @@ function e2eCloneWait() {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null;
 }
 
+// #718: a site's integration publishes without CI files. The E2E uses the same deployment API response as the reader.
+function e2eImportDeployments(/** @type {string[]} */ args) {
+  if (!simulation.simulationOnly() || process.env.CRAFTORIO_E2E_IMPORT_DEPLOYMENTS !== '1') return null;
+  const route = args.find((arg) => arg.startsWith('repos/e2e-owner/deployed-site/'))?.split('/').slice(3).join('/');
+  const commit = (/** @type {number} */ i) => i.toString(16).padStart(40, '0');
+  const response = (/** @type {any} */ data) => ({ ok: true, out: JSON.stringify(data) });
+  if (route === 'commits?sha=main&per_page=3') return response([37, 36, 35].map((i) => ({ sha: commit(i) })));
+  if (/^deployments\/\d+\/statuses\?/.test(route || '')) return response([{ state: 'success' }]);
+  if (route !== 'deployments?per_page=100&page=1') return null;
+  const creator = { login: 'vercel[bot]' };
+  return response([
+    ...Array.from({ length: 37 }, (_, i) => ({ id: i + 1, sha: commit(i + 1), ref: 'main', environment: 'Production', creator })),
+    { id: 38, ref: 'refs/pull/1/head', environment: 'Preview', creator },
+  ]);
+}
+
 module.exports = {
   e2eAnalyzeRefuse,
   e2eCityPlan,
   e2eCloneWait,
   e2eCosts,
+  e2eImportDeployments,
   e2eJobs,
 };

@@ -50,7 +50,26 @@ from every door; there is no switch any more.
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
   in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
   rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
-- A manifest (`.craftorio/project.yaml`) that declares the way of working wins over what the history says.
+- The import marks valid manifest declarations for `auto_merge.enabled` and the `kinds.feature` or `kinds.fix`
+  inputs `mode` and `test_order` with the manifest as the reason. Errors in other fields leave these answers usable.
+  An `upstream` remote or the hosting platform's repository metadata identifies an existing fork and its original.
+  Fork + PR targets the original and leaves the merge to its maintainers. To use a hosted fork as the push origin,
+  the account must have push permission on it. The import can offer to create or reuse the account's own fork of the
+  original. Otherwise, a human merge rule in `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING.md`, or repeated merges by one
+  person in a team's first-parent history, recommends waiting for a person. The reading shows and quotes instructions
+  aimed at the AI and treats the excerpts as information only. The merge policy excerpt and deployment evidence are
+  kept when an import is resumed.
+- Publishing evidence combines enabled CI jobs, stable and candidate tags, `release/` branches, and the repository's
+  GitHub or GitLab deployments. CI can show publication from a branch or tag, or that a job cuts versions on a
+  schedule. Stable tags include short forms such as `v1`; candidates count when repeated and followed by a stable
+  tag. A `release/` branch is evidence of a test version. The reading counts successful deployments from the
+  production branch and uses successful preview and review deployments as evidence of a test environment per pull
+  request. Platform deployments supply a per-change cadence when each of the three most recent commits on the
+  production branch was deployed successfully and there is no local version cadence. The deployment lookup has an
+  eight-second budget and checks the status of at most 100 GitHub records. A partial count is labeled as a sample.
+  A separate, five-second fallback uses successful Vercel or Netlify checks for production and PR checks or
+  preview comments for previews. Each fallback runs when its environment lacks confirmed deployment evidence.
+  The absence of versions and a production deployment alone leaves the publishing question open.
 
 ## What left with the old dialog (#607)
 

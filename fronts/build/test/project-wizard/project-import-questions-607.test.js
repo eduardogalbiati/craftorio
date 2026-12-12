@@ -28,12 +28,12 @@ const { ALONE, DEVELOP, STAGE, TEAM } = P;
 const EXAMPLES = [
   {
     name: 'one person, nothing published, no tests', facts: ALONE,
-    asked: ['changes', 'test_environment', 'ai_merge'],
+    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
     saved: { mode: 'local', base: 'main', production: 'main', aiMerges: false, push: 'no' },
   },
   {
     name: 'one person with a develop branch', facts: DEVELOP,
-    asked: ['changes', 'test_environment', 'ai_merge'],
+    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
     saved: { mode: 'local', base: 'develop', production: 'main', aiMerges: true, push: 'yes' },
   },
   {
@@ -53,7 +53,7 @@ const EXAMPLES = [
   },
   {
     name: 'a team on Git Flow', facts: { ...TEAM, testBranch: 'yes', baseBranch: 'develop', releaseBranches: 'yes', mainPublishes: 'customers', rc: 'yes' },
-    asked: ['changes', 'test_environment', 'ai_merge'],
+    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
     saved: { mode: 'remote', base: 'develop', production: 'main', aiMerges: true, push: null },
   },
   {
@@ -147,6 +147,8 @@ test('#607 the picked branch is the one the later questions name', SLOW, async (
   P.onScreen(page, 'test_environment');
   await P.pickBranch(page, 'homolog');
   await P.answer(page);
+  P.onScreen(page, 'when_release');
+  await P.answer(page);
   P.onScreen(page, 'ai_merge');
   const text = P.plain(P.root(page));
   assert.deepEqual([/homolog/.test(text), /develop/.test(text)], [true, false]);
@@ -179,6 +181,7 @@ test('#607 the production branch picked as the test branch is warned about and a
 
 test('#607 with no tests the AI may still always merge: one sentence says what it means, and it is saved', SLOW, async () => {
   const page = await P.toQuestions({ facts: ALONE });
+  await P.answer(page);
   await P.answer(page);
   await P.answer(page);
   P.onScreen(page, 'ai_merge');
@@ -359,7 +362,7 @@ test('#607 a command found and then emptied is saved as no command', SLOW, async
 });
 
 test('#607 the production branch line, opened, closes without changing the branch', SLOW, async () => {
-  const page = await P.toSummary();
+  const page = await P.toSummary({ facts: { ...TEAM, mainPublishes: 'customers' } });
   await P.change(page, 'production_branch');
   const done = P.within(P.line(page, 'production_branch'), 'import-summary-done')[0];
   await P.click(page, done, 'Done on the line "production_branch"');
@@ -367,6 +370,11 @@ test('#607 the production branch line, opened, closes without changing the branc
   assert.match(P.plain(P.line(page, 'production_branch')), /\bmain\b/);
   await P.activate(page);
   assert.equal(P.savedPatch(page).productionBranch, 'main');
+});
+
+test('#718 the production line says nothing goes live when the repository does not publish', SLOW, async () => {
+  const page = await P.toSummary();
+  assert.match(P.plain(P.line(page, 'production_branch')), /Nothing goes to production yet/);
 });
 
 test('#607 the workflow of a kind of issue can be changed and is saved for that kind', SLOW, async () => {
@@ -390,6 +398,26 @@ test('#607 a manifest that declares the way of working wins over what the histor
   assert.equal(P.marked(page), 'remote');
   assert.equal(P.within(P.card(page, 'remote'), 'question-recommended').length, 1, 'recommended because the repository declares it');
   assert.match(balloon(page, 'reason'), /\.craftorio\/project\.yaml/);
+});
+
+test('#717 an unrelated manifest error preserves the decision to disable automatic merging', SLOW, async () => {
+  const manifest = {
+    auto_merge: { enabled: false, method: 'squash' },
+    errors: ['.craftorio/project.yaml: workflows must be a list of { name, file?, category? }.'],
+  };
+  const wizard = { step: 'ai_merge', picks: {}, finished: false };
+  const page = await P.importPage({ facts: TEAM, manifest, wizard });
+  await P.open(page);
+  P.onScreen(page, 'ai_merge');
+  const marked = P.marked(page);
+  const reason = balloon(page, 'reason');
+  await P.answer(page);
+  await P.activate(page);
+  assert.deepEqual({
+    marked,
+    manifestReason: reason.includes('.craftorio/project.yaml'),
+    autoMergeEnabled: page.record.project.autoMerge?.enabled,
+  }, { marked: 'see_first', manifestReason: true, autoMergeEnabled: false });
 });
 
 test('#607 what the paid analyses may cost is said before anything is activated', SLOW, async () => {
@@ -448,6 +476,8 @@ test('#607 each question and "All right?" move the focus to their title', SLOW, 
   assert.equal(focused(), 'Do you work alone or in a team?');
   await P.answer(page);
   assert.equal(focused(), 'Do you have a test environment?');
+  await P.answer(page);
+  assert.equal(focused(), 'When do you publish?');
   await P.answer(page);
   assert.equal(focused(), 'May the AI merge by itself?');
   await P.answer(page);

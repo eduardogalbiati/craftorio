@@ -25,6 +25,7 @@ Feature: New project import › "All right?": everything else filled in, what an
     Then the new project import is open on its "test_environment" screen
     And the import recommends "No", already marked, and says why
     When I go on with the answer already marked in the import
+    And I go on with the answer already marked in the import
     Then the new project import is open on its "ai_merge" screen
     When I go on with the answer already marked in the import
     Then the new project import is open on its "summary" screen

@@ -396,7 +396,7 @@ const CASES = [
       githubFlow(g, { prs: 2, start: 20, files: ['src/e.js', 'src/f.js'] });
       g.tag('v2.1.0-rc.1');
     },
-    expected: { mode: 'remote', baseBranch: 'main', flow: 'rc-stable', schedule: true, releaseCandidates: true },
+    expected: { mode: 'remote', baseBranch: 'main', flow: 'train', schedule: true, releaseCandidates: true },
   },
   {
     name: 'gitlab',
