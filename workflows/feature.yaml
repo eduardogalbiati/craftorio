@@ -1469,14 +1469,12 @@ steps:
       the branch (the reviewer approves it). Their run's screenshots and traces are the evidence of
       the states they cover: in `screenshots`, list only the states no scenario covers.{% else %}They run at release time (E2E release workflow), not in this run.{% endif %}
       {% endif %}
-      In `test_notes`, list the tests you added yourself and anything the acceptance tests do not
-      cover (behaviours, edge cases, files).
-      In `evidence_plan`, say per issue how to show the change working, for the evidence step (it
-      does not read the code): the screen and the screenshot options (view, tab, clicks), or the
-      request, command or mock run whose output shows it; `none` and why when nothing is observable.
-      For a UI change, list the interaction states to capture (the default view, then each edit
-      form, empty state and error state the change adds, with the clicks that open them) and make
-      the screenshot demo data cover the fields the change introduces (ui-conventions skill).
+      In `test_notes`, list your tests and gaps in acceptance coverage (behaviours, edge cases, files).
+      In `evidence_plan`, give the evidence step a way to verify each issue without reading code:
+      the screen and screenshot options (view, tab, clicks), or a request, command or mock run and
+      its expected output. If nothing is observable, give `none` and the reason.
+      For UI changes, list the default view and new edit, empty and error states, with the clicks
+      to reach them, and make the screenshot demo data cover the fields the change introduces (ui-conventions skill).
       {% if inputs.screenshots == 'off' %}
       Screenshots are off in this run (input `screenshots`): `screenshots` is an empty list, and
       the evidence plan shows the change with the diff, commands, logs or test results, never with
@@ -1496,12 +1494,10 @@ steps:
       {% if shot %}Never run `{{ shot }}` yourself (ui-conventions).{% endif %}
       {% endif %}
       Never run a dev server or watcher in the foreground (long-commands).
-      In `left_out`, list each requirement of the task (its acceptance criteria, each task of the
-      issue) that you did not implement, with the reason: never leave one only in prose; an empty
-      list when everything was done. A list that is not empty sends you back here, not to the review.
-      Tasks that are not yours never go in `left_out`: tests (the test writer writes and runs them
-      after the review; describe them in `test_notes`) and measurements that need real runs or the
-      owner (say in `summary` what to measure and how).{% if inputs.issues | length > 1 %}
+      In `left_out`, list every unmet acceptance criterion or issue task, with its reason. Use an
+      empty list when done. Any entry returns you here before review. Describe the test writer's
+      tests in `test_notes` and explain in `summary` what to measure in real runs or with the owner
+      and how.{% if inputs.issues | length > 1 %}
       A whole issue you could not do goes in `issues` (`done: false`), not in `left_out`.{% endif %}
       {% if vars.accepted_gaps %}
       The owner chose to continue without these requirements; do not list them again: {{ vars.accepted_gaps }}
