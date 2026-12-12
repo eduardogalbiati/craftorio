@@ -136,8 +136,9 @@ const methods = {
       const set = t.set ? Object.fromEntries(Object.entries(t.set).map(([k, v]) => [k, typeof v === 'string' ? render(v, scope).trim() : v])) : null;
       Object.assign(this.ctx.vars, set || {});
       // limits first: once max_visits / loop.max_iterations is reached the flow goes to
-      // on_exhausted and the delegation is skipped (nothing would check that fix any more)
-      let target = this.applyCounters(step, t, scope);
+      // on_exhausted and the delegation is skipped (nothing would check that fix any more); #703: so does the same
+      // red handed over twice on one commit with nothing pushed since (corrections.js sameFailureGate)
+      let target = this.limitedTarget(step, st, t, scope);
       // #613: a Ship that did not wait (the version already landed) skips the monitor of its pull request
       if (shipped && !shipped.waiting) target = this.afterLandedShip(target, scope);
       const delegated = t.delegate && target === t.goto ? await this.delegateTurn(step, t.delegate, scope) : null;
