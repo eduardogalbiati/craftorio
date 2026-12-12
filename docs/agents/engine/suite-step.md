@@ -113,8 +113,8 @@ The orchestrator runs the project's whole test suite (`type: suite`, #177): comm
   (no command given or found; never in a mock run): the test writer writes no test file, and code_review
   (feature, fix) skips the test steps straight to the build / verification with
   the same `tested` (unless `no_tests: ask` or test files were written anyway). Filter `suite_failures`
-  (`{{ steps.suite.output | suite_failures }}`): the message plus one line per failing test (with
-  its class), for a prompt or a gate. Simulation: `mockSequences.suite: { <step>: ['fail', 'pass'] }` per visit
+  gives the message and one line per failing test (with its class). Agent prompts in Feature, Fix, Dependencies,
+  Performance and Chore delimit it with `untrusted('suite-output')`. Simulation: `mockSequences.suite: { <step>: ['fail', 'pass'] }` per visit
   (default pass; `preexisting` = only the run's pre-existing failures fail, so it passes; `base` =
   the failures fail on the simulated base too, a pass; `mixed` = 2 failures, one on the base, a
   fail; `outside` = a failure outside the change, a fail; `blocked`), a simulated log is written.

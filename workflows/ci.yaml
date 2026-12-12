@@ -226,7 +226,7 @@ steps:
       {% if inputs.template %}Apply the release-flow template `{{ inputs.template }}`.
       {{ inputs.template | release_flow_template(inputs.git_platform) }}
       {% endif %}{% elif previous_step == 'ci' %}The pull request's CI failed (round {{ vars.ci_rounds or 1 }} of {{ inputs.max_ci_rounds }}). The failing job's log:
-      {{ steps.ci.output.failure_log }}
+      {{ steps.ci.output.failure_log | untrusted('ci-log') }}
       Fix the pipeline on the run's branch and commit; the run pushes it and checks CI again.
       {% elif previous_step in ['validate', 'validate_gate'] %}The local lint of the pipeline found problems:
       {{ steps.validate.output.findings }}

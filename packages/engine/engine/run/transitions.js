@@ -22,6 +22,7 @@ const { parseTarget } = require('../probes');
 const { ciTriggerMethods } = require('../ci-triggers');
 const { prWatchMethods } = require('../pr-watcher');
 const mergeQueue = require('../merge-queue');
+const { untrustedBlock } = require('../untrusted');
 const { defaultBase, restackOnBase, restackOnParent } = require('../worktree');
 const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
@@ -76,6 +77,13 @@ const DEFAULT_MAX_BLOCKED = 3;
 const maxBlocked = (step) => loopConfig(step).max_blocked ?? DEFAULT_MAX_BLOCKED;
 // #613: the least time between two reads of a simulated version's approval (two of them before the team's merge)
 const SIMULATED_APPROVAL_READ_MS = 1500;
+
+function probeNewsDetail(result, state, finishKey) {
+  // A rejected infra_output may have already appended the raw log to detail for the human gate.
+  const detail = (finishKey === 'infra_output' ? result.reason : result.detail) || state;
+  const logs = untrustedBlock(result.failure_log, 'ci-log');
+  return logs ? `${detail}\nthe failed jobs' logs:\n${logs}` : detail;
+}
 
 const methods = {
   // step.finished, the /goal check and the transitions of a step that has its output.
@@ -207,7 +215,7 @@ const methods = {
     }
     await this.leaveCiWait();
     stats.agent_calls++;
-    st.probeNews = { detail: [r.detail || state, r.failure_log && `the failed jobs' logs:\n${r.failure_log}`].filter(Boolean).join('\n'), polls: st.probePolls };
+    st.probeNews = { detail: probeNewsDetail(r, state, finishKey), polls: st.probePolls };
     return null;
   },
 

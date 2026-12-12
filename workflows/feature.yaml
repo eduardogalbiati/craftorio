@@ -956,7 +956,7 @@ steps:
 
       {% if steps.red_check.output and steps.red_check.output.status == 'broken' %}
       The orchestrator ran your acceptance tests and some cannot run at all:
-      {{ steps.red_check.output.message }}
+      {{ steps.red_check.output.message | untrusted('suite-output') }}
       Fix those files (a syntax error, a wrong import path, a crash before the tests) on the same
       branch, commit, and answer again in full. They must load and fail on the missing behaviour.
       {% endif %}
@@ -1435,7 +1435,7 @@ steps:
       {% if acc and (acc.tests_added or []) | length %}
       Acceptance tests ({{ 'written after your code' if inputs.test_order == 'code_first' else 'written before the code' }}, from the task): {{ acc.tests_added | join(', ') }}.
       {% if rc and inputs.test_order == 'code_first' %}{% if rc.red_check and (rc.red_check.red or []) | length %}Code first: these acceptance tests fail after your code, a gap in it to close: make them pass ({{ rc.red_check.red | join(', ') }}).
-      {% endif %}{% elif rc %}{{ rc.message }}
+      {% endif %}{% elif rc %}{{ rc.message | untrusted('suite-output') }}
       {% if rc.red_check and (rc.red_check.green | length) %}An already-green test passes before any change: it guards existing behaviour (keep it passing) or it is wrong (say which in `summary`; never edit it).
       {% endif %}{% endif %}
       Existing tests to keep green, from the code → tests map (through what the acceptance tests
@@ -2470,7 +2470,7 @@ steps:
       The orchestrator ran the whole suite after your last step and it failed. Only these tests
       fail (the full output is in `{{ run_dir }}/{{ steps.suite.output.log }}`: read only what
       you need, or have a sub-agent summarise it):
-      {{ steps.suite.output | suite_failures }}
+      {{ steps.suite.output | suite_failures | untrusted('suite-output') }}
       For each one: a test that is wrong or obsolete (yours or one the change made obsolete by an
       intended behaviour change) → fix the test and commit it; a failure caused by the production
       code → do NOT fix it, describe it in `failure_report` and set `tests_status: fail` (the
@@ -2671,7 +2671,7 @@ steps:
           prompt: |
             The project's test suite fails on branch `{{ steps.develop.output.branch }}` (no new
             tests were written in this run: unit_tests is run_existing):
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
             Fix the production code only: never change the tests (if you think a test is wrong or
             made obsolete by the intended change, say why in your answer). Run only the failing
@@ -2733,7 +2733,7 @@ steps:
       Task: {{ inputs.task }}
       Branch `{{ steps.develop.output.branch }}`. The orchestrator ran {% if inputs.e2e_selection == 'full' %}the project's whole E2E
       suite{% else %}this issue's E2E scenarios and the @smoke journeys{% endif %} (`{{ steps.e2e.output.command }}`, round {{ steps.e2e.visits }}) and some are red:
-      {{ steps.e2e.output | suite_failures }}
+      {{ steps.e2e.output | suite_failures | untrusted('suite-output') }}
       The whole output: {{ run_dir }}/{{ steps.e2e.output.log }} (read only the failing scenarios' part).
       {% if steps.heal.output and steps.heal.output.heal_status == 'healed' %}
       Your previous fix did not make them pass: {{ steps.heal.output.summary }}
@@ -2905,7 +2905,7 @@ steps:
       {% endif %}
       {% if vars.tested == 'not green' %}
       The change is not tested green (#396): {% if steps.test_failed.output.choice == 'continue' %}the owner chose to continue at the test_failed gate{% else %}the suite is red only outside the change and the owner's policy (suite_red_outside_change: continue) lets the run go on{% endif %}. The failures:
-      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
+      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures | untrusted('suite-output') }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures | untrusted('suite-output') }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Never report the change as tested green; do not try to fix these tests.
       {% elif vars.tested == 'no tests' %}
       {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }}{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here.{% endif %} Say so in your report; never
@@ -3117,7 +3117,7 @@ steps:
       {% endif %}
       {% if vars.tested == 'not green' %}
       The change is not tested green (#396): {% if steps.test_failed.output.choice == 'continue' %}the owner chose to continue at the test_failed gate{% else %}the suite is red only outside the change and the owner's policy (suite_red_outside_change: continue) lets the run go on{% endif %}. The failures:
-      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
+      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures | untrusted('suite-output') }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures | untrusted('suite-output') }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Say "not tested green" in your summary; these failures are not a reason for not_verified on their own.
       {% elif vars.tested == 'no tests' %}
       {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }} Say "not tested: no test ran"{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here. Say "not tested:
