@@ -12,6 +12,8 @@
 //   'wait' (any other blocker, or the review score below the bar / not there yet), 'merge'. Never a bypass: a
 //   branch rule or a missing approval waits like a running CI. The review score is the run's
 //   `ctx.vars.review_score`, written by Craftorio's own PR review (#421; until it runs, a minimum keeps waiting).
+// - conflictToResolve(card): #667 a conflict with the base on a PR/MR otherwise ready (checks green or running): the
+//   run brings the base in by itself (packages/engine/engine/run/pr-conflict.js).
 
 (function (root) {
   'use strict';
@@ -64,9 +66,16 @@
     return { action: 'merge' };
   }
 
+  /** @param {any} card @returns {boolean} */
+  function conflictToResolve(card) {
+    const codes = mergeBlockers(card);
+    return codes.includes('conflict') && !codes.includes('ci_failed') && card?.state !== 'merged' && card?.state !== 'closed';
+  }
+
   const api = {
     BLOCKER_WORDS,
     autoMergeDecision,
+    conflictToResolve,
     mergeBlockers,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

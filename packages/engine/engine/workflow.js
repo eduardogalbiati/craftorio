@@ -310,6 +310,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       // #495: a workflow with a `contract` input (refactor.yaml): keep, move or change (input or issue label)
       contract: workflowContract(this.wf, this.inputs, this.issues),
       auto_merge: this.runSettings.auto_merge || null, // #439: the project's auto-merge (run/pr-auto-merge.js), null when off
+      resolve_conflicts: this.runSettings.resolve_conflicts !== false, // #667: false = the project's switch off (run/pr-conflict.js)
       // #427: the PR/MR body's Craftorio footer (fragments/pr-pipeline.yaml): the project's choice, the workflow, the run's cost
       pr_footer: prFooterOf(this.runSettings),
       workflow_name: workflowName(this.wf, file),

@@ -77,14 +77,24 @@ function repos({ conflict }) {
   commitAll(seed, 'main moved');
   git(seed, 'push', '-q', 'origin', 'main');
   const head = git(origin, 'rev-parse', BRANCH);
-  return { root, origin, wt, head, mainTip: git(origin, 'rev-parse', 'main') };
+  return { root, origin, seed, wt, head, mainTip: git(origin, 'rev-parse', 'main') };
 }
 
-const card = (head, conflicted) => ({
+// a commit pushed to origin's `ref` from the seed clone (main moving again, or the branch from another clone)
+function pushFromSeed(g, ref, file, text) {
+  git(g.seed, 'fetch', '-q', 'origin');
+  git(g.seed, 'checkout', '-q', '-B', ref, `origin/${ref}`);
+  write(g.seed, file, text);
+  commitAll(g.seed, `${ref} moved again`);
+  git(g.seed, 'push', '-q', 'origin', ref);
+  return git(g.origin, 'rev-parse', ref);
+}
+
+const card = (head, conflicted, red = false) => ({
   state: conflicted ? 'conflict' : 'pending',
   detail: conflicted ? 'conflict with the base' : 'CI running',
   head,
-  ci: { status: conflicted ? 'passed' : 'running', failed: [] },
+  ci: red ? { status: 'failed', failed: ['lint'] } : { status: conflicted ? 'passed' : 'running', failed: [] },
   review: { status: 'approved', by: ['bob'] },
   conflicts: { status: conflicted ? 'base' : 'none' },
   comments: { unanswered: 0 },
@@ -95,6 +105,7 @@ const card = (head, conflicted) => ({
 // the developer agent: `resolves` true merges main into the branch (finishing a merge left in progress, or
 // starting one), keeps the run's count and pushes; false answers without doing anything
 function developerTurn(g, resolves) {
+  if (typeof resolves === 'function') return resolves(g);
   if (!resolves) return;
   const merging = fs.existsSync(path.join(g.wt, '.git', 'MERGE_HEAD'));
   if (!merging) {
@@ -109,7 +120,7 @@ function developerTurn(g, resolves) {
 
 // answers: the developer's turns in order (true resolves; then false); choose: the label (regex) the owner picks at
 // each question; own: the run opened the PR (pr_open output) or not (target from the inputs); ctxExtra: run settings
-function fakeRun(g, { answers = [], choose = /I.ll resolve/i, own = true, ctxExtra = {}, autoMerge = null } = {}) {
+function fakeRun(g, { answers = [], choose = /I.ll resolve/i, own = true, ctxExtra = {}, autoMerge = null, red = false } = {}) {
   const step = monitorStep();
   if (!own) step.target = '{{ inputs.pr_url }}';
   const seen = { events: [], commands: [], agents: [], gates: [] };
@@ -132,7 +143,7 @@ function fakeRun(g, { answers = [], choose = /I.ll resolve/i, own = true, ctxExt
     // the platform: conflict until the pushed branch contains main's tip, then the checks run again
     probe: async () => {
       const head = git(g.origin, 'rev-parse', BRANCH);
-      return card(head, !gitOk(g.origin, 'merge-base', '--is-ancestor', 'main', BRANCH));
+      return card(head, !gitOk(g.origin, 'merge-base', '--is-ancestor', 'main', BRANCH), red);
     },
     sendToAgent: async (agent, prompt) => {
       seen.agents.push({ agent, prompt: String(prompt || '') });
@@ -305,4 +316,71 @@ test('#667 on with auto-merge on too: the conflict is resolved, and the monitor 
   await poll(run, step, 3);
   const merges = seen.commands.filter((c) => c[1] === 'pr' && c[2] === 'merge');
   assert.deepEqual([contains(g, g.mainTip, BRANCH), merges.length, seen.commands.some((c) => c.includes('--force'))], [true, 0, false]);
+});
+
+// ---- added after the code review (#667 round 1) -------------------------------------------------------------------
+const conflictEvents = (seen) => seen.events.filter((e) => e.type === 'pr.conflict');
+const seedFrom = (run, events) => Object.assign(run, require('../../engine/run/pr-monitor-seed').prMonitorSeed(events, 'pr_monitor'));
+
+test('#667 main moving during the developer\'s turn: the merge of the base it read is resolved by the developer, no question', async (t) => {
+  const g = repos({ conflict: true });
+  t.after(() => cleanup(g));
+  // the developer merges main and pushes; meanwhile another PR lands on main (a file that does not conflict)
+  const lateMerge = (r) => { developerTurn(r, true); pushFromSeed(r, 'main', 'late.txt', 'landed during the turn\n'); };
+  const { run, step, seen } = fakeRun(g, { answers: [lateMerge] });
+  await poll(run, step, 6);
+  const text = timeline(seen);
+  assert.deepEqual([developerCalls(seen), seen.gates.length, /resolved by the developer/i.test(text), /asked you/i.test(text)], [1, 0, true, false]);
+});
+
+test('#667 the PR branch ahead of the worktree (a commit pushed from another clone): git keeps it, merges main and pushes, without an agent', async (t) => {
+  const g = repos({ conflict: false });
+  t.after(() => cleanup(g));
+  const elsewhere = pushFromSeed(g, BRANCH, 'elsewhere.txt', 'pushed from another clone\n');
+  const { run, step, seen } = fakeRun(g);
+  await poll(run, step, 3);
+  assert.deepEqual(
+    [contains(g, elsewhere, BRANCH), contains(g, g.mainTip, BRANCH), developerCalls(seen), seen.gates.length],
+    [true, true, 0, 0],
+  );
+});
+
+test('#667 a push the platform refuses on every read: a warning, no developer turn, no question, the branch as it was', async (t) => {
+  const g = repos({ conflict: false });
+  t.after(() => cleanup(g));
+  const hook = path.join(g.origin, 'hooks', 'pre-receive');
+  fs.writeFileSync(hook, '#!/bin/sh\necho "refused by a branch rule" >&2\nexit 1\n');
+  fs.chmodSync(hook, 0o755);
+  const { run, step, seen } = fakeRun(g);
+  await poll(run, step, 3);
+  const warned = seen.events.some((e) => e.type === 'log' && e.level === 'warn' && /conflict with main/i.test(String(e.message || '')));
+  assert.deepEqual([pushedBranch(g) === g.head, developerCalls(seen), seen.gates.length, warned, run.endStatus ?? null], [true, 0, 0, true, null]);
+});
+
+test('#667 a conflict on a PR whose checks are red is not brought in by the run (only a PR otherwise ready)', async (t) => {
+  const g = repos({ conflict: false });
+  t.after(() => cleanup(g));
+  const { run, step, seen } = fakeRun(g, { red: true });
+  await poll(run, step, 2);
+  assert.deepEqual([pushedBranch(g) === g.head, conflictEvents(seen).length, seen.gates.length], [true, 0, 0]);
+});
+
+for (const status of ['mine', 'resolved_git']) {
+  test(`#667 after a restart whose last pr.conflict is '${status}' for the same head: nothing is done for that conflict`, async (t) => {
+    const g = repos({ conflict: false });
+    t.after(() => cleanup(g));
+    const { run, step, seen } = fakeRun(g);
+    seedFrom(run, [{ type: 'pr.conflict', step_id: 'pr_monitor', key: g.head, status, files: [], base: 'main', turns: 0 }]);
+    await poll(run, step, 3);
+    assert.deepEqual([pushedBranch(g) === g.head, developerCalls(seen), seen.gates.length, conflictEvents(seen).length], [true, 0, 0, 0]);
+  });
+}
+
+test('#667 after a restart that cut the question (last pr.conflict asked): it is asked again, with no other developer turn', async (t) => {
+  const g = repos({ conflict: true });
+  t.after(() => cleanup(g));
+  const { run, step, seen } = fakeRun(g);
+  seedFrom(run, [{ type: 'pr.conflict', step_id: 'pr_monitor', key: g.head, status: 'asked', files: ['count.txt'], base: 'main', turns: 1 }]);
+  await poll(run, step, 4);
+  assert.deepEqual([developerCalls(seen), seen.gates.length, (seen.gates[0]?.message || '').includes('count.txt')], [0, 1, true]);
 });
