@@ -628,7 +628,8 @@ async function freshIssues({ item, platform, repo, cache = null, fromPlatform = 
 const recordedIssues = (issues) => issues.map((i) => {
   const { number, url, title, updatedAt = null, fallback = null, cachedAt = null } = i;
   const labels = runLabels(i);
-  return { number, url, title, updatedAt, ...(labels.length ? { labels } : {}), ...(isLocalRef(i) ? { local: true } : {}), ...(fallback ? { fallback, cachedAt } : {}) };
+  return { number, url, title, updatedAt,
+    ...(labels.length ? { labels } : {}), ...(isLocalRef(i) ? { local: true } : {}), ...(fallback ? { fallback, cachedAt } : {}) };
 });
 
 /** #279: the label prefixes a run keeps besides `complexity:n` (its commits' type and scope). */

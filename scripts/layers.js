@@ -450,7 +450,6 @@ function frontEnginePaths(root = ROOT) {
 const MODULE_PATHS = {
   checks: [
     'engine/affected-tests.js',
-    'engine/agent-test-report.js',
     'engine/build-cache.js',
     'engine/cargo-affected.js',
     'engine/check-findings.js',
@@ -468,9 +467,7 @@ const MODULE_PATHS = {
     'engine/scenarios.js',
     'engine/server-commands.js',
     'engine/suite-command-line.js',
-    'engine/suite-counts.js',
     'engine/suite-environment.js',
-    'engine/suite-failures.js',
     'engine/suite-flaky.js',
     'engine/suite-last-green.js',
     'engine/suite-no-command.js',
@@ -503,6 +500,7 @@ const MODULE_PATHS = {
     'domains/workspace/app-root.js',
     'domains/workspace/legacy-env.js',
     'domains/workspace/worker-client.js',
+    'engine/base-ref.js',
     'engine/child-env.js',
     'engine/engine-git.js',
     'engine/machine-slot.js',
@@ -593,13 +591,20 @@ const MODULE_PATHS = {
   service: ['service/'],
   ...serviceGroupPaths(),
   shared: ['../shared/'],
+  // #714: suite evidence is parsed by both execution and read-only run analysis.
+  'test-output': [
+    'engine/agent-test-report.js',
+    'engine/output-lines.js',
+    'engine/suite-command-parts.js',
+    'engine/suite-counts.js',
+    'engine/suite-failures.js',
+  ],
   transport: ['bin/', 'control/', 'server/'],
   // #177: cli-trust.js trusts the workspace's own folders (its layout): a workspace rule, not a platform one
   workspace: ['domains/account/', 'domains/cli/cli-trust.js', 'domains/session/'],
-  // #177: the git runner, the base ref, the closing trailer and the run's owner are what worktrees build on
+  // #177: the git runner, the closing trailer and the run's owner are what worktrees build on
   worktree: [
     'domains/run/run-owner.js',
-    'engine/base-ref.js',
     'engine/closing-trailer.js',
     'engine/git-exec.js',
     'engine/pr-review.js',

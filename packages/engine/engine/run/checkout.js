@@ -43,6 +43,13 @@ const {
   syncWithBase,
 } = require('../worktree');
 const capabilities = require('../capabilities');
+
+function keepResumedBase(info, previous) {
+  if ((info.reused || (previous?.branch && info.ref === previous.branch)) && previous?.baseCommit) {
+    info.baseRef = previous.baseRef;
+    info.baseCommit = previous.baseCommit;
+  }
+}
 const checkStep = require('../check-step');
 const { foundChecks } = require('../check-tools');
 const depsCache = require('../deps-cache');
@@ -232,6 +239,7 @@ const methods = {
       this.logRepoCommands(repo);
       return;
     }
+    keepResumedBase(info, prev);
     this.worktree = info;
     this.ctx.worktree_dir = info.workDir;
     // #202: on the previous run's branch, whose WIP commit (saveWork) holds what that attempt left
@@ -245,6 +253,7 @@ const methods = {
     const how = info.reused ? 'reusing' : info.recreated ? 'recreated' : 'created';
     this.emitEvent('worktree.ready', {
       dir: info.dir, work_dir: info.workDir, repo: info.repo, base: info.base, ref: info.ref, commit: info.commit, reused: info.reused, recreated: info.recreated, ...(info.fork ? { fork: true } : {}),
+      base_ref: info.baseRef, base_commit: info.baseCommit, remote, parent_branch: parentBranch,
     });
     log('info', `worktree: ${how} ${info.dir} at ${info.ref || 'its branch'} (${String(info.commit || '').slice(0, 8)})`);
     this.logRepoCommands(info.workDir);
@@ -780,6 +789,7 @@ const methods = {
     if (sync.blocked) {
       this.emitEvent('log', { level: 'error', kind: 'base_sync', step_id: step.id, message: `${step.id}: ${sync.blocked}` });
     } else if (sync.moved) {
+      this.emitEvent('worktree.rebased', { base_ref: sync.base, base_commit: sync.base_commit, commit: sync.to });
       this.emitEvent('log', { level: 'info', kind: 'base_sync', step_id: step.id, message: `${step.id}: brought ${wt.base} (${tip}) into the branch: ${sync.count} commit(s)${list}` });
       const note = sync.merged
         ? `Before the ${step.id} round the orchestrator merged ${wt.base} (${tip}), which had moved, into the branch: it got ${sync.count} commit(s)${list}. Your earlier commits and merges are kept.`

@@ -133,13 +133,23 @@ function readEvents(file) {
 
 // The first line of events.jsonl (workflow.started) without reading a large file.
 function firstEvent(file) {
+  let fd;
   try {
-    const fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(64 * 1024);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    fs.closeSync(fd);
-    return JSON.parse(buf.toString('utf8', 0, n).split('\n')[0]);
-  } catch { return null; }
+    fd = fs.openSync(file, 'r');
+    const chunks = [];
+    while (true) {
+      const buf = Buffer.allocUnsafe(64 * 1024);
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (!n) break;
+      const bytes = buf.subarray(0, n);
+      const end = bytes.indexOf(10);
+      chunks.push(end < 0 ? bytes : bytes.subarray(0, end));
+      if (end >= 0) break;
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch { return null; } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 const TOKEN_KEYS = ['input', 'output', 'cache_read', 'cache_write', 'reasoning'];
@@ -610,6 +620,7 @@ function runEvents(runDir, { activity = false } = {}) {
 
 module.exports = {
   findRun,
+  firstEvent,
   indexRun,
   kindOf,
   listRuns,
