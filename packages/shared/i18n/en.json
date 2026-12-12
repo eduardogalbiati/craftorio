@@ -4328,6 +4328,8 @@
   "gate_panel.cancel_request": "Cancel",
   "gate_panel.your_turn": "Your turn",
 
+  "onboarding.next_steps_release_checks": "Run the project’s checks before publishing a version.",
+  "onboarding.next_steps_schedule_refactors": "Schedule refactoring",
   "project_grades.activity_close": "Close or finish {pulls}.",
   "project_grades.activity_few": { "one": "Only {count} pull request closed in the last {days} days; {needed} are needed.", "other": "Only {count} pull requests closed in the last {days} days; {needed} are needed." },
   "project_grades.activity_median": "Half the pull requests close within {time}",
