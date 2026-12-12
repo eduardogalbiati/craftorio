@@ -15,6 +15,7 @@ const { projectBaseBranchNow, readProject } = require('../../domains/project');
 const { startStep } = require('@craftorio/shared/run-progress-model');
 const sessionCache = require('@craftorio/shared/session-cache');
 const { issueKeyOf } = require('@craftorio/shared/roadmap-model');
+const { sameWork } = require('../../engine/work-item');
 const supervisor = require('../../domains/supervisor/supervisor');
 const { gitOut } = require('../common');
 
@@ -260,13 +261,14 @@ module.exports = (ctx) => {
   // its kept-work question (keptWorkQuestion), or null (#112: starting the same issues again would
   // redo that work; resuming that run keeps it).
   function keptWorkForIssues(issues) {
-    // #207: by issue key: a run of the local L-17 kept no work for the platform's #17
-    const keys = new Set((issues || []).filter((i) => i != null && i !== '').map((i) => issueKeyOf(i)).filter(Boolean));
-    if (!keys.size || !ctx.ws) return null;
+    // #207: by issue key: a run of the local L-17 kept no work for the platform's #17; #699: and by
+    // repository (sameWork): a run of another repository's #17 kept no work for this one
+    const wanted = (issues || []).filter((i) => i != null && i !== '' && issueKeyOf(i));
+    if (!wanted.length || !ctx.ws) return null;
     // a run recorded before #207 names its local issue { number, url: '' }: marked first (run-lists.js withLocalIssues)
     const refsOf = (r) => (ctx.withLocalRunIssues ? ctx.withLocalRunIssues(r, r.projectId) : r).issues || [];
     const ended = runs.listRuns(ctx.ws.runs)
-      .filter((r) => r.status !== 'running' && !ctx.runAlive(r.runId) && refsOf(r).some((i) => keys.has(issueKeyOf(i))))
+      .filter((r) => r.status !== 'running' && !ctx.runAlive(r.runId) && refsOf(r).some((i) => wanted.some((w) => sameWork(w, i))))
       .sort((a, b) => String(b.runId).localeCompare(String(a.runId)));
     for (const r of ended) {
       const work = runWorktreeWork(r.runId);
