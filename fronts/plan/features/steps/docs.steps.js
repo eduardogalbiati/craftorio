@@ -324,8 +324,21 @@ const barButton = (page, name) => (BAR_SECONDARY[name]
   ? editor(page).getByTestId(BAR_SECONDARY[name])
   : nextStepBar(page).getByRole('button', { name, exact: true }));
 
-When(/^I choose "([^"]*)" in the next step bar(, and the reviewer starts reading)?$/, async ({ e2e }, name, reading) => {
+// #568 "in the editor's ⋯ menu": a quiet action of the ⋯ (docs-more-menu, its items in docs-more-items, e.g. "Approve
+// without writing now"): the menu is opened, the item chosen by its name; what follows is checked by the next steps
+When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and the reviewer starts reading)?$/, async ({ e2e }, name, where, reading) => {
   const page = e2e.window;
+  if (where !== 'in the next step bar') {
+    const menu = editor(page).getByTestId('docs-more-menu');
+    await expect(menu).toBeVisible({ timeout: RUN_TIMEOUT });
+    if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+    const items = page.getByTestId('docs-more-items');
+    const entry = items.getByRole('menuitem', { name, exact: true }).or(items.getByRole('button', { name, exact: true })).first();
+    await expect(entry).toBeEnabled({ timeout: RUN_TIMEOUT });
+    await entry.click();
+    await expect(menu).toHaveAttribute('aria-expanded', 'false', { timeout: RUN_TIMEOUT });
+    return;
+  }
   const button = barButton(page, name);
   await expect(button).toHaveAccessibleName(name, { timeout: TURN_TIMEOUT });
   await expect(button).toBeEnabled();
@@ -361,8 +374,16 @@ When('I choose {string} at the approval gate', async ({ e2e }, label) => {
   await expect(gate).toBeEnabled({ timeout: TURN_TIMEOUT });
   await expect(gate).toHaveAccessibleName(action, { timeout: TURN_TIMEOUT });
   if (listed) await recordSignoffCreating(e2e.window); // #376 the creating line is read from the click on
+  await recordNextDraft(e2e.window);
   await gate.click();
 });
+
+// #568 approving starts the next document's writer: its "first draft" moment is recorded from the approve on (a quick
+// simulated draft is still read), an earlier document's first draft forgotten
+async function recordNextDraft(page) {
+  await recordRunMoments(page);
+  await page.evaluate(() => { delete window.e2eDocsRunMoments['first-draft']; });
+}
 
 Then('the document is shown as {string}', async ({ e2e }, status) => {
   await expect(editor(e2e.window).getByTestId('doc-status')).toContainText(status, { timeout: RUN_TIMEOUT });
@@ -507,6 +528,10 @@ When('I reach the document\'s primary action with Tab and press Enter', async ({
     return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || (!!s.boxShadow && s.boxShadow !== 'none');
   });
   expect(ring, 'the focus on the main button is visible').toBe(true);
+  // #568 the plan's approve from the keyboard: the creating line is read from the Enter on (as from the click), and the
+  // next document's first draft after an approve
+  if (await editor(page).getByTestId('signoff-preview').getByTestId('signoff-issue').count()) await recordSignoffCreating(page);
+  await recordNextDraft(page);
   await page.keyboard.press('Enter');
 });
 
@@ -561,6 +586,32 @@ When('I open the document {string} waiting for me in "What needs you" on Home', 
 // agent-providers.steps.js passes mockSequences to window.api.startRun. No other way reaches a failed review today.
 Given('the simulated reviewer fails the next document\'s review', async ({ e2e }) => {
   await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { review: 2 } }; });
+});
+
+// #568 the plan's issues that cannot be created, in simulation: through the same seam, write-doc's file_issues answers
+// its first turn as the issue filer does when gh is signed out (no issue filed, none already there, gh's words as the
+// reason: workflows/write-doc.yaml, #569), then its usual simulated answer (the "Try again"). Assumes the developer adds
+// mockSequences.answers: { <step>: [<answer>, ...] } to the simulated provider (providers.js / mock-plan.js): the n-th
+// turn of that step answers the n-th answer given, the usual mock answer past the end.
+const GH_SIGNED_OUT = 'gh issue create failed: To get started with GitHub CLI, please run:  gh auth login';
+Given('the GitHub CLI is signed out the first time the next plan\'s issues are created', async ({ e2e }) => {
+  await e2e.window.evaluate((reason) => {
+    window.e2eDocsMockSequences = { answers: { file_issues: [{ filed: [], existing: [], reason, summary: 'No issue was created (simulated).' }] } };
+  }, GH_SIGNED_OUT);
+});
+
+// #568 the issues not created: the plan's screen says why in plain words and what to do (data-testid="signoff-failed",
+// role alert, inside the editor), never gh's raw message on the screen, and shows no done state; the main button is
+// read by "the document's primary action reads "Try again""
+Then('the sign-off says why no issue was created, {string}, and what to do, {string}', async ({ e2e }, why, todo) => {
+  const page = e2e.window;
+  const failed = editor(page).getByTestId('signoff-failed');
+  await expect(failed).toBeVisible({ timeout: TURN_TIMEOUT });
+  await expect(failed).toHaveAttribute('role', 'alert');
+  await expect(failed).toContainText(why, { ignoreCase: true });
+  await expect(failed).toContainText(todo, { ignoreCase: true });
+  await expect(editor(page).getByText('To get started with GitHub CLI').filter({ visible: true }), 'gh\'s raw words are not on the screen').toHaveCount(0);
+  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
 });
 
 // #264 the editor's head names the folder the document really is in (the project's documents folder,
@@ -1290,9 +1341,11 @@ const FILTERS = { All: 'all', 'Needs you': 'you', 'In progress': 'running', Ship
 const countIn = async (locator) => Number(((await locator.textContent()) || '').match(/\d+/)?.[0]);
 const centreX = (b) => b.x + b.width / 2;
 
-// #333 ", and offers to start with an interview or to write directly, the interview chosen": the intent's two ways to
-// start (frame C7a), radios, the interview preselected (recommended)
-Then(/^the New item composer sits on top of the list with the start choices "([^"]*)", "([^"]*)" chosen, and its "([^"]*)" button disabled with no idea(, and offers to start with an interview or to write directly, the interview chosen)?$/, async ({ e2e }, choices, chosen, start, how) => {
+// #333 ", and offers to start with an interview or to write directly, the interview chosen" (frame C7a) became, with
+// #568 (proposal, open question 4), ', and writes directly, the interview under "More options"': no way to start is
+// shown to choose; the composer's "More options" (docs-new-more, aria-expanded) holds the interview's radio
+// (docs-new-how-interview), not chosen; the menu is closed again (the list's baseline is taken after this step)
+Then(/^the New item composer sits on top of the list with the start choices "([^"]*)", "([^"]*)" chosen, and its "([^"]*)" button disabled with no idea(?:, and writes directly, the interview under "([^"]*)")?$/, async ({ e2e }, choices, chosen, start, more) => {
   const page = e2e.window;
   const c = composer(page);
   await expect(c).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -1316,14 +1369,19 @@ Then(/^the New item composer sits on top of the list with the start choices "([^
   const button = c.getByTestId('docs-new-start');
   await expect(button).toHaveAccessibleName(start);
   await expect(button).toBeDisabled();
-  if (!how) return;
-  const [talk, direct] = [HOW.interview, HOW.direct].map((id) => c.getByTestId(id));
-  for (const radio of [talk, direct]) {
-    await expect(radio).toBeVisible();
-    await expect(radio).toHaveAttribute('role', 'radio');
-  }
-  await expect(talk, 'the interview is preselected').toHaveAttribute('aria-checked', 'true');
-  await expect(direct).toHaveAttribute('aria-checked', 'false');
+  if (!more) return;
+  const talk = c.getByTestId(HOW.interview);
+  await expect(talk, 'the interview is not offered on the composer itself').toBeHidden();
+  const toggle = c.getByTestId(NEW_ITEM_MORE);
+  await expect(toggle).toHaveAccessibleName(more);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(talk).toBeVisible();
+  await expect(talk).toHaveAttribute('role', 'radio');
+  await expect(talk, 'the interview is not chosen: the new item writes directly').toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
 When('I type the idea {string} in the New item composer', async ({ e2e }, idea) => {
@@ -1998,11 +2056,13 @@ Then('the sign-off\'s row {int} says {string}, naming the repository {string}', 
 
 // a choice of the sign-off: a roadmap stage before the accept (then it is the chosen one), or a button of the done
 // state after it ("Put on the roadmap", "Open the Roadmap")
+// #568 "K" in a done state's button ("Put in stage K of the Roadmap") is the stage its done state named
 When('I choose {string} at the sign-off', async ({ e2e }, name) => {
   const page = e2e.window;
   const done = signoffDone(page);
   if (await done.isVisible()) {
-    await done.getByRole('button', { name, exact: true }).or(done.getByRole('link', { name, exact: true })).first().click();
+    const label = stageNamed(name, e2e.signoffStage);
+    await done.getByRole('button', { name: label, exact: typeof label === 'string' }).or(done.getByRole('link', { name: label, exact: typeof label === 'string' })).first().click();
     return;
   }
   const group = signoffPreview(page).getByTestId('signoff-stage');
@@ -2027,7 +2087,14 @@ Then('the sign-off shows the issues created, each with its number, and the link 
   await expect(epic).toContainText(/#\d+/);
 });
 
+// a done state's control named with "K": the stage's number when it is known, else any number (a pattern)
+const stageNamed = (name, k) => (!/\bK\b/.test(name) ? name
+  : k ? name.replace(/\bK\b/g, String(k))
+    : new RegExp(`^\\s*${escapeRe(name).replace(/\bK\b/g, '(\\d+)')}\\s*$`));
+
 // "K" in the line is the roadmap stage's number, kept for the Roadmap
+// #568 "K" in the offered button too ("Put in stage K of the Roadmap", the Roadmap step's button names the stage): read
+// from the button when the line has none; once known, every later "K" (the line "In stage K of the Roadmap") is the same
 Then('the sign-off\'s done state says {string} and offers {string}', async ({ e2e }, line, action) => {
   const done = signoffDone(e2e.window);
   // #376 "N" is the number of issues the sign-off listed ("Plan accepted · N issues created")
@@ -2035,8 +2102,16 @@ Then('the sign-off\'s done state says {string} and offers {string}', async ({ e2
   const pattern = new RegExp(escapeRe(counted).replace(/\bK\b/g, '(\\d+)'), 'i');
   await expect(done).toContainText(pattern, { timeout: RUN_TIMEOUT });
   const k = ((await done.textContent()) || '').match(pattern)?.[1];
+  if (k && e2e.signoffStage) expect(Number(k), 'the done state names the stage its button named').toBe(e2e.signoffStage);
   if (k) e2e.signoffStage = Number(k);
-  await expect(done.getByRole('button', { name: action, exact: true }).or(done.getByRole('link', { name: action, exact: true })).first()).toBeEnabled();
+  const label = stageNamed(action, e2e.signoffStage);
+  const exact = typeof label === 'string';
+  const control = done.getByRole('button', { name: label, exact }).or(done.getByRole('link', { name: label, exact })).first();
+  await expect(control).toBeEnabled();
+  if (!exact) {
+    const named = await control.evaluate((el) => el.getAttribute('aria-label') || el.textContent || '');
+    e2e.signoffStage = Number(named.match(new RegExp(escapeRe(action).replace(/\bK\b/g, '(\\d+)')))?.[1]) || e2e.signoffStage;
+  }
 });
 
 Then('stage K of the roadmap holds the issues created', async ({ e2e }) => {
@@ -2243,7 +2318,10 @@ Then(/^my waiting requests (hold|no longer hold) "([^"]*)"(?: on the section "([
 // run recorded that moment; never "The writer is working" alone (#320)
 // #566 ', with no main button meanwhile, the screen saying "…"': no docs-next-step was shown with the moment, and the
 // moment's line (or the bar's status) said the words and about how long ("~2 min", "4 min", "30 s")
-Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time and (?:the usual time of past runs, (\d+) min|no usual time, no past run having recorded it)(?:, with no main button meanwhile, the screen saying "([^"]*)")?$/, async ({ e2e }, name, usual, said) => {
+// #568 the usual time may be left out of the phrase ("with its elapsed time, with no main button meanwhile, …"): the
+// next document's first draft right after an approve, whose usual time depends on the runs the walk itself left; the
+// "about how long" is then not checked either (it is the usual time)
+Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time(?: and (?:the usual time of past runs, (\d+) min|(no usual time), no past run having recorded it))?(?:, with no main button meanwhile, the screen saying "([^"]*)")?$/, async ({ e2e }, name, usual, noUsual, said) => {
   const id = MOMENTS[name];
   expect(id, `"${name}" is a moment of the writer's run`).toBeTruthy();
   const page = e2e.window;
@@ -2253,13 +2331,13 @@ Then(/^the writer's run shows the moment "([^"]*)" with its elapsed time and (?:
     const rec = await seenMoment(page, id);
     return !!rec && /\d/.test(rec.elapsed) && (!usualRe || usualRe.test(rec.usual));
   }, { timeout: TURN_TIMEOUT, message: `the moment "${name}" is shown with its elapsed time${usual ? ` and its usual ${usual} min` : ''}` }).toBe(true);
-  if (!usualRe) expect((await seenMoment(page, id)).usual, `no usual time for "${name}"`).toBe('');
+  if (noUsual) expect((await seenMoment(page, id)).usual, `no usual time for "${name}"`).toBe('');
   if (!said) return;
   const rec = await seenMoment(page, id);
   expect(rec.main, `no main button while "${name}"`).toBe(false);
   const lines = rec.said.join(' | ');
   expect(lines.toLowerCase(), `the screen says "${said}" while "${name}"`).toContain(said.toLowerCase());
-  expect(lines, `the screen says about how long "${name}" takes`).toMatch(/~\s*\d|\d+\s*(min|s)\b/);
+  if (usual) expect(lines, `the screen says about how long "${name}" takes`).toMatch(/~\s*\d|\d+\s*(min|s)\b/);
 });
 
 // Past write-doc runs of the demo project, as the engine records them (events.jsonl and summary.json in the
@@ -2353,8 +2431,20 @@ const INTERVIEW_PAGE_ACTIONS = {
 };
 
 // a click only when the way to start is not chosen yet (the composer keeps its choices between items)
+// #568 writing directly is the default with no radio of its own on the composer: nothing to click unless the interview
+// was chosen; the interview's radio is under the composer's "More options" (opened first when it is closed)
+const NEW_ITEM_MORE = 'docs-new-more';
 async function chooseHow(c, how) {
   const radio = c.getByTestId(how === 'write directly' ? HOW.direct : HOW.interview);
+  if (how === 'write directly' && !(await radio.isVisible())) {
+    const talk = c.getByTestId(HOW.interview);
+    if ((await talk.count()) === 0 || (await talk.getAttribute('aria-checked')) !== 'true') return;
+  }
+  if (!(await radio.isVisible())) {
+    const more = c.getByTestId(NEW_ITEM_MORE);
+    await expect(more).toBeVisible({ timeout: RUN_TIMEOUT });
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  }
   await expect(radio).toBeVisible({ timeout: RUN_TIMEOUT });
   if ((await radio.getAttribute('aria-checked')) !== 'true') await radio.click();
   await expect(radio).toHaveAttribute('aria-checked', 'true');

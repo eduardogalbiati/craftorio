@@ -213,9 +213,9 @@ test('#319 the old New item side panel and its header button are gone', async ()
   assert.equal(typeof app.run('DocsPanels.newItemPanel'), 'undefined', 'DocsPanels.newItemPanel still exists');
 });
 
-test('#319 "Escrever o intent" is disabled without an idea and enabled once one is typed', async () => {
+test('#319 "Escrever a intenção" is disabled without an idea and enabled once one is typed', async () => {
   const app = await documents();
-  assert.equal(liveText(app, 'docs-new-start'), 'Escrever o intent');
+  assert.equal(liveText(app, 'docs-new-start'), 'Escrever a intenção'); // #568 no English word in the pt-BR screen
   assert.equal(app.el('#docs-new-start').disabled, true, 'enabled with no idea');
   await type(app, 'docs-new-idea', IDEA);
   assert.equal(app.el('#docs-new-start').disabled, false, 'still disabled with an idea');

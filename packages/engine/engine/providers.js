@@ -783,9 +783,15 @@ const MOCK_CITY_PLAN = {
 
 // A schema's mock answer; its `city_plan` (#372) is mockSequences.city_plan[visit - 1] (the last
 // one repeats), else MOCK_CITY_PLAN; a plan's draft and filed issues come from mock-plan.js (#331)
+// #568 mockSequences.answers: { <step>: [answer, ...] }: that step's n-th visit answers the n-th answer given, the
+// usual mock answer past the end (an E2E's issue filer that fails once: the GitHub CLI signed out)
 function mockAnswer(h) {
+  const step = String(h.stepId ?? '').split(':')[0];
+  const given = h.sequences?.answers?.[step];
+  const n = h.visit || h.call || 1;
+  if (Array.isArray(given) && n <= given.length) return structuredClone(given[n - 1]);
   // #79: the E2E hook of a CI step that opened no pull request (simulation.e2eCiNoPr)
-  const noPr = String(h.stepId ?? '').split(':')[0] === 'ci' && h.schema?.properties?.pr_url ? e2eCiNoPr() : null;
+  const noPr = step === 'ci' && h.schema?.properties?.pr_url ? e2eCiNoPr() : null;
   if (noPr) return noPr;
   const out = mockValue(h.schema, '', h);
   applyMockPlan(out, h.prompt);

@@ -97,8 +97,11 @@
   // #566 the ⋯ menu is always there, with the quiet actions: Compare versions (`versions`: the changes by request, also
   // while the plan's sign-off takes the document's place), Pause this document (`pause`: a run writes it), Details
   // (`details`: a gate to approve, its details), View the original (`more`: a translation shown)
-  function moreItems({ more, pause, details, versions }) {
+  // #568 `approveOnly` (its label: "Approve the intention without writing the spec now"), first: approves and writes
+  // nothing next; its accessible name is the short "Approve without writing now" (the same act for the intent and the spec)
+  function moreItems({ more, pause, details, versions, approveOnly = null }) {
     const list = [];
+    if (approveOnly) list.push({ id: 'approve-only', testid: 'docs-approve-only', attrs: `data-docs-approve-only aria-label="${esc(t('docs.approve_only'))}"`, label: approveOnly });
     if (versions) list.push({ id: 'versions', testid: 'docs-more-versions', attrs: 'data-docs-versions', label: t('docs.compare_versions') });
     if (pause) list.push({ id: 'pause', testid: 'docs-pause', attrs: 'data-docs-stop', label: t('docs.pause_document') });
     if (details) list.push({ id: 'details', testid: 'docs-more-details', attrs: 'data-docs-details', label: t('docs.signoff_details') });
@@ -107,8 +110,8 @@
   }
   // #566 (proposal: the ⋯ at the top right of the editor's head, as in the mockup) the menu in the title bar, out of the
   // section pane, so it stays when the plan's sign-off hides the document
-  function moreMenu({ more = null, moreOpen = false, pause = false, details = false, versions = false }) {
-    const list = moreItems({ more, pause, details, versions });
+  function moreMenu({ more = null, moreOpen = false, pause = false, details = false, versions = false, approveOnly = null }) {
+    const list = moreItems({ more, pause, details, versions, approveOnly });
     const items = moreOpen ? `
           <div class="docs-more-pop" data-docs-more-pop>
             ${more ? `<p class="muted small docs-more-help">${esc(t('docs.more_help', { language: more.mine, original: more.original }))}</p>` : ''}

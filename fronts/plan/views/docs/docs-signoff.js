@@ -31,8 +31,12 @@
 // Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), feedback(o, choice), click(el), filed(o),
 // render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), request(o), resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
-// ctx: { docs, render, error, showView, refresh?, repo? } (refresh: the list read again once the issues were filed;
-// repo: the project's repository URL).
+// ctx: { docs, render, error, showView, refresh?, repo?, later? } (refresh: the list read again once the issues were filed;
+// repo: the project's repository URL; later: "Leave it for later" closes the editor).
+// #568 the done state of issues off the Roadmap is the Roadmap step: its one main button "Put in stage N of the
+// Roadmap" (N = the Roadmap's stages + 1, roadmapStage(o): docs:place-issues adds a new stage at the end) and the quiet
+// "Leave it for later"; offRoadmap(o) says that step is still to do. failedHtml(message) says why the issues were not
+// created and what to do (gh signed out in plain words, its raw message in a closed disclosure).
 // The engine side: packages/engine/fronts/plan/channels/plan-signoff.js (docs:signoff-choose, docs:plan-signoff,
 // docs:place-issues). Uses app.js globals (esc, t), DocModel and RoadmapModel; I18n and Platforms when loaded. Browser: window.DocsSignoff.
 (function (root) {
@@ -175,14 +179,32 @@
     };
   }
 
-  function done({ created, epic, stage }) {
+  // #568 `next`: the stage the issues would go to (docs:place-issues puts them in a new stage at the end), named on the
+  // Roadmap step's button ("Put in stage N of the Roadmap")
+  function done({ created, epic, stage }, next = null) {
+    const put = next ? t('docs.put_in_stage', { n: next }) : t('docs.signoff_put_on_roadmap');
     return {
       rows: (created || []).map((c) => ({ ref: `#${c.number}`, title: c.title || '', url: c.url || '' })),
       epicLabel: epic ? epicRef(epic) : '',
       epicUrl: epic?.url || '',
       where: stage ? t('docs.signoff_where', { n: stage.number }) : null,
-      action: stage ? { id: 'open-roadmap', label: t('docs.signoff_open_roadmap') } : { id: 'put-on-roadmap', label: t('docs.signoff_put_on_roadmap') },
+      action: stage ? { id: 'open-roadmap', label: t('docs.signoff_open_roadmap') } : { id: 'put-on-roadmap', label: put },
     };
+  }
+
+  // #568 the plan's issues not created: why and what to do in plain words (role alert, signoff-failed); gh signed out
+  // (the Usage screen's rule, fronts/ai/views/usage/usage.js #410) says so, gh's own words behind a closed disclosure.
+  // `said`: the message already says no issue was created (the issues_blocked gate's)
+  const GH_SIGNED_OUT = /To get started with GitHub CLI|gh auth login|not logged in/i;
+  function failedHtml(message, { said = false } = {}) {
+    const raw = String(message ?? '').trim();
+    const gh = GH_SIGNED_OUT.test(raw);
+    let why = t('docs.issues_failed', { error: raw });
+    if (gh) why = t('docs.issues_gh_signed_out');
+    else if (said) why = raw;
+    const todo = t(gh ? 'docs.issues_gh_sign_in' : 'docs.issues_failed_todo');
+    const details = gh ? `<details class="small docs-issues-failed-raw"><summary class="muted">${t('docs.signoff_details')}</summary><code>${esc(raw)}</code></details>` : '';
+    return `<div class="docs-issues-failed" role="alert" data-testid="signoff-failed"><p class="small"><b>${esc(why)}</b> ${esc(todo)}</p>${details}</div>`; // i18n-ignore
   }
 
   // #376 between the accept and the issues created: the progress and each row's state (the skipped ones keep why)
@@ -288,14 +310,19 @@
   }
 
   // the done state; a failed placement shows what was done, the error and Try again (the epic once, the stage)
-  function doneHtml(record, busy) {
-    const v = done(record.result);
+  // #568 the issues off the Roadmap: the Roadmap step, its one main button "Put in stage N of the Roadmap" (`next`) and
+  // the quiet "Leave it for later" beside it
+  function doneHtml(record, busy, next = null) {
+    const v = done(record.result, next);
     const off = busy ? ' disabled' : '';
-    const button = (a, testid) => `<button type="button" class="btn sm"${testid ? ` data-testid="${testid}"` : ''} data-docs-signoff-action="${a.id}"${off}>${esc(a.label)}</button>`; // i18n-ignore
+    const button = (a, testid, cls = 'btn sm') => `<button type="button" class="${cls}"${testid ? ` data-testid="${testid}"` : ''} data-docs-signoff-action="${a.id}"${off}>${esc(a.label)}</button>`; // i18n-ignore
     const epic = v.epicLabel ? `<span data-testid="signoff-epic"><a href="${esc(v.epicUrl || '#')}" target="_blank" rel="noreferrer">${esc(v.epicLabel)}</a></span>` : ''; // i18n-ignore
+    const place = v.action.id === 'put-on-roadmap'
+      ? `${button({ id: 'later', label: t('docs.roadmap_later') }, 'docs-roadmap-later', 'btn ghost')}${button(v.action, 'docs-put-in-stage', 'btn primary')}`
+      : button(v.action); // i18n-ignore
     const line = record.error
       ? `<span class="small error" role="alert" data-testid="signoff-error">${esc(t('docs.signoff_error', { error: record.error }))}</span>${button({ id: 'retry', label: t('docs.signoff_retry') }, 'signoff-retry')}`
-      : `<span class="muted small">· ${esc(v.where || t('docs.signoff_out'))}</span>${button(v.action)}`; // i18n-ignore
+      : `<span class="muted small">· ${esc(v.where || t('docs.signoff_out'))}</span>${place}`; // i18n-ignore
     return `
       <section class="docs-plan-signoff" data-testid="signoff-done" aria-label="${esc(t('docs.signoff_title'))}">
         <div class="docs-plan-signoff-head"><b>${t('docs.signoff_done_title', { count: v.rows.length })}</b></div>
@@ -326,12 +353,15 @@
     const shown = (o) => isPlanGate(o) || toCreate(o);
 
     // the latest sign-off of an accepted plan with no run on it (after a restart too): its done state
+    // #568 and the Roadmap, whose stages name the one the issues would go to
     function readRecord(mine) {
-      api.planSignoff(docs.projectId, mine.item, null).then((rec) => {
+      const roadmap = api.getRoadmap?.(docs.projectId).catch(() => null);
+      api.planSignoff(docs.projectId, mine.item, null).then(async (rec) => {
         if (s !== mine || !rec?.result) return;
         mine.record = rec;
         mine.runId = rec.runId || null;
-        ctx.render();
+        mine.roadmap = mine.roadmap || (await roadmap) || null;
+        if (s === mine) ctx.render();
       }).catch(() => { /* no record: nothing to show */ });
     }
     function loadRecord(o) {
@@ -388,7 +418,7 @@
 
     function html(o) {
       const st = stateOf(o);
-      if (st?.record?.result) return doneHtml(st.record, st.busy);
+      if (st?.record?.result) return doneHtml(st.record, st.busy, roadmapStage(o));
       if (st && creatingNow(o)) { // #376 accepted, the issues on their way: never an empty area
         const v = creating({ issues: issuesOf(o), language: st.language, created: st.record?.filed?.length || 0 });
         return creatingHtml(v, repoName(ctx.repo?.()));
@@ -472,9 +502,11 @@
     // the accept's feedback to the run: the issues' language chosen at sign-off (write-doc's file_issues reads it)
     const feedback = (o, choice) => (choice === 'accept' && s?.runId && s.runId === o?.runId ? `issues_language: ${s.language}` : ''); // i18n-ignore
 
-    // Open the Roadmap; Put on the roadmap (issues left out); Try again (a failed placement)
+    // Open the Roadmap; Put on the roadmap (issues left out); Try again (a failed placement); #568 Leave it for later
+    // (ctx.later: the editor closes, nothing placed; the same button when the plan is opened again)
     async function act(id) {
       if (id === 'open-roadmap') return ctx.showView('roadmap');
+      if (id === 'later') return ctx.later?.();
       const mine = s;
       if (!['put-on-roadmap', 'retry'].includes(id) || !mine?.runId || mine.busy) return undefined;
       mine.busy = true;
@@ -531,6 +563,10 @@
 
     // #331 the open plan's issues were filed at its sign-off (its done state): the editor offers no "Create the issues"
     const filed = (o) => !!(o?.doc === 'plan' && s?.item === o.item && s.record?.result?.created?.length);
+    // #568 filed and off the Roadmap: its Roadmap step is still to do
+    const offRoadmap = (o) => filed(o) && s.record.result.stage == null;
+    // #568 the stage docs:place-issues would put them in (a new one at the end: the stages + 1); null before the Roadmap is read
+    const roadmapStage = (o) => (s?.item === o?.item && s.roadmap ? g.RoadmapModel.stageCount(s.roadmap) + 1 : null);
 
     return {
       acceptLabel: (o) => current(o)?.acceptLabel || null,
@@ -541,6 +577,7 @@
       feedback,
       filed,
       html,
+      offRoadmap,
       render,
       replaces,
       request,
@@ -554,6 +591,7 @@
     defaultLanguage,
     done,
     executionMode,
+    failedHtml,
     preview,
     repoName,
     scoreBand,

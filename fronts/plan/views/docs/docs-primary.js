@@ -17,6 +17,11 @@
 // answer stays as it is, the status says so; only a question with no recommended option holds the approve until it is
 // answered. While answers or requests are on their way (o.requesting, o.sending) it waits, off. None at the merge gate (Retry, yesNoGate); a run started
 // before #366: its edit gate's Send to review. State only: the markup is DocsPanels.nextStepBar's, the clicks docs.js's.
+// #568 (same proposal) the documents joined: approving writes the next one (docs.js), "Approve … without writing … now"
+// is the ⋯ menu's (approveOnlyLabel); the plan's issues not created (the issues_blocked gate, or the run ended failed
+// while filing them: o.issuesFailed) have "Try again" as the main button; the step open on top (shownStep) is the
+// Roadmap once the plan's issues are created and the next document's once this one is approved and the next is not
+// written yet, so leaving and coming back lands on the same step.
 // Uses app.js globals (t, errMsg), DocsList, DocsPanels, DocsReview, DocsDecisions, DocsRun. Browser: window.DocsPrimary.
 (() => {
   const NEXT_DOC = { intent: 'spec', spec: 'plan' };
@@ -127,9 +132,11 @@
   // { action, label, disabled, why, status, secondary } ({ none } no main button; null: nothing at all); `items` docs:list's
   // rows (the next document may exist)
   function primaryAction(o, items) {
-    if (o.doc === 'maintain' || (o.gate && !o.gate.edit && yesNoGate(o.gate)) || atLastStage(o, items)) return null;
     const busy = isBusy(o);
     const wait = t('docs.primary_wait_request');
+    // #568 the plan's issues blocked (#569 issues_blocked, a yes/no gate): "Try again" answers it yes
+    if (o.gate?.step_id === 'issues_blocked' && yesNoGate(o.gate)) return { action: 'retry', gate: 'yes', label: t('docs.try_again'), disabled: busy, why: wait };
+    if (o.doc === 'maintain' || (o.gate && !o.gate.edit && yesNoGate(o.gate)) || atLastStage(o, items)) return null;
     // a run started before #366: its edit gate's Send to review
     if (legacyEdit(o.gate)) return { action: 'send_to_review', gate: 'send_to_review', label: t('docs.review_again'), disabled: busy, why: wait };
     if (o.gate) return gateAction(o, busy, wait);
@@ -142,6 +149,8 @@
     if (o.starting || o.runId || DocsList.runOf(it, o.doc)) return o.runId && window.DocsRun?.reviewFailed(o.events) ? failedAction(o, busy, wait) : none();
     if (!isAccepted(o)) return applyAction(o, busy, wait, false) || approveAction(o, { action: 'accept_without_run', disabled: busy, why: wait });
     const next = NEXT_DOC[o.doc];
+    // #568 the run ended failed while filing the plan's issues: the screen says why (docs.js), "Try again" files them
+    if (!next && o.issuesFailed) return { action: 'retry_issues', label: t('docs.try_again'), disabled: busy, why: wait };
     if (!next) return { action: 'issues', label: nextLabel(o.doc), disabled: busy, why: wait };
     // #566 approved, the next document there or on its way: shown only (the steps on top lead on)
     if (nextTaken(it, next)) return none(t(`docs.doc_approved_${o.doc}`));
@@ -169,6 +178,7 @@
     if (action === 'skip_review') return on.skipReview(); // #566
     if (action === 'accept_without_run') return on.accept();
     if (action === 'issues') return on.issues();
+    if (action === 'retry_issues') return on.retryIssues(); // #568
     const [verb, doc] = action.split('_');
     if (verb === 'write') return on.write(doc);
     return undefined;
@@ -214,10 +224,31 @@
   }
 
   // #566 a step on top only shows its document; the Roadmap shows the plan's issues created (the plan, its step open)
+  // #568 another step chosen there stays open (stepChosen: shownStep leads nowhere else)
   async function openStep(id, o, { docs, openDoc, renderHead }) {
     const doc = id === 'roadmap' ? 'plan' : id;
     await openDoc(o.item, doc, window.DocsList.runOf(docs.items.find((i) => i.item === o.item), doc));
-    if (id === 'roadmap' && docs.open?.item === o.item && docs.open.doc === 'plan') { docs.open.atRoadmap = true; renderHead(); }
+    if (docs.open?.item !== o.item || docs.open.doc !== doc) return;
+    if (id === 'roadmap') docs.open.atRoadmap = true; else docs.open.stepChosen = true;
+    renderHead();
+  }
+
+  // #568 the step open on top: the Roadmap once the plan's issues are created (o.atRoadmap, or its sign-off filed); the
+  // next document's once this one is approved and the next is not written nor on its way (its main button writes it);
+  // else the open document's. A step chosen on top stays (o.stepChosen)
+  function shownStep(o, it) {
+    if (o.atRoadmap) return 'roadmap';
+    if (o.stepChosen) return o.doc;
+    if (o.doc === 'plan' && o.signoffFiled) return 'roadmap';
+    const next = NEXT_DOC[o.doc];
+    return next && !o.gate && !o.runId && !o.starting && isAccepted(o) && !nextTaken(it, next) ? next : o.doc;
+  }
+
+  // #568 the ⋯ menu's "Approve … without writing … now": an intent or a spec whose main button approves it; null otherwise
+  function approveOnlyLabel(o, items) {
+    if (!NEXT_DOC[o.doc]) return null;
+    const p = primaryAction(o, items);
+    return p && !p.disabled && ['accept', 'accept_without_run'].includes(p.action) ? t(`docs.approve_only_${o.doc}`) : null;
   }
 
   window.DocsPrimary = {
@@ -225,6 +256,7 @@
     followRoadmap,
     openStep,
     acceptWithoutRun,
+    approveOnlyLabel,
     approveWarning,
     atLastStage,
     click,
@@ -234,6 +266,7 @@
     isBusy,
     nextTaken,
     primaryAction,
+    shownStep,
     signoffGate,
     stepState,
     toResolve,
