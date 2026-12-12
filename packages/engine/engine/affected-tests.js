@@ -80,6 +80,8 @@ const {
 const { globListMatcher } = require('@craftorio/shared/globs');
 // #444: the base's refs in the order of worktree.js resolveBaseRef (base-ref.js: no other module, scripts/test.js loads this file)
 const { baseRefCandidates } = require('./base-ref');
+const { cdPrefix } = require('./filtered-command');
+const { testFileOf } = require('./output-lines');
 
 const CODE = /\.(c|m)?[jt]sx?$/;
 const TEST = /\.(test|spec)\.(c|m)?[jt]sx?$/;
@@ -855,10 +857,13 @@ function affectedTests({ root, base, changed, remote = true, scope = 'affected' 
 // that already has a class keeps it. #247: a test the screen selection adds (screenTestSelection, the
 // same edges affectedTests adds to the graph's) is in the change too; without `base`, a changed
 // packages/contract/contract.json puts every screen's tests in the change.
+// #684: `command`, the suite's command: a failure named relative to the folder it `cd`s into, or without
+// its spec extension (Playwright), is read as the project's file (output-lines.js testFileOf).
 // → copies of `failures` with { class, class_reason }; never throws.
 const IN_CHANGE = 'in the change';
 const OUTSIDE_CHANGE = 'outside the change';
-function classifyFailures({ root, changed, failures = [], base = null, remote = true } = {}) {
+/** @param {{ root?: string, changed?: string[] | null, failures?: any[], base?: string | null, remote?: boolean, command?: string | null }} [opts] */
+function classifyFailures({ root, changed, failures = [], base = null, remote = true, command = null } = {}) {
   const inChange = (f, reason) => ({ ...f, class: IN_CHANGE, class_reason: reason });
   const all = (reason) => failures.map((f) => (f.class ? f : inChange(f, reason)));
   if (!failures.some((f) => !f.class)) return failures;
@@ -875,7 +880,7 @@ function classifyFailures({ root, changed, failures = [], base = null, remote = 
   return failures.map((f) => {
     if (f.class) return f;
     if (!f.file) return inChange(f, 'cannot tell: the failure names no test file');
-    const file = slash(path.isAbsolute(f.file) ? path.relative(root, f.file) : f.file);
+    const file = slash(testFileOf(slash(path.isAbsolute(f.file) ? path.relative(root, f.file) : f.file), root, cdPrefix(command)?.dir));
     const r = from.get(file);
     if (r) return inChange(f, r.seed === file ? 'the test file is changed' : reasonOf(r, file));
     if (screens.has(file)) return inChange(f, screens.get(file));
