@@ -9,8 +9,9 @@
 const fs = require('fs');
 const path = require('path');
 
-// the text without ANSI colour codes
-const clean = (s) => String(s || '').replace(/\x1b\[[0-9;]*m/g, '');
+// the text without ANSI colour codes, nor (#688) the other terminal sequences a reporter writes (cursor
+// moves, line erases, hidden cursor: `\x1b[2K`, `\x1b[1A`, `\x1b[?25l`)
+const clean = (s) => String(s || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
 
 // 'C:\\x\\test\\a.test.js:12:3' / 'file:///x/a.test.js:12:3' → the file, relative to cwd when inside it
 function fileOf(loc, cwd) {

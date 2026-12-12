@@ -1,6 +1,6 @@
 // @ts-check
 // The failing tests of a suite's output (`parseFailures`, split out of suite-step.js for #109): the
-// agent reporter's JSON (#219), else the runners' text formats (node:test spec and TAP, Jest, pytest,
+// agent reporter's JSON (#219), else the runners' text formats (node:test spec and TAP, Jest, Vitest (#688), pytest,
 // go test, cargo test, dotnet test, Maven, Playwright) as { test, file, error } (the error's first
 // ERROR_LINES lines), at most MAX_FAILURES, deduplicated. `sameTest` matches two failures by name and
 // file basename (an empty file matches any), and by test binary when both have one. cargo test
@@ -113,6 +113,15 @@ function parseFailures(text, { cwd } = {}) {
     if (f) { jestFile = f[1]; continue; }
     const t = /^\s*● (.+)$/.exec(lines[i]);
     if (t && jestFile && !/Console$/.test(t[1])) add(t[1], jestFile, firstLines(lines.slice(i + 1, i + 6)));
+  }
+  // Vitest (#688): " FAIL  <file> > Suite > test" then the error ("AssertionError: expected …"); Jest's
+  // "FAIL <file>" above takes the file but Vitest writes no "● " line
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*FAIL\s+(\S+\.\w+) > (.+)$/.exec(lines[i]);
+    if (!m) continue;
+    const err = [];
+    for (let j = i + 1; j < lines.length && !/^\s*(FAIL\s|⎯)/.test(lines[j]); j++) err.push(lines[j]);
+    add(m[2].trim(), fileOf(m[1], cwd), firstLines(err));
   }
   // pytest: "FAILED tests/test_x.py::test_name - AssertionError: ..."
   for (const l of lines) {
