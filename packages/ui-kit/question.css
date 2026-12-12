@@ -252,7 +252,7 @@
 .question-history { --face-size: 40px; --face-gap: 12px; }
 .question-history .question-oracle-col > .question-balloons {
   grid-column: 1 / -1; padding: 2px 2px 3px calc(var(--face-size) + var(--face-gap)); margin: 0;
-  max-height: min(216px, 29vh); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain;
+  max-height: min(216px, 29vh); overflow-y: auto; overscroll-behavior: contain;
 }
 .question-history .question-balloons > * { flex-shrink: 0; }
 .question-history .question-balloon > .question-oracle {

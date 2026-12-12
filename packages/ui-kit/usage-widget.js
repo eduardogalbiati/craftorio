@@ -134,8 +134,7 @@ function renderUsageWidget() {
   const m = u.totals?.month || {};
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
-  $('#usage-widget-text').textContent = costInTokens() ? fmtTokCost(ioTok(m.tokens))
-    : t('usage_widget.tokens_cost', { total: I18n.formatTokens(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox) });
+  $('#usage-widget-text').textContent = fmtCostOf(ioTok(m.tokens), m.costUsd, m.costApprox);
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
   const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };

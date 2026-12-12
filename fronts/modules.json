@@ -1161,6 +1161,7 @@
       "tests": "fronts/build/test/run",
       "namespaces": [
         "arena",
+        "gate_panel",
         "phone_page",
         "pr_card",
         "run",
@@ -1182,6 +1183,7 @@
       "globals": [],
       "channels": [
         "addSecurityReviewFinding",
+        "askOracleQuestion",
         "askRunPrFix",
         "askSupervisorChat",
         "cancelChatTurn",
