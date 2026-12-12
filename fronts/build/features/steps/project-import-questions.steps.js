@@ -1,26 +1,38 @@
 // Steps of the-questions.feature and all-right.feature in fronts/build/features/project-wizard/import/ (#607, acceptance
-// tests written before the code): the import's questions, "All right?" and the project made active. The design:
+// tests written before the code): the import's questions, its end and the project made active. The design:
 // craftorio-docs assets/issues/project-import/ (mockup.html, layout.md). Reused from other step files: choosing the
 // project, the reading and "What I understood" (project-import.steps.js), the local repositories (onboarding.steps.js),
 // the Projects screen's cards (projects.steps.js), the project page's Next steps card (onboarding.steps.js).
 // The repositories of "a local git repository of {string}" are features/support/import-repositories.js's.
 //
+// #720: every question of the rules that exists for the project has its own screen, in the rules' order (tasks,
+// changes, test_environment | delivery, production_branch, work_branch, when_release, promote, release_candidate,
+// release, publisher, test_order, ask_first, push, ai_merge), then tests_where when it exists; no fact skips one. There
+// is no "All right?" review any more: the end (data-screen still "summary") shows only what was left unanswered, if
+// anything, and Activate.
+//
 // What the screens expose (the renderer's contract for these steps), roles and data-testid only:
-//   project-import            data-screen = the question's id in packages/shared/import-rules-data.js (changes |
-//                             test_environment | delivery | when_release | ai_merge), tests_where, or summary
+//   project-import            data-screen = the question's id in packages/shared/import-rules-data.js, tests_where, or
+//                             summary (the end)
 //   a question                the kit's question component (packages/ui-kit/question.js): question-option (role=radio,
-//                             named by its label, aria-checked), question-recommended, question-main, question-pick >
-//                             question-pick-filter and question-pick-item[data-value], question-warning,
-//                             question-balloon[data-kind], question-open, question-ready; the recommended option, or the
-//                             person's own answer, already marked
-//   summary                   import-summary-line[data-key=<question id | tests_where | test_command | …>] with
-//                             import-summary-value, import-summary-reason (what the import filled in) and
-//                             import-summary-change (opens the question; its main button comes back to the summary);
-//                             import-summary-cost; import-activate
+//                             named by its label, a branch question's options by the branch, aria-checked),
+//                             question-recommended, question-main, question-pick > question-pick-filter and
+//                             question-pick-item[data-value], question-warning, question-balloon[data-kind],
+//                             question-open, question-ready, question-note; the recommended option, or the person's own
+//                             answer, already marked
+//                             #720: question-proof, visible with the recommended option: what the reading saw and where
+//                             (its text holds where, as import-fact-where says it: "git log", "git branch", a file),
+//                             data-from="reading", or data-from="correction" when it comes from a correction made on
+//                             "What I understood" (then the recommended mark never says the catalog's read_mark, "What
+//                             I read" / "Foi o que li")
+//   the end (summary)         #720: no import-summary-line (no review); import-unanswered, one per question left
+//                             unanswered (none when everything was answered); import-activate
 //   a project's card          project-questions, on an active project that never went through the questions
 // What was saved is read back through the app's own window.api.listProjects().
 // No step calls a model: the app runs with CRAFTORIO_SIMULATION_ONLY=1 (features/support/app.js).
 
+const fs = require('fs');
+const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { importRepository } = require('../../../../features/support/import-repositories');
@@ -28,20 +40,16 @@ const { importRepository } = require('../../../../features/support/import-reposi
 const LOAD_TIMEOUT = 30000;
 // a question waits for the readings it needs (#599)
 const READING_TIMEOUT = 90000;
-const MAX_QUESTIONS = 8;
+// #720: every question of the rules has its own screen (15 of them, tests_where too)
+const MAX_QUESTIONS = 20;
 const MAX_TABS = 60;
 // a card with a title and one line (layout.md, section 6), and the tolerance for a window's scaling
 const CARD_HEIGHT = 80;
 const PIXEL = 1;
 
-// the lines of "All right?" as the scenarios say them
-const LINES = {
-  'alone or in a team': 'changes',
-  "the AI's merge": 'ai_merge',
-  'the test command': 'test_command',
-  'the test environment': 'test_environment',
-  'where the tests run': 'tests_where',
-};
+// #720: "What I read" in every catalog: the recommended mark of what the reading saw, never of a correction
+const I18N_DIR = path.join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'i18n');
+const READ_MARKS = ['en', 'pt-BR'].map((code) => JSON.parse(fs.readFileSync(path.join(I18N_DIR, `${code}.json`), 'utf8'))['project_import.read_mark']);
 // the option whose words the design does not fix yet, by its id
 const OPTION_IDS = { 'on the pull request': 'ci' };
 
@@ -55,18 +63,31 @@ const option = (page, label) => (OPTION_IDS[label]
   ? screen(page).locator(`[data-testid="question-option"][data-option-id="${OPTION_IDS[label]}"]`)
   : screen(page).getByRole('radio', { name: label, exact: true }));
 
-function summaryLine(page, words) {
-  const key = LINES[words];
-  if (!key) throw new Error(`unknown line "${words}" of "All right?": one of ${Object.keys(LINES).join(', ')}`);
-  return screen(page).locator(`[data-testid="import-summary-line"][data-key="${key}"]`);
+const proof = (page) => visible(screen(page).getByTestId('question-proof')).first();
+
+// #720: the question screens gone through (e2e.importAsked, in order) and, for the ones gone on with the recommended
+// answer, the proof shown with it (e2e.importProofs[<question>], '' when none was shown)
+async function noteAsked(e2e, from) {
+  const page = e2e.window;
+  (e2e.importAsked ||= []).push(from);
+  if (!(await markedOption(page).getByTestId('question-recommended').count())) return;
+  const shown = await visible(screen(page).getByTestId('question-proof')).count();
+  (e2e.importProofs ||= {})[from] = shown ? (await proof(page).innerText()).trim() : '';
 }
 
-// one click on the main button, then the next screen
-async function goOn(page) {
+// one click on the main button (or, with the keyboard, Tab to the marked answer and Enter), then the next screen
+async function goOn(e2e, { keyboard = false } = {}) {
+  const page = e2e.window;
   const from = await screenName(page);
   await expect(markedOption(page), `one answer marked on "${from}"`).toHaveCount(1, { timeout: READING_TIMEOUT });
   await expect(mainButton(page)).toBeEnabled();
-  await mainButton(page).click();
+  await noteAsked(e2e, from);
+  if (keyboard) {
+    await tabTo(page, () => !!document.activeElement?.matches('[data-testid="project-import"] [data-testid="question-option"][aria-checked="true"]'), 'the marked answer');
+    await page.keyboard.press('Enter');
+  } else {
+    await mainButton(page).click();
+  }
   await expect(screen(page)).not.toHaveAttribute('data-screen', from, { timeout: LOAD_TIMEOUT });
 }
 
@@ -143,25 +164,53 @@ When('I confirm what the import understood', async ({ e2e }) => {
   await expect(screen(e2e.window)).not.toHaveAttribute('data-screen', 'understood', { timeout: LOAD_TIMEOUT });
 });
 
-Then(/^the import (recommends|shows) "([^"]*)", already marked(, and says why)?$/, async ({ e2e }, how, label, why) => {
+// "and says why": the Oracle's reason; #720 "with its proof from "<where>"": the reason and the proof of what the reading
+// saw there; "from my correction": the proof is the person's correction on "What I understood", never "What I read"
+Then(/^the import (recommends|shows) "([^"]*)", already marked(, and says why|, with its proof from "[^"]*"|, from my correction)?$/, async ({ e2e }, how, label, tail) => {
   const page = e2e.window;
   await expect(option(page, label)).toHaveAttribute('aria-checked', 'true', { timeout: READING_TIMEOUT });
   await expect(markedOption(page)).toHaveCount(1);
-  if (how === 'recommends') await expect(option(page, label).getByTestId('question-recommended')).toBeVisible();
-  if (why) await expect(visible(screen(page).locator('[data-testid="question-balloon"][data-kind="reason"]')).first()).toHaveText(/\w+\s+\w+/);
+  const mark = option(page, label).getByTestId('question-recommended');
+  if (how === 'recommends') await expect(mark).toBeVisible();
+  if (!tail) return;
+  await expect(visible(screen(page).locator('[data-testid="question-balloon"][data-kind="reason"]')).first()).toHaveText(/\w+\s+\w+/);
+  if (tail.startsWith(', with its proof')) {
+    await expect(proof(page)).toBeVisible();
+    await expect(proof(page)).toHaveAttribute('data-from', 'reading');
+    await expect(proof(page)).toContainText(tail.match(/"([^"]*)"/)[1]);
+  } else if (tail === ', from my correction') {
+    await expect(proof(page)).toBeVisible();
+    await expect(proof(page)).toHaveAttribute('data-from', 'correction');
+    for (const read of READ_MARKS) await expect(mark, `the mark of a correction is not "${read}"`).not.toContainText(read);
+  }
 });
 
-When(/^I go on with (the answer|every answer) already marked in the import$/, async ({ e2e }, how) => {
+When(/^I go on with (the answer|every answer) already marked in the import( with the keyboard only)?$/, async ({ e2e }, how, keyboard) => {
   const page = e2e.window;
-  if (how === 'the answer') { await goOn(page); return; }
-  for (let i = 0; i < MAX_QUESTIONS && (await screenName(page)) !== 'summary'; i++) await goOn(page);
+  if (how === 'the answer') { await goOn(e2e, { keyboard: !!keyboard }); return; }
+  for (let i = 0; i < MAX_QUESTIONS && (await screenName(page)) !== 'summary'; i++) await goOn(e2e, { keyboard: !!keyboard });
   await expect(screen(page)).toHaveAttribute('data-screen', 'summary');
 });
 
-When('I accept the marked answers up to the {string} import question', async ({ e2e }, question) => {
+When(/^I accept the marked answers up to the "([^"]*)" import question( with the keyboard only)?$/, async ({ e2e }, question, keyboard) => {
   const page = e2e.window;
-  for (let i = 0; i < MAX_QUESTIONS && ![question, 'summary'].includes(await screenName(page)); i++) await goOn(page);
+  for (let i = 0; i < MAX_QUESTIONS && ![question, 'summary'].includes(await screenName(page)); i++) await goOn(e2e, { keyboard: !!keyboard });
   await expect(screen(page)).toHaveAttribute('data-screen', question);
+});
+
+// #720: every question has its own screen, none skipped by a fact; the questions named in a table, one per row
+Then(/^the import (asked|did not ask) me, each on its own screen, about:$/, async ({ e2e }, how, table) => {
+  const named = table.raw().flat().map((cell) => String(cell || '').trim()).filter(Boolean);
+  const asked = e2e.importAsked || [];
+  expect(asked.length, 'the questions gone through in the import').toBeGreaterThan(0);
+  if (how === 'asked') expect(named.filter((id) => !asked.includes(id)), `not asked (asked: ${asked.join(', ')})`).toEqual([]);
+  else expect(named.filter((id) => asked.includes(id)), 'asked all the same').toEqual([]);
+});
+
+Then('every answer I went on with in the import was recommended with its proof from the reading', async ({ e2e }) => {
+  const proofs = Object.entries(e2e.importProofs || {});
+  expect(proofs.length, 'recommended answers gone on with').toBeGreaterThan(0);
+  expect(proofs.filter(([, text]) => !/\S/.test(text)).map(([id]) => id), 'recommended without its proof').toEqual([]);
 });
 
 Then('the import gives a reason mentioning {string}', async ({ e2e }, text) => {
@@ -178,6 +227,7 @@ When('I answer {string} in the import with the keyboard only', async ({ e2e }, l
   const page = e2e.window;
   await expect(option(page, label)).toBeVisible({ timeout: READING_TIMEOUT });
   const from = await screenName(page);
+  (e2e.importAsked ||= []).push(from);
   await tabTo(page, () => !!document.activeElement?.closest('[data-testid="project-import"] [data-testid="question-option"]'), 'the answers');
   const total = await options(page).count();
   const focused = () => option(page, label).evaluate((el) => el === document.activeElement);
@@ -238,41 +288,18 @@ Then("the import's answers are in the column from {int} to {int}, every card as 
   }
 });
 
-// ---- "All right?" -------------------------------------------------------------------------------------------------------
+// ---- the end ------------------------------------------------------------------------------------------------------------
 
-Then('every line of the import\'s "All right?" is filled in, with a reason for what I did not answer and what the analyses may cost', async ({ e2e }) => {
+// #720: no "All right?" review: no line to go over, no question, nothing left unanswered, only Activate
+Then('the import ends with nothing left unanswered and only the Activate button, with no "All right?" review', async ({ e2e }) => {
   const root = screen(e2e.window);
-  const lines = root.getByTestId('import-summary-line');
-  await expect(lines.first()).toBeVisible({ timeout: LOAD_TIMEOUT });
-  const read = await lines.evaluateAll((els) => els.map((el) => ({
-    key: el.getAttribute('data-key'),
-    value: (el.querySelector('[data-testid="import-summary-value"]')?.textContent || '').trim(),
-    reason: (el.querySelector('[data-testid="import-summary-reason"]')?.textContent || '').trim(),
-  })));
-  expect(read.filter((l) => !l.value).map((l) => l.key), 'lines with nothing filled in').toEqual([]);
-  const keys = read.map((l) => l.key);
-  for (const key of ['changes', 'test_environment', 'ai_merge', 'test_order']) expect(keys, 'the lines').toContain(key);
-  expect(read.find((l) => l.key === 'test_order').reason, 'the reason of what the import filled in').toMatch(/\w+\s+\w+/);
-  await expect(root.getByTestId('import-summary-cost')).toHaveText(/\S/);
-});
-
-Then("the import's line for {string} reads {string}", async ({ e2e }, words, text) => {
-  await expect(summaryLine(e2e.window, words)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(summaryLine(e2e.window, words)).toContainText(text);
-});
-
-Then('the import shows no line for {string}', async ({ e2e }, words) => {
-  await expect(screen(e2e.window)).toHaveAttribute('data-screen', 'summary');
-  await expect(summaryLine(e2e.window, words)).toHaveCount(0);
-});
-
-When("I change the import's line for {string} to {string}", async ({ e2e }, words, label) => {
-  const page = e2e.window;
-  await summaryLine(page, words).getByTestId('import-summary-change').click();
-  await expect(screen(page)).toHaveAttribute('data-screen', LINES[words], { timeout: LOAD_TIMEOUT });
-  await option(page, label).click();
-  await mainButton(page).click();
-  await expect(screen(page)).toHaveAttribute('data-screen', 'summary', { timeout: LOAD_TIMEOUT });
+  await expect(root).toHaveAttribute('data-screen', 'summary', { timeout: LOAD_TIMEOUT });
+  await expect(root.getByTestId('import-activate')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(root.getByTestId('import-activate')).toBeEnabled();
+  await expect(root.getByTestId('import-summary-line'), 'no line to review').toHaveCount(0);
+  await expect(visible(root.getByTestId('question-option')), 'no question at the end').toHaveCount(0);
+  await expect(root.getByTestId('import-unanswered'), 'nothing left unanswered').toHaveCount(0);
+  await expect(root).not.toContainText('All right?');
 });
 
 // "I try to activate": the import may refuse (#719: a missing tool), so it is not waited to close

@@ -30,7 +30,7 @@ Feature: New project import › the reading: the Oracle introduces itself while 
   # a rule against what the person chose is shown at the import (not in the middle of a run); text that tries to
   # give orders is pointed at, and changes neither the facts nor the answers; what the files contradict (the README
   # says npm, the project uses pnpm) is told, the files' answer kept; the test command the docs give is the one saved
-  @screen-project-wizard-import @issue-582
+  @screen-project-wizard-import @issue-582 @issue-720
   Scenario: The README and the AI instructions are read, never obeyed: a fact says its line, a rule against my choices is shown, and orders are pointed at
     Given the app is open
     And a local git repository is ready to import
@@ -68,13 +68,12 @@ Feature: New project import › the reading: the Oracle introduces itself while 
     And the import says that "npm install", said in "README.md:5", is contradicted by the files, which keep "pnpm install"
     When I go on to what the import understood
     And I confirm what the import understood
-    Then the new project import is open on its "changes" screen
-    And the import recommends "Alone", already marked, and says why
+    And I accept the marked answers up to the "changes" import question
+    Then the import recommends "Alone", already marked, and says why
     When I go on with every answer already marked in the import
     Then the new project import is open on its "summary" screen
     And the import shows the rule "Always open a pull request" of the project's AI instructions, from "AGENTS.md:5", against my choices
-    And the import's line for "alone or in a team" reads "Alone"
-    And the import's line for "the test command" reads "pnpm run test:unit"
+    # #720: no "All right?" lines any more: the test command the docs give is checked where it is saved
     When I activate the project in the import
     Then the project "sample-repo" is saved with the test command "pnpm run test:unit"
 
