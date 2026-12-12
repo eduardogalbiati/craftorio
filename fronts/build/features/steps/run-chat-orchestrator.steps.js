@@ -24,6 +24,7 @@
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { FEATURE } = require('../../../../features/support/workflows');
+const { runScreenStatus } = require('../../../../features/support/run-screen');
 
 const LOAD_TIMEOUT = 30000;
 // a simulated Feature run (Validation Automatic) reaches its suite after Develop, the review and the
@@ -59,9 +60,15 @@ Given('the app is open where the simulated {string} step takes {int} seconds', a
 });
 
 // Started the way the Start panel starts one (window.api.startRun, channel run:start) with the
-// simulation's mockSequences.suite: the step's first round fails (1 failing test), the next ones pass;
-// then shown on the Run screen (window.showRun), as agent-providers.steps.js does
-When('I start a simulated Feature run with the task {string} whose {string} fails once', async ({ e2e, $testInfo }, task, name) => {
+// simulation's mockSequences.suite: the step's first round fails (1 failing test), the next one meets
+// a known flaky test (#697), the ones after pass; then shown on the Run screen (window.showRun), as
+// agent-providers.steps.js does.
+// #697, NEW mock result of the simulation (suite-step.js mockSuite / the mock branch of runSuite):
+// `flaky`: the round fails one test of MOCK_FLAKY_FILE (test/simulated-flaky.test.js), its rerun alone
+// on the same commit passes, and the project already knows that test as flaky: the simulated flaky
+// history counts it 3 times earlier this week, so this is its 4th ("4th time this week"). The round
+// reads as passed (the flaky test is not counted) and the run goes on; the output's `flaky` names it.
+When('I start a simulated Feature run with the task {string} whose {string} fails once, then meets a known flaky test', async ({ e2e, $testInfo }, task, name) => {
   $testInfo.setTimeout($testInfo.timeout + EXTRA_BUDGET);
   const page = e2e.window;
   const project = e2e.project;
@@ -70,7 +77,7 @@ When('I start a simulated Feature run with the task {string} whose {string} fail
       const out = await window.api.startRun({
         file, mock: true, projectId,
         inputs: { task, repo_path: folder },
-        mockSequences: { suite: { [step]: ['fail', 'pass'] } },
+        mockSequences: { suite: { [step]: ['fail', 'flaky', 'pass'] } },
       });
       return { runId: out?.runId || null, answer: out };
     } catch (e) { return { thrown: String(e?.message || e) }; }
@@ -152,4 +159,19 @@ Then('once it ends, the orchestrator\'s message for {string} shows that it faile
   await expect(msg).toHaveAttribute('data-state', 'failed', { timeout: REACH_TIMEOUT });
   await expect(msg).toContainText(/fail/i);
   await expect(msg).toContainText(new RegExp(`\\b${count}\\b[^\\d]{0,20}fail|fail[^\\d]{0,20}\\b${count}\\b`, 'i'));
+});
+
+// #697: a known flaky test that failed in the whole round and passed alone no longer stops the run.
+// The renderer's contract (NEW in #697): the Run screen (fronts/build/views/run/) shows the flaky
+// tests the run met in data-testid="run-flaky-tests", one line per test naming its file (or test),
+// that it passed alone and how often the project met it ("4th time this week"). The run did not stop:
+// its status (run-screen-status) is neither "failed" nor "waiting" (a gate, e.g. test_failed).
+Then('the run went on past the flaky test {string}, saying it {string}, {string}', async ({ e2e }, test, alone, often) => {
+  const page = e2e.window;
+  const block = page.getByTestId('run-flaky-tests').filter({ visible: true }).first();
+  await expect(block).toBeVisible({ timeout: REACH_TIMEOUT });
+  await expect.soft(block).toContainText(test);
+  await expect.soft(block).toContainText(new RegExp(escRe(alone), 'i'));
+  await expect.soft(block).toContainText(new RegExp(escRe(often), 'i'));
+  await expect.soft(runScreenStatus(page)).not.toHaveAttribute('data-status', /^(failed|waiting)$/);
 });
