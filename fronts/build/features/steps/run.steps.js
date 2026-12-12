@@ -318,7 +318,7 @@ When('I ask the Oracle the suggested question {string}', async ({ e2e }, questio
 
 // Only a simulated chat answer describes whether the question started or continued a session.
 Then('the Oracle shows a simulated answer', async ({ e2e }) => {
-  await expect(oracleDrawer(e2e.window).getByText(/This question (started a new|continued the same) session/))
+  await expect(oracleDrawer(e2e.window).getByText(/This question (started a new|continued the same) session/).first())
     .toBeVisible({ timeout: 30000 });
 });
 
