@@ -32,6 +32,8 @@ test('#178 the releases entry keeps its contract', async (t) => {
     deployBranches: { args: [repo] },
     // #613: a folder with no history and no fetch: nothing goes up
     whatGoesUp: { args: [{ repo, work: 'main', production: 'release', fetch: false }] },
+    // #685: a shipped release run's summary, from its steps
+    releaseRunSummary: { args: [{ tag: 'v1.2.0', steps: { unit: { output: { kind: 'suite', status: 'passed', passed: 3, failed: 0 } } } }] },
   };
   const r = await checkContract({ entryFile: ENTRY, fixtures, allowance: allowanceOf('releases') });
   assert.deepEqual(r.problems, []);

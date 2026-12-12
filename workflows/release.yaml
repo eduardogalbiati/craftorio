@@ -40,8 +40,11 @@
 #           issue type, #280: Breaking changes / Features / Fixes / Performance / Other, `#n` per item) on top of each file of its `changelog` (the source first,
 #           then its translations; default <folder>/CHANGELOG.md), drafted from the changesets and the
 #           merged issues the version step read (an issue with no changeset from its title), committed
-#           on `release-fix-<run id>` before the suites. The Ship gate shows the section. No product:
-#           skipped. A simulation writes nothing and says what it would write.
+#           on `release-fix-<run id>` before the suites. The Ship gate shows the section. #685 No products:
+#           the repository is a single product, its root CHANGELOG.md gets the section (an `## [Unreleased]`
+#           section becomes it, its items kept, the merged issues added once); no CHANGELOG.md: none is
+#           created and the Ship gate says so. The notes saved in Code & Build › Releases (release_notes)
+#           are the ones written. A simulation writes nothing and says what it would write.
 # 1. unit:  a suite step (#177: no agent, no tokens): the project's WHOLE unit suite in the run's own
 #           worktree of the local base, every round.
 # 2. e2e:   a suite step: the project's end-to-end suite (`e2e_command`; skipped with `e2e_suite:
@@ -251,6 +254,12 @@ inputs:
     type: string
     default: ""
     description: "#224: the titles of the issues merged since the last release, one \"#n Title\" line each, for the release notes (filled by the app; a commit's subject stands in for a missing one)."
+  # #685: the notes the owner saved in Code & Build › Releases (filled by the app only when edited there)
+  release_notes:
+    label: "Release notes"
+    type: string
+    default: ""
+    description: "#685: the release notes saved on the Releases screen, written as the changelog section instead of the drafted one (filled by the app when the owner edited them; empty: drafted from what merged)."
   time_budget_minutes:
     label: "E2E time budget (minutes)"
     group: Tests
@@ -489,14 +498,16 @@ steps:
   # #224: the product's release notes, a new section of each of its `changelog` files (the source and its
   # translations), drafted from what the version step read before its command consumed the changesets:
   # one item per changeset, a merged issue with no changeset from its title. One commit on the run's
-  # branch, before the suites; the Ship gate shows the section. No product: skipped. A simulation writes
-  # nothing and says what it would write. Items take the issues' real titles (issue_titles); in a real
+  # branch, before the suites; the Ship gate shows the section. #685 No products: the root CHANGELOG.md (its
+  # Unreleased section becomes the version's); no CHANGELOG.md: none created, said. The owner's saved notes
+  # (release_notes) win over the draft and the agent. A simulation writes nothing and says what it would write. Items take the issues' real titles (issue_titles); in a real
   # run notes_writer writes the summary line and the translation (one paid call per release).
   - id: notes
     display: Release notes
     type: release_notes
     agent: notes_writer
     titles: "{{ inputs.issue_titles }}"
+    owner_notes: "{{ inputs.release_notes }}"
     branch: "release-fix-{{ run_id }}"
     transitions:
       - when: "true"
@@ -947,6 +958,7 @@ steps:
       {% endif %}{% if steps.version.output.missing_changesets | length %}Merged issues of {{ steps.version.output.product }} with no changeset (listed in the notes from their titles): #{{ steps.version.output.missing_changesets | join(', #') }}. You can ship anyway.
       {% endif %}{% if steps.notes.output.notes %}
       {{ steps.notes.output.notes }}
+      {% elif steps.notes.output.message %}Release notes: {{ steps.notes.output.message | one_line(300) }}
       {% endif %}
       {% if steps.fix.visits %}
       {{ 'A regression was fixed' if vars.red_suite else 'The secret scan\'s findings were handled' }} on branch `release-fix-{{ run_id }}` ({{ steps.fix.visits }} round(s)): {{ steps.fix.output.summary }}
