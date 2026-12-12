@@ -94,7 +94,7 @@
       const value = answers.value(id, r);
       const rec = answers.suggested(id).option;
       return {
-        icon: 'branch', id: value, label: t(`project_import.${id}_option_title`), line: t(`project_import.${id}_option_line`),
+        icon: 'branch', id: value, label: t(`project_import.${id}_option_title`), line: t(`project_import.${id}_option_line`), name: value,
         pick: {
           filter: t('project_import.branch_filter'),
           items: branchItems(value),

@@ -11,8 +11,8 @@
 // - onClick(act, btn) / onInput(e) / onKey(e): the end's own fields (the default workflow of an invalid manifest):
 //   'draw' (the screen drawn again), true (handled, nothing to draw) or false;
 // - patch(): the project's settings with the answers (ImportRules.toSettings: only what exists for the project), over what
-//   its record has (updateProject replaces runDefaults, workflowInputs and workflowKinds whole); #582: the test command
-//   found in the docs (none in the files nor the record) is saved too;
+//   its record has (updateProject replaces runDefaults, workflowInputs and workflowKinds whole); #582/#720: the test and
+//   check commands found (in the files, else in the docs; none in the record) are saved too;
 // - activate(): the settings saved (api.updateProject), a project of today's answers marked as given (its wizard saved on
 //   summary with picks.answered: its record is already finished, so only that mark ends the Projects card's offer of
 //   the questions, projects.js questionsOffered), then the project active (api.finishOnboarding); rejects with the
@@ -129,8 +129,9 @@
       const set = setOf(r);
       const docsPatch = docs.patch();
       const platform = window.Platforms?.projectPlatform?.({ platform: record.platform, repo: record.repo || c.model.repository })?.id;
-      // #582: the command the line shows, found in the docs (none in the files), is saved as the line shows it
-      const found = Object.fromEntries(COMMANDS.filter((key) => !(key in c.commands) && !run[key] && !c.hints?.runDefaults?.[key] && foundCommand(key))
+      // #582: the command found (in the files, else in the docs) is saved as found; #720: no review shows it any more,
+      // so the one the files give is saved too, not left to be read again at each run
+      const found = Object.fromEntries(COMMANDS.filter((key) => !(key in c.commands) && !run[key] && foundCommand(key))
         .map((key) => [key, foundCommand(key)]));
       return {
         autoMerge: { ...(record.autoMerge || {}), ...c.manifest?.auto_merge, enabled: !!s.auto_merge?.enabled },

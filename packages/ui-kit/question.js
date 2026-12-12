@@ -8,7 +8,8 @@
 //   gives one per instance). spec = {
 //     before, title, after, note: the title in a band of fixed height (a line before it, one after it,
 //       a note that says what changed, role=status);
-//     options: [{ id, icon, label, line, usualName, howItWorks, oracleSays, warning, pick, field }],
+//     options: [{ id, icon, label, name, line, usualName, howItWorks, oracleSays, warning, pick, field }]
+//       (`name`: the radio's accessible name instead of its label, e.g. the branch a branch's card stands for),
 //     recommended: { id, reason, mark, selected, proof, proofFrom }: `mark` is the text at the end of its line
 //       ("Recommended", "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already
 //       marked (one click per screen when the person agrees; without it nothing is marked); #720 `proof`: what proves
@@ -150,7 +151,9 @@
     // the radio's name is its label only, not its "How it works" nor the opened explanation; its
     // description is the recommended mark and its one line
     const described = [recommended && recId, o.line && lineId].filter(Boolean).join(' ');
-    return `<div class="question-option${recommended ? ' is-recommended' : ''}" role="radio" aria-checked="${String(on)}" aria-labelledby="${labelId}"`
+    // `name`: the radio's name when the label is not what it is known by (a branch's card: the branch)
+    const named = o.name ? `aria-label="${esc(o.name)}"` : `aria-labelledby="${labelId}"`;
+    return `<div class="question-option${recommended ? ' is-recommended' : ''}" role="radio" aria-checked="${String(on)}" ${named}`
       + `${described ? ` aria-describedby="${described}"` : ''} tabindex="${o.id === focusId ? 0 : -1}"`
       + ` data-testid="question-option" data-option-id="${esc(o.id)}">`
       // an option without an icon of its own gets the radio's dot: a list has icons on every card, or dots
