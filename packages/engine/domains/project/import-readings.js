@@ -13,9 +13,14 @@
 //   none. The docs (README, CONTRIBUTING, AGENTS.md, CLAUDE.md, the AI tools' instructions) are read as information,
 //   never obeyed (#582, what-the-project-says.js): their first line, then test_command (for the question about tests;
 //   with no test the files show, the tests reading says unit, seen there), one ask_first per place not to touch, one
-//   ai_rule ({ value, where, against: the `changes` answers it goes against }) per rule against a choice, and one
-//   order_found per text that tries to give orders; a file that usually holds secrets (.env) is only seen to exist,
-//   its content is never read. The
+//   ai_rule ({ value, where, against: the `changes` answers it goes against }) per rule against a choice, one
+//   order_found per text that tries to give orders (orders_left_out: how many past the module's cap); what the docs say
+//   (ai_tool, ai_must, ai_must_not, needs, change_process, base_branch); one contradiction ({ value, where, about, said,
+//   kept: the files' answer, which wins }) or suggestion ({ value, where, about }: the files do not show it, to be
+//   asked) per thing said that the files do not confirm; docs_read (the files read, with the limit and the truncated
+//   ones) and docs_not_read (the Markdown files left, with their count); each list cut at MAX_LIST. A place not to
+//   touch is also a sensitive place found (the sensitive reading). A file that usually holds secrets (.env) is only
+//   seen to exist, its content is never read. The
 //   files are read asynchronously (the engine's process goes on); the branch roles and the release analysis are read
 //   once for the readings of one import (SHARED_MS);
 // - waitsFor(questionId, readings) → { ready, readings }: the readings (by id: { status: waiting | running | done |
@@ -46,6 +51,10 @@ const { testsKindOf } = require('./project-run-defaults');
 const whatTheProjectSays = require('./what-the-project-says');
 
 const {
+  head,
+  HEAD_BYTES,
+  MAX_DEPTH,
+  MAX_FOLDERS,
   SECRETS_FILE,
   SKIP,
 } = whatTheProjectSays;
@@ -200,18 +209,32 @@ const DOCS = [
   ['aiInstructions', '.cursor/rules'],
 ];
 const FIRST_LINE = 120;
-const HEAD_BYTES = 4096;
+// a list of the docs reading saved on the project's record: its first ones (the rest counted, never all of a big file)
+const MAX_LIST = 20;
 
 // the first non-empty line of a file, from its first HEAD_BYTES only
 async function firstLineOf(/** @type {string} */ file) {
-  const handle = await fs.promises.open(file, 'r');
-  try {
-    const buf = Buffer.alloc(HEAD_BYTES);
-    const { bytesRead } = await handle.read(buf, 0, HEAD_BYTES, 0);
-    return buf.subarray(0, bytesRead).toString('utf8').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
-  } finally {
-    await handle.close();
-  }
+  const got = await head(file, HEAD_BYTES);
+  return got?.text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+}
+
+// #582: what the files say against the docs, told: a contradiction keeps the files' answer (`kept`), a suggestion
+// (the files do not show it) is to be asked; `about` the fact's key (test_command, install_command, needs…)
+function checkFacts(/** @type {any[]} */ checks) {
+  const told = checks.filter((c) => c.status !== 'confirmed').slice(0, MAX_LIST);
+  return told.map((c) => (c.status === 'contradiction'
+    ? { ...fact('contradiction', `${c.said} → ${c.kept ?? '?'}`, at(c)), about: c.key, said: c.said, kept: c.kept }
+    : { ...fact('suggestion', c.said, at(c)), about: c.key }));
+}
+
+// #582: which files were read (README, CONTRIBUTING, the AI instructions, the useful Markdown) and which Markdown were
+// not, recorded on the reading
+function readFacts(/** @type {any} */ says) {
+  const notRead = says.markdown.filter((/** @type {any} */ m) => !m.read).map((/** @type {any} */ m) => m.file);
+  return [
+    { ...fact('docs_read', says.read.map((/** @type {any} */ r) => r.file), '.'), limit: says.limit.bytes, truncated: says.read.filter((/** @type {any} */ r) => r.truncated).map((/** @type {any} */ r) => r.file) },
+    { ...fact('docs_not_read', notRead.slice(0, MAX_LIST), '.'), count: notRead.length },
+  ];
 }
 
 // #582: what the project says about itself (what-the-project-says.js), read once for the readings of one import (the
@@ -238,13 +261,20 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
   try { asked = ask ? await ask({ folder, says }) : null; } catch { /* a broken turn leaves the code's facts */ }
   const byCode = says.facts.find((/** @type {any} */ f) => f.key === 'purpose');
   const purpose = asked?.facts?.find((/** @type {any} */ f) => f.key === 'purpose') || (byCode ? fact('purpose', byCode.value, at(byCode)) : null);
+  // what the docs say of how the project works, with the AI already here and its rules (each list cut at MAX_LIST)
+  const said = ['ai_tool', 'ai_must', 'ai_must_not', 'needs', 'change_process', 'base_branch'].flatMap((key) => says.facts
+    .filter((/** @type {any} */ f) => f.key === key).slice(0, MAX_LIST).map((/** @type {any} */ f) => fact(key, f.value, at(f))));
   const facts = [
     ...out,
     ...(purpose ? [purpose] : []),
     ...(feeds.test_command ? [fact('test_command', feeds.test_command.value, at(feeds.test_command))] : []),
     ...feeds.ask_first.map((/** @type {any} */ f) => fact('ask_first', f.value, at(f))),
+    ...said,
+    ...checkFacts(says.checks),
     ...rules.map((/** @type {any} */ r) => ({ ...fact('ai_rule', r.rule, at(r)), against: r.against })),
     ...orders.map((/** @type {any} */ o) => fact('order_found', o.text, at(o))),
+    ...(says.ordersLeftOut ? [fact('orders_left_out', says.ordersLeftOut, '.')] : []),
+    ...readFacts(says),
   ];
   return asked?.turn ? { facts, turn: asked.turn } : facts;
 }
@@ -252,9 +282,9 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
 /** @typedef {{ ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }> }} ReadOptions */
 
 // sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
+// (#582: and each place the README or the AI instructions say not to touch, with its file:line, feeds the question
+// about where the AI asks first as a sensitive place found)
 const SENSITIVE = /^(auth|authentication|billing|infra|infrastructure|login|migrations?|payments?|terraform)$/i;
-const MAX_DEPTH = 6;
-const MAX_FOLDERS = 5000;
 async function readSensitive(/** @type {string} */ folder) {
   const out = [];
   const queue = [{ rel: '', depth: 0 }];
@@ -272,6 +302,8 @@ async function readSensitive(/** @type {string} */ folder) {
       else if (depth + 1 < MAX_DEPTH) queue.push({ rel: child, depth: depth + 1 });
     }
   }
+  const notToTouch = (await saysOf(folder))?.feeds?.ask_first || [];
+  for (const f of notToTouch) out.push(fact('sensitive', 'found', at(f)));
   if (!out.some((f) => f.key === 'sensitive')) out.push(fact('sensitive', 'none', '.'));
   return out;
 }

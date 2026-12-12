@@ -46,6 +46,8 @@ test('#178 the project entry keeps its contract', async (t) => {
     projectBranches: { args: [{ runDefaults: { base_branch: 'develop' } }, { manifest: { branches: { work: 'develop', production: 'main' } } }] },
     runBranches: { args: [{ work: 'develop', production: 'main', twoBranches: true }, { urgent: true }] },
     projectPlatformOf: { args: [{ repo: 'https://gitlab.com/o/r' }] },
+    // #582: a whole module, checked against its declared type (each export of the file)
+    projectSaysTurn: {},
     readManifest: { args: [repo] },
     readProject: { args: [projects, 'demo'] },
     readProjectGrades: { args: [ws, 'demo', { now: new Date() }] },

@@ -26,7 +26,9 @@
 //   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
 //   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), one import-order-found
 //   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
-//   import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
+//   #582 import-docs-read (the text files read, the limit, the Markdown left), one import-contradiction (what was said,
+//   its file:line, the files' answer kept) or import-suggestion (the files do not show it) per thing said and not
+//   confirmed, import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
@@ -67,9 +69,20 @@
   const AI_JOBS = ['profile', 'projectMap'];
   // #582: the docs reading's facts that are lists, not one fact per key (import-readings.js readDocs)
   const DOCS_LISTS = [
+    'ai_must',
+    'ai_must_not',
     'ai_rule',
+    'ai_tool',
     'ask_first',
+    'base_branch',
+    'change_process',
+    'contradiction',
+    'docs_not_read',
+    'docs_read',
+    'needs',
     'order_found',
+    'orders_left_out',
+    'suggestion',
     'test_command',
   ];
   const MAX_REPOS = 8;
@@ -113,14 +126,43 @@
       if (!found.length) return '';
       const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
             ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
-      return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul></div>`;
+      const more = Number(docsFacts(cur().onboarding, 'orders_left_out')[0]?.value) || 0;
+      const left = more ? `<p class="muted small">${esc(t('project_import.orders_left_out', { count: more }))}</p>` : '';
+      return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul>${left}</div>`;
+    }
+
+    // #582: what the README or the AI instructions say and the files do not: a contradiction (the files' answer kept)
+    // or a suggestion (the files do not show it), each with where it was said
+    function saidChecks() {
+      const o = cur().onboarding;
+      const code = (/** @type {any} */ s) => `\`${String(s ?? '')}\``;
+      const item = (/** @type {any} */ f, /** @type {string} */ kind) => {
+        const text = esc(t(`project_import.${kind}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }))
+          .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+        return `<li class="pi-order" data-testid="import-${kind}">${icon(kind === 'contradiction' ? 'alert' : 'info')}<span>${text}</span></li>`;
+      };
+      const items = [...docsFacts(o, 'contradiction').map((f) => item(f, 'contradiction')), ...docsFacts(o, 'suggestion').map((f) => item(f, 'suggestion'))];
+      if (!items.length) return '';
+      return `<div class="pi-note"><strong>${esc(t('project_import.said_title'))}</strong><p class="muted small">${esc(t('project_import.said_text'))}</p><ul class="pi-orders">${items.join('')}</ul></div>`;
+    }
+
+    // #582: which of the project's text files were read, within which limit, and how many Markdown files were not
+    function docsRead() {
+      const o = cur().onboarding;
+      const read = docsFacts(o, 'docs_read')[0];
+      if (!read) return '';
+      const files = Array.isArray(read.value) ? read.value : [];
+      const left = Number(docsFacts(o, 'docs_not_read')[0]?.count) || 0;
+      const limit = `${Math.round((Number(read.limit) || 0) / 1024)} KB`;
+      return `<p class="muted small" data-testid="import-docs-read" title="${esc(files.join(', '))}">${esc(t('project_import.docs_read', { left, limit, read: files.length }))}</p>`;
     }
 
     // #582: the docs reading's one AI turn on the README and what it cost (project-says-turn.js); none: read by code
     function docsTurn() {
       const turn = cur().onboarding?.readings?.docs?.turn;
       if (turn?.status !== 'done') return '';
-      const usd = Number(turn.costUsd);
+      // a cost the CLI did not tell is none, never $0.00
+      const usd = turn.costUsd == null ? NaN : Number(turn.costUsd);
       const cost = Number.isFinite(usd) ? (window.I18n?.formatCost?.(usd) ?? `$${usd.toFixed(2)}`) : t('project_import.value_none');
       return `<p class="muted small" data-testid="import-docs-turn">${esc(t('project_import.docs_turn', { cost }))}</p>`;
     }
@@ -348,7 +390,7 @@
             ${cloneProgress()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${docsTurn()}${ordersFound()}${noAi()}
+            ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}

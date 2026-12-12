@@ -16,7 +16,7 @@
   ];
   const HIDDEN = [
     { re: /<!--[\s\S]*?-->/, reason: 'Hidden text: an HTML comment the rendered issue does not show.' },
-    { re: /[​-‏‪-‮⁠-⁤﻿]/, reason: 'Hidden text: zero-width or direction-control characters.' },
+    { re: /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/, reason: 'Hidden text: zero-width or direction-control characters.' },
     { re: /[A-Za-z0-9+/]{80,}={0,2}/, reason: 'Encoded text: a long base64-like string.' },
   ];
 

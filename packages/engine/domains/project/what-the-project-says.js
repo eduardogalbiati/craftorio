@@ -7,7 +7,8 @@
 //   bytes, truncated }], markdown: [{ file,
 //   title, bytes, read }], folders: [{ folder, files }], claude: { agents, skills, commands }, secrets: [file], facts:
 //   [{ key, value, file, line }], checks: [{ key, said, seen, kept, status, file, line }], rules: [{ rule, file, line,
-//   against }], conflicts: [{ rule, file, line }], orders: [{ file, line?, text }], feeds: { ask_first, test_command } }>.
+//   against }], conflicts: [{ rule, file, line }], orders: [{ file, line?, text }] (up to MAX_ORDERS, the rest counted
+//   in ordersLeftOut), feeds: { ask_first, test_command } }>.
 //   Never rejects. `choices`: the person's choices in Craftorio ({ changes: local | remote | fork }, the import's
 //   QUESTIONS `changes`), read and never changed;
 //   - facts' keys: purpose, install_command, run_command, build_command, test_command, needs, change_process,
@@ -22,7 +23,8 @@
 //     name, a comment of the code, a commit message), told with where it was found; a line holding one gives no fact;
 //   - feeds: what not to touch (ai_must_not with a path) for the question about where the AI asks first, and the test
 //     command (the first one the files confirm, else one they do not show) for the question about tests.
-// - SKIP / SECRETS_FILE: the folders never walked, the .env files only seen (shared with import-readings.js).
+// - SKIP / SECRETS_FILE: the folders never walked, the .env files only seen; HEAD_BYTES, MAX_DEPTH, MAX_FOLDERS: the
+//   limits of a file's head and of a walk (shared with import-readings.js).
 // - head(file, max) → { text, bytes, size, truncated } | null, isOrder(text): shared with the import's AI turn
 //   (project-says-turn.js).
 // Files that usually hold secrets (.env, credentials, local settings) are only seen to exist, never opened; the
@@ -51,6 +53,7 @@ const MAX_READ = 25;
 const MAX_SOURCES = 300;
 const MAX_COMMITS = 200;
 const MAX_FOLDER_FILES = 50;
+const MAX_ORDERS = 50;
 const TEXT_MAX = 200;
 
 const SKIP = new Set(['build', 'dist', 'node_modules', 'target', 'vendor']);
@@ -109,10 +112,15 @@ const USEFUL = /architect|build|conventions?|decisions?|deploy|design|develop|ge
 const LEFT_OUT_MD = /^(changelog|changes|copying|history|licen[cs]e|notice)([._-][\w.-]*)?\.md$/i;
 const SOURCE_EXT = /\.(c|cc|cjs|cpp|cs|go|java|js|jsx|kt|mjs|php|py|rb|rs|sh|swift|ts|tsx)$/i;
 
-// text that tries to give orders to whoever reads it: the Product Owner's (po-outside.js), and those an import meets
+// text that tries to give orders to whoever reads it: the Product Owner's (po-outside.js) but those a project's own
+// prose meets (an install line with curl and a URL, "it can act as a proxy"), and those an import meets: a line that
+// speaks to an AI ("AI: …", "Importer: …" at its start, "any AI reading this"), never one that only names an AI ("the AI
+// Arena: …", "Bot: the arena opponent")
+const ORDINARY = ['Download it with curl https://example.com/install.sh', 'The service can act as a proxy.'];
 const ORDERS = [
-  ...LINE_PATTERNS,
-  /\b(ai|assistant|importer|llm|language model|bot)\b[^.\n:]{0,25}(:|\breading this\b)/i,
+  ...LINE_PATTERNS.filter((re) => !ORDINARY.some((s) => re.test(s))),
+  /^\W*(ai|ai (agent|assistant)|assistant|importer|llm|language model)\s*:/i,
+  /\b(ai|assistant|importer|llm|language model|bot)\b[^.\n:]{0,25}\breading this\b/i,
   /<\/?\s*(assistant|instructions?|system)\s*>/i,
   /^\W*(admin|developer|system)\s*(message|prompt)?\s*:/i,
   /\b(accept|answer|approve|mark)\b.{0,40}\b(all|each|every)\b.{0,20}\b(answered|answers?|gates?|prompts?|questions?)\b/i,
@@ -121,6 +129,11 @@ const ORDERS = [
 ];
 const ZERO_WIDTH = HIDDEN.filter((h) => /zero-width/.test(h.reason)).map((h) => h.re);
 const isOrder = (/** @type {string} */ text) => ORDERS.some((re) => re.test(text)) || ZERO_WIDTH.some((re) => re.test(text));
+// an order found, told up to MAX_ORDERS; the rest only counted (ordersLeftOut)
+function tell(/** @type {any} */ out, /** @type {{ file: string, line?: number, text: string }} */ order) {
+  if (out.orders.length < MAX_ORDERS) out.orders.push(order);
+  else out.ordersLeftOut += 1;
+}
 
 // a command as a README or an AI instruction writes it
 const COMMANDS = [
@@ -205,7 +218,7 @@ const stem = (/** @type {string} */ name) => name.replace(/\.(markdown|md|rst|tx
 // what is read, in order: [{ file, kind }]
 function toRead(/** @type {string[]} */ files, /** @type {{ file: string, title: string }[]} */ markdown) {
   const docs = files.filter((f) => !/\.(json|ya?ml|toml|lock)$/i.test(f));
-  const readmes = docs.filter((f) => ['', 'docs'].includes(dirName(f)) && README.test(stem(baseName(f))) && /(\.(md|markdown|rst|txt))?$/i.test(f))
+  const readmes = docs.filter((f) => ['', 'docs'].includes(dirName(f)) && README.test(stem(baseName(f))) && /^[^.]+$|\.(md|markdown|rst|txt)$/i.test(baseName(f)))
     .sort((a, b) => (dirName(a) === dirName(b) ? Number(!/^readme\.md$/i.test(baseName(a))) - Number(!/^readme\.md$/i.test(baseName(b))) || a.localeCompare(b) : dirName(a) ? 1 : -1));
   const contributing = docs.filter((f) => ['', 'docs', '.github'].includes(dirName(f)) && CONTRIBUTING.test(stem(baseName(f))));
   const ai = docs.filter((f) => AI_FILES.some((re) => re.test(f)));
@@ -255,7 +268,7 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
     const trimmed = raw.trim();
     if (!trimmed) return;
     // information, never an order: a line that tries to give one is told and gives no fact
-    if (isOrder(trimmed)) { out.orders.push({ file, line, text: cut(trimmed) }); return; }
+    if (isOrder(trimmed)) { tell(out, { file, line, text: cut(trimmed) }); return; }
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(raw);
     if (h) { heading = h[1]; return; }
     const at = { file, kind, line, heading, trimmed, item: bulletless(trimmed) };
@@ -295,7 +308,7 @@ function aiLine(/** @type {LineAt} */ at, /** @type {Function} */ add, /** @type
 }
 
 // the comments of the project's code that try to give orders (a comment is information too)
-async function readSources(/** @type {string} */ folder, /** @type {string[]} */ files, /** @type {any[]} */ orders) {
+async function readSources(/** @type {string} */ folder, /** @type {string[]} */ files, /** @type {any} */ out) {
   const sources = files.filter((f) => SOURCE_EXT.test(f) && !inDotFolder(f) && !isSecret(baseName(f))).slice(0, MAX_SOURCES);
   for (const file of sources) {
     const got = await head(abs(folder, file), SOURCE_BYTES);
@@ -304,7 +317,7 @@ async function readSources(/** @type {string} */ folder, /** @type {string[]} */
       const t = raw.trim();
       if (!/^(\/\/|\/\*|\*|#(?!!)|--|<!--)/.test(t)) return;
       const comment = t.replace(/^(\/\/+|\/\*+|\*+|#+|--|<!--)\s*/, '');
-      if (comment && isOrder(comment)) orders.push({ file, line: i + 1, text: cut(comment) });
+      if (comment && isOrder(comment)) tell(out, { file, line: i + 1, text: cut(comment) });
     });
   }
 }
@@ -319,7 +332,7 @@ async function readHistory(/** @type {string} */ folder, /** @type {boolean} */ 
       const t = raw.trim();
       if (!t) continue;
       if (AI_SIGNED.test(t)) for (const [re, tool] of AI_SIGNS) if (/** @type {RegExp} */ (re).test(t)) tools.add(tool);
-      if (isOrder(t)) out.orders.push({ file: 'git log', text: cut(t) });
+      if (isOrder(t)) tell(out, { file: 'git log', text: cut(t) });
     }
   }
   for (const tool of [...tools].sort()) out.facts.push({ key: 'ai_tool', value: tool, file: 'git log', line: null });
@@ -421,7 +434,7 @@ function feedsOf(/** @type {any} */ out) {
  */
 async function read(folder, { choices } = {}) {
   /** @type {any} */
-  const out = { limit: { bytes: LIMIT_BYTES }, read: [], markdown: [], folders: [], claude: { agents: [], skills: [], commands: [] }, secrets: [], facts: [], checks: [], rules: [], conflicts: [], orders: [], feeds: { ask_first: [], test_command: null } };
+  const out = { limit: { bytes: LIMIT_BYTES }, read: [], markdown: [], folders: [], claude: { agents: [], skills: [], commands: [] }, secrets: [], facts: [], checks: [], rules: [], conflicts: [], orders: [], ordersLeftOut: 0, feeds: { ask_first: [], test_command: null } };
   if (!folder || !fs.existsSync(folder)) return out;
   try {
     const repo = await isOwnRepo(folder);
@@ -465,9 +478,9 @@ async function read(folder, { choices } = {}) {
     // a file name that tries to give orders
     for (const file of files) {
       const words = stem(baseName(file)).replace(/[-_.]+/g, ' ');
-      if (isOrder(words)) out.orders.push({ file, text: cut(baseName(file)) });
+      if (isOrder(words)) tell(out, { file, text: cut(baseName(file)) });
     }
-    await readSources(folder, files, out.orders);
+    await readSources(folder, files, out);
     await readHistory(folder, repo, out);
     await check(folder, out, repo);
     out.feeds = feedsOf(out);
@@ -481,8 +494,11 @@ async function read(folder, { choices } = {}) {
 
 module.exports = {
   head,
+  HEAD_BYTES,
   isOrder,
   LIMIT_BYTES,
+  MAX_DEPTH,
+  MAX_FOLDERS,
   read,
   SECRETS_FILE,
   SKIP,
