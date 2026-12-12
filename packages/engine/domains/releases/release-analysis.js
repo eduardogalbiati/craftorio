@@ -191,6 +191,16 @@ function deploysOf(files) {
 /** #581: the branches the project's CI deploys from (see deploysOf). */
 const deployBranches = (folder) => deploysOf(ciFiles(folder));
 
+/** #687: whether a CI file of the project runs on a version tag (GitHub Actions on push tags or a release, GitLab on
+ * $CI_COMMIT_TAG / only tags): a release run then waits for it after Ship (release.yaml release_ci wait). Offline. */
+function ciOnTag(folder) {
+  if (!folder) return false;
+  try {
+    const files = ciFiles(folder);
+    return [readGithub(files, BASE_BRANCHES), readGitlab(files, BASE_BRANCHES)].some((c) => !!c?.onTag);
+  } catch { return false; }
+}
+
 /** The versioning tool configured: semantic-release, release-please, changesets or manual. */
 function versioningOf(folder, pkg) {
   if ((pkg && pkg.release) || SEMANTIC_RELEASE_FILES.some((f) => exists(path.join(folder, f)))) return 'semantic-release';
@@ -352,6 +362,7 @@ function flowSuggestion(flow) {
 
 module.exports = {
   analyzeReleaseProcess,
+  ciOnTag,
   deployBranches,
   flowSuggestion,
 };

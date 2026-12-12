@@ -15,9 +15,11 @@
 //   readPlatformReleases({ platform, repo, reader })  every page of the platform's releases (rejects on a failed read)
 //   takenTag(folder, version, products, git)  the existing tag a release named `version` would be, or null
 //   containingTags(folder, commits, git)      the oldest release tag containing each commit (a contribution's release)
+//   baseCommitsSince(folder, tag, base, gitSync)  #686: the base's commits since a tag with the issues they close or name
 //   readIssueLabels({ platform, repo, reader, numbers })  #686: the labels of the next release's issues on the platform,
 //                                      for a project whose backlog is not synced ({ [n]: names }; an unread issue left out)
 
+const { CLOSING_LOG_FORMAT, parseClosingLog } = require('../local/local-push');
 const { readPages } = require('../run/paged');
 const { compareSemver, releaseSemver, SEMVER } = require('./semver');
 const { mainProduct, sortReleases, tagName } = require('./releases');
@@ -129,6 +131,22 @@ async function readPlatformReleases({ platform, repo, reader }) {
   return parsePlatformReleases(platform, list);
 }
 
+/**
+ * #686: the commits of `base` (and of origin's `base` as last fetched: a team merging by pull request merges there)
+ * since `tag`, each with the issues it closes (`Closes #n`) or names in its subject (`(#n)`), read with the
+ * injected synchronous `git(cwd, args)` (null when git fails: none); [] without a folder or a tag.
+ * @param {string|null} folder @param {string|null|undefined} tag @param {string} base
+ * @param {(cwd: string, args: string[]) => string|null} gitSync
+ */
+function baseCommitsSince(folder, tag, base, gitSync) {
+  if (!folder || !tag) return [];
+  const origin = base !== 'HEAD' && gitSync(folder, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${base}`]) ? [`refs/remotes/origin/${base}`] : [];
+  const log = gitSync(folder, ['log', CLOSING_LOG_FORMAT, '--no-merges', base, ...origin, `^refs/tags/${tag}`, '--']);
+  return log ? parseClosingLog(log, { withMessage: true }).map((c) => ({
+    ...c, issues: [...new Set([...c.issues, ...[...String(c.subject).matchAll(/\(#(\d+)\)/g)].map((m) => Number(m[1]))])],
+  })) : [];
+}
+
 // #686: an issue's REST route on the platform (GitHub, GitLab), null for another one
 const ISSUE_ROUTES = {
   github: ({ path }, n) => `repos/${path}/issues/${n}`,
@@ -197,6 +215,7 @@ async function containingTags(folder, commits, products, git) {
 }
 
 module.exports = {
+  baseCommitsSince,
   classifyTag,
   containingTags,
   mergeHistory,

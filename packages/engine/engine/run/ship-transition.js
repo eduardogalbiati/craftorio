@@ -73,18 +73,13 @@ const shipMethods = {
     // #588 `landing:` pull_request when the team takes a version up by pull request (else a merge)
     const landing = ship.landing ? render(String(ship.landing), scope).trim() : '';
     const wt = this.worktree;
-    // #613: a remote run ships from its own copy (origin's work branch); the suites' counts and the repository's
-    // language write the version's pull request; a second Ship after the team's merge only tags (`resumed`)
-    const resumed = !!this.ctx.release?.waiting;
-    // #613: `remote` for one branch too (shipRemoteRelease: the local base is not needed in Remote and Fork modes)
-    const remote = { remote: shipsFromOrigin(this),...(production ? { steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed } : {}) };
-    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...(production ? { production } : {}), ...(production && landing ? { landing } : {}), ...remote });
+    const r = await this.machine.ship({ repo: wt?.repo, base: wt?.base, tag, expect: this.worktreeHead(), ...this.shipOptions(production, landing) });
     // #613: the version's pull request is open: the run waits for the team (wait_approval, a pr_monitor on its link,
     // which comes from the platform's CLI, never from an agent)
     if (r.waiting) {
       // a transition that does not wait (a protected production reached by a `landing: merge`): the #588 stop
       if (this.wf.steps.find((s) => s.id === next)?.type !== 'pr_monitor') {
-        throw Object.assign(new Error(`the version waits for its pull request to ${production}${r.url ? `: ${r.url}` : ''}. Merge it, then Try again: the tag goes on ${production} once it landed; nothing was tagged.`), { code: 'pull_request', url: r.url || '' });
+        throw Object.assign(new Error(`the version waits for its pull request to ${production || wt?.base}${r.url ? `: ${r.url}` : ''}. Merge it, then Try again: the tag goes on ${production || wt?.base} once it landed; nothing was tagged.`), { code: 'pull_request', url: r.url || '' });
       }
       // `tested`, never `commit`: a release with a commit is a shipped one (settleRelease), and nothing is shipped yet
       const release = { tag: r.tag || tag, ...(production ? { production } : {}), waiting: r.waiting, pr_url: r.url || '', tested: r.commit || null, ...(r.skipped ? { simulated: true } : {}) };
@@ -109,6 +104,21 @@ const shipMethods = {
     const build = ship.build ? render(String(ship.build), scope).trim() : '';
     if (build) await this.runAction(build);
     return { waiting: false };
+  },
+
+  // The machine's ship options beyond the base and the tag. #613: a remote run ships from its own copy (origin's work
+  // branch), `remote` for one branch too (shipRemoteRelease: the local base is not needed in Remote and Fork modes);
+  // the suites' counts and the repository's language write the version's pull request; a second Ship after the
+  // team's merge only tags (`resumed`). #687 a one-branch Remote version by pull request (`landing`) too.
+  shipOptions(production, landing) {
+    const fromOrigin = shipsFromOrigin(this);
+    const byRequest = production || (fromOrigin && landing === 'pull_request');
+    return {
+      ...(production ? { production } : {}),
+      ...(byRequest && landing ? { landing } : {}),
+      remote: fromOrigin,
+      ...(byRequest ? { steps: this.ctx.steps, language: this.repositoryLanguageCode?.() || 'en', resumed: !!this.ctx.release?.waiting } : {}),
+    };
   },
 
   // #613: the wait recorded for a recovery is over (the version shipped): a later recovery does not wait again

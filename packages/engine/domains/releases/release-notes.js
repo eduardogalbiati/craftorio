@@ -188,11 +188,14 @@ const trimLines = (lines) => {
   while (out.length && !out[out.length - 1].trim()) out.pop();
   return out;
 };
-const issueRefs = (line) =>[...String(line).matchAll(/#(\d+)\b/g)].map((m) => m[1]);
+const issueRefs = (/** @type {string} */ line) => [...String(line).matchAll(/#(\d+)\b/g)].map((m) => m[1]);
 
 // A section's lines → { intro: lines before the first `###`, groups: [{ heading, key, items }] }
+/** @param {string[]} lines */
 function sectionParts(lines) {
+  /** @type {string[]} */
   const intro = [];
+  /** @type {{ heading: string, key: string, items: string[] }[]} */
   const groups = [];
   for (const line of lines) {
     if (/^###\s/.test(line)) groups.push({ heading: line, key: headingKey(line), items: [] });

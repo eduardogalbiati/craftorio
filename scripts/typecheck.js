@@ -149,6 +149,7 @@ const CHECKED = [
   'packages/engine/domains/releases/release-overview.js',
   'packages/engine/domains/releases/release-production.js',
   'packages/engine/domains/releases/release-steps.js',
+  'packages/engine/domains/releases/release-summary.js',
   'packages/engine/domains/roadmap/roadmap-fallback.js',
   'packages/engine/domains/roadmap/roadmap-files.js',
   'packages/engine/domains/roadmap/roadmap-findings.js',

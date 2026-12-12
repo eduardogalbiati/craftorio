@@ -35,10 +35,12 @@ function real({ runCommand }) {
     /** @param {any} opts */
     // #613: `remote` (Remote and Fork modes) ships the run's commit on top of origin's work branch; `tests` and
     // `language` write the version's pull request
-    // one branch in Remote and Fork modes: shipRemoteRelease (the local base is not needed)
+    // one branch in Remote and Fork modes: shipRemoteRelease (the local base is not needed); #687 by the version's pull
+    // request to the base when the team works by pull request (`landing` pull_request)
     ship: ({ repo, base, tag, expect, production, landing, remote = false, tests = null, steps = null, language = 'en', resumed = false }) => {
-      if (production && production !== base) return shipVersion({ repo, base, production, tag, expect, landing, remote, tests: tests || (steps ? testResults(steps) : null), language, resumed });
-      return remote ? shipRemoteRelease({ repo, base, tag, expect }) : shipRelease({ repo, base, tag, expect });
+      const results = tests || (steps ? testResults(steps) : null);
+      if (production && production !== base) return shipVersion({ repo, base, production, tag, expect, landing, remote, tests: results, language, resumed });
+      return remote ? shipRemoteRelease({ repo, base, tag, expect, landing, tests: results, language, resumed }) : shipRelease({ repo, base, tag, expect });
     },
     // #613: origin's work branch read again before the Ship gate (what the team pushed while the suites ran); a
     // repository without origin (Local, one branch) has nothing to read
@@ -76,7 +78,8 @@ function simulated() {
     // #613: a version going up by pull request waits for the team's approval (a fictitious link, nothing opened);
     // only in Remote and Fork modes (`remote`), the ones whose workflow path waits (a Local version ships as before)
     /** @param {any} [opts] */
-    ship: (opts = {}) => Promise.resolve(opts.remote && opts.production && opts.production !== opts.base && opts.landing === 'pull_request' && !opts.resumed
+    // #687: one branch too (the version's pull request to the base)
+    ship: (opts = {}) => Promise.resolve(opts.remote && opts.landing === 'pull_request' && !opts.resumed
       ? { skipped: true, waiting: 'pull_request', url: 'https://example.invalid/pull/1', landed: false, tagged: false, output: '[mock] release pull request not opened' }
       : { skipped: true, output: '[mock] release not pushed, not tagged' }),
     fetchBase: () => Promise.resolve(null),
