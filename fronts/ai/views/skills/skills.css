@@ -8,3 +8,25 @@
 .skills-table .clamp { overflow-wrap: anywhere; }
 .skills-table .skills-cell-actions { text-align: right; white-space: nowrap; }
 .skills-table [data-testid="skill-used-by"] .badge { margin: 1px 0; }
+
+#skills-learnings { margin-bottom: 20px; }
+#skills-learnings h2 { margin: 0; }
+.learnings-items { display: grid; gap: 8px; }
+.learning-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.learning-card h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.learning-card p, .learning-card pre { overflow-wrap: anywhere; }
+.learning-card pre { white-space: pre-wrap; }
+.learning-card .learning-diff {
+  max-height: 14em;
+  overflow: auto;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+.learning-diff:focus-visible { outline: var(--focus-ring); }

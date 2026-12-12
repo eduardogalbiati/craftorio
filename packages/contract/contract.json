@@ -1,5 +1,5 @@
 {
- "hash": "b9bda625e075",
+ "hash": "c6bbc180d73e",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -21325,6 +21325,109 @@
    "hash": "f4a8b311faeed18a"
   },
   {
+   "channel": "skills:applyLearning",
+   "method": "applyLearning",
+   "params": [
+    "id"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 64
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "file": {
+       "type": "string"
+      },
+      "diff": {
+       "type": "string"
+      },
+      "evidence": {
+       "type": "object",
+       "properties": {
+        "runId": {
+         "type": "string"
+        },
+        "lines": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "runId",
+        "lines"
+       ]
+      },
+      "trigger": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "workflow": {
+         "type": "string"
+        },
+        "step": {
+         "type": "string"
+        },
+        "runId": {
+         "type": "string"
+        },
+        "focus": {
+         "type": "string"
+        }
+       }
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "proposed",
+        "applied",
+        "dismissed"
+       ]
+      },
+      "stale": {
+       "type": "boolean"
+      },
+      "weakensChecks": {
+       "type": "boolean"
+      },
+      "appliedBy": {
+       "type": "string"
+      },
+      "appliedAt": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "file",
+      "diff",
+      "evidence",
+      "trigger",
+      "state",
+      "weakensChecks"
+     ]
+    }
+   },
+   "hash": "29f64821da706e27"
+  },
+  {
    "channel": "skills:create",
    "method": "createSkill",
    "params": "data",
@@ -21337,6 +21440,200 @@
     }
    },
    "hash": "d82c0559661d74fa"
+  },
+  {
+   "channel": "skills:dismissLearning",
+   "method": "dismissLearning",
+   "params": [
+    "id"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 64
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "file": {
+       "type": "string"
+      },
+      "diff": {
+       "type": "string"
+      },
+      "evidence": {
+       "type": "object",
+       "properties": {
+        "runId": {
+         "type": "string"
+        },
+        "lines": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "runId",
+        "lines"
+       ]
+      },
+      "trigger": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "workflow": {
+         "type": "string"
+        },
+        "step": {
+         "type": "string"
+        },
+        "runId": {
+         "type": "string"
+        },
+        "focus": {
+         "type": "string"
+        }
+       }
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "proposed",
+        "applied",
+        "dismissed"
+       ]
+      },
+      "stale": {
+       "type": "boolean"
+      },
+      "weakensChecks": {
+       "type": "boolean"
+      },
+      "appliedBy": {
+       "type": "string"
+      },
+      "appliedAt": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "file",
+      "diff",
+      "evidence",
+      "trigger",
+      "state",
+      "weakensChecks"
+     ]
+    }
+   },
+   "hash": "632ce6569f47bb90"
+  },
+  {
+   "channel": "skills:learnings",
+   "method": "listLearnings",
+   "schema": {
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "file": {
+        "type": "string"
+       },
+       "diff": {
+        "type": "string"
+       },
+       "evidence": {
+        "type": "object",
+        "properties": {
+         "runId": {
+          "type": "string"
+         },
+         "lines": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "runId",
+         "lines"
+        ]
+       },
+       "trigger": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         },
+         "workflow": {
+          "type": "string"
+         },
+         "step": {
+          "type": "string"
+         },
+         "runId": {
+          "type": "string"
+         },
+         "focus": {
+          "type": "string"
+         }
+        }
+       },
+       "state": {
+        "type": "string",
+        "enum": [
+         "proposed",
+         "applied",
+         "dismissed"
+        ]
+       },
+       "stale": {
+        "type": "boolean"
+       },
+       "weakensChecks": {
+        "type": "boolean"
+       },
+       "appliedBy": {
+        "type": "string"
+       },
+       "appliedAt": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "file",
+       "diff",
+       "evidence",
+       "trigger",
+       "state",
+       "weakensChecks"
+      ]
+     }
+    }
+   },
+   "hash": "ec3d42d3af10c32c"
   },
   {
    "channel": "skills:list",

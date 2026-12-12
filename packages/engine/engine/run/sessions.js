@@ -458,14 +458,14 @@ const methods = {
     const def = this.wf.agents[agentName];
     if (!def) throw new Error(`Unknown agent: ${agentName}`);
     const agent = { ...(this.wf.defaults || {}), ...def };
+    const strictRetrospective = !!this.retrospectiveTrigger;
+    const providerType = this.wf.providers?.[agent.provider]?.type;
     const mode = agent.session || 'persistent';
     const persistent = mode === 'persistent';
     // agent skills go in the system prompt (1st turn); step skills, in the step prompt
     const agentSkills = this.loadSkills(this.skillNames(agent.skills || []));
     // #302: the turn's request budget (an empty templated value: none)
-    const budgetText = agent.max_requests === undefined ? '' : render(String(agent.max_requests), this.ctx).trim();
-    const budget = budgetText ? parseRequests(budgetText) : null;
-    if (budgetText && !budget) throw new Error(`Agent "${agentName}": max_requests must be a whole number of model requests such as 40 (got "${budgetText}").`);
+    const budget = this.turnRequestBudget(agent, agentName, providerType);
 
     // the conversation grew above max_context in its last turn: continue in a fresh one
     if (persistent && !retry && this.rotate.has(agentName)) {
@@ -520,11 +520,11 @@ const methods = {
     // agents with commands: the folders they may write to, and how to run commands unattended
     const runDirs = capabilities.runDirs(caps, this.runDir);
     this.prepareRunDirs(runDirs);
-    const providerType = this.wf.providers?.[agent.provider]?.type;
     // #200: the shared Cargo target; no sccache in a sandbox without network (it talks to its server)
     const { RUSTC_WRAPPER, ...buildEnv } = this.buildEnv || {};
     const noNetwork = !!caps && !!registry.byType(providerType)?.sandboxNoNetwork;
     const agentEnv = { ...capabilities.agentEnv(this.scratchWorkspace(), this.workers, { scripts: this.ignoreInstallScripts === false }), ...buildEnv, ...(RUSTC_WRAPPER && !noNetwork ? { RUSTC_WRAPPER } : {}) };
+    if (strictRetrospective) agentEnv.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(capabilities.RETROSPECTIVE_OUTPUT_TOKENS);
     const shotsDir = hint?.visit ? evidence.roundDir(this.runDir, stepId, hint.visit) : null;
     const commands = capabilities.commandGuide(caps, this.runDir, agentEnv, shotsDir);
     const commandsGuide = commands && [commands, this.depsGuide()].filter(Boolean).join('\n');
@@ -574,7 +574,10 @@ const methods = {
     const wt = this.worktree;
     const cargo = buildEnv.CARGO_TARGET_DIR;
     const writableRoots = [...new Set([...gitWritableRoots(wt), ...(cargo && !(wt?.dir && isUnder(wt.dir, cargo)) ? [cargo] : [])])];
-    const { args: capArgs, notes } = capabilities.providerArgs(providerType, { caps, isolated, mcpServers: this.wf.mcp_servers || {}, denyEdits, denyCommands, runDir: runDirs.length ? this.runDir : null, env: agentEnv, instructionsFile, instructionsExcludes, writableRoots, attribution });
+    const capOptions = { caps, isolated, mcpServers: this.wf.mcp_servers || {}, denyEdits, denyCommands, runDir: runDirs.length ? this.runDir : null, env: agentEnv, instructionsFile, instructionsExcludes, writableRoots, attribution };
+    const { args: capArgs, notes } = strictRetrospective
+      ? capabilities.bareClaudeArgs(capOptions)
+      : capabilities.providerArgs(providerType, capOptions);
     // #302: only a CLI with a request limit per turn can stop a turn after n requests (claude --max-turns)
     const enforced = budget && !!registry.byType(providerType)?.requestLimit;
     if (budget && providerType && !enforced) notes.push(`max_requests (${budget}) not enforceable: ${providerType} has no request limit per turn`);
@@ -593,6 +596,7 @@ const methods = {
     const baseArgs = capabilities.dedupeFlags([...capArgs, ...cliArgs, ...skillArgs], provider?.args || []);
     // a --max-turns of the provider or cli_args wins over the budget
     const ownLimit = [...baseArgs, ...(provider?.args || [])].includes('--max-turns');
+    if (strictRetrospective && ownLimit) throw new Error('Automatic retrospective cannot override its model request limit.');
     const limitArgs = (n) => (enforced && !ownLimit ? ['--max-turns', String(n)] : []);
     const extraArgs = [...baseArgs, ...limitArgs(budget)];
 
@@ -682,11 +686,22 @@ const methods = {
     }
   },
 
+  turnRequestBudget(agent, agentName, providerType) {
+    const budgetText = agent.max_requests === undefined ? '' : render(String(agent.max_requests), this.ctx).trim();
+    const budget = budgetText ? parseRequests(budgetText) : null;
+    if (budgetText && !budget) throw new Error(`Agent "${agentName}": max_requests must be a whole number of model requests such as 40 (got "${budgetText}").`);
+    if (this.retrospectiveTrigger && (budget !== 1 || !registry.byType(providerType)?.requestLimit)) {
+      throw new Error('Automatic retrospective requires a provider configured to enforce one model request.');
+    }
+    return budget;
+  },
+
   // #302: a turn that ended on its request budget (max_requests) produces no output: one wrap-up
   // request in the same conversation (commit, then the note; its cost is the cut turn's), then the
   // same step visit continues in a fresh session from that note. Not an attempt, a retry or a stall;
   // the MAX_CUTS-th cut of a visit fails the step.
   async continueAfterCut({ call, rec, res, budget, prompt, turnOpts }) {
+    if (this.retrospectiveTrigger) throw new Error('Automatic retrospective exhausted its one model request.');
     const { session, agentName, stepId } = call;
     const cuts = (turnOpts.continued?.cuts || 0) + 1;
     Object.assign(rec, { cut: true, requests: res.requests });

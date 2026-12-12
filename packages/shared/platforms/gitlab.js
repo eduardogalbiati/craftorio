@@ -123,7 +123,7 @@
     retargetHint: ({ number, base }) => `glab mr update ${number || '<its MR>'} --target-branch ${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
-    cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `https://${host}/${path}`),
+    cliTarget: ({ host, path }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? path : `https://${host}/${path}`),
     apiHostArgs: ({ host }) => (host === OWN_HOST ? [] : ['--hostname', host]),
     issuesUrl: ({ host, path }) => `https://${host}/${path}/-/issues/`,
     issueUrl: (base, number) => `${base}/-/issues/${number}`,
@@ -240,6 +240,7 @@
     // #230: the MRs screen's detail and review actions on one MR (t: parseTargetUrl's { host, repo, id }): a route of
     // the MR's project through `glab api` (its full path encoded, --hostname for a self-hosted server)
     projectApiCommand: (t, route, extra = []) => cmd(['api', ...gitlab.apiHostArgs({ host: t.host }), `projects/${encodeURIComponent(t.repo)}/${route}`, ...extra]),
+    deploymentsCommand: ({ host, path }, limit) => gitlab.projectApiCommand({ host, repo: path }, `deployments?per_page=${limit}&order_by=id&sort=desc`, host === OWN_HOST ? ['--hostname', host] : []),
     // a note in a discussion (a reply: the screen's and the run's, run-pr.js replyToFixed)
     // (the discussion's id encoded: a free text from the channel never changes the route)
     discussionReplyCommand: (t, discussion, text) => gitlab.projectApiCommand(t, `merge_requests/${t.id}/discussions/${encodeURIComponent(discussion)}/notes`, ['-X', 'POST', '-f', `body=${text}`]),

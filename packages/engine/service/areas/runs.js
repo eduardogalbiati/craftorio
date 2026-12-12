@@ -321,10 +321,12 @@ module.exports = (ctx) => {
   const runLabels = (list) => list.map(runLabel).join(', ');
 
   // Usage of the other real runs that count toward a run's budget (see WorkflowRun peerSessions).
+  const activePeerSessions = (run = null) => [...active.values()].filter((r) => r !== run && !r.mock).flatMap(usageOf);
+
   function peerSessions(run) {
     const since = budgetAt.get(run.runId) ?? Date.now();
     return [
-      ...[...active.values()].filter((r) => r !== run && !r.mock).flatMap(usageOf),
+      ...activePeerSessions(run),
       ...finishedPeers.filter((f) => f.finishedAt >= since).flatMap((f) => f.sessions),
     ];
   }
@@ -529,7 +531,7 @@ module.exports = (ctx) => {
   // #253: a release run of a version removed from the Roadmap shows it again (areas/releases.js; a ctx
   // without the releases area, as some tests build, has nothing to take back)
   const releaseStarted = (run, recover) => ctx.releaseRunStarted?.(run, recover);
-  async function startWorkflowRun(/** @type {import('../../../shared/types').RunStart} */ { file, inputs, mock, mockSequences = null, resume = null, recover = null, projectId: forcedProject = null, issues = null, issueTasks, allowKeptWork = false, notices: startNotices = [], attachments = null, then = null, from = null, parent = null, onFinished = null, signal = null, onSlotWait = null, agentOverrides = null, workspaceWorkflow = false, orchestrator = null }) {
+  async function startWorkflowRun(/** @type {import('../../../shared/types').RunStart & { automaticRetrospective?: { trigger: any, admit: (promptBytes: number, model?: string) => Promise<boolean>, evidence: string } }} */ { file, inputs, mock, mockSequences = null, resume = null, recover = null, projectId: forcedProject = null, issues = null, issueTasks, allowKeptWork = false, notices: startNotices = [], attachments = null, then = null, from = null, parent = null, onFinished = null, signal = null, onSlotWait = null, agentOverrides = null, workspaceWorkflow = false, orchestrator = null, automaticRetrospective }) {
     // simulation-only (automated checks): a real run is refused, never turned into a simulation
     if (!mock) simulation.refuseReal('a real run');
     // a resumed run continues that work, a recovered run (#607) is that run
@@ -583,7 +585,8 @@ module.exports = (ctx) => {
       const baselineAt = Date.now();
       // the Oracle's and the Product Owner's spend (in no run folder) counts too
       const budget = usage.budgetBaseline({ runsDir: ws.runs, settings, local, extraRuns: ctx.agentUsageRuns() });
-      const wfFile = runWorkflowFile(project, file, settings, workspaceWorkflow);
+      const wfFile = automaticRetrospective ? { file: path.join(workflows.BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml'), fallback: false, repository: false, ownerCopy: null } :
+        runWorkflowFile(project, file, settings, workspaceWorkflow);
       const notices = [...(startNotices || [])];
       if (wfFile.fallback) {
         const msg = `workflow ${path.basename(wfFile.file)} is not in ${ws.workflows}; using the copy bundled with the app (${wfFile.file})`;
@@ -597,6 +600,9 @@ module.exports = (ctx) => {
       inputs = await projectPlatformInputs(project, wfFile.file, aliasInputs(wfFile, inputs));
       run = new WorkflowRun({
         file: wfFile.file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], notices,
+        retrospectiveTrigger: automaticRetrospective?.trigger,
+        retrospectiveEvidence: automaticRetrospective?.evidence,
+        admitRetrospective: automaticRetrospective?.admit,
         // Run locally at gates: the project's override of the workflow's orchestrator.local_preview
         localPreview: project?.localPreview?.command ? project.localPreview : null,
         sensitivePaths: project?.sensitivePaths,
@@ -847,6 +853,7 @@ module.exports = (ctx) => {
 
   return {
     active,
+    activePeerSessions,
     activeRuns,
     askRunPrFix,
     cleanupRunWorktrees,

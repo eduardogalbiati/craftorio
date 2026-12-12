@@ -125,10 +125,13 @@ function runTitle(runsDir, runId, { issues, task, inputs } = {}) {
 /** The PR a finished run (or the run it resumes) opened: { number, url } or null. */
 const runPr = (runsDir, runId) => fromChain(runsDir, runId, chainPr);
 
-function readEvents(file) {
+function readEvents(file, strict = false) {
   try {
     return fs.readFileSync(file, 'utf8').split('\n').map((l) => { try { return l ? JSON.parse(l) : null; } catch { return null; } }).filter(Boolean);
-  } catch { return []; }
+  } catch (error) {
+    if (strict) throw error;
+    return [];
+  }
 }
 
 // The first line of events.jsonl (workflow.started) without reading a large file.
@@ -591,8 +594,9 @@ function runScratch(runDir) {
 const ACTIVITY_TEXT = 4000;
 const ACTIVITY_INPUT = 600;
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
-function runEvents(runDir, { activity = false } = {}) {
-  const events = readEvents(path.join(runDir, 'events.jsonl'));
+function runEvents(runDir, { activity = false, raw = false, strict = false } = {}) {
+  const events = readEvents(path.join(runDir, 'events.jsonl'), strict);
+  if (raw) return events;
   if (!activity) return events.filter((e) => e.type !== 'session.stream');
   const out = [];
   let thinking = null; // the thinking event being merged, while the same turn keeps thinking

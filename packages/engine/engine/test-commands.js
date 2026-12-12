@@ -73,11 +73,18 @@ function packageManagerOf(dir, pkg = readJson(path.join(dir, 'package.json'))) {
   return lockfileOf((file) => exists(dir, file))?.manager || /^(npm|pnpm|yarn|bun)@/.exec(pkg?.packageManager)?.[1] || null;
 }
 
-function npmCommand(dir, inheritedManager) {
-  const test = readJson(path.join(dir, 'package.json'))?.scripts?.test;
+/** Return the npm test command for a parsed package.json with a real test script. */
+function npmTestCommand(pkg) {
+  const test = pkg?.scripts?.test;
   // npm init's placeholder is not a suite
-  if (typeof test !== 'string' || !test.trim() || /no test specified/.test(test)) return null;
-  const manager = packageManagerOf(dir) || inheritedManager || 'npm';
+  return typeof test === 'string' && test.trim() && !/no test specified/.test(test) ? 'npm test' : null;
+}
+
+// #719: the test script run by the folder's package manager (its lockfile's, else the parent folder's, else npm)
+function npmCommand(dir, inheritedManager) {
+  const pkg = readJson(path.join(dir, 'package.json'));
+  if (!npmTestCommand(pkg)) return null;
+  const manager = packageManagerOf(dir, pkg) || inheritedManager || 'npm';
   return manager === 'bun' ? 'bun run test' : `${manager} test`;
 }
 
@@ -166,6 +173,7 @@ module.exports = {
   isGuessedPytest,
   joinTestCommands,
   MAKEFILES,
+  npmTestCommand,
   packageManagerOf,
   PYTHON_PROJECT_FILES,
   pythonProgram,

@@ -318,8 +318,9 @@ When('I ask the Oracle the suggested question {string}', async ({ e2e }, questio
 
 // Only a simulated chat answer describes whether the question started or continued a session.
 Then('the Oracle shows a simulated answer', async ({ e2e }) => {
-  await expect(oracleDrawer(e2e.window).getByText(/This question (started a new|continued the same) session/))
-    .toBeVisible({ timeout: 30000 });
+  const answer = oracleDrawer(e2e.window).getByRole('log', { name: 'Conversation with Oracle' })
+    .getByRole('paragraph').filter({ hasText: /^This question (started a new|continued the same) session/ });
+  await expect(answer).toBeVisible({ timeout: 30000 });
 });
 
 // #286: the developer's effort (developer_effort: default | low | medium | high | xhigh), a row of

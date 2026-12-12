@@ -473,7 +473,11 @@ module.exports = {
   'settings:get': { arg: null },
   'settings:machineProfile': { arg: null },
   'settings:set': { arg: {}, invalid: { arg: 42 } },
+  // A missing learning reaches the domain refusal. Malformed IDs are rejected by the channel schema.
+  'skills:applyLearning': { arg: { id: 'missing-learning' }, status: 500, invalid: { arg: { id: 42 } } },
   'skills:create': { arg: () => ({ ...SKILL, name: unique('contract skill') }), invalid: NOT_AN_OBJECT },
+  'skills:dismissLearning': { arg: { id: 'missing-learning' }, status: 500, invalid: { arg: { id: 42 } } },
+  'skills:learnings': { arg: null },
   'skills:list': { arg: null },
   'skills:remove': { setup: skill, arg: ({ id }) => id, invalid: { arg: 42 } },
   'skills:save': { setup: skill, arg: ({ id }) => ({ id, data: { ...SKILL, body: 'Do the work again.' } }), invalid: { arg: { id: 42 } } },

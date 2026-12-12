@@ -44,6 +44,7 @@ const ROOT = path.join(__dirname, '..');
 // and packages/shared/ (area `utility`). A domain file that needs more is a domain module (area `root`).
 const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/workspace/legacy-env.js',
+  'packages/engine/domains/agents/learnings-inbox.js',
   'packages/engine/domains/cli/cli-config-dirs.js',
   'packages/engine/domains/cli/cli-models-cache.js',
   'packages/engine/domains/evidence/coverage-summary.js',
@@ -67,6 +68,7 @@ const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/security-store/security-store.js',
   'packages/engine/domains/session/app-sessions.js',
   'packages/engine/domains/session/session-cache.js',
+  'packages/engine/domains/workspace-files/atomic-state.js',
   'packages/engine/domains/workspace/app-root.js',
   'packages/engine/domains/workspace/json-schema.js',
   'packages/engine/domains/workspace/settings.js',
@@ -509,6 +511,11 @@ const MODULE_PATHS = {
     'engine/run/field-rules.js',
     'engine/simulation.js',
     'engine/task-list.js',
+  ],
+  // Workspace-local path checks, atomic state writes, and the learnings store built on them.
+  'workspace-files': [
+    'domains/agents/learnings-inbox.js',
+    'domains/machine/platform-paths.js',
   ],
   // #179: each front's engine side (fronts/<id>/: its areas, channels and domains) is its own module, `front-<id>`
   ...frontEnginePaths(),

@@ -36,8 +36,24 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { orchestratorOf } = require('@craftorio/shared/orchestrator-models');
+const providers = require('@craftorio/shared/providers');
+const {
+  priceOf,
+  tokensCost,
+} = require('@craftorio/shared/session-cost');
+const { RETROSPECTIVE_OUTPUT_TOKENS } = require('../../engine/capabilities');
 const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
+const { loadWorkflow } = require('../../engine/run/load');
 const backlog = require('../../domains/backlog/backlog');
+const {
+  readRetrospectiveScan,
+  reconcileRetrospectives,
+  retrospectiveFits,
+  retrospectiveSince,
+  targetFile,
+  triggerKey,
+} = require('../../domains/agents/learnings-inbox');
 const intents = require('../../domains/discovery/intents');
 const actions = require('../../domains/oracle/oracle-actions');
 const night = require('../../domains/night/night-watch');
@@ -47,9 +63,15 @@ const notifier = require('../../domains/workspace/notifications');
 const projects = require('../../domains/project/projects');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const runs = require('../../domains/run/runs');
+const usage = require('../../domains/usage/usage');
+const { overBudget } = require('../../domains/usage/budget');
 const simulation = require('../../engine/simulation');
 const workspace = require('../../domains/workspace/workspace');
-const { requireObject } = require('../common');
+const {
+  BUNDLED_WORKFLOWS_DIR,
+  requireId,
+  requireObject,
+} = require('../common');
 const {
   args,
   listOf,
@@ -304,11 +326,248 @@ module.exports = (ctx) => {
       if (JSON.stringify(now) !== JSON.stringify([...flagged].sort())) fs.writeFileSync(regressionsFile(), `${JSON.stringify({ flagged: now, updatedAt: new Date().toISOString() }, null, 2)}\n`);
     } catch (e) { console.error('Step regressions:', e.message); }
   }
+
+  async function retrospectiveLimits(ws, provider, estimate) {
+    const config = workspace.readSettings(ws);
+    const local = config.budgets?.[provider]?.countOutside ? await ctx.localUsage() : null;
+    if (ctx.ws !== ws) throw new Error('The workspace changed.');
+    const baseline = usage.budgetBaseline({
+      runsDir: ws.runs, settings: config, local, extraRuns: ctx.agentUsageRuns(),
+    });
+    const monthly = usage.withPeerUsage(baseline, ctx.activePeerSessions?.() || [], config.prices)[provider];
+    const spending = ctx.budgetNow();
+    const remaining = (limit, spent) => limit ? Math.max(0, limit - spent) : Infinity;
+    const remainingTokens = remaining(monthly?.limitTokens, monthly?.usedTokens);
+    return {
+      nightlyRemainingUsd: remaining(spending.night?.limitUsd, spending.night?.spentUsd),
+      monthlyRemainingUsd: remaining(monthly?.limitUsd, monthly?.usedUsd),
+      estimatedCostUsd: estimate.usd,
+      estimatedTokens: estimate.tokens,
+      remainingTokens,
+      overBudget: (next) => overBudget(spending, next),
+    };
+  }
+
+  const startedAt = Date.now();
+  const deferredPromptSizes = new WeakMap();
+
+  function retrospectiveEstimate(model, input, prices) {
+    const output = RETROSPECTIVE_OUTPUT_TOKENS;
+    const price = priceOf(model, prices);
+    if (!price || !Number.isFinite(price.input) || !Number.isFinite(price.output)) return { usd: Infinity, tokens: input + output };
+    const inputUsd = Math.max(
+      tokensCost({ input }, price),
+      tokensCost({ cache_read: input }, price),
+      tokensCost({ cache_write: input }, price, 3_600_000),
+    );
+    return { usd: inputUsd + tokensCost({ output }, price), tokens: input + output };
+  }
+
+  function retrospectiveEvent(event, includeTools) {
+    const { type, ts } = event;
+    if (type === 'workflow.started') return { type, ts, workflow: event.workflow, mock: event.mock };
+    if (type === 'workflow.finished') return { type, ts, status: event.status };
+    if (type === 'step.started') return { type, ts, step_id: event.step_id, step_type: event.step_type, visit: event.visit };
+    if (type === 'step.finished') return {
+      type, ts, step_id: event.step_id, visit: event.visit, iteration: event.iteration, error: event.error,
+      output: { ...night.selfHealingEvent(event)?.event.output, status: event.output?.status, round: event.output?.round },
+    };
+    return includeTools ? night.selfHealingEvent(event)?.event : null;
+  }
+
+  function recentRetrospectiveEvents(ws, recent, isNewlyFinished) {
+    const history = [];
+    const unreadIds = [];
+    for (const run of recent) {
+      const { runId } = run;
+      const dir = path.join(ws.runs, runId);
+      const includeTools = isNewlyFinished(run);
+      const events = runs.runEvents(dir, { raw: includeTools }).map((event) => retrospectiveEvent(event, includeTools)).filter(Boolean);
+      if (events.some((event) => event.type === 'workflow.started') && events.some((event) => event.type === 'workflow.finished')) {
+        history.push({ runId, events });
+      } else {
+        unreadIds.push(runId);
+      }
+    }
+    return { history, unreadIds };
+  }
+
+  // Keep the step's original position so that an excerpt can produce a diff against the full file.
+  function workflowExcerpt(text, step, limit) {
+    const lines = text.split(/\r?\n/);
+    const steps = lines.findIndex((line) => /^steps:\s*(?:#.*)?$/.test(line));
+    if (steps < 0) return undefined;
+    const start = lines.findIndex((line, index) => index > steps && /^\s*-\s+id:\s*/.test(line) &&
+      line.replace(/^\s*-\s+id:\s*/, '').replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '') === step);
+    if (start < 0) return undefined;
+    const indent = lines[start].indexOf('-');
+    let end = start + 1;
+    let bytes = Buffer.byteLength(lines[start]) + 1;
+    while (end < lines.length) {
+      const line = lines[end];
+      if (line.trim() && line.search(/\S/) <= indent) break;
+      bytes += Buffer.byteLength(JSON.stringify(line));
+      if (bytes > limit) break;
+      end++;
+    }
+    return { startLine: start + 1, text: lines.slice(start, end).join('\n') };
+  }
+
+  function retrospectiveSource(ws, runId) {
+    const source = path.join(fs.realpathSync(ws.runs), requireId(runId, 'source run id'));
+    const log = path.join(source, 'events.jsonl');
+    if (fs.realpathSync(log) !== log || !fs.statSync(log).isFile()) {
+      throw Object.assign(new Error('Invalid retrospective source log.'), { code: 'RETROSPECTIVE_SOURCE_GONE' });
+    }
+    return runs.runEvents(source, { raw: true, strict: true });
+  }
+
+  function retrospectiveEvidence(ws, trigger) {
+    const events = retrospectiveSource(ws, trigger.runId);
+    const head = events.find((event) => event.type === 'workflow.started');
+    const candidates = new Set();
+    const workflow = head?.file || head?.workflow;
+    if (typeof workflow === 'string') candidates.add(`workflows/${/\.ya?ml$/.test(workflow) ? workflow : `${workflow}.yaml`}`);
+    const evidence = retrospectiveLogExcerpts(events, candidates, trigger);
+    return JSON.stringify({ events: evidence, files: retrospectiveFiles(ws.root, candidates, trigger.step) });
+  }
+
+  function retrospectiveLogExcerpts(events, candidates, { step, focus }) {
+    const evidence = [];
+    const correlate = night.correlateCommands();
+    for (const event of events) {
+      const { type, ts, status, error, message, output, item } = event;
+      const { command, step: eventStep } = correlate(event);
+      const skill = type === 'log' && /^skill "([\w.-]+)" loaded from /.exec(message || '');
+      if (skill) candidates.add(`skills/${skill[1]}/SKILL.md`);
+      const tool = type === 'session.stream' && (item?.is_error || (item?.kind === 'tool_call' && command));
+      if (type?.startsWith('step.') || type === 'workflow.finished' || type === 'process.killed' ||
+          (type === 'log' && ['warn', 'error'].includes(event.level)) || tool) {
+        evidence.push({
+          ts, type, step_id: eventStep, status: status ?? output?.status,
+          command: command?.trim().slice(0, 299),
+          detail: String(error || message || (item?.is_error && command ? `${command}: ${item.output || ''}` :
+            command || item?.output) || '').slice(0, 600),
+          duration_ms: event.duration_ms,
+        });
+      }
+    }
+    const stepEvents = evidence.filter((event) => event.step_id === step);
+    const triggerEvents = stepEvents.filter((event) => event.command && focus.includes(event.command));
+    const selected = new Set([...triggerEvents.slice(-32), ...stepEvents.slice(0, 32), ...stepEvents.slice(-32), ...evidence.slice(-64)]);
+    return evidence.filter((event) => selected.has(event));
+  }
+
+  function retrospectiveFiles(root, candidates, step) {
+    const files = {};
+    let remaining = 120_000;
+    for (const candidate of candidates) {
+      try {
+        const file = targetFile(root, candidate);
+        const text = fs.readFileSync(file, 'utf8');
+        let contents;
+        if (Buffer.byteLength(JSON.stringify(text)) <= remaining) contents = text;
+        else if (candidate.startsWith('workflows/') && remaining > 0) {
+          const excerpt = workflowExcerpt(text, step, Math.min(remaining, 80_000));
+          if (excerpt) contents = excerpt;
+        }
+        if (contents && Buffer.byteLength(JSON.stringify(contents)) <= remaining) {
+          files[candidate] = contents;
+          remaining -= Buffer.byteLength(JSON.stringify(contents));
+        }
+      } catch { /* only current regular workspace files are eligible */ }
+    }
+    return files;
+  }
+
+  async function checkRetrospectives(ws) {
+    if (simulation.simulationOnly() || ctx.ws !== ws) return;
+    const previous = readRetrospectiveScan(ws.root);
+    const floor = retrospectiveSince(ws.root, startedAt);
+    const since = previous?.since ?? floor;
+    const unread = new Set(previous?.unreadIds || []);
+    const isNewlyFinished = (run) => Date.parse(run.finishedAt) >= since ||
+      (unread.has(run.runId) && Date.parse(run.finishedAt) >= floor);
+    const { list, opts } = regressionInputs();
+    const byId = new Map(list.map((run) => [run.runId, run]));
+    reconcileRetrospectives(ws.root, (id) => {
+      const run = byId.get(id);
+      if (!run || (!run.finishedAt && run.status !== 'interrupted')) return undefined;
+      let events;
+      try { events = runs.runEvents(path.join(ws.runs, id), { strict: true }); }
+      catch { return undefined; }
+      if (events.some((event) => event.type === 'retrospective.dispatched')) return 'dispatched';
+      if (events.some((event) => event.type === 'workflow.finished') ||
+        (run.status === 'interrupted' && events.some((event) => event.type === 'workflow.started'))) return 'unstarted';
+      return undefined;
+    });
+    const finished = list.filter((run) => !run.mock && run.finishedAt && !night.isRetrospective(run.file));
+    const recent = finished.filter((run) => isNewlyFinished(run) || unread.has(run.runId) || (!previous && run.status === 'failed'));
+    const next = recent.reduce((cursor, run) => Math.max(cursor, Date.parse(run.finishedAt) + 1), since);
+    const { history, unreadIds } = recentRetrospectiveEvents(ws, recent, isNewlyFinished);
+    const provider = orchestratorOf(settings().orchestratorProvider);
+    const supported = providers.byId(provider)?.requestLimit;
+    const model = supported ? loadWorkflow(path.join(BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml')).agents.retro.model : null;
+    const promptSizes = deferredPromptSizes.get(ws) || new Map();
+    deferredPromptSizes.set(ws, promptSizes);
+    // Keep detections pending while the configured provider cannot enforce the one-request limit.
+    const limits = { nightlyRemainingUsd: 0, monthlyRemainingUsd: 0, estimatedCostUsd: Infinity };
+    await night.queueRetrospectives(ws.root, {
+      runs: recent.length ? list : [],
+      regressionOptions: opts,
+      runEvents: history,
+      since,
+      scan: recent.length || unread.size ? { previous, next, floor, unreadIds } : undefined,
+      limits,
+      prepare: async (trigger) => {
+        if (!supported) return { limits };
+        const evidence = retrospectiveEvidence(ws, trigger);
+        const key = triggerKey(trigger);
+        const fingerprint = crypto.createHash('sha256').update(trigger.runId).update(evidence).digest('hex');
+        const refused = promptSizes.get(key);
+        const input = refused?.fingerprint === fingerprint ? refused.input : Buffer.byteLength(evidence) + 32_768;
+        const estimate = retrospectiveEstimate(model, input, settings().prices);
+        return { evidence, fingerprint, key, limits: await retrospectiveLimits(ws, provider, estimate) };
+      },
+      enqueue: async (entry, prepared) => {
+        if (entry.maxModelCalls !== 1) throw new Error('Automatic retrospective requires a one-request reservation.');
+        const { evidence, fingerprint, key } = prepared;
+        const admit = async (promptBytes, turnModel) => {
+          // One token per UTF-8 byte plus CLI framing. Use the actual prompt and resolved model.
+          const input = promptBytes + 8192;
+          const estimate = retrospectiveEstimate(turnModel || model, input, settings().prices);
+          const admitted = retrospectiveFits(ws.root, await retrospectiveLimits(ws, provider, estimate), entry.trigger);
+          if (admitted) promptSizes.delete(key);
+          else promptSizes.set(key, { fingerprint, input });
+          return admitted;
+        };
+        return ctx.startWorkflowRun({
+          file: entry.workflow, inputs: entry.inputs, mock: false, orchestrator: provider, workspaceWorkflow: true,
+          automaticRetrospective: { trigger: entry.trigger, admit, evidence },
+        });
+      },
+    });
+  }
   // checked a little after the run's end, once its summary.json (what listRuns reads) is written
+  let retrospectiveCheck = null;
+  function scheduleRetrospectives() {
+    if (retrospectiveCheck || !ctx.ws || simulation.simulationOnly()) return;
+    const ws = ctx.ws;
+    retrospectiveCheck = checkRetrospectives(ws)
+      .catch((error) => console.error('Automatic retrospective:', error.message))
+      .finally(() => { retrospectiveCheck = null; });
+  }
+
   function onRunFinished(ev) {
     if (ev?.type !== 'workflow.finished' || !ctx.ws) return;
+    const source = !night.isRetrospective(ev.summary?.workflow);
+    if (!simulation.simulationOnly() && source) {
+      try { retrospectiveSince(ctx.ws.root, startedAt); }
+      catch (error) { console.error('Automatic retrospective:', error.message); }
+    }
     const t = setTimeout(() => {
       try { if (ctx.ws && watch().active) checkRegressions(); } catch (e) { console.error('Step regressions:', e.message); }
+      if (source) scheduleRetrospectives();
     }, REGRESSION_DELAY_MS);
     t.unref?.();
   }
@@ -329,6 +588,7 @@ module.exports = (ctx) => {
     // ends a watch whose end time passed (the Oracle posts its summary and calls onNightEnd)
     try { ctx.oracleService?.().state(); } catch { /* checked again next minute */ }
     syncSelfHealing();
+    scheduleRetrospectives();
     // the detectors' buffers of runs that ended, or went quiet, long enough ago
     for (const [id, b] of healing) if (Date.now() - b.last > (b.finished ? BUFFER_KEEP_MS : 12 * BUFFER_KEEP_MS)) healing.delete(id);
     try {

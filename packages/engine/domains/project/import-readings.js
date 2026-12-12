@@ -38,6 +38,7 @@ const { checksOff } = require('@craftorio/shared/run-inputs');
 const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
 const { missingCommandTools } = require('../../engine/check-tools');
 const { isDocFile } = require('../../engine/e2e-wide');
+const { npmTestCommand } = require('../../engine/test-commands');
 const {
   analyzeReleaseProcess,
   branchRoles,
@@ -207,7 +208,8 @@ async function readTests(/** @type {string} */ folder) {
   const pkg = await packageOf(folder);
   const { languages, framework, staticSite } = languageDetails(folder, paths);
   return [
-    fact('tests', tests, pkg?.scripts?.test && testFile ? 'package.json' : testFile || '.'),
+    // where the tests were seen: package.json's real test script (#722: never npm init's placeholder), else the test file
+    fact('tests', tests, npmTestCommand(pkg) && testFile ? 'package.json' : testFile || '.'),
     ...(passingWithoutTests.length ? [fact('tests_pass_empty', passingWithoutTests, 'package.json')] : []),
     ...(languages && languages !== 'other' ? [{ ...fact('languages', languages, '.'), framework, staticSite }] : []),
     ...(tests === 'none' && nearEmpty(folder, paths.filter((f) => !f.startsWith('.'))) ? [fact('near_empty', 'yes', '.')] : []),

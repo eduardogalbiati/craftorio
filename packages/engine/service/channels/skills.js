@@ -1,6 +1,7 @@
 // Skills screen: the workspace's skills (<workspace>/skills/<id>/SKILL.md).
 
 const path = require('path');
+const learnings = require('../../domains/agents/learnings-inbox');
 const skills = require('../../domains/agents/skills');
 const {
   requireId,
@@ -10,9 +11,12 @@ const {
 const {
   ANY,
   args,
+  BOOL,
   listOf,
   OBJECT,
+  shape,
   SKILL_ID,
+  STRING,
   text,
 } = require('../schemas');
 
@@ -22,8 +26,24 @@ const skillName = (id) => requireId(path.basename(requireText(id, 'skill id', 20
 
 // a skill's fields ({ name, description, body, ... }), checked by packages/engine/domains/agents/skills.js
 const SKILL_DATA = OBJECT;
+const LEARNING_ID = args({ id: text(64) }, ['id']);
+const LEARNING = shape({
+  id: STRING,
+  file: STRING,
+  diff: STRING,
+  evidence: shape({ runId: STRING, lines: listOf(STRING) }, ['runId', 'lines']),
+  trigger: shape({ kind: STRING, workflow: STRING, step: STRING, runId: STRING, focus: STRING }),
+  state: { type: 'string', enum: ['proposed', 'applied', 'dismissed'] },
+  stale: BOOL,
+  weakensChecks: BOOL,
+  appliedBy: STRING,
+  appliedAt: STRING,
+}, ['id', 'file', 'diff', 'evidence', 'trigger', 'state', 'weakensChecks']);
 
 module.exports = (ctx) => [
+  { channel: 'skills:learnings', method: 'listLearnings', schema: { result: listOf(LEARNING) }, fn: () => learnings.listLearnings(ctx.ws.root) },
+  { channel: 'skills:applyLearning', method: 'applyLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => learnings.applyLearning(ctx.ws.root, requireId(id, 'learning id')) },
+  { channel: 'skills:dismissLearning', method: 'dismissLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => learnings.dismissLearning(ctx.ws.root, requireId(id, 'learning id')) },
   { channel: 'skills:list', method: 'listSkills', schema: { result: listOf(OBJECT) }, fn: () => skills.listSkills(ctx.ws.skills) },
   { channel: 'skills:create', method: 'createSkill', params: 'data', schema: { params: SKILL_DATA, result: OBJECT }, fn: (data) => skills.createSkill(ctx.ws.skills, requireObject(data, 'skill')) },
   { channel: 'skills:save', method: 'saveSkill', params: ['id', 'data'], schema: { params: args({ id: SKILL_ID, data: SKILL_DATA }, ['id']), result: OBJECT }, fn: ({ id, data }) => skills.saveSkill(ctx.ws.skills, requireId(id, 'skill id'), requireObject(data, 'skill')) },

@@ -428,6 +428,14 @@
         "domains/workspace/"
       ]
     },
+    "workspace-files": {
+      "layer": 3,
+      "paths": [
+        "domains/agents/learnings-inbox.js",
+        "domains/machine/platform-paths.js",
+        "domains/workspace-files/"
+      ]
+    },
     "worktree": {
       "layer": 3,
       "paths": [
