@@ -15,6 +15,8 @@
 // that layer alone, for the starts whose inputs already hold the run defaults (roadmap, release, Monitor, PR fix,
 // platform trigger); projectKindWorkflows
 // (#267): the project's workflow of each Settings kind, what projects:update cleans `workflowInputs` against.
+// projectRunMode (#687): the mode the project's runs take (its Feature / Fix parameters, the repository's kinds, then
+// the run defaults), which its release takes too.
 // productOwnerWorkflows (#790, #791): what the Product Owner may plan on for a project (the channel
 // po:ask, the chains, the live roadmap and the Oracle give it the same).
 
@@ -205,6 +207,29 @@ async function runDefaultsOf(ctx, project) {
  * its run at once, with no await between reading its state and starting it. */
 function runDefaultsNow(ctx, project) {
   return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
+}
+
+const RUN_MODES = ['local', 'remote', 'fork'];
+const MODE_KINDS = ['feature', 'fix'];
+/**
+ * #687: the mode the project's runs take (Local, Remote, Fork), so its release works the same way: this project's
+ * Feature / Fix parameters (Settings › Workflow parameters, `workflowInputs`), the run defaults the owner set, the
+ * kinds' saved inputs, the repository's kinds (.craftorio/project.yaml), then the run defaults (the wizard's pick,
+ * the ways-of-working profile); Local when none says. → { mode, source: project | repository | profile | default }
+ * @param {any} ctx @param {any} project
+ */
+function projectRunMode(ctx, project) {
+  const pick = (v) => (RUN_MODES.includes(v) ? v : null);
+  const first = (values) => values.map(pick).find(Boolean) || null;
+  const own = first([...MODE_KINDS.map((k) => project?.workflowInputs?.[k]?.mode), project?.runDefaults?.mode, ...MODE_KINDS.map((k) => project?.workflowKinds?.[k]?.inputs?.mode)]);
+  if (own) return { mode: own, source: 'project' };
+  let manifest = null;
+  try { manifest = projects.withManifest(project)?.manifest; } catch { /* no manifest */ }
+  const repository = first(MODE_KINDS.map((k) => manifest?.kinds?.[k]?.inputs?.mode));
+  if (repository) return { mode: repository, source: 'repository' };
+  let profile = null;
+  try { profile = pick(runDefaultsNow(ctx, project)?.mode); } catch { /* no profile to read: Local */ }
+  return profile ? { mode: profile, source: 'profile' } : { mode: 'local', source: 'default' };
 }
 
 /** #579: runDefaultsNow with the branch the project works on read (projectBaseBranchNow, synchronous git), for a
@@ -425,6 +450,7 @@ module.exports = {
   projectListing,
   projectOf,
   projectParams,
+  projectRunMode,
   runDefaultsNow,
   runDefaultsOf,
   runProjectId,

@@ -403,9 +403,11 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
  * #613 Remote and Fork modes, one branch (no production of its own): the run's tested commit (made on top of the
  * fetched origin/<base>) goes to origin/<base> from the run's own copy (pushWorkBranch, never forced) and is tagged;
  * the person's local <base> only fast-forwards when it has nothing of its own. The tag is checked first.
- * @param {{ repo: string, base: string, tag: string, expect?: string|null }} o
+ * #687 `landing` pull_request (a team working by pull request): shipRemoteByRequest instead, never a push to <base>.
+ * @param {{ repo: string, base: string, tag: string, expect?: string|null, landing?: string, openPullRequest?: ((o: any) => Promise<any>)|null,
+ *   tests?: any, language?: string, resumed?: boolean }} o
  */
-async function shipRemoteRelease({ repo, base, tag, expect = null }) {
+async function shipRemoteRelease({ repo, base, tag, expect = null, landing = '', openPullRequest = openProductionPullRequest, tests = null, language = 'en', resumed = false }) {
   const name = tagName(tag);
   if (!name) throw new Error('A release needs a name or version to tag.');
   await git(['check-ref-format', `refs/tags/${name}`], repo).catch(() => { throw new Error(`"${name}" is not a valid tag name.`); });
@@ -414,12 +416,53 @@ async function shipRemoteRelease({ repo, base, tag, expect = null }) {
   if (!head) throw new Error(`origin has no branch ${base}. Nothing was pushed.`);
   const commit = expect || head;
   await checkTestedCommit(repo, commit);
+  if (landing === 'pull_request') return shipRemoteByRequest({ repo, base, name, head, commit, openPullRequest, tests, language, resumed });
   const tags = await tagsAt(repo, name, commit);
   const commits = await commitsIn(repo, [commit, `^${head}`]);
   const workAt = await pushWorkBranch(repo, base, head, commit, name, 'The tag was not put.');
   await pushTag(repo, name, commit, tags);
   const local = await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }));
   return { tag: name, base, commit, pushed: workAt !== head, localMoved: !!local.moved, commits, issues: issuesOf(commits) };
+}
+
+/**
+ * #687 Remote and Fork modes, one branch, a team working by pull request: the version never goes straight to <base>.
+ * Ship pushes the tested commit to `release/<tag>` and opens the version's pull request to <base> (a wait:
+ * { waiting: 'pull_request', url }); the team's checks and merge happen on the platform (release.yaml wait_approval).
+ * Once merged (`resumed`), the tag goes on the team's merge: <base> at the tested commit (a fast-forward), a squash
+ * with exactly its files, else the first merge commit that brought it into <base>. A version <base> already holds
+ * (nothing to propose) is only tagged. The tag is checked before anything goes out.
+ * @param {{ repo: string, base: string, name: string, head: string, commit: string, openPullRequest?: ((o: any) => Promise<any>)|null,
+ *   tests?: any, language?: string, resumed?: boolean }} o
+ */
+async function shipRemoteByRequest({ repo, base, name, head, commit, openPullRequest = openProductionPullRequest, tests = null, language = 'en', resumed = false }) {
+  const landed = await landedAt(repo, base, commit);
+  const holds = !landed && await isAncestor(repo, commit, head);
+  // the team's merge: the first merge commit on <base> that brought the version in (none: a fast-forward)
+  const merge = holds && head !== commit ? String((await tryGit(['rev-list', '--ancestry-path', '--merges', '--reverse', `${commit}..${head}`], repo)) || '').split('\n')[0].trim() : '';
+  const target = landed || (holds ? merge || commit : null);
+  const local = async () => (await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }))).moved;
+  if (target) {
+    const tags = await tagsAt(repo, name, target);
+    const hadTag = !!tags.remote;
+    await pushTag(repo, name, target, tags);
+    return { tag: name, base, commit: target, pushed: false, landed: true, tagged: true, resumed: !!resumed, localMoved: !!(await local()), commits: [], issues: [], ...(hadTag ? { alreadyTagged: true } : {}) };
+  }
+  if (resumed && await squashOf(repo, head, commit)) {
+    const tags = await tagsAt(repo, name, head);
+    await pushTag(repo, name, head, tags);
+    return { tag: name, base, commit: head, pushed: false, landed: true, tagged: true, resumed: true, localMoved: false, commits: [], issues: [] };
+  }
+  if (resumed) throw fail(`The version's pull request merged, but origin/${base} does not hold the tested commit ${commit.slice(0, 8)} nor its squash: tag the team's merge by hand, or make a new version. Nothing was tagged.`, 'landed_elsewhere');
+  await tagsAt(repo, name, commit);
+  const commits = await commitsIn(repo, [commit, `^${head}`]);
+  const issues = issuesOf(commits);
+  const branch = `release/${name}`;
+  await pushRef(repo, commit, branch, `origin/${branch} exists at another commit: delete it, then ship again. ${base} and the tag were not touched.`);
+  if (!openPullRequest) throw new Error(`No way to open a pull request from ${branch} to ${base}.`);
+  const body = releaseBody({ commits, issues, tests, language });
+  const pr = await openPullRequest({ repo, head: branch, base, title: `Release ${name}`, body });
+  return { tag: name, base, commit, pushed: true, localMoved: false, commits, issues, waiting: 'pull_request', url: String(pr?.url || ''), landed: false, tagged: false, resumed: false };
 }
 
 /**

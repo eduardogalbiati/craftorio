@@ -1314,6 +1314,12 @@ release on the Releases screen. It is a recommendation: the choices are unchange
 answer the gate. A run with one green round of each suite skips it; a review that fails or times out
 never blocks: the gate opens with a line saying the summary is missing.
 
+The next release (Code & Build › Releases) holds what merged since the last one: the runs merged locally and
+(#686) the runs whose pull request merged and that no release tag holds yet, plus the issues the base's commits
+since the last tag close or name (`Closes #n`, `(#n)`; a run's own PR number is not an issue). A project whose
+backlog is not synced reads its issues' labels from GitHub / GitLab (once each), else takes the type of the commit
+that closes them, so the notes' sections and the suggested version follow its bugs and enhancements.
+
 It starts from Code & Build › Releases, or when a roadmap reaches a **cut line**: "Release here"
 on a stage of the Roadmap draws one after it, with the release's name, and the stages after the
 line wait until that release shipped (a held or failed release pauses the roadmap there; a release
@@ -1403,8 +1409,14 @@ the pt-BR translation; a failed turn or an unusable answer keeps the draft, with
 The same version written again replaces its section. The files are committed on `release-fix-<run id>`
 before the suites, so Ship merges and tags them; the Ship gate shows the section and names the merged
 issues that had no changeset; to change the section before it ships, Hold, commit your edit on that
-branch and resume from the gate. A release without a product skips the step; a simulation writes
-nothing, calls no model and says which files and items it would write. The feature and fix runs add the changesets: the developer adds
+branch and resume from the gate. A simulation writes nothing, calls no model and says which files and items it would write.
+#685: a project that declares no products is a single product: its root `CHANGELOG.md` gets the section from
+what merged since its last tag. An existing `## [Unreleased]` section (Keep a Changelog) becomes the version's
+section: its items stay where they are and the generated items are added once (one whose `#n` it already lists is
+left out; Added / Fixed match Features / Fixes). A project with no `CHANGELOG.md` gets none created, and the Ship
+gate says so. The notes saved in Code & Build › Releases (input `release_notes`, filled only when edited there)
+are the section written, instead of the draft and the agent's turn. A shipped release whose suites were green at
+their first round (no review turn) gets its summary made from its run, so the Releases screen opens it. The feature and fix runs add the changesets: the developer adds
 `.changeset/<slug>-<issue>.md` (each package changed, `patch` / `minor` / `major`, one user-facing line)
 when it changes a package's code, none for a change of only tests or docs.
 
@@ -1491,7 +1503,15 @@ A project works one of two ways, set in Project settings › General › Branch:
   closes it (the default, `close_issues_at: merge`). With `close_issues_at: release` in the project's
   `.craftorio/project.yaml`, they stay open until the version goes up.
 - **The project's own automation**: with `release_ci: wait`, the run waits for the CI runs the push
-  to production and the tag start, and tells their result; Craftorio does not publish again.
+  to production and the tag start, and tells their result; Craftorio does not publish again. #687: the app
+  fills `wait` when the repository has a CI file a version tag starts (GitHub Actions on `push: tags`, GitLab on
+  `$CI_COMMIT_TAG`); the project's or the repository's own `release_ci` still wins.
+- **The release's mode (#687)**: a release takes the mode its project's runs take: this project's Feature / Fix
+  parameters, the repository's `kinds` (`.craftorio/project.yaml`), then the run defaults (the wizard's pick, the
+  ways-of-working profile); Local when none says. The Releases screen says it before Run checks. In Remote and Fork
+  modes on **one branch**, Ship never pushes the base: it pushes the tested commit to `release/<tag>`, opens the
+  version's pull request to the base and waits for the team's checks and merge (**Waiting for the team's
+  approval**), then tags the team's merge (the tested commit, its squash, or the merge commit that brought it in).
 - **An urgent fix** (`workflows/fix.yaml`, `hotfix: true`) starts from production in every mode:
   the run's `base_branch` becomes the production branch and `work_branch` the work branch when it
   starts (`service/seed-runs.js`), and the run log and the Start panel (`start-hotfix-branches`)

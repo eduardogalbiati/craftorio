@@ -310,8 +310,8 @@ function flowsOf({ list, roadmap, next, shipped, now }) {
 }
 
 // The next release's facts beyond its issues: nothing to release, its version, intent, base and what goes up (#613)
-/** @param {any} next @param {{ list: any, latest: any, ahead: number | null, intent: any, base: string | null, goesUp: any }} o */
-function decorateNext(next, { list, latest, ahead, intent, base, goesUp }) {
+/** @param {any} next @param {{ list: any, latest: any, ahead: number | null, intent: any, base: string | null, goesUp: any, mode?: any }} o */
+function decorateNext(next, { list, latest, ahead, intent, base, goesUp, mode = null }) {
   // nothing since the last release (no commit since its tag, no issue, no release run): the screen says so and
   // offers no release to start (owner, 2026-12-04)
   if (latest && ahead === 0 && !next.issues.length && !list?.run) next.nothing = { version: latest.version, tag: latest.tag, date: latest.date };
@@ -320,6 +320,8 @@ function decorateNext(next, { list, latest, ahead, intent, base, goesUp }) {
   // #280: the same intent for the screen's Suggest version button (release-name.js suggest)
   next.intent = { commits: intent?.commits || [], changesets: intent?.changesets || [] };
   next.base = base;
+  // #687: the mode the release will run in (the project's runs' mode), said before Run checks
+  if (mode?.mode) next.mode = { mode: mode.mode, source: mode.source || null };
   if (goesUp) next.goesUp = { commits: (goesUp.commits || []).length, issues: (goesUp.issues || []).map((/** @type {any} */ i) => Number(i.number ?? i)) };
 }
 
@@ -330,9 +332,10 @@ function decorateNext(next, { list, latest, ahead, intent, base, goesUp }) {
  * base (#500): the branch the release starts from (the project's default branch), shown before Run checks.
  * goesUp (#613): { commits: [{ sha, subject }], issues: [{ number, title }] }, what a two-branch project's next version
  * takes to production (release-production.js whatGoesUp); the queue counts it, also before the first version.
- * @param {{ list?: any, project?: any, roadmap?: any, code?: Record<string, any>, now?: number, ahead?: number | null, intent?: { commits?: any[], changesets?: any[] } | null, base?: string | null, goesUp?: { commits?: any[], issues?: any[] } | null }} [o]
+ * mode (#687): { mode: local | remote | fork, source }, the mode the release run takes (the project's runs'), next.mode.
+ * @param {{ list?: any, project?: any, roadmap?: any, code?: Record<string, any>, now?: number, ahead?: number | null, intent?: { commits?: any[], changesets?: any[] } | null, base?: string | null, goesUp?: { commits?: any[], issues?: any[] } | null, mode?: { mode: string, source?: string } | null }} [o]
  */
-function buildOverview({ list, project = null, roadmap = null, code = {}, now = Date.now(), ahead = null, intent = null, base = null, goesUp = null } = {}) {
+function buildOverview({ list, project = null, roadmap = null, code = {}, now = Date.now(), ahead = null, intent = null, base = null, goesUp = null, mode = null } = {}) {
   // every release, newest first; the main product's ones (#46) make the latest, the indicators and the flows
   const all = (list?.releases || []).map((r) => releaseOf(r, code));
   // #274: a pre-release (v2.0.0-beta.1, v0.3.0-build.69) is never the latest while a stable release exists
@@ -341,7 +344,7 @@ function buildOverview({ list, project = null, roadmap = null, code = {}, now = 
   const shipped = stables.length ? stables : mains;
   if (shipped[0]) shipped[0].latest = true;
   const next = list ? nextOf(list) : null;
-  if (next) decorateNext(next, { list, latest: shipped[0], ahead, intent, base, goesUp });
+  if (next) decorateNext(next, { list, latest: shipped[0], ahead, intent, base, goesUp, mode });
   return {
     projectId: list?.projectId || null,
     flow: flowOf(project),
