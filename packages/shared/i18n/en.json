@@ -3931,6 +3931,7 @@
   "engine.issue_contract_continue": "Go on without it",
   "engine.issue_contract_continue_help": "The agents work without it; the run's report says it went on without it.",
   "engine.issue_contract_recommend": "add what is missing to its repository, then try again: the agents read the approved design instead of guessing.",
+  "engine.issue_contract_recommend_code": "it is code the project does not have, so trying again finds nothing: go on without it, or fix the issue's text.",
   "engine.issue_contract_retry": "Try again",
   "engine.issue_contract_retry_help": "Brings the documents repository up to date and looks for it again.",
   "engine.issue_contract_stop": "Stop the run",
