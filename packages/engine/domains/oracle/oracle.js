@@ -615,8 +615,8 @@ function createOracle(/** @type {Record<string, any>} */ {
     const res = mock
       ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake })
       : await realTurn({ prompt, sessionId: st.sessionId, model, effort: a.effort, onItem, signal, timeoutMs, startReason, wake: !!wake });
-    // #180: with a live view, the simulated turn streams fake steps and its text
-    if (mock && onItem) await mockSteps(onItem, { steps: MOCK_STEPS, text: res.text, signal });
+    // Stream simulated progress here. Show the answer once, when it is posted to the conversation.
+    if (mock && onItem) await mockSteps(onItem, { steps: MOCK_STEPS, signal });
     const now = new Date().toISOString();
     const cacheReadTokens = Number(res.tokens?.cache_read) || 0;
     saveState({
