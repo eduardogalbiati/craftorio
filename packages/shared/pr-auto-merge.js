@@ -3,7 +3,8 @@
 // Merge (packages/engine/domains/run/run-pr.js re-exports these) and the PR monitor (packages/engine/engine/run/
 // pr-auto-merge.js, which may not require the domains):
 // - mergeBlockers(card): the codes of what blocks the merge, in order (draft, ci_failed, ci_running, ci_manual,
-//   changes_requested, approvals_missing, conflict; protection: open with none of them, a branch rule blocks it;
+//   changes_requested, approvals_missing, conflict; computing (#692: GitHub is still computing the mergeability,
+//   never a protection); protection: open with none of them, a branch rule blocks it;
 //   unknown). Unanswered comments do not block by themselves: the platform's state says when a rule makes them block;
 // - BLOCKER_WORDS[code](card): each code in the engine's English words, with its details (failed jobs, reviewers);
 // - autoMergeDecision(card, { enabled, require_review_score, reviewScore, nativeAutoMerge, pending }) → { action,
@@ -27,6 +28,7 @@
     changes_requested: ({ review }) => `changes requested${review?.by?.length ? ` by ${review.by.join(', ')}` : ''}`,
     approvals_missing: () => 'approvals missing',
     conflict: () => 'conflict with the base',
+    computing: () => 'GitHub is still computing whether it can merge',
     protection: () => 'a branch protection rule',
     unknown: (card) => card.detail || 'an unknown state',
   };
@@ -42,6 +44,8 @@
     if (review.status === 'changes_requested') b.push('changes_requested');
     if (review.status === 'required') b.push('approvals_missing');
     if (conflicts.status === 'base' || card?.state === 'conflict') b.push('conflict');
+    // #692: an open PR whose mergeability is still being computed waits for it; it is no protection (no bypass)
+    if (card?.mergeability === 'computing' && card?.state !== 'ready') b.push('computing');
     if (!b.length && card?.state !== 'ready') b.push(card?.state === 'open' ? 'protection' : 'unknown');
     return [...new Set(b)];
   }

@@ -6158,6 +6158,7 @@
   "pr_card.blocked.ci_failed": "CI falhou",
   "pr_card.blocked.ci_manual": "CI aguarda um job manual",
   "pr_card.blocked.ci_running": "CI rodando",
+  "pr_card.blocked.computing": "o GitHub ainda está calculando se dá para fazer o merge",
   "pr_card.blocked.conflict": "conflito com a base",
   "pr_card.blocked.draft": "rascunho",
   "pr_card.blocked.protection": "uma regra de proteção do branch",
