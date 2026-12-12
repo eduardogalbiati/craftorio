@@ -127,6 +127,7 @@ function switchTab(tab) {
   $('#tab-detail').classList.toggle('hidden', tab !== 'detail');
   $('#tab-events').classList.toggle('hidden', tab !== 'events');
   $('#tab-artifacts').classList.toggle('hidden', tab !== 'artifacts');
+  $('#run-layout').classList.toggle('run-layout-detail', tab === 'detail');
   $('#run-layout').classList.toggle('run-layout-summary', tab === 'summary');
   $('#run-layout').classList.toggle('run-layout-events', tab === 'events'); // the table takes the steps' room
   scheduleRender();
@@ -306,7 +307,7 @@ function renderRunSummary() {
     ${pills ? `<div class="run-input-pills">${pills}</div>` : ''}
     <dl class="kv run-inputs">${inputs.map(([k, v]) => `<dt title="${esc(k)}">${esc(k)}</dt>${inputValueCell(v)}`).join('')}</dl></details>` : ''}
     ${inputImagesHtml()}
-    ${window.gateScenariosHtml ? window.gateScenariosHtml(r.id) : ''}`;
+    ${window.gateScenariosHtml ? window.gateScenariosHtml(r.id) : ''}`.trim();
   // the tab row's actions (run-header.js runActionsHtml: at most two buttons, the rest in its ⋮ menu)
   const actionsHtml = runActionsHtml(r, saveIssue);
   // rendered on every event: rebuilt only when it changes, so a hover popover over an input stays open
