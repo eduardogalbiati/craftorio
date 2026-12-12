@@ -3925,6 +3925,7 @@
   "engine.ci_failed_recommend_retry": "no code change fixes this; look at the platform first, then check again.",
   "engine.ci_failed_retry": "Check again",
   "engine.ci_failed_retry_help": "The run reads the checks again, or tries again to open the pull request, after you fixed what stopped it (a re-run on the platform, git's credentials).",
+  "engine.ci_failed_same_failure": "The same failure came back after {count} corrections with no new commit on the PR/MR ({commit}): the agents changed nothing.\nWhen it is about the run's own commit messages, answer \"Correct it like this\" allowing the developer to reword them and push with --force-with-lease; else stop the run.",
   "engine.ci_failed_stop_help": "Ends the run as failed; the branch and the PR/MR keep the work.",
   "engine.ci_failed_tried": "Correction {n}: {report}",
   "engine.continue_without_them": "Continue without them",

@@ -3925,6 +3925,7 @@
   "engine.ci_failed_recommend_retry": "nenhuma mudança no código resolve isto; olhe a plataforma antes e confira de novo.",
   "engine.ci_failed_retry": "Conferir de novo",
   "engine.ci_failed_retry_help": "A execução lê os checks de novo, ou tenta de novo abrir o pull request, depois que você corrigiu o que a impediu (uma nova rodada na plataforma, as credenciais do git).",
+  "engine.ci_failed_same_failure": "A mesma falha voltou depois de {count} correções sem nenhum commit novo no PR/MR ({commit}): os agentes não mudaram nada.\nSe ela é sobre as mensagens dos próprios commits da execução, responda \"Corrigir assim\" autorizando o desenvolvedor a reescrevê-las e enviar com --force-with-lease; senão, encerre a execução.",
   "engine.ci_failed_stop_help": "Encerra a execução como falha; o branch e o PR/MR guardam o trabalho.",
   "engine.ci_failed_tried": "Correção {n}: {report}",
   "engine.continue_without_them": "Seguir sem eles",

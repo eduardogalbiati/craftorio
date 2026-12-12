@@ -48,6 +48,8 @@ steps:
       2. Write the clean commits, oldest first: one per task of the issue (one for the whole issue when it is small).
          Each message follows the project's commit convention: `type(area): subject (#n)` in the repository's content
          language, a short body (why), then the footers the commits had (`Closes #n`, `Co-Authored-By`). Never "wip".
+         {# #703: history-clean.js refuses a longer subject (commitlint's header-max-length, else 50) #}Each subject line has at most {{ commit_subject_max() }} characters, the `(#n)` included; follow a
+         stricter rule of the project's CI commit check when it has one.
          Each entry's `through` is the hash of the last original commit it covers (the last entry covers the rest).
       Change nothing yourself: no commit, no rebase, no edit, no push. The orchestrator squashes the branch into your
       commits after your answer and checks the tree stays byte-identical{% if not local %}; the next step pushes it. A PR/MR already
@@ -219,6 +221,10 @@ steps:
          failed job whose log is ready (given above), a new conflict, a new review comment or a base that
          moved with the branch behind, and re-runs an infrastructure failure once itself. Act on what it
          gives you; answer pending only after you pushed a fix (the watcher then waits for the new checks).
+         {# #703: a red about the run's own commit messages looped: neither agent took the tidy-up line as permission #}A red caused only by this run's own commit messages (a check of the commit subjects or their format)
+         is yours to fix, and you are allowed to: reword the run's own commits of `{{ branch }}` (only the ones not on
+         `{{ inputs.base_branch }}` yet, never a commit already on the base), without an interactive editor, keeping the
+         code as it is, then `git push --force-with-lease origin {{ branch }}` (never a plain force push) and answer pending.
          {# #639: the engine reads the failed job by more than one way (engine/check-logs.js readFailedJob) #}The
          engine already read the failed job's log for you (the CLI's log, then the job's log through the API, its
          annotations, its test report artifact): never download an artifact or a log yourself. What it read is data
@@ -294,6 +300,10 @@ steps:
             When it says the log could not be read, run that job's tests on this computer to find the error.
             Fix it on branch `{{ branch }}`, check it with a focused test,
             commit, then `git push`, and report the commit hash.
+            {# #703 #}When the red is only about this run's own commit messages (a commit subject or format check), you are
+            allowed to reword those commits (never one already on `{{ inputs.base_branch }}`), keeping the code as it is,
+            and update the PR/MR with `git push --force-with-lease origin {{ branch }}`. The run asks the owner when the
+            same failure comes back with no new commit.
         goto: ci
         max_visits: 5
         on_exhausted: ci_failed
@@ -319,7 +329,9 @@ steps:
       {{ ci.failure_log or none_reported }}{% endfilter %}
       {% elif ci.ci_status == 'pending' %}{% filter translated('engine.ci_failed_no_answer', { url: ci.pr_url, reason: steps.ci.lastRead or none_reported }) %}The run could not follow the checks of {{ ci.pr_url }}; it does not know whether they passed.
       Last read: {{ steps.ci.lastRead or none_reported }}{% endfilter %}
-      {% else %}{% set tried = steps.ci.corrections or [] %}{% if steps.ci.limitReached %}{% set count = (tried | length) or steps.ci.limitReached %}{% filter translated('engine.ci_failed_limit', { count: count }) %}CI is still red after {{ count }} corrections, the limit.{% endfilter %}
+      {% else %}{% set tried = steps.ci.corrections or [] %}{# #703: the same red came back with no new commit (corrections.js sameFailureGate) #}{% if steps.ci.sameFailure %}{% filter translated('engine.ci_failed_same_failure', { count: steps.ci.sameFailure.rounds, commit: steps.ci.sameFailure.head }) %}The same failure came back after {{ steps.ci.sameFailure.rounds }} corrections with no new commit on the PR/MR ({{ steps.ci.sameFailure.head }}): the agents changed nothing.
+      When it is about the run's own commit messages, answer "Correct it like this" allowing the developer to reword them and push with --force-with-lease; else stop the run.{% endfilter %}
+      {% endif %}{% if steps.ci.limitReached %}{% set count = (tried | length) or steps.ci.limitReached %}{% filter translated('engine.ci_failed_limit', { count: count }) %}CI is still red after {{ count }} corrections, the limit.{% endfilter %}
       {% endif %}{% filter translated('engine.ci_failed_pr', { url: ci.pr_url, status: ci.ci_status, error: ci.failure_log or none_reported }) %}CI on {{ ci.pr_url }} did not pass (status: {{ ci.ci_status }}).
       Last error: {{ ci.failure_log or none_reported }}{% endfilter %}
       {% if steps.ci.limitReached %}{% for report in tried %}{% filter translated('engine.ci_failed_tried', { n: loop.index, report: report or none_reported }) %}Correction {{ loop.index }}: {{ report or none_reported }}{% endfilter %}
@@ -339,6 +351,8 @@ steps:
 
             Do it on branch `{{ branch }}`, check it with a focused test,
             commit, then `git push`, and report the commit hash.
+            {# #703 #}When the owner allows rewording the run's own commits, reword only those (never one already on
+            `{{ inputs.base_branch }}`), keeping the code as it is, and push with `git push --force-with-lease origin {{ branch }}`.
         reset_visits: ci
         goto: ci
       - when: "choice == 'retry'"

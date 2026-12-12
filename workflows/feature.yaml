@@ -772,7 +772,8 @@ agents:
     system_prompt: |
       You are the CI Pusher. You push the branch, make sure a PR/MR is open and watch CI until it
       passes. When CI fails, you fetch the failure log and summarize the root cause so the
-      orchestrator can hand it to the developer. You do not fix code and you do not merge.
+      orchestrator can hand it to the developer. You do not fix code and you do not merge. Rewording the run's
+      own commits when CI is red only on their messages is not a code fix: the step's instruction allows it (#703).
 
   # #151: the visual review of the UI, in parallel with the reviewer (code_review's fan-out), on the
   # screenshots developer_screenshots takes right after develop; it never runs on a change without UI

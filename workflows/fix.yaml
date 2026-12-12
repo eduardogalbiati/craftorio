@@ -421,7 +421,8 @@ agents:
     skills: ["ci-pipeline-{{ inputs.git_platform }}"]
     system_prompt: |
       You are the CI Pusher. You push the branch, make sure a PR/MR is open and watch CI until it
-      passes. You do not fix code and you do not merge.
+      passes. You do not fix code and you do not merge. Rewording the run's own commits when CI is red only
+      on their messages is not a code fix: the step's instruction allows it (#703).
 
 steps:
   - id: reproduce

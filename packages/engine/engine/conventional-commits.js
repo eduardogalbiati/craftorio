@@ -16,11 +16,14 @@
 //                                   'conventional' with a commitlint config; #580 else 'free' when the checkout's last
 //                                   commits (10 or more, merges left out) are mostly not Conventional Commits, else
 //                                   'conventional' (a new repository, too few commits, no git)
-//   checkCommitMessages(messages, { convention }) → { status: 'pass'|'fail', findings } (each finding names the
-//                                   offending subject and the expected form)
+//   checkCommitMessages(messages, { convention, subjectMax }) → { status: 'pass'|'fail', findings } (each finding
+//                                   names the offending subject and the expected form; #703 subjectMax: its length too)
+//   commitSubjectMax(dir)         → #703 the longest subject the engine's own commits may have: commitlint's
+//                                   header-max-length, else 50 (clean_history, history-clean.js)
 //   checkRunCommits({ dir, base, range, convention }) → the same for the run's commits in dir (merges left out):
 //                                   `range` (git log arguments, the secret scan's rule) or base..HEAD
 const fs = require('fs');
+const path = require('path');
 const { isBreakingIssue } = require('@craftorio/shared/issue-types');
 const { gitLogSync } = require('./engine-git');
 const { labelValue, names } = require('./issue-labels');
@@ -165,12 +168,39 @@ function commitConvention(dir) {
   return conventional * 2 < subjects.length ? 'free' : 'conventional';
 }
 
-/** @param {string[]} messages @param {{ convention?: string }} [options] */
-function checkCommitMessages(messages, { convention = 'conventional' } = {}) {
-  if (convention === 'free') return { status: 'pass', findings: [] };
-  const findings = (messages || [])
+// #703: the longest subject line a commit the engine writes (clean_history) may have: the project's commitlint
+// `header-max-length` when its config sets one (any format: the rule is read as text), else SUBJECT_MAX
+const SUBJECT_MAX = 50;
+const HEADER_MAX_RULE = /['"]?header-max-length['"]?\s*:\s*\[\s*\d\s*,\s*['"]?always['"]?\s*,\s*(\d+)\s*\]/;
+
+/** @param {string} dir the project's checkout @returns {number} */
+function commitSubjectMax(dir) {
+  try {
+    for (const f of fs.readdirSync(dir).filter((name) => COMMITLINT.test(name)).sort()) {
+      const m = HEADER_MAX_RULE.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
+      if (m && +m[1] > 0) return +m[1];
+    }
+  } catch { /* no checkout: the default */ }
+  return SUBJECT_MAX;
+}
+
+/** @param {string} msg @returns {string} */
+const subjectOf = (msg) => String(msg).replace(/\r\n?/g, '\n').split('\n')[0];
+
+/**
+ * `subjectMax` (#703, optional): subject lines longer than it are findings too, whatever the convention.
+ * @param {string[]} messages @param {{ convention?: string, subjectMax?: number|null }} [options]
+ */
+function checkCommitMessages(messages, { convention = 'conventional', subjectMax = null } = {}) {
+  const findings = convention === 'free' ? [] : (messages || [])
     .filter((msg) => !parseCommitMessage(msg))
-    .map((msg) => `"${String(msg).replace(/\r\n?/g, '\n').split('\n')[0]}" is not a Conventional Commit: write it as ${EXPECTED} (types: ${TYPES.join(', ')}).`);
+    .map((msg) => `"${subjectOf(msg)}" is not a Conventional Commit: write it as ${EXPECTED} (types: ${TYPES.join(', ')}).`);
+  if (subjectMax) {
+    for (const msg of messages || []) {
+      const subject = subjectOf(msg).trim();
+      if (subject.length > subjectMax) findings.push(`"${subject}" has ${subject.length} characters: a subject line has at most ${subjectMax}, the issue suffix included.`);
+    }
+  }
   return { status: findings.length ? 'fail' : 'pass', findings };
 }
 
@@ -193,8 +223,10 @@ module.exports = {
   commitConvention,
   commitPrefix,
   commitScope,
+  commitSubjectMax,
   commitType,
   EXPECTED,
   parseCommitMessage,
+  SUBJECT_MAX,
   TYPES,
 };

@@ -43,7 +43,7 @@ const { ending } = require('@craftorio/shared/default-workflow');
 const chain = require('@craftorio/shared/chain-model');
 const { DOCS_FOLDER } = require('./work-item'); // #290
 const { contractMissingOf } = require('./issue-contract'); // #609
-const { breakingRun, commitPrefix } = require('./conventional-commits'); // #279, #288
+const { breakingRun, commitPrefix, commitSubjectMax } = require('./conventional-commits'); // #279, #288, #703
 const { editsTestsOf, shownContract, workflowContract } = require('./refactor-contract'); // #495
 const Language = require('@craftorio/shared/language');
 const orchestratorChoice = require('./run/orchestrator-choice');
@@ -319,6 +319,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       skill_dir: (name) => resolveSkill(this.skillsDirs, name).path,
       // #279: the run's commits' `type(scope)` (#288 with `!` when breaking), from its issues' type:*/area:* labels, else the workflow's (or `kind`)
       commit_prefix: (kind) => commitPrefix({ issues: this.issues, workflow: kind || this.wf.metadata?.name, breaking: this.ctx?.breaking }),
+      // #703: the longest subject line of the run's commits (commitlint's header-max-length, else 50; history-clean.js refuses longer)
+      commit_subject_max: () => commitSubjectMax(this.ctx?.worktree_dir || this.inputs?.repo_path || ''),
       // the unit / E2E test inputs (#203), one sentence for the gates and the verifier ('' without them)
       tests_plan: this.testsPlan.map((p) => `${p.label}: ${p.value_label} (${p.source}).`).join(' '),
       tests_plan_items: this.testsPlan, // #70: for a gate in the interface language (tests_plan_text)
