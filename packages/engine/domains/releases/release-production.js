@@ -431,7 +431,8 @@ async function shipRemoteRelease({ repo, base, tag, expect = null, landing = '',
  * { waiting: 'pull_request', url }); the team's checks and merge happen on the platform (release.yaml wait_approval).
  * Once merged (`resumed`), the tag goes on the team's merge: <base> at the tested commit (a fast-forward), a squash
  * with exactly its files, else the first merge commit that brought it into <base>. A version <base> already holds
- * (nothing to propose) is only tagged. The tag is checked before anything goes out.
+ * (nothing to propose) is only tagged; one it does not hold (the pull request closed unmerged) gets its pull request
+ * again. The tag is checked before anything goes out.
  * @param {{ repo: string, base: string, name: string, head: string, commit: string, openPullRequest?: ((o: any) => Promise<any>)|null,
  *   tests?: any, language?: string, resumed?: boolean }} o
  */
@@ -453,7 +454,8 @@ async function shipRemoteByRequest({ repo, base, name, head, commit, openPullReq
     await pushTag(repo, name, head, tags);
     return { tag: name, base, commit: head, pushed: false, landed: true, tagged: true, resumed: true, localMoved: false, commits: [], issues: [] };
   }
-  if (resumed) throw fail(`The version's pull request merged, but origin/${base} does not hold the tested commit ${commit.slice(0, 8)} nor its squash: tag the team's merge by hand, or make a new version. Nothing was tagged.`, 'landed_elsewhere');
+  // resumed with <base> holding neither (the pull request closed without a merge, then Try again): opened again, as
+  // shipRemoteVersion does
   await tagsAt(repo, name, commit);
   const commits = await commitsIn(repo, [commit, `^${head}`]);
   const issues = issuesOf(commits);

@@ -174,3 +174,12 @@ test('#685 a release shipped before, with no summary file: releases:summary make
   fs.writeFileSync(path.join(ws.runs, 'run-old', 'summary.json'), JSON.stringify({ status: 'success', steps: shippedSteps }));
   assert.match(svc.readReleaseSummary({ projectId: 'p1', version: 'v0.3.0' }).text, /Dark mode \(#58\)/);
 });
+
+test('#685 the made summary says the run\'s own rounds and fixes: a fix whose review failed is not "no fix needed"', () => {
+  const { releaseRunSummary } = require('../../domains/releases/release-summary');
+  const once = releaseRunSummary({ tag: 'v0.3.0', steps: { ...shippedSteps, unit: { ...shippedSteps.unit, visits: 1 } } });
+  assert.match(once, /every suite passed at its first round/);
+  const fixed = releaseRunSummary({ tag: 'v0.3.0', steps: { ...shippedSteps, unit: { ...shippedSteps.unit, visits: 2 }, fix: { visits: 1, output: null }, review: { visits: 1, output: null } } });
+  assert.doesNotMatch(fixed, /first round|no fix/);
+  assert.match(fixed, /v0\.3\.0 shipped after 2 rounds of its suites and 1 fix turn;/);
+});

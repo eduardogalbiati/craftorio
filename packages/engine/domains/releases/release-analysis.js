@@ -191,13 +191,16 @@ function deploysOf(files) {
 /** #581: the branches the project's CI deploys from (see deploysOf). */
 const deployBranches = (folder) => deploysOf(ciFiles(folder));
 
+/** Whether one of the CI reads (readGithub, readGitlab; null: no such CI) runs on a version tag. */
+const onTagOf = (reads) => reads.some((c) => !!c?.onTag);
+
 /** #687: whether a CI file of the project runs on a version tag (GitHub Actions on push tags or a release, GitLab on
  * $CI_COMMIT_TAG / only tags): a release run then waits for it after Ship (release.yaml release_ci wait). Offline. */
 function ciOnTag(folder) {
   if (!folder) return false;
   try {
     const files = ciFiles(folder);
-    return [readGithub(files, BASE_BRANCHES), readGitlab(files, BASE_BRANCHES)].some((c) => !!c?.onTag);
+    return onTagOf([readGithub(files, BASE_BRANCHES), readGitlab(files, BASE_BRANCHES)]);
   } catch { return false; }
 }
 
@@ -269,7 +272,7 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
   const ci = [gh, gl].flatMap((c) => (c ? [c] : []));
   const versioning = versioningOf(folder, pkg);
   const releaseText = `${gh?.releaseText || ''}${gl?.releaseText || ''}`;
-  const ciOnTag = ci.some((c) => c.onTag);
+  const ciOnTag = onTagOf(ci);
   // a CI job that publishes on push to main or on a schedule builds the release without a tag trigger
   const ciPublishes = ci.some((c) => c.mainPublish || c.schedule);
   const hasRc = names.some((n) => RC_TAG.test(n));

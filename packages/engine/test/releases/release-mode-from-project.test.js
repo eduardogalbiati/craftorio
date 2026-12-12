@@ -51,7 +51,7 @@ function service(t, { files = {}, project = {} } = {}) {
   fs.writeFileSync(path.join(ws.projects, 'p1.json'), JSON.stringify({ name: 'demo', folder, ...project }));
   fs.writeFileSync(path.join(ws.releases, 'p1.json'), JSON.stringify({ releases: [], next: { notes: '' } }));
   const started = [];
-  const svc = area({ ws, active: new Map(), notify() {}, refreshLocal: async () => {}, projectWorkflowFile: () => WORKFLOW, startWorkflowRun: async (o) => { started.push(o); return { runId: 'run-1' }; } });
+  const svc = area({ ws, active: new Map(), notify() {}, refreshLocal: async () => {}, projectWorkflowFile: (_id, file) => path.join(ROOT, 'workflows', file), startWorkflowRun: async (o) => { started.push(o); return { runId: 'run-1' }; } });
   const start = async () => {
     await svc.startRelease({ projectId: 'p1', version: '0.3.0', simulated: true });
     return started.at(-1).inputs;
@@ -72,6 +72,12 @@ test('#687 a release takes the mode of the repository\'s kinds: Remote, its vers
 test('#687 this project\'s saved Feature parameters win over the repository\'s kinds', async (t) => {
   const { start } = service(t, { files: { [remoteKinds]: kindsYaml }, project: { workflowInputs: { feature: { mode: 'fork' } } } });
   assert.equal((await start()).mode, 'fork');
+});
+
+test('#687 the Fix parameters count when the Feature ones say nothing, over the run defaults', async (t) => {
+  const { svc, start } = service(t, { project: { workflowInputs: { fix: { mode: 'remote' } }, runDefaults: {} } });
+  assert.equal((await start()).mode, 'remote');
+  assert.deepEqual((await svc.releasesOverview({ projectId: 'p1' })).next.mode, { mode: 'remote', source: 'project' });
 });
 
 test('#687 a project that says nothing releases in Local, as before', async (t) => {
@@ -167,6 +173,21 @@ test('#687 once the team merged the version\'s pull request, Ship tags the team\
   assert.equal(r.tagged, true);
   assert.equal(r.commit, merge);
   assert.equal(git(origin, 'rev-parse', 'v0.3.0^{commit}'), merge);
+});
+
+test('#687 the version\'s pull request closed without a merge: Try again opens it again, nothing tagged', async (t) => {
+  const { origin, clone, version, main } = remoteRepo(t);
+  await shipRemoteRelease({ repo: clone, base: 'main', tag: 'v0.3.0', expect: version, landing: 'pull_request', openPullRequest: async () => ({ url: 'https://github.com/o/r/pull/80' }) });
+  // the team closes it unmerged and the platform deletes its branch
+  git(origin, 'branch', '-D', 'release/v0.3.0');
+  const opened = [];
+  const r = await shipRemoteRelease({ repo: clone, base: 'main', tag: 'v0.3.0', expect: version, landing: 'pull_request', resumed: true, openPullRequest: async (o) => { opened.push(o); return { url: 'https://github.com/o/r/pull/81' }; } });
+  assert.equal(r.waiting, 'pull_request');
+  assert.equal(r.url, 'https://github.com/o/r/pull/81');
+  assert.deepEqual(opened.map((o) => [o.head, o.base]), [['release/v0.3.0', 'main']]);
+  assert.equal(git(origin, 'rev-parse', 'release/v0.3.0'), version);
+  assert.equal(git(origin, 'rev-parse', 'main'), main, 'origin/main is not pushed');
+  assert.equal(git(origin, 'tag', '--list'), '');
 });
 
 test('#687 a one-branch Remote Ship without a pull request landing still pushes the base, as before', async (t) => {
