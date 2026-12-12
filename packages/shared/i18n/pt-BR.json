@@ -3931,6 +3931,7 @@
   "engine.issue_contract_continue": "Seguir sem ele",
   "engine.issue_contract_continue_help": "Os agentes trabalham sem ele; o relatório da run diz que ela seguiu sem ele.",
   "engine.issue_contract_recommend": "adicione o que falta ao repositório dele e tente de novo: os agentes leem o design aprovado em vez de adivinhar.",
+  "engine.issue_contract_recommend_code": "é código que o projeto não tem, então tentar de novo não encontra nada: siga sem ele ou corrija o texto da issue.",
   "engine.issue_contract_retry": "Tentar de novo",
   "engine.issue_contract_retry_help": "Atualiza o repositório de documentos e procura de novo.",
   "engine.issue_contract_stop": "Parar a run",

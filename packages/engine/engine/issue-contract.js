@@ -13,9 +13,12 @@
 //   "new file", "create" or "add" right before it, or the target of "move … to", "rename … to", "split … into"), a
 //   placeholder (`<name>`, `*`), a URL, and the `## Expected files` sections (the files the change touches,
 //   expected-files.js).
-// - missingNamed({ text, docsRepo, repo }): those of namedPaths not on disk, with the folder each was looked for in
-//   ({ path, where, looked_in }); a name is also there when it is inside its `within` folder. A path in the documents repository is not looked for when the project has none
-//   (docsRepo empty), nor a repository path without its folder.
+// - missingNamed({ text, docsRepo, repo, docsFolder }): those of namedPaths not on disk, with the folder each was looked
+//   for in ({ path, where, kind, looked_in }); a name is also there when it is inside its `within` folder. A path in the documents repository is not looked for when the project has none
+//   (docsRepo empty), nor a repository path without its folder. #704 each path is looked for where it lives
+//   (placeOf): one the issue places in the documents repository that is code (in the code checkout, or starting
+//   with a folder only the code has, `packages/…`) is looked for in the code checkout (`where: 'repo'`); `kind`
+//   'document' (the documents repository, or under the documents folder: docs_folder, docs/work) or 'code'.
 // - contractMissingOf(ctx): the run summary's `contract_missing` (workflow.js finish), {} when the run went on
 //   with everything the issue names.
 // The run's gate on them: packages/engine/engine/run/issue-preconditions.js.
@@ -27,6 +30,7 @@ const path = require('path');
 const { HEADING } = require('@craftorio/shared/issue-links');
 const { tryGit } = require('./git-exec');
 const { updateBranch } = require('./branch-update');
+const { DOCS_FOLDER: DOCS_WORK } = require('./work-item');
 
 // when the clone's files were last brought from its remote: its last fetch, else its HEAD commit
 async function asOf(dir) {
@@ -114,17 +118,49 @@ function namedPaths(text, { docsName = '' } = {}) {
   return out;
 }
 
+const there = (root, p) => !!root && fs.existsSync(path.join(root, ...p.replace(/\/$/, '').split('/')));
+const found = (root, p, within) => there(root, p) || (!!within && there(root, `${within}${p}`));
+// the folder a path starts with (`packages/` of `packages/engine/x.js`), '' for a bare file name
+const topFolder = (p) => (p.includes('/') ? p.split('/')[0] : '');
+// #704 a document path: under the documents folder (docs_folder, `docs/work` by default)
+function isDocumentPath(p, docsFolder = '') {
+  const folders = [DOCS_WORK, String(docsFolder || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')].filter(Boolean);
+  return folders.some((f) => p === f || p.startsWith(`${f}/`));
+}
+
 /**
- * @param {{ text: string, docsRepo?: string, repo?: string }} where
- * @returns {Array<{ path: string, where: 'docs' | 'repo', looked_in: string }>}
+ * #704 where a path the issue places in the documents repository lives: 'code' when it exists in the code checkout,
+ * or when it is nowhere and starts with a folder of the code that the documents repository does not have
+ * (`packages/…`); else 'document'. A path under the documents folder is always a document.
+ * @param {string} p @param {string | undefined} within @param {{ docsRepo: string, repo: string, docsFolder: string }} roots
+ * @returns {'code' | 'document'}
  */
-function missingNamed({ text, docsRepo = '', repo = '' }) {
+function placeOf(p, within, { docsRepo, repo, docsFolder }) {
+  const full = within ? `${within}${p}` : p;
+  if (isDocumentPath(full, docsFolder) || found(docsRepo, p, within)) return 'document';
+  if (found(repo, p, within)) return 'code';
+  const top = topFolder(full);
+  return top && there(repo, top) && !there(docsRepo, top) ? 'code' : 'document';
+}
+
+/**
+ * Those of namedPaths not on disk. #704 each looked for where it lives: a code path the issue places in the documents
+ * repository is looked for in the code checkout (placeOf); `kind` says which it is, a document or code.
+ * @param {{ text: string, docsRepo?: string, repo?: string, docsFolder?: string }} where
+ * @returns {Array<{ path: string, where: 'docs' | 'repo', kind: 'code' | 'document', looked_in: string }>}
+ */
+function missingNamed({ text, docsRepo = '', repo = '', docsFolder = '' }) {
   const out = [];
-  const there = (root, p) => fs.existsSync(path.join(root, ...p.replace(/\/$/, '').split('/')));
+  const exists = (root) => !!root && fs.existsSync(root);
+  const roots = { docsRepo: exists(docsRepo) ? docsRepo : '', repo: exists(repo) ? repo : '', docsFolder };
   for (const { within, ...n } of namedPaths(text, { docsName: docsRepo ? path.basename(docsRepo) : '' })) {
-    const root = n.where === 'docs' ? docsRepo : repo;
-    if (!root || !fs.existsSync(root)) continue;
-    if (!there(root, n.path) && !(within && there(root, `${within}${n.path}`))) out.push({ ...n, looked_in: root });
+    if (n.where === 'docs' && !roots.docsRepo) continue; // no documents repository: what the issue places there is not looked for
+    const where = n.where === 'docs' && placeOf(n.path, within, roots) === 'code' ? 'repo' : n.where;
+    const root = where === 'docs' ? roots.docsRepo : roots.repo;
+    if (!root || found(root, n.path, within)) continue;
+    /** @type {'code' | 'document'} */
+    const kind = where === 'docs' || isDocumentPath(within ? `${within}${n.path}` : n.path, docsFolder) ? 'document' : 'code';
+    out.push({ ...n, where, kind, looked_in: root });
   }
   return out;
 }
