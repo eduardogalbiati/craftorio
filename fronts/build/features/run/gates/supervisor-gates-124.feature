@@ -40,7 +40,7 @@ Feature: Gates the on-call Supervisor answers
     When I open "Runs" in the sidebar
     And I search the runs for "sga00124"
     And I view the run "sga00124" from the list
-    And I switch the run to its details
+    And I open the run's "Steps" list
     Then the Run screen shows the test gate answered by the Supervisor with "Stop the run"
     And the Supervisor's answer to the test gate on the Run screen gives the reason "The same test failed in both rounds"
 

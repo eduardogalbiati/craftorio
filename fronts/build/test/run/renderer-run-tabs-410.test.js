@@ -178,12 +178,12 @@ test('#410 a failed run: the tab row shows above the fail banner', async () => {
 
 // ---- the chain ---------------------------------------------------------------------------------
 
-test('#410 a live run without a chain: "+ When it finishes…" is on the tab row, and no chain banner shows', async () => {
+test('#410 a live run without a chain: the chain button is named "+ When it finishes…", and no chain banner shows', async () => {
   const { html } = await runScreen({ status: 'running' });
   const row = tabRow(html);
   const link = H.findEl(row.outer, (e) => e.attrs['data-chain'] === 'edit');
   assert.ok(link, '[data-chain="edit"] is on the tab row');
-  assert.match(H.visibleText(link.inner), /When it finishes/);
+  assert.equal(link.attrs['aria-label'], '+ When it finishes…');
   assert.equal(hasIn(html, (e) => cls(e).includes('chain-banner-title')), false, 'no chain banner (no "Chain" title)');
 });
 
