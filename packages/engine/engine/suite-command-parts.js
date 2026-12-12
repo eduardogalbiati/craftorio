@@ -6,6 +6,16 @@ const path = require('node:path');
 
 const PLAIN_FOLDER = /^[\w./-]+$/;
 
+// A leading `cd` changes where the runner finds its files and executables.
+const CD = /^cd\s+(?:\/d\s+)?(?:"([^"]+)"|'([^']+)'|([^\s"'&|;]+))\s*&&\s*(\S.*)$/i;
+/** @param {string} command */
+function cdPrefix(command) {
+  const m = CD.exec(String(command || '').trim());
+  if (!m) return null;
+  const dir = String(m[1] || m[2] || m[3]).replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '');
+  return dir && dir !== '.' ? { dir, rest: m[4].trim() } : null;
+}
+
 /** #575 The entries as one line: `cd <folder> && ` before each one outside the root, joined with ` && `; '' for none. */
 function joinTestCommands(entries) {
   const cd = (folder) => (PLAIN_FOLDER.test(folder) ? folder : `"${folder}"`);
@@ -16,8 +26,11 @@ function joinTestCommands(entries) {
 function topLevelParts(line) {
   const parts = [];
   let depth = 0;
+  let quote = '';
   let start = 0;
   for (let i = 0; i < line.length; i++) {
+    if (quote) { if (line[i] === quote) quote = ''; continue; }
+    if (line[i] === '"' || line[i] === "'") { quote = line[i]; continue; }
     if (line[i] === '(') depth++;
     else if (line[i] === ')') depth--;
     else if (depth === 0 && line.startsWith(' && ', i)) { parts.push(line.slice(start, i)); start = i + 4; i += 3; }
@@ -44,8 +57,10 @@ const prefixed = (folder, file) => (file && folder !== '.' && !path.isAbsolute(f
 const underFolder = (folder, files) => (folder === '.' ? files : files.filter((f) => String(f).startsWith(`${folder}/`)).map((f) => String(f).slice(folder.length + 1)));
 
 module.exports = {
+  cdPrefix,
   joinTestCommands,
   prefixed,
   splitTestCommands,
+  topLevelParts,
   underFolder,
 };

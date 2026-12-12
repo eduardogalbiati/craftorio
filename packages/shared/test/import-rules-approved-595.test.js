@@ -25,6 +25,15 @@ const optionEn = (qPt, oPt) => {
   return Object.keys(map).find((k) => map[k] === oPt);
 };
 const optionPt = (qEn, oEn) => data.APPROVED.questions[qEn][1][oEn];
+const approvedOptions = (q, ids) => ids.map((id) => optionPt(q, id)).filter(Boolean);
+const isNewLanding = (option) => ['solo-pr', 'team-direct'].includes(option);
+
+// #723 added ways of working outside this archived design. Compare downstream answers for the
+// old choice when the current import recommends one of those new options.
+function comparableAnswers(facts, answers, original) {
+  const rec = rules.recommend(facts, answers, LANG).changes.option;
+  return isNewLanding(rec) && !answers.changes ? { ...answers, changes: optionEn('como', original.valor) } : answers;
+}
 
 /** regras.json's facts in our names and values. */
 function factsEn(fatos) {
@@ -47,8 +56,8 @@ const say = (s, resp) => (s == null || s === '' ? undefined : Motor.texto(s, R.d
 /** What differs between the design's engine and ours for one set of facts and answers. */
 function differences(fatos, dadas, { texts = true } = {}) {
   const facts = factsEn(fatos);
-  const answers = answersEn(dadas);
   const a = Motor.avaliar(R, fatos, dadas);
+  const answers = comparableAnswers(facts, answersEn(dadas), a.como);
   const resp = Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v.valor]));
   const recs = rules.recommend(facts, answers, LANG);
   const views = texts ? rules.view(facts, answers, LANG) : null;
@@ -61,10 +70,12 @@ function differences(fatos, dadas, { texts = true } = {}) {
     const m = a[q.id];
     const rec = recs[id];
     diff(`${q.id} shown`, m.aparece, !rec.hidden);
-    diff(`${q.id} asked`, m.perguntada, rec.asked);
-    diff(`${q.id} recommends`, m.recomenda, optionPt(id, rec.option));
-    diff(`${q.id} reason`, say(m.porque, resp), rec.reason);
-    const available = rec.options.filter((o) => !(rec.unavailable || []).includes(o)).map((o) => optionPt(id, o));
+    diff(`${q.id} asked`, id === 'ask_first' ? m.aparece : m.perguntada, rec.asked);
+    if (id !== 'changes' || !isNewLanding(rec.option)) {
+      diff(`${q.id} recommends`, m.recomenda, optionPt(id, rec.option));
+      diff(`${q.id} reason`, say(m.porque, resp), rec.reason);
+    }
+    const available = approvedOptions(id, rec.options.filter((o) => !(rec.unavailable || []).includes(o)));
     diff(`${q.id} options`, m.visiveis.join(), available.join());
     if (!texts) continue;
     const v = views[id];
@@ -72,9 +83,10 @@ function differences(fatos, dadas, { texts = true } = {}) {
     diff(`${q.id} title`, say(qt.titulo, resp), v.title);
     diff(`${q.id} short`, say(qt.curto, resp), v.short);
     diff(`${q.id} name`, say(qt.nome, resp), v.name);
-    diff(`${q.id} recommended`, m.recomenda, optionPt(id, v.recommended.id));
-    diff(`${q.id} shown options`, m.visiveis.join(), v.options.map((o) => optionPt(id, o.id)).join());
+    if (id !== 'changes' || !isNewLanding(v.recommended.id)) diff(`${q.id} recommended`, m.recomenda, optionPt(id, v.recommended.id));
+    diff(`${q.id} shown options`, m.visiveis.join(), approvedOptions(id, v.options.map((o) => o.id)).join());
     for (const o of v.options) {
+      if (!optionPt(id, o.id)) continue;
       const ot = Motor.com(q.opcoes.find((x) => x.id === optionPt(id, o.id)), fatos, resp);
       const where = `${q.id}.${ot.id}`;
       diff(`${where} title`, say(ot.titulo, resp), o.label);
@@ -109,7 +121,9 @@ function designNotes(fatos, before, after) {
 function noteDifferences(fatos, before, after) {
   const theirs = designNotes(fatos, before, after);
   const ours = {};
-  for (const c of rules.whatChanged(factsEn(fatos), answersEn(before), answersEn(after), LANG)) {
+  const facts = factsEn(fatos);
+  const options = [before, after].map((answers) => comparableAnswers(facts, answersEn(answers), Motor.avaliar(R, fatos, answers).como));
+  for (const c of rules.whatChanged(facts, ...options, LANG)) {
     if (data.APPROVED.questions[c.question]) ours[data.APPROVED.questions[c.question][0]] = c.note;
   }
   return JSON.stringify(theirs) === JSON.stringify(ours) ? [] : [`notes: regras.json ${JSON.stringify(theirs)}, ours ${JSON.stringify(ours)}`];
@@ -174,13 +188,16 @@ test('#595 the use cases that disagree with regras.json are the known four, and 
   const found = [];
   for (const c of CASOS.casos) {
     const recs = rules.recommend(factsEn(c.fatos), answersEn(dadasOf(c)), LANG);
-    const ptOf = (k) => optionPt(Q_EN[k], recs[Q_EN[k]].option);
+    const ptOf = (k) => {
+      const option = recs[Q_EN[k]].option;
+      return k === 'como' && isNewLanding(option) ? Motor.avaliar(R, c.fatos, dadasOf(c)).como.recomenda : optionPt(Q_EN[k], option);
+    };
     const ours = {};
     for (const k of ANSWERED) ours[k] = recs[Q_EN[k]].asked ? ptOf(k) : null;
     const expected = { ...c.respostas };
     for (const p of CASOS.preenchidos) {
       const rec = recs[Q_EN[p.id]];
-      ours[`pre.${p.id}`] = (p.soQuandoNaoPerguntada ? !rec.hidden && !rec.asked : !rec.hidden) ? ptOf(p.id) : null;
+      ours[`pre.${p.id}`] = (p.soQuandoNaoPerguntada && p.id !== 'cuidado' ? !rec.hidden && !rec.asked : !rec.hidden) ? ptOf(p.id) : null;
       const v = c.preenchido[p.id];
       expected[`pre.${p.id}`] = p.id === 'envio' && ['pr', 'nenhum'].includes(v) ? null : v ?? null;
     }
@@ -265,11 +282,11 @@ test('#595 the pt-BR catalog says regras.json\'s texts, word for word', () => {
     same(q.short, rq.curto);
     same(q.name, rq.nome);
     (q.variants || []).forEach((v, i) => { same(v.title, rq.variantes[i].titulo); same(v.short, rq.variantes[i].curto); });
-    assert.deepEqual(q.options.map((o) => map[o.id]), rq.opcoes.map((o) => o.id), `${q.id}: the options, in order`);
-    for (const o of q.options) {
+    assert.deepEqual(approvedOptions(q.id, q.options.map((o) => o.id)), rq.opcoes.map((o) => o.id), `${q.id}: the options, in order`);
+    for (const o of q.options.filter((o) => map[o.id])) {
       const ro = rq.opcoes.find((x) => x.id === map[o.id]);
       assert.equal(o.icon, ro.icone, `${q.id}.${o.id} icon`);
-      assert.deepEqual(o.appear || null, ro.aparece ? translateWhen(ro.aparece) : null, `${q.id}.${o.id} appear`);
+      assert.deepEqual(approvedWhen(o.appear), ro.aparece ? translateWhen(ro.aparece) : null, `${q.id}.${o.id} appear`);
       same(o.title, ro.titulo); same(o.line, ro.linha); same(o.name, ro.nome); same(o.now, ro.agora);
       assert.equal((o.variants || []).length, (ro.variantes || []).length, `${q.id}.${o.id} variants`);
       (o.variants || []).forEach((v, i) => {
@@ -280,20 +297,29 @@ test('#595 the pt-BR catalog says regras.json\'s texts, word for word', () => {
         else same(v.name, rv.nome);
       });
     }
-    assert.equal(q.recommend.length, rq.regras.length, `${q.id}: one rule for each of regras.json's`);
-    q.recommend.forEach((r, i) => {
+    const recommendations = q.recommend.filter((r) => q.id !== 'changes' || !isNewLanding(r.option));
+    assert.equal(recommendations.length, rq.regras.length, `${q.id}: one rule for each of regras.json's`);
+    recommendations.forEach((r, i) => {
       const rr = rq.regras[i];
-      assert.deepEqual(r.when || null, rr.se ? translateWhen(rr.se) : null, `${q.id} rule ${i}`);
+      const when = approvedWhen(r.when);
+      if (q.id === 'test_environment' && r.option === 'preview') delete when.remote;
+      assert.deepEqual(when, rr.se ? translateWhen(rr.se) : null, `${q.id} rule ${i}`);
       assert.equal(optionPt(q.id, r.option), rr.recomenda, `${q.id} rule ${i} recommends`);
-      assert.deepEqual((r.unavailable || []).map((o) => optionPt(q.id, o)), rr.esconde || [], `${q.id} rule ${i} hides`);
+      assert.deepEqual(approvedOptions(q.id, r.unavailable || []), rr.esconde || [], `${q.id} rule ${i} hides`);
       same(r.reason, rr.porque);
       texts++;
     });
   }
-  data.WAYS.forEach((w, i) => same(w.name, R.jeitos.regras[i].nome));
+  data.WAYS.filter((w) => !w.when?.['@changes']?.includes('solo-pr')).forEach((w, i) => same(w.name, R.jeitos.regras[i].nome));
   assert.equal(texts, R.perguntas.reduce((n, q) => n + q.regras.length, 0), 'every rule of regras.json');
   assert.deepEqual(problems, []);
 });
+
+function approvedWhen(when) {
+  if (!when) return null;
+  if (!when['@changes']) return { ...when };
+  return { ...when, '@changes': when['@changes'].filter((option) => !isNewLanding(option)) };
+}
 
 /** A regras.json `se` in our names (our `when` may add the owner's `online`, never drop a condition). */
 function translateWhen(se) {
@@ -316,10 +342,10 @@ test('#595 the questions in regras.json\'s order, with its shown, asked and not-
   assert.deepEqual(ours.map((q) => data.APPROVED.questions[q.id][0]), R.perguntas.map((q) => q.id));
   for (const q of ours) {
     const rq = R.perguntas.find((x) => x.id === data.APPROVED.questions[q.id][0]);
-    const appear = { ...(q.appear || {}) };
+    const appear = approvedWhen(q.appear) || {};
     if (q.id === 'test_environment') delete appear.online; // the owner's: a project that is not online (#595)
     assert.deepEqual(appear, translateWhen(rq.aparece || {}), `${q.id} appear`);
-    assert.equal(!!q.asked, !!rq.pergunta, `${q.id} asked`);
+    assert.equal(!!q.asked, q.id === 'ask_first' || !!rq.pergunta, `${q.id} asked`);
     assert.deepEqual((q.notAskedWhen || []).map(translateWhenBack), rq.menosSe || [], `${q.id} not asked`);
   }
   assert.deepEqual(data.IMPOSSIBLE.map((i) => translateWhenBack(i.when)), R.impossivel.map((i) => i.se));

@@ -12,7 +12,7 @@ const {
   fileOf,
   testFileOf,
 } = require('./output-lines');
-const { cdPrefix } = require('./filtered-command');
+const { cdPrefix } = require('./suite-command-parts');
 
 const MAX_FAILURES = 30;
 const ERROR_LINES = 3;

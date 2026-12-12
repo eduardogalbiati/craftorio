@@ -9,6 +9,8 @@ const { clientError } = require('./common');
 // an E2E hook's comma-separated list of names (the environment variable named)
 const listed = (/** @type {string} */ name) => String(process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
 
+const e2eMissingTool = (/** @type {string} */ tool) => simulation.simulationOnly() && listed('CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS').includes(tool);
+
 // #725: the jobs named in CRAFTORIO_E2E_ONBOARDING_HOLD never end, those in CRAFTORIO_E2E_ONBOARDING_FAIL throw
 function e2eJobs(/** @type {Record<string, (input: any) => Promise<any>>} */ jobs) {
   if (!simulation.simulationOnly()) return jobs;
@@ -60,4 +62,5 @@ module.exports = {
   e2eCloneWait,
   e2eCosts,
   e2eJobs,
+  e2eMissingTool,
 };

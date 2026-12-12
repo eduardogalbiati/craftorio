@@ -181,6 +181,7 @@ function programMissing(command, { code, timedOut = false, cwd, env = process.en
 }
 
 module.exports = {
+  binDirs,
   isMissingCode,
   programMissing,
   programOnPath,

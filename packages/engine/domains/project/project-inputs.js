@@ -22,6 +22,7 @@ const path = require('path');
 const { execGit } = require('../workspace/workspace');
 const { platformOfRepoUrl, projectPlatform } = require('@craftorio/shared/platforms');
 const { projectSubfolders } = require('./npm-workspaces');
+const { isDocFile } = require('../../engine/e2e-wide');
 
 const LANGUAGES = [
   ['go', (names) => names.includes('go.mod')],
@@ -32,13 +33,12 @@ const LANGUAGES = [
   // #577 before js: a PHP or Ruby project's package.json only builds its front assets ("php,js")
   ['php', (names) => names.includes('composer.json')],
   ['ruby', (names) => names.includes('Gemfile')],
-  ['js', (names) => names.includes('package.json')],
+  ['js', (names) => names.some((n) => n === 'package.json' || /\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(n))],
 ];
 
 /**
  * The project's languages from the files at its root, main one first ("go,js"). #577 a folder with files
- * no marker names (a plain HTML site) is `other`, the general skills, never js; null for an empty or
- * unreadable folder (dotfiles alone: a project just created).
+ * no marker or source names is `other`, the general skills; null for a folder with only documents/dotfiles.
  * @param {string} folder
  * @returns {string | null}
  */
@@ -49,7 +49,24 @@ function detectLanguage(folder) {
   // #575: nothing at the root: the subfolders one level down (Go in backend/, React in web/ → "go,js")
   const below = found.length ? [] : projectSubfolders(folder).flatMap((sub) => { try { return fs.readdirSync(path.join(folder, sub)); } catch { return []; } });
   const langs = (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',');
-  return langs || (names.some((n) => !n.startsWith('.')) ? 'other' : null);
+  return langs || (names.some((n) => !n.startsWith('.') && !isDocFile(n)) ? 'other' : null);
+}
+
+/** The import's display facts, beside the workflow's language IDs (TypeScript uses the JS skills). */
+function languageDetails(folder, files) {
+  const paths = [files].flat().filter(Boolean).flatMap((line) => line.split(/\r?\n/));
+  const packages = ['.', ...projectSubfolders(folder)].map((dir) => {
+    try { return JSON.parse(fs.readFileSync(path.join(folder, dir, 'package.json'), 'utf8')); } catch { return null; }
+  });
+  const deps = new Set(packages.flatMap((pkg) => Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.peerDependencies })));
+  const typeScript = deps.has('typescript') || paths.some((file) => /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$|\.[cm]?tsx?$/i.test(file));
+  const staticSite = paths.some((file) => /\.html?$/i.test(file)) && !packages.some(Boolean);
+  const detected = detectLanguage(folder);
+  const languages = (detected === 'other' && (typeScript || staticSite) ? '' : detected || '').split(',').filter(Boolean);
+  if ((typeScript || staticSite) && !languages.includes('js')) languages.push('js');
+  if (typeScript) languages.splice(languages.indexOf('js') + 1, 0, 'ts');
+  const framework = deps.has('next') ? 'Next.js (React)' : deps.has('react') ? 'React' : null;
+  return { languages: languages.join(','), framework, staticSite };
 }
 
 const BRANCHES_ARGS = ['for-each-ref', '--format=%(refname:short)', 'refs/heads'];
@@ -144,6 +161,7 @@ async function inputHints(folder) {
 module.exports = {
   detectLanguage,
   inputHints,
+  languageDetails,
   listBranches,
   noBaseBranch,
   projectBaseBranch,

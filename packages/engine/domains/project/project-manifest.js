@@ -165,6 +165,26 @@ const EMPTY = () => ({ version: null, requires: null, workflows: [], default: nu
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
+const MODES = ['local', 'remote', 'fork'];
+
+/** Validate an explicit import preference before applying the default used by callers of parseAutoMerge. */
+function validateAutoMerge(value, errors) {
+  if (value == null) return false;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    errors.push(`${MANIFEST_FILE}: auto_merge must be a mapping with enabled: true or false and optional method: ${AUTO_MERGE_METHODS.join(', ')}.`);
+    return false;
+  }
+  if (value.enabled !== undefined && typeof value.enabled !== 'boolean') errors.push(`${MANIFEST_FILE}: auto_merge.enabled must be true or false.`);
+  if (value.method !== undefined && !AUTO_MERGE_METHODS.includes(value.method)) errors.push(`${MANIFEST_FILE}: auto_merge.method must be one of ${AUTO_MERGE_METHODS.join(', ')}.`);
+  return typeof value.enabled === 'boolean';
+}
+
+function importPreferences(doc, errors) {
+  const autoMergeDeclared = validateAutoMerge(doc.auto_merge, errors);
+  const mode = MODES.includes(doc.mode) ? doc.mode : null;
+  if (doc.mode != null && !mode) errors.push(`${MANIFEST_FILE}: mode must be one of ${MODES.join(', ')}.`);
+  return { ...(mode ? { mode } : {}), ...(autoMergeDeclared ? { autoMergeDeclared } : {}) };
+}
 /**
  * #422: an auto_merge value (the manifest's or the Project Settings') → { enabled, method, require_review_score? }:
  * off unless `enabled: true`, an unknown method a squash, a score only when it is a number. Never an error.
@@ -357,9 +377,11 @@ const otherFileError = (what, name, file) => `${MANIFEST_FILE}: ${what} names "$
 // #790: the manifest's `default`, one of its workflows (`list`), else null with the error
 function parseDefault(doc, list, errors) {
   const name = str(doc.default);
-  if (name == null) return null;
-  if (!list.some((w) => w.name === name)) {
-    errors.push(`${MANIFEST_FILE}: default "${name}" is not one of the manifest's workflows.`);
+  if (doc.default == null) return null;
+  if (name == null || !list.some((w) => w.name === name)) {
+    const names = list.map((w) => w.name).filter(Boolean);
+    const accepted = names.length ? names.join(', ') : 'a name declared in workflows';
+    errors.push(`${MANIFEST_FILE}: default "${String(doc.default)}" must be one of: ${accepted}.`);
     return null;
   }
   const file = otherFile(name, list);
@@ -390,6 +412,7 @@ function parseKinds(doc, list, errors) {
     const file = otherFile(name, list);
     if (file) { errors.push(otherFileError(`kinds.${kind}`, name, file)); continue; }
     const { name: _n, ...inputs } = given;
+    if (inputs.mode != null && !MODES.includes(inputs.mode)) errors.push(`${MANIFEST_FILE}: kinds.${kind}.mode must be one of ${MODES.join(', ')}.`);
     out[kind] = { name, inputs };
   }
   return out;
@@ -448,6 +471,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.docs = parseDocs(doc, out.errors);
   out.merge_method = parseMergeMethod(doc.merge_method);
   out.auto_merge = parseAutoMerge(doc.auto_merge, out.merge_method);
+  Object.assign(out, importPreferences(doc, out.errors));
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.pr_evidence = parsePrEvidence(doc.pr_evidence);

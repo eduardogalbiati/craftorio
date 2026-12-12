@@ -50,12 +50,16 @@
   /** @type {Record<string, string>} */
   const FACTS = {
     baseBranch: 'project_import.fact_base_branch',
+    build_command: 'project_import.line_build_command',
     ci: 'project_import.fact_ci',
     history: 'project_import.fact_history',
     landing: 'project_import.fact_landing',
+    languages: 'project_import.line_language',
+    near_empty: 'project_import.fact_near_empty',
     mainPublishes: 'project_import.fact_main_publishes',
     online: 'project_import.fact_online',
     people: 'project_import.fact_people',
+    previews: 'project_import.fact_previews',
     purpose: 'project_import.fact_purpose',
     rc: 'project_import.fact_rc',
     releaseBranch: 'project_import.fact_release_branch',
@@ -64,6 +68,8 @@
     tagPublishes: 'project_import.fact_tag_publishes',
     testBranch: 'project_import.fact_test_branch',
     tests: 'project_import.fact_tests',
+    tests_pass_empty: 'project_import.fact_tests_pass_empty',
+    uses_ai: 'project_import.fact_uses_ai',
     versions: 'project_import.fact_versions',
   };
   const AI_JOBS = ['profile', 'projectMap'];
@@ -75,6 +81,7 @@
     'ai_tool',
     'ask_first',
     'base_branch',
+    'check_command',
     'change_process',
     'contradiction',
     'docs_not_read',
@@ -383,13 +390,13 @@
       const readings = Object.values(o?.readings || {});
       const n = readings.filter((/** @type {any} */ r) => ['done', 'failed'].includes(r?.status)).length;
       const facts = factsOf(o).map((f) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
-            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(valueText(f.value))}</strong>
+            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(factValue(f))}</strong>
             <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-two">
           <div class="pi-column">
             ${title(t('project_import.reading_title', { name: shownName() || '' }))}
             ${forkOffer()}${pushWarning()}
-            ${cloneProgress()}
+            ${cloneProgress()}${notReady()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
             ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
@@ -400,6 +407,29 @@
     }
 
     // ---- understood ------------------------------------------------------------------------------------------------
+
+    function factValue(/** @type {any} */ f) {
+      if (f.key === 'languages') {
+        const label = f.staticSite ? t('project_import.language_static_site') : window.ProjectsView.languageNames(f.value);
+        return [f.framework, label].filter(Boolean).join(' · ');
+      }
+      if (f.key === 'people' && typeof f.count === 'number') return String(f.count);
+      if (f.key === 'near_empty') return t('project_import.near_empty_missing');
+      return valueText(f.value);
+    }
+
+    function notReady() {
+      const tools = cur().onboarding?.missingTools || [];
+      if (!tools.length) return '';
+      const items = tools.map((/** @type {any} */ { tool, install }) => `<li>${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}</li>`).join('');
+      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong><ul>${items}</ul></div>`;
+    }
+
+    function manifestIssues() {
+      const errors = cur().manifest?.errors || [];
+      if (!errors.length) return '';
+      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
+    }
 
     /** @param {{ key: string, value: any, where?: string }} f */
     function line(f) {
@@ -413,7 +443,7 @@
               <button type="button" class="btn primary sm" data-act="correct-done" data-testid="import-correct-done">${esc(t('project_import.correct_done'))}</button>
               <button type="button" class="btn ghost sm" data-act="correct-cancel" data-testid="import-correct-cancel">${esc(t('project_import.correct_cancel'))}</button></span></li>`;
       }
-      const value = corrected ? c.corrections[f.key] : valueText(f.value);
+      const value = corrected ? c.corrections[f.key] : factValue(f);
       const source = corrected ? `<span class="badge" data-testid="import-corrected">${esc(t('project_import.corrected'))}</span>`
         : `<span class="muted small">${esc(t('project_import.seen_in'))} <code>${esc(String(f.where || ''))}</code></span>`;
       return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>${head}
@@ -439,7 +469,7 @@
       return `<div class="pi-column pi-centered">
           ${title(t('project_import.understood_title'))}
           <p class="muted pi-line">${esc(t('project_import.understood_line'))}</p>
-          ${noAi()}
+          ${notReady()}${manifestIssues()}${noAi()}
           ${lines ? `<ul class="pi-lines">${lines}</ul>` : `<p class="muted" data-testid="import-understood-empty">${esc(t('project_import.nothing_read'))}</p>`}
           <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="confirm" data-testid="import-confirm"${c.busy ? ' disabled' : ''}>${esc(t('project_import.confirm'))}</button></div>
         </div>`;
@@ -452,6 +482,6 @@
       : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
           <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
 
-    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
+    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, manifestIssues, nameNote, notReady, question, reading, repoList, title, understood };
   };
 })();

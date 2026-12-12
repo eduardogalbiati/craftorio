@@ -16,9 +16,17 @@
 
 const fs = require('fs');
 const path = require('path');
-const { programOnPath } = require('./command-missing');
+const { binDirs, programOnPath } = require('./command-missing');
 const { packageScript } = require('./server-commands');
-const { GRADLE_BUILD_FILES, PYTHON_PROJECT_FILES } = require('./suite-step');
+const { packageScript: scriptBody } = require('./package-script');
+const {
+  cdPrefix,
+  GRADLE_BUILD_FILES,
+  packageManagerOf,
+  PYTHON_PROJECT_FILES,
+  splitTestCommands,
+  topLevelParts,
+} = require('./test-commands');
 
 const read = (dir, rel) => { try { return fs.readFileSync(path.join(dir, rel), 'utf8'); } catch { return ''; } };
 const listDir = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
@@ -64,9 +72,9 @@ function rewritesFiles(name, scripts, seen = new Set()) {
 const ESLINT_CONFIG = /^(?:eslint\.config\.[cm]?[jt]s|\.eslintrc(?:\.(?:c?js|json|ya?ml))?)$/;
 
 // the project's script `name`, else its local tool when configured
-function scriptOr(name, scripts, local) {
+function scriptOr(name, scripts, manager, local) {
   if (!String(scripts[name] || '').trim()) return local();
-  const command = `npm run ${name}`;
+  const command = `${manager} run ${name}`;
   const why = rewritesFiles(name, scripts);
   return why ? { rewrites: { name: command, why } } : { command, tool: name };
 }
@@ -76,6 +84,7 @@ function javascript({ dir, platform }) {
   try { pkg = JSON.parse(read(dir, 'package.json')); } catch { /* no package.json */ }
   if (!pkg) return [];
   const scripts = pkg.scripts || {};
+  const manager = packageManagerOf(dir, pkg) || 'npm';
   const bin = (name) => {
     const rel = path.join('node_modules', '.bin', platform === 'win32' ? `${name}.cmd` : name);
     return fs.existsSync(path.join(dir, rel)) ? rel : null;
@@ -83,8 +92,8 @@ function javascript({ dir, platform }) {
   const eslint = bin('eslint');
   const tsc = bin('tsc');
   return [
-    scriptOr('lint', scripts, () => (eslint && (pkg.eslintConfig || listDir(dir).some((f) => ESLINT_CONFIG.test(f))) ? { command: `${eslint} .`, tool: 'eslint' } : null)),
-    scriptOr('typecheck', scripts, () => (tsc && firstOf(dir, ['tsconfig.json']) ? { command: `${tsc} --noEmit --pretty false`, tool: 'tsc' } : null)),
+    scriptOr('lint', scripts, manager, () => (eslint && (pkg.eslintConfig || listDir(dir).some((f) => ESLINT_CONFIG.test(f))) ? { command: `${eslint} .`, tool: 'eslint' } : null)),
+    scriptOr('typecheck', scripts, manager, () => (tsc && firstOf(dir, ['tsconfig.json']) ? { command: `${tsc} --noEmit --pretty false`, tool: 'tsc' } : null)),
   ];
 }
 
@@ -170,6 +179,47 @@ function foundChecks(dir, { env = process.env, platform = process.platform } = {
   };
 }
 
+const INSTALL = {
+  bun: 'https://bun.sh/docs/installation', cargo: 'https://rustup.rs/', composer: 'https://getcomposer.org/download/',
+  dotnet: 'https://dotnet.microsoft.com/download', go: 'https://go.dev/doc/install', gradle: 'https://gradle.org/install/',
+  mvn: 'https://maven.apache.org/install.html', node: 'https://nodejs.org/download/', npm: 'https://nodejs.org/download/',
+  pnpm: 'https://pnpm.io/installation', python: 'https://www.python.org/downloads/', python3: 'https://www.python.org/downloads/',
+  bundle: 'https://bundler.io/', yarn: 'https://yarnpkg.com/getting-started/install',
+};
+const BUILTIN = /^(?:call|cd|echo|exit|export|printf|rem|set|test|true|false)$/i;
+const EXECUTABLE = /^(?:[\w]+=[^\s]+\s+)*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([\w./\\:-]+))(?=\s|$)/;
+
+/** The missing executables of detected commands. Inspect the command and its package script without running either. */
+function missingCommandTools(dir, command, { installed = programOnPath } = {}) {
+  if (!dir || !command) return [];
+  const missing = [];
+  const seen = new Set();
+  const inspect = (/** @type {string} */ cwd, /** @type {string} */ line, /** @type {string | null} */ manager = null) => {
+    const key = `${cwd}\n${manager}\n${line}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const cd = cdPrefix(line);
+    if (cd) return inspect(path.resolve(cwd, cd.dir), cd.rest, manager);
+    for (const part of topLevelParts(line)) {
+      if (part.includes(' || ') || part.includes(' | ')) continue;
+      const match = EXECUTABLE.exec(part);
+      const tool = match && (match[1] || match[2] || match[3]);
+      if (!tool || BUILTIN.test(tool)) continue;
+      const local = /[\\/]/.test(tool) ? fs.existsSync(path.resolve(cwd, tool)) : manager && binDirs(cwd).some((bin) => fs.existsSync(path.join(bin, process.platform === 'win32' ? `${tool}.cmd` : tool)));
+      if (!local && !installed(tool)) {
+        const install = Object.hasOwn(INSTALL, tool) ? INSTALL[tool] : manager ? `${manager} install` : null;
+        missing.push({ tool, install });
+        continue;
+      }
+      const script = scriptBody(part, cwd);
+      if (typeof script === 'string' && !(tool === 'yarn' && fs.existsSync(path.join(cwd, '.pnp.cjs')))) inspect(cwd, script, tool);
+    }
+  };
+  for (const entry of splitTestCommands(command) || [{ folder: '.', command }]) inspect(path.resolve(dir, entry.folder), entry.command);
+  return missing;
+}
+
 module.exports = {
   foundChecks,
+  missingCommandTools,
 };

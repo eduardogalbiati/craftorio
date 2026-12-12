@@ -79,6 +79,7 @@
         const base = `${id}_${o.id}`;
         /** @type {any} */
         const out = { icon: o.icon, id: o.id, label: o.label, line: o.line, oracleSays: against[o.id] || formed(base, 'says', r) };
+        if (id === 'ask_first' && o.id === 'marked') out.line = answers.sensitivePaths().map((/** @type {string} */ path) => `\`${path}\``).join(', ');
         if (HAS_HOW.includes(base)) {
           out.howItWorks = formed(base, 'how', r) + (id === 'test_environment' ? usualWay(o.id, r) : '');
           out.drawHow = (/** @type {HTMLElement} */ slot) => { slot.innerHTML = window.ProjectImportDiagrams.draw(base, r); };

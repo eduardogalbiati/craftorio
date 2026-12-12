@@ -25,7 +25,6 @@
 //   engine's reason, and can be called again. Once active, the analyses import-summary-cost priced start in the background
 //   (api.analyzeOnboarding: the project map and the Oracle's turn on the ways of working; the progress tray follows them, #600
 //   adds the rest of the deep analysis): a refusal is a toast, the project stays active. A new project has nothing to read.
-// Not a line: ask_first (where the AI asks first) and promote: no run reads them yet, so the import never promises them.
 // Uses app.js globals (api, errMsg, esc, state, t), window.ImportRules, window.OnboardingModel, window.ProjectsView and window.Select.
 
 (function () {
@@ -35,13 +34,16 @@
   const HAS_VALUE = ['ai_merge_see_first', 'publisher_automation', 'test_environment_branch', 'test_environment_local'];
   const COMMANDS = ['check_command', 'test_command'];
 
-  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, docsFacts: (onboarding: any, key: string) => any[], icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
-  window.ProjectImportSummary = function ({ answers, costs, cur, docs, docsFacts, icon, picks, project, questions, title, workflows }) {
+  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, screens: any, icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
+  window.ProjectImportSummary = function ({ answers, costs, cur, docs, screens, icon, picks, project, questions, title, workflows }) {
     const M = window.OnboardingModel;
     const R = window.ImportRules;
     // a `code` piece of a text (a branch, a file) as code
     const prose = (/** @type {any} */ s) => esc(String(s ?? '')).replace(/`([^`\n]+)`/g, '<code>$1</code>');
     const isNew = () => cur().model.source === 'new';
+    const docsFacts = (/** @type {string} */ key) => screens.docsFacts(cur().onboarding, key);
+    const testFact = (/** @type {string} */ key) => cur().onboarding?.readings?.tests?.facts?.find((/** @type {any} */ f) => f.key === key);
+    const invalidDefault = () => cur().manifest?.errors?.some((/** @type {string} */ error) => /\.ya?ml:\s+default\b/.test(error));
 
     // ---- the lines -----------------------------------------------------------------------------------------------
 
@@ -51,7 +53,8 @@
       const base = `${id}_${option}`;
       const label = r.view[id].options.find((/** @type {any} */ o) => o.id === option)?.label || option;
       const way = id === 'changes' ? R.wayOfWorking(r.facts, r.given) : '';
-      const value = HAS_VALUE.includes(base) ? questions.formed(base, 'value', r) : label;
+      const value = id === 'ask_first' && option === 'marked' ? answers.sensitivePaths().map((/** @type {string} */ path) => `\`${path}\``).join(', ')
+        : HAS_VALUE.includes(base) ? questions.formed(base, 'value', r) : label;
       const warning = id === 'test_environment' ? answers.warning(r) : '';
       const note = cur().notes[id] || '';
       const reason = note || (!filled ? '' : answers.own(id, r) ? t(`${K}chosen_by_you`) : r.recs[id].reason);
@@ -71,29 +74,49 @@
       return { change: true, key: 'kind', label: t(`${K}line_kind`), reason: t(`${K}${why}`), value: esc(t(labels[kind] || `${K}kind_unknown`)) };
     }
     function languageLine() {
-      const text = window.ProjectsView.languageNames(cur().hints?.language);
+      const seen = testFact('languages');
+      const codes = seen?.value || cur().hints?.language;
+      const names = codes === 'other' ? '' : window.ProjectsView.languageNames(codes);
+      const text = seen?.staticSite ? t(`${K}language_static_site`) : [seen?.framework, names].filter(Boolean).join(' · ');
       return { change: false, key: 'language', label: t(`${K}line_language`), reason: t(`${K}${text ? 'kind_why' : 'language_unknown_why'}`), value: esc(text || t(`${K}kind_unknown`)) };
     }
 
     // #582: the test command the README or the AI instructions give (the docs reading), when the files show none
-    const saidCommand = (/** @type {string} */ key) => (key === 'test_command' ? docsFacts(cur().onboarding, key)[0] || null : null);
+    const saidCommand = (/** @type {string} */ key) => docsFacts(key)[0] || null;
+    const fileCommand = (/** @type {string} */ key) => cur().hints?.runDefaults?.[key] || testFact(key)?.value || '';
     // the command found: the files' (the input hints), else the one the project's docs give
-    const foundCommand = (/** @type {string} */ key) => cur().hints?.runDefaults?.[key] || saidCommand(key)?.value || '';
+    const foundCommand = (/** @type {string} */ key) => fileCommand(key) || saidCommand(key)?.value || '';
     // a command the person emptied is no command ('' kept), not the one found coming back
     const commandOf = (/** @type {string} */ key) => (key in cur().commands ? cur().commands[key] : foundCommand(key));
     function commandLine(/** @type {string} */ key) {
       const command = commandOf(key);
-      const said = !(key in cur().commands) && !cur().hints?.runDefaults?.[key] ? saidCommand(key) : null;
+      const said = !(key in cur().commands) && !fileCommand(key) ? saidCommand(key) : null;
       const why = key in cur().commands ? t(`${K}chosen_by_you`) : said ? t(`${K}command_said_why`, { where: `\`${said.where}\`` })
         : t(`${K}${command ? 'command_why' : 'command_none_why'}`);
       return { change: true, key, label: t(`${K}line_${key}`), reason: why, value: command ? `<code>${esc(command)}</code>` : esc(t(`${K}command_none`)) };
     }
 
+    function buildLines() {
+      const build = fileCommand('build_command');
+      if (!build) return [];
+      const included = commandOf('check_command').split(/\s*&&\s*/).includes(build);
+      const button = included ? '' : `<button type="button" class="link-btn small" data-act="sum-add-build" data-testid="import-add-build">${esc(t(`${K}add_build_check`))}</button>`;
+      return [{ key: 'build_command', label: t(`${K}line_build_command`), value: `<code>${esc(build)}</code> ${button}` }];
+    }
+
+    function testLines() {
+      const noTests = testFact('tests')?.value === 'none';
+      const passing = testFact('tests_pass_empty')?.value || [];
+      if (!noTests && !passing.length) return [];
+      return [{ key: 'tests', label: t(`${K}fact_tests`), value: noTests ? esc(t(`${K}no_test_sources`)) : '',
+        warning: passing.length ? t(`${K}tests_empty_warning`, { commands: passing.join(', ') }) : '' }];
+    }
+
     // #582: the rules of the project's AI instructions against the answer about how changes land, shown here so the
     // person decides (never found out in the middle of a run); the rule is the project's text, never obeyed
     function ruleConflicts(/** @type {any} */ r) {
-      const mode = answers.value('changes', r);
-      const rules = docsFacts(cur().onboarding, 'ai_rule').filter((/** @type {any} */ f) => Array.isArray(f.against) && f.against.includes(mode));
+      const mode = R.modeOfChanges(answers.value('changes', r));
+      const rules = docsFacts('ai_rule').filter((/** @type {any} */ f) => Array.isArray(f.against) && f.against.includes(mode));
       if (!rules.length) return '';
       const items = rules.map((/** @type {any} */ f) => `<li class="pi-rule" data-testid="import-project-rule-conflict">${icon('alert')}
             <span class="text-cut" title="${esc(String(f.value || ''))}">${esc(String(f.value || ''))}</span><code>${esc(String(f.where || ''))}</code></li>`).join('');
@@ -115,12 +138,20 @@
     }
 
     const setOf = (/** @type {any} */ r) => workflows.set({
-      ci: r.facts.ci, e2e: r.facts.tests === 'unit+e2e', mode: answers.value('changes', r), order: answers.value('test_order', r), release: answers.value('release', r),
+      ci: r.facts.ci, e2e: r.facts.tests === 'unit+e2e', mode: R.modeOfChanges(answers.value('changes', r)), order: answers.value('test_order', r), release: answers.value('release', r),
     });
     function workflowsLine(/** @type {any} */ r) {
       const changed = workflows.changed(setOf(r));
       const value = changed.length ? changed.map((/** @type {any} */ x) => `${x.type}: ${x.name}`).join(', ') : t(`${K}workflows_default`);
       return { change: true, key: 'workflows', label: t(`${K}line_workflows`), reason: t(`${K}${Object.keys(cur().types).length ? 'chosen_by_you' : 'workflows_why'}`), value: esc(value) };
+    }
+
+    function defaultWorkflowPick(/** @type {any} */ r) {
+      if (!invalidDefault()) return '';
+      const set = setOf(r);
+      const names = set.workflows.map((/** @type {any} */ workflow) => workflow.name);
+      const title = t(`${K}default_workflow_prompt`);
+      return `<label class="pi-type"><span>${esc(title)}</span>${window.Select.markup('data-testid="import-default-workflow"', names, cur().defaultWorkflow || set.defaultWorkflow)}</label>`;
     }
 
     function lines(/** @type {any} */ r) {
@@ -131,7 +162,7 @@
         filled: [
           ...filled.map((id) => questionLine(id, r, true)),
           ...(answers.testsWhere(r) ? [testsWhereLine(r)] : []),
-          commandLine('test_command'), commandLine('check_command'), kindLine(), languageLine(), docsLine(), productionLine(r), workflowsLine(r),
+          ...testLines(), commandLine('test_command'), commandLine('check_command'), ...buildLines(), kindLine(), languageLine(), docsLine(), productionLine(r), workflowsLine(r),
         ],
       };
     }
@@ -193,7 +224,7 @@
           <div class="pi-sum-body">
             <div class="pi-sum-col">
               ${list(answered, 'project-import-title')}
-              ${ruleConflicts(r)}
+              ${ruleConflicts(r)}${screens.notReady()}${screens.manifestIssues()}${defaultWorkflowPick(r)}
               <p class="pi-sum-filled" id="import-filled">${esc(t(`${K}summary_filled`))}</p>
               ${list(filled, 'import-filled')}
               <div id="import-cost">${costs.html()}</div>${error}
@@ -224,6 +255,10 @@
     function onClick(act, btn) {
       const c = cur();
       const key = btn.dataset.key || '';
+      if (act === 'sum-add-build') {
+        c.commands = { ...c.commands, check_command: [commandOf('check_command'), fileCommand('build_command')].filter(Boolean).join(' && ') };
+        return 'draw';
+      }
       if (act === 'sum-done') return closeEdit();
       if (act === 'sum-change' && (COMMANDS.includes(key) || EDITORS[key])) {
         Object.assign(c, { docsOther: false, draft: COMMANDS.includes(key) ? commandOf(key) : null, editing: key, focusEdit: true });
@@ -245,6 +280,7 @@
       const value = String(el?.value ?? '');
       if (el?.id === 'import-summary-input') { c.draft = value; return true; }
       if (e.type !== 'change') return false;
+      if (el?.dataset?.testid === 'import-default-workflow') { c.defaultWorkflow = value; return true; }
       if (el?.dataset?.testid === 'import-workflow') { workflows.pick(el.dataset.type, value, setOf(answers.read())); return true; }
       if (el?.id === 'import-production-branch') { c.answers = { ...c.answers, production_branch: value }; return closeEdit(); }
       if (el?.id === 'import-docs-repo' && value) { c.docs = { project: value, where: 'repo' }; return closeEdit(); }
@@ -269,15 +305,15 @@
       const record = project() || {};
       const all = Object.fromEntries(R.questions.map((/** @type {any} */ q) => [q.id, answers.value(q.id, r)]));
       const s = R.toSettings(all, r.facts);
-      const mode = all.changes;
+      const mode = s.mode;
       const { tests_where: _where, ...run } = record.runDefaults || {};
       const { push_after_merge: _push, ...feature } = record.workflowInputs?.feature || {};
       const set = setOf(r);
       const docsPatch = docs.patch();
       const platform = window.Platforms?.projectPlatform?.({ platform: record.platform, repo: record.repo || c.model.repository })?.id;
       // #582: the command the line shows, found in the docs (none in the files), is saved as the line shows it
-      const found = Object.fromEntries(COMMANDS.filter((key) => !(key in c.commands) && !run[key] && !c.hints?.runDefaults?.[key] && saidCommand(key)?.value)
-        .map((key) => [key, saidCommand(key).value]));
+      const found = Object.fromEntries(COMMANDS.filter((key) => !(key in c.commands) && !run[key] && !c.hints?.runDefaults?.[key] && foundCommand(key))
+        .map((key) => [key, foundCommand(key)]));
       return {
         autoMerge: { ...(record.autoMerge || {}), enabled: !!s.auto_merge?.enabled },
         productionBranch: s.releaseBranch,
@@ -293,6 +329,7 @@
           },
         },
         ...set,
+        ...(invalidDefault() && set.workflows.some((/** @type {any} */ workflow) => workflow.name === c.defaultWorkflow) ? { defaultWorkflow: c.defaultWorkflow } : {}),
         ...workflows.patch(record, set, mode),
         ...(c.kind ? { kind: c.kind } : {}),
         ...(docsPatch ? { docs: docsPatch } : {}),
@@ -305,7 +342,7 @@
 
     async function activate() {
       const { idea, projectId, today } = cur();
-      const somethingToRead = !isNew();
+      const somethingToRead = costs.canAnalyze();
       await api.updateProject(projectId, patch());
       if (today) await api.saveOnboardingWizard({ projectId, step: 'summary', picks: { ...picks(), answered: true } });
       await api.finishOnboarding(projectId);

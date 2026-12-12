@@ -51,10 +51,16 @@ function tmp(t, prefix = 'onboarding-599-') {
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // a fake git (no network): ls-remote answers, clone makes the folder a repository
-function fakeGit() {
+function fakeGit({ readmeOnly = false } = {}) {
   return async (args) => {
     if (args[0] === 'ls-remote') return 'abc123\tHEAD\n';
-    if (args[0] === 'clone') { fs.mkdirSync(path.join(args[2], '.git'), { recursive: true }); return ''; }
+    if (args[0] === 'clone') {
+      fs.mkdirSync(path.join(args[2], '.git'), { recursive: true });
+      if (readmeOnly) {
+        fs.writeFileSync(path.join(args[2], '.git', 'HEAD'), 'ref: refs/heads/main\n');
+        fs.writeFileSync(path.join(args[2], 'LEIA-ME.md'), '# A new project\n');
+      }
+    }
     return '';
   };
 }
@@ -81,11 +87,11 @@ function fakeJobs(log, { aiFails = false } = {}) {
   };
 }
 
-function make(root, { readings, jobs, events = [] }) {
+function make(root, { readings, jobs, events = [], readmeOnly }) {
   return loadArea().createOnboarding({
     projectsDir: path.join(root, 'projects'),
     reposDir: path.join(root, 'repos'),
-    git: fakeGit(),
+    git: fakeGit({ readmeOnly }),
     cli: async () => ({ installed: true, signedIn: true }),
     jobs,
     readings,
@@ -113,7 +119,7 @@ async function imported(t, opts = {}) {
   const log = [];
   const events = [];
   const r = fakeReadings(log, opts);
-  const ob = make(root, { readings: r.readings, jobs: fakeJobs(log, opts), events });
+  const ob = make(root, { readings: r.readings, jobs: fakeJobs(log, opts), events, readmeOnly: opts.readmeOnly });
   const s = await ob.start({ name: 'Widgets', repo: GITHUB });
   return { root, log, events, ob, projectId: s.projectId, release: r.release, projectsDir: path.join(root, 'projects') };
 }
@@ -201,6 +207,30 @@ test('#599 the project becomes active once the onboarding is finished', async (t
   await until(ob, projectId, allDone, 'every reading done');
   await ob.finish(projectId);
   assert.equal(projects.listProjects(projectsDir).find((p) => p.id === projectId)?.active, true);
+});
+
+test('#719 an unavailable test executable blocks activation until the command is corrected', async (t) => {
+  const { ob, projectId, projectsDir } = await imported(t);
+  await until(ob, projectId, allDone, 'every reading done');
+  ob.saveWizard(projectId, { step: 'summary', picks: { source: 'import' } });
+  projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: 'fixture-uninstalled-tool test' } });
+  const status = ob.status(projectId);
+  assert.equal(status.status, 'blocked');
+  assert.deepEqual(status.missingTools.map(({ tool }) => tool), ['fixture-uninstalled-tool']);
+  assert.throws(() => ob.finish(projectId), /fixture-uninstalled-tool/);
+  assert.equal(projects.listProjects(projectsDir).find((p) => p.id === projectId)?.active, false);
+  projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: '' } });
+  assert.equal(ob.finish(projectId).wizard.finished, true);
+});
+
+test('#723 an import containing only a README never starts a paid job', async (t) => {
+  const { ob, projectId, log } = await imported(t, { readmeOnly: true });
+  await until(ob, projectId, allDone, 'every reading done');
+  ob.finish(projectId);
+  const out = await ob.analyze(projectId);
+  assert.equal(out.status, 'ready');
+  assert.notEqual(out.jobs.projectMap.status, 'running');
+  assert.equal(log.includes('projectMap'), false);
 });
 
 test('#599 a project of today (no onboarding) stays active', async (t) => {

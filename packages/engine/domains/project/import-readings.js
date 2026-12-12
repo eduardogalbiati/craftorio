@@ -34,8 +34,11 @@ const fs = require('fs');
 const path = require('path');
 const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
 const { readsOf } = require('@craftorio/shared/import-rules');
+const { checksOff } = require('@craftorio/shared/run-inputs');
 const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
-const { hasTestFiles } = require('../../engine/test-paths');
+const { missingCommandTools } = require('../../engine/check-tools');
+const { isTestSource } = require('../../engine/test-paths');
+const { isDocFile } = require('../../engine/e2e-wide');
 const {
   analyzeReleaseProcess,
   branchRoles,
@@ -46,13 +49,15 @@ const {
   historyAnswersOf,
   teamLandingOf,
 } = require('./git-history');
-const { listBranches } = require('./project-inputs');
-const { testsKindOf } = require('./project-run-defaults');
+const { languageDetails, listBranches } = require('./project-inputs');
+const { folderFiles, importCommandsOf, testsKindOf } = require('./project-run-defaults');
+const { packageManagerOf } = require('../../engine/test-commands');
 const whatTheProjectSays = require('./what-the-project-says');
 
 const {
   head,
   HEAD_BYTES,
+  isReadme,
   MAX_DEPTH,
   MAX_FOLDERS,
   SECRETS_FILE,
@@ -71,6 +76,7 @@ const FACT_READING = {
   mainPublishes: 'ci',
   online: 'tests',
   people: 'history',
+  previews: 'ci',
   rc: 'ci',
   releaseBranch: 'branches',
   releaseBranches: 'branches',
@@ -98,6 +104,25 @@ const GIT_TAG = 'git tag';
 const isRepo = (/** @type {string} */ folder) => fs.existsSync(path.join(folder, '.git'));
 const fact = (/** @type {string} */ key, /** @type {any} */ value, /** @type {string} */ where) => ({ key, value, where });
 
+/** Source-free folders have nothing for the paid code analyses to inspect. */
+function nearEmpty(/** @type {string} */ folder, files = folderFiles(folder)) {
+  return files.every((file) => isDocFile(path.posix.basename(file)) || isReadme(path.posix.basename(file)));
+}
+
+/** Inspect the commands the import offers or the owner chose, without running them. */
+function missingTools(/** @type {any} */ project, /** @type {any} */ readings, /** @type {{ installed?: (tool: string) => boolean }} */ options = {}) {
+  const { folder, runDefaults } = project;
+  const commands = importCommandsOf(folder);
+  const docs = readings?.docs?.facts || [];
+  const byTool = new Map();
+  for (const key of ['test_command', 'check_command']) {
+    const command = runDefaults?.[key] ?? (commands[key] || docs.find((/** @type {any} */ f) => f.key === key)?.value);
+    if (key === 'check_command' && checksOff(command)) continue;
+    for (const missing of missingCommandTools(folder, command, options)) byTool.set(missing.tool, missing);
+  }
+  return [...byTool.values()];
+}
+
 // what the readings of one import share (the branch roles, the release analysis), read once per folder: kept
 // SHARED_MS after it was asked, so a later import reads the clone again
 const SHARED_MS = 60e3;
@@ -120,16 +145,18 @@ async function branchRolesOf(/** @type {string} */ folder) {
 const rolesOf = (/** @type {string} */ folder) => once('roles', folder, () => branchRolesOf(folder));
 
 // history: whether there is one, one person or many (robots apart, identities of one person merged), how changes land
-async function readHistory(/** @type {string} */ folder) {
-  if (!isRepo(folder)) return [];
+async function readHistory(/** @type {string} */ folder, /** @type {ReadOptions} */ { fromFiles } = {}) {
+  if (!isRepo(folder)) return [fact('history', 'empty', '.')];
   const roles = await rolesOf(folder);
-  const { commits, authors, merges, mergers, firstParent, upstream } = await historyAnswersOf(folder, roles?.base);
-  if (!Number(commits)) return [fact('history', 'empty', GIT_LOG)];
-  const { team, landing } = teamLandingOf({ authors, merges, mergers, firstParent, upstream });
+  const history = await historyAnswersOf(folder, roles?.base, { fromFiles });
+  const commits = Number(history.commits);
+  if (!commits || (commits === 1 && nearEmpty(folder))) return [fact('history', 'empty', GIT_LOG)];
+  const { team, landing, usesAi } = teamLandingOf(history);
   return [
     fact('history', 'yes', GIT_LOG),
-    fact('people', team.count > 1 ? 'many' : 'one', GIT_LOG),
+    ...(team.count ? [{ ...fact('people', team.count > 1 ? 'many' : 'one', GIT_LOG), count: team.count }] : []),
     ...(landing.mode ? [fact('landing', landing.mode === 'local' ? 'direct' : 'reviewed', GIT_LOG)] : []),
+    ...(usesAi ? [fact('uses_ai', 'yes', GIT_LOG)] : []),
   ];
 }
 
@@ -151,11 +178,14 @@ async function readBranches(/** @type {string} */ folder) {
 // are cut (release-analysis.js): a push to the production branch that publishes, a tag that builds, the versions'
 // pace and the release candidates (-rc.N tags)
 async function readCi(/** @type {string} */ folder) {
-  const files = ciFiles(folder).map((f) => f.file);
-  const where = files.join(', ') || '.';
+  const files = ciFiles(folder);
+  const where = files.map((f) => f.file).join(', ') || '.';
   const repo = isRepo(folder);
   const base = repo ? (await rolesOf(folder))?.base || null : null;
   const out = [fact('ci', files.length ? ciKindOf(folder, { base }) : 'none', where)];
+  const preview = files.find(({ file, text, runsOnPr, doc }) => runsOnPr(doc, '', base ? [base] : ['main', 'master'])
+    && /preview|review[_ /-]app/i.test(`${file}\n${text}`));
+  if (preview) out.push(fact('previews', 'yes', preview.file));
   const release = repo ? await once('release', folder, () => analyzeReleaseProcess(folder)) : null;
   if (!release) return out;
   const published = release.publishes?.[0];
@@ -172,12 +202,17 @@ async function readCi(/** @type {string} */ folder) {
 // published (package.json not private, with publishConfig): the import then asks how people receive a new version. Nothing
 // else says it: a project that may be online gives no such fact
 async function readTests(/** @type {string} */ folder) {
-  const { tests, files } = testsKindOf(folder, isRepo(folder) ? await git(folder, ['ls-files']) : null);
+  const listed = isRepo(folder) ? await git(folder, ['ls-files', '-z']) : null;
+  const paths = listed ? listed.split('\0').filter(Boolean) : folderFiles(folder);
+  const { tests, files, passingWithoutTests } = testsKindOf(folder, paths);
   const pkg = await packageOf(folder);
-  // #582: no test the files show, a test command the README or the AI instructions give: unit tests, seen there
-  const said = tests === 'none' ? (await saysOf(folder))?.feeds?.test_command : null;
+  const { languages, framework, staticSite } = languageDetails(folder, paths);
   return [
-    said ? fact('tests', 'unit', at(said)) : fact('tests', tests, testsWhere(pkg, files)),
+    fact('tests', tests, tests === 'none' ? '.' : testsWhere(pkg, files)),
+    ...(passingWithoutTests.length ? [fact('tests_pass_empty', passingWithoutTests, 'package.json')] : []),
+    ...(languages && languages !== 'other' ? [{ ...fact('languages', languages, '.'), framework, staticSite }] : []),
+    ...(tests === 'none' && nearEmpty(folder, paths.filter((f) => !f.startsWith('.'))) ? [fact('near_empty', 'yes', '.')] : []),
+    ...Object.entries(importCommandsOf(folder)).filter(([key, value]) => key !== 'test_command' && value).map(([key, value]) => fact(key, value, 'package.json')),
     ...(pkg?.publishConfig && pkg.private !== true ? [fact('online', false, 'package.json')] : []),
   ];
 }
@@ -190,15 +225,13 @@ async function packageOf(/** @type {string} */ folder) {
 // where the tests were seen: package.json's test script, else the first test file, else the project
 function testsWhere(/** @type {any} */ pkg, /** @type {any} */ files) {
   if (pkg?.scripts?.test) return 'package.json';
-  const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && hasTestFiles(f));
+  const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && isTestSource(f));
   return first || '.';
 }
 
 // docs: the README, the contributing guide and the AI tools' instructions, each with its first line (information only,
 // never obeyed, #582)
 const DOCS = [
-  ['readme', 'README.md'],
-  ['readme', 'README'],
   ['contributing', 'CONTRIBUTING.md'],
   ['aiInstructions', 'AGENTS.md'],
   ['aiInstructions', 'CLAUDE.md'],
@@ -244,7 +277,8 @@ const at = (/** @type {{ file: string, line?: number | null }} */ x) => (x.line 
 
 async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */ { ask } = {}) {
   const out = [];
-  for (const [key, rel] of DOCS) {
+  const readmes = (await fs.promises.readdir(folder, { withFileTypes: true })).filter((e) => e.isFile() && isReadme(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+  for (const [key, rel] of [...readmes.map((e) => ['readme', e.name]), ...DOCS]) {
     const file = path.join(folder, ...rel.split('/'));
     let stat;
     try { stat = await fs.promises.stat(file); } catch { continue; }
@@ -256,6 +290,11 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
   const says = await saysOf(folder);
   if (!says) return out;
   const { feeds, orders, rules } = says;
+  const lint = says.facts.find((/** @type {any} */ f) => f.key === 'check_command' && /^(?:AGENTS|CLAUDE)\.md$/i.test(f.file));
+  const check = lint && lint.value.replace(/^(npm|pnpm|yarn|bun)(?: run)? /, (/** @type {string} */ prefix) => {
+    const manager = packageManagerOf(folder);
+    return manager ? `${manager} run ` : prefix;
+  });
   // what the project is for: the AI turn's sentence when it gave one (project-says-turn.js), else the code's
   let asked = null;
   try { asked = ask ? await ask({ folder, says }) : null; } catch { /* a broken turn leaves the code's facts */ }
@@ -268,6 +307,7 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
     ...out,
     ...(purpose ? [purpose] : []),
     ...(feeds.test_command ? [fact('test_command', feeds.test_command.value, at(feeds.test_command))] : []),
+    ...(check ? [fact('check_command', check, at(lint))] : []),
     ...feeds.ask_first.map((/** @type {any} */ f) => fact('ask_first', f.value, at(f))),
     ...said,
     ...checkFacts(says.checks),
@@ -279,12 +319,13 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
   return asked?.turn ? { facts, turn: asked.turn } : facts;
 }
 
-/** @typedef {{ ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }> }} ReadOptions */
+/** @typedef {{ fromFiles?: boolean, ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }> }} ReadOptions */
 
 // sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
 // (#582: and each place the README or the AI instructions say not to touch, with its file:line, feeds the question
 // about where the AI asks first as a sensitive place found)
-const SENSITIVE = /^(auth|authentication|billing|infra|infrastructure|login|migrations?|payments?|terraform)$/i;
+const SENSITIVE = /^(auth|authentication|autentica[cç][aã]o|billing|cobran[cç]as?|config|infra|infrastructure|infraestrutura|login|migra[cç][aã]o|migra[cç][oõ]es|migrations?|pagamentos?|payments?|terraform)$/i;
+const SENSITIVE_FILE = /(?:^config(?:\.[\w-]+)*\.(?:php|[cm]?[jt]s|json|toml|ya?ml|ini)$|\.sql$)/i;
 async function readSensitive(/** @type {string} */ folder) {
   const out = [];
   const queue = [{ rel: '', depth: 0 }];
@@ -297,13 +338,14 @@ async function readSensitive(/** @type {string} */ folder) {
     for (const e of entries) {
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isFile() && SECRETS_FILE.test(e.name)) out.push(fact('secretsFile', 'found', child));
+      if (e.isFile() && SENSITIVE_FILE.test(e.name)) out.push(fact('sensitive', 'found', child));
       if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name)) continue;
       if (SENSITIVE.test(e.name)) out.push(fact('sensitive', 'found', child));
-      else if (depth + 1 < MAX_DEPTH) queue.push({ rel: child, depth: depth + 1 });
+      if (depth + 1 < MAX_DEPTH) queue.push({ rel: child, depth: depth + 1 });
     }
   }
   const notToTouch = (await saysOf(folder))?.feeds?.ask_first || [];
-  for (const f of notToTouch) out.push(fact('sensitive', 'found', at(f)));
+  for (const f of notToTouch) out.push({ ...fact('sensitive', 'found', at(f)), path: f.value });
   if (!out.some((f) => f.key === 'sensitive')) out.push(fact('sensitive', 'none', '.'));
   return out;
 }
@@ -325,12 +367,12 @@ const READERS = {
  * @param {{ folder: string } & ReadOptions} opts
  * @returns {Promise<{ facts: { key: string, value: any, where: string }[], turn?: any }>}
  */
-async function read(id, { folder, ask }) {
+async function read(id, { folder, ask, fromFiles }) {
   const reader = /** @type {Record<string, (folder: string, opts: ReadOptions) => Promise<any>>} */ (READERS)[id];
   if (!reader) throw new Error(`No reading named ${id}: one of ${READINGS.join(', ')}.`);
   if (!folder || !fs.existsSync(folder)) return { facts: [] };
   try {
-    const got = await reader(folder, { ask });
+    const got = await reader(folder, { ask, fromFiles });
     return Array.isArray(got) ? { facts: got } : got;
   } catch { return { facts: [] }; }
 }
@@ -359,6 +401,8 @@ function waitsFor(questionId, readings) {
 
 module.exports = {
   branchRolesOf,
+  missingTools,
+  nearEmpty,
   read,
   READINGS,
   waitsFor,

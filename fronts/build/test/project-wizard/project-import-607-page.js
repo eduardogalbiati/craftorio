@@ -28,6 +28,7 @@ const DEVELOP = { ...ALONE, testBranch: 'yes', baseBranch: 'develop', tests: 'un
 const READING_OF = {
   baseBranch: 'branches', releaseBranch: 'branches', releaseBranches: 'branches', testBranch: 'branches', testBranchPublishes: 'branches',
   history: 'history', landing: 'history', people: 'history', sensitive: 'sensitive', tests: 'tests',
+  build_command: 'tests', near_empty: 'tests', tests_pass_empty: 'tests',
 };
 function readingsOf(facts) {
   const out = Object.fromEntries(['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'].map((id) => [id, { status: 'done', facts: [] }]));

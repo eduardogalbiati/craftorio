@@ -90,6 +90,21 @@ Given('a local git repository of {string} is ready to import', async ({ e2e }, k
   e2e.localRepo = importRepository(e2e.scratch, kind).url;
 });
 
+Given('the app is open with {string} missing from the import machine', async ({ e2e }, tool) => {
+  await e2e.open({ env: { CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS: tool } });
+});
+
+Then('the import says how to install the missing tool {string} from {string}', async ({ e2e }, tool, site) => {
+  const warning = visible(e2e.window.getByTestId('import-missing-tools'));
+  await expect(warning).toContainText(`${tool} is missing.`);
+  await expect(warning).toContainText(site);
+});
+
+Then('the import keeps {string} inactive because {string} is missing', async ({ e2e }, project, tool) => {
+  await expect(visible(e2e.window.getByTestId('import-activate-error'))).toContainText(tool);
+  expect((await savedProject(e2e.window, project))?.onboarding?.finished).toBe(false);
+});
+
 // a project of today: its settings saved as the project page saves them
 Given('the project {string} works in a team on {string}, with {string} in production and the AI merging by itself', async ({ e2e }, name, work, production) => {
   const page = e2e.window;

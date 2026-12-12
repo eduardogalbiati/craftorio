@@ -78,6 +78,12 @@ const localChanges = async (root, { relative = false, timeout } = {}) => [...new
 // #71: whether a file list (an array, or git ls-files' text) has a test file
 const hasTestFiles = (files, patterns) => [files].flat().flatMap(lines).some(testMatcher(patterns));
 
+// The import counts test sources. The edit guard also protects fixtures, helpers and documentation.
+const TEST_SOURCE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kts?|cs|fs|vb|php|rb|feature|sh|bats|lua|exs|swift|dart|cpp|c)$/i;
+const SUPPORT = /(?:^|\/)(?:fixtures?|testdata|snapshots?|__snapshots__)(?:\/|$)|(?:^|\/)conftest\.py$/i;
+const isTestSource = (file) => TEST_SOURCE.test(file) && !SUPPORT.test(file)
+  && (/\.go$/i.test(file) ? /_test\.go$/.test(file) : hasTestFiles(file));
+
 // #71: whether the folder has a test file, committed or new (ignored ones out); null: git cannot list it
 async function folderHasTests(dir, patterns) {
   try {
@@ -397,6 +403,7 @@ module.exports = {
   folderHasTests,
   globToRegExp,
   hasTestFiles,
+  isTestSource,
   localChanges,
   snapshot,
   TEST_SUPPORT_PATHS,

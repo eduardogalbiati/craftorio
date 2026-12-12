@@ -16,7 +16,11 @@
 // state change (pushed), `projectOf(id)` the project or null.
 
 const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
+const fs = require('node:fs');
+const path = require('node:path');
 const { importReadings } = require('../domains/project');
+const { programOnPath } = require('../engine/command-missing');
+const { e2eMissingTool } = require('./project-onboarding-e2e');
 
 const { READINGS } = importReadings;
 
@@ -25,7 +29,7 @@ const { READINGS } = importReadings;
  * (domains/project/project-says-turn.js askPurpose with the service's Oracle); none: the code alone.
  * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any> }} [options]
  */
-const codeReadings = ({ ask } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, paid?: boolean }} */ { folder, paid }) => importReadings.read(r, { folder, ...(r === 'docs' && ask && paid ? { ask } : {}) })]));
+const codeReadings = ({ ask } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, fromFiles?: boolean, paid?: boolean }} */ { folder, fromFiles, paid }) => importReadings.read(r, { folder, fromFiles, ...(r === 'docs' && ask && paid ? { ask } : {}) })]));
 
 /** What each import question still waits for → { <question id>: { ready, readings } }. */
 const questionsOf = (/** @type {any} */ readings) => Object.fromEntries(QUESTIONS.map((/** @type {any} */ q) => [q.id, importReadings.waitsFor(q.id, readings)]));
@@ -35,6 +39,17 @@ const withQuestions = (/** @type {any} */ snap) => (snap.readings ? { ...snap, q
 
 /** A new project's readings: nothing to read, no question waits. */
 const skippedReadings = () => Object.fromEntries(READINGS.map((r) => [r, { status: 'skipped' }]));
+
+const missingTools = (/** @type {any} */ project, /** @type {any} */ readings) => importReadings.missingTools(project, readings, {
+  installed: (tool) => !e2eMissingTool(tool) && programOnPath(tool),
+});
+// Base the decision on an imported checkout that is present, including a Git worktree.
+function skipPaid(/** @type {any} */ project) {
+  if (!project?.folder || (!project.source && !project.repo)) return false;
+  const gitDir = path.join(project.folder, '.git');
+  const checkout = fs.existsSync(path.join(gitDir, 'HEAD')) || fs.statSync(gitDir, { throwIfNoEntry: false })?.isFile();
+  return !!checkout && importReadings.nearEmpty(project.folder);
+}
 
 /**
  * @param {{ projectsDir: string, projects: { readProject: Function, updateProject: Function }, readings: Record<string, Function>,
@@ -71,7 +86,7 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     setReading(id, reading, { status: 'running' }, quiet);
     const paying = paysDocs(id, reading);
     try {
-      const out = await readings[reading]({ projectId: id, folder, paid: paying });
+      const out = await readings[reading]({ projectId: id, folder, fromFiles: projectOf(id)?.fromFiles === true, paid: paying });
       const facts = Array.isArray(out?.facts) ? out.facts : [];
       if (!states.get(id)) return;
       const done = { status: 'done', facts, ...(out?.turn ? { turn: out.turn } : {}) };
@@ -111,7 +126,9 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
 module.exports = {
   codeReadings,
   createReadings,
+  missingTools,
   questionsOf,
+  skipPaid,
   skippedReadings,
   withQuestions,
 };

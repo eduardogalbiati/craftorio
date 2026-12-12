@@ -95,6 +95,16 @@ test('#599 the tests reading finds the test command in package.json', async (t) 
   assert.equal(String(f.where).includes('package.json'), true, String(f.where));
 });
 
+test('#719 a Vitest script that passes with no test files does not count as unit tests', async (t) => {
+  const folder = tmp(t);
+  const pkg = { scripts: { test: 'vitest run --passWithNoTests' } };
+  fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify(pkg));
+
+  const facts = await factsOf('tests', folder);
+
+  assert.equal(facts.find((f) => f.key === 'tests')?.value, 'none');
+});
+
 test('#599 the docs reading tells what it read in the README and the AI instructions, with the file', async (t) => {
   const folder = repo(t, 'alone');
   fs.writeFileSync(path.join(folder, 'AGENTS.md'), '# Agents\n\nRun npm test before a commit.\n');

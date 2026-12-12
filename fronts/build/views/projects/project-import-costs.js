@@ -17,6 +17,8 @@
 
   window.ProjectImportCosts = function ({ cur, renderSoon }) {
     const isNew = () => cur().model.source === 'new';
+    const nearEmpty = () => cur().onboarding?.readings?.tests?.facts?.some((/** @type {any} */ f) => f.key === 'near_empty');
+    const canAnalyze = () => !isNew() && !nearEmpty();
     const loading = () => cur().estimate === undefined || cur().profileEstimate === undefined;
     // an analysis that calls no model
     const isFree = (id) => id === 'profile' && cur().profileEstimate?.free === true;
@@ -30,11 +32,12 @@
       const docs = c.onboarding?.readings?.docs;
       if (c.noAgent || docs?.status !== 'done' || docs.turn || !Array.isArray(docs.facts)) return false;
       const read = docs.facts.find((/** @type {any} */ f) => f?.key === 'docs_read');
-      return Array.isArray(read?.value) && read.value.some((/** @type {any} */ name) => /(^|\/)readme[^/]*$/i.test(String(name)));
+      return docs.facts.some((/** @type {any} */ fact) => fact.key === 'readme') || (Array.isArray(read?.value) && read.value.some((/** @type {any} */ name) => /(^|\/)readme[^/]*$/i.test(String(name))));
     }
 
     function html() {
       const note = (text, parts = '') => `<div class="pi-note pi-cost" data-testid="import-summary-cost" role="status"><p>${esc(text)}</p>${parts ? `<p class="muted small">${esc(parts)}</p>` : ''}</div>`;
+      if (nearEmpty()) return note(t('project_import.near_empty_missing'));
       if (isNew()) return note(t('project_import.cost_free'));
       if (loading()) return note(t('project_import.cost_reading'));
       const ids = COSTED.filter((id) => !isFree(id));
@@ -52,7 +55,7 @@
     function readEstimates() {
       const c = cur();
       const pid = c?.projectId;
-      if (!pid || isNew() || c.estimatedFor === pid) return;
+      if (!pid || !canAnalyze() || c.estimatedFor === pid) return;
       c.estimatedFor = pid;
       const read = (call, apply) => {
         const answer = (r) => {
@@ -71,6 +74,6 @@
       });
     }
 
-    return { html, readEstimates };
+    return { canAnalyze, html, readEstimates };
   };
 }());

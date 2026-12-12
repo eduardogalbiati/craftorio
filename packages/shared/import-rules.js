@@ -164,7 +164,7 @@
       steps[q.id] = { q, rule, option, hidden, asked, unavailable, before: { ...effective } };
       effective[q.id] = given ? answer : option;
     }
-    return { steps, effective, names, team: effective.changes === 'remote' };
+    return { steps, effective, names, team: data().teamOfChanges(effective.changes) };
   }
 
   /** The recommendations of one walk, their texts in `lang`. */
@@ -439,6 +439,7 @@
       // with the facts: not a hidden question's answer, nor an option that does not exist for the project
       if (recs && (recs[q.id].hidden || (recs[q.id].unavailable || []).includes(a[q.id]))) continue;
       if (q.setting === AUTO_MERGE) settings.auto_merge = { enabled: a[q.id] !== 'see_first' };
+      else if (q.id === 'changes') settings.mode = data().modeOfChanges(a[q.id]);
       else settings[q.setting] = a[q.id];
     }
     return settings;
@@ -464,6 +465,8 @@
   }
 
   const api = {
+    modeOfChanges: (option) => data().modeOfChanges(option),
+    teamOfChanges: (option) => data().teamOfChanges(option),
     get FACTS() {
       return factsOf();
     },

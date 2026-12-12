@@ -16,7 +16,7 @@ const BASE = {
 };
 
 test('#595 the changes, tests, CI and release options are the onboarding model\'s own lists', () => {
-  assert.deepEqual(optionsOf('changes'), PROFILE.mode);
+  assert.deepEqual([...new Set(optionsOf('changes').map(rules.modeOfChanges))], PROFILE.mode);
   assert.deepEqual(optionsOf('release'), Object.keys(CHOICES.release));
   for (const t of PROFILE.tests) assert.equal(rules.FACTS.tests.includes(t), true);
   assert.deepEqual(rules.FACTS.ci, PROFILE.ci);
@@ -55,7 +55,7 @@ test('#595 example "open source with a fork": the AI never merges, merging alone
   const facts = { ...BASE, canPush: 'no', people: 'many', landing: 'reviewed', tests: 'unit+e2e', ci: 'pr+release', versions: 'milestone', rc: 'yes', tagPublishes: 'yes' };
   const recs = rules.recommend(facts, {});
   assert.equal(recs.changes.option, 'fork');
-  assert.deepEqual(recs.changes.unavailable, ['remote']);
+  assert.deepEqual(new Set(recs.changes.unavailable), new Set(['remote', 'solo-pr', 'team-direct']));
   assert.equal(recs.test_environment.hidden, true);
   assert.equal(recs.ai_merge.option, 'see_first');
   assert.deepEqual(recs.ai_merge.unavailable, ['ask_when_unsure', 'always']);

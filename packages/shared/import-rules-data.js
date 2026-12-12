@@ -147,7 +147,9 @@
     'testFile',
   ];
 
-  const ALONE_OR_TEAM = ['local', 'remote'];
+  const DIRECT = ['local', 'team-direct'];
+  const REVIEWED = ['remote', 'solo-pr'];
+  const ALONE_OR_TEAM = [...DIRECT, ...REVIEWED];
   const TESTS = ['unit', 'unit+e2e'];
   const WITH_TEST_BRANCH = { '@test_environment': ['branch'], testBranch: ['yes'] };
 
@@ -190,6 +192,8 @@
       setting: 'mode',
       options: [
         { id: 'local', icon: 'user', title: `${K}changes_local_title`, line: `${K}changes_local_line`, now: `${K}changes_local_now` },
+        { id: 'solo-pr', icon: 'pull-request', title: `${K}changes_solo-pr_title`, line: `${K}changes_solo-pr_line`, now: `${K}changes_solo-pr_now` },
+        { id: 'team-direct', icon: 'users', title: `${K}changes_team-direct_title`, line: `${K}changes_team-direct_line`, now: `${K}changes_team-direct_now` },
         { id: 'remote', icon: 'users', title: `${K}changes_remote_title`, line: `${K}changes_remote_line`, now: `${K}changes_remote_now` },
         {
           id: 'fork',
@@ -202,11 +206,14 @@
         },
       ],
       recommend: [
-        { when: { remote: ['platform'], canPush: ['no'], '@source': ['repository'] }, option: 'fork', unavailable: ['remote'], reason: `${K}changes_why_cannot_push`, general: `${K}changes_why_cannot_push_general` },
-        { when: { folder: ['with-remote'], '@source': ['folder'] }, option: 'local', unavailable: ['remote', 'fork'], reason: `${K}changes_why_only_folder`, general: `${K}changes_why_only_folder_general` },
-        { when: { remote: ['none'] }, option: 'local', unavailable: ['remote', 'fork'], reason: `${K}changes_why_only_here` },
-        { when: { remote: ['other'] }, option: 'local', unavailable: ['remote', 'fork'], reason: `${K}changes_why_other_server` },
+        { when: { remote: ['platform'], canPush: ['no'], '@source': ['repository'] }, option: 'fork', unavailable: [...REVIEWED, 'team-direct'], reason: `${K}changes_why_cannot_push`, general: `${K}changes_why_cannot_push_general` },
+        { when: { folder: ['with-remote'], '@source': ['folder'] }, option: 'local', unavailable: [...REVIEWED, 'fork'], reason: `${K}changes_why_only_folder`, general: `${K}changes_why_only_folder_general` },
+        { when: { remote: ['none', 'other'], people: ['many'], landing: ['direct'] }, option: 'team-direct', unavailable: [...REVIEWED, 'fork'], reason: `${K}changes_why_team-direct` },
+        { when: { remote: ['none'] }, option: 'local', unavailable: [...REVIEWED, 'fork'], reason: `${K}changes_why_only_here` },
+        { when: { remote: ['other'] }, option: 'local', unavailable: [...REVIEWED, 'fork'], reason: `${K}changes_why_other_server` },
         { when: { history: ['empty'] }, option: 'local', reason: `${K}changes_why_no_history` },
+        { when: { people: ['one'], landing: ['reviewed'] }, option: 'solo-pr', reason: `${K}changes_why_solo-pr` },
+        { when: { people: ['many'], landing: ['direct'] }, option: 'team-direct', reason: `${K}changes_why_team-direct` },
         { when: { people: ['many'], landing: ['reviewed'] }, option: 'remote', reason: `${K}changes_why_many_reviewed`, general: `${K}changes_why_many_reviewed_general` },
         { when: { people: ['many'] }, option: 'remote', reason: `${K}changes_why_many`, general: `${K}changes_why_many_general` },
         { option: 'local', reason: `${K}changes_why_one` },
@@ -249,7 +256,7 @@
       ],
       recommend: [
         { when: { testBranch: ['yes'], testBranchPublishes: ['environment'] }, option: 'branch', reason: `${K}test_environment_why_test_branch`, general: `${K}test_environment_why_test_branch_general` },
-        { when: { previews: ['yes'], '@source': ['repository'] }, option: 'preview', reason: `${K}test_environment_why_preview`, general: `${K}test_environment_why_preview_general` },
+        { when: { remote: ['platform'], previews: ['yes'], '@source': ['repository'] }, option: 'preview', reason: `${K}test_environment_why_preview`, general: `${K}test_environment_why_preview_general` },
         { when: { testBranch: ['no'], mainPublishes: ['test'] }, option: 'branch', reason: `${K}test_environment_why_main_test`, general: `${K}test_environment_why_main_test_general` },
         { when: { testBranch: ['yes'] }, option: 'local', reason: `${K}test_environment_why_nothing_publishes` },
         { when: { mainPublishes: ['customers'] }, option: 'none', reason: `${K}test_environment_why_customers`, general: `${K}test_environment_why_customers_general` },
@@ -346,7 +353,7 @@
       id: 'promote',
       title: `${K}promote_title`,
       short: `${K}promote_short`,
-      appear: { '@changes': ['remote'], '@test_environment': ['branch', 'local'], testBranch: ['yes'] },
+      appear: { '@changes': REVIEWED, '@test_environment': ['branch', 'local'], testBranch: ['yes'] },
       options: [
         { id: 'direct', icon: 'arrow-up', title: `${K}promote_direct_title`, line: `${K}promote_direct_line`, name: `${K}promote_direct_name`, now: `${K}promote_direct_now` },
         {
@@ -359,7 +366,7 @@
         },
       ],
       recommend: [
-        { when: { releaseBranches: ['yes'], '@changes': ['remote'], '@test_environment': ['branch', 'local'] }, option: 'release-branch', reason: `${K}promote_why_release_branches` },
+        { when: { releaseBranches: ['yes'], '@changes': REVIEWED, '@test_environment': ['branch', 'local'] }, option: 'release-branch', reason: `${K}promote_why_release_branches` },
         { option: 'direct', reason: `${K}promote_why_direct` },
       ],
     },
@@ -438,6 +445,7 @@
       id: 'ask_first',
       title: `${K}ask_first_title`,
       short: `${K}ask_first_short`,
+      asked: true,
       setting: 'ask_first',
       appear: { sensitive: ['found'] },
       options: [
@@ -455,7 +463,7 @@
       title: `${K}push_title`,
       short: `${K}push_short`,
       setting: 'push_after_merge',
-      appear: { '@changes': ['local'], remote: ['platform', 'other'], '@source': ['repository'] },
+      appear: { '@changes': DIRECT, remote: ['platform', 'other'], '@source': ['repository'] },
       options: [
         { id: 'no', icon: 'desktop', title: `${K}push_no_title`, line: `${K}push_no_line`, now: `${K}push_no_now` },
         {
@@ -500,7 +508,7 @@
         { when: { '@test_environment': ['none'], mainPublishes: ['customers'] }, option: 'see_first', reason: `${K}ai_merge_why_customers` },
         { when: { tests: ['few'] }, option: 'see_first', reason: `${K}ai_merge_why_few` },
         { when: { '@changes': ['remote'], ci: ['pr+release'], tests: TESTS }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_team_ci` },
-        { when: { '@changes': ['local'], '@test_environment': ['branch', 'local'], testBranch: ['yes'], tests: TESTS }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_test_branch` },
+        { when: { '@changes': DIRECT, '@test_environment': ['branch', 'local'], testBranch: ['yes'], tests: TESTS }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_test_branch` },
         { option: 'see_first', reason: `${K}ai_merge_why_start` },
       ],
       // #595 (owner): with no tests the AI may still merge alone when the person chooses it, said in one sentence
@@ -513,6 +521,7 @@
 
   const WAYS = [
     { when: { '@changes': ['fork'] }, name: `${K}way_fork` },
+    { when: { '@changes': ['solo-pr'] }, name: `${K}way_github_flow` },
     { when: { '@changes': ['remote'], '@test_environment': ['branch', 'local'], '@promote': ['release-branch'] }, name: `${K}way_git_flow` },
     { when: WITH_TEST_BRANCH, name: `${K}way_environment_branches` },
     { when: { '@test_environment': ['local'] }, name: `${K}way_test_and_main` },
@@ -534,6 +543,8 @@
     IMPOSSIBLE,
     QUESTIONS,
     SAFE,
+    modeOfChanges: (option) => ({ 'solo-pr': 'remote', 'team-direct': 'local' })[option] || option,
+    teamOfChanges: (option) => option === 'remote' || option === 'team-direct',
     WAYS,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

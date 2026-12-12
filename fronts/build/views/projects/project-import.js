@@ -43,7 +43,7 @@
   /** @type {Record<string, string>} */
   const FORK_CALLS = { 'fork-create': 'forkOnboarding', 'push-fix': 'setupGitOnboarding', 'push-switch-ssh': 'switchToSshOnboarding', 'work-locally': 'workLocallyOnboarding' };
   // the picks saved with the project as they are, and what each is while nothing was picked
-  const PICKS = ['answers', 'commands', 'corrections', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
+  const PICKS = ['answers', 'commands', 'corrections', 'defaultWorkflow', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
 
   let root = null;
   /** @type {any} */
@@ -74,7 +74,7 @@
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
-    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, docsFacts: screens.docsFacts, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, screens, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
     parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }
