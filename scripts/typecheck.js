@@ -112,6 +112,7 @@ const CHECKED = [
   'packages/engine/domains/oracle/oracle-run-review.js',
   'packages/engine/domains/platform/index.js',
   'packages/engine/domains/po/po-issue-type.js',
+  'packages/engine/domains/po/po-item-files.js',
   'packages/engine/domains/po/po-labels.js',
   'packages/engine/domains/po/po-mock-epics.js',
   'packages/engine/domains/po/po-outside.js',

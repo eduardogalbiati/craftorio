@@ -17,12 +17,21 @@
 //   every untouched doc is declared in left_out with a reason, `missing` otherwise; the message
 //   starts with the counts the timeline shows ("docs expected: 2, touched: 0").
 // The issues written with the issue-creator skill list their files under `## Expected files` (#429).
+// #698 the section is read however it is written: list items or bare lines, numbered lists, paths with or without
+// backticks (a line without backticks: each word that looks like a path, `src/a.js, src/b.js and lib/c.js`), a
+// `file.js:123` line mention without its line number (one rule with the city's impact preview: packages/shared/
+// city-impact.js pathOf, loose); prose lines give no path; a line without a marker gives only what looks like a path,
+// and an indented line under a list item continues it (its paths are never `lead`). The issue forms' optional field
+// (`### Expected files`) is read the same. textEntries(text): the paths an issue names anywhere in its text (code spans,
+// words that look like a path, `file.js:123` mentions), for an issue with no section; the Roadmap keeps only the ones
+// on the base or marked `(new)` (domains/roadmap/roadmap-files.js). norm(path): a path with forward slashes, no `./`.
 
 'use strict';
 
 // a body's section title, the same rule as the dependency links' sections (#381)
 const { HEADING } = require('@craftorio/shared/issue-links');
 const { globMatcher } = require('@craftorio/shared/globs');
+const cityImpact = require('@craftorio/shared/city-impact');
 const EXPECTED = /^expected files\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 
@@ -37,11 +46,66 @@ const NOT_PATH = /\s|[()=]|:\/\//;
 // or drive path, a variable or an option
 const LATER_PATH = /^(?![@~/$-]|[A-Za-z]:)[^<>$]*\/[^<>$]*$/;
 
+// #698: a token as a path (the rule of the city's impact preview: a `file.js:123`, `:12:5` or `#L12` mention without its
+// line, the punctuation around it dropped), folders, patterns and root file names included; null when it is not one
+const pathOf = (/** @type {string} */ token, quoted = false) => cityImpact.pathOf(token, quoted, { loose: true });
+
+/** A code span's path as written: normalized, without its line mention (a span that is no path stays as written). @param {string} raw */
+const cleanPath = (raw) => pathOf(raw, true) || norm(raw);
+
+/**
+ * #698: the words of a text without backticks that look like a path, in order, `isNew` when `(new)` follows one.
+ * @param {string} text
+ * @returns {Array<{ path: string, isNew: boolean }>}
+ */
+function barePaths(text) {
+  /** @type {Array<{ path: string, isNew: boolean }>} */
+  const out = [];
+  for (const word of cityImpact.linkText(text).split(/[\s,;]+/)) {
+    if (/^\(new\)[.,;:]*$/i.test(word)) {
+      if (out.length) out[out.length - 1].isNew = true;
+      continue;
+    }
+    const p = word && pathOf(word);
+    if (p) out.push({ path: p, isNew: false });
+  }
+  return out;
+}
+
+/**
+ * The paths of one line, in order: its code spans (`isNew` when marked `(new)` inside or right after them); a line
+ * without backticks (#698), or with `bare` the rest of the line, its words that look like a path.
+ * @param {string} line
+ * @param {{ bare?: boolean }} [options]
+ * @returns {Array<{ path: string, isNew: boolean }>}
+ */
+function linePaths(line, { bare = false } = {}) {
+  const spans = [...line.matchAll(CODE)].map((code) => ({ path: cleanPath(code[1].replace(NEW_MARK, '')), isNew: NEW_MARK.test(code[1]) || !!code[2] }));
+  if (!spans.length) return barePaths(line);
+  return bare ? [...spans, ...barePaths(line.replace(CODE, ' '))] : spans;
+}
+
+// adds a line's paths to `out`, each path once (#647: past the first, only a path with a folder; #698 `lead: false`, a
+// list item's continuation line: none is the first of its line)
+function addLine(out, paths, { lead: first = true } = {}) {
+  paths.forEach(({ path: p, isNew }, index) => {
+    const lead = first && index === 0;
+    if (!p || NOT_PATH.test(p) || (!lead && !LATER_PATH.test(p))) return;
+    const seen = out.find((e) => e.path === p);
+    if (!seen) out.push({ path: p, isNew, lead });
+    else {
+      if (lead) seen.lead = true;
+      if (isNew) seen.isNew = true;
+    }
+  });
+}
+
 /**
  * #640: the entries under every `## Expected files` section, in order, each path once: `isNew` when the
  * issue marks it `(new)`, inside the backticks or right after them (a file the issue creates).
- * #647: every path of a list item counts, in any position; `lead` when the path is the first span of its line (the
+ * #647: every path of a line counts, in any position; `lead` when the path is the first of its line (the
  * only one read before, what the docs check still expects).
+ * #698: list items and bare lines, with or without backticks (a line without backticks: its words that look like a path).
  * @param {string} text
  * @returns {Array<{ path: string, isNew: boolean, lead: boolean }>}
  */
@@ -49,28 +113,48 @@ function expectedEntries(text) {
   /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
   const out = [];
   let inSection = false;
+  let afterItem = false;
   for (const line of String(text || '').split(/\r?\n/)) {
     const heading = HEADING.exec(line);
     if (heading) {
       inSection = EXPECTED.test(heading[1]);
+      afterItem = false;
       continue;
     }
-    if (!inSection) continue;
+    if (!inSection || !line.trim()) continue;
     const item = LIST_ITEM.exec(line);
-    if (!item) continue;
-    let index = 0;
-    for (const code of item[1].matchAll(CODE)) {
-      const lead = index === 0;
-      index += 1;
-      const p = norm(code[1].replace(NEW_MARK, ''));
-      if (!p || NOT_PATH.test(p) || (!lead && !LATER_PATH.test(p))) continue;
-      const isNew = NEW_MARK.test(code[1]) || !!code[2];
-      const seen = out.find((e) => e.path === p);
-      if (!seen) out.push({ path: p, isNew, lead });
-      else if (lead) seen.lead = true;
+    if (item) {
+      afterItem = true;
+      addLine(out, linePaths(item[1]));
+    } else if (afterItem && /^\s/.test(line)) {
+      // an indented line under a list item continues it: its paths are context, never the first of a line
+      addLine(out, linePaths(line), { lead: false });
+    } else {
+      // a line without a marker: only what looks like a path (a folder or an extension), never a bare word in backticks
+      afterItem = false;
+      addLine(out, linePaths(line).filter((e) => pathOf(e.path, true)));
     }
   }
   return out;
+}
+
+/**
+ * #698: the paths an issue names anywhere in its text (an issue with no `## Expected files`: "Where" or "Files"
+ * sections, code spans in prose, lines that are paths, `file.js:123` mentions), in order, each once, `isNew` when
+ * marked `(new)`. Not checked against any tree: the caller keeps the ones that exist.
+ * @param {string} text
+ * @returns {Array<{ path: string, isNew: boolean }>}
+ */
+function textEntries(text) {
+  /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    if (!line.trim() || HEADING.test(line)) continue;
+    const item = LIST_ITEM.exec(line);
+    // every path of a prose line counts (no #647 rule: the tree decides)
+    for (const entry of linePaths(item ? item[1] : line, { bare: true })) addLine(out, [entry]);
+  }
+  return out.map(({ path: p, isNew }) => ({ path: p, isNew }));
 }
 
 /**
@@ -178,6 +262,8 @@ module.exports = {
   docsEntries,
   expectedDocs,
   expectedEntries,
+  norm,
   parseExpectedFiles,
+  textEntries,
   touches,
 };
