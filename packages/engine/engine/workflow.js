@@ -202,7 +202,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs, retrospectiveTrigger, admitRetrospective, retrospectiveEvidence }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -334,7 +334,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.trail = new StepTrail(); // step visits with their agents, for the progress views (summary.progress)
     // #290: the same visits for templates ({ step, visit, type, status, cost, durationMs, ts }, oldest first)
     this.ctx.trail = this.trail.steps;
-    this.setupSupervisor();
+    this.retrospectiveTrigger = this.setupRetrospective(retrospectiveTrigger, admitRetrospective, recover);
+    this.ctx.retrospective_evidence = retrospectiveEvidence;
 
     this.sessions = new Map();      // local id -> session
     this.agentSessions = new Map(); // persistent agent -> local id
@@ -418,7 +419,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       workflow: this.wf.metadata?.name, version: this.wf.metadata?.version, project_id: this.projectId,
       issues: this.issues || undefined, breaking: this.ctx.breaking || undefined, // #288 the run screens' badge (app.js runInfo)
       contract: shownContract(this.ctx.contract), // #495 a move or change refactor
-      file: path.basename(this.file), inputs: this.inputs, mock: this.mock, run_dir: this.runDir,
+      file: path.basename(this.file), inputs: this.inputs, mock: this.mock, run_dir: this.runDir, retrospective_trigger: this.retrospectiveTrigger,
       run_settings: Object.keys(this.runSettings).length ? this.runSettings : undefined, // #439: resumeSpec gives them back
       // #233: each turn's cost_usd is its own (runs without it recorded Claude's cumulative totals)
       cost_accounting: 'per_turn',
@@ -941,6 +942,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     };
     // #225: result.md, the run's first artifact, written before the event that refreshes the lists
     writeResultSummary(this.runDir, { ...summary, ui_files: uiFiles, error: err?.message || null });
+    this.finishRetrospective(status, outputs);
     this.emitEvent('workflow.finished', {
       status, error: err?.message || null,
       ...missing,
@@ -952,7 +954,6 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     });
   }
 }
-
 // The areas' methods join the class here (#250): defined like class methods (not enumerable), so
 // tests can still patch an instance's method and `Object.create(WorkflowRun.prototype)` keeps working.
 // A name two modules (or a module and this class) both define is a mistake, not an override.
