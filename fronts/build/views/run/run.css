@@ -146,8 +146,8 @@
 .run-event-json-cell .btn.sm { padding: 2px 6px; }
 /* Only the Sessions tab needs a list beside its content. */
 .run-layout:not(.run-layout-summary) > .config,
-.run-layout:not(.run-layout-summary):has(#tab-detail.hidden) > .sessions-panel { display: none; }
-.run-layout:has(#tab-detail.hidden) { grid-template-columns: minmax(0, 1fr); }
+.run-layout:not(.run-layout-summary):not(.run-layout-detail) > .sessions-panel { display: none; }
+.run-layout:not(.run-layout-detail) { grid-template-columns: minmax(0, 1fr); }
 .run-event-json-cell { text-align: right; }
 .run-event-json td { white-space: normal; background: var(--panel); }
 .run-event-json pre { margin: 0; color: var(--muted); font-size: 11px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
@@ -159,7 +159,7 @@
 .run-layout-summary > .panel { overflow: visible; min-height: auto; }
 #run-panel-summary { background: var(--bg); padding: 14px 16px 0; border: none; }
 #run-panel-summary > section { margin: 0; }
-#run-panel-summary:not(:has(#run-summary > *)) { display: none; }
+#run-panel-summary:has(#run-summary:empty) { display: none; }
 .run-layout-summary .sessions:has(.session-card) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
 /* #407: the breadcrumb back to the Runs list leads the title */
 /* the title in the nav ends in "…" but keeps a useful width (about 9 characters after "Runs ›") */
@@ -305,7 +305,7 @@
     grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; background: var(--bg);
   }
   .run-layout > .panel { border-bottom: 1px solid var(--border); }
-  #view-run .run-layout:has(#tab-detail.hidden):not(.run-layout-summary) { grid-auto-rows: 100%; }
+  #view-run .run-layout:not(.run-layout-detail):not(.run-layout-summary) { grid-auto-rows: 100%; }
 }
 /* #513: "Read-only" gives its room to the run's name first, ending in "…" (its title says why) */
 #view-run .run-tab-row > .run-screen-title > .run-screen-readonly { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -400,7 +400,7 @@
 .run-oracle-chat .question-oracle-col > :not(.question-oracle) { grid-column: 2; }
 .run-oracle-chat .question-balloons {
   margin-left: -7px; padding: 1px 2px 1px 7px; max-height: min(216px, 29vh);
-  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .run-oracle-chat .question-balloons > * { flex-shrink: 0; }
 .run-oracle-chat .question-balloon .question-balloon-text { display: block; overflow: visible; margin: 0; }

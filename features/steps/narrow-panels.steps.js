@@ -97,11 +97,11 @@ const developTurn = (at) => {
 // the suite step ran with scope "files" only (the scope badge reads "Only the affected tests"): three
 // affected test files with long paths, each with a long reason
 const LONG_FILES = {
-  'test/integration/renderer/views/run/suite-cards-stay-inside-the-narrow-side-column-of-the-run-screen.test.js':
+  'test/integration/desktop/workflows/runs/summary/affected-tests-and-their-reasons/renderer/views/run/suite-cards-stay-inside-the-narrow-side-column-of-the-run-screen.test.js':
     'imports fronts/build/views/run/run.js, which draws the suite cards, the scratch workspace line and the run summary of the side column',
-  'test/integration/renderer/artifacts-panel/scratch-workspace-line-with-its-open-in-button.test.js':
+  'test/integration/desktop/workflows/runs/summary/affected-tests-and-their-reasons/renderer/artifacts-panel/scratch-workspace-line-with-its-open-in-button.test.js':
     'imports packages/ui-kit/artifacts-panel.js through fronts/build/views/run/run.js and packages/ui-kit/status-pill.js',
-  'test/unit/shared/i18n/portuguese-catalog-keeps-every-status-pill-label-short-enough.test.js':
+  'test/unit/desktop/workflows/runs/summary/affected-tests-and-their-reasons/shared/i18n/portuguese-catalog-keeps-every-status-pill-label-short-enough.test.js':
     'reads packages/shared/i18n/pt-BR.json, changed by this run together with packages/shared/i18n/en.json',
 };
 Given('the demo project has a finished AI Development run {string} whose suite ran only affected test files with long paths', async ({ e2e }, suffix) => {
@@ -169,6 +169,7 @@ When('I open the run {string} from the runs list', async ({ e2e }, fragment) => 
   const button = row.getByRole('button', { name: await label(page, 'run_list.open_run'), exact: true });
   if (!(await button.isVisible())) await row.locator('.pr-row').first().click();
   await button.click();
+  await page.getByRole('tab', { name: await label(page, 'run.summary'), exact: true }).click();
   await expect(visibleTestId(page, 'run-side-column')).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 

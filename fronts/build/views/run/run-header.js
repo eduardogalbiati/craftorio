@@ -192,7 +192,8 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
 }
 
 function renderRunOracle() {
-  const notice = document.querySelector('#view-run .run-notice');
+  /** @typedef {Element & { _oracle?: { destroy(): void } }} AdvisedPanel */
+  const notice = /** @type {Element & { _advised?: Set<AdvisedPanel> }} */ (document.querySelector('#view-run .run-notice'));
   if (!notice || !window.Question?.mount) return;
   const view = selectedView();
   const run = view?.run;
@@ -300,7 +301,7 @@ function renderRunOracle() {
   }
   if (enabled && gates.length) {
     for (const card of notice.querySelectorAll('.run-gate[data-approval]')) {
-      const gate = gates.find((g) => g.approval_id === card.dataset.approval);
+      const gate = gates.find((g) => g.approval_id === card.getAttribute('data-approval'));
       if (!gate?.oracleAdvice) continue;
       const shape = gateShapeOf(gate);
       mount(card.querySelector('.run-gate-main') || card, gate, runOracleAdvice(gate.oracleAdvice, shape.options), shape);
@@ -430,7 +431,7 @@ function mountRunHeader(row) {
   all.className = 'run-st-all btn ghost sm';
   all.setAttribute('aria-controls', 'steps');
   all.setAttribute('aria-expanded', 'false');
-  all.innerHTML = window.Icons.icon('list') + '<span>' + esc(t('run.steps_2')) + '</span>';
+  all.innerHTML = `${window.Icons.icon('list')}<span>${esc(t('run.steps_2'))}</span>`;
   const section = cards.parentElement;
   row.append(all, cards);
   section.remove();
@@ -586,7 +587,7 @@ function runActionsHtml(r, saveIssue) {
   // (runActionPlan); every other one is an entry of the row's ⋮ menu (Menu, ui-patterns.md), with the same id
   // and handler, so nothing the row offered before is gone.
   const chainLink = r.status === 'running' && !r.chain?.then && !selectedView().past
-    ? `<button type="button" class="btn ghost sm" data-chain="edit" title="${esc(t('run.when_it_finishes_2'))} · ${esc(t('run.start_a_workflow_when_this_run'))}">${runControlIcon('flow', t('run.when_it_finishes'))}</button>` : '';
+    ? `<button type="button" class="btn ghost sm" data-chain="edit" aria-label="${esc(t('run.when_it_finishes'))}" title="${esc(t('run.when_it_finishes_2'))} · ${esc(t('run.start_a_workflow_when_this_run'))}">${window.Icons.icon('flow')}</button>` : '';
   const actions = [
     { id: 'btn-run-sup', label: t('run.ask_the_supervisor'), title: t('run.ask_the_ai_supervisor_to_explain'), mark: true },
     r.status === 'running' && { id: 'btn-run-watch', label: t('run.watch'), title: WATCH_TITLE, mark: true },
