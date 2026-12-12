@@ -200,12 +200,15 @@
   // and the Diff page of the git view, mocks, previous / next) on the right, #376 the plan's sign-off box (takes the
   // body's place, docs.js), #567 the one list to answer beside either (docs-answers.js), the writer's drawer (closed) and
   // the foot with the drawer's button and the next step bar (#docs-gate); docs.js fills each box; #333 the interview's
-  // box (DocsInterview, over the list and the pane while an intent's interview asks)
+  // box (DocsInterview, over the list and the pane while an intent's interview asks); #652 the remote's box (what
+// arrived, Not published) and the conflict's (DocsConflict) under the title bar
   const editorHtml = () => `
     <div id="docs-editor-area" class="hidden">
       <div id="docs-editor" class="docs-editor" data-testid="doc-editor" data-stage="intent">
         <div id="docs-editor-head" class="docs-editor-head"></div>
         <p id="docs-editor-error" class="error small"></p>
+        <div id="docs-remote-box" class="docs-remote-box" role="status"></div>
+        <div id="docs-conflict-box" class="docs-conflict-box" hidden></div>
         <div id="docs-verdict" class="docs-verdict-box hidden"></div>
         <div id="docs-run-band" class="docs-run-band" data-testid="docs-run-band" role="status" hidden></div>
         <div class="docs-editor-main">

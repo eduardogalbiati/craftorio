@@ -1,5 +1,5 @@
 {
- "hash": "d745dfcfdb4c",
+ "hash": "6cd8d9743774",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -6273,6 +6273,38 @@
    "hash": "6874d6a0c33a72c3"
   },
   {
+   "channel": "docs:conflicts",
+   "method": "listDocConflicts",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    }
+   },
+   "hash": "5b37d6d3965d32d1"
+  },
+  {
    "channel": "docs:create",
    "method": "createDoc",
    "params": [
@@ -6686,6 +6718,70 @@
    "hash": "7fec3f498e605ae9"
   },
   {
+   "channel": "docs:resolve-conflict",
+   "method": "resolveDocConflict",
+   "params": [
+    "projectId",
+    "item",
+    "doc",
+    "section",
+    "choice",
+    "text"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "doc": {
+       "type": "string",
+       "maxLength": 20
+      },
+      "section": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "choice": {
+       "type": "string",
+       "maxLength": 10
+      },
+      "text": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "doc",
+      "section",
+      "choice"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "fba0ef2de9e64b15"
+  },
+  {
    "channel": "docs:signoff-choose",
    "method": "choosePlanSignoff",
    "params": [
@@ -6753,6 +6849,35 @@
     }
    },
    "hash": "b56c8a157a7fce0f"
+  },
+  {
+   "channel": "docs:sync",
+   "method": "syncDocs",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "227e78791391ac0a"
   },
   {
    "channel": "docs:undo",

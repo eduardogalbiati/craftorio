@@ -450,6 +450,7 @@
         if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));
         const done = await api.applyDocRequest(ctx.docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: whole(src), text: out.source_text },
           typeof tr === 'string' && typeof out.translation_text === 'string' ? { lines: whole(tr), text: out.translation_text } : null, o.runId);
+        g.DocsActions?.published?.(done?.publish); // #652 the act published: what arrived, a conflict
         o.problems = done?.problems || []; // the rewritten document's lint problems, as docs.js's requests show them
         say('agent', out.reply || turn.text || '');
         iv.sent = sent; // the next "Answer more questions" shows only what changed after these

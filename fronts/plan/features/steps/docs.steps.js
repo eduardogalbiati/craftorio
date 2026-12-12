@@ -70,10 +70,16 @@ const sectionItem = (page, name) => sectionList(page).getByTestId('docs-section-
   .filter({ hasText: new RegExp(`(^|\\W)${escapeRe(name)}(\\W|$)`) });
 
 // git in the project's folder with a fixed identity, never the machine's config
-function git(e2e, cwd, args) {
+// #652 `who`: another person's commit ({ name, date }: a teammate publishing to the documents' remote)
+function git(e2e, cwd, args, who = null) {
   const config = path.join(e2e.scratch, 'empty.gitconfig');
   if (!fs.existsSync(config)) fs.writeFileSync(config, '');
-  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config, GIT_AUTHOR_DATE: '2026-10-01T10:00:00Z', GIT_COMMITTER_DATE: '2026-10-01T10:00:00Z' };
+  const date = who?.date || '2026-10-01T10:00:00Z';
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  if (who?.name) {
+    const email = `${slugOf(who.name)}@example.com`;
+    Object.assign(env, { GIT_AUTHOR_NAME: who.name, GIT_COMMITTER_NAME: who.name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_EMAIL: email });
+  }
   return execFileSync('git', ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', '-c', 'core.autocrlf=false', ...args], { cwd, env, encoding: 'utf8' }).trim();
 }
 
@@ -1236,24 +1242,33 @@ function writeManifest(e2e, docs) {
   const folder = demoFolder(e2e);
   if (!fs.existsSync(path.join(folder, '.git'))) git(e2e, folder, ['init', '-q', '-b', 'main']);
   fs.mkdirSync(path.join(folder, '.craftorio'), { recursive: true });
-  const lines = ['version: 1', 'docs:', `  repo: ${JSON.stringify(docs.repo)}`, ...(docs.folder ? [`  folder: ${docs.folder}`] : []), ''];
+  const lines = ['version: 1', 'docs:', `  repo: ${JSON.stringify(docs.repo)}`, ...(docs.folder ? [`  folder: ${docs.folder}`] : []),
+    ...(docs.push ? ['  push: true'] : []), ''];
   fs.writeFileSync(path.join(folder, '.craftorio', 'project.yaml'), lines.join('\n'));
   git(e2e, folder, ['add', '-A']);
   git(e2e, folder, ['commit', '-q', '-m', 'Keep the documents in their own repository']);
 }
 
-Given('the demo project\'s manifest keeps its documents in the folder {string} of the repository {string}, not in the workspace, which has the item {string}', async ({ e2e }, docsFolder, name, title) => {
+// #652 "with a draft intent and its open decisions": the item's intent is a draft whose Open questions hold D1 and D2
+// (OPEN_DECISIONS), else an accepted one; ", and turns publishing on for everybody": the manifest's team rule
+// (`docs.push: true`, the key of the #652 unit tests, docs-location-publish-652.test.js), every act published at once. The repository is the remote the workspace
+// clones: a non-bare one whose checked-out main accepts a push (receive.denyCurrentBranch updateInstead), so a
+// teammate's publish is a commit in it (below) and the app's push lands in it
+Given(/^the demo project's manifest keeps its documents in the folder "([^"]*)" of the repository "([^"]*)", not in the workspace, which has the item "([^"]*)"( with a draft intent and its open decisions)?(, and turns publishing on for everybody)?$/, async ({ e2e }, docsFolder, name, title, draft, publish) => {
   const repo = path.join(e2e.scratch, 'folders', name);
   const slug = slugOf(title);
   const dir = path.join(repo, docsFolder, slug);
+  const status = draft ? 'draft' : 'accepted';
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(repo, 'README.md'), `# ${name}\n`);
-  fs.writeFileSync(path.join(dir, 'intent.md'), intentMd(slug, title, 'en'));
-  fs.writeFileSync(path.join(dir, 'intent.pt-BR.md'), intentMd(slug, title, 'pt-BR'));
+  fs.writeFileSync(path.join(dir, 'intent.md'), intentMd(slug, title, 'en', status, !!draft));
+  fs.writeFileSync(path.join(dir, 'intent.pt-BR.md'), intentMd(slug, title, 'pt-BR', status, !!draft));
   git(e2e, repo, ['init', '-q', '-b', 'main']);
+  git(e2e, repo, ['config', 'receive.denyCurrentBranch', 'updateInstead']);
   git(e2e, repo, ['add', '-A']);
-  git(e2e, repo, ['commit', '-q', '-m', `Accept the intent of ${title}`]);
-  writeManifest(e2e, { repo: pathToFileURL(repo).href, folder: docsFolder });
+  git(e2e, repo, ['commit', '-q', '-m', `${draft ? 'Draft' : 'Accept'} the intent of ${title}`]);
+  e2e.docsRemote = { name, dir: repo, folder: docsFolder };
+  writeManifest(e2e, { repo: pathToFileURL(repo).href, folder: docsFolder, push: !!publish });
 });
 
 Given('the demo project\'s manifest keeps its documents in the repository {string}, which cannot be reached', async ({ e2e }, name) => {
@@ -1272,7 +1287,14 @@ Then('the Documents screen says the documents of {string} live in {string} and o
   await expect(notice.getByTestId('docs-add-repo-error')).toHaveCount(0);
 });
 
-When('I choose {string} on the Documents screen', async ({ e2e }, action) => {
+// #652 "on the conflict screen": one of its answers (Keep mine, Keep theirs, Join both), a button named by its label
+When(/^I choose "([^"]*)" on the (Documents|conflict) screen$/, async ({ e2e }, action, where) => {
+  if (where === 'conflict') {
+    const answer = conflictScreen(e2e.window).getByRole('button', { name: action, exact: true });
+    await expect(answer).toBeEnabled({ timeout: RUN_TIMEOUT });
+    await answer.click();
+    return;
+  }
   const add = missingRepo(e2e.window).getByTestId('docs-add-repo');
   await expect(add).toHaveAccessibleName(action);
   e2e.docsReposBefore = reposOf(e2e);
@@ -1301,10 +1323,167 @@ Then('the item {string} is not listed', async ({ e2e }, title) => {
   await expect(item(e2e.window, title)).toHaveCount(0, { timeout: ADD_TIMEOUT });
 });
 
-Then('the project settings say the documents\' location comes {string}', async ({ e2e }, origin) => {
+// #652 "the project settings say "…"": a line of the Documents section, e.g. the manifest's team rule on publishing
+Then(/^the project settings say (?:the documents' location comes )?"([^"]*)"$/, async ({ e2e }, origin) => {
   const where = projectSettings(e2e.window).getByTestId('project-docs');
   await revealInProjectSettings(e2e.window, where, RUN_TIMEOUT);
   await expect(projectSettings(e2e.window).getByText(origin).filter({ visible: true }).first()).toBeVisible({ timeout: RUN_TIMEOUT });
+});
+
+// ---- #652: the documents live on the remote, every act published at once ----------------------------------------
+// The remote is the #308 documents repository (the manifest's Given above, its folder e2e.docsRemote.dir): a teammate's
+// publish is a commit in it under their name (the push the app would receive); "cannot be reached" moves its folder
+// away (git fails as offline: the file:// URL leads nowhere) and "can be reached again" brings it back. Opening the
+// Documents screen or a document fetches first; an act (a note applied or left, an answer, an approval, a section
+// finished) is committed and pushed at once. Assumed: the app publishes what was kept "not published" when the remote
+// answers again, at the latest when the Documents screen is opened (the step polls).
+// Assumes these data-testids (the developer adds them):
+//   docs-remote-news      on the Documents screen, one line per arrival from the remote ("Ana published the intent of
+//                         Dark mode"); absent when nothing arrived
+//   docs-unpublished      on the editor (doc-editor) and on an item's card (docs-item-card): "Not published" with the
+//                         reason (the remote cannot be reached); absent once published
+//   docs-conflict         the conflict screen (docs-conflict.js), data-section="<section>": one section at a time,
+//                         docs-conflict-count its "1 of N", two docs-conflict-version side by side: data-version="mine"
+//                         ("Your version", my text) on the left, data-version="theirs" ("<name>'s version, published N
+//                         min ago", their text) on the right; docs-conflict-why the line saying it is a product decision
+//                         two people answered differently; the answers are buttons named "Keep mine", "Keep theirs",
+//                         "Join both" (docs-conflict-mine, docs-conflict-theirs, docs-conflict-join: the ids of the #652
+//                         renderer unit test, so the versions' panels carry another id)
+const remoteNews = (page) => page.getByRole('main').getByTestId('docs-remote-news');
+const conflictScreen = (page) => page.getByTestId('docs-conflict');
+const PUBLISH_TIMEOUT = 45000; // a fetch, a commit and a push to the local remote (ADD_TIMEOUT's order)
+const OFFLINE_REASON = /reach|offline|network|connect|not found|does not exist/i;
+
+const docsRemoteOf = (e2e, name) => {
+  const remote = e2e.docsRemote;
+  expect(remote && remote.name, `the documents repository "${name}" was seeded`).toBe(name);
+  return remote;
+};
+
+// the lines of the decision `id` (**D<n>. …**) up to its last non-blank line, in an intent's markdown
+const decisionBlock = (lines, id) => {
+  const start = lines.findIndex((l) => l.startsWith(`**${id}.`));
+  if (start < 0) return null;
+  let end = start;
+  for (let i = start + 1; i < lines.length && !/^\*\*D\d+\./.test(lines[i]) && !/^#/.test(lines[i]); i++) if (lines[i].trim()) end = i;
+  return { start, end };
+};
+const chosenIn = (md, id) => {
+  const lines = md.split('\n');
+  const b = decisionBlock(lines, id);
+  return b ? lines.slice(b.start, b.end + 1).map((l) => /^\*\*Chosen:\*\*\s*(.*)$/.exec(l)?.[1]).filter(Boolean).map((s) => s.trim()) : [];
+};
+
+// a teammate's publish: a new item with a draft intent, or the answer to a decision of an item's intent (its
+// **Chosen:** line, as the app records it, docs-decisions.js keepDecisions), committed in the remote under their
+// name, "N minutes ago" dating the commit (the conflict screen says how long ago it was published)
+When(/^"([^"]*)" (?:publishes|published) (?:the item "([^"]*)" with a draft intent|the answer "([^"]*)" to the decision "([^"]*)" of the item "([^"]*)") in "([^"]*)"(?: (\d+) minutes ago)?$/, async ({ e2e }, who, newItem, answer, decision, answered, name, minutes) => {
+  const remote = docsRemoteOf(e2e, name);
+  const date = new Date(Date.now() - (Number(minutes) || 0) * 60000).toISOString();
+  const title = newItem || answered;
+  const slug = slugOf(title);
+  const dir = path.join(remote.dir, remote.folder, slug);
+  if (newItem) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'intent.md'), intentMd(slug, title, 'en', 'draft'));
+    fs.writeFileSync(path.join(dir, 'intent.pt-BR.md'), intentMd(slug, title, 'pt-BR', 'draft'));
+  } else {
+    const file = path.join(dir, 'intent.md');
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const b = decisionBlock(lines, decision);
+    expect(b, `the intent of "${title}" holds the decision ${decision}`).toBeTruthy();
+    lines.splice(b.end + 1, 0, `**Chosen:** ${answer}`);
+    fs.writeFileSync(file, lines.join('\n'));
+  }
+  git(e2e, remote.dir, ['add', '-A'], { name: who, date });
+  git(e2e, remote.dir, ['commit', '-q', '-m', newItem ? `Draft the intent of ${title}` : `Record the chosen option for ${decision}: ${answer}`], { name: who, date });
+});
+
+Then('the Documents screen says in one line {string}', async ({ e2e }, said) => {
+  // one line per arrival (the #652 renderer unit test): the one saying it
+  const line = remoteNews(e2e.window).filter({ hasText: said });
+  await expect(line).toHaveCount(1, { timeout: PUBLISH_TIMEOUT });
+  await expect(line).toBeVisible();
+  const { height, lineHeight } = await line.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+    return { height: el.getBoundingClientRect().height, lineHeight: lh };
+  });
+  expect(height, `"${said}" fits one line`).toBeLessThan(lineHeight * 1.6 + 16); // its padding allowed
+});
+
+When(/^"([^"]*)" (cannot be reached|can be reached again)$/, async ({ e2e }, name, state) => {
+  const remote = docsRemoteOf(e2e, name);
+  const away = `${remote.dir}.away`;
+  if (state === 'cannot be reached') fs.renameSync(remote.dir, away);
+  else fs.renameSync(away, remote.dir);
+});
+
+// "Not published" with its reason on the open document, or on an item's card; "no longer": the act was published
+Then(/^(?:the document|the item "([^"]*)") (says|no longer says) "Not published"(, with the reason)?$/, async ({ e2e }, title, says, reason) => {
+  const page = e2e.window;
+  const scope = title ? item(page, title) : editor(page);
+  await expect(scope).toBeVisible({ timeout: RUN_TIMEOUT });
+  const mark = scope.getByTestId('docs-unpublished');
+  if (says !== 'says') {
+    await expect(mark).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
+    return;
+  }
+  await expect(mark).toBeVisible({ timeout: PUBLISH_TIMEOUT });
+  await expect(mark).toContainText(/not published/i);
+  if (reason) await expect(mark).toContainText(OFFLINE_REASON);
+});
+
+// what the remote's main holds (git show, never the workspace's clone): the intent's status, or the one answer
+// chosen for a decision
+Then(/^"([^"]*)" holds the intent of "([^"]*)" (?:as "([^"]*)"|with "([^"]*)" chosen for the decision "([^"]*)")$/, async ({ e2e }, name, title, status, answer, decision) => {
+  const remote = docsRemoteOf(e2e, name);
+  const file = `${remote.folder}/${slugOf(title)}/intent.md`;
+  const shown = () => {
+    try { return git(e2e, remote.dir, ['show', `main:${file}`]); } catch { return ''; }
+  };
+  if (status) {
+    await expect.poll(() => /^status:\s*(\S+)/m.exec(shown())?.[1] || null, { message: `${name} holds ${file} as "${status}"`, timeout: PUBLISH_TIMEOUT }).toBe(status);
+    return;
+  }
+  await expect.poll(() => chosenIn(shown(), decision), { message: `${name} holds "${answer}" chosen for ${decision}`, timeout: PUBLISH_TIMEOUT }).toEqual([answer]);
+});
+
+// one section at a time, side by side: my version and the teammate's; "published N min ago" may read N + 1 or N + 2
+// (the minute turns while the writer records the answer); a version's text holds its **Chosen:** answer
+Then(/^the conflict screen (?:shows the section "([^"]*)", (\d+) of (\d+): "Your version" with "([^"]*)" beside "([^"]*)" with "([^"]*)"|is closed)$/, async ({ e2e }, section, n, total, mine, theirsLabel, theirs) => {
+  const page = e2e.window;
+  const screen = conflictScreen(page);
+  if (!section) {
+    await expect(screen).toHaveCount(0, { timeout: PUBLISH_TIMEOUT });
+    return;
+  }
+  await expect(screen).toBeVisible({ timeout: PUBLISH_TIMEOUT });
+  await expect(screen).toHaveAttribute('data-section', section);
+  await expect(screen).toContainText(section);
+  await expect(screen.getByTestId('docs-conflict-count')).toHaveText(new RegExp(`\\b${n} of ${total}\\b`));
+  const minePanel = screen.getByTestId('docs-conflict-version').and(page.locator('[data-version="mine"]'));
+  const theirsPanel = screen.getByTestId('docs-conflict-version').and(page.locator('[data-version="theirs"]'));
+  await expect(minePanel).toContainText('Your version');
+  await expect(minePanel).toContainText(new RegExp(`Chosen\\W*${escapeRe(mine)}`));
+  const ago = /^(.*published )(\d+)( min ago.*)$/.exec(theirsLabel);
+  const label = ago ? new RegExp(`${escapeRe(ago[1])}(${[0, 1, 2].map((k) => Number(ago[2]) + k).join('|')})${escapeRe(ago[3])}`) : theirsLabel;
+  await expect(theirsPanel).toContainText(label);
+  await expect(theirsPanel).toContainText(new RegExp(`Chosen\\W*${escapeRe(theirs)}`));
+  const [a, b] = [await minePanel.boundingBox(), await theirsPanel.boundingBox()];
+  expect(a && b, 'both versions are laid out').toBeTruthy();
+  expect(a.x + a.width, 'my version on the left of theirs').toBeLessThanOrEqual(b.x + 1);
+  expect(Math.abs(a.y - b.y), 'the two versions side by side, at the same height').toBeLessThan(40);
+});
+
+Then('the conflict screen says it is a product decision two people answered differently, and offers {string}', async ({ e2e }, answers) => {
+  const screen = conflictScreen(e2e.window);
+  await expect(screen).toBeVisible({ timeout: PUBLISH_TIMEOUT });
+  const why = screen.getByTestId('docs-conflict-why');
+  await expect(why).toContainText(/product decision/i);
+  await expect(why).toContainText(/two people/i);
+  await expect(why).toContainText(/differently/i);
+  for (const name of listOf(answers)) await expect(screen.getByRole('button', { name, exact: true }), `the conflict screen offers "${name}"`).toBeEnabled();
 });
 
 Then('the item {string} is listed after the item {string}', async ({ e2e }, later, earlier) => {

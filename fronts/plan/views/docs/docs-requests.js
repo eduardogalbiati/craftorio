@@ -97,6 +97,7 @@
         const tr = o.data.translation ? g.DocModel.alignedLines(o.data.source.markdown, o.data.translation.markdown, payload.lines) : null;
         const done = await api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: payload.lines, text: out.source_text },
           tr && typeof out.translation_text === 'string' ? { lines: tr, text: out.translation_text } : null, o.runId);
+        g.DocsActions?.published?.(done?.publish); // #652 the request published: what arrived, a conflict
         // a failed mark only leaves the change to review, as any other
         if (reviewed && done.commit) await Promise.resolve(api.markDocReviewed(o.runId, done.commit)).catch(() => {});
         // #569 the lines already said it: nothing changed, the request is covered and the chat says so

@@ -501,6 +501,23 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-plan-signoff-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 @media (prefers-reduced-motion: reduce) { .docs-plan-signoff-bar > span { transition: none; } }
 .docs-step.skipped { color: var(--muted); border-style: dashed; }
+/* #652 what arrived from the remote (one line each), an act not published yet, the same section changed on both sides */
+.docs-remote-news, .docs-remote-box { display: flex; flex-direction: column; gap: 2px; }
+.docs-remote-news[hidden], .docs-remote-box:empty { display: none; }
+.docs-remote-line { margin: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-unpublished { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-conflict-box[hidden] { display: none; }
+.docs-conflict { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--yellow); border-radius: var(--radius); background: var(--panel); }
+.docs-conflict p { margin: 0; }
+.docs-conflict-head { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.docs-conflict-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.docs-conflict-version { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.docs-conflict-label { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.docs-conflict-text { margin: 0; max-height: 280px; overflow: auto; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.docs-conflict-join { display: flex; flex-direction: column; gap: 6px; }
+.docs-conflict-join textarea { width: 100%; font-size: 13px; }
+.docs-conflict-actions { gap: 8px; justify-content: flex-end; }
+@media (max-width: 900px) { .docs-conflict-versions { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .docs-editor-body { grid-template-columns: 240px minmax(0, 1fr); }
   .docs-verdict { flex-wrap: wrap; }

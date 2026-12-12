@@ -532,21 +532,24 @@ function cleanFork(v, repo) {
 // #308 `explicit: true` keeps { mode: 'project', folder: 'docs/work' }: the owner chose the own repository
 // over what the repository's manifest declares (Project Settings sends it only when there is one).
 // The folder's rule (relative, no `..` nor `.git`) is cleanDocsFolder, shared with the manifest's docs.
-// #290 `push: true` (commit and push the documents repository automatically) only in the repo mode, kept only
-// when it is exactly true: off is the default and the product's own repository is never pushed.
+// #290 `push` (commit and push the documents automatically) kept only when it is a boolean. #652 the person's own
+// choice: `false` turns publishing off on this computer over the manifest's team rule, `true` on, absent follows the
+// manifest; the documents folder of the product's own repository keeps it too (only that folder is published).
 // #304 { mode: 'local' }: documents only on this machine, in the workspace (localDocsDir), never pushed.
 function cleanDocs(v, dir, id) {
   if (!v || typeof v !== 'object') return null;
   if (v.mode === 'local') return { mode: 'local' };
   if (v.mode === 'new') refuseNewDocsRepo(v);
   const folder = cleanDocsFolder(v.folder);
+  const push = typeof v.push === 'boolean' ? { push: v.push } : {};
   if (v.mode === 'repo') {
     const other = String(v.project || '').trim();
     if (!other || other === id || !fs.existsSync(metaFile(dir, other))) return null;
-    return { mode: 'repo', project: other, folder: folder || 'docs/work', ...(v.push === true ? { push: true } : {}) };
+    return { mode: 'repo', project: other, folder: folder || 'docs/work', ...push };
   }
-  if (v.mode === 'project' && folder && folder !== 'docs/work') return { mode: 'project', folder };
-  if (v.mode === 'project' && v.explicit === true) return { mode: 'project', folder: 'docs/work', explicit: true };
+  if (v.mode === 'project' && folder && folder !== 'docs/work') return { mode: 'project', folder, ...push };
+  if (v.mode === 'project' && v.explicit === true) return { mode: 'project', folder: 'docs/work', explicit: true, ...push };
+  if (v.mode === 'project' && v.push === true) return { mode: 'project', folder: 'docs/work', push: true };
   return null;
 }
 // #735: backend / frontend / full-stack, else null (detected from the facts)

@@ -1,0 +1,139 @@
+// #652 the Documents screen when the documents live on the remote (fronts/plan/views/docs/docs.js, docs-list.js and the
+// new docs-conflict.js). Acceptance tests written before the code: the real page in the renderer harness
+// (packages/ui-kit/test/renderer-app-harness.js) with a fake window.api, read through the markup the views produce.
+// The contract (the developer renders exactly these; English asserted, the strings in packages/shared/i18n/en.json
+// and pt-BR.json through t()):
+// - brought before shown: opening Documents calls window.api.syncDocs(projectId) (channel docs:sync) and waits for
+//   it before listDocItems; opening a document calls syncDocs before readDoc; every few minutes it syncs again
+//   (the timer is not tested here);
+// - what arrived, in one line per arrival, in the screen's markup: syncDocs' { arrived: [{ author, item, doc, title }] }
+//   → "Ana published the spec of Export runs" (the same line for an act's `publish.arrived`);
+// - not published: a docs:list item whose document entry has `unpublished: { reason }` shows "Not published" and the
+//   reason on its card (#docs-list); a document opened whose docs:read answer has `unpublished: { reason }` shows
+//   "Not published" and the reason in the editor;
+// - the conflict (docs-conflict.js, window.DocsConflict): opening a document asks window.api.listDocConflicts(projectId)
+//   (channel docs:conflicts); a conflict of that item and document shows, inside an element with
+//   data-testid="docs-conflict" (id "docs-conflict"), one section at a time: "Your version" with mine.text and
+//   "<author>'s version, published <n> min ago" with theirs.text, and three buttons: "Keep mine"
+//   (data-testid="docs-conflict-mine"), "Keep theirs" ("docs-conflict-theirs") and "Join both" ("docs-conflict-join"),
+//   each with data-docs-conflict="mine" | "theirs" | "join", the click delegated from #docs-conflict (or the button's
+//   own handler). Keep mine calls window.api.resolveDocConflict(projectId, item, doc, section, 'mine') (channel
+//   docs:resolve-conflict, params projectId, item, doc, section, choice, text). Join both asks the writer for the joined
+//   section and shows it for approval first (not tested here: an agent turn).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadApp, text } = require('@craftorio/ui-kit/test/renderer-app-harness');
+
+const ITEM = '2026-12-01-export-runs';
+const SPEC = '# Spec: Export runs\n\n## Problem\n\nPeople cannot take their runs elsewhere.\n\n## Requirements\n\n**R1. List.** The screen lists the runs.\n';
+const REASON = 'Could not reach origin (no network).';
+const CONFLICT = {
+  item: ITEM, doc: 'spec', section: 'Requirements',
+  mine: { text: '## Requirements\n\n**R1. List.** Mine: the last runs.\n' },
+  theirs: { text: '## Requirements\n\n**R1. List.** Theirs: every run.\n', author: 'Bruno', at: new Date(Date.now() - 4 * 60e3 - 5e3).toISOString() },
+};
+
+// the Documents screen of p1; `order` every api call's name from the moment the screen is shown
+async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [] } = {}) {
+  const order = [];
+  const logged = (name, fn) => async (...a) => { order.push(name); return fn(...a); };
+  const app = loadApp({
+    storage: { 'craftorio.currentProject': 'p1' },
+    api: {
+      listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo' }],
+      getSettings: async () => ({ lastProject: 'p1' }),
+      docsLocation: async () => ({ mode: 'repo', repo: 'C:/docs', folder: 'intents', docsProjectId: 'docs', separate: true, push: true, source: 'settings' }),
+      listDocItems: logged('listDocItems', async () => [{
+        item: ITEM, stage: 'spec', title: 'Export runs',
+        docs: [{ doc: 'spec', file: `intents/${ITEM}/spec.md`, status: 'draft', translation: null, ...(unpublishedOnList ? { unpublished: { reason: REASON } } : {}) }],
+      }]),
+      readDoc: logged('readDoc', async (_p, item, d) => ({ item, doc: d, status: 'draft', source: { file: `intents/${item}/${d}.md`, markdown: SPEC }, translation: null, ...(unpublishedOnRead ? { unpublished: { reason: REASON } } : {}) })),
+      listDocChanges: async () => ({ changes: [], unreviewed: [], base: 'abc123' }),
+      listActiveRuns: async () => [],
+      syncDocs: logged('syncDocs', sync),
+      listDocConflicts: logged('listDocConflicts', async () => conflicts.map((c) => ({ ...c }))),
+      resolveDocConflict: logged('resolveDocConflict', async () => ({ commit: 'f1aaaaaaaa', publish: { status: 'pushed' } })),
+    },
+  });
+  await app.boot();
+  order.length = 0;
+  app.run("showView('docs')");
+  await app.settle(10);
+  app.order = order;
+  return app;
+}
+async function openSpec(app) {
+  app.order.length = 0;
+  await app.run(`DocsActions.openDoc('${ITEM}', 'spec')`);
+  await app.settle(10);
+}
+const shownMarkup = (app) => [...app.elements.values(), ...app.created].map((e) => `${e.innerHTML || ''} ${e.textContent || ''}`).join('\n');
+const shownText = (app) => text(shownMarkup(app));
+const before = (order, a, b) => order.indexOf(a) >= 0 && order.indexOf(a) < order.indexOf(b);
+
+// the attributes of the first button whose data-testid is `id` in the shown markup, null when none
+function buttonOf(app, id) {
+  const html = shownMarkup(app);
+  const m = new RegExp(`<button\\b[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)</button>`).exec(html);
+  if (!m) return null;
+  const attrs = {};
+  for (const a of m[0].slice(0, m[0].indexOf('>')).matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[a[1]] = a[2];
+  return { attrs, label: text(m[1]) };
+}
+
+test('#652 opening Documents brings the remote\'s documents before listing them', async () => {
+  const app = await documents();
+  assert.equal(before(app.order, 'syncDocs', 'listDocItems'), true, `calls: ${app.order.join(', ')}`);
+  assert.deepEqual(app.callsTo('syncDocs')[0]?.[0], 'p1');
+});
+
+test('#652 opening a document brings the remote\'s documents before reading it', async () => {
+  const app = await documents();
+  await openSpec(app);
+  assert.equal(before(app.order, 'syncDocs', 'readDoc'), true, `calls: ${app.order.join(', ')}`);
+});
+
+test('#652 what arrived is said in one line: "Ana published the spec of Export runs"', async () => {
+  const app = await documents({ sync: async () => ({ arrived: [{ author: 'Ana', item: ITEM, doc: 'spec', title: 'Export runs' }], published: [] }) });
+  assert.equal(shownText(app).includes('Ana published the spec of Export runs'), true, 'the one line of what arrived');
+});
+
+test('#652 an act not published is said on the list, with the reason', async () => {
+  const app = await documents({ unpublishedOnList: true });
+  const card = text(String(app.el('#docs-list').innerHTML || ''));
+  assert.deepEqual([card.includes('Not published'), card.includes(REASON)], [true, true]);
+});
+
+test('#652 an act not published is said on the document, with the reason', async () => {
+  const app = await documents({ unpublishedOnRead: true });
+  const listed = text(String(app.el('#docs-list').innerHTML || ''));
+  await openSpec(app);
+  const shown = shownText(app);
+  assert.deepEqual([listed.includes('Not published'), shown.includes('Not published'), shown.includes(REASON)], [false, true, true]);
+});
+
+test('#652 a conflict shows both versions of the section, who published the other and when, and three answers', async () => {
+  const app = await documents({ conflicts: [CONFLICT] });
+  await openSpec(app);
+  const shown = shownText(app);
+  assert.equal(shownMarkup(app).includes('data-testid="docs-conflict"'), true, 'the conflict screen is shown');
+  assert.deepEqual(
+    [shown.includes('Your version'), shown.includes('Mine: the last runs.'), shown.includes("Bruno's version, published 4 min ago"), shown.includes('Theirs: every run.')],
+    [true, true, true, true],
+  );
+  assert.deepEqual(['docs-conflict-mine', 'docs-conflict-theirs', 'docs-conflict-join'].map((id) => buttonOf(app, id)?.label || null), ['Keep mine', 'Keep theirs', 'Join both']);
+});
+
+test('#652 Keep mine answers the conflict with the person\'s version', async () => {
+  const app = await documents({ conflicts: [CONFLICT] });
+  await openSpec(app);
+  const button = buttonOf(app, 'docs-conflict-mine');
+  assert.ok(button, 'no Keep mine button');
+  const dataset = {};
+  for (const [k, v] of Object.entries(button.attrs)) {
+    if (k.startsWith('data-')) dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  await app.click(button.attrs.id ? `#${button.attrs.id}` : '#t-conflict-mine', { dataset, attrs: button.attrs, within: ['#docs-conflict', '#docs-editor', '#docs-editor-area'] });
+  await app.settle(20);
+  assert.deepEqual(app.callsTo('resolveDocConflict').map((a) => a.slice(0, 5)), [['p1', ITEM, 'spec', 'Requirements', 'mine']]);
+});

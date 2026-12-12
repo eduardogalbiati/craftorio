@@ -189,7 +189,7 @@
   }
 
   // a document no run is writing, approved: docs:accept without a runId writes its front matter (status, approver,
-  // date, both languages) and commits in the documents repository; nothing is pushed. #566 no confirmation (the button
+  // date, both languages) and commits in the documents repository; #652 then publishes it (one push). #566 no confirmation (the button
   // says what it does). Then { refresh, reload } read the list (the steps on top) and the document again, `next` writes
   // the next document; `render` redraws the bar, `error` shows a failure
   async function acceptWithoutRun(o, projectId, { refresh, reload, render, error, next }) {
@@ -197,7 +197,8 @@
     o.answering = true;
     render();
     try {
-      await api.acceptDoc(projectId, o.item, o.doc);
+      const out = await api.acceptDoc(projectId, o.item, o.doc);
+      await window.DocsActions?.published?.(out?.publish); // #652 the approval published: what arrived, a conflict
     } catch (e) {
       error(errMsg(e));
       return;
