@@ -162,7 +162,9 @@ function renderNavRuns() {
   if (!list.length) { box.innerHTML = ''; box.dataset.html = ''; return; }
   const html = groups.map(({ v: { run: r, approvals, steps }, attempt, earlier }) => {
     const gate = [...approvals.values()][0];
-    const refs = issueRefs(r);
+    const heading = runTitle(r);
+    const shown = new Set(heading.match(/(?:#|\bL-)\d+\b/g));
+    const refs = issueRefs(r).split(', ').filter(ref => !shown.has(ref)).join(', ');
     const step = [...steps].filter(([, s]) => s.status === 'running').map(([id]) => id).join(', ');
     // #444: no step running: a pr_monitor step waiting reads "waiting for merge", another waiting step its id
     const waits = [...steps].filter(([, s]) => s.status === 'waiting');
@@ -172,7 +174,10 @@ function renderNavRuns() {
     const chip = attempt > 1 ? `<span class="nav-run-attempt-chip" data-testid="nav-run-attempt">${esc(t('backlog_roadmap.attempt_n', { n: attempt }))}</span>` : '';
     const card = `<button type="button" class="nav-run-item st-${gate ? 'waiting' : runSessionStatus(r.status)}${r.id === state.runId ? ' selected' : ''}" data-run="${esc(r.id)}"${gate ? ' data-gate="1"' : ''} title="${esc(refs ? `${title} · ${refs}` : title)}">
       <span class="status-dot"></span>
-      <span class="nav-run-text"><span class="nav-run-title">${esc(runTitle(r))}</span><span class="nav-run-sub">${refs ? `<span class="nav-run-issues">${esc(refs)}</span>` : ''}<span class="nav-run-at">${esc(at)}</span></span>${r.workflow || runPr(r) || chip ? `<span class="nav-run-sub">${r.workflow ? `<span class="nav-run-wf">${esc(r.workflow.replace(/\.ya?ml$/i, ''))}</span>` : ''}${chip}${prBadge(r, { compact: true })}</span>` : ''}</span>
+      <span class="nav-run-text"><span class="nav-run-title">${esc(heading)}</span>
+        ${refs ? `<span class="nav-run-sub"><span class="nav-run-issues">${esc(refs)}</span></span>` : ''}
+        <span class="nav-run-sub">${r.workflow ? `<span class="nav-run-wf">${esc(r.workflow.replace(/\.ya?ml$/i, ''))}</span>` : ''}<span class="nav-run-at">${esc(at)}</span></span>
+        ${chip || runPr(r) ? `<span class="nav-run-sub">${chip}${prBadge(r, { compact: true })}</span>` : ''}</span>
       ${approvals.size ? `<span class="nav-gates" title="${t('app.approval_waiting')}">${approvals.size}</span>` : ''}
     </button>`;
     if (!earlier.length) return card;

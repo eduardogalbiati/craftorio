@@ -166,6 +166,10 @@ test('renderNavRuns: one running run renders one row with its title, issues, wor
   assert.match(elements.box.innerHTML, /nav-run-issues">#74, #84</);
   assert.match(elements.box.innerHTML, /nav-run-wf">software-development</, 'the workflow label drops the .yaml extension');
   assert.match(elements.box.innerHTML, /nav-run-at">build</);
+  state.runMeta.set('r1', { title: '#74 Fix the login bug' });
+  renderNavRuns();
+  assert.match(elements.box.innerHTML, /nav-run-issues">#84</);
+  assert.match(elements.box.innerHTML, /nav-run-wf">software-development<\/span><span class="nav-run-at">build</);
   assert.match(elements.item.className, /\bst-active\b/);
   assert.equal(elements.count.classList.contains('hidden'), true, 'a single run: no count badge');
 });
