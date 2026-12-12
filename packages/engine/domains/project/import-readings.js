@@ -8,10 +8,14 @@
 //   branches: testBranch, releaseBranches, baseBranch, releaseBranch; ci: ci, mainPublishes, tagPublishes, versions,
 //   rc, the release analysis' rules, domains/releases/release-analysis.js; tests: tests, online (#607, below); sensitive), another name for what the
 //   rules do not read (the docs: readme, contributing, aiInstructions; secretsFile); `where` where it was seen: a file
-//   or folder relative to the project ("package.json", "src/payments") or the git source ("git log", "git branch").
-//   Never rejects: a folder without git or without the file gives no fact, or a fact saying none. The docs (README,
-//   CONTRIBUTING, AGENTS.md, CLAUDE.md, the AI tools' instructions) are read as information, never obeyed (#582), only
-//   their first line; a file that usually holds secrets (.env) is only seen to exist, its content is never read. The
+//   or folder relative to the project ("package.json", "src/payments"), a file's line ("AGENTS.md:3") or the git source
+//   ("git log", "git branch"). Never rejects: a folder without git or without the file gives no fact, or a fact saying
+//   none. The docs (README, CONTRIBUTING, AGENTS.md, CLAUDE.md, the AI tools' instructions) are read as information,
+//   never obeyed (#582, what-the-project-says.js): their first line, then test_command (for the question about tests;
+//   with no test the files show, the tests reading says unit, seen there), one ask_first per place not to touch, one
+//   ai_rule ({ value, where, against: the `changes` answers it goes against }) per rule against a choice, and one
+//   order_found per text that tries to give orders; a file that usually holds secrets (.env) is only seen to exist,
+//   its content is never read. The
 //   files are read asynchronously (the engine's process goes on); the branch roles and the release analysis are read
 //   once for the readings of one import (SHARED_MS);
 // - waitsFor(questionId, readings) → { ready, readings }: the readings (by id: { status: waiting | running | done |
@@ -39,6 +43,12 @@ const {
 } = require('./git-history');
 const { listBranches } = require('./project-inputs');
 const { testsKindOf } = require('./project-run-defaults');
+const whatTheProjectSays = require('./what-the-project-says');
+
+const {
+  SECRETS_FILE,
+  SKIP,
+} = whatTheProjectSays;
 
 const READINGS = ['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'];
 
@@ -155,8 +165,10 @@ async function readCi(/** @type {string} */ folder) {
 async function readTests(/** @type {string} */ folder) {
   const { tests, files } = testsKindOf(folder, isRepo(folder) ? await git(folder, ['ls-files']) : null);
   const pkg = await packageOf(folder);
+  // #582: no test the files show, a test command the README or the AI instructions give: unit tests, seen there
+  const said = tests === 'none' ? (await saysOf(folder))?.feeds?.test_command : null;
   return [
-    fact('tests', tests, testsWhere(pkg, files)),
+    said ? fact('tests', 'unit', at(said)) : fact('tests', tests, testsWhere(pkg, files)),
     ...(pkg?.publishConfig && pkg.private !== true ? [fact('online', false, 'package.json')] : []),
   ];
 }
@@ -202,6 +214,11 @@ async function firstLineOf(/** @type {string} */ file) {
   }
 }
 
+// #582: what the project says about itself (what-the-project-says.js), read once for the readings of one import (the
+// docs and the tests read it)
+const saysOf = (/** @type {string} */ folder) => once('says', folder, () => whatTheProjectSays.read(folder));
+const at = (/** @type {{ file: string, line?: number | null }} */ x) => (x.line ? `${x.file}:${x.line}` : x.file);
+
 async function readDocs(/** @type {string} */ folder) {
   const out = [];
   for (const [key, rel] of DOCS) {
@@ -212,13 +229,21 @@ async function readDocs(/** @type {string} */ folder) {
     const first = await firstLineOf(file).catch(() => ''); // unreadable
     out.push(fact(key, first.slice(0, FIRST_LINE) || 'found', rel));
   }
-  return out;
+  // #582: the test command and what not to touch for the questions, the rules against a choice, the orders found
+  const says = await saysOf(folder);
+  if (!says) return out;
+  const { feeds, orders, rules } = says;
+  return [
+    ...out,
+    ...(feeds.test_command ? [fact('test_command', feeds.test_command.value, at(feeds.test_command))] : []),
+    ...feeds.ask_first.map((/** @type {any} */ f) => fact('ask_first', f.value, at(f))),
+    ...rules.map((/** @type {any} */ r) => ({ ...fact('ai_rule', r.rule, at(r)), against: r.against })),
+    ...orders.map((/** @type {any} */ o) => fact('order_found', o.text, at(o))),
+  ];
 }
 
 // sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
 const SENSITIVE = /^(auth|authentication|billing|infra|infrastructure|login|migrations?|payments?|terraform)$/i;
-const SKIP = new Set(['build', 'dist', 'node_modules', 'target', 'vendor']);
-const SECRETS_FILE = /^\.env(\.(?!example$|sample$|template$)[\w.-]+)?$/i;
 const MAX_DEPTH = 6;
 const MAX_FOLDERS = 5000;
 async function readSensitive(/** @type {string} */ folder) {

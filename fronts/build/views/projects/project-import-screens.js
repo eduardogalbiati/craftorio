@@ -24,7 +24,9 @@
 // - reading(): the Oracle (import-oracle: its face and introduction), import-clone-progress (data-status = the clone
 //   job's status) with the terminal toggle import-terminal (project-import-terminal.js), the fork offer (import-fork)
 //   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
-//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), import-no-ai, import-next;
+//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), one import-order-found
+//   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
+//   import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
@@ -62,6 +64,13 @@
     versions: 'project_import.fact_versions',
   };
   const AI_JOBS = ['profile', 'projectMap'];
+  // #582: the docs reading's facts that are lists, not one fact per key (import-readings.js readDocs)
+  const DOCS_LISTS = [
+    'ai_rule',
+    'ask_first',
+    'order_found',
+    'test_command',
+  ];
   const MAX_REPOS = 8;
 
   /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
@@ -83,15 +92,27 @@
       return v === null || v === undefined || v === '' ? t('project_import.value_none') : String(v);
     }
 
-    /** the facts of the readings done, one per key, in the readings' order @param {any} o */
+    /** the facts of the readings done, one per key, in the readings' order (#582: the docs' lists apart) @param {any} o */
     function factsOf(o) {
       const seen = new Set();
       const out = [];
       for (const r of Object.values(o?.readings || {})) {
         if (r?.status !== 'done' || !Array.isArray(r.facts)) continue;
-        for (const f of r.facts) if (f?.key && !seen.has(f.key)) { seen.add(f.key); out.push(f); }
+        for (const f of r.facts) if (f?.key && !DOCS_LISTS.includes(f.key) && !seen.has(f.key)) { seen.add(f.key); out.push(f); }
       }
       return out;
+    }
+
+    /** #582: every fact `key` of the docs reading done (order_found, ai_rule, test_command…) @param {any} o @param {string} key */
+    const docsFacts = (o, key) => (o?.readings?.docs?.status === 'done' && Array.isArray(o.readings.docs.facts) ? o.readings.docs.facts.filter((/** @type {any} */ f) => f?.key === key) : []);
+
+    // #582: the texts of the README or the AI instructions that try to give orders: pointed at, never obeyed
+    function ordersFound() {
+      const found = docsFacts(cur().onboarding, 'order_found');
+      if (!found.length) return '';
+      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
+            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
+      return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul></div>`;
     }
 
     /** the AI's failed job (no AI CLI, or it failed), or null @param {any} o */
@@ -317,7 +338,7 @@
             ${cloneProgress()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${noAi()}
+            ${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}
@@ -377,6 +398,6 @@
       : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
           <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
 
-    return { actions, choose, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
+    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
   };
 })();

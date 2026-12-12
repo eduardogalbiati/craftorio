@@ -1,8 +1,10 @@
 /* global api, errMsg, esc, state, t */
 // @ts-check
 // #607: "All right?", the import's last screen, and the project made active. window.ProjectImportSummary({ answers, costs,
-// cur, docs, icon, picks, project, questions, title, workflows }) gives the import, over its state:
-// - html(): the lines, one per choice, the person's answers first, then what the import filled in, each
+// cur, docs, docsFacts, icon, picks, project, questions, title, workflows }) gives the import, over its state:
+// - html(): the lines, one per choice, the person's answers first (#582: then one import-project-rule-conflict per rule
+//   of the project's AI instructions against the answer about how changes land, with its file:line), then what the
+//   import filled in (#582: the test command found in the files, else the one the README or AGENTS.md gives), each
 //   import-summary-line (data-key; data-changed="true" when another answer changed it) with its name, its value
 //   (import-summary-value), its reason (import-summary-reason: the rules', the note of what changed it, a warning about a
 //   branch) and import-summary-change over the whole line; then what the analyses may cost (project-import-costs.js) and
@@ -32,8 +34,8 @@
   const HAS_VALUE = ['ai_merge_see_first', 'publisher_automation', 'test_environment_branch', 'test_environment_local'];
   const COMMANDS = ['check_command', 'test_command'];
 
-  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
-  window.ProjectImportSummary = function ({ answers, costs, cur, docs, icon, picks, project, questions, title, workflows }) {
+  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, docsFacts: (onboarding: any, key: string) => any[], icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
+  window.ProjectImportSummary = function ({ answers, costs, cur, docs, docsFacts, icon, picks, project, questions, title, workflows }) {
     const M = window.OnboardingModel;
     const R = window.ImportRules;
     // a `code` piece of a text (a branch, a file) as code
@@ -72,12 +74,29 @@
       return { change: false, key: 'language', label: t(`${K}line_language`), reason: t(`${K}${text ? 'kind_why' : 'language_unknown_why'}`), value: esc(text || t(`${K}kind_unknown`)) };
     }
 
+    // #582: the test command the README or the AI instructions give (the docs reading), when the files show none
+    const saidCommand = (/** @type {string} */ key) => (key === 'test_command' ? docsFacts(cur().onboarding, key)[0] || null : null);
+    // the command found: the files' (the input hints), else the one the project's docs give
+    const foundCommand = (/** @type {string} */ key) => cur().hints?.runDefaults?.[key] || saidCommand(key)?.value || '';
     // a command the person emptied is no command ('' kept), not the one found coming back
-    const commandOf = (/** @type {string} */ key) => (key in cur().commands ? cur().commands[key] : cur().hints?.runDefaults?.[key] || '');
+    const commandOf = (/** @type {string} */ key) => (key in cur().commands ? cur().commands[key] : foundCommand(key));
     function commandLine(/** @type {string} */ key) {
       const command = commandOf(key);
-      const why = key in cur().commands ? 'chosen_by_you' : command ? 'command_why' : 'command_none_why';
-      return { change: true, key, label: t(`${K}line_${key}`), reason: t(`${K}${why}`), value: command ? `<code>${esc(command)}</code>` : esc(t(`${K}command_none`)) };
+      const said = !(key in cur().commands) && !cur().hints?.runDefaults?.[key] ? saidCommand(key) : null;
+      const why = key in cur().commands ? t(`${K}chosen_by_you`) : said ? t(`${K}command_said_why`, { where: `\`${said.where}\`` })
+        : t(`${K}${command ? 'command_why' : 'command_none_why'}`);
+      return { change: true, key, label: t(`${K}line_${key}`), reason: why, value: command ? `<code>${esc(command)}</code>` : esc(t(`${K}command_none`)) };
+    }
+
+    // #582: the rules of the project's AI instructions against the answer about how changes land, shown here so the
+    // person decides (never found out in the middle of a run); the rule is the project's text, never obeyed
+    function ruleConflicts(/** @type {any} */ r) {
+      const mode = answers.value('changes', r);
+      const rules = docsFacts(cur().onboarding, 'ai_rule').filter((/** @type {any} */ f) => Array.isArray(f.against) && f.against.includes(mode));
+      if (!rules.length) return '';
+      const items = rules.map((/** @type {any} */ f) => `<li class="pi-rule" data-testid="import-project-rule-conflict">${icon('alert')}
+            <span class="text-cut" title="${esc(String(f.value || ''))}">${esc(String(f.value || ''))}</span><code>${esc(String(f.where || ''))}</code></li>`).join('');
+      return `<div class="pi-note warn pi-rules"><strong>${esc(t(`${K}rule_conflict_title`))}</strong><p class="muted small">${esc(t(`${K}rule_conflict_text`))}</p><ul class="pi-orders">${items}</ul></div>`;
     }
 
     function docsLine() {
@@ -173,6 +192,7 @@
           <div class="pi-sum-body">
             <div class="pi-sum-col">
               ${list(answered, 'project-import-title')}
+              ${ruleConflicts(r)}
               <p class="pi-sum-filled" id="import-filled">${esc(t(`${K}summary_filled`))}</p>
               ${list(filled, 'import-filled')}
               <div id="import-cost">${costs.html()}</div>${error}
@@ -192,7 +212,7 @@
       if (COMMANDS.includes(key)) {
         const text = String(c.draft ?? '').trim();
         // the one found again: nothing of the person's; anything else, an empty field too, is the person's choice
-        if (text !== (c.hints?.runDefaults?.[key] || '')) c.commands = { ...c.commands, [key]: text };
+        if (text !== foundCommand(key)) c.commands = { ...c.commands, [key]: text };
         else { const { [key]: _was, ...rest } = c.commands; c.commands = rest; }
       }
       Object.assign(c, { docsOther: false, draft: null, editing: null, focusLine: key });
