@@ -59,3 +59,48 @@ test('#698 a local issue gets its section added to its body as it is at the writ
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// a platform issue: gh replaced at the CLI boundary (`exec`), as platform-wire-351-cases.js does; the body file gh
+// reads is captured during the call (it is removed right after)
+function platformIssue(t, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'po-item-files-gh-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const gh = (b) => ({ number: 12, title: 'Dull card', state: 'OPEN', labels: [], url: 'https://github.com/o/r/issues/12', author: { login: 'ana' }, assignees: [], body: b, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' });
+  fs.writeFileSync(path.join(dir, 'p1.json'), JSON.stringify({ projectId: 'p1', platform: 'github', repo: 'https://github.com/o/r', issues: [{ number: 12, title: 'Dull card', body: 'an old copy', pullRequests: [] }] }));
+  const state = { body, calls: [], written: [] };
+  const exec = async (cli, args) => {
+    state.calls.push([cli, ...args].join(' '));
+    if (args.includes('view')) return JSON.stringify(gh(state.body));
+    // the body replaced: `gh api --method PATCH -F body=@<file>` (#612)
+    const field = args.find((a) => String(a).startsWith('body=@'));
+    if (field) { state.body = fs.readFileSync(String(field).slice('body=@'.length), 'utf8'); state.written.push(state.body); }
+    return '{}';
+  };
+  const save = () => saveExpectedFiles({ issue: { number: 12, body: 'an old copy' }, files: [{ path: 'src/card.js', isNew: false }, { path: 'src/card-theme.js', isNew: true }], platform: 'github', repo: 'https://github.com/o/r', backlogDir: dir, projectId: 'p1', exec });
+  const cached = () => JSON.parse(fs.readFileSync(path.join(dir, 'p1.json'), 'utf8')).issues[0].body;
+  return { state, save, cached };
+}
+
+test('#698 a platform issue is read again before the write: its current text is kept and the section added', async (t) => {
+  const p = platformIssue(t, 'The card is dull, edited on GitHub.');
+  await p.save();
+  assert.equal(p.state.written.length, 1);
+  const [body] = p.state.written;
+  assert.match(body, /^The card is dull, edited on GitHub\.\n\n## Expected files\n/);
+  assert.equal(body.includes('an old copy'), false, 'never the copy taken earlier');
+  assert.deepEqual(expectedEntries(body).map((e) => [e.path, e.isNew]), [['src/card.js', false], ['src/card-theme.js', true]]);
+  assert.equal(p.state.calls[0].includes('view'), true, 'read before the write');
+});
+
+test('#698 a platform issue that got its Expected files meanwhile is not written', async (t) => {
+  const p = platformIssue(t, 'The card is dull.\n\n## Expected files\n\n- `src/other.js`\n');
+  assert.equal(await p.save(), null);
+  assert.deepEqual([p.state.written.length, p.state.calls.some((c) => c.includes('PATCH'))], [0, false]);
+});
+
+test('#698 after the write the backlog\'s cache holds the issue as the platform has it now', async (t) => {
+  const p = platformIssue(t, 'The card is dull.');
+  await p.save();
+  assert.deepEqual(parseExpectedFiles(p.cached()), ['src/card.js', 'src/card-theme.js']);
+  assert.match(p.cached(), /^The card is dull\./);
+});
