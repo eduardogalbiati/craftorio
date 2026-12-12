@@ -125,6 +125,83 @@ module.exports = (ctx) => {
     return { commits, base: name, behind, changed, conflicts: changed.filter((f) => onBase.has(f)) };
   }
 
+  // #691: the runs of one piece of work, oldest first: the runs it resumed (workflow.started resumed_from), itself,
+  // then the runs that resumed it (runs.findRun's resumedBy, #384), at most 30
+  // a run's events, none for a run folder that is gone (a run removed since)
+  const eventsOf = (id) => {
+    try { return supervisor.readEvents(ctx.runFolder(id)); } catch { return []; }
+  };
+  function resumeChain(runId) {
+    const back = [];
+    let id = String(runId);
+    while (id && back.length < 30 && !back.includes(id)) {
+      back.unshift(id);
+      id = eventsOf(id).find((e) => e.type === 'workflow.started')?.resumed_from?.run_id || null;
+    }
+    const chain = [...back];
+    let next = runs.findRun(ctx.ws.runs, runId)?.resumedBy?.runId;
+    while (next && chain.length < 30 && !chain.includes(next)) {
+      chain.push(next);
+      next = runs.findRun(ctx.ws.runs, next)?.resumedBy?.runId;
+    }
+    return chain;
+  }
+
+  // #691: the last local merge of the work (worktree.merged) a run of its chain recorded: { runId, commit, base } or null
+  function landedMerge(chain) {
+    for (const id of [...chain].reverse()) {
+      const merged = eventsOf(id).findLast((e) => e.type === 'worktree.merged' && e.commit);
+      if (merged) return { runId: id, commit: merged.commit, base: merged.base || null };
+    }
+    return null;
+  }
+
+  // #691: what resuming this run would redo: another run resumed it already (`by`, the newest of the runs that did), or
+  // its change already landed on the base (a merge by another run of its chain, or by itself in a run that ended
+  // well; a run that merged and failed after, its push, resumes to finish). { runId, by, status, commit, base } or null
+  function landedWork(runId) {
+    const r = runs.findRun(ctx.ws.runs, runId);
+    if (!r) return null;
+    const chain = resumeChain(runId);
+    const later = chain.slice(chain.indexOf(String(runId)) + 1);
+    const merge = landedMerge(chain);
+    const mergedElsewhere = merge && (merge.runId !== r.runId || r.status === 'success');
+    if (!later.length && !mergedElsewhere) return null;
+    const by = later.at(-1) || null;
+    return { runId: r.runId, by, status: by ? runs.findRun(ctx.ws.runs, by)?.status || null : r.status, ...(mergedElsewhere ? { commit: merge.commit, base: merge.base, mergedBy: merge.runId } : {}) };
+  }
+
+  // #691: the question a resume of such a run answers, like run:start's kept-work question: { title, text } in the
+  // interface language, and `error` the same text in English (an automated resume cannot ask: it is refused with it)
+  function landedQuestion(w) {
+    const words = (lang) => {
+      const say = (key) => I18n.t(`kept_work_dialog.${key}`,{ run: w.runId, by: w.by, status: w.status, commit: String(w.commit || '').slice(0, 7), base: w.base || '', merged_by: w.mergedBy }, lang);
+      const what = w.by ? say(w.commit ? 'landed_resumed_merged' : 'landed_resumed') : say('landed_merged');
+      return { title: say(w.by ? 'landed_title_resumed' : 'landed_title_merged'), text: `${what} ${say('landed_again')}` };
+    };
+    const shown = words(I18n.getLanguage());
+    return { ...shown, error: words('en').text };
+  }
+
+  // A run still active here, or in another process (#7), is never resumed
+  function refuseRunning(id) {
+    if (ctx.runIsLive(id)) throw new Error('The run is still active: wait for it to end (or stop it) before resuming it.');
+    if (ctx.runAlive(id)) throw new Error(`Run ${id} is still running in another process (an app window or a terminal, #7): resume it once it has stopped, or stop it first.`);
+  }
+
+  // #691: a resume of `runId` → { answer } when it is not confirmed and landedWork names something (the owner's
+  // channel, `ask`, gets the question { confirm, title, landed, runId }; automation is refused with it), else
+  // { seed }: the resume's `landed`, the merge its chain recorded (run/resume.js landedAlready), or nothing
+  function landedGate(runId, confirmed, ask) {
+    const landed = ctx.ws ? landedWork(runId) : null;
+    if (landed && !confirmed) {
+      const q = landedQuestion(landed);
+      if (!ask) throw Object.assign(new Error(q.error), { runId: landed.by || landed.runId });
+      return { answer: { confirm: q.text, title: q.title, landed, runId: landed.by || landed.runId } };
+    }
+    return { seed: landed?.commit ? { landed: { runId: landed.mergedBy, commit: landed.commit } } : {} };
+  }
+
   // The commits a run made itself in its kept worktree (0: none, or no worktree left).
   function runWorktreeCommits(runId) {
     return runWorktreeWork(runId)?.commits || 0;
@@ -151,9 +228,11 @@ module.exports = (ctx) => {
     const done = new Set();
     const events = supervisor.readEvents(ctx.runFolder(runId));
     const ts = events.map((e) => Date.parse(e.ts)).filter(Number.isFinite);
+    let next = null; // #691: the step a finished one routed to, not started yet (a limit stops the run in between)
     for (const ev of events) {
-      if (ev.type === 'step.started') { stoppedAt = ev.step_id; gate = null; }
-      else if (ev.type === 'step.finished' && !ev.error) { done.add(ev.step_id); limit = null; failure = null; }
+      if (ev.type === 'step.started') { stoppedAt = ev.step_id; gate = null; next = null; }
+      else if (ev.type === 'step.transition' && done.has(ev.from) && !failure) next = ['end', 'fail'].includes(ev.to) || ev.to === ev.from ? null : ev.to;
+      else if (ev.type === 'step.finished' && !ev.error) { done.add(ev.step_id); limit = null; failure = null; next = null; }
       else if (ev.type === 'step.finished') failure = ev.output?.error || null;
       else if (ev.type === 'approval.requested') gate = { id: ev.approval_id, step: ev.step_id || stoppedAt };
       else if (ev.type === 'approval.resolved') { gate = null; limit = null; }
@@ -162,7 +241,7 @@ module.exports = (ctx) => {
     }
     const provider = !limit && end?.status !== 'success' ? quotaLine(end?.error) || quotaLine(failure) : null;
     // an interrupted run has no summary: its time is its events' span, not the time since it started
-    return { stoppedAt: gate?.step || stoppedAt, gate, limit: limit || provider, providerLimit: !!provider, done, spanMs: ts.length ? Math.max(...ts) - Math.min(...ts) : 0 };
+    return { stoppedAt: gate?.step || next || stoppedAt, gate, limit: limit || provider, providerLimit: !!provider, done, spanMs: ts.length ? Math.max(...ts) - Math.min(...ts) : 0 };
   }
 
   const money = (n) => `US$${(Number(n) || 0).toFixed(2)}`;
@@ -330,10 +409,15 @@ module.exports = (ctx) => {
   // inputs (#799): the inputs that change, over the ones the run recorded, only RESUME_INPUTS the
   // workflow declares. They apply to the new run and its workflow.started records them; the run
   // resumed from is only read.
-  function resumeRun({ runId, step, instruction, mock, confirmGate = null, images = [], inputs = null }, child = null) {
+  // #691 confirmed: the owner confirmed resuming a run already resumed by another, or whose change already landed
+  // (landedWork); without it the owner's channel (ask: true) answers { confirm, title, landed, runId } and starts
+  // nothing, and any other caller (automation) is refused with the same words. The resumed run gets `landed` (the
+  // merge its chain recorded), and ends well at its start when that commit is on the base (run/resume.js landedAlready).
+  function resumeRun({ runId, step, instruction, mock, confirmGate = null, images = [], inputs = null, confirmed, ask }, child = null) {
     const runDir = ctx.runFolder(runId);
-    if (ctx.runIsLive(path.basename(runDir))) throw new Error('The run is still active: wait for it to end (or stop it) before resuming it.');
-    if (ctx.runAlive(path.basename(runDir))) throw new Error(`Run ${path.basename(runDir)} is still running in another process (an app window or a terminal, #7): resume it once it has stopped, or stop it first.`);
+    refuseRunning(path.basename(runDir));
+    const landed = landedGate(path.basename(runDir), confirmed, ask);
+    if (landed.answer) return landed.answer;
     const spec = supervisor.resumeSpec(runDir, step);
     if (!spec.file) throw new Error('The run does not record its workflow file.');
     const wf = loadWorkflow(ctx.projectWorkflowFile(spec.projectId, spec.file));
@@ -356,7 +440,7 @@ module.exports = (ctx) => {
     return ctx.startWorkflowRun({
       file: spec.file, inputs: { ...spec.inputs, ...(inputs || {}) }, attachments: spec.attachments, mock: spec.mock || mock === true, projectId: spec.projectId, issues: spec.issues, agentOverrides,
       // orchestrator (#97): the resumed run stays on the orchestrator AI the run recorded
-      resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true } : {}) },
+      resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true } : {}), ...landed.seed },
       ...(notices.length ? { notices } : {}),
       ...(child ? { parent: child.parent, onFinished: child.onFinished, notices: child.notices, signal: child.signal, onSlotWait: child.onSlotWait } : {}),
     });

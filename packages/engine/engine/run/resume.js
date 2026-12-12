@@ -388,11 +388,30 @@ function sessionFromSnapshot(snap) {
 const methods = {
   // The start of a resumed run: it yields once first (#368: it may start at a gate, a run paused
   // there; its starter gets the new run's id before the gate opens, so it hears it asked again),
-  // then records the gate the owner confirmed (replayConfirmedGate).
+  // then records the gate the owner confirmed (replayConfirmedGate). #691: 'end' when the change already landed.
   async startResumed() {
-    if (!this.resume) return;
+    if (!this.resume) return null;
     await new Promise((resolve) => setImmediate(resolve));
+    if (await this.landedAlready()) return 'end';
     this.replayConfirmedGate();
+    return null;
+  },
+
+  // #691: a resumed run whose change is already on the base (resume.landed, the local merge an earlier attempt or a
+  // run that resumed it recorded, service/areas/resume.js landedMerge) has nothing left to do: it says so and ends
+  // well, instead of redoing the work on a branch that is gone and failing at a supervisor's gate.
+  async landedAlready() {
+    const landed = this.resume?.landed;
+    const wt = this.worktree;
+    if (!landed?.commit || !wt?.repo || !wt.base) return false;
+    const refs = [`refs/heads/${wt.base}`, `refs/remotes/origin/${wt.base}`];
+    let on = false;
+    for (const ref of refs) on = on || (await tryGit(['merge-base', '--is-ancestor', landed.commit, ref], wt.repo)) !== null;
+    if (!on) return false;
+    const by = landed.runId && landed.runId !== this.resume.runId ? ` (merged by run ${landed.runId})` : '';
+    const message = `The change of run ${this.resume.runId} is already on ${wt.base} as ${String(landed.commit).slice(0, 7)}${by}: nothing is left to do, the run ends here.`;
+    this.emitEvent('log', { level: 'info', kind: 'already_landed', commit: landed.commit, base: wt.base, message });
+    return true;
   },
 
   // Stops the run (WorkflowRun#start ends it). #651: `restart` (the engine stopping in order: a restart, an update,

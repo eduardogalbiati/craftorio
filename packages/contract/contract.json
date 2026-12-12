@@ -1,5 +1,5 @@
 {
- "hash": "bddb6c1d6d6d",
+ "hash": "b9bda625e075",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -18474,7 +18474,8 @@
     "mock",
     "confirmGate",
     "images",
-    "inputs"
+    "inputs",
+    "confirmed"
    ],
    "schema": {
     "params": {
@@ -18558,6 +18559,12 @@
          "type": "null"
         }
        ]
+      },
+      "confirmed": {
+       "type": [
+        "boolean",
+        "null"
+       ]
       }
      },
      "required": [
@@ -18577,14 +18584,24 @@
       },
       "runDir": {
        "type": "string"
+      },
+      "confirm": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "landed": {
+       "type": "object"
       }
      },
      "required": [
       "runId"
-     ]
+     ],
+     "description": "A resumed run { runId, runDir }, or the question { confirm, title, landed, runId } when another run resumed it already or its change is already on the base (resume again with confirmed: true)."
     }
    },
-   "hash": "837ba7ee3f28f804"
+   "hash": "87e7cecf3dcc2612"
   },
   {
    "channel": "runs:resumeOptions",

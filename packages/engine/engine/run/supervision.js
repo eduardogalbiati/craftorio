@@ -30,6 +30,7 @@ const {
 } = require('../gate-summary');
 const { isLooping } = require('./load');
 const { DENIAL_WARN } = require('./turns');
+const { currentBranch } = require('../git-exec');
 
 // Stall signals of an agent step (orchestrator.supervisor.stall, 0 = off): the same decision this many
 // visits in a row, and a visit this many times longer than the step's usual one (its earlier visits in
@@ -428,7 +429,7 @@ const methods = {
         options: [
           { id: 'continue', consequence: I18n.t('engine.step_stuck_continue_help', { step: next }) },
           { id: 'retry', consequence: I18n.t('engine.step_stuck_retry_help', { step: step.id }) },
-          { id: 'stop', consequence: I18n.t('engine.gate_stop_help') },
+          { id: 'stop', consequence: await this.stopConsequence() },
         ],
         ...(d.user_action ? { before: d.user_action } : {}),
         details: [d.explanation, ...signals.map((s) => `${s.step || step.id}: ${s.kind}: ${s.detail}`)].filter(Boolean),
@@ -640,10 +641,19 @@ const methods = {
     return { goto: step.id, decision: { action: 'retry', explanation: e.message } };
   },
 
+  // #691: a gate's "stop" consequence: the branch keeps the work to resume only while the run's worktree is on one
+  // (a resume whose branch is gone came back on a detached HEAD); a run without a worktree is said as before
+  async stopConsequence() {
+    const dir = this.worktree?.dir;
+    if (!dir) return I18n.t('engine.gate_stop_help');
+    return I18n.t((await currentBranch(dir)) ? 'engine.gate_stop_help' : 'engine.gate_stop_help_no_branch');
+  },
+
   // #380: when the supervisor says a retry would fail the same way and names an allowed step to
   // resume from (`goto`), the gate offers that instead of Retry. Only the person answers it.
   async supervisorAsksHuman(step, decision, retry, allowed = []) {
     const forward = decision.retry_would_fail && allowed.includes(decision.goto) && decision.goto !== step.id ? decision.goto : null;
+    const stopHelp = await this.stopConsequence();
     const { answer, feedback } = await this.requestApproval({
       id: step.id, raw: true,
       message: `The step "${step.id}" failed and the supervisor needs you.\n\n${decision.explanation}${decision.instruction ? `\n\nSuggested instruction for a new attempt:\n${decision.instruction}` : ''}`,
@@ -661,7 +671,7 @@ const methods = {
           forward
             ? { id: 'resume', consequence: I18n.t('engine.step_failed_resume_help', { step: forward }) }
             : { id: 'retry', consequence: I18n.t('engine.step_failed_retry_help', { step: step.id }) },
-          { id: 'stop', consequence: I18n.t('engine.gate_stop_help') },
+          { id: 'stop', consequence: stopHelp },
         ],
         details: [decision.explanation, decision.instruction].filter(Boolean),
       },

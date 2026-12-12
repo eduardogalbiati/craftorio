@@ -472,8 +472,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     try {
       await this.setupWorktree();
       current = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
-      await this.startResumed();
-      if (await this.checkIssueContract?.() === 'stop') current = 'end'; // #609 the issue's design is a precondition
+      if (await this.startResumed() === 'end') current = 'end'; // #691 a resumed run whose change already landed
+      else if (await this.checkIssueContract?.() === 'stop') current = 'end'; // #609 the issue's design is a precondition
       while (current !== 'end') {
         if (current === 'fail') throw new Error('Workflow routed to "fail" (retry limit reached).');
         if (++guard > 500) throw new Error('Limit of 500 transitions reached.');
