@@ -18,7 +18,8 @@ Feature: New project import › the questions: alone or in a team, the test envi
     Then the import recommends "In a team", already marked, and says why
     When I go on with the answer already marked in the import
     Then the new project import is open on its "test_environment" screen
-    When I filter the project's branches by "mai" in the import and choose "main"
+    When I mark "Yes" in the import
+    And I filter the project's branches by "mai" in the import and choose "main"
     Then the import warns about the branch "main", and lets me go on
     When I filter the project's branches by "homo" in the import and choose "homolog"
     Then the import warns about the branch "homolog", and lets me go on

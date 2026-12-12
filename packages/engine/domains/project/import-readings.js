@@ -175,7 +175,7 @@ async function readCi(/** @type {string} */ folder, /** @type {ReadOptions} */ {
   if (!repo) return out;
   const branch = roles?.release || roles?.defaultBranch;
   const [release, releases, platform] = await Promise.all([
-    once('release', folder, () => analyzeReleaseProcess(folder)),
+    once('release', folder, () => analyzeReleaseProcess(folder, { requireCandidatePractice: true })),
     releaseBranchesOf(folder),
     branch && deployments ? deployments(branch).catch(() => null) : null,
   ]);

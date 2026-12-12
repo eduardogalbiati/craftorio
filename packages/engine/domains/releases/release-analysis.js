@@ -5,9 +5,9 @@
 // its CHANGELOG. Read-only and offline: only the files and the local git tags are read, never the platform, and
 // nothing in the folder is written. Each finding carries a suggested change the owner may Apply, which files an issue
 // of type ci (packages/engine/service/areas/releases.js applyReleaseSuggestion); nothing is applied here.
-//   analyzeReleaseProcess(folder, { tags })  → { flow, pieces, findings }; `tags` the tag names (read from the folder's
-//                                       git repository when omitted, [] outside one). An explicit release schedule
-//                                       takes priority, then repeated candidates, per-merge releases, tags on a
+//   analyzeReleaseProcess(folder, { tags, requireCandidatePractice }) → { flow, pieces, findings }; `tags` the tag names
+//                                       (read from the folder when omitted, [] outside git). An explicit release schedule
+//                                       takes priority, then candidates, per-merge releases, tags on a
 //                                       schedule, tag-triggered CI and manual releases.
 //                                       pieces: { ci: github|gitlab|null, ciOnTag, versioning, changelog, signing,
 //                                       tagger: tool (semantic-release, release-please) | ci (a job publishing on push
@@ -16,8 +16,9 @@
 //                                       no-changelog | no-tag-build (no tag job, no CI publish, no release tool) |
 //                                       prerelease-latest | versions-out-of-sync.
 //                                       #581 pieces.schedule (a release job on a schedule) and pieces.releaseCandidates
-//                                       (repeated -rc.N tags followed by a stable tag), both true for a train with
-//                                       candidates; publishes: [{ file, line,
+//                                       (-rc.N tags), both true for a train with candidates. The import questions set
+//                                       requireCandidatePractice to look for repeated candidates and a final release.
+//                                       publishes: [{ file, line,
 //                                       text, branch }] each CI line that goes to the clients on push to the production
 //                                       branch (publishing a package or a release, docker push, rsync / scp, a deploy
 //                                       command or step, a production environment; a docker build alone is not), the
@@ -262,9 +263,9 @@ function finding(id, detail = '') {
 /**
  * The project's release process, read from its files.
  * @param {string} folder
- * @param {{ tags?: Array<string | { tag: string, date?: string | null }> }} [opts]
+ * @param {{ tags?: Array<string | { tag: string, date?: string | null }>, requireCandidatePractice?: boolean }} [opts]
  */
-async function analyzeReleaseProcess(folder, { tags } = {}) {
+async function analyzeReleaseProcess(folder, { tags, requireCandidatePractice = false } = {}) {
   const read = Array.isArray(tags) ? tags.map((t) => (typeof t === 'string' ? { tag: t, date: null } : t)) : await readTags(folder, git);
   const names = read.map((t) => String(t.tag));
   const pkg = readJson(path.join(folder, 'package.json'));
@@ -279,12 +280,7 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
   // a CI job that publishes on push to main or on a schedule builds the release without a tag trigger
   const ciPublishes = ci.some((c) => c.mainPublish || c.schedule);
   const candidates = read.filter((t) => RC_TAG.test(t.tag));
-  const stable = new Map(read.filter((t) => STABLE_TAG.test(t.tag)).map((t) => [t.tag, t.date]));
-  const hasRc = candidates.length >= 2 && candidates.some((t) => {
-    const final = t.tag.replace(RC_TAG, '');
-    const date = stable.get(final);
-    return stable.has(final) && (!date || !t.date || Date.parse(t.date) <= Date.parse(date));
-  });
+  const hasRc = requireCandidatePractice ? candidatePractice(read, candidates) : candidates.length > 0;
   const changelogFile = CHANGELOG_FILES.find((f) => exists(path.join(folder, f))) || null;
   const pieces = {
     ci: gh ? github.id : gl ? gitlab.id : null,
@@ -307,11 +303,22 @@ async function analyzeReleaseProcess(folder, { tags } = {}) {
   return { flow, pieces, findings, publishes: ci.flatMap((c) => c.publishes) };
 }
 
+/** Repeated candidates with evidence that at least one was followed by its stable release. */
+function candidatePractice(tags, candidates) {
+  if (candidates.length < 2) return false;
+  const stable = new Map(tags.filter((t) => STABLE_TAG.test(t.tag)).map((t) => [t.tag, t.date]));
+  return candidates.some(({ tag, date }) => {
+    const final = tag.replace(RC_TAG, '');
+    const released = stable.get(final);
+    return stable.has(final) && (!released || !date || Date.parse(date) <= Date.parse(released));
+  });
+}
+
 /** A release tool that tags and publishes by itself (no tag-triggered job needed). */
 const toolTags = (versioning) => versioning === 'semantic-release' || versioning === 'release-please';
 
 /**
- * #605 / #718: how versions are cut. A scheduled job wins, then repeated candidates, each change (a release tool or a
+ * #605 / #718: how versions are cut. A scheduled job wins, then candidates, each change (a release tool or a
  * version cut on push to production), stable tags on a fixed weekday, CI on tags, and other stable tags.
  * @param {{ hasRc: boolean, tool: boolean, mainCuts: boolean, scheduled: boolean, ciOnTag: boolean, tags: Array<{ tag: string, date?: string | null }> }} facts
  */
