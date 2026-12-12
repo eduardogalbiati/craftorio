@@ -5920,6 +5920,7 @@
   "oracle_review.no_tasks": "A execução {run} de {issue} terminou: a issue não tem lista de tarefas para revisar.",
   "oracle_review.simulated": "Execução {run} de {issue}: revisão simulada, nenhum modelo foi chamado ({total} tarefas a comparar).",
   "oracle_review.unknown": "Execução {run} de {issue}: a revisão não conseguiu dizer se {count} de {total} tarefas estão feitas: {tasks}.",
+  "oracle_review.unread": "A execução {run} de {issue} terminou: não foi possível ler {which}: {reason}.",
   "oracle_wake.agent_interrupted": "Execução {run}: um agente foi interrompido.",
   "oracle_wake.agent_interrupted_at": "Execução {run}: um agente foi interrompido em {step}.",
   "oracle_wake.run_elsewhere": "A execução {run} está em andamento em outro processo do app.",
