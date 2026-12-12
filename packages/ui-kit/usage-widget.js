@@ -134,8 +134,8 @@ function renderUsageWidget() {
   const m = u.totals?.month || {};
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
-  $('#usage-widget-text').textContent = costInTokens() ? t('usage_widget.tok_figure', { figure: I18n.formatTokens(ioTok(m.tokens)) })
-    : t('usage_widget.total_tok_costusd', { total: fmtTok(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox) });
+  $('#usage-widget-text').textContent = costInTokens() ? fmtTokCost(ioTok(m.tokens))
+    : t('usage_widget.tokens_cost', { total: I18n.formatTokens(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox) });
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
   const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };
@@ -156,7 +156,11 @@ function renderSpending(sp) {
   el.classList.toggle('hidden', !show);
   if (!show) return;
   const pct = capShare(p);
-  el.textContent = sp.text;
+  const tokensOnly = p.limitTokens && !p.limitUsd;
+  const spent = tokensOnly ? fmtTokCost(p.spentTokens) : fmtUsd(p.spentUsd, p.estimated);
+  const limit = tokensOnly ? fmtTokCost(p.limitTokens) : p.limitUsd ? fmtUsd(p.limitUsd) : '';
+  const amount = limit ? spent + ' / ' + limit : spent;
+  el.textContent = t(p === sp.night ? 'usage_widget.amount_tonight' : 'usage_widget.amount_today', { amount });
   el.className = `u-today mono${pct >= 1 ? ' st-over' : pct >= 0.8 ? ' st-warn' : ''}`;
   const night = p === sp.night;
   const raised = p.raised ? t('usage_widget.raised_for_this_period') : '';
