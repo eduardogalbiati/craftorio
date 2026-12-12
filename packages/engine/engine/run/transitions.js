@@ -382,6 +382,8 @@ const methods = {
     // #810: merge_options, the merge choices of the card (the service's probe adds them: run-pr.js mergeOptions)
     // #811: head (the PR's head commit) and requests (what the PR asks for, the card's "Ask for a fix")
     for (const k of ['ci', 'review', 'conflicts', 'comments', 'result', 'merge_options', 'head', 'requests']) if (r[k]) card[k] = r[k];
+    // #692: while GitHub computes the mergeability the read has no conflict line: the card keeps its last one
+    if (r.mergeability) card.mergeability = r.mergeability; else delete card.mergeability;
     if (r.state === 'merged' || r.state === 'closed') { delete card.merge_options; delete card.requests; }
     // #613: a version's pull request: the card says it waits for the team's approval (shared/pr-card.js title)
     if (this.ctx.release?.waiting) card.release = true;
