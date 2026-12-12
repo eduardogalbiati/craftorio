@@ -5,15 +5,22 @@
 // no model, no clock; the rules are data (import-rules-data.js), the texts the interface catalogs' (I18n.t, in `lang`
 // or the current language), the tests fact as onboarding-model.js reads it (noTests: a `tests: null` with no test
 // command is no tests).
-// - questions: [{ id, asked, options?, setting? }] in the order they are asked; FACTS: { <fact>: [values] };
-// - recommend(facts, answers, lang?) → { <id>: { option, reason, hidden, asked, options?, unavailable?, discouraged? } }:
+// - questions: [{ id, asked, options?, setting? }] in the order they are asked (#720: asked is true for every one);
+//   FACTS: { <fact>: [values] };
+// - recommend(facts, answers, lang?, { corrected }?) → { <id>: { option, reason, hidden, asked, proof, corrected?,
+//   options?, unavailable?, discouraged? } }: asked is true for every question that is not hidden (#720: no fact skips
+//   one); proof the facts that prove the option (the winning rule's, else the question's `proof`, the known ones);
+//   corrected: the facts the person corrected in "What I understood": when one of them decided the option (read by the
+//   winning rule or a rule before it), the reason is FROM_CORRECTION's ("You corrected…"), never the reading's own, and
+//   corrected is true (#720, map N33); a reason may state the reading's proof (publications, provider: the platform's
+//   deployments);
 //   always one option per question, with no facts too; options are all the question's options, unavailable the ones
 //   that do not exist for this project (an option's `appear`, a rule's `unavailable`), discouraged { <option>: one
 //   sentence } the ones advised against (recommend, never lock); a hidden question keeps its recommended option,
 //   which later rules read, and the person's answer to it is ignored, as is an answer that is unavailable; facts may
 //   carry the names the texts show (repo, platform, n, file, testFile, previewFile, day, ciName, next; the branches
 //   from releaseBranch and baseBranch, {test} from `test` when given: a work branch the person picked, production's too);
-// - view(facts, answers, lang?) → { <id>: { title, short?, name?, options: [{ id, icon?, label, line?, usualName?,
+// - view(facts, answers, lang?, { corrected }?) → { <id>: { title, short?, name?, options: [{ id, icon?, label, line?, usualName?,
 //   now? }], recommended: { id, reason } } }: the texts of each question, its variants applied, only the options
 //   that exist for the project (the question component's spec, ui-kit question.js);
 // - wayOfWorking(facts, answers, lang?) → the usual name of the way of working (regras.json `jeitos`);
@@ -160,7 +167,8 @@
         break;
       }
       const hidden = q.appear ? !matches(q.appear, f, effective) : false;
-      const asked = !!q.asked && !hidden && !(q.notAskedWhen || []).some((/** @type {any} */ w) => matches(w, f, effective));
+      // #720: every question that exists for the project is asked; no fact skips one
+      const asked = !!q.asked && !hidden;
       const unavailable = (q.options || [])
         .filter((/** @type {any} */ o) => (rule.unavailable || []).includes(o.id)
           || (!matches(o.appear, f, effective) && !o.appearAlso?.some((/** @type {any} */ w) => matches(w, f, effective))))
@@ -173,14 +181,36 @@
     return { steps, effective, names, team: data().teamOfChanges(effective.changes) };
   }
 
-  /** The recommendations of one walk, their texts in `lang`. */
-  function recsOf(/** @type {any} */ w, /** @type {Record<string, any>} */ f, /** @type {string} */ lang) {
+  /** The facts a rule reads: its `when`'s (not the answers) and the one it copies. */
+  const factsReadBy = (/** @type {any} */ rule) => [
+    ...Object.keys(rule.when || {}).filter((k) => !k.startsWith('@')),
+    ...(rule.fromFact ? [rule.fromFact] : []),
+  ];
+
+  /**
+   * #720: what proves a step's recommendation: the facts its winning rule reads, else the question's `proof` ones, the
+   * known ones only; and whether a fact the person corrected decided it (read by the winning rule or by one before it,
+   * which did not hold because of it).
+   * @param {any} s a step of walk @param {Record<string, any>} f @param {string[]} corrected
+   */
+  function proofOf(s, f, corrected) {
+    const own = factsReadBy(s.rule).filter((k) => known(f[k]));
+    const proof = [...new Set(own.length ? own : (s.q.proof || []).filter((/** @type {string} */ k) => known(f[k])))];
+    const upTo = s.q.recommend.slice(0, s.q.recommend.indexOf(s.rule) + 1).flatMap(factsReadBy);
+    return { proof, corrected: upTo.some((k) => corrected.includes(k)) };
+  }
+
+  /** The recommendations of one walk, their texts in `lang`. @param {string[]} [corrected] the facts the person corrected */
+  function recsOf(/** @type {any} */ w, /** @type {Record<string, any>} */ f, /** @type {string} */ lang, corrected = []) {
     /** @type {Record<string, any>} */
     const out = {};
     for (const [id, s] of Object.entries(w.steps)) {
       const names = { ...w.names, value: s.option };
+      const why = proofOf(s, f, corrected);
+      const reason = why.corrected ? say(data().FROM_CORRECTION, names, w.team, lang) : reasonOf(s.rule, names, w.team, lang);
       /** @type {any} */
-      const rec = { option: s.option, reason: reasonOf(s.rule, names, w.team, lang), hidden: s.hidden, asked: s.asked };
+      const rec = { option: s.option, reason, hidden: s.hidden, asked: s.asked, proof: why.proof };
+      if (why.corrected) rec.corrected = true;
       if (s.q.options) rec.options = idsOf(s.q);
       if (s.unavailable.length) rec.unavailable = s.unavailable.slice();
       for (const d of s.q.discouraged || []) {
@@ -192,7 +222,7 @@
     return out;
   }
 
-  /** @typedef {(facts?: Record<string, any>, answers?: Record<string, any>, lang?: string) => any} Reading */
+  /** @typedef {(facts?: Record<string, any>, answers?: Record<string, any>, lang?: string, opts?: { corrected?: string[] }) => any} Reading */
 
   /** The normalized facts and the walk over them with the answers. */
   function walkFrom(/** @type {Record<string, any> | undefined} */ facts, /** @type {Record<string, any> | undefined} */ answers) {
@@ -201,9 +231,9 @@
   }
 
   /** @type {Reading} */
-  const recommend = (facts, answers, lang) => {
+  const recommend = (facts, answers, lang, opts) => {
     const { f, w } = walkFrom(facts, answers);
-    return recsOf(w, f, /** @type {string} */ (lang));
+    return recsOf(w, f, /** @type {string} */ (lang), opts?.corrected);
   };
 
   /** A question's or an option's texts, the first of its variants that holds applied (regras.json `com`). */
@@ -226,10 +256,10 @@
   }
 
   /** @type {Reading} */
-  const view = (facts, answers, lang) => {
+  const view = (facts, answers, lang, opts) => {
     const { f, w } = walkFrom(facts, answers);
     const l = /** @type {string} */ (lang);
-    const recs = recsOf(w, f, l);
+    const recs = recsOf(w, f, l, opts?.corrected);
     /** @type {Record<string, any>} */
     const out = {};
     for (const [id, s] of Object.entries(w.steps)) {
@@ -322,8 +352,8 @@
 
   /**
    * #599: what a question's rules read → { facts, answers } (Sets: the facts, the earlier questions' ids): appear,
-   * notAskedWhen, the options' appear, recommend's when, fromFact and fromAnswer, discouraged; `texts` adds what its
-   * texts' variants read (the question's and the options').
+   * the options' appear, recommend's when, fromFact and fromAnswer, discouraged; `texts` adds what its texts'
+   * variants read (the question's and the options').
    * @param {any} q
    * @param {{ texts?: boolean }} [opts]
    */
@@ -334,7 +364,6 @@
       for (const key of Object.keys(when || {})) (key.startsWith('@') ? answers.add(key.slice(1)) : facts.add(key));
     };
     scan(q.appear);
-    for (const x of q.notAskedWhen || []) scan(x);
     for (const o of q.options || []) {
       scan(o.appear);
       for (const w of o.appearAlso || []) scan(w);

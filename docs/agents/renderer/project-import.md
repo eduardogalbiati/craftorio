@@ -1,7 +1,7 @@
 # The full-screen project import
 
-The one way a project enters Craftorio (#606, #607): choosing it, the reading, what was understood, the four questions,
-"All right?" and Activate. It took the place of the old New project dialog (`project-wizard*.js`, #629) for everybody,
+The one way a project enters Craftorio (#606, #607): choosing it, the reading, what was understood, every question of
+the rules (#720), the end and Activate. It took the place of the old New project dialog (`project-wizard*.js`, #629) for everybody,
 from every door; there is no switch any more.
 
 ## Where it lives
@@ -9,8 +9,8 @@ from every door; there is no switch any more.
 - **Files** (`fronts/build/views/projects/`): `project-import.js` (`window.ProjectImport = { open({ projectId?,
   questions? }), close, isOpen, projectId }`, the `openProjectWizard` action), its markup in `project-import-screens.js`,
   the questions in `project-import-questions.js` (the kit's `Question` component, `packages/ui-kit/question.js`, #591),
-  the answers and what they recommend in `project-import-answers.js` (`packages/shared/import-rules.js`, #595), "All
-  right?" in `project-import-summary.js`, with `project-import-docs.js`, `-workflows.js`, `-costs.js` and the drawings of
+  the answers and what they recommend in `project-import-answers.js` (`packages/shared/import-rules.js`, #595), the
+  end in `project-import-summary.js`, with `project-import-docs.js`, `-workflows.js`, `-costs.js` and the drawings of
   "How it works" in `project-import-diagrams.js`; the parts kept from the old dialog: `-repos.js`, `-folder.js`,
   `-new-folder.js`, `-terminal.js` and the progress tray `-tray.js`. Layout: `project-import.css` (measures from
   craftorio-docs `assets/issues/project-import/layout.md`). Shared rules (steps, jobs, fork, job failure) live in
@@ -23,7 +23,7 @@ from every door; there is no switch any more.
 
 - The root `#project-import` (`data-testid="project-import"`) takes the whole window: not a dialog, `data-screen` =
   `choose | folder | reading | understood | <question> | summary`, one `h1` that takes the focus, Escape does not close
-  it; `import-back` goes one screen back (from a question reached by Change, back to "All right?"), `import-later`
+  it; `import-back` goes one screen back (from a question reached from the end, back to the end), `import-later`
   (from the reading on) closes it while the import goes on in the progress tray.
 - choose: provider pills (`import-provider-github` first), `#import-repo-filter` (a pasted address keeps that repository),
   `import-repo` (`data-taken="true"` when already in Craftorio), `#import-url` + `import-url-continue`, `import-use-folder`,
@@ -31,23 +31,31 @@ from every door; there is no switch any more.
 - folder: `#import-folder-path`, `import-folder-state` `data-state` git | no-git | missing (missing cannot continue).
 - reading: `import-oracle`, one `import-fact` per fact of a #599 reading `done`, `import-reading-progress`,
   `import-clone-progress` with `import-terminal`, `import-fork`, `import-push-warning` + `import-switch-ssh`, `import-no-ai`.
-- understood: `import-understood-line` with `import-correct` → `import-correct-input`; corrections saved as
+- understood (#720): short sentences in the interface language, in two blocks, "The project" and "The team"; repeated
+  facts merged, internal facts (`INTERNAL_FACTS`) left out, no raw key nor English value in pt-BR. Each sentence is an
+  `import-understood-line` with `import-correct` → `import-correct-input`; corrections saved as
   `saveOnboardingWizard({ step, picks: { corrections } })`; `import-confirm` opens the first question.
-- the questions (`changes`, `test_environment` or, for a project that is not online, `delivery`, `when_release`,
-  `ai_merge`, as `ImportRules.recommend` asks them): the recommended option marked with its reason, the Oracle's ready
-  answers and the typed question (`askOracleQuestion`, #602); one click goes on when the person agrees. The test branch
-  is picked in its card from the project's `branchList` (engine `projectInputHints`), an idle branch or production's
-  warned about and allowed. Only what differs from the recommendation is kept (`picks.answers`).
-- summary ("All right?"): `import-summary-line[data-key]` for every other choice, each with `import-summary-value`,
-  `-reason` and `-change` (the same cards; `data-changed` and its note when an answer changed it), the line
-  `tests_where` (this computer, or the pull request when the project works with pull requests and its CI runs on
-  them, #614), the kind, the language, the commands, the documents, the workflow of each kind of issue
-  (`import-workflow[data-type]`), what the paid analyses may cost (`import-summary-cost`), then `import-activate`.
-  The language is read from the files. Sensitive paths appear in `ask_first` and in the summary (#723).
-  The project record keeps the marked paths in `sensitivePaths`. A run asks the owner before starting
-  any work when this list is set. Leaving the paths unmarked clears the list.
+- the questions (#720): every item of `packages/shared/import-rules-data.js` is asked on its own screen, in the rules'
+  order: `tasks`, `source` (only a folder with an address of its own), `changes`, `test_environment`, `delivery`,
+  `production_branch`, `work_branch`, `when_release`, `promote`, `release_candidate`, `release`, `publisher`,
+  `test_order`, `ask_first`, `push`, `ai_merge`, then `tests_where` (this computer, or the pull request when the
+  project works with pull requests and its CI runs on them, #614). No fact hides a question (`notAskedWhen` is gone):
+  a wrong reading is corrected by the answer. Each screen is the approved question card (icon, "Recommended", "How it
+  works", the Oracle beside it, "Use the recommended"). The recommended option comes from `ImportRules.recommend`, its
+  proof from the reading (what was seen and how many times, e.g. 37 publications from main), or from the manifest, or
+  from the person's own correction on "What I understood" (then it says so, never "That is what I read"); with no
+  evidence it is the rules' default and says so. The Oracle's ready answers and the typed question
+  (`askOracleQuestion`, #602) receive that proof. One click goes on when the person agrees. The branches
+  (`production_branch`, `work_branch`, the test branch) are picked in their card from the project's `branchList`
+  (engine `projectInputHints`), an idle branch or production's warned about and allowed. Only what differs from the
+  recommendation is kept (`picks.answers`). Sensitive paths are marked in `ask_first` (#723); the project record keeps
+  them in `sensitivePaths`, and a run asks the owner before starting any work when this list is set.
+- the end (`summary`, #720): no review of the answers ("All right?" is gone; commands, kind, documents and workflows are
+  edited in Project settings). It says everything was answered, or lists each question left unseen as an
+  `import-unanswered` button that opens it, then the warnings, what the paid analyses may cost
+  (`import-summary-cost`) and `import-activate`.
 - Activate saves the settings (`updateProject`), then `finishOnboarding` makes the project active (#599) and its page
-  opens with the Next steps card (#629). A failure stays on "All right?" with its reason and Activate again. Once active,
+  opens with the Next steps card (#629). A failure stays on the end with its reason and Activate again. Once active,
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
   in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
   rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
@@ -70,7 +78,8 @@ from every door; there is no switch any more.
   eight-second budget and checks the status of at most 100 GitHub records. A partial count is labeled as a sample.
   A separate, five-second fallback uses successful Vercel or Netlify checks for production and PR checks or
   preview comments for previews. Each fallback runs when its environment lacks confirmed deployment evidence.
-  The absence of versions and a production deployment alone leaves the publishing question open.
+  The publishing question is always asked (#720); with no versions and no production deployment its recommendation
+  says nothing was seen.
 
 ## What left with the old dialog (#607)
 

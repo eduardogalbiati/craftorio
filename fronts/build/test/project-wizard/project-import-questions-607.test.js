@@ -9,10 +9,9 @@
 //   person's earlier answer, already marked; saved at each change as picks.answers (saveOnboardingWizard);
 // - the branch is picked in the marked card of test_environment (question-pick) from projectInputHints' branchList
 //   [{ name, lastCommitAt }]; question-warning warns, never blocks;
-// - "All right?": import-summary-line data-key, with import-summary-value, import-summary-reason, import-summary-change;
-//   data-changed="true" on a line another answer changed; import-summary-cost; import-activate;
-// - in place on a line, after Change: import-choice data-value (kind, docs), import-summary-input + import-summary-done
-//   (test_command, check_command), import-workflow data-type selects (workflows);
+// - #720: every question of the rules is asked (no line filled in silently), tests_where after ai_merge; the end
+//   (data-screen summary) has no "All right?" review: import-unanswered per question left, import-summary-cost,
+//   import-activate;
 // - Activate: api.updateProject (the record's keys), then api.finishOnboarding, then the project's page with Next steps.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,40 +24,43 @@ const { ALONE, DEVELOP, STAGE, TEAM } = P;
 
 // the approved examples (regras.json `exemplos`) that end in different settings: the facts, the questions asked and
 // what the project's record gets when the person agrees with everything (values by hand, import-rules-examples-595.test.js)
+// #720: every question of the rules is asked (the branches, the releases, the order of the tests, the push too), and
+// where the tests run follows ai_merge when the pull requests have a CI
+const BRANCHES = ['production_branch', 'work_branch'];
 const EXAMPLES = [
   {
     name: 'one person, nothing published, no tests', facts: ALONE,
-    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release_candidate', 'release', 'test_order', 'push', 'ai_merge'],
     saved: { mode: 'local', base: 'main', production: 'main', aiMerges: false, push: 'no' },
   },
   {
     name: 'one person with a develop branch', facts: DEVELOP,
-    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release_candidate', 'release', 'test_order', 'push', 'ai_merge'],
     saved: { mode: 'local', base: 'develop', production: 'main', aiMerges: true, push: 'yes' },
   },
   {
     name: 'a team on main', facts: TEAM,
-    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release_candidate', 'release', 'publisher', 'test_order', 'ai_merge', 'tests_where'],
     saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: true, push: null },
   },
   {
     name: 'a team with a preview per pull request', facts: { ...TEAM, previews: 'yes', mainPublishes: 'customers', versions: 'per-merge', tagPublishes: 'no' },
-    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release', 'test_order', 'ai_merge', 'tests_where'],
     saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: true, push: null },
   },
   {
     name: 'a team whose stage branch updates a test environment', facts: STAGE,
-    asked: ['changes', 'test_environment', 'when_release', 'ask_first', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'ai_merge', 'tests_where'],
     saved: { mode: 'remote', base: 'stage', production: 'main', aiMerges: true, push: null },
   },
   {
     name: 'a team on Git Flow', facts: { ...TEAM, testBranch: 'yes', baseBranch: 'develop', releaseBranches: 'yes', mainPublishes: 'customers', rc: 'yes' },
-    asked: ['changes', 'test_environment', 'when_release', 'ai_merge'],
+    asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order', 'ai_merge', 'tests_where'],
     saved: { mode: 'remote', base: 'develop', production: 'main', aiMerges: true, push: null },
   },
   {
     name: 'a project of someone else, through a fork', facts: { ...TEAM, tests: 'unit+e2e', versions: 'milestone', rc: 'yes' }, access: { push: false },
-    asked: ['changes', 'ai_merge'],
+    asked: ['changes', ...BRANCHES, 'release', 'test_order', 'ai_merge', 'tests_where'],
     saved: { mode: 'fork', base: 'main', production: 'main', aiMerges: false, push: null },
   },
 ];
@@ -136,7 +138,6 @@ test('#607 the test branch is picked in its card, from the project\'s branches t
   assert.deepEqual(await P.pickBranch(page, 'homolog', 'homo'), ['homolog']);
   assert.match(P.plain(P.card(page, 'branch')), /homolog/);
   await P.agree(page);
-  assert.match(P.plain(P.line(page, 'test_environment')), /homolog/);
   await P.activate(page);
   assert.equal(P.savedPatch(page).runDefaults?.base_branch, 'homolog');
 });
@@ -147,9 +148,7 @@ test('#607 the picked branch is the one the later questions name', SLOW, async (
   P.onScreen(page, 'test_environment');
   await P.pickBranch(page, 'homolog');
   await P.answer(page);
-  P.onScreen(page, 'when_release');
-  await P.answer(page);
-  P.onScreen(page, 'ai_merge');
+  while (P.screen(page) !== 'ai_merge') await P.answer(page);
   const text = P.plain(P.root(page));
   assert.deepEqual([/homolog/.test(text), /develop/.test(text)], [true, false]);
 });
@@ -164,7 +163,7 @@ test('#607 a branch in use has no warning; one idle for months is warned about a
   await P.pickBranch(page, 'homolog');
   assert.match(warnings(page), /homolog.*7 months/);
   await P.answer(page);
-  P.onScreen(page, 'when_release');
+  P.onScreen(page, 'production_branch');
 });
 
 test('#607 the production branch picked as the test branch is warned about and allowed', SLOW, async () => {
@@ -174,17 +173,14 @@ test('#607 the production branch picked as the test branch is warned about and a
   await P.pickBranch(page, 'main');
   assert.match(warnings(page), /main/);
   await P.answer(page);
-  P.onScreen(page, 'when_release');
+  P.onScreen(page, 'production_branch');
 });
 
 // ---- recommend, never lock -----------------------------------------------------------------------------------------------
 
 test('#607 with no tests the AI may still always merge: one sentence says what it means, and it is saved', SLOW, async () => {
   const page = await P.toQuestions({ facts: ALONE });
-  await P.answer(page);
-  await P.answer(page);
-  await P.answer(page);
-  P.onScreen(page, 'ai_merge');
+  while (P.screen(page) !== 'ai_merge') await P.answer(page);
   assert.equal(P.marked(page), 'see_first');
   await P.mark(page, 'always');
   const said = P.plain(P.root(page)).split('With no tests, nobody notices if something breaks, but for a proof of concept that is fine.').length - 1;
@@ -243,152 +239,45 @@ test('#607 the Oracle failing to answer does not stop the question', SLOW, async
   P.onScreen(page, 'test_environment');
 });
 
-// ---- "All right?" ---------------------------------------------------------------------------------------------------------------
+// ---- where the tests run (#720: a question after ai_merge, no more a line of "All right?") ----------------------------------
 
-test('#607 "All right?" lists the answers and every other choice filled in, none that the project does not have', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  const keys = P.lineKeys(page);
-  const expected = ['changes', 'test_environment', 'when_release', 'ai_merge', 'test_order', 'release_candidate', 'publisher', 'tests_where', 'kind', 'language', 'test_command', 'check_command', 'docs', 'workflows'];
-  assert.deepEqual(expected.filter((k) => !keys.includes(k)), [], `missing lines (shown: ${keys.join(', ')})`);
-  assert.deepEqual(['delivery', 'push', 'promote', 'ask_first', 'source'].filter((k) => keys.includes(k)), [], 'lines of questions that do not exist for this project');
-});
+const until = async (page, id) => { while (P.screen(page) !== id && P.screen(page) !== 'summary') await P.answer(page); P.onScreen(page, id); };
 
-test('#607 each filled line says its value, its reason and can be changed', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  const empty = ['test_order', 'release_candidate', 'publisher', 'tests_where'].flatMap((key) => ['import-summary-value', 'import-summary-reason', 'import-summary-change']
-    .filter((testid) => P.plain(P.within(P.line(page, key), testid)[0]) === '').map((testid) => `${key}: ${testid}`));
-  assert.deepEqual(empty, []);
-});
-
-test('#607 Change opens the same cards, and the answer comes back to "All right?"', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  await P.change(page, 'test_order');
-  P.onScreen(page, 'test_order');
-  assert.equal(P.marked(page), 'after');
-  await P.answer(page, 'before');
-  P.onScreen(page, 'summary');
-  assert.match(P.plain(P.line(page, 'test_order')), /before the code/i);
-});
-
-test('#607 what the change of an answer changed is shown on its line', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  assert.equal(P.parts(page, 'import-summary-line').filter((el) => el.getAttribute('data-changed') === 'true').length, 0, 'nothing changed yet');
-  await P.change(page, 'changes');
-  await P.answer(page, 'local');
-  P.onScreen(page, 'summary');
-  assert.equal(P.line(page, 'ai_merge')?.getAttribute('data-changed'), 'true');
-  assert.match(P.plain(P.line(page, 'ai_merge')), /Changed because now you work alone\./);
-});
-
-// ---- where the tests run -----------------------------------------------------------------------------------------------------------
-
-for (const [lang, title] of [['en', 'The tests run on this computer before the pull request'], ['pt-BR', 'Os testes rodam neste computador antes do pull request']]) {
-  test(`#607 where the tests run is a line of "All right?", filled in with this computer (${lang})`, SLOW, async () => {
-    const page = await P.toSummary({ facts: TEAM, lang });
-    assert.equal(P.plain(P.line(page, 'tests_where')).includes(title), true, `the line says "${title}": ${P.plain(P.line(page, 'tests_where'))}`);
+for (const lang of ['en', 'pt-BR']) {
+  test(`#607 where the tests run is asked after ai_merge, with this computer recommended (${lang})`, SLOW, async () => {
+    const page = await P.toQuestions({ facts: TEAM, lang });
+    await until(page, 'tests_where');
+    assert.equal(P.marked(page), 'local');
+    await P.agree(page);
     await P.activate(page);
     assert.notEqual(P.savedPatch(page).runDefaults?.tests_where, 'ci');
   });
 }
 
 test('#607 the tests left to the pull request are saved as tests_where ci', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  await P.change(page, 'tests_where');
-  P.onScreen(page, 'tests_where');
-  assert.equal(P.marked(page), 'local');
+  const page = await P.toQuestions({ facts: TEAM });
+  await until(page, 'tests_where');
   await P.answer(page, 'ci');
+  await P.agree(page);
   await P.activate(page);
   assert.equal(P.savedPatch(page).runDefaults?.tests_where, 'ci');
 });
 
 for (const [what, facts] of [['works with no pull request', { ...ALONE, tests: 'unit', ci: 'pr+release' }], ['has no CI on its pull requests', { ...TEAM, ci: 'release' }]]) {
-  test(`#607 a project that ${what} is not offered to leave the tests to the pull request`, SLOW, async () => {
-    const page = await P.toSummary({ facts });
-    assert.equal(P.lineKeys(page).length > 0, true, 'the other lines are there');
-    assert.equal(P.lineKeys(page).includes('tests_where'), false);
+  test(`#607 a project that ${what} is not asked to leave the tests to the pull request`, SLOW, async () => {
+    const page = await P.toQuestions({ facts });
+    const asked = await P.agree(page);
+    assert.equal(asked.includes('ai_merge'), true, 'the other questions are asked');
+    assert.equal(asked.includes('tests_where'), false);
   });
 }
 
-test('#607 the tests left to the pull request come back here once the person works alone', SLOW, async () => {
-  const page = await P.toSummary({ facts: TEAM });
-  await P.change(page, 'tests_where');
-  await P.answer(page, 'ci');
-  await P.change(page, 'changes');
+test('#607 a person who works alone is not asked where the tests run, and they run here', SLOW, async () => {
+  const page = await P.toQuestions({ facts: TEAM });
   await P.answer(page, 'local');
-  assert.equal(P.lineKeys(page).includes('tests_where'), false, 'the line leaves with the pull requests');
+  assert.equal((await P.agree(page)).includes('tests_where'), false);
   await P.activate(page);
   assert.notEqual(P.savedPatch(page).runDefaults?.tests_where, 'ci');
-});
-
-// ---- what today's import has and stays ----------------------------------------------------------------------------------------------
-
-test('#607 the kind found can be corrected and the documents kept on this machine', SLOW, async () => {
-  const page = await P.toSummary();
-  for (const [key, value] of [['kind', 'backend'], ['docs', 'local']]) {
-    await P.change(page, key);
-    const choice = P.within(P.line(page, key), 'import-choice').find((el) => el.getAttribute('data-value') === value);
-    await P.click(page, choice, `the choice "${value}" on the line "${key}"`);
-  }
-  await P.activate(page);
-  const patch = P.savedPatch(page);
-  assert.deepEqual([patch.kind, patch.docs], ['backend', { mode: 'local' }]);
-});
-
-test('#607 the commands found for the tests and the checks show, and a corrected one is saved', SLOW, async () => {
-  const page = await P.toSummary();
-  assert.match(P.plain(P.line(page, 'test_command')), /npm test/);
-  assert.match(P.plain(P.line(page, 'check_command')), /npm run lint/);
-  await P.change(page, 'test_command');
-  const field = P.within(P.line(page, 'test_command'), 'import-summary-input')[0];
-  assert.equal(!!field, true, 'a field to correct the command');
-  page.dom.type(field, 'npm run test:unit');
-  await P.press(page, 'import-summary-done');
-  await P.activate(page);
-  assert.equal(P.savedPatch(page).runDefaults?.test_command, 'npm run test:unit');
-});
-
-// Assumption (review of #607): a command the person empties is no command (the line's "none" reading,
-// command_none_why), not the one found coming back.
-test('#607 a command found and then emptied is saved as no command', SLOW, async () => {
-  const page = await P.toSummary();
-  await P.change(page, 'test_command');
-  const field = P.within(P.line(page, 'test_command'), 'import-summary-input')[0];
-  assert.equal(!!field, true, 'a field to correct the command');
-  page.dom.type(field, '');
-  await P.press(page, 'import-summary-done');
-  assert.doesNotMatch(P.plain(P.line(page, 'test_command')), /npm test/, 'the line no longer shows the command found');
-  await P.activate(page);
-  assert.equal(P.savedPatch(page).runDefaults?.test_command, '');
-});
-
-test('#607 the production branch line, opened, closes without changing the branch', SLOW, async () => {
-  const page = await P.toSummary({ facts: { ...TEAM, mainPublishes: 'customers' } });
-  await P.change(page, 'production_branch');
-  const done = P.within(P.line(page, 'production_branch'), 'import-summary-done')[0];
-  await P.click(page, done, 'Done on the line "production_branch"');
-  assert.equal(P.within(P.line(page, 'production_branch'), 'import-production-branch').length, 0, 'the line is closed');
-  assert.match(P.plain(P.line(page, 'production_branch')), /\bmain\b/);
-  await P.activate(page);
-  assert.equal(P.savedPatch(page).productionBranch, 'main');
-});
-
-test('#718 the production line says nothing goes live when the repository does not publish', SLOW, async () => {
-  const page = await P.toSummary();
-  assert.match(P.plain(P.line(page, 'production_branch')), /Nothing goes to production yet/);
-});
-
-test('#607 the workflow of a kind of issue can be changed and is saved for that kind', SLOW, async () => {
-  const page = await P.toSummary();
-  await P.change(page, 'workflows');
-  const select = P.within(P.line(page, 'workflows'), 'import-workflow').find((el) => el.getAttribute('data-type') === 'fix');
-  assert.equal(!!select, true, 'a select for the issues of type fix');
-  const refactor = Array.from(select.querySelectorAll('option')).map((o) => o.getAttribute('value')).find((v) => /^refactor(\.yaml)?$/.test(v || ''));
-  assert.equal(typeof refactor, 'string', 'the installed workflow refactor is offered');
-  select.value = refactor;
-  select.dispatchEvent(new page.dom.classes.Event('change', { bubbles: true }));
-  await P.settle(5);
-  await P.activate(page);
-  assert.equal(String(P.savedPatch(page).workflowKinds?.fix?.name).replace(/\.yaml$/, ''), 'refactor');
 });
 
 test('#607 a manifest that declares the way of working wins over what the history says', SLOW, async () => {
@@ -411,7 +300,7 @@ test('#717 an unrelated manifest error preserves the decision to disable automat
   P.onScreen(page, 'ai_merge');
   const marked = P.marked(page);
   const reason = balloon(page, 'reason');
-  await P.answer(page);
+  await P.agree(page);
   await P.activate(page);
   assert.deepEqual({
     marked,
@@ -424,16 +313,6 @@ test('#607 what the paid analyses may cost is said before anything is activated'
   const page = await P.toSummary();
   assert.match(P.plain(P.part(page, 'import-summary-cost')), /\d/);
   assert.equal(page.callsTo('finishOnboarding').length + page.callsTo('analyzeOnboarding').length, 0, 'nothing started');
-});
-
-test('#719 the optional build can be added to the checks, and the summary says when no tests run', SLOW, async () => {
-  const page = await P.toSummary({ facts: { ...ALONE, build_command: 'pnpm run build', tests_pass_empty: ['vitest run --passWithNoTests'] },
-    hints: { runDefaults: { test_command: 'pnpm test', check_command: 'pnpm run lint' } } });
-  assert.match(P.plain(P.line(page, 'tests')), /I found no tests.*pass without running tests/);
-  await P.click(page, P.part(page, 'import-add-build'), 'Include in checks');
-  assert.match(P.plain(P.line(page, 'check_command')), /pnpm run lint && pnpm run build/);
-  await P.activate(page);
-  assert.equal(P.savedPatch(page).runDefaults.check_command, 'pnpm run lint && pnpm run build');
 });
 
 test('#723 the invalid default workflow is explained and can be chosen during import', SLOW, async () => {
@@ -529,16 +408,13 @@ test('#607 Enter on the marked option goes on, with no mouse', SLOW, async () =>
   P.onScreen(page, 'test_environment');
 });
 
-test('#607 each question and "All right?" move the focus to their title', SLOW, async () => {
+test('#607 each question and the end move the focus to their title', SLOW, async () => {
   const page = await P.toQuestions();
   const focused = () => P.plain(page.document.activeElement);
   assert.equal(focused(), 'Do you work alone or in a team?');
-  await P.answer(page);
-  assert.equal(focused(), 'Do you have a test environment?');
-  await P.answer(page);
-  assert.equal(focused(), 'When do you publish?');
-  await P.answer(page);
-  assert.equal(focused(), 'May the AI merge by itself?');
-  await P.answer(page);
-  assert.equal(focused(), 'All right?');
+  while (P.screen(page) !== 'summary') {
+    assert.equal(focused(), P.plain(P.part(page, 'question-title')), `the focus on the title of ${P.screen(page)}`);
+    await P.answer(page);
+  }
+  assert.equal(focused(), 'Everything is answered');
 });

@@ -2,7 +2,7 @@
 // @ts-check
 // #606, #607: the project import (craftorio-docs assets/issues/project-import/: mockup.html, layout.md), the one way a
 // project enters Craftorio: choosing it, the reading while the person waits (the Oracle along, #599's facts as they are
-// read), "What I understood", the questions, "All right?" and the project active. window.ProjectImport = { close(), isOpen(),
+// read), "What I understood", every question (#720), the end and the project active. window.ProjectImport = { close(), isOpen(),
 // open({ projectId?, questions? }), projectId() }; the action openProjectWizard (actions.js) opens it for the kit (the header's project
 // menu, Home, the Start panel, the Setup's last step); projects.js for New project, a card's Continue and its questions.
 // - #project-import (data-testid="project-import"): a <section> named by its one h1 (#project-import-title) that takes
@@ -16,8 +16,8 @@
 //   finished project of that repository → "already a project"; else the reading.
 // - reading → understood: the engine's state (api.onOnboardingChanged); the fork offer and the push warning call FORK_CALLS.
 // - That's right (import-confirm) → the questions the rules ask of this project, in order (project-import-answers.js asked(),
-//   project-import-questions.js), each waiting only for what it needs; then "All right?" (project-import-summary.js). Change
-//   on one of its lines opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
+//   project-import-questions.js), each waiting only for what it needs; then the end (project-import-summary.js, #720: no
+//   review, only the questions left unanswered); one of those opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
 //   the project active, then opens its page with the Next steps card; a refusal stays here with its reason.
 // - An event of the engine never redraws a question or "All right?": what the person marked or typed stays.
 // - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types…) are
@@ -70,7 +70,7 @@
     const terminal = window.ProjectImportTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render() });
     const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
     const answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
-    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), redraw: () => render(), repos });
+    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), redraw: () => render(), repos, said: screens.said });
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
@@ -383,12 +383,13 @@
     afterScreen();
   }
 
-  // the answer of the question `id` was given: the next one, or back to "All right?"
+  // the answer of the question `id` was given: the next one (#720: every question, tests_where right after ai_merge when
+  // the tests can run on CI), else the end
   function goOn(/** @type {string} */ id) {
     if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
-    const order = window.ImportRules.questions.map((/** @type {any} */ q) => q.id);
-    const next = parts.answers.asked().find((/** @type {string} */ q) => order.indexOf(q) > order.indexOf(id));
-    go(next || 'summary');
+    const order = parts.answers.asked().flatMap((/** @type {string} */ q) => (q === 'ai_merge' && parts.answers.testsWhere() !== null ? [q, 'tests_where'] : [q]));
+    const at = order.indexOf(id);
+    go((at >= 0 && order[at + 1]) || 'summary');
   }
 
   // ---- starting the import ----------------------------------------------------------------------------------------

@@ -79,6 +79,11 @@
 .question-link:hover, .question-link[aria-expanded="true"] { color: var(--text); }
 .question-link:focus-visible, .question-pick:focus-visible, .question-quiet:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
 
+/* #720: the recommended card's proof, what the reading saw (or the person's correction), always shown */
+.question-proof { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.question-proof > svg { width: 12px; height: 12px; flex: none; align-self: center; }
+.question-proof code { color: var(--text); }
+
 /* inside the marked card only: the warning line and the optional field */
 .question-option:not([aria-checked="true"]) > :is(.question-warning,.question-field) { display: none; }
 .question-warning { display: flex; align-items: center; gap: 8px; color: var(--amber); font-size: 12px; line-height: 16px; }

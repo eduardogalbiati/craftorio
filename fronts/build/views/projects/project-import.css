@@ -54,6 +54,9 @@
 .project-import .pi-fact-label, .project-import .pi-line-label { flex: 0 0 160px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .project-import .pi-fact-value, .project-import .pi-line-value { flex: 1; min-width: 0; font-weight: 600; }
 .project-import .pi-understood.editing { border-color: var(--accent); }
+/* #720: "What I understood" in two blocks, the project and the team */
+.project-import .pi-understood-group { display: flex; flex-direction: column; gap: 8px; }
+.project-import .pi-group-title { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .project-import .pi-understood.editing .pi-inline { flex: 1; min-width: 240px; }
 .project-import code { font-family: var(--mono); line-height: 1; }
 

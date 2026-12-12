@@ -16,7 +16,12 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'changes', 'test_environment', 'when_release', 'ai_merge', 'ask_first', 'delivery', 'summary'];
+// #720: every question of the rules is a mode
+const MODES = [
+  'choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'tasks', 'changes', 'test_environment', 'delivery',
+  'production_branch', 'work_branch', 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order',
+  'ask_first', 'push', 'ai_merge', 'tests_where', 'summary',
+];
 const PROJECT_PAGE = path.join(ROOT, 'fronts', 'analyser', 'views', 'project', 'project.js');
 // #607: the full-screen import took the old dialog's place (project-wizard.js left)
 const WIZARD = path.join(ROOT, 'fronts', 'build', 'views', 'projects', 'project-import.js');

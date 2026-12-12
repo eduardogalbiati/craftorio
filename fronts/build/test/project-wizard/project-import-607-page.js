@@ -129,7 +129,9 @@ async function toQuestions(opts) {
   await open(page);
   onScreen(page, 'understood');
   await press(page, 'import-confirm');
-  onScreen(page, 'changes', 'the first question, after "What I understood"');
+  // #720: every question is asked; the ones before "changes" (tasks) are agreed with
+  for (let i = 0; i < 3 && screen(page) !== 'changes' && part(page, 'question-main'); i++) await press(page, 'question-main');
+  onScreen(page, 'changes', 'the first question about how changes land, after "What I understood"');
   return page;
 }
 
@@ -146,7 +148,7 @@ async function answer(page, id = null) {
 async function agree(page) {
   const seen = [];
   while (screen(page) !== 'summary') {
-    assert.equal(seen.length < 9, true, `"All right?" comes after the questions (seen: ${seen.join(', ')})`);
+    assert.equal(seen.length < 25, true, `the end comes after the questions (seen: ${seen.join(', ')})`);
     seen.push(screen(page));
     await answer(page);
   }

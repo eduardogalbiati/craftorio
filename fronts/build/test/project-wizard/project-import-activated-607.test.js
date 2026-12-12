@@ -127,20 +127,11 @@ test('#475 an import untouched keeps its documents on this machine', SLOW, async
   assert.deepEqual(P.savedPatch(await activated()).docs, { mode: 'local' });
 });
 
-test('#475 a manifest that declares the documents is followed: shown, and nothing saved over it', SLOW, async () => {
+// #720: the end has no line to review, so the documents are no longer chosen in the import (Project settings has them)
+test('#475 a manifest that declares the documents is followed: nothing saved over it', SLOW, async () => {
   const page = await P.toSummary({ manifest: MANIFEST });
-  assert.match(P.plain(P.line(page, 'docs')), /acme\/papers/);
   await P.activate(page);
   assert.equal('docs' in P.savedPatch(page), false);
-});
-
-test('#475 a choice of the person wins over the manifest', SLOW, async () => {
-  const page = await P.toSummary({ manifest: MANIFEST });
-  await P.change(page, 'docs');
-  const choice = P.within(P.line(page, 'docs'), 'import-choice').find((el) => el.getAttribute('data-value') === 'project');
-  await P.click(page, choice, 'the choice "This repository"');
-  await P.activate(page);
-  assert.deepEqual(P.savedPatch(page).docs, { mode: 'project', folder: 'docs/work', explicit: true });
 });
 
 test('#790 the manifest\'s default workflow is the project\'s, with no step by the person', SLOW, async () => {

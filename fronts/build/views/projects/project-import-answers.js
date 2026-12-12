@@ -114,6 +114,24 @@
       return names;
     }
 
+    /**
+     * the person's corrections over the facts `f` (the branches apart, over the manifest's): returns the branches said
+     * @param {Record<string, any>} f @param {Record<string, string>} corrections
+     */
+    function corrected(f, corrections) {
+      const branches = manifest()?.branches;
+      const said = { baseBranch: branches?.work, releaseBranch: branches?.production };
+      for (const [key, text] of Object.entries(corrections)) {
+        const value = correctedValue(key, text);
+        if (['baseBranch', 'releaseBranch'].includes(key)) said[/** @type {'baseBranch'} */ (key)] = value;
+        else if (value !== undefined) f[key] = value;
+        // the person's own count of people, never the history's
+        if (key === 'people' && value !== undefined) f.n = Number(String(text).match(/\d+/)?.[0]) || undefined;
+        if (key === 'mainPublishes' && value !== undefined) { delete f.provider; delete f.publications; }
+      }
+      return said;
+    }
+
     function facts(/** @type {string} */ declaredOption) {
       const declaredMode = R.modeOfChanges(declaredOption);
       const c = cur();
@@ -122,14 +140,11 @@
       const f = { ...shownNames(list) };
       for (const x of list) f[x.key] = x.value;
       f.n = list.find((x) => x.key === 'people')?.count;
+      // #720: the reading's proof of what main publishes (the platform's deployments: how many, by whom)
+      const published = list.find((x) => x.key === 'mainPublishes')?.evidence;
+      if (published?.provider && published.production > 0) Object.assign(f, { provider: published.provider, publications: published.production });
       if (declaredMode === 'fork') f.manifestMode = 'fork';
-      const branches = manifest()?.branches;
-      const said = { baseBranch: branches?.work, releaseBranch: branches?.production };
-      for (const [key, text] of Object.entries(c.corrections || {})) {
-        const value = correctedValue(key, text);
-        if (['baseBranch', 'releaseBranch'].includes(key)) said[/** @type {'baseBranch'} */ (key)] = value;
-        else if (value !== undefined) f[key] = value;
-      }
+      const said = corrected(f, c.corrections || {});
       if (known(c.answers.work_branch)) said.baseBranch = c.answers.work_branch;
       if (known(c.answers.production_branch)) said.releaseBranch = c.answers.production_branch;
       if (known(said.releaseBranch)) f.releaseBranch = said.releaseBranch;
@@ -151,8 +166,10 @@
       const set = decided();
       const f = facts(set.changes?.option || '');
       const given = { ...Object.fromEntries(Object.entries(set).map(([id, d]) => [id, d.option])), ...cur().answers };
-      const recs = R.recommend(f, given);
-      const view = R.view(f, given);
+      // #720: the facts the person corrected: a recommendation they decide says it follows the correction
+      const opts = { corrected: Object.keys(cur().corrections || {}) };
+      const recs = R.recommend(f, given, undefined, opts);
+      const view = R.view(f, given, undefined, opts);
       for (const [id, d] of Object.entries(set)) {
         if ((recs[id].unavailable || []).includes(d.option)) continue;
         Object.assign(recs[id], d);
@@ -162,10 +179,13 @@
     }
     /** @typedef {ReturnType<typeof read>} Read */
 
+    const BRANCHES = ['production_branch', 'work_branch'];
     function valueIn(/** @type {any} */ recs, /** @type {any} */ given, /** @type {string} */ id) {
       const r = recs[id];
       const v = given[id];
-      const exists = known(v) && !r.hidden && (!r.options || r.options.includes(v)) && !(r.unavailable || []).includes(v);
+      // #720: a branch question takes any branch picked in its card, not only the ones the rules name
+      const free = BRANCHES.includes(id);
+      const exists = known(v) && !r.hidden && (free || !r.options || r.options.includes(v)) && !(r.unavailable || []).includes(v);
       return exists ? v : r.option;
     }
     const value = (/** @type {string} */ id, r = read()) => valueIn(r.recs, r.given, id);
@@ -183,7 +203,8 @@
       const c = cur();
       const before = read();
       const next = { ...c.answers };
-      if (before.recs[id].option === option) delete next[id];
+      // a branch answered is kept: the branch questions' recommendation follows the branch picked (#720)
+      if (before.recs[id].option === option && !(BRANCHES.includes(id) && known(c.answers[id]))) delete next[id];
       else next[id] = option;
       c.answers = next;
       const after = read();

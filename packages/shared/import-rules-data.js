@@ -15,16 +15,21 @@
 //   { <ours>: [<theirs>, { <our option>: <theirs> }] }, names { <ours>: <theirs> } (the {name}s of the texts).
 // - IMPOSSIBLE: regras.json's `impossivel`, the fact combinations that do not happen (the check skips them).
 // - DATA: the names a text shows when the facts do not give them: the branches ({main}, {test}).
-// - EXAMPLE_NAMES: the names only the project can give (a file, a day, the platform, the repository, ...): a reason
-//   that names one the facts did not give is said by its `general` text instead.
+// - EXAMPLE_NAMES: the names only the project can give (a file, a day, the platform, the repository, the publications
+//   the platform counted and its name, #720 ...): a reason that names one the facts did not give is said by its
+//   `general` text instead.
+// - FROM_CORRECTION (#720): the reason of a recommendation whose rules read a fact the person corrected.
 // - QUESTIONS: in the order they are asked (regras.json's `perguntas`, the owner's and the settings' ones in between),
-//   each { id, title, short?, name?, variants?, options, asked?, appear?, notAskedWhen?, recommend, discouraged?,
-//   setting?, answersOf? }; title, short, name and every text below are catalog keys, their {name} filled from the
-//   facts' names and a plural one ({ one, other }) said for one person or for a team (the `changes` answer);
+//   each { id, title, short?, name?, variants?, options, asked, appear?, proof, recommend, discouraged?, setting?,
+//   answersOf? }; title, short, name and every text below are catalog keys, their {name} filled from the facts' names
+//   and a plural one ({ one, other }) said for one person or for a team (the `changes` answer);
 //   - a `when` (regras.json's `se`): { <fact>: [values], '@<question>': [options] }, all must hold; null in a list
 //     stands for an unknown fact; an '@' answer is the person's own, else the recommended option;
-//   - appear (`aparece`): when the question exists for the project, else hidden; asked (`pergunta`): it has its own
-//     screen, notAskedWhen (`menosSe`) when not;
+//   - appear (`aparece`): when the question exists for the project, else hidden; asked: true on every question (#720,
+//     owner 2026-12-12: every question that exists for the project has its own screen, none is filled in silently,
+//     and no fact skips one: regras.json's `pergunta` and `menosSe` are no longer followed);
+//   - proof (#720): the facts that prove the recommendation when its winning rule reads none (its last rule, with no
+//     `when`): the reading's proof shown with the recommended option;
 //   - options: [{ id, icon?, title, line?, name?, now?, appear?, variants? }] (`agora` is `now`: "Changed because now
 //     <now>"); an option's appear says when it exists for the project; variants (`variantes`): [{ when, <field>: key
 //     or null }], the first that holds replaces those fields (a question's own variants do the same for its title);
@@ -148,6 +153,8 @@
     'next',
     'platform',
     'previewFile',
+    'provider',
+    'publications',
     'repo',
     'testFile',
   ];
@@ -161,9 +168,10 @@
   const QUESTIONS = [
     {
       id: 'source',
+      asked: true,
+      proof: ['folder'],
       title: `${K}source_title`,
       short: `${K}source_short`,
-      asked: true,
       appear: { folder: ['with-remote'] },
       options: [
         { id: 'repository', icon: 'mark-github', title: `${K}source_repository_title`, line: `${K}source_repository_line`, now: `${K}source_repository_now` },
@@ -177,6 +185,8 @@
     },
     {
       id: 'tasks',
+      asked: true,
+      proof: ['remote'],
       title: `${K}tasks_title`,
       short: `${K}tasks_short`,
       options: [
@@ -191,9 +201,10 @@
     {
       // the values of onboarding-model.js PROFILE.mode
       id: 'changes',
+      asked: true,
+      proof: ['people', 'landing'],
       title: `${K}changes_title`,
       short: `${K}changes_short`,
-      asked: true,
       setting: 'mode',
       options: [
         { id: 'local', icon: 'user', title: `${K}changes_local_title`, line: `${K}changes_local_line`, now: `${K}changes_local_now` },
@@ -228,9 +239,10 @@
     },
     {
       id: 'test_environment',
+      asked: true,
+      proof: ['testBranch', 'mainPublishes', 'previews'],
       title: `${K}test_environment_title`,
       short: `${K}test_environment_short`,
-      asked: true,
       // #595 (owner): a project that is not online is asked how people receive a new version instead (delivery)
       appear: { '@changes': ALONE_OR_TEAM, online: [true, null] },
       options: [
@@ -274,9 +286,10 @@
       // #595 (owner), not in regras.json: asked in place of the test environment; its options are a proposal the
       // owner has not seen, and no fact tells them apart yet (engine-gaps 1.19)
       id: 'delivery',
+      asked: true,
+      proof: ['online'],
       title: `${K}delivery_title`,
       short: `${K}delivery_short`,
-      asked: true,
       // an unknown `online` counts as online: the test environment is asked, not this
       appear: { '@changes': ALONE_OR_TEAM, online: [false] },
       options: [
@@ -289,6 +302,8 @@
     {
       // regras.json {main}: the production branch, by its real name
       id: 'production_branch',
+      asked: true,
+      proof: ['releaseBranch'],
       title: `${K}production_branch_title`,
       setting: 'releaseBranch',
       recommend: [
@@ -299,6 +314,8 @@
     {
       // regras.json {cai}: where a ready change lands, the test branch after "Sim" from it or "testo no computador"
       id: 'work_branch',
+      asked: true,
+      proof: ['baseBranch'],
       title: `${K}work_branch_title`,
       setting: 'baseBranch',
       recommend: [
@@ -310,11 +327,11 @@
     },
     {
       id: 'when_release',
+      asked: true,
+      proof: ['mainPublishes', 'versions'],
       title: `${K}when_release_title`,
       short: `${K}when_release_short`,
       variants: [{ when: WITH_TEST_BRANCH, title: `${K}when_release_title_test`, short: `${K}when_release_short_test` }],
-      asked: true,
-      notAskedWhen: [{ '@test_environment': ['local'], releaseBranches: ['no', null], versions: ['none', null], platformPublishes: [null] }],
       appear: { '@changes': ALONE_OR_TEAM },
       options: [
         { id: 'decide', icon: 'tag', title: `${K}when_release_decide_title`, line: `${K}when_release_decide_line`, name: `${K}when_release_decide_name`, now: `${K}when_release_decide_now` },
@@ -351,7 +368,7 @@
         },
       ],
       recommend: [
-        { when: { platformCadence: ['per-merge'], versions: ['none', null], tests: [...TESTS, 'few', null], '@test_environment': ['branch', 'preview', 'none'] }, option: 'each', reason: `${K}when_release_why_each` },
+        { when: { platformCadence: ['per-merge'], versions: ['none', null], tests: [...TESTS, 'few', null], '@test_environment': ['branch', 'preview', 'none'] }, option: 'each', reason: `${K}when_release_why_each_proof`, general: `${K}when_release_why_each` },
         { when: { versions: ['per-merge'], tests: ['none'] }, option: 'decide', reason: `${K}when_release_why_each_no_tests` },
         { when: { versions: ['per-merge'], '@test_environment': ['local'] }, option: 'decide', reason: `${K}when_release_why_each_local` },
         { when: { versions: ['per-merge'] }, option: 'each', reason: `${K}when_release_why_each` },
@@ -362,6 +379,8 @@
     },
     {
       id: 'promote',
+      asked: true,
+      proof: ['releaseBranches'],
       title: `${K}promote_title`,
       short: `${K}promote_short`,
       appear: { '@changes': REVIEWED, '@test_environment': ['branch', 'local'], testBranch: ['yes'] },
@@ -383,6 +402,8 @@
     },
     {
       id: 'release_candidate',
+      asked: true,
+      proof: ['rc'],
       title: `${K}release_candidate_title`,
       short: `${K}release_candidate_short`,
       name: `${K}release_candidate_name`,
@@ -402,6 +423,8 @@
       // not in regras.json as a question: the project's release style (onboarding-model.js CHOICES.release, its
       // labels), said in one line from the answers above ("its path is not asked, it follows from the answers")
       id: 'release',
+      asked: true,
+      proof: ['versions'],
       title: `${K}release_title`,
       setting: 'release',
       answersOf: {
@@ -425,6 +448,8 @@
     },
     {
       id: 'publisher',
+      asked: true,
+      proof: ['tagPublishes'],
       title: `${K}publisher_title`,
       short: `${K}publisher_short`,
       appear: { tagPublishes: ['yes'], '@changes': ALONE_OR_TEAM },
@@ -439,6 +464,8 @@
     },
     {
       id: 'test_order',
+      asked: true,
+      proof: ['tests'],
       title: `${K}test_order_title`,
       short: `${K}test_order_short`,
       options: [
@@ -455,9 +482,10 @@
     },
     {
       id: 'ask_first',
+      asked: true,
+      proof: ['sensitive'],
       title: `${K}ask_first_title`,
       short: `${K}ask_first_short`,
-      asked: true,
       setting: 'ask_first',
       appear: { sensitive: ['found'] },
       options: [
@@ -472,6 +500,8 @@
     {
       // the option ids are the push_after_merge setting's values (a Local project only)
       id: 'push',
+      asked: true,
+      proof: ['tests', 'mainPublishes'],
       title: `${K}push_title`,
       short: `${K}push_short`,
       setting: 'push_after_merge',
@@ -498,9 +528,10 @@
     {
       // the setting only has on and off (auto_merge.enabled, engine-gaps 2.3): both "yes" options turn it on
       id: 'ai_merge',
+      asked: true,
+      proof: ['tests', 'ci'],
       title: `${K}ai_merge_title`,
       short: `${K}ai_merge_short`,
-      asked: true,
       setting: 'auto_merge.enabled',
       options: [
         { id: 'see_first', icon: 'eye', title: `${K}ai_merge_see_first_title`, line: `${K}ai_merge_see_first_line`, now: `${K}ai_merge_see_first_now` },
@@ -555,6 +586,7 @@
     DATA,
     EXAMPLE_NAMES,
     FACT_VALUES,
+    FROM_CORRECTION: `${K}why_from_correction`,
     IMPOSSIBLE,
     QUESTIONS,
     SAFE,

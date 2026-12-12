@@ -70,10 +70,8 @@ function differences(fatos, dadas, { texts = true } = {}) {
     const m = a[q.id];
     const rec = recs[id];
     diff(`${q.id} shown`, m.aparece, !rec.hidden);
-    const asks = id === 'when_release'
-      ? m.aparece && (resp.ambiente !== 'local' || facts.releaseBranches === 'yes' || !['none', undefined].includes(facts.versions))
-      : id === 'ask_first' ? m.aparece : m.perguntada;
-    diff(`${q.id} asked`, asks, rec.asked);
+    // #720 (owner, 2026-12-12): every question shown is asked, regras.json's `pergunta` and `menosSe` no longer apply
+    diff(`${q.id} asked`, m.aparece, rec.asked);
     if (id !== 'changes' || !isNewLanding(rec.option)) {
       diff(`${q.id} recommends`, m.recomenda, optionPt(id, rec.option));
       diff(`${q.id} reason`, say(m.porque, resp), rec.reason);
@@ -355,8 +353,9 @@ test('#595 the questions in regras.json\'s order, with its shown, asked and not-
     const appear = approvedWhen(q.appear) || {};
     if (q.id === 'test_environment') delete appear.online; // the owner's: a project that is not online (#595)
     assert.deepEqual(appear, translateWhen(rq.aparece || {}), `${q.id} appear`);
-    assert.equal(!!q.asked, q.id === 'ask_first' || !!rq.pergunta, `${q.id} asked`);
-    if (q.id !== 'when_release') assert.deepEqual((q.notAskedWhen || []).map(translateWhenBack), rq.menosSe || [], `${q.id} not asked`);
+    // #720: every question has its own screen and no fact skips one (regras.json's `pergunta`/`menosSe` replaced)
+    assert.equal(q.asked, true, `${q.id} asked`);
+    assert.equal(q.notAskedWhen, undefined, `${q.id} not asked`);
   }
   assert.deepEqual(data.IMPOSSIBLE.map((i) => translateWhenBack(i.when)), R.impossivel.map((i) => i.se));
   assert.deepEqual(data.SAFE.noTests.map(translateWhenBack), R.seguro.semTestes);

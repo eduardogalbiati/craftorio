@@ -442,23 +442,25 @@ test('#606 ProjectImport.open({ projectId }) goes on from the saved step with it
 
 test('#606 understood: Correct, a text, Done shows it corrected and saves it in picks.corrections', { timeout: 20000 }, async () => {
   const app = await resumedUnderstood();
-  await correcting(app, 'baseBranch', 'develop');
+  // #720: a base branch equal to main says nothing of its own, so the tests' sentence is the one corrected
+  await correcting(app, 'tests', 'only e2e');
   await press(app, 'import-correct-done');
-  const line = lineOf(app, 'baseBranch');
-  assert.match(textOf(line), /develop/);
+  const line = lineOf(app, 'tests');
+  assert.match(textOf(line), /only e2e/);
   assert.equal(line?.attrs['data-corrected'] ?? null, 'true');
-  const saved = app.callsTo('saveOnboardingWizard').map((a) => a[0]?.picks?.corrections?.baseBranch ?? null);
-  assert.equal(saved.includes('develop'), true, `saveOnboardingWizard got the correction: ${JSON.stringify(saved)}`);
+  const saved = app.callsTo('saveOnboardingWizard').map((a) => a[0]?.picks?.corrections?.tests ?? null);
+  assert.equal(saved.includes('only e2e'), true, `saveOnboardingWizard got the correction: ${JSON.stringify(saved)}`);
   assert.equal(app.callsTo('saveOnboardingWizard').every((a) => a[0]?.projectId === PID), true, 'saved for the project');
 });
 
 test('#606 understood: Cancel keeps what was read', { timeout: 20000 }, async () => {
   const app = await resumedUnderstood();
-  await correcting(app, 'baseBranch', 'develop');
+  const before = textOf(lineOf(app, 'tests'));
+  await correcting(app, 'tests', 'only e2e');
   await press(app, 'import-correct-cancel');
-  const line = lineOf(app, 'baseBranch');
-  assert.match(textOf(line), /main/);
-  assert.equal(/develop/.test(textOf(line)), false, 'the typed text is dropped');
+  const line = lineOf(app, 'tests');
+  assert.equal(textOf(line), before);
+  assert.equal(/only e2e/.test(textOf(line)), false, 'the typed text is dropped');
   assert.equal(line?.attrs['data-corrected'] === 'true', false);
 });
 
@@ -468,6 +470,6 @@ test('#606 the AI failed: Next leads to understood with the lines read by code, 
   await press(app, 'import-next');
   assert.equal(screen(app), 'understood');
   const keys = allByTestId(app, 'import-understood-line').map((e) => String(e.attrs['data-key']));
-  assert.equal(keys.includes('baseBranch') && keys.includes('people'), true, `lines from the facts: ${JSON.stringify(keys)}`);
+  assert.equal(keys.includes('tests') && keys.includes('people'), true, `lines from the facts: ${JSON.stringify(keys)}`);
   assert.notEqual(textOf(byTestId(app, 'import-no-ai')), '', 'import-no-ai says so');
 });

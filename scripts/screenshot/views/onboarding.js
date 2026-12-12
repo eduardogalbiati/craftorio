@@ -13,9 +13,9 @@
 //   understood    "What I understood" of that repository; --review repo-workflows (#142) or awaiting (#40): a repository with
 //                 workflows of its own, to review and accept
 //   changes | test_environment | when_release | ask_first | ai_merge | delivery: that question, the ones before it agreed
-//                 with (delivery: a library, a project that is not online; ask_first: a migrations folder)
-//   summary       "All right?", every question agreed with; a line open: --click "[data-testid=import-summary-line]
-//                 [data-key=docs]"
+//                 with, the questions between them too (#720) (delivery: a library, a project that is not online;
+//                 ask_first: a migrations folder)
+//   summary       the end (#720: no "All right?" review): what was left unanswered, the cost and Activate
 // The repositories of the questions are the E2E scenarios' (features/support/import-repositories.js).
 // With --ref of an app from before #607 the New project dialog it had is captured as it opens.
 // Nothing reaches the network nor a model (CRAFTORIO_SIMULATION_ONLY).
@@ -26,14 +26,19 @@ const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
 const { importRepository } = require('../../../features/support/import-repositories');
 
-const QUESTIONS = ['changes', 'test_environment', 'when_release', 'ask_first', 'ai_merge', 'delivery'];
+// #720: every question of the rules is a mode (source is asked only of a folder with an address of its own)
+const QUESTIONS = [
+  'tasks', 'changes', 'test_environment', 'delivery', 'production_branch', 'work_branch', 'when_release', 'promote',
+  'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'push', 'ai_merge', 'tests_where',
+];
 const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', ...QUESTIONS, 'summary'];
 // the modes that import a repository of this computer
 const LOCAL = ['reading', 'understood', ...QUESTIONS, 'summary'];
 // the access check (git ls-remote, up to 30 s in the engine), a local clone and the readings
 const IMPORT_WAIT_MS = 45000;
 const SCREEN_WAIT_MS = 10000;
-const MAX_QUESTIONS = 8;
+// #720: every question of the rules is asked
+const MAX_QUESTIONS = 20;
 const DEMO = ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', '-c', 'core.autocrlf=false'];
 
 // the file:// URL of the seeded repository (seed and open run in the same process)

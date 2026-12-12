@@ -9,9 +9,11 @@
 //     before, title, after, note: the title in a band of fixed height (a line before it, one after it,
 //       a note that says what changed, role=status);
 //     options: [{ id, icon, label, line, usualName, howItWorks, oracleSays, warning, pick, field }],
-//     recommended: { id, reason, mark, selected }: `mark` is the text at the end of its line ("Recommended",
-//       "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already marked
-//       (one click per screen when the person agrees; without it nothing is marked);
+//     recommended: { id, reason, mark, selected, proof, proofFrom }: `mark` is the text at the end of its line
+//       ("Recommended", "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already
+//       marked (one click per screen when the person agrees; without it nothing is marked); #720 `proof`: what proves
+//       it, a line in the recommended card (question-proof, data-from = proofFrom: 'reading' by default, or
+//       'correction');
 //     chosen: the id of the person's own earlier answer, marked when drawn instead of the recommended one (#607);
 //     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
 //       and the screen's id), which can then take the focus (tabindex -1) (#607);
@@ -158,6 +160,7 @@
       + lineHtml(o, uid, i, on, lineId)
       + (o.howItWorks ? `<p class="question-how-body" id="${bodyId}" data-testid="question-how-body" hidden>${prose(o.howItWorks)}</p>` : '')
       + (o.howItWorks && typeof o.drawHow === 'function' ? '<span class="question-how-slot" data-testid="question-how-slot" hidden></span>' : '')
+      + (recommended && spec.recommended.proof ? `<p class="question-proof" data-testid="question-proof" data-from="${esc(spec.recommended.proofFrom || 'reading')}">${icon(spec.recommended.proofFrom === 'correction' ? 'pencil' : 'search')}<span>${prose(spec.recommended.proof)}</span></p>` : '')
       + (o.warning ? `<p class="question-warning" data-testid="question-warning" role="status">${icon('circle-alert')}<span>${prose(o.warning)}</span></p>` : '')
       + (o.field ? fieldHtml(o.field) : '')
       + '</div>';

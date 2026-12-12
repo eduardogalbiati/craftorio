@@ -263,8 +263,13 @@
   const CLONED = ['ready', 'blocked', 'analyzing', 'analyzed'];
   const ONBOARDING_JOBS = ['facts', 'profile', 'projectMap'];
   const forkPending = (o) => ['suggested', 'failed'].includes(o?.fork?.status);
-  // #606, #607: the import's own saved steps, in order (saveWizard takes them besides STEPS' ids, a project left before)
-  const IMPORT_STEPS = ['reading', 'understood', 'source', 'changes', 'test_environment', 'delivery', 'when_release', 'ask_first', 'ai_merge', 'summary'];
+  // #606, #607: the import's own saved steps, in order (saveWizard takes them besides STEPS' ids, a project left before);
+  // #720: every question of import-rules-data.js is a step of its own, tests_where after ai_merge
+  const IMPORT_STEPS = [
+    'reading', 'understood', 'tasks', 'source', 'changes', 'test_environment', 'delivery', 'production_branch', 'work_branch',
+    'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'push', 'ai_merge',
+    'tests_where', 'summary',
+  ];
   const SAVED_STEPS = [...STEPS.map((x) => x.id), ...IMPORT_STEPS];
   // #607: the steps of the dialog before the import, still saved with a project left (or finished) there: the one list
   // of the import (where it goes on) and the Projects card (whether its questions start at the first one)
