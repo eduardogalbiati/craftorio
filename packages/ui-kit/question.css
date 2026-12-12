@@ -247,3 +247,32 @@
   .question-option, .question-balloon { transition: none; animation: none; }
   .rb-visor, .rb-visor * { animation: none; }
 }
+
+/* Conversation mode keeps the speaker attached to the newest reply, even while scrolling. */
+.question-history { --face-size: 40px; --face-gap: 12px; }
+.question-history .question-oracle-col > .question-balloons {
+  grid-column: 1 / -1; padding: 2px 2px 3px calc(var(--face-size) + var(--face-gap)); margin: 0;
+  max-height: min(216px, 29vh); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain;
+}
+.question-history .question-balloons > * { flex-shrink: 0; }
+.question-history .question-balloon > .question-oracle {
+  position: absolute; top: calc(17px - var(--face-size) / 2); right: calc(100% + var(--face-gap));
+  width: var(--face-size); height: var(--face-size); margin: 0; pointer-events: none;
+}
+.question-history .question-oracle-col .question-balloons .question-balloon:has(~ .question-balloon-answer, ~ .question-balloon-error)::before { content: none; }
+.question-history .question-talk .question-ask { flex: 1 1 100%; min-width: 0; }
+.question-history .question-ask .question-ask-input {
+  height: 40px; padding: 0 46px 0 13px; border-radius: 20px; background: var(--bg);
+}
+.question-history .question-ask-send {
+  display: grid; width: 32px; height: 32px; border-radius: 50%; transition: background-color .16s, transform .16s;
+}
+.question-history .question-ask-send svg { width: 18px; height: 18px; }
+.question-history .question-ask-send:disabled { display: grid; background: var(--border); color: var(--muted); cursor: default; }
+.question-history .question-ask-send:enabled:active { transform: scale(.92); }
+@container run-view (max-width: 680px) {
+  .question-history { --face-size: 32px; --face-gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-history .question-ask-send { transition: none; }
+}

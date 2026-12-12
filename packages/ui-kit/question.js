@@ -15,6 +15,7 @@
 //     chosen: the id of the person's own earlier answer, marked when drawn instead of the recommended one (#607);
 //     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
 //       and the screen's id), which can then take the focus (tabindex -1) (#607);
+//     keepHistory: keep previous exchanges visible inside a scrollable conversation,
 //     readyQuestions: [{ question, answer, offer? }], ask: async (text) → answer,
 //     mainButton: { label, labelOther }: `labelOther` once another option than the recommended one is marked;
 //     ownAnswer: { label, placeholder, button, onAnswer(text) }: a quiet action beside the main button
@@ -278,24 +279,44 @@
 
     // the person's turn: closed ("Ask the Oracle" or "Another question"), open (the ready questions
     // and the line to write in) or pending (only the question and "thinking")
+    function followReply() {
+      if (!face || !balloons) return;
+      const reply = balloons.querySelectorAll('[data-kind="reason"], [data-kind="answer"], [data-kind="error"]');
+      const latest = reply[reply.length - 1];
+      if (!latest || latest.contains(face)) return;
+      const previous = face.closest('.question-balloon');
+      const start = face.getBoundingClientRect().top;
+      latest.append(face);
+      if (!previous) return;
+      const frame = balloons.getBoundingClientRect();
+      balloons.scrollTop += Math.min(latest.getBoundingClientRect().top - frame.top - 1,
+        Math.max(0, latest.getBoundingClientRect().bottom - frame.bottom + 1));
+      if (!face.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const offset = Math.max(start, frame.top) - face.getBoundingClientRect().top;
+      face.animate([
+        { transform: 'translateY(' + offset + 'px)' },
+        { transform: 'translateY(2px)', offset: 0.82 },
+        { transform: 'translateY(0)' },
+      ], { duration: 340, easing: 'cubic-bezier(.22,.75,.24,1)' });
+    }
     function turn(state) {
       const left = readyList ? [...readyList.children].some((b) => !b.hidden) : false;
       if (readyList) readyList.hidden = state !== 'open' || !left;
-      if (askBox) askBox.hidden = state !== 'open';
+      if (askBox) askBox.hidden = !spec.keepHistory && state !== 'open';
       if (noAi) noAi.hidden = state !== 'open';
       // nothing of the person's turn while the Oracle thinks: no empty row under its balloon
-      if (talk) talk.hidden = state === 'pending';
+      if (talk) talk.hidden = !spec.keepHistory && state === 'pending';
       if (openBtn) {
         // nothing to open: no ready question left and no line to write in
-        openBtn.hidden = state !== 'closed' || (!left && !askBox);
+        openBtn.hidden = (spec.keepHistory && !!askBox) || state !== 'closed' || (!left && !askBox);
         const asked = balloons ? balloons.querySelector('[data-kind="asked"]') : null;
-        openBtn.textContent = asked ? t('question.ask_another') : t('question.ask_open');
+        openBtn.textContent = asked ? t('question.ask_another') : (spec.askLabel || t('question.ask_open'));
       }
     }
     // a new exchange: the earlier question and its answer leave the view (they stay in the page, hidden)
     function newExchange() {
       if (!balloons || !talk) return;
-      for (const b of balloons.querySelectorAll('[data-kind="asked"], [data-kind="answer"], [data-kind="error"]')) b.hidden = true;
+      if (!spec.keepHistory) for (const b of balloons.querySelectorAll('[data-kind="asked"], [data-kind="answer"], [data-kind="error"]')) b.hidden = true;
       for (const b of talk.querySelectorAll(tid('question-offer'))) b.hidden = true;
     }
     // an answer is a string or { text, offer: optionId } (the Oracle offers to mark that option)
@@ -306,6 +327,7 @@
       balloons.insertAdjacentHTML('beforeend', balloonHtml(kind, String(text ?? '')));
       if (offer && openBtn) openBtn.insertAdjacentHTML('beforebegin', offerHtml(offer));
       speak(inst);
+      if (spec.keepHistory && kind !== 'asked') followReply();
     };
 
     function select(opt) {
@@ -448,6 +470,7 @@
       drawFace('thinking');
       turn('pending');
       balloons.insertAdjacentHTML('beforeend', `<div class="question-balloon question-balloon-thinking" data-testid="question-thinking" role="status"><p class="question-balloon-text">${esc(t('question.thinking'))}</p></div>`);
+      if (spec.keepHistory) balloons.scrollTop = balloons.scrollHeight;
       balloons.setAttribute('aria-busy', 'true');
       let answer;
       try {
@@ -595,6 +618,26 @@
     el.addEventListener('click', onClick);
     el.addEventListener('keydown', onKey);
     el.addEventListener('input', onInput);
+    let resize;
+    if (spec.keepHistory && balloons) {
+      el.classList.add('question-history');
+      followReply();
+      // Keep the latest reply in view when columns stack, unless reading older messages.
+      if (typeof ResizeObserver !== 'undefined') {
+        let atEnd = true;
+        balloons.addEventListener('scroll', () => {
+          balloons.classList.toggle('has-earlier', balloons.scrollTop > 1);
+          atEnd = balloons.scrollHeight - balloons.scrollTop - balloons.clientHeight < 5;
+        });
+        resize = new ResizeObserver(() => {
+          if (!atEnd || !face) return;
+          const reply = face.closest('.question-balloon');
+          if (reply && reply.offsetHeight <= balloons.clientHeight) balloons.scrollTop = balloons.scrollHeight;
+        });
+        resize.observe(balloons);
+      }
+      input?.addEventListener('focus', () => { if (!pending) turn('open'); });
+    }
     turn('closed');
     if (spec.recommended?.reason && balloons) speak(inst);
     else inst.silence();
@@ -603,6 +646,7 @@
       choice: () => chosen,
       destroy() {
         destroyed = true;
+        resize?.disconnect();
         el.removeEventListener('click', onClick);
         el.removeEventListener('keydown', onKey);
         el.removeEventListener('input', onInput);
