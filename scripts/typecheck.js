@@ -137,6 +137,7 @@ const CHECKED = [
   'packages/engine/domains/project/project-grades.js',
   'packages/engine/domains/project/project-map.js',
   'packages/engine/domains/project/project-onboarding.js',
+  'packages/engine/domains/project/project-says-turn.js',
   'packages/engine/domains/project/said-and-seen.js',
   'packages/engine/domains/project/what-the-project-says.js',
   'packages/engine/domains/providers/index.js',

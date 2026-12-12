@@ -54,6 +54,7 @@
     mainPublishes: 'project_import.fact_main_publishes',
     online: 'project_import.fact_online',
     people: 'project_import.fact_people',
+    purpose: 'project_import.fact_purpose',
     rc: 'project_import.fact_rc',
     releaseBranch: 'project_import.fact_release_branch',
     releaseBranches: 'project_import.fact_release_branches',
@@ -113,6 +114,15 @@
       const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
             ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul></div>`;
+    }
+
+    // #582: the docs reading's one AI turn on the README and what it cost (project-says-turn.js); none: read by code
+    function docsTurn() {
+      const turn = cur().onboarding?.readings?.docs?.turn;
+      if (turn?.status !== 'done') return '';
+      const usd = Number(turn.costUsd);
+      const cost = Number.isFinite(usd) ? (window.I18n?.formatCost?.(usd) ?? `$${usd.toFixed(2)}`) : t('project_import.value_none');
+      return `<p class="muted small" data-testid="import-docs-turn">${esc(t('project_import.docs_turn', { cost }))}</p>`;
     }
 
     /** the AI's failed job (no AI CLI, or it failed), or null @param {any} o */
@@ -338,7 +348,7 @@
             ${cloneProgress()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${ordersFound()}${noAi()}
+            ${docsTurn()}${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}

@@ -3,7 +3,8 @@
 // and `git branch`): the README (any language, at the root or in docs/), CONTRIBUTING, the files that tell an AI how to
 // work (AGENTS.md, CLAUDE.md, GEMINI.md, .github/copilot-instructions.md, .cursor/rules, .windsurfrules…) and the
 // Markdown files that say how the project works, each up to LIMIT_BYTES; checked against the files; never obeyed.
-// - read(folder, { choices }) → Promise<{ limit: { bytes }, read: [{ file, bytes, truncated }], markdown: [{ file,
+// - read(folder, { choices }) → Promise<{ limit: { bytes }, read: [{ file, kind: readme | contributing | ai | doc,
+//   bytes, truncated }], markdown: [{ file,
 //   title, bytes, read }], folders: [{ folder, files }], claude: { agents, skills, commands }, secrets: [file], facts:
 //   [{ key, value, file, line }], checks: [{ key, said, seen, kept, status, file, line }], rules: [{ rule, file, line,
 //   against }], conflicts: [{ rule, file, line }], orders: [{ file, line?, text }], feeds: { ask_first, test_command } }>.
@@ -22,6 +23,8 @@
 //   - feeds: what not to touch (ai_must_not with a path) for the question about where the AI asks first, and the test
 //     command (the first one the files confirm, else one they do not show) for the question about tests.
 // - SKIP / SECRETS_FILE: the folders never walked, the .env files only seen (shared with import-readings.js).
+// - head(file, max) → { text, bytes, size, truncated } | null, isOrder(text): shared with the import's AI turn
+//   (project-says-turn.js).
 // Files that usually hold secrets (.env, credentials, local settings) are only seen to exist, never opened; the
 // tools' folders (.claude/: the names of its agents, skills and commands) are listed, never run.
 
@@ -454,7 +457,7 @@ async function read(folder, { choices } = {}) {
     for (const { file, kind } of toRead(files, out.markdown)) {
       const got = await head(abs(folder, file), LIMIT_BYTES);
       if (!got) continue;
-      out.read.push({ file, bytes: got.bytes, truncated: got.truncated });
+      out.read.push({ file, kind, bytes: got.bytes, truncated: got.truncated });
       const md = out.markdown.find((/** @type {any} */ m) => m.file === file);
       if (md) md.read = true;
       readText(file, kind, got.text, out);
@@ -477,6 +480,8 @@ async function read(folder, { choices } = {}) {
 }
 
 module.exports = {
+  head,
+  isOrder,
   LIMIT_BYTES,
   read,
   SECRETS_FILE,

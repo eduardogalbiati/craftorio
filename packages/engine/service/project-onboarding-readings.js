@@ -3,9 +3,11 @@
 // (areas/project-onboarding.js). From the clone on, the readings by code (domains/project/import-readings.js READINGS,
 // or the onboarding's given `readings`) run in the background, each on its own, before the free and the paid jobs and
 // without waiting for a wizard step: the state's `readings: { <id>: { status: waiting | running | done | failed |
-// skipped, facts? (done: [{ key, value, where }]), error? } }`, each change pushed; `questions: { <import-rules-data.js
+// skipped, facts? (done: [{ key, value, where }]), turn? (#582, the docs reading's AI turn: { status, costUsd, … },
+// domains/project/project-says-turn.js), error? } }`, each change pushed; `questions: { <import-rules-data.js
 // QUESTIONS id>: { ready, readings } }` (questionsOf, import-readings.js waitsFor) says what each question still waits
-// for. A reading done is saved on the project's record (`importReadings`, projects.js): a restart answers it done and
+// for. #582 + #74: the docs reading's AI turn is paid only once the analysis is asked for (askDocs, from
+// project-onboarding.js startPaid): before, the docs are read by code alone. A reading done is saved on the project's record (`importReadings`, projects.js): a restart answers it done and
 // reads again, by itself, the readings that were not (cut by the restart). A new project (create) has nothing to read:
 // its readings are skipped. The AI failing changes nothing of them.
 // The readings start with the free jobs (project-onboarding.js startFree: after the clone, on a restart, on a retry),
@@ -18,8 +20,12 @@ const { importReadings } = require('../domains/project');
 
 const { READINGS } = importReadings;
 
-/** The default readings: each read by code from the clone. */
-const codeReadings = () => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string }} */ { folder }) => importReadings.read(r, { folder })]));
+/**
+ * The default readings: each read by code from the clone. #582 `ask`: the docs reading's one short AI turn
+ * (domains/project/project-says-turn.js askPurpose with the service's Oracle); none: the code alone.
+ * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any> }} [options]
+ */
+const codeReadings = ({ ask } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, paid?: boolean }} */ { folder, paid }) => importReadings.read(r, { folder, ...(r === 'docs' && ask && paid ? { ask } : {}) })]));
 
 /** What each import question still waits for → { <question id>: { ready, readings } }. */
 const questionsOf = (/** @type {any} */ readings) => Object.fromEntries(QUESTIONS.map((/** @type {any} */ q) => [q.id, importReadings.waitsFor(q.id, readings)]));
@@ -38,7 +44,7 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
   // the readings of an onboarding that starts (all waiting), with the ones the record already saved done
   function readingsOf(/** @type {any} */ p) {
     const saved = p?.importReadings || {};
-    return Object.fromEntries(READINGS.map((r) => [r, saved[r]?.status === 'done' ? { status: 'done', facts: saved[r].facts || [] } : { status: 'waiting' }]));
+    return Object.fromEntries(READINGS.map((r) => [r, saved[r]?.status === 'done' ? { status: 'done', facts: saved[r].facts || [], ...(saved[r].turn ? { turn: saved[r].turn } : {}) } : { status: 'waiting' }]));
   }
 
   // one reading's state, pushed (quiet: kept in the state, not broadcast; a finished project's readings)
@@ -47,26 +53,45 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     if (s) change(id, { readings: { ...s.readings, [reading]: value } }, {}, { quiet });
   }
 
-  // a reading done is saved on the project's record (a restart does not read it again)
-  function saveReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {any[]} */ facts) {
+  // a reading done is saved on the project's record (a restart does not read it again), with its AI turn (#582)
+  function saveReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {any} */ done) {
     try {
       const p = projects.readProject(projectsDir, id);
-      projects.updateProject(projectsDir, id, { importReadings: { ...(p.importReadings || {}), [reading]: { status: 'done', facts } } });
+      projects.updateProject(projectsDir, id, { importReadings: { ...(p.importReadings || {}), [reading]: done } });
     } catch { /* the project was removed */ }
   }
 
-  // one reading in the background: running, then done with its facts (saved) or failed; never rejects
+  // #582 + #74: the projects whose analysis was asked for: only their docs reading may pay its AI turn
+  const paid = new Set();
+  const paysDocs = (/** @type {string} */ id, /** @type {string} */ reading) => reading === 'docs' && paid.has(id);
+
+  // one reading in the background: running, then done with its facts (saved) or failed; never rejects. A docs reading
+  // that ended by code while the analysis was asked for reads again with its AI turn.
   async function runReading(/** @type {string} */ id, /** @type {string} */ reading, /** @type {string} */ folder, quiet = false) {
     setReading(id, reading, { status: 'running' }, quiet);
+    const paying = paysDocs(id, reading);
     try {
-      const out = await readings[reading]({ projectId: id, folder });
+      const out = await readings[reading]({ projectId: id, folder, paid: paying });
       const facts = Array.isArray(out?.facts) ? out.facts : [];
       if (!states.get(id)) return;
-      saveReading(id, reading, facts);
-      setReading(id, reading, { status: 'done', facts }, quiet);
+      const done = { status: 'done', facts, ...(out?.turn ? { turn: out.turn } : {}) };
+      saveReading(id, reading, done);
+      setReading(id, reading, done, quiet);
+      if (!paying && paysDocs(id, reading)) await runReading(id, reading, folder, quiet);
     } catch (e) {
       setReading(id, reading, { status: 'failed', error: e instanceof Error ? e.message : String(e) }, quiet);
     }
+  }
+
+  // #582 + #74: the analysis was asked for: the docs reading's AI turn runs once (a reading done by code reads again,
+  // one running or not started yet pays when it runs; a turn kept on the record is not paid twice)
+  function askDocs(/** @type {string} */ id) {
+    const s = states.get(id);
+    const p = projectOf(id);
+    if (!s || !p || paid.has(id)) return;
+    paid.add(id);
+    const docs = s.readings?.docs;
+    if (docs?.status === 'done' && !docs.turn) runReading(id, 'docs', p.folder);
   }
 
   // every reading not done yet starts, each on its own (none waits for another, a wizard step or analyze());
@@ -80,7 +105,7 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     }
   }
 
-  return { readingsOf, startReadings };
+  return { askDocs, readingsOf, startReadings };
 }
 
 module.exports = {

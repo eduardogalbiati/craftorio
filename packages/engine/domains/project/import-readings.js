@@ -219,7 +219,7 @@ async function firstLineOf(/** @type {string} */ file) {
 const saysOf = (/** @type {string} */ folder) => once('says', folder, () => whatTheProjectSays.read(folder));
 const at = (/** @type {{ file: string, line?: number | null }} */ x) => (x.line ? `${x.file}:${x.line}` : x.file);
 
-async function readDocs(/** @type {string} */ folder) {
+async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */ { ask } = {}) {
   const out = [];
   for (const [key, rel] of DOCS) {
     const file = path.join(folder, ...rel.split('/'));
@@ -233,14 +233,23 @@ async function readDocs(/** @type {string} */ folder) {
   const says = await saysOf(folder);
   if (!says) return out;
   const { feeds, orders, rules } = says;
-  return [
+  // what the project is for: the AI turn's sentence when it gave one (project-says-turn.js), else the code's
+  let asked = null;
+  try { asked = ask ? await ask({ folder, says }) : null; } catch { /* a broken turn leaves the code's facts */ }
+  const byCode = says.facts.find((/** @type {any} */ f) => f.key === 'purpose');
+  const purpose = asked?.facts?.find((/** @type {any} */ f) => f.key === 'purpose') || (byCode ? fact('purpose', byCode.value, at(byCode)) : null);
+  const facts = [
     ...out,
+    ...(purpose ? [purpose] : []),
     ...(feeds.test_command ? [fact('test_command', feeds.test_command.value, at(feeds.test_command))] : []),
     ...feeds.ask_first.map((/** @type {any} */ f) => fact('ask_first', f.value, at(f))),
     ...rules.map((/** @type {any} */ r) => ({ ...fact('ai_rule', r.rule, at(r)), against: r.against })),
     ...orders.map((/** @type {any} */ o) => fact('order_found', o.text, at(o))),
   ];
+  return asked?.turn ? { facts, turn: asked.turn } : facts;
 }
+
+/** @typedef {{ ask?: (input: { folder: string, says: any }) => Promise<{ facts: any[], turn: any }> }} ReadOptions */
 
 // sensitive: the folders whose names say payments, login, migrations or infrastructure; a .env file is only seen
 const SENSITIVE = /^(auth|authentication|billing|infra|infrastructure|login|migrations?|payments?|terraform)$/i;
@@ -278,16 +287,20 @@ const READERS = {
 
 /**
  * The reading `id` of the project's folder → { facts: [{ key, value, where }] }; never rejects (a reading that cannot
- * read answers no fact).
+ * read answers no fact). #582 `ask`: the docs reading's AI turn (project-says-turn.js askPurpose bound to the
+ * service's Oracle): its `turn` ({ status, costUsd, … }) comes back beside the facts.
  * @param {string} id
- * @param {{ folder: string }} opts
- * @returns {Promise<{ facts: { key: string, value: any, where: string }[] }>}
+ * @param {{ folder: string } & ReadOptions} opts
+ * @returns {Promise<{ facts: { key: string, value: any, where: string }[], turn?: any }>}
  */
-async function read(id, { folder }) {
-  const reader = /** @type {Record<string, (folder: string) => Promise<any[]>>} */ (READERS)[id];
+async function read(id, { folder, ask }) {
+  const reader = /** @type {Record<string, (folder: string, opts: ReadOptions) => Promise<any>>} */ (READERS)[id];
   if (!reader) throw new Error(`No reading named ${id}: one of ${READINGS.join(', ')}.`);
   if (!folder || !fs.existsSync(folder)) return { facts: [] };
-  try { return { facts: await reader(folder) }; } catch { return { facts: [] }; }
+  try {
+    const got = await reader(folder, { ask });
+    return Array.isArray(got) ? { facts: got } : got;
+  } catch { return { facts: [] }; }
 }
 
 /**
