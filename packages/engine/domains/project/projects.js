@@ -871,5 +871,6 @@ module.exports = {
   slugify,
   updateProject,
   withManifest,
+  withoutCredentials,
   workflowForKind,
 };

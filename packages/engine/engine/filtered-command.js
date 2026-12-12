@@ -17,20 +17,11 @@
 
 const path = require('path');
 const { compilesFirst, packageScript } = require('./package-script');
+const { cdPrefix } = require('./suite-command-parts');
 
 const TEST_FILE = /[^\s"']*(?:\.(?:test|spec)\.[cm]?[jt]sx?|(?:^|[\\/])test_[^\s"'\\/]+\.py|_test\.(?:py|go))(?=["'\s]|$)/g;
 // `npm run <script>`, maybe with flags of its own after `--`
 const NPM_RUN = /^npm run(?:-script)? [\w:.-]+( -- --[\w-]+(?: --[\w-]+)*)?$/;
-
-// #684: `cd <dir> && <command>` → { dir (forward slashes, no ./ nor trailing slash), rest }, else null
-const CD = /^cd\s+(?:\/d\s+)?(?:"([^"]+)"|'([^']+)'|([^\s"'&|;]+))\s*&&\s*(\S.*)$/i;
-/** @param {string} command */
-function cdPrefix(command) {
-  const m = CD.exec(String(command || '').trim());
-  if (!m) return null;
-  const dir = String(m[1] || m[2] || m[3]).replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '');
-  return dir && dir !== '.' ? { dir, rest: m[4].trim() } : null;
-}
 
 /** @param {string} command @param {string[]} files @param {string|null} [cwd] */
 function filteredCommand(command, files, cwd = null) {

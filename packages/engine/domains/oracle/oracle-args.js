@@ -1,8 +1,7 @@
 // @ts-check
 // Claude Code's flags for the Oracle's turns (moved out of oracle.js, #602).
 // readOnlyArgs(server): isolated, the Oracle's MCP server only, no built-in tool (a chat or a wake-up turn).
-// #602 bareArgs(): no tool at all, no MCP server either: the Oracle beside a question (oracle-question.js),
-// whose turn only reads the screen, the facts, the options and the answers its prompt carries.
+// #602 bareArgs(): no tools or MCP. Import questions with a prepared repository use readOnlyArgs (#722).
 
 const MCP_NAME = 'orchestrator';
 

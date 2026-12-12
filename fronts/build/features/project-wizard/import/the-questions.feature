@@ -7,15 +7,17 @@ Feature: New project import › the questions: alone or in a team, the test envi
 
   # The repository: "develop" goes up to "main", the branch "homolog" got its last commit months ago, and the CI runs
   # on pull requests, so "All right?" also says where the tests run (filled in: on this computer)
-  @screen-project-wizard-import @issue-607
+  @screen-project-wizard-import @issue-607 @issue-722
   Scenario: The test branch is changed in place, an idle branch or the production one is warned about and allowed, the next screens say the new name, and the tests can be left to the pull request
-    Given the app is open
+    Given the app is open on a machine where "Claude Code" and "Codex CLI" are ready
     And a local git repository of "a team with a develop branch" is ready to import
     When I open the new project import
     And I import the local repository by its address
     And I go on to what the import understood
     And I confirm what the import understood
     Then the import recommends "In a team", already marked, and says why
+    And the import's Oracle answers my typed question "Who works here?" with "Bruno Reis"
+    And the import's Oracle answers my typed question "How do I run the tests?" with "npm test"
     When I go on with the answer already marked in the import
     Then the new project import is open on its "test_environment" screen
     When I filter the project's branches by "mai" in the import and choose "main"

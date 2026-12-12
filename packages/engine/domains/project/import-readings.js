@@ -35,6 +35,7 @@ const path = require('path');
 const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
 const { readsOf } = require('@craftorio/shared/import-rules');
 const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
+const { npmTestCommand } = require('../../engine/test-commands');
 const { hasTestFiles } = require('../../engine/test-paths');
 const {
   analyzeReleaseProcess,
@@ -189,7 +190,7 @@ async function packageOf(/** @type {string} */ folder) {
 
 // where the tests were seen: package.json's test script, else the first test file, else the project
 function testsWhere(/** @type {any} */ pkg, /** @type {any} */ files) {
-  if (pkg?.scripts?.test) return 'package.json';
+  if (npmTestCommand(pkg)) return 'package.json';
   const first = [files].flat().flatMap((x) => String(x || '').split('\n')).map((f) => f.trim()).find((f) => f && hasTestFiles(f));
   return first || '.';
 }

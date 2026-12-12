@@ -190,6 +190,14 @@ Then("the import's Oracle answers the ready question {string} with {string}", as
   await expect(visible(root.locator('[data-testid="question-balloon"][data-kind="answer"]')).last()).toContainText(answer, { timeout: LOAD_TIMEOUT });
 });
 
+Then("the import's Oracle answers my typed question {string} with {string}", async ({ e2e }, question, answer) => {
+  const root = screen(e2e.window);
+  await root.getByTestId('question-open').click();
+  await root.getByTestId('question-ask-input').fill(question);
+  await root.getByTestId('question-ask-send').click();
+  await expect(visible(root.locator('[data-testid="question-balloon"][data-kind="answer"]')).last()).toContainText(answer, { timeout: LOAD_TIMEOUT });
+});
+
 Then("the import's answers are in the column from {int} to {int}, every card as tall as the others", async ({ e2e }, left, right) => {
   await expect(options(e2e.window).first()).toBeVisible({ timeout: READING_TIMEOUT });
   const boxes = await options(e2e.window).evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, height: b.height }; }));

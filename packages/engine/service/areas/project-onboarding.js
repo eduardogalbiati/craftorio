@@ -110,6 +110,7 @@ const {
 const { resolveCommandAsync } = require('../../engine/providers');
 const {
   clientError,
+  requireId,
   runTool,
 } = require('../common');
 const { toolSignIn } = require('./settings');
@@ -317,6 +318,12 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   }
 
   const projectOf = (id) => { try { return projects.readProject(projectsDir, id); } catch { return null; } }; // null once removed
+  // #722: an import question gets its checkout from the project record, never from the prompt.
+  const repositoryFor = (id) => {
+    if (typeof id !== 'string' || id.includes(':')) return null;
+    const p = projectOf(requireId(id, 'project id'));
+    return p?.status === 'ready' && p.exists ? { folder: p.folder, repo: p.repo, platform: p.platform } : null;
+  };
   const { askDocs, readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
   const deep = analyses ? deepAnalysis.createDeep({ projectsDir, projects, analyses, states, change, projectOf, notify, live: deepRuns, isOpen }) : null;
 
@@ -890,7 +897,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     return status(projectId);
   }
 
-  return { analyze, changed: (id, o) => deepCall(id, (d) => d.changed(id, o || {})), create, deepAnalysis: (id) => deepCall(id, (d) => d.deepAnalysis(id)), finish, fork, installDeps, readLog, retry, saveWizard, setupGit, start, status, switchToSsh, wakeDeep, workLocally };
+  return { analyze, changed: (id, o) => deepCall(id, (d) => d.changed(id, o || {})), create, deepAnalysis: (id) => deepCall(id, (d) => d.deepAnalysis(id)), finish, fork, installDeps, readLog, repositoryFor, retry, saveWizard, setupGit, start, status, switchToSsh, wakeDeep, workLocally };
 }
 
 module.exports = (ctx) => {
@@ -957,6 +964,7 @@ module.exports = (ctx) => {
     // #140: the analysis log's tail, resolved from the project id (never a path from the renderer)
     onboardingLogTail: (/** @type {{ projectId?: string, bytes?: number }} */ { projectId, bytes } = {}) => onboarding().readLog(projectId, bytes),
     onboardingRepos: (/** @type {{ provider?: string }} */ { provider } = {}) => machineRepos(provider),
+    onboardingRepository: (id) => ctx.ws ? onboarding().repositoryFor(id) : null,
     onboardingRetry: ({ projectId }) => onboarding().retry(projectId),
     onboardingSaveWizard: (/** @type {{ projectId?: string, step?: string, picks?: any }} */ { projectId, step, picks } = {}) => onboarding().saveWizard(projectId, { step, picks }),
     onboardingSetupGit: ({ projectId }) => onboarding().setupGit(projectId),

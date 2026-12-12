@@ -52,7 +52,7 @@
 // Live progress (#180, packages/engine/domains/chat/chat-progress.js): ask's `onItem` and `signal` stream and stop a question.
 // #560: wake({ reviews }) reviews each finished code run against its issue's task list, one short turn
 // per run in the daily budget (packages/engine/domains/oracle/oracle-review-turn.js).
-// #602: questionTurn(prompt), the Oracle beside a question: no tool, no MCP (oracle-args.js), in the budget.
+// #602: questionTurn runs in the budget with no tools by default. #722: import questions get a scoped bridge.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -259,7 +259,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   dir, tools, bridge, mcpCommand, skillsDirs, resolveCommand, refuseReal, agent, settings, budget = () => null,
   perform = null, restore = null, notify = () => {}, onChange = () => {}, onNightEnd = () => {},
   reviewFacts = async () => ({}),
-  gateTurn = null, gateChecker = null, gateOpen = null, gateBridge = null, appendRunEvent = null,
+  gateTurn = null, gateChecker = null, gateOpen = null, gateBridge = null, appendRunEvent = null, createQuestionBridge,
 }) {
   let busy = null; // the turn in progress: 'ask', 'wake' or 'reset'
   let turnEnd = Promise.resolve(); // settles when that turn ends (#244: a question waits behind a wake-up)
@@ -710,14 +710,14 @@ function createOracle(/** @type {Record<string, any>} */ {
     return api.oneTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'review', wake: true });
   };
 
-  // #602 (oracle-question.js): a short fresh turn with no tool (`bare`); the prompt names the language itself
-  const questionTurn = (prompt) => {
+  const questionTurn = async (prompt, { tools = [] } = {}) => {
     const refused = refusal();
     if (refused) throw new Error(refused.text);
     const a = agent() || {};
-    return realTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'question', bare: true });
+    const questionBridge = tools.length ? createQuestionBridge(tools) : null;
+    return realTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'question', bare: !questionBridge, turnBridge: questionBridge || bridge })
+      .finally(() => questionBridge?.close());
   };
-
   const api = {
     history,
     memory,
