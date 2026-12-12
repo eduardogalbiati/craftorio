@@ -291,6 +291,14 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   merging"). A failed read keeps the last card and never ends the run; the step keeps no state, so a
   resumed run reads again and picks up a merge made meanwhile. The run holds no slot while it waits
   (`slotProblem` skips `run.prMonitor`); Stop only aborts the wait, the PR stays as it is.
+  #667: the run's own PR (Remote mode, not stacked, not simulated) in conflict with its base while its checks
+  are green or running is brought up to date by the run (run/pr-conflict.js, before the auto-merge): git merges
+  `origin/<base>` into the branch (a merge commit, never a rebase) and pushes it (never forced); a conflict git
+  cannot solve gets one turn of the monitor's delegate agent (the developer); still not merged, a question
+  "Resolve again / I'll resolve it / Stop the run" with the files. One attempt per PR head; each outcome is a
+  `pr.conflict` event and a timeline line ("conflict with main in <files>, resolved by git / by the developer /
+  asked you"), seeded back after a restart. The project's `resolve_conflicts: false` (manifest, run setting
+  `ctx.resolve_conflicts`) turns it off.
   #810: each `pr.monitor` also carries `merge_options` (run-pr.js `mergeOptions`: `merge`, `bypass`,
   `close`, `blockers` as codes, `ignores`), from which the card shows Merge, Merge ignoring protection
   (only approvals or a protection rule block it and the account may bypass; never on GitLab, never in

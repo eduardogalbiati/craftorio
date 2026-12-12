@@ -948,6 +948,7 @@ module.exports = {
   fastForwardBase,
   isUnder,
   localOrigin,
+  mergeInto,
   prepareBaseWorktree,
   rebaseDir,
   rebaseDirIn,

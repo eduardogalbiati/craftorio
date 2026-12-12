@@ -47,6 +47,8 @@
 // #427: an optional `pr_footer`: the Craftorio footer of the PRs/MRs a run opens (fragments/pr-pipeline.yaml). On by
 // default; `false` or `{ enabled: false }` turns it off, `{ text }` adds the project's own line to it. Normalised by
 // parsePrFooter, never an error.
+// #667: an optional `resolve_conflicts: false`: the run's PR monitor no longer brings the base into its own PR/MR when
+// it falls into a conflict (engine/run/pr-conflict.js). On by default; only `false` turns it off, never an error.
 // #420: an optional `language: <BCP-47>` (en, pt-BR): the language Craftorio writes into the repository in
 // (issues, PR/MR titles and bodies, commit messages, branch names, the documents' source file), whatever the
 // person's interface language. Absent: null, the person's choice as before; not a language tag (any case), or a
@@ -159,7 +161,7 @@ function requiresProblem(appVersion, range) {
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
 const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
 const CLOSE_ISSUES_AT = ['merge', 'release'];
-const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null });
+const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
@@ -417,7 +419,7 @@ function parseBranches(doc, errors) {
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, branches?: { work: string|null, production: string|null } }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -447,6 +449,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.pr_evidence = parsePrEvidence(doc.pr_evidence);
   out.language = parseLanguage(doc, out.errors);
+  out.resolve_conflicts = doc.resolve_conflicts !== false; // #667: only `false` turns it off
   // #588: only when declared (a manifest without `branches:` reads as before)
   const branches = parseBranches(doc, out.errors);
   if (branches) out.branches = branches;
@@ -529,6 +532,16 @@ function projectPrFooter(project) {
 }
 
 /**
+ * #667: whether a project's runs bring the base into their own PR/MR in conflict: its Project Settings' value
+ * (`resolveConflicts`, once #436's section sets it) when it has one, else its repository manifest's; on when neither says.
+ * @param {{ resolveConflicts?: boolean, folder?: string }|null|undefined} project
+ */
+function projectResolveConflicts(project) {
+  if (typeof project?.resolveConflicts === 'boolean') return project.resolveConflicts;
+  return project?.folder ? readManifest(project.folder).resolve_conflicts !== false : true;
+}
+
+/**
  * #616: a project's pr_evidence, from its repository manifest; null when it says nothing (the default by visibility).
  * @param {{ folder?: string }|null|undefined} project
  */
@@ -564,6 +577,7 @@ module.exports = {
   projectPrEvidence,
   projectPrFooter,
   projectPrReview,
+  projectResolveConflicts,
   readManifest,
   repositoryLanguage,
   requiresProblem,

@@ -33,6 +33,7 @@ const {
   projectAutoMerge,
   projectPrEvidence,
   projectPrFooter,
+  projectResolveConflicts,
   readManifest,
 } = require('../domains/project/project-manifest');
 const runDefaults = require('../domains/project/project-run-defaults');
@@ -335,6 +336,11 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
   if (autoMerge.enabled && inputs.auto_merge == null) {
     inputs.auto_merge = autoMerge;
     if (Array.isArray(notices)) notices.push({ level: 'info', message: `Project settings: auto-merge on (${autoMerge.method}) once every required check passes` });
+  }
+  // #667: the project's switch off: the run's PR monitor leaves a conflict with the base to the owner
+  if (projectResolveConflicts(project) === false && inputs.resolve_conflicts == null) {
+    inputs.resolve_conflicts = false;
+    if (Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: a conflict of the run\'s pull request with its base is left to you' });
   }
   // #427: the repository's Craftorio PR footer (off, or its own line; #612 or the cost told) reaches the PR steps
   // (ctx.pr_footer); the default needs nothing
