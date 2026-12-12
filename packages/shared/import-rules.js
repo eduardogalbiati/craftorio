@@ -189,15 +189,22 @@
 
   /**
    * #720: what proves a step's recommendation: the facts its winning rule reads, else the question's `proof` ones, the
-   * known ones only; and whether a fact the person corrected decided it (read by the winning rule or by one before it,
-   * which did not hold because of it).
+   * known ones only; and whether a fact the person corrected decided it (read by the winning rule, or the fact a rule
+   * before it did not hold on).
    * @param {any} s a step of walk @param {Record<string, any>} f @param {string[]} corrected
    */
   function proofOf(s, f, corrected) {
     const own = factsReadBy(s.rule).filter((k) => known(f[k]));
     const proof = [...new Set(own.length ? own : (s.q.proof || []).filter((/** @type {string} */ k) => known(f[k])))];
-    const upTo = s.q.recommend.slice(0, s.q.recommend.indexOf(s.rule) + 1).flatMap(factsReadBy);
-    return { proof, corrected: upTo.some((k) => corrected.includes(k)) };
+    // an earlier rule left out only because a corrected fact is not one of its values (the rest of it holds)
+    const missedOn = (/** @type {any} */ r) => {
+      const when = Object.entries(r.when || {});
+      const fixed = when.filter(([k]) => corrected.includes(k));
+      const rest = Object.fromEntries(when.filter(([k]) => !corrected.includes(k)));
+      return fixed.length > 0 && !matches(Object.fromEntries(fixed), f, s.before) && matches(rest, f, s.before);
+    };
+    const before = s.q.recommend.slice(0, s.q.recommend.indexOf(s.rule));
+    return { proof, corrected: factsReadBy(s.rule).some((k) => corrected.includes(k)) || before.some(missedOn) };
   }
 
   /** The recommendations of one walk, their texts in `lang`. @param {string[]} [corrected] the facts the person corrected */

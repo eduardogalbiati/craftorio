@@ -19,11 +19,11 @@
 //   project-import-questions.js), each waiting only for what it needs; then the end (project-import-summary.js, #720: no
 //   review, only the questions left unanswered); one of those opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
 //   the project active, then opens its page with the Next steps card; a refusal stays here with its reason.
-// - An event of the engine never redraws a question or "All right?": what the person marked or typed stays.
-// - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types…) are
-//   saved with the project at each change (api.saveOnboardingWizard, once the project exists); open({ projectId }) reads
-//   api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a line changed from
-//   "All right?" is saved as that screen). An import left half done in the dialog before this one (its steps repository
+// - An event of the engine never redraws a question or the end: what the person marked or typed stays.
+// - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types, the
+//   questions seen…) are saved with the project at each change (api.saveOnboardingWizard, once the project exists);
+//   open({ projectId }) reads api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a
+//   question opened from the end is saved as the end). An import left half done in the dialog before this one (its steps repository
 //   with picks | analysis | review) goes on at "What I understood", with the picks it had; 'repository' with no picks is
 //   where the engine starts every onboarding: the reading.
 // - A project of today (no onboarding on its record, or one finished in the old dialog: open({ projectId, questions: true })) goes through the questions once, filled in with its settings
@@ -70,11 +70,11 @@
     const terminal = window.ProjectImportTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render() });
     const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
     const answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
-    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), redraw: () => render(), repos, said: screens.said });
+    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), internalFacts: screens.internalFacts, redraw: () => render(), repos, said: screens.said });
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
-    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, screens, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, screens, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, title: screens.title, workflows });
     parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }
@@ -89,9 +89,9 @@
       filter: '', url: '', submitted: '', model: { name: '', source: 'import', repository: '' }, nameTyped: false,
       projectId: null, onboarding: null, error: null, exists: null, busy: false, loading: false, folderPath: '', folderState: null,
       corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false, noAgent: false,
-      // the questions and "All right?" (#607)
-      activateError: null, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, editing: null, estimate: undefined, filling: false,
-      focusEdit: false, focusLine: null, hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
+      // the questions and the end (#607, #720)
+      activateError: null, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, estimate: undefined, filling: false,
+      hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
       reads: null, readsDone: false, returnTo: null, seen: new Set(), today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
     };
   }
@@ -135,7 +135,7 @@
     } catch { /* a control gone with the new screen */ }
   }
 
-  // "All right?" and a question's screen: the Oracle of a screen drawn again keeps its conversation
+  // the end and a question's screen: the Oracle of a screen drawn again keeps its conversation
   function render() {
     if (!cur || !root) return;
     const { questions, screens, summary, terminal } = parts;
@@ -156,36 +156,25 @@
     if (last) {
       const slot = document.getElementById('import-question');
       if (oracle && slot) slot.replaceWith(oracle);
-      else questions.oracle(slot, 'summary');
+      else questions.oracle(slot, 'summary', { pending: summary.pending() });
     }
     // a new screen: the focus on its title (a screen reader says where the person is); else back where it was
     if (moved) focus('project-import-title');
-    else if (!focusLine()) refocus(mark);
-    Object.assign(cur, { focusEdit: false, focusLine: null });
+    else refocus(mark);
     save();
     terminal.scroll();
   }
 
-  // a line of "All right?" just opened or closed: its first control, or its Change again
-  function focusLine() {
-    const key = cur.focusEdit ? cur.editing : cur.focusLine;
-    if (!key) return false;
-    const line = root.querySelector(`[data-testid="import-summary-line"][data-key="${key}"]`);
-    const el = line?.querySelector(cur.focusEdit ? '[aria-pressed="true"], input, select, button' : '[data-testid="import-summary-change"]');
-    el?.focus?.();
-    return !!el;
-  }
-
-  // the estimates arrive after "All right?" is drawn: only their own part changes
+  // the estimates arrive after the end is drawn: only their own part changes
   function paintCost() {
     const slot = cur?.screen === 'summary' ? document.getElementById('import-cost') : null;
     if (slot) slot.innerHTML = parts.costs.html();
   }
 
-  // the steps the person counts: from "What I understood" (a project of today: the first question) to "All right?"
+  // the steps the person counts: from "What I understood" (a project of today: the first question) to the end
   function stepsLeft() {
     if (!cur.readsDone || ['choose', 'folder', 'reading'].includes(cur.screen)) return null;
-    const path = [...(cur.today ? [] : ['understood']), ...parts.answers.asked(), 'summary'];
+    const path = [...(cur.today ? [] : ['understood']), ...order(), 'summary'];
     const at = cur.returnTo ? -1 : path.indexOf(cur.screen);
     return { at: at < 0 ? path.length - 1 : at, total: path.length };
   }
@@ -216,10 +205,12 @@
       const v = cur[key];
       if (v && (typeof v !== 'object' || Object.keys(v).length)) out[key] = typeof v === 'object' ? { ...v } : v;
     }
+    // #720: the questions seen, so the end lists only what was left unanswered after coming back
+    if (cur.seen.size) out.seen = [...cur.seen];
     return out;
   }
 
-  // a question opened from "All right?" is that screen's
+  // a question opened from the end is that screen's
   const snapshot = () => ({ step: cur.returnTo || cur.screen, picks: picks() });
   const markSaved = () => sent.set(cur.projectId, JSON.stringify(snapshot()));
 
@@ -238,6 +229,7 @@
   function apply(wizard) {
     const p = wizard?.picks && typeof wizard.picks === 'object' ? wizard.picks : {};
     for (const key of PICKS) if (p[key]) cur[key] = typeof p[key] === 'object' ? { ...p[key] } : p[key];
+    if (Array.isArray(p.seen)) cur.seen = new Set(p.seen.filter((/** @type {any} */ id) => typeof id === 'string'));
     const before = classic(wizard);
     if (before) cur.answers = parts.answers.fromClassic(p);
     if (typeof p.name === 'string' && p.name) { cur.model.name = p.name; cur.nameTyped = true; }
@@ -293,7 +285,7 @@
     if (!cur || !s?.projectId || s.projectId !== cur.projectId || cur.loading) return;
     cur.onboarding = s;
     if (cur.correcting) return; // the line being corrected keeps its caret: Done or Cancel draws what came
-    // nor what the person marked, typed or asked on a question or on "All right?"
+    // nor what the person marked, typed or asked on a question or on the end
     if (cur.screen === 'summary' || parts.questions.mounted() === cur.screen) return;
     if (cur.screen === 'understood') loadRepoWorkflows();
     render();
@@ -379,17 +371,19 @@
   }
 
   function go(/** @type {string} */ screen) {
-    Object.assign(cur, { activateError: null, correcting: null, docsOther: false, draft: null, editing: null, screen });
+    Object.assign(cur, { activateError: null, correcting: null, docsOther: false, draft: null, screen });
     afterScreen();
   }
 
-  // the answer of the question `id` was given: the next one (#720: every question, tests_where right after ai_merge when
-  // the tests can run on CI), else the end
+  // #720: every question's screen in order, tests_where right after ai_merge when the tests can run on CI
+  const order = () => parts.answers.asked().flatMap((/** @type {string} */ q) => (q === 'ai_merge' && parts.answers.testsWhere() !== null ? [q, 'tests_where'] : [q]));
+
+  // the answer of the question `id` was given: the next one, else the end
   function goOn(/** @type {string} */ id) {
     if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
-    const order = parts.answers.asked().flatMap((/** @type {string} */ q) => (q === 'ai_merge' && parts.answers.testsWhere() !== null ? [q, 'tests_where'] : [q]));
-    const at = order.indexOf(id);
-    go((at >= 0 && order[at + 1]) || 'summary');
+    const all = order();
+    const at = all.indexOf(id);
+    go((at >= 0 && all[at + 1]) || 'summary');
   }
 
   // ---- starting the import ----------------------------------------------------------------------------------------
@@ -456,13 +450,13 @@
 
   // ---- the person's clicks -------------------------------------------------------------------------------------------
 
-  // the screen before a question or "All right?": the question before it, else "What I understood"; a project of today
-  // has none before its first question
+  // the screen before a question or the end: the question before it (tests_where included), else "What I understood"; a
+  // project of today has none before its first question
   function backFrom(/** @type {string} */ screen) {
     if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
-    const asked = parts.answers.asked();
-    const at = screen === 'summary' ? asked.length : asked.indexOf(screen);
-    if (at > 0) go(asked[at - 1]);
+    const all = order();
+    const at = screen === 'summary' ? all.length : all.indexOf(screen);
+    if (at > 0) go(all[at - 1]);
     else if (cur.today) close();
     else go('understood');
   }

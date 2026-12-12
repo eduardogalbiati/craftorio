@@ -78,7 +78,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .project-import * { transition: none !important; animation: none !important; } }
 
-/* ---------- the questions and "All right?" (#607, layout.md) ----------
+/* ---------- the questions and the end (#607, #720, layout.md) ----------
    The question is the kit's component (question.css), which draws its own columns and its title's band: it is given the
    whole width, its first option always at the same height. The gutter on both sides keeps the pair in the middle when
    the screen scrolls. */
@@ -101,24 +101,12 @@
 .project-import .pi-sum-body { display: grid; grid-template-columns: minmax(0, 624px) 320px; column-gap: 32px; align-items: start; max-width: 976px; margin: 0 auto; }
 .project-import .pi-sum-col { min-width: 0; }
 .project-import .pi-sums { list-style: none; margin: 0 -12px; padding: 0; }
-.project-import .pi-sum { position: relative; display: grid; grid-template-columns: 184px minmax(0, 1fr) 16px; column-gap: 12px; align-items: baseline; padding: 4px 12px; border-top: 1px solid var(--border); font-size: 13px; line-height: 20px; }
-.project-import .pi-sum:last-child { border-bottom: 1px solid var(--border); }
-.project-import .pi-sum:not(.fixed, .editing):hover { background: var(--panel); }
-.project-import .pi-sum-label { color: var(--muted); font-size: 12px; line-height: 16px; }
-.project-import .pi-sum-text { min-width: 0; overflow-wrap: anywhere; }
-.project-import .pi-way { margin-left: 8px; color: var(--muted); font-size: 12px; }
-.project-import .pi-sum-reason { display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
-.project-import .pi-sum-reason.warn, .project-import .pi-sum[data-changed="true"] .pi-sum-reason { color: var(--amber); }
-.project-import .pi-sum code { font-size: .88em; }
-.project-import .pi-sum-change { align-self: center; display: grid; place-items: center; width: 16px; height: 20px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
-.project-import .pi-sum-change::after { content: ""; position: absolute; inset: 0; border-radius: 4px; }
-.project-import .pi-sum-change:focus-visible { outline: none; }
-.project-import .pi-sum-change:focus-visible::after { outline: var(--focus-ring); outline-offset: -2px; }
-.project-import .pi-sum.editing { grid-template-columns: 184px minmax(0, 1fr); padding: 12px; background: var(--panel); }
-.project-import .pi-sum-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
-.project-import .pi-sum-edit .pi-inline { align-self: stretch; }
-.project-import .pi-sum-edit input { min-height: 32px; font-family: var(--mono); font-size: 13px; }
-.project-import .pi-sum-edit select { max-width: 100%; }
+.project-import .pi-sums > li { border-top: 1px solid var(--border); }
+.project-import .pi-sums > li:last-child { border-bottom: 1px solid var(--border); }
+.project-import .pi-unanswered { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 32px; padding: 6px 12px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+.project-import .pi-unanswered:hover { background: var(--panel); }
+.project-import .pi-unanswered:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.project-import .pi-unanswered svg { flex: none; color: var(--muted); }
 .project-import .pi-sum-filled { margin: 24px 0 8px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .project-import .pi-choices { display: grid; gap: 8px; align-self: stretch; }
 .project-import .pi-choice { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); color: var(--text); font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }

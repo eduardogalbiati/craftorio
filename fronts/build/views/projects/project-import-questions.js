@@ -2,7 +2,7 @@
 // @ts-check
 // #607: the project import's question screens: the kit's question component (window.Question, packages/ui-kit/question.js)
 // filled in from the rules and the person's answers (project-import-answers.js). window.ProjectImportQuestions({ answers,
-// cur, goOn, redraw, repos }) gives the import, over its state:
+// cur, goOn, internalFacts, redraw, repos, said }) gives the import, over its state:
 // - has(id): whether a screen is a question (a question of import-rules.js, or tests_where: where the tests run, asked
 //   after ai_merge, #720); ready(id): nothing it needs is still being read (the state's `questions`,
 //   #599, the project's own reads, and a project of today's answers being filled in);
@@ -14,7 +14,8 @@
 //   (api.askOracleQuestion), this last only with an AI CLI on this computer;
 // - the branch of the test environment is picked in its card ({pick}), from the project's branches
 //   (cur().hints.branchList); one that looks wrong is warned about in the card and allowed; production_branch and
-//   work_branch are one card each, the branch by its name picked in it (#720);
+//   work_branch are one card each, the branch by its name picked in it, the branch read suggested (answers.suggested) and
+//   a branch picked said as the person's own choice (#720);
 // - the recommendation's proof (#720): the sentences of the facts it reads, or the person's correction it follows,
 //   shown under the recommended option and sent to the Oracle (facts.recommendationProof);
 // - oracle(container, screen): the Oracle alone, beside the end.
@@ -27,19 +28,18 @@
   // what the import read of the project (the other recommended answers are advice)
   const READ = ['changes', 'test_environment'];
   const BRANCH_OPTIONS = ['branch', 'local'];
-  // #720: the questions whose answer is a branch's name: one card, the branch picked in it
-  const BRANCH_QUESTIONS = ['production_branch', 'work_branch'];
   const HAS_HOW = [
     'changes_fork', 'changes_local', 'changes_remote', 'release_candidate_on', 'test_environment_branch',
     'test_environment_local', 'test_environment_none', 'test_environment_preview', 'test_order_after',
     'test_order_before', 'when_release_date', 'when_release_decide', 'when_release_each', 'when_release_milestone',
   ];
   const FORMS = { test_environment_branch: 'main', when_release_each: 'test' };
-  // the platform's own facts, proved by what main publishes (its deployments)
-  const PLATFORM_FACTS = ['platformCadence', 'platformPublishes'];
 
-  /** @param {{ answers: any, cur: () => any, goOn: (id: string) => void, redraw: () => void, repos: any, said: (key: string) => { text: string, where: string } | null }} deps */
-  window.ProjectImportQuestions = function ({ answers, cur, goOn, redraw, repos, said }) {
+  /**
+   * internalFacts: the platform's own facts (project-import-screens.js), proved by what main publishes (its deployments)
+   * @param {{ answers: any, cur: () => any, goOn: (id: string) => void, internalFacts: Set<string>, redraw: () => void, repos: any, said: (key: string, facts?: Record<string, any>) => { text: string, where: string } | null }} deps
+   */
+  window.ProjectImportQuestions = function ({ answers, cur, goOn, internalFacts, redraw, repos, said }) {
     /** @type {{ id: string, question: any } | null} */
     let live = null;
 
@@ -86,12 +86,13 @@
     }
 
     /**
-     * #720: production_branch and work_branch are asked too: one card, the branch by its name, another one picked in it
+     * #720: production_branch and work_branch are asked too: one card, the branch by its name, another one picked in it;
+     * the suggested branch is the one read, never the person's pick
      * @param {string} id @param {any} r
      */
     function branchOption(id, r) {
       const value = answers.value(id, r);
-      const rec = r.recs[id].option;
+      const rec = answers.suggested(id).option;
       return {
         icon: 'branch', id: value, label: t(`project_import.${id}_option_title`), line: t(`project_import.${id}_option_line`),
         pick: {
@@ -113,7 +114,7 @@
 
     /** the options of a question of the rules @param {string} id @param {any} r */
     function optionsOf(id, r) {
-      if (BRANCH_QUESTIONS.includes(id)) return [branchOption(id, r)];
+      if (answers.branches.includes(id)) return [branchOption(id, r)];
       const against = r.recs[id].discouraged || {};
       return r.view[id].options.map((/** @type {any} */ o) => {
         const base = `${id}_${o.id}`;
@@ -155,13 +156,15 @@
       const rec = r.recs[id];
       if (!rec) return null;
       const corrections = cur().corrections || {};
+      // only the corrections that changed a fact: one the import did not understand leaves the reading's sentence
+      const changed = /** @type {string[]} */ (r.changed || []);
       if (rec.corrected) {
-        const keys = Object.keys(corrections);
-        const mine = keys.filter((k) => (rec.proof || []).includes(k));
-        return { from: 'correction', text: t('project_import.proof_corrected', { text: (mine.length ? mine : keys).map((k) => corrections[k]).join(' · ') }) };
+        const mine = changed.filter((k) => (rec.proof || []).includes(k));
+        return { from: 'correction', text: t('project_import.proof_corrected', { text: (mine.length ? mine : changed).map((k) => corrections[k]).join(' · ') }) };
       }
-      const keys = [...new Set((rec.proof || []).map((/** @type {string} */ k) => (PLATFORM_FACTS.includes(k) ? 'mainPublishes' : k)))];
-      const seen = keys.filter((k) => !Object.prototype.hasOwnProperty.call(corrections, k)).map((k) => said(k)).filter(Boolean);
+      const keys = [...new Set((rec.proof || []).map((/** @type {string} */ k) => (internalFacts.has(k) ? 'mainPublishes' : k)))];
+      // the facts worked out besides the readings (remote, canPush, folder) are said from the import's own facts
+      const seen = keys.filter((k) => !changed.includes(k)).map((k) => said(k, r.facts)).filter(Boolean);
       const text = seen.map((/** @type {any} */ s) => (s.where ? t('project_import.proof_where', { said: s.text, where: s.where }) : s.text)).join(' ');
       return { from: 'reading', text: text || t('project_import.proof_none') };
     }
@@ -187,7 +190,10 @@
     function specOf(id, marked) {
       const r = answers.read();
       const q = id === TESTS_WHERE ? testsWhereSpec() : { ...r.view[id], options: optionsOf(id, r) };
-      const proof = id === TESTS_WHERE ? null : proofOf(id, r);
+      // #720: a branch the person picked is said as their own choice, never as what the analysis found
+      const ownBranch = answers.branches.includes(id) && answers.own(id, r);
+      if (ownBranch) q.recommended = { id: answers.value(id, r), reason: t('project_import.branch_own_why', { branch: answers.value(id, r), read: answers.suggested(id).option }) };
+      const proof = id === TESTS_WHERE || ownBranch ? null : proofOf(id, r);
       // what the reading saw is marked as such; a recommendation from the person's correction never is (#720)
       const read = READ.includes(id) && proof?.from !== 'correction';
       const agree = cur().returnTo ? t('project_import.summary_done') : t(read ? 'project_import.confirm' : 'project_import.use_recommended');
@@ -223,8 +229,11 @@
       live = { id, question: window.Question.mount(container, specOf(id, marked)) };
     }
 
-    /** the Oracle alone beside a screen that asks nothing @param {HTMLElement | null} container @param {string} screen */
-    function oracle(container, screen) {
+    /**
+     * the Oracle alone beside a screen that asks nothing; `pending`: questions are left unanswered (#720: never "every
+     * question is answered" then) @param {HTMLElement | null} container @param {string} screen @param {{ pending?: boolean }} [opts]
+     */
+    function oracle(container, screen, { pending = false } = {}) {
       unmount();
       if (!container) return;
       const r = answers.read();
@@ -232,7 +241,7 @@
         ask: askOf(screen, {}),
         options: [],
         readyQuestions: readyOf(screen, r),
-        recommended: { reason: t(`project_import.${screen}_oracle`) },
+        recommended: { reason: t(`project_import.${screen}_oracle${pending ? '_unanswered' : ''}`) },
       });
       live = { id: `oracle:${screen}`, question };
     }

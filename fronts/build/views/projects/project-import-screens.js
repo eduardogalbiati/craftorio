@@ -96,11 +96,15 @@
     'test_command',
   ];
   const INTERNAL_FACTS = new Set(['platformCadence', 'platformPublishes']);
+  // #720: the facts the import works out besides the readings (project-import-answers.js facts()), said as a proof too
+  const WORKED_OUT = ['canPush', 'folder', 'remote'];
   // #720: the facts said as one sentence per value (project_import.said_<fact>_<value>); a value left out is one that does
   // not matter to the person (history yes, no release candidates…) and is not said
   /** @type {Record<string, any[]>} */
   const SAID_VALUES = {
+    canPush: ['no'],
     ci: ['none', 'release', 'pr+release'],
+    folder: ['with-remote', 'local-only'],
     history: ['empty'],
     landing: ['direct', 'reviewed', 'fork'],
     mergeHistory: ['maintainer'],
@@ -196,11 +200,12 @@
         if (count > 0) return sayFact('people_count', { count });
         return ['one', 'many'].includes(f.value) ? sayFact(`people_${f.value}`) : '';
       },
-      releaseBranch: (f, ctx) => (ctx.publishesNothing ? sayFact('release_branch_none') : sayFact('release_branch', { branch: f.value })),
+      // nothing published: the sentence of mainPublishes says it already
+      releaseBranch: (f, ctx) => (ctx.publishesNothing ? '' : sayFact('release_branch', { branch: f.value })),
       sensitive: (f) => (f.value === 'found' ? sayFact('sensitive_found', { where: f.path || f.where }) : ''),
       tests_pass_empty: (f) => (Array.isArray(f.value) && f.value.length ? sayFact('tests_pass_empty', { commands: f.value.map((/** @type {string} */ c) => `\`${c}\``).join(', ') }) : ''),
     };
-    const known = (/** @type {any} */ v) => v !== undefined && v !== null && v !== '';
+    const known = (/** @type {any} */ v) => window.ImportRules.known(v);
 
     /** the facts of the readings done, one per key, in the readings' order (#582: the docs' lists apart) @param {any} o */
     function factsOf(o) {
@@ -481,7 +486,7 @@
       const n = readings.filter((/** @type {any} */ r) => ['done', 'failed'].includes(r?.status)).length;
       const list = factsOf(o);
       const ctx = contextOf(list);
-      const facts = list.map((f) => [f, sentence(f, ctx, names())]).filter(([, said]) => said).map(([f, said]) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
+      const facts = list.map((f) => [f, sentence(f, ctx)]).filter(([, said]) => said).map(([f, said]) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
             <span class="pi-fact-value">${prose(said)}</span>
             <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-two">
@@ -524,9 +529,6 @@
       return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
     }
 
-    // the names the sentences say (the platform the project is on)
-    const names = () => ({ platform: platformById(cur().onboarding?.provider || cur().provider)?.name || 'GitHub' });
-
     /** #720: a fact's line of "What I understood": its sentence (or what the person said instead) and its Correct @param {any} f @param {string} said */
     function line(f, said) {
       const c = cur();
@@ -562,7 +564,7 @@
       const c = cur();
       const facts = factsOf(c.onboarding);
       const ctx = contextOf(facts);
-      const said = facts.map((f) => /** @type {[any, string]} */ ([f, sentence(f, ctx, names())])).filter(([f, s]) => s || Object.prototype.hasOwnProperty.call(c.corrections, f.key));
+      const said = facts.map((f) => /** @type {[any, string]} */ ([f, sentence(f, ctx)])).filter(([f, s]) => s || Object.prototype.hasOwnProperty.call(c.corrections, f.key));
       // #720: two blocks, the project and the team, one sentence per line
       const group = (/** @type {string} */ id, /** @type {[any, string][]} */ items) => (items.length ? `<section class="pi-understood-group" data-testid="import-understood-group" data-group="${id}">
             <h2 class="pi-group-title">${esc(t(`project_import.understood_${id}`))}</h2>
@@ -586,14 +588,19 @@
       : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
           <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
 
-    /** #720: a fact of the readings as its sentence and where it was seen; null when it is not read or not said @param {string} key */
-    function said(key) {
+    /**
+     * #720: a fact of the readings as its sentence and where it was seen, else one of `facts` (the import works some out
+     * besides the readings: remote, canPush, folder); null when it is not known or not said
+     * @param {string} key @param {Record<string, any>} [facts]
+     */
+    function said(key, facts = {}) {
       const list = factsOf(cur().onboarding);
-      const f = list.find((x) => x.key === key);
-      const text = f ? sentence(f, contextOf(list), names()) : '';
+      const f = list.find((x) => x.key === key) || (WORKED_OUT.includes(key) && known(facts[key]) ? { key, value: facts[key] } : null);
+      // the platform's name is the import's own (shownNames: the platform's label, else the address's host)
+      const text = f ? sentence(f, contextOf(list), { platform: facts.platform }) : '';
       return text ? { text, where: String(f.where || '') } : null;
     }
 
-    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, manifestIssues, nameNote, notReady, question, reading, repoList, said, title, understood };
+    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, internalFacts: INTERNAL_FACTS, manifestIssues, nameNote, notReady, question, reading, repoList, said, title, understood };
   };
 })();

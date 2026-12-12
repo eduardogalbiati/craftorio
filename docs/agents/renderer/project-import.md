@@ -35,21 +35,23 @@ from every door; there is no switch any more.
   facts merged, internal facts (`INTERNAL_FACTS`) left out, no raw key nor English value in pt-BR. Each sentence is an
   `import-understood-line` with `import-correct` → `import-correct-input`; corrections saved as
   `saveOnboardingWizard({ step, picks: { corrections } })`; `import-confirm` opens the first question.
-- the questions (#720): every item of `packages/shared/import-rules-data.js` is asked on its own screen, in the rules'
-  order: `tasks`, `source` (only a folder with an address of its own), `changes`, `test_environment`, `delivery`,
-  `production_branch`, `work_branch`, `when_release`, `promote`, `release_candidate`, `release`, `publisher`,
-  `test_order`, `ask_first`, `push`, `ai_merge`, then `tests_where` (this computer, or the pull request when the
-  project works with pull requests and its CI runs on them, #614). No fact hides a question (`notAskedWhen` is gone):
-  a wrong reading is corrected by the answer. Each screen is the approved question card (icon, "Recommended", "How it
-  works", the Oracle beside it, "Use the recommended"). The recommended option comes from `ImportRules.recommend`, its
-  proof from the reading (what was seen and how many times, e.g. 37 publications from main), or from the manifest, or
-  from the person's own correction on "What I understood" (then it says so, never "That is what I read"); with no
-  evidence it is the rules' default and says so. The Oracle's ready answers and the typed question
-  (`askOracleQuestion`, #602) receive that proof. One click goes on when the person agrees. The branches
-  (`production_branch`, `work_branch`, the test branch) are picked in their card from the project's `branchList`
-  (engine `projectInputHints`), an idle branch or production's warned about and allowed. Only what differs from the
-  recommendation is kept (`picks.answers`). Sensitive paths are marked in `ask_first` (#723); the project record keeps
-  them in `sensitivePaths`, and a run asks the owner before starting any work when this list is set.
+- the questions (#720): every item of `packages/shared/import-rules-data.js` has its own screen, the approved
+  question card (icon, "Recommended", "How it works", the Oracle beside it, "Use the recommended").
+  - The order: `source` (a folder with an address), `tasks`, `changes`, `test_environment`, `delivery`,
+    `production_branch`, `work_branch`, `when_release`, `promote`, `release_candidate`, `release`, `publisher`,
+    `test_order`, `ask_first`, `push`, `ai_merge`.
+  - Then `tests_where` (this computer, or the pull request), only when the CI runs on pull requests (#614).
+  - No fact hides a question (`notAskedWhen` is gone): a wrong reading is corrected by the answer.
+  - The recommendation: `ImportRules.recommend`; its proof is the reading (e.g. 37 publications from main), the
+    manifest, or the person's correction on "What I understood".
+  - A correction counts only when it changed a fact the rule follows; then the reason says so, never "That is what
+    I read". With no evidence it is the rules' default and says so.
+  - The Oracle: its ready answers and the typed question (`askOracleQuestion`, #602) receive that proof.
+  - The branches (`production_branch`, `work_branch`, the test branch): picked in their card from `branchList`
+    (engine `projectInputHints`). The card suggests the branch read; a branch picked is said as the person's own.
+  - What is saved: only what differs from the recommendation (`picks.answers`), and the questions seen (`picks.seen`).
+  - Sensitive paths are marked in `ask_first` (#723); the record keeps them in `sensitivePaths`, and a run asks the
+    owner before any work when this list is set.
 - the end (`summary`, #720): no review of the answers ("All right?" is gone; commands, kind, documents and workflows are
   edited in Project settings). It says everything was answered, or lists each question left unseen as an
   `import-unanswered` button that opens it, then the warnings, what the paid analyses may cost

@@ -27,7 +27,7 @@
 //   option's own id (a number stays a number). Every part may be left out: no title, no recommended mark,
 //   no usual name, no "How it works", no Oracle (its column shows only with a reason, ready questions or
 //   `ask`), no line to write in (no `ask`: no AI connected), no main button. With no option, no main button and no
-//   own answer, only the Oracle is drawn (beside a screen that asks nothing: the import's "All right?").
+//   own answer, only the Oracle is drawn (beside a screen that asks nothing: the import's end).
 // - The parts inside an option's card, general and so the component's (drawn by it, wired by it):
 //   `oracleSays`: what the Oracle says when that option is marked instead of the recommended one (what
 //     changes, never a judgement); the reason comes back with the recommended one;

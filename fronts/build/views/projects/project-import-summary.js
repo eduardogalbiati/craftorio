@@ -1,12 +1,13 @@
 /* global api, errMsg, esc, state, t */
 // @ts-check
 // #607: the import's end, and the project made active. window.ProjectImportSummary({ answers, costs, cur, docs,
-// docsFacts, icon, picks, project, questions, title, workflows }) gives the import, over its state:
-// - html(): #720: no "All right?" review (every question had its own screen): "Everything is answered", or the
-//   questions not seen yet (a reading that came late, one an answer made appear), one import-unanswered each that opens
+// icon, picks, project, screens, title, workflows }) gives the import, over its state:
+// - html(): #720: no review of the answers (every question had its own screen): "Everything is answered", or the
+//   questions not seen yet (cur().seen, saved with the picks; a reading that came late, one an answer made appear), one import-unanswered each that opens
 //   it and comes back here; #582: one import-project-rule-conflict per rule of the project's AI instructions against the
 //   answer about how changes land, with its file:line; what the analyses may cost (project-import-costs.js) and
 //   import-activate, the refusal of a project that could not be activated above it (import-activate-error, role=alert);
+// - pending(): whether questions are left unanswered (the Oracle beside the end then says so, never "every question is answered");
 // - onClick(act, btn) / onInput(e) / onKey(e): the end's own fields (the default workflow of an invalid manifest):
 //   'draw' (the screen drawn again), true (handled, nothing to draw) or false;
 // - patch(): the project's settings with the answers (ImportRules.toSettings: only what exists for the project), over what
@@ -18,15 +19,15 @@
 //   engine's reason, and can be called again. Once active, the analyses import-summary-cost priced start in the background
 //   (api.analyzeOnboarding: the project map and the Oracle's turn on the ways of working; the progress tray follows them, #600
 //   adds the rest of the deep analysis): a refusal is a toast, the project stays active. A new project has nothing to read.
-// Uses app.js globals (api, errMsg, esc, state, t), window.ImportRules, window.OnboardingModel, window.ProjectsView and window.Select.
+// Uses app.js globals (api, errMsg, esc, state, t), window.ImportRules, window.Platforms and window.Select.
 
 (function () {
   const K = 'project_import.';
   const COMMANDS = ['check_command', 'test_command'];
   const TESTS_WHERE = 'tests_where';
 
-  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, screens: any, icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, questions: any, title: (text: string) => string, workflows: any }} deps */
-  window.ProjectImportSummary = function ({ answers, costs, cur, docs, screens, icon, picks, project, questions, title, workflows }) {
+  /** @param {{ answers: any, costs: any, cur: () => any, docs: any, screens: any, icon: (name: string) => string, picks: () => Record<string, any>, project: () => any, title: (text: string) => string, workflows: any }} deps */
+  window.ProjectImportSummary = function ({ answers, costs, cur, docs, screens, icon, picks, project, title, workflows }) {
     const R = window.ImportRules;
     const docsFacts = (/** @type {string} */ key) => screens.docsFacts(cur().onboarding, key);
     const testFact = (/** @type {string} */ key) => cur().onboarding?.readings?.tests?.facts?.find((/** @type {any} */ f) => f.key === key);
@@ -173,6 +174,6 @@
       if (idea) inBackground(() => api.createDiscoveryCard(projectId, idea.slice(0, 200), idea, 'idea'));
     }
 
-    return { activate, html, onClick, onInput, onKey, patch };
+    return { activate, html, onClick, onInput, onKey, patch, pending: () => unanswered(answers.read()).length > 0 };
   };
 })();

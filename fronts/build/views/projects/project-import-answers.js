@@ -15,6 +15,8 @@
 //   repository's manifest declares (its mode, its test order, its auto-merge), which wins over what the history says;
 // - value(id, read?) the answer in force (the person's while it exists for the project, else the recommended one);
 //   own(id) whether the person gave it; asked(read?) the ids of the questions with a screen, in order;
+// - branches: the questions whose answer is a branch (#720); suggested(id) their recommendation as read, without the
+//   person's own pick (read(skip) leaves those answers out); only the corrections that changed a fact are `corrected`;
 // - answer(id, option): only what differs from the recommended answer is kept (so a later answer recomputes the rest);
 //   notes[<question>] says what it changed on the questions already seen (ImportRules.whatChanged);
 // - pickBranch(name, marked): the work branch, `marked` (the option of test_environment marked now) kept as the answer;
@@ -115,24 +117,43 @@
     }
 
     /**
-     * the person's corrections over the facts `f` (the branches apart, over the manifest's): returns the branches said
+     * the person's corrections over the facts `f` (the branches apart, over the manifest's): returns the branches said and
+     * the keys whose correction changed a fact (#720: a correction the import did not understand changes nothing)
      * @param {Record<string, any>} f @param {Record<string, string>} corrections
      */
     function corrected(f, corrections) {
       const branches = manifest()?.branches;
       const said = { baseBranch: branches?.work, releaseBranch: branches?.production };
+      /** @type {string[]} */
+      const changed = [];
       for (const [key, text] of Object.entries(corrections)) {
         const value = correctedValue(key, text);
+        if (value === undefined) continue;
+        const before = [f[key], f.n];
         if (['baseBranch', 'releaseBranch'].includes(key)) said[/** @type {'baseBranch'} */ (key)] = value;
-        else if (value !== undefined) f[key] = value;
+        else f[key] = value;
         // the person's own count of people, never the history's
-        if (key === 'people' && value !== undefined) f.n = Number(String(text).match(/\d+/)?.[0]) || undefined;
-        if (key === 'mainPublishes' && value !== undefined) { delete f.provider; delete f.publications; }
+        if (key === 'people') f.n = Number(String(text).match(/\d+/)?.[0]) || undefined;
+        if (key === 'mainPublishes') { delete f.provider; delete f.publications; }
+        if (value !== before[0] || (key === 'people' && f.n !== before[1])) changed.push(key);
       }
-      return said;
+      return { changed, said };
     }
 
-    function facts(/** @type {string} */ declaredOption) {
+    /** The branches the person named (corrected or chosen) replace the ones read, in place.
+     * @param {Record<string, any>} f @param {Record<string, string>} said @param {Record<string, any>} answers @param {string[]} skip */
+    function chosenBranches(f, said, answers, skip) {
+      if (known(answers.work_branch) && !skip.includes('work_branch')) said.baseBranch = answers.work_branch;
+      if (known(answers.production_branch) && !skip.includes('production_branch')) said.releaseBranch = answers.production_branch;
+      if (known(said.releaseBranch)) f.releaseBranch = said.releaseBranch;
+      if (known(said.baseBranch)) f.baseBranch = said.baseBranch;
+      // another branch than the one read: whether there is a test branch follows it
+      if (known(said.baseBranch) || known(said.releaseBranch)) f.testBranch = f.baseBranch && f.baseBranch !== (f.releaseBranch || R.namesOf({}).main) ? 'yes' : 'no';
+      if (known(f.baseBranch)) f.test = f.baseBranch;
+    }
+
+    /** @param {string} declaredOption @param {string[]} [skip] answers left out (a branch question's own, to know what was read) */
+    function facts(declaredOption, skip = []) {
       const declaredMode = R.modeOfChanges(declaredOption);
       const c = cur();
       const list = factsOf(c.onboarding);
@@ -144,14 +165,8 @@
       const published = list.find((x) => x.key === 'mainPublishes')?.evidence;
       if (published?.provider && published.production > 0) Object.assign(f, { provider: published.provider, publications: published.production });
       if (declaredMode === 'fork') f.manifestMode = 'fork';
-      const said = corrected(f, c.corrections || {});
-      if (known(c.answers.work_branch)) said.baseBranch = c.answers.work_branch;
-      if (known(c.answers.production_branch)) said.releaseBranch = c.answers.production_branch;
-      if (known(said.releaseBranch)) f.releaseBranch = said.releaseBranch;
-      if (known(said.baseBranch)) f.baseBranch = said.baseBranch;
-      // another branch than the one read: whether there is a test branch follows it
-      if (known(said.baseBranch) || known(said.releaseBranch)) f.testBranch = f.baseBranch && f.baseBranch !== (f.releaseBranch || R.namesOf({}).main) ? 'yes' : 'no';
-      if (known(f.baseBranch)) f.test = f.baseBranch;
+      const { changed, said } = corrected(f, c.corrections || {});
+      chosenBranches(f, said, c.answers, skip);
       const push = c.onboarding?.access?.push;
       if (typeof push === 'boolean') f.canPush = push ? 'yes' : 'no';
       if (repoUrl()) f.remote = platform() ? 'platform' : 'other';
@@ -159,37 +174,45 @@
       if (f.remote === 'other' && ['remote', 'fork'].includes(declaredMode)) delete f.remote;
       // the folder is the project's own door (Use a folder): with an address, where it comes from is asked
       if (c.viaFolder && f.remote === 'platform') f.folder = 'with-remote';
-      return f;
+      return { changed, f };
     }
 
-    function read() {
+    /** @param {string[]} [skip] the person's answers left out of the facts (production_branch, work_branch) */
+    function read(skip = []) {
       const set = decided();
-      const f = facts(set.changes?.option || '');
+      const { changed, f } = facts(set.changes?.option || '', skip);
       const given = { ...Object.fromEntries(Object.entries(set).map(([id, d]) => [id, d.option])), ...cur().answers };
-      // #720: the facts the person corrected: a recommendation they decide says it follows the correction
-      const opts = { corrected: Object.keys(cur().corrections || {}) };
+      for (const id of skip) delete given[id];
+      // #720: the facts the person's corrections changed: a recommendation they decide says it follows the correction
+      const opts = { corrected: changed };
       const recs = R.recommend(f, given, undefined, opts);
       const view = R.view(f, given, undefined, opts);
       for (const [id, d] of Object.entries(set)) {
         if ((recs[id].unavailable || []).includes(d.option)) continue;
+        // the manifest's reason, never the correction's
         Object.assign(recs[id], d);
+        delete recs[id].corrected;
         view[id].recommended = { id: d.option, reason: d.reason };
       }
-      return { facts: f, given, names: R.namesOf(f), recs, team: R.teamOfChanges(valueIn(recs, given, 'changes')), view };
+      return { changed, facts: f, given, names: R.namesOf(f), recs, team: R.teamOfChanges(valueIn(recs, given, 'changes')), view };
     }
     /** @typedef {ReturnType<typeof read>} Read */
 
+    // #720: the questions whose answer is a branch's name (one card, the branch picked in it): the facts follow the branch
+    // picked, so what the reading recommends is read without it (suggested())
     const BRANCHES = ['production_branch', 'work_branch'];
+    /** the reading's recommendation of a branch question, without the person's own pick @param {string} id */
+    const suggested = (id) => read([id]).recs[id];
     function valueIn(/** @type {any} */ recs, /** @type {any} */ given, /** @type {string} */ id) {
       const r = recs[id];
       const v = given[id];
-      // #720: a branch question takes any branch picked in its card, not only the ones the rules name
-      const free = BRANCHES.includes(id);
-      const exists = known(v) && !r.hidden && (free || !r.options || r.options.includes(v)) && !(r.unavailable || []).includes(v);
+      // a question with no options (a branch's) takes any value
+      const exists = known(v) && !r.hidden && (!r.options || r.options.includes(v)) && !(r.unavailable || []).includes(v);
       return exists ? v : r.option;
     }
     const value = (/** @type {string} */ id, r = read()) => valueIn(r.recs, r.given, id);
-    const own = (/** @type {string} */ id, r = read()) => known(cur().answers[id]) && value(id, r) === cur().answers[id] && r.recs[id].option !== cur().answers[id];
+    const recommendedOf = (/** @type {string} */ id, /** @type {any} */ r) => (BRANCHES.includes(id) ? suggested(id) : r.recs[id]).option;
+    const own = (/** @type {string} */ id, r = read()) => known(cur().answers[id]) && value(id, r) === cur().answers[id] && recommendedOf(id, r) !== cur().answers[id];
     /** @returns {string[]} */
     const asked = (r = read()) => R.questions.map((/** @type {any} */ q) => q.id).filter((/** @type {string} */ id) => r.recs[id].asked);
 
@@ -203,8 +226,8 @@
       const c = cur();
       const before = read();
       const next = { ...c.answers };
-      // a branch answered is kept: the branch questions' recommendation follows the branch picked (#720)
-      if (before.recs[id].option === option && !(BRANCHES.includes(id) && known(c.answers[id]))) delete next[id];
+      // a branch question's recommendation is the reading's, without the branch picked (#720)
+      if (recommendedOf(id, before) === option) delete next[id];
       else next[id] = option;
       c.answers = next;
       const after = read();
@@ -276,6 +299,6 @@
     const sensitivePaths = () => [...new Set((cur().onboarding?.readings?.sensitive?.facts || [])
       .filter((/** @type {any} */ f) => f.key === 'sensitive' && f.value === 'found').map((/** @type {any} */ f) => f.path || f.where))];
 
-    return { answer, asked, fromClassic, fromProject, own, pickBranch, read, sensitivePaths, testOrder: TEST_ORDER, testsWhere, text, value, warning };
+    return { answer, asked, branches: BRANCHES, fromClassic, fromProject, own, pickBranch, read, sensitivePaths, suggested, testOrder: TEST_ORDER, testsWhere, text, value, warning };
   };
 })();

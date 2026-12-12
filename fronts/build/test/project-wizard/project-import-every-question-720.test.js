@@ -136,6 +136,78 @@ for (const [lang, correction] of [['en', /correct/i], ['pt-BR', /corrig/i]]) {
   });
 }
 
+const proofOn = (page) => {
+  const el = P.part(page, 'question-proof');
+  return el ? { from: el.getAttribute('data-from'), text: P.plain(el) } : null;
+};
+
+test('#720 a proof names the project\'s own platform: GitLab on a GitLab project, never GitHub', SLOW, async () => {
+  const page = await start({ facts: ALONE, project: { repo: 'https://gitlab.com/acme/web-shop.git' } });
+  await walk(page, 'tasks');
+  P.onScreen(page, 'tasks');
+  const proof = proofOn(page);
+  assert.equal(proof === null, false, 'a proof on tasks');
+  assert.match(proof.text, /GitLab/, proof.text);
+  assert.doesNotMatch(proof.text, /GitHub/, proof.text);
+});
+
+test('#720 on a git server with no known platform, no proof shows a placeholder nor "undefined"', SLOW, async () => {
+  const page = await start({ facts: ALONE, project: { repo: 'https://git.example.com/acme/web-shop.git' } });
+  const proofs = [];
+  while (!P.part(page, 'import-activate')) {
+    assert.equal(proofs.length < 25, true, 'the questions end with Activate');
+    const proof = proofOn(page);
+    proofs.push(`${P.screen(page)}: ${proof ? proof.text : '-'}`);
+    await P.press(page, 'question-main');
+  }
+  assert.deepEqual(proofs.filter((p) => /\{platform\}|undefined|null/.test(p)), [], proofs.join('\n'));
+});
+
+test('#720 a correction the import does not understand keeps the reading\'s proof', SLOW, async () => {
+  const wizard = { step: 'understood', picks: { corrections: { people: 'banana split' } }, finished: false };
+  const page = await start({ facts: TEAM, wizard });
+  await walk(page, 'changes');
+  P.onScreen(page, 'changes');
+  const proof = proofOn(page);
+  assert.equal(proof === null, false, 'a proof on changes');
+  assert.equal(proof.from, 'reading', proof.text);
+  assert.doesNotMatch(proof.text, /Your correction|banana/, proof.text);
+});
+
+test('#720 a question\'s proof quotes only the correction it reads, not the others', SLOW, async () => {
+  const corrections = { people: '1 person only', mainPublishes: 'Nothing' };
+  const wizard = { step: 'understood', picks: { corrections }, finished: false };
+  const page = await start({ facts: { ...TEAM, landing: 'direct', mainPublishes: 'customers' }, wizard });
+  await walk(page, 'changes');
+  P.onScreen(page, 'changes');
+  const proof = proofOn(page);
+  assert.equal(proof === null, false, 'a proof on changes');
+  assert.equal(proof.from, 'correction', proof.text);
+  assert.match(proof.text, /1 person only/, proof.text);
+  assert.doesNotMatch(proof.text, /Nothing/, proof.text);
+});
+
+test('#720 the Oracle at the end says questions are left while one was not seen, and that all are answered after it', SLOW, async () => {
+  // the questions this project asks, from a first walk that stops before the last one
+  const first = await start({ facts: ALONE });
+  const seen = await walk(first, 'ai_merge');
+  const wizard = { step: 'summary', picks: { seen }, finished: false };
+  const page = await P.importPage({ facts: ALONE, wizard });
+  await P.open(page);
+  P.onScreen(page, 'summary');
+  assert.deepEqual(P.parts(page, 'import-unanswered').map((el) => el.getAttribute('data-key')), ['ai_merge']);
+  const left = balloon(page, 'reason');
+  assert.match(left, /Some questions have no answer yet/, left);
+  assert.doesNotMatch(left, /Every question is answered/, left);
+  await P.press(page, 'import-unanswered');
+  P.onScreen(page, 'ai_merge');
+  await P.press(page, 'question-main');
+  P.onScreen(page, 'summary');
+  assert.equal(P.parts(page, 'import-unanswered').length, 0);
+  const done = balloon(page, 'reason');
+  assert.match(done, /Every question is answered/, done);
+});
+
 test('#720 "What I understood" groups plain sentences in The project and The team, each one correctable', SLOW, async () => {
   const page = await P.importPage({ facts: TEAM });
   await P.open(page);

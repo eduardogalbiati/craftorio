@@ -1,5 +1,5 @@
 /* global api, costInTokens, esc, fmtTokCost, t */
-// #74, #607: what the analyses that run once the project is active may cost, said on the import's "All right?" before the
+// #74, #607: what the analyses that run once the project is active may cost, said on the import's end before the
 // click. window.ProjectImportCosts({ cur, renderSoon }) gives the import, over its state (`cur()`: onboarding, model,
 // estimate, estimateTokens, profileEstimate, estimatedFor):
 // - readEstimates(): api.seedEstimate (the ways of working's) and api.architectureEstimate (the project map's, from the
