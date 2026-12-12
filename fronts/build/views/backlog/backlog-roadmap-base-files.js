@@ -2,7 +2,8 @@
 // Backlog › Roadmap: what the check after a merge found (#640), used by backlog-roadmap.js. itemHtml: on a planned
 // item's row, the files that moved since its issue was written (`item.fileMap.changes`, the old path and the new
 // ones; the issue's own text is never rewritten) and the ones to review (`item.fileMap.review`: split or gone, the
-// item does not start beside another until its list is worked out again). orderHtml: under the stages, the order
+// item does not start beside another until its list is worked out again); #698 an item that names no file
+// (`item.fileMap.question`): "No files named" until the Product Owner answers, then the files it named. orderHtml: under the stages, the order
 // built again from the map (`roadmap.fileOrder`: who waits for whom and why, what changed since the last time, where
 // the order set by hand clashes with a dependency) and the free lane (`roadmap.freeLane`: small or technical-debt
 // issues that meet nothing at work, or why the lane stays empty). Each part is drawn only with something to say.
@@ -24,7 +25,16 @@
       <span>${esc(t('backlog_roadmap.files.changed'))}</span><ul class="rm-files-list">${changes.map(changeHtml).join('')}</ul></div>` : '';
     const review = (map.review || []).length ? `<div class="small warn-text rm-files" data-testid="roadmap-item-files-review" title="${esc(t('backlog_roadmap.files.review_hint'))}">
       <span class="badge warn">${esc(t('backlog_roadmap.files.review'))}</span> ${map.review.map(code).join(', ')}</div>` : '';
-    return moved + review;
+    return moved + review + questionHtml(map.question);
+  }
+
+  // #698: an item that names no file: the Product Owner's one question ("Which files will this change?") and its answer
+  function questionHtml(q) {
+    if (!q) return '';
+    const answer = Array.isArray(q.answer) ? q.answer : null;
+    const key = !answer ? 'backlog_roadmap.files.no_files' : answer.length ? 'backlog_roadmap.files.answered' : 'backlog_roadmap.files.no_answer';
+    return `<div class="small muted rm-files" data-testid="roadmap-item-files-question" title="${esc(t('backlog_roadmap.files.question_hint', { question: q.text || '' }))}">
+      <span class="badge">${esc(t(key))}</span> ${(answer || []).map(code).join(', ')}</div>`;
   }
 
   const waitLine = (w) => `<li data-testid="roadmap-order-wait">${esc(t('backlog_roadmap.order.waits_for', { number: issue(w.number), waitsFor: issue(w.waitsFor) }))} <span class="muted">${esc(w.reason || '')}</span></li>`;

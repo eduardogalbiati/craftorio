@@ -227,7 +227,7 @@
  * @property {string} [dependsOn] the id of the earlier item it builds on, issue 738 (its run starts from that branch)
  * @property {boolean} [waiting] in memory only, never stored
  * @property {object} [run] in memory only, never stored
- * @property {{ files: string[], changes: { kind: 'moved' | 'split' | 'gone', from: string, to: string[] }[], review: string[] }} [fileMap] its expected files checked against the main branch (#640); the issue's text is not rewritten
+ * @property {{ files: string[], changes: { kind: 'moved' | 'split' | 'gone', from: string, to: string[] }[], review: string[], question?: { text: string, answer?: string[] } }} [fileMap] its expected files checked against the main branch (#640); the issue's text is not rewritten. #698 `question`: its issues name no file ("Which files will this change?"), `answer` the files the Product Owner named (written into the issue)
  * @property {string[]} [changedFiles] what its running run really changed (#640), in memory only, never stored
  */
 

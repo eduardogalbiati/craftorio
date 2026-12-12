@@ -13,6 +13,9 @@
 // - gone (deleted, or never there; a glob nothing matches): a `gone` change, to review.
 // → { files, changes: [{ kind, from, to }], review }: roadmap-schedule.js uses `files` instead of the issues' lists,
 // and an item with paths to `review` never starts beside another. The issue's own text is never rewritten.
+// #698: an item with no `## Expected files` is checked with the paths its text names elsewhere (expected-files.js
+// textEntries), only the ones on the base or marked `(new)`; one that names no path at all gets
+// `question: { text: FILES_QUESTION }` (no files: it waits for nobody), which the service asks once.
 // fileMapField: the map an edit keeps from the stored item (roadmap.js cleanItem). The service's side (when it runs,
 // the base it reads, the running runs' changed files): service/roadmap-files.js.
 
@@ -22,8 +25,11 @@ const path = require('path');
 const { globMatcher } = require('@craftorio/shared/globs');
 const { LOG_ARGS, parseLog } = require('@craftorio/shared/architecture-model');
 const { gitSync } = require('../../engine/engine-git');
-const { expectedEntries } = require('../../engine/expected-files');
+const { expectedEntries, textEntries } = require('../../engine/expected-files');
 const { itemIssues } = require('../backlog/issues');
+
+// #698: what an item that names no file asks (the service asks the Product Owner once, service/roadmap-files.js)
+const FILES_QUESTION = 'Which files will this change?';
 
 const GIT_TIMEOUT_MS = 60e3;
 // the commits of a base: the order git made them (a parent before its child), renames paired (the city's LOG_ARGS,
@@ -139,13 +145,18 @@ async function answered(ask, entry, candidates) {
  * The item's expected files against the committed tree of `base` (a branch, ref or commit of `repo`).
  * @param {any} item a roadmap item (its issues' bodies, or its own `body`)
  * @param {{ repo: string, base: string, ask?: (q: { path: string, candidates: string[] }) => Promise<string[] | null> }} options
- * @returns {Promise<{ files: string[], changes: Array<{ kind: 'moved'|'split'|'gone', from: string, to: string[], chosen?: string[] }>, review: string[] }>}
+ * @returns {Promise<{ files: string[], changes: Array<{ kind: 'moved'|'split'|'gone', from: string, to: string[], chosen?: string[] }>, review: string[], question?: { text: string } }>}
  */
 async function checkItemFiles(item, { repo, base, ask }) {
   const commit = await commitOf(repo, base);
   if (!commit) throw new Error(`The base ${base} is not a commit of ${repo}.`);
   const tree = await treeOf(repo, commit);
-  const entries = expectedEntries(itemIssues(item).map((i) => i?.body || '').join('\n'));
+  const text = itemIssues(item).map((i) => i?.body || '').join('\n');
+  const section = expectedEntries(text);
+  // #698: no `## Expected files`: the paths the text names elsewhere, only the ones on the base or marked new (a path
+  // the text only mentions is never one to review)
+  const entries = section.length ? section : textEntries(text).filter((e) => e.isNew || present(e.path, tree));
+  if (!entries.length) return { files: [], changes: [], review: [], question: { text: FILES_QUESTION } };
   /** @type {string[]} */
   const files = [];
   /** @type {Array<{ kind: 'moved'|'split'|'gone', from: string, to: string[], chosen?: string[] }>} */
@@ -177,4 +188,7 @@ module.exports = {
   checkItemFiles,
   commitOf,
   fileMapField,
+  FILES_QUESTION,
+  present,
+  treeOf,
 };

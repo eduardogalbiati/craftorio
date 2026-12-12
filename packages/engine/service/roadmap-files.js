@@ -18,6 +18,11 @@
 // simulation nor for a simulated item, with the text of all the item's issues; the answer is kept per item, path and
 // candidates, in memory and in the item's stored map (the change's `chosen`: a later merge or a restart does not ask
 // again), and the roadmaps are dispatched again with it.
+// #698 An item that names no file (the check's `question`, "Which files will this change?") asks the Product Owner
+// once in the background for a guess (domains/po/po-item-files.js), the same way: the paths on the base (or new) are
+// written back into its first issue as `## Expected files` and kept in the stored map's `question.answer` (kept even
+// when the write fails); until then, and with no answer, the item has no files and waits for nobody. A question that
+// gets no answer (the budget, a failed turn) is marked in memory only: the next start of the app asks again.
 
 'use strict';
 
@@ -28,7 +33,13 @@ const { gitOut } = require('./common');
 const { projectBaseBranchNow } = require('../domains/project');
 const { itemIssues } = require('../domains/backlog/issues');
 const roadmaps = require('../domains/roadmap/roadmap');
-const { checkItemFiles, commitOf } = require('../domains/roadmap/roadmap-files');
+const backlog = require('../domains/backlog/backlog');
+const {
+  checkItemFiles,
+  commitOf,
+  present,
+  treeOf,
+} = require('../domains/roadmap/roadmap-files');
 const { filesHold, rebuildOrder, sameOrder } = require('../domains/roadmap/roadmap-schedule');
 
 /**
@@ -40,6 +51,7 @@ module.exports = (ctx, { readProject, runEvents, redispatch }) => {
   const worktrees = new Map(); // runId → { projectId, worktree: { dir, base } | null } (read once per run)
   const maps = new Map(); // "<projectId>|<itemId>" → { key, fileMap } (the base's commit and the issues' text)
   const answers = new Map(); // "<projectId>|<itemId>|<path>|<candidates>" → string[] | null | 'asking'
+  const asked = new Map(); // #698 "<projectId>|<itemId>" → the files the Product Owner named | 'asking' | 'failed'
   const bases = new Map(); // projectId → the base commit last checked
 
   const changedOf = (runId) => (runId && changed.has(runId) ? { changedFiles: changed.get(runId).files } : {});
@@ -109,12 +121,54 @@ module.exports = (ctx, { readProject, runEvents, redispatch }) => {
     };
   }
 
+  // #698: the Product Owner's guess for an item that names no file, written back into its first issue as
+  // `## Expected files`; asked once per item in the background (none in a simulation nor for a simulated item); the
+  // answer (its paths on the base or new, maybe none) is kept in memory and in the stored map's `question.answer`, so a
+  // later check or a restart never asks again and the item never waits for an answer
+  function withFilesAnswer(projectId, project, commit, item, mock, fileMap) {
+    if (!fileMap.question) return fileMap;
+    const key = `${projectId}|${item.id}`;
+    const known = asked.get(key);
+    const stored = Array.isArray(item.fileMap?.question?.answer) ? item.fileMap.question.answer : null;
+    const answer = Array.isArray(known) ? known : stored;
+    if (answer) return { ...fileMap, files: [...answer], question: { ...fileMap.question, answer } };
+    if (known === 'asking' || known === 'failed' || mock || simulation.simulationOnly() || typeof ctx.productOwnerAgentOptions !== 'function') return fileMap;
+    asked.set(key, 'asking');
+    const issues = itemIssues(item);
+    const { askItemFiles, saveExpectedFiles } = require('../domains/po/po-item-files');
+    Promise.resolve()
+      .then(() => askItemFiles({ issues, ...ctx.productOwnerAgentOptions(projectId, false) }))
+      .then(async (guess) => {
+        if (!guess) throw new Error('no valid answer');
+        const tree = await treeOf(project.folder, commit);
+        const files = guess.filter((f) => f.isNew || present(f.path, tree));
+        // the paid guess is kept before the write: a write that fails (no network, no write access) only logs
+        asked.set(key, files.map((f) => f.path));
+        const issue = issues.find((i) => Number(i?.number) > 0);
+        if (!files.length || !issue) return;
+        try {
+          const data = backlog.readBacklog(ctx.ws.backlog, projectId);
+          const platform = data?.platform || backlog.platformOf(project);
+          await saveExpectedFiles({ issue, files, platform, repo: data?.repo || project.repo, backlogDir: ctx.ws.backlog, projectId });
+        } catch (e) { console.error('roadmap files: could not write the Expected files of', item.id, /** @type {Error} */ (e).message); }
+      })
+      // no answer (the budget, a failed turn, an invalid answer): marked in memory only, never stored, so a restart asks again
+      .catch((e) => { if (asked.get(key) === 'asking') asked.set(key, 'failed'); console.error('roadmap files: the Product Owner could not name the files of', item.id, e.message); })
+      .then(() => {
+        for (const k of maps.keys()) if (k.startsWith(`${projectId}|`)) maps.delete(k);
+        return redispatch();
+      })
+      .catch((e) => console.error('roadmap files:', e.message));
+    return fileMap;
+  }
+
   // an item's file map against `commit`, from its issues' text (kept per commit and text)
   async function mapOf(projectId, project, commit, item, mock) {
     const key = `${commit}|${itemIssues(item).map((i) => i?.body || '').join('\n')}`;
     const known = maps.get(`${projectId}|${item.id}`);
     if (known?.key === key) return known.fileMap;
-    const fileMap = await checkItemFiles(item, { repo: project.folder, base: commit, ask: askFor(projectId, project, item, mock) });
+    const checked = await checkItemFiles(item, { repo: project.folder, base: commit, ask: askFor(projectId, project, item, mock) });
+    const fileMap = withFilesAnswer(projectId, project, commit, item, mock, checked);
     maps.set(`${projectId}|${item.id}`, { key, fileMap });
     return fileMap;
   }
