@@ -37,12 +37,18 @@ const suiteStep = require('../suite-step');
 const { routedStatus } = require('../suite-no-command'); // #71
 const { blockedScriptsOf } = require('../suite-environment'); // #232
 const { changedFiles, selectionLines } = require('../affected-tests');
+const { flakyListPath } = require('../base-health-store'); // #697
+const { recordRoundGreen } = require('../flaky-tests'); // #697
 const { runWorkflowStep } = require('../workflow-step');
 const testIds = require('../test-ids');
 const { sameTestFilesStep } = require('../suite-test-files'); // #495
 const { suiteSlotOption } = require('../suite-slot');
 const visualBaselines = require('../visual-baselines');
 const { render } = require('./templates');
+
+// #697: the project's flaky list of a real run with a project, else null (a simulation never writes it)
+/** @param {string} root @param {any} wr */
+const flakyList = (root, wr) => (wr.projectId && !wr.machine?.simulated ? flakyListPath(root, wr.projectId) : null);
 
 // push_base's output, its `push: no`, #370's rejected push, #467's issues left open, #588's bring_to: run/push-base-output.js
 const {
@@ -359,6 +365,8 @@ const methods = {
             return this.ctx.worktree_dir && base ? changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false }) : null;
           },
           onSpawn,
+          // #697: the project's known flaky tests, recorded when one fails in the round and passes alone
+          flakyList: flakyList(root, this),
           // #390: what the suite leaves running in the run's own worktree is stopped (never in a folder it does not own)
           sweep: !!this.worktree?.dir,
           ...(sync?.base_commit ? { baseCommit: sync.base_commit } : {}),
@@ -390,6 +398,9 @@ const methods = {
     output = routedStatus(output, step);
     const ran = !['blocked', 'not_run'].includes(output.status);
     if (ran && output.scope !== 'files' && !output.whole_run) this.suiteRuns.engine++;
+    // #697: a whole round that passed is a green for each known flaky test this step recorded (20 in a row: it leaves the list)
+    const listed = flakyList(root, this);
+    if (listed) recordRoundGreen(listed, output, { stepId: step.id });
     // the files that failed come back in the next round's affected set
     for (const f of output.failures || []) if (f.file && !this.suiteFailedFiles.includes(f.file)) this.suiteFailedFiles.push(f.file);
     if (output.preexisting_failures?.length && this.projectId) {
