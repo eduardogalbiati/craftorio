@@ -10669,6 +10669,8 @@
   "workflow_texts.release_production_landing_label": "Production landing",
   "workflow_texts.release_production_landing_opt_merge": "Merge",
   "workflow_texts.release_production_landing_opt_pull_request": "Pull request",
+  "workflow_texts.release_release_notes_desc": "#685: the release notes saved on the Releases screen, written as the changelog section instead of the drafted one (filled by the app when the owner edited them; empty: drafted from what merged).",
+  "workflow_texts.release_release_notes_label": "Release notes",
   "workflow_texts.release_step_production_diverged": "Production changed",
   "workflow_texts.release_mode_desc": "Local: the version is made from the local base branch (a remote that is ahead is asked about before the suites). Remote and Fork: from origin's work branch, fetched at the start; the local branch is not needed nor changed, except a fast-forward when it has nothing of its own.",
   "workflow_texts.release_mode_label": "Mode",

@@ -12,11 +12,16 @@
 const { execFileSync } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
 const fs = require('fs');
+const path = require('path');
+const { escapeRegExp } = require('../../engine/source-text');
 const { previousTag } = require('./release-city');
+const { ownerSection } = require('./release-notes');
 const {
   productOf,
+  releaseNotesFiles,
   releaseSemver,
   releaseTagOf,
+  rootRelease,
   writeReleaseNotes,
 } = require('./releases');
 const Language = require('@craftorio/shared/language');
@@ -91,39 +96,60 @@ const methods = {
   // `type: release_notes` (#224, release.yaml right after `version`): the product's release notes, drafted
   // from what the version step read (its merged issues and changesets, before its command consumed them)
   // and written to the product's `changelog` files on the run's branch (packages/engine/domains/releases/releases.js
-  // writeReleaseNotes). `notes`: the files and the source's section, which the Ship gate shows. A release
-  // with no product, or released as it is (no version commit), is skipped; a simulation writes nothing and
-  // says what it would write.
+  // writeReleaseNotes). `notes`: the files and the source's section as written, which the Ship gate shows. A
+  // product released as it is (no version commit) is skipped; a simulation writes nothing and says what it would write.
+  // #685: a repository with no products is a single one (releases.js rootRelease): its root CHANGELOG.md gets the
+  // section from what merged since its last tag (an Unreleased section becomes it); no CHANGELOG.md, a name that is
+  // not a semver or a section of the version written by hand: skipped, said. `owner_notes` (the notes saved on the
+  // Releases screen, release.yaml's release_notes) is the source file's section when given, instead of the draft.
   // Items: each merged issue with its real title from `titles` ("#n Title" lines, release.yaml's
   // `issue_titles` input the app fills from the next release), the commit's subject only as a fallback.
   // In a real run with an `agent`, one turn of it (one paid call per release) rewrites the draft's summary
   // line and its translations (releaseNotesTurn); a failed turn keeps the draft, with a warning.
   async runReleaseNotesStep(step) {
     const log = (level, message) => this.emitEvent('log', { level, kind: 'release_notes', step_id: step.id, message: `${step.id}: ${message}` });
+    const skipped = (message) => {
+      log('info', message);
+      return { kind: 'release_notes', status: 'skipped', notes: '', files: [], written: false, commit: null, message };
+    };
     // the last release_version step's output, whatever its id (a cloned workflow may rename it)
     const versions = Object.values(this.ctx.steps || {}).map((s) => s?.output).filter((o) => o?.kind === 'release_version');
     const v = versions[versions.length - 1] || {};
     if (!versions.length) log('warn', 'No release_version step ran before this one: release notes need the version step\'s output.');
-    if (!v.product || !v.to) {
-      const message = 'No product release: no release notes are written (they are the products\' changelogs).';
-      log('info', message);
-      return { kind: 'release_notes', status: 'skipped', notes: '', files: [], written: false, commit: null, message };
-    }
-    if (v.from && v.from === v.to) {
-      // released as it is (#46): the version was there already, and so is its changelog
-      const message = `${v.product} is at ${v.to} already, released as it is: its changelog is left as it is.`;
-      log('info', message);
-      return { kind: 'release_notes', status: 'skipped', notes: '', files: [], written: false, commit: null, message };
-    }
     const dir = render(String(step.dir ?? '{{ worktree_dir }}'), this.ctx).trim();
     const branch = step.branch ? render(String(step.branch), this.ctx).trim() : null;
-    if (!this.machine.simulated && !this.worktree) throw new Error(`The run has no worktree of its own: the release notes of ${v.product} are not written in the repository folder.`);
-    const product = productOf(dir, v.product);
-    if (!product) throw new Error(`The repository declares no product "${v.product}": its release notes cannot be written.`);
+    // #685: the notes the owner saved on the Releases screen (release.yaml's release_notes input)
+    const ownerNotes = step.owner_notes ? render(String(step.owner_notes), this.ctx).trim() : '';
+    let release;
+    if (v.product) {
+      if (!v.to) return skipped(`${v.product} has no version to release: no release notes are written.`);
+      // released as it is (#46): the version was there already, and so is its changelog
+      if (v.from && v.from === v.to) return skipped(`${v.product} is at ${v.to} already, released as it is: its changelog is left as it is.`);
+      if (!this.machine.simulated && !this.worktree) throw new Error(`The run has no worktree of its own: the release notes of ${v.product} are not written in the repository folder.`);
+      const product = productOf(dir, v.product);
+      if (!product) throw new Error(`The repository declares no product "${v.product}": its release notes cannot be written.`);
+      release = { product, version: v.to, previous: v.previous_version || '', merged: v.merged || [], changesets: v.changesets || [] };
+    } else {
+      // #685: a repository with no products is a single one: its root CHANGELOG.md, what merged since its last tag
+      if (!versions.length) return skipped('No release version: no release notes are written.');
+      const version = v.to || releaseSemver(v.version || '');
+      if (!version) return skipped(`The release's name "${v.version || ''}" is not a semver version: no changelog section is written.`);
+      if (!this.machine.simulated && !this.worktree) throw new Error('The run has no worktree of its own: the release notes are not written in the repository folder.');
+      const root = dir && fs.existsSync(dir) ? await rootRelease(dir, version) : null;
+      if (!root) return skipped(`The project has no CHANGELOG.md: no release notes are written (none is created). Add a CHANGELOG.md to get a ## [${version}] section with each release.`);
+      if (hasSection(dir, version) && !ownerNotes) return skipped(`CHANGELOG.md already has a section for ${version}: it is left as it is.`);
+      release = { product: root.product, version, previous: root.previous_version || v.previous_version || '', merged: root.merged || [], changesets: root.changesets || [] };
+    }
+    const { product, version } = release;
     const titles = titleLines(step.titles ? render(String(step.titles), this.ctx) : '');
-    const issues = (v.merged || []).map((i) => ({ ...i, title: titles.get(Number(i.number)) || i.title }));
-    const draft = { dir, product, version: v.to, date: TimeZone.dayKey(new Date(), null), previous: v.previous_version || '', issues, changesets: v.changesets || [], branch };
-    const sections = step.agent && !this.machine.simulated ? await this.releaseNotesTurn(step, draft, log) : {};
+    const issues = release.merged.map((i) => ({ ...i, title: titles.get(Number(i.number)) || i.title }));
+    const date = TimeZone.dayKey(new Date(), null);
+    const draft = { dir, product, version, date, previous: release.previous, issues, changesets: release.changesets, branch };
+    // #685: the notes the owner saved on the Releases screen are the ones written (the source file); else the agent's
+    const owner = ownerSection({ notes: ownerNotes, version, date });
+    if (owner) log('info', 'The notes saved on the Releases screen are written as the changelog section.');
+    const source = releaseNotesFiles(product)[0];
+    const sections = owner ? { [source]: owner } : step.agent && !this.machine.simulated ? await this.releaseNotesTurn(step, draft, log) : {};
     const r = await this.machine.writeReleaseNotes({ ...draft, sections });
     const names = r.files.map((f) => f.file).join(', ');
     const notes = `Release notes, ${r.written ? 'written to' : this.machine.simulated ? 'a simulation: not written, a real run writes them to' : 'in'} ${names}:\n\n${r.files[0]?.section || ''}`.trim();
@@ -165,6 +191,14 @@ const methods = {
     }
   },
 };
+
+// #685: the root CHANGELOG.md already has a section of `version` (written by hand): it is left as it is
+function hasSection(dir, version) {
+  try {
+    const text = fs.readFileSync(path.join(dir, 'CHANGELOG.md'), 'utf8');
+    return new RegExp(`^## \\[?${escapeRegExp(version)}\\]?(\\s|$)`, 'm').test(text);
+  } catch { return false; }
+}
 
 // #224: "#n Title" lines as a Map of issue number → title
 const titleLines = (text) => new Map(String(text || '').split(/\r?\n/)

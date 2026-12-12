@@ -213,6 +213,11 @@ module.exports = {
    */
   get releaseNotes() { return require('./releases').releaseNotes; },
   /**
+   * The summary a shipped release run leaves when no review turn wrote one (#685).
+   * @returns {typeof import('./releases').releaseRunSummary}
+   */
+  get releaseRunSummary() { return require('./releases').releaseRunSummary; },
+  /**
    * The tag of a release.
    * @returns {typeof import('./releases').releaseTagOf}
    */

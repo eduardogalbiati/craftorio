@@ -673,6 +673,43 @@ async function sinceLastRelease(dir, product, version) {
 }
 
 
+/**
+ * #685: a repository that declares no products is a single one: its root CHANGELOG.md, the prefix of its tags
+ * (#314 releaseTagOf), named after its package.json (else its folder). → { product, ...sinceLastRelease } for the
+ * release `version` (a semver), or null when the repository has no CHANGELOG.md (none is created) or the version
+ * is not a semver.
+ * @param {string} dir @param {string} version
+ */
+async function rootRelease(dir, version) {
+  const semver = releaseSemver(version);
+  if (!dir || !semver || !fs.existsSync(path.join(dir, ROOT_CHANGELOG))) return null;
+  const tag = await releaseTagOf(dir, semver);
+  let id = path.basename(path.resolve(dir));
+  try { id = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name || id; } catch { /* the folder's name */ }
+  const product = { id, folder: '.', tag_prefix: tag.endsWith(semver) ? tag.slice(0, -semver.length) : 'v', paths: [], changelog: [ROOT_CHANGELOG] };
+  return { product, version: semver, ...(await sinceLastRelease(dir, product, semver)) };
+}
+const ROOT_CHANGELOG = 'CHANGELOG.md';
+
+/**
+ * #685: the summary a shipped release run leaves when no review turn wrote one (each suite green at its first
+ * round: release.yaml skips the review), so releases:summary answers: its tag, its suites and its release notes.
+ * @param {{ tag?: string, steps?: Record<string, any> }} o
+ */
+function releaseRunSummary({ tag = '', steps = {} } = {}) {
+  const tests = testResults(steps);
+  const suite = (name, t) => `- ${name}: ${t ? `${t.status}${t.passed != null ? ` (${t.passed} passed${t.failed ? `, ${t.failed} failed` : ''})` : ''}` : 'not run'}`;
+  const notes = steps?.notes?.output;
+  return [
+    '## Verdict', '',
+    `${tag || 'The release'} shipped: every suite passed at its first round, so no fix nor review was needed.`, '',
+    '## Tests', '',
+    suite('Unit', tests.unit), suite('E2E', tests.e2e), '',
+    '## Release notes', '',
+    String(notes?.notes || notes?.message || 'No release notes were written.').trim(), '',
+  ].join('\n');
+}
+
 /** #224: the changelog files of a product's release notes, the source first (default <folder>/CHANGELOG.md). */
 const releaseNotesFiles = (product) => (product.changelog?.length ? product.changelog : [path.posix.join(product.folder, 'CHANGELOG.md')]);
 
@@ -699,13 +736,15 @@ async function writeReleaseNotes({ dir, product, version, timeZone = null, date 
     return { file, language, section };
   });
   const names = files.map((f) => f.file).join(', ');
-  const out = { files, written: false, commit: null };
-  if (mock) return { ...out, reason: `Simulation: nothing written; a real run would add ## [${version}] - ${date} to ${names}.` };
   const before = files.map((f) => {
-    const full = path.join(dir, f.file);
-    return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+    const full = path.join(String(dir || ''), f.file);
+    return dir && fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
   });
   const after = files.map((f, i) => insertSection(before[i] ?? '# Changelog\n', f.section));
+  // #685: each file's section as it lands (an Unreleased section merged into it), which the Ship gate shows
+  files.forEach((f, i) => { f.section = sectionIn(after[i], heading) || f.section; });
+  const out = { files, written: false, commit: null };
+  if (mock) return { ...out, reason: `Simulation: nothing written; a real run would add ## [${version}] - ${date} to ${names}.` };
   const changed = files.filter((f, i) => after[i] !== before[i]).map((f) => f.file);
   if (!changed.length) return { ...out, reason: `${names} already hold the notes of ${version}.` };
   await ensureBranch(dir, branch);
@@ -727,6 +766,15 @@ async function writeReleaseNotes({ dir, product, version, timeZone = null, date 
     throw e;
   }
   return { ...out, written: true, commit: await git(['rev-parse', 'HEAD'], dir), reason: `Added ## [${version}] - ${date} to ${changed.join(', ')} and committed it.` };
+}
+
+// a changelog's section under `heading` (that line up to the next `## `), '' when it has none
+function sectionIn(text, heading) {
+  const lines = String(text || '').split(/\r?\n/);
+  const at = lines.indexOf(heading);
+  if (at < 0) return '';
+  const end = lines.findIndex((l, i) => i > at && /^## /.test(l));
+  return `${lines.slice(at, end < 0 ? lines.length : end).join('\n').trimEnd()}\n`;
 }
 
 const untracked = async (dir) => (await git(['ls-files', '-z', '--others', '--exclude-standard'], dir)).split('\0').filter(Boolean);
@@ -876,9 +924,12 @@ module.exports = {
   recordRelease,
   releaseCards,
   releaseNotes,
+  releaseNotesFiles,
+  releaseRunSummary,
   releaseSemver,
   releaseTagOf,
   releasesFile,
+  rootRelease,
   saveNextNotes,
   shipRelease,
   sortReleases,

@@ -450,8 +450,22 @@ module.exports = (ctx) => {
     const file = summaryFile(release);
     let text = null;
     try { text = file && fs.readFileSync(file, 'utf8'); } catch { /* no summary */ }
+    // #685: a release run whose suites were green at once has no review turn: its summary is made from the run
+    const run = !text && file ? readSummary(path.basename(path.dirname(file))) : null;
+    if (run?.steps) text = releases.releaseRunSummary({ tag: release.tag || version, steps: run.steps });
     if (!text) throw new Error(`The release run of ${version} left no release summary.`);
     return { version, runId: path.basename(path.dirname(file)), text };
+  }
+
+  // #685: a shipped release run that wrote no release-summary.md (no review turn: every suite green at its first round)
+  // gets one made from its tag, suites and release notes, so the Releases screen lists and opens it
+  function leaveSummary(runId, summary) {
+    const file = path.join(ctx.ws.runs, path.basename(String(runId)), 'release-summary.md');
+    if (fs.existsSync(file) || !summary?.steps) return;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, releases.releaseRunSummary({ tag: summary.release?.tag || '', steps: summary.steps }));
+    } catch (e) { console.error(`release ${runId}: no release summary written:`, e.message); }
   }
 
   // A release run's stations on the Roadmap (#291): the rounds of each group of the release workflow
@@ -564,6 +578,8 @@ module.exports = (ctx) => {
       history: releases.historyText(next, { runsDir: ws.runs, commits: local?.commits || [] }),
       // #224: the merged issues' real titles, for the release notes
       issue_titles: (next?.issues || []).filter((i) => i?.number && i.title).map((i) => `#${i.number} ${i.title}`).join('\n'),
+      // #685: the notes the owner edited on this screen are the changelog section the run writes (generated ones: drafted)
+      ...(next && !next.generated && next.notes ? { release_notes: next.notes } : {}),
       ...(noE2e ? { e2e_suite: 'skip' } : {}),
       ...(e2eCommand && wf.inputs?.e2e_command ? { e2e_command: e2eCommand } : {}),
       ...e2eLanesInput(wf, project.folder),
@@ -720,7 +736,10 @@ module.exports = (ctx) => {
     const shipped = summary.release && !summary.release.waiting && (summary.release.commit || summary.status === 'success') ? summary.release : null;
     const outcome = shipped ? 'shipped' : summary.status === 'cancelled' ? 'held' : 'failed';
     const line = roadmaps.readRoadmap(ws.backlog, projectId).stages.find((s) => isRelease(s) && s.runId === runId);
-    if (shipped && !summary.mock) recordShipped(projectId, runId, summary, line);
+    if (shipped && !summary.mock) {
+      leaveSummary(runId, summary);
+      recordShipped(projectId, runId, summary, line);
+    }
     if (shipped && line && line.status !== 'shipped') {
       roadmaps.setRelease(ws.backlog, projectId, line.id, { status: 'shipped', shippedAt: summary.finished_at || new Date().toISOString() });
     } else if (!shipped && line?.status === 'running') {

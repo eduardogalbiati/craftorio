@@ -10669,6 +10669,8 @@
   "workflow_texts.release_production_landing_label": "Chegada na produção",
   "workflow_texts.release_production_landing_opt_merge": "Mesclar",
   "workflow_texts.release_production_landing_opt_pull_request": "Pull request",
+  "workflow_texts.release_release_notes_desc": "#685: as notas de release salvas na tela Releases, escritas como a seção do changelog no lugar do rascunho (preenchido pelo app quando o dono as editou; vazio: rascunho do que foi integrado).",
+  "workflow_texts.release_release_notes_label": "Notas de release",
   "workflow_texts.release_step_production_diverged": "Produção mudou",
   "workflow_texts.release_mode_desc": "Local: a versão é feita a partir da branch base local (um remote à frente é perguntado antes das suítes). Remote e Fork: a partir da branch de trabalho de origin, buscada no início; a branch local não é necessária nem alterada, exceto um fast-forward quando ela não tem nada próprio.",
   "workflow_texts.release_mode_label": "Modo",
