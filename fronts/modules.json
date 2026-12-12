@@ -1164,6 +1164,7 @@
         "gate_panel",
         "phone_page",
         "pr_card",
+        "resume_dialog",
         "run",
         "run_chat_model",
         "run_slots",

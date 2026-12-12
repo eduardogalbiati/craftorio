@@ -174,7 +174,7 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
         if (value === 'stay_paused') {
           // Staying paused is local. Keep Resume available without calling the engine.
           list.hidden = confirm.hidden = true;
-          action.focus();
+          action.focus({ preventScroll: true });
         } else if (paused || i) action.click();
         else openResumeDialog(run.id, { step });
       };
