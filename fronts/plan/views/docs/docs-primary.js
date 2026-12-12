@@ -151,7 +151,11 @@
     const next = NEXT_DOC[o.doc];
     // #568 the run ended failed while filing the plan's issues: the screen says why (docs.js), "Try again" files them
     if (!next && o.issuesFailed != null) return { action: 'retry_issues', label: t('docs.try_again'), disabled: busy, why: wait };
-    if (!next) return { action: 'issues', label: nextLabel(o.doc), disabled: busy, why: wait };
+    // #568 the preview read and nothing left to create (every step names its issue): no main button, never "Approve
+    // the plan" again on an approved plan (o.nothingToFile, docs-signoff.js)
+    if (!next && o.nothingToFile) return none(t('docs.doc_approved_plan'));
+    // #568 the accepted plan's button names its issues ("Approve the plan and create N issues") once the preview is read
+    if (!next) return { action: 'issues', label: o.signoffAccept || nextLabel(o.doc), disabled: busy, why: wait };
     // #566 approved, the next document there or on its way: shown only (the steps on top lead on)
     if (nextTaken(it, next)) return none(t(`docs.doc_approved_${o.doc}`));
     return { action: `write_${next}`, label: nextLabel(o.doc), disabled: busy, why: wait };

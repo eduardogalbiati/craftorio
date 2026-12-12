@@ -1341,11 +1341,10 @@ const FILTERS = { All: 'all', 'Needs you': 'you', 'In progress': 'running', Ship
 const countIn = async (locator) => Number(((await locator.textContent()) || '').match(/\d+/)?.[0]);
 const centreX = (b) => b.x + b.width / 2;
 
-// #333 ", and offers to start with an interview or to write directly, the interview chosen" (frame C7a) became, with
-// #568 (proposal, open question 4), ', and writes directly, the interview under "More options"': no way to start is
-// shown to choose; the composer's "More options" (docs-new-more, aria-expanded) holds the interview's radio
-// (docs-new-how-interview), not chosen; the menu is closed again (the list's baseline is taken after this step)
-Then(/^the New item composer sits on top of the list with the start choices "([^"]*)", "([^"]*)" chosen, and its "([^"]*)" button disabled with no idea(?:, and writes directly, the interview under "([^"]*)")?$/, async ({ e2e }, choices, chosen, start, more) => {
+// #333 ", and offers to start with an interview or to write directly, the interview chosen": the intent's two ways to
+// start (frame C7a), radios, the interview preselected (recommended); #568 kept them open (the owner revoked
+// "More options", PR #680)
+Then(/^the New item composer sits on top of the list with the start choices "([^"]*)", "([^"]*)" chosen, and its "([^"]*)" button disabled with no idea(, and offers to start with an interview or to write directly, the interview chosen)?$/, async ({ e2e }, choices, chosen, start, how) => {
   const page = e2e.window;
   const c = composer(page);
   await expect(c).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -1369,19 +1368,14 @@ Then(/^the New item composer sits on top of the list with the start choices "([^
   const button = c.getByTestId('docs-new-start');
   await expect(button).toHaveAccessibleName(start);
   await expect(button).toBeDisabled();
-  if (!more) return;
-  const talk = c.getByTestId(HOW.interview);
-  await expect(talk, 'the interview is not offered on the composer itself').toBeHidden();
-  const toggle = c.getByTestId(NEW_ITEM_MORE);
-  await expect(toggle).toHaveAccessibleName(more);
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(talk).toBeVisible();
-  await expect(talk).toHaveAttribute('role', 'radio');
-  await expect(talk, 'the interview is not chosen: the new item writes directly').toHaveAttribute('aria-checked', 'false');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  if (!how) return;
+  const [talk, direct] = [HOW.interview, HOW.direct].map((id) => c.getByTestId(id));
+  for (const radio of [talk, direct]) {
+    await expect(radio).toBeVisible();
+    await expect(radio).toHaveAttribute('role', 'radio');
+  }
+  await expect(talk, 'the interview is preselected').toHaveAttribute('aria-checked', 'true');
+  await expect(direct).toHaveAttribute('aria-checked', 'false');
 });
 
 When('I type the idea {string} in the New item composer', async ({ e2e }, idea) => {
@@ -2431,20 +2425,8 @@ const INTERVIEW_PAGE_ACTIONS = {
 };
 
 // a click only when the way to start is not chosen yet (the composer keeps its choices between items)
-// #568 writing directly is the default with no radio of its own on the composer: nothing to click unless the interview
-// was chosen; the interview's radio is under the composer's "More options" (opened first when it is closed)
-const NEW_ITEM_MORE = 'docs-new-more';
 async function chooseHow(c, how) {
   const radio = c.getByTestId(how === 'write directly' ? HOW.direct : HOW.interview);
-  if (how === 'write directly' && !(await radio.isVisible())) {
-    const talk = c.getByTestId(HOW.interview);
-    if ((await talk.count()) === 0 || (await talk.getAttribute('aria-checked')) !== 'true') return;
-  }
-  if (!(await radio.isVisible())) {
-    const more = c.getByTestId(NEW_ITEM_MORE);
-    await expect(more).toBeVisible({ timeout: RUN_TIMEOUT });
-    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
-  }
   await expect(radio).toBeVisible({ timeout: RUN_TIMEOUT });
   if ((await radio.getAttribute('aria-checked')) !== 'true') await radio.click();
   await expect(radio).toHaveAttribute('aria-checked', 'true');

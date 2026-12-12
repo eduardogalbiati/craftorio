@@ -371,7 +371,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # before the plan is approved) and the plan scenario above walks the issues created, so neither can carry the other's
   # checks without losing one of the two outcomes; two step definitions added (the signed-out seed and the
   # failure's why and what to do: no existing phrase says either), the suite using 128, within its 131: not raised. The
-  # ⋯ menu's choice, the composer's "More options", the stage named on the Roadmap step's button and the moment's
+  # ⋯ menu's choice, the stage named on the Roadmap step's button and the moment's
   # optional usual time went into the existing next-step-bar, composer, done-state and moment definitions.
   @issue-568
   Scenario: When the plan's issues cannot be created because the GitHub CLI is signed out, the screen says why and what to do, and "Try again" creates them
@@ -408,19 +408,19 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #319: the list was redrawn (frozen mockup documentos-proposta@2026-12-06): one centred column, the New item
   # composer on top (no side panel), then the cards with their five-stage track, badge and actions, the legend of
   # the track's colours and the filters with their counts (baseline: npm run test:e2e:update -- --grep @issue-319)
-  # #568: a new item writes directly; the interview moves under the composer's "More options" (proposal, open question
-  # 4), so the composer loses its two ways to start. The baseline 319-documents.png changes on purpose: the developer
-  # takes it again (npm run test:e2e:update -- --grep @issue-568), the owner sees it before and after, and only a person
-  # approves it (#696).
+  # #568: the composer keeps its two ways to start (the owner revoked "More options", PR #680), as before. The card's
+  # date is fixed: the item's folder carries it (2026-10-01-…), where an undated folder showed the day it was created,
+  # today, so the baseline changed every day. The baseline 319-documents.png is taken again on purpose with that date
+  # (npm run test:e2e:update -- --grep @issue-568), the owner sees it before and after, and only a person approves it (#696).
   @issue-671 @issue-319 @issue-568 @visual
   Scenario: The Documents list shows each item's card with its five-stage track, badge and actions, under the New item composer
     Given the app is open in the dark theme
-    And the demo project's repository has the item "Export runs as CSV" with an accepted intent
+    And the demo project's repository has the item "Export runs as CSV" in the folder "2026-10-01-export-runs-as-csv" with an accepted intent
     When I open "Documents" in the sidebar
     Then the item "Export runs as CSV" shows its title, its summary, its date, its badge, its five stages and its actions
     And the item "Export runs as CSV" shows "Intent" as "done" on its track
     And the Documents screen shows the track's legend and the filters "All, Needs you, In progress, Shipped, Stopped", each with its count
-    And the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and writes directly, the interview under "More options"
+    And the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea
     And the Documents screen looks like the baseline "319-documents.png"
 
   # not merged with the sign-off scenario below (#220): both compare screenshots with @visual baselines, which
@@ -773,23 +773,24 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # from the idea alone and no interview is shown (the interview is the #333 scenario below). "Write directly" is chosen
   # before each start (a click only when it is not chosen yet: the composer may keep it, as it keeps the start).
   # Assumes the start button keeps its name "Write the intent" with either way to start.
-  # #568 (proposal, open question 4 answered "directly"): a new item writes directly, with no choice to make: the
-  # interview is under the composer's "More options" (docs-new-more), not chosen; the "Write directly" clicks before each
-  # start left this walk (what the draft misses becomes a question in the review's list).
+  # #568: the owner revoked "More options" (PR #680): the two ways to start are shown again, the interview chosen, and
+  # "Write directly" is chosen before each start, as before.
   @issue-182 @issue-319 @issue-364 @issue-333 @issue-568
   Scenario: A new item started from the composer, written directly, gets a folder with today's date and opens in the editor, unless "Create another" keeps the composer open for the next one
     Given the app is open
     When I open "Documents" in the sidebar
-    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and writes directly, the interview under "More options"
+    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and offers to start with an interview or to write directly, the interview chosen
     When I turn on "Create another" in the New item panel
     And I type the idea "Dark mode" in the New item composer
+    And I choose to write directly in the New item composer
     And I start the new item from the composer
     Then the New item composer stays open and empty, with "Intent" chosen and "Create another" still turned on
     And the new item "Dark mode" is listed with today's date
     When I turn off "Create another" in the New item panel
     And I type the idea "Keyboard shortcuts" in the New item composer
     Then the New item composer suggests the title "Keyboard shortcuts", in a folder of today's date
-    When I start the new item from the composer
+    When I choose to write directly in the New item composer
+    And I start the new item from the composer
     Then the editor opens on the intent of "Keyboard shortcuts", with no interview
     And the writer drafts the intent with the section "Problem"
     When I open "Documents" in the sidebar
@@ -828,8 +829,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # decision card at a time" is its own definition again: #374 had rewritten the decision-card step for a known label and
   # its short option labels, which the interview's writer-made decisions do not have (the shared checks are one helper)
   # #567: the questions left open are asked in the review's list, all of them at once (no card at a time)
-  # #568: the interview is no longer the composer's preselected way to start: it is chosen under "More options"
-  @issue-333 @issue-567 @issue-568
+  @issue-333 @issue-567
   Scenario: A new intent started with the interview has its understanding adjusted and confirmed, asks one question per card while the answers form the draft beside it, a skipped question becoming an open decision, until I tell the writer to write
     Given the app is open
     And the demo project's repository has the item "Keyboard shortcuts" with a draft intent
