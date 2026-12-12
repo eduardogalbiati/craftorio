@@ -275,10 +275,9 @@ When('I press Resume on the roadmap with Simulated off', async ({ e2e }) => {
   await setSimulated(page, false);
   await rmBar(page).getByRole('button', { name: 'Resume', exact: true }).click();
   const dialog = confirmModal(page);
-  // wait for the state, not a moment: either the push choice or the resume confirm itself (#696)
+  // wait for the state, not a moment: the dialog with its buttons (the push choice or the resume confirm), both have Cancel (#696)
   const anyway = dialog.getByRole('button', { name: 'Start anyway', exact: true });
-  const resume = page.getByRole('dialog', { name: /^Resume stage/ });
-  await expect(anyway.or(resume)).toBeVisible({ timeout: 20000 });
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible({ timeout: 20000 });
   if (await anyway.isVisible()) await anyway.click();
 });
 
