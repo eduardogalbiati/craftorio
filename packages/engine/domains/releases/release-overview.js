@@ -10,7 +10,7 @@
 //   flowOf(project)        the project's release flow, from its release workflow's variant (the wizard's
 //                          choice, onboarding-model.js CHOICES.release): milestone (default) | per_merge |
 //                          train | rc_stable
-//   issueFacts(issue)      an issue's kind, area, complexity and impact, from its labels
+//   issueFacts(issue)      an issue's kind, area, complexity and impact, from its labels (#686: and its type)
 //   bumpVersion(last, bump) the version after `last` for a patch | minor | major ('' when not a version)
 //   durationText(ms)       a compact duration: "45min", "4h 16min", "3d 2h" (null when not a number)
 //   codeStatsOf({ count, stat, dirs })  git's rev-list --count, diff --shortstat and diff --dirstat outputs as
@@ -29,6 +29,7 @@ const {
   isBreaking,
   suggestVersion,
 } = require('@craftorio/shared/release-version');
+const { issueTypeOf } = require('@craftorio/shared/issue-types');
 const { isRelease } = require('@craftorio/shared/roadmap-model');
 const { labelValue, names } = require('../../engine/issue-labels');
 
@@ -41,13 +42,15 @@ const flowOf = (project) => FLOW_OF[(project?.workflows || []).find((w) => w?.na
 const numberOrNull = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** An issue's kind (breaking | security | enhancement | bug | other), area, complexity and impact, from its labels. */
+/** An issue's kind (breaking | security | enhancement | bug | other), area, complexity and impact, from its labels;
+ * #686 its type (a `type:feat` / `type:fix` label, as a commit's type gives it to an unsynced backlog's issue) too. */
 function issueFacts(issue) {
   const list = names(issue);
+  const type = issueTypeOf(issue);
   const kind = list.some(isBreaking) ? 'breaking'
     : list.includes('security') ? 'security'
-      : list.includes('enhancement') ? 'enhancement'
-        : list.includes('bug') ? 'bug' : 'other';
+      : list.includes('enhancement') || type === 'feat' ? 'enhancement'
+        : list.includes('bug') || type === 'fix' ? 'bug' : 'other';
   return { kind, area: labelValue(list, 'area:'), complexity: numberOrNull(labelValue(list, 'complexity:')), impact: numberOrNull(labelValue(list, 'impact:')) };
 }
 

@@ -73,6 +73,11 @@ module.exports = {
    */
   get mergeHistory() { return require('./release-import').mergeHistory; },
   /**
+   * The labels of issues as the platform has them (#686: an unsynced backlog's next release).
+   * @returns {typeof import('./release-import').readIssueLabels}
+   */
+  get readIssueLabels() { return require('./release-import').readIssueLabels; },
+  /**
    * The platform's releases of a repository.
    * @returns {typeof import('./release-import').readPlatformReleases}
    */
