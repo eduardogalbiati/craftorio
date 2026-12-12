@@ -1,7 +1,8 @@
 // @ts-check
 // Documents screen (#333, views/docs/docs.js): the optional interview before an intent's first draft (frozen frames
 // craftorio-docs assets/issues/editor-redesign/C7a, C7b, C7c). The composer (docs-new-item.js) offers "Start with an
-// interview" (HOW, howDefault: recommended, preselected) or "Write directly" (nextStep: the understanding card or the
+// interview" (HOW; #568: it waits in "More options", the composer starts on HOW[1], "Write directly"; howDefault is
+// #333's recommendation, kept for its test) or "Write directly" (nextStep: the understanding card or the
 // draft); with the interview write-doc.yaml runs its `interview` step (the writer reads the code and the idea: an
 // `understanding` and 4 to 6 `questions`) and waits at its `interview_answers` gate. Pure part (Node and page), every
 // function returns a NEW state: create({ idea, understanding, questions }) opens on the understanding (at most 6

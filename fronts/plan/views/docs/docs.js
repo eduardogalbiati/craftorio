@@ -229,6 +229,7 @@
     editorError('');
     docs.chat?.setMessages([]);
     if (runId) await restoreGate(docs.open);
+    else if (doc === 'plan') await recallIssuesFailed(docs.open); // #568 its card: no run id once the run ended
     if (docs.open) run.load(docs.open); // #328 the run's events so far and the past runs' usual durations
     await reload(); if (docs.open) interview.render(docs.open); // #333 its run's interview, kept while it lasts
     requests.pump();
@@ -238,10 +239,42 @@
     try {
       const run = (await api.listActiveRuns?.() || []).find((r) => r.runId === o.runId);
       if (docs.open !== o) return;
-      if (!run) { DocsPrimary.forgetRun(o, docs.items); await refresh(); return; }
+      if (!run) { await recallIssuesFailed(o); DocsPrimary.forgetRun(o, docs.items); await refresh(); return; }
       const g = (run.gates || [])[0];
       if (g && !interview.event(o, { ...g, type: 'approval.requested' })) o.gate = g.edit || g.step_id !== 'edit' ? g : { ...g, edit: { agent: 'writer' } }; // #333 the interview's gate is its own
     } catch (e) { editorError(errMsg(e)); }
+  }
+
+  // #568 a plan opened again after its run ended without filing the issues: the same reason and Try again. Opened on
+  // the run, its events; opened from its card (docs:list gives no run id once the run ended), the run its latest
+  // sign-off record names, when that run is over and filed nothing and the item knows no issues yet
+  async function recallIssuesFailed(o) {
+    if (o.doc !== 'plan') return;
+    let runId = o.runId;
+    if (!runId) {
+      if (issuesFiledSince(o)) return;
+      const rec = await api.planSignoff?.(docs.projectId, o.item, null).catch(() => null);
+      if (!rec?.runId || rec.result || rec.live !== false) return;
+      runId = rec.runId;
+    }
+    const events = (await api.runEvents?.(runId).catch(() => null)) || [];
+    if (docs.open === o) o.issuesFailed = DocsRun.issuesFailed(events);
+  }
+
+  // #568 the plan's issues filed after the failed run (Try again through the Product Owner): its item knows them, or
+  // the sign-off's preview has nothing left to create. The recalled failure is over then
+  function issuesFiledSince(o) {
+    const it = docs.items.find((i) => i.item === o.item);
+    return DocsPrimary.hasIssues(it) || (!!it && DocsList.isDone(it)) || signoff.filed(o) || signoff.nothingToFile(o);
+  }
+
+  // the sign-off's state the header follows, before the gate's box is drawn
+  function syncSignoff(o) {
+    o.signoffAccept = signoff.acceptLabel(o); // #331 a plan's accept names its issues and the roadmap stage
+    if (o.issuesFailed != null && !o.runId && issuesFiledSince(o)) { o.issuesFailed = null; renderHead(); } // #568 filed since: no failure, no Try again
+    const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
+    if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
+    if (DocsPrimary.followRoadmap(o, signoff.creatingNow(o))) renderHead(); // #566 the issues just created: the Roadmap step opens
   }
 
   function closeDoc() {
@@ -549,10 +582,7 @@
     if (!o || !box) return;
     const status = o.data?.status;
     const g = o.gate;
-    o.signoffAccept = signoff.acceptLabel(o); // #331 a plan's accept names its issues and the roadmap stage
-    const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
-    if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
-    if (DocsPrimary.followRoadmap(o, signoff.creatingNow(o))) renderHead(); // #566 the issues just created: the Roadmap step opens
+    syncSignoff(o);
     let html = '';
     let note = ''; // #325 the next step bar's status line when the step is not off
     const moment = renderBand(o); // #328 the run's moment in the band under the header; its plain hint for the bar ('' when none)
@@ -568,8 +598,8 @@
       if (o.detailsOpen) html = DocsPanels.gateDetails({ from: o.data?.status, to: acceptedStatus(o.doc), message: g.message });
     } else if (o.doc === 'maintain') {
       html = ''; // #650 the Monitor and the Night watch write it, no writer run
-    } else if (o.issuesFailed) {
-      html = DocsSignoff.failedHtml(o.issuesFailed); // #568 the run ended failed while filing the plan's issues
+    } else if (o.issuesFailed != null) {
+      html = DocsSignoff.failedHtml(o.issuesFailed); // #568 the run ended failed while filing the plan's issues ('' no reason recorded)
     } else if (DocsPrimary.atLastStage(o, docs.items) && !signoff.offRoadmap(o)) {
       html = `<p class="muted small" data-testid="doc-last-stage">${t('docs.last_stage')}</p>`; // #263
     } else if (o.starting || o.runId) {
@@ -725,11 +755,10 @@
     run.push(o, ev); run.sync(); // #328 the run's moment, from its events
     if (interview.event(o, ev)) return; // #333 the interview's step and gate
     if (ev.type === 'session.message_received') requests.pump(); // #567 the writer is free: what waits goes
+    // #568 the plan's issues not filed when the run ended (its reason, and Try again); a new filing visit, or one that filed them, forgets it
+    if (ev.step_id === 'file_issues' || DocsRun.RUN_ENDED.includes(ev.type)) o.issuesFailed = DocsRun.issuesFailed(o.events);
     if (ev.type === 'step.finished' && !ev.error) await onStepFinished(o, ev); // #566 a failed step (on_error) has no output
-    else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
-      if (ev.step_id === 'file_issues') o.issuesFailed = String(ev.output?.error || (typeof ev.error === 'string' ? ev.error : '') || t('docs.issues_failed_todo')); // #568 why, and Try again
-      renderHead(); renderGate();
-    }
+    else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { renderHead(); renderGate(); } // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
     else if (ev.type === 'step.started' && !o.data) await reload(); // the new document's skeleton, written at the run's first step
     else if (ev.type === 'approval.requested') await onApprovalRequested(o, ev);
     else if (ev.type === 'approval.resolved') {

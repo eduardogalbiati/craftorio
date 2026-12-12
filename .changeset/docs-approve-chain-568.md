@@ -1,4 +1,5 @@
 ---
+"@craftorio/front-ai": patch
 "@craftorio/front-plan": minor
 "@craftorio/shared": minor
 "@craftorio/engine": patch

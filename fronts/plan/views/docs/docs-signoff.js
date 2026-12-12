@@ -28,7 +28,7 @@
 // draws the page again; cancel(o) after a failed accept gives the preview back; replaces(o) says when the sign-off takes
 // the document's place (the gate, the creating state, the done state of the open run; not the record's on reopen);
 // the #369 request carries the plan's execution mode. The score's rule and words are DocModel's (scoreQuality).
-// Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), feedback(o, choice), click(el), filed(o),
+// Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), feedback(o, choice), click(el), filed(o), nothingToFile(o),
 // render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), request(o), resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
 // ctx: { docs, render, error, showView, refresh?, repo?, later? } (refresh: the list read again once the issues were filed;
@@ -193,16 +193,18 @@
   }
 
   // #568 the plan's issues not created: why and what to do in plain words (role alert, signoff-failed); gh signed out
-  // (the Usage screen's rule, fronts/ai/views/usage/usage.js #410) says so, gh's own words behind a closed disclosure.
-  // `said`: the message already says no issue was created (the issues_blocked gate's)
-  const GH_SIGNED_OUT = /To get started with GitHub CLI|gh auth login|not logged in/i;
+  // (SetupModel.ghSignedOut, the Usage screen's rule #410) says so, gh's own words behind a closed disclosure.
+  // `said`: the message already says no issue was created (the issues_blocked gate's); no message (''): the
+  // sentence without a reason
   function failedHtml(message, { said = false } = {}) {
     const raw = String(message ?? '').trim();
-    const gh = GH_SIGNED_OUT.test(raw);
+    const gh = !!window.SetupModel?.ghSignedOut(raw);
     let why = t('docs.issues_failed', { error: raw });
     if (gh) why = t('docs.issues_gh_signed_out');
     else if (said) why = raw;
-    const todo = t(gh ? 'docs.issues_gh_sign_in' : 'docs.issues_failed_todo');
+    else if (!raw) why = t('docs.issues_failed_none');
+    let todo = t(gh ? 'docs.issues_gh_sign_in' : 'docs.issues_failed_todo');
+    if (!gh && !raw) todo = t('docs.issues_failed_none_todo');
     const details = gh ? `<details class="small docs-issues-failed-raw"><summary class="muted">${t('docs.signoff_details')}</summary><code>${esc(raw)}</code></details>` : '';
     return `<div class="docs-issues-failed" role="alert" data-testid="signoff-failed"><p class="small"><b>${esc(why)}</b> ${esc(todo)}</p>${details}</div>`; // i18n-ignore
   }
@@ -567,6 +569,9 @@
     const offRoadmap = (o) => filed(o) && s.record.result.stage == null;
     // #568 the stage docs:place-issues would put them in (a new one at the end: the stages + 1); null before the Roadmap is read
     const roadmapStage = (o) => (s?.item === o?.item && s.roadmap ? g.RoadmapModel.stageCount(s.roadmap) + 1 : null);
+    // #568 the preview read and nothing left to create (every step names its issue, e.g. filed by the Product Owner
+    // after a failed run): a failure recalled from that run is over. False before the preview is read
+    const nothingToFile = (o) => { const v = current(o); return !!v && !v.count; };
 
     return {
       acceptLabel: (o) => current(o)?.acceptLabel || null,
@@ -577,6 +582,7 @@
       feedback,
       filed,
       html,
+      nothingToFile,
       offRoadmap,
       render,
       replaces,

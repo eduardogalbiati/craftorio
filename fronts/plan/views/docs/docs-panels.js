@@ -98,10 +98,10 @@
   // while the plan's sign-off takes the document's place), Pause this document (`pause`: a run writes it), Details
   // (`details`: a gate to approve, its details), View the original (`more`: a translation shown)
   // #568 `approveOnly` (its label: "Approve the intention without writing the spec now"), first: approves and writes
-  // nothing next; its accessible name is the short "Approve without writing now" (the same act for the intent and the spec)
+  // nothing next; its accessible name is its visible label
   function moreItems({ more, pause, details, versions, approveOnly = null }) {
     const list = [];
-    if (approveOnly) list.push({ id: 'approve-only', testid: 'docs-approve-only', attrs: `data-docs-approve-only aria-label="${esc(t('docs.approve_only'))}"`, label: approveOnly });
+    if (approveOnly) list.push({ id: 'approve-only', testid: 'docs-approve-only', attrs: 'data-docs-approve-only', label: approveOnly });
     if (versions) list.push({ id: 'versions', testid: 'docs-more-versions', attrs: 'data-docs-versions', label: t('docs.compare_versions') });
     if (pause) list.push({ id: 'pause', testid: 'docs-pause', attrs: 'data-docs-stop', label: t('docs.pause_document') });
     if (details) list.push({ id: 'details', testid: 'docs-more-details', attrs: 'data-docs-details', label: t('docs.signoff_details') });

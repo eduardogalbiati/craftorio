@@ -70,7 +70,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # approve warns in its status line (5.5 is below 7) and stays on; Undo opens the note again, and it is left once more.
   # #568 (same proposal, open question 1 answered "yes"): approving starts the spec's writer with no other click: right
   # after the Enter the screen shows the spec's first draft being written, with no main button meanwhile (the moment is
-  # recorded from the approve on, so a quick simulated draft is still read); "Approve without writing now" is the ⋯ menu's.
+  # recorded from the approve on, so a quick simulated draft is still read); "Approve the intention without writing the spec now" is the ⋯ menu's
+  # (the mockup's label, the same one the unit tests read: the button's name is its visible text).
   @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566 @issue-567 @issue-568
   Scenario: A new item's intent is drafted already reviewed, its notes applied or left as they are, changed on a selected passage, reviewed again and approved from the keyboard, which writes the spec
     Given the app is open
@@ -89,7 +90,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I choose "Leave as it is" on the review note
     Then the review shows no open note, the answered one "Left as it is"
     And the document's primary action reads "Approve the intention and write the spec", with no "Send to review" or "Review again" beside it, its status "Warning"
-    And the editor's ⋯ menu offers "Approve without writing now"
+    And the editor's ⋯ menu offers "Approve the intention without writing the spec now"
     When I choose "Undo" on the review note
     Then the review shows 1 open note under "General", "1 of 1 left" on top of its list
     And the document's primary action reads "Apply the N recommended", its status "1 left"
@@ -366,7 +367,9 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # Simulation: through the #566 seam (window.e2eDocsMockSequences, passed once as the next simulated write-doc run's
   # mockSequences), the developer adds mockSequences.answers: { file_issues: [<answer>, ...] }: the simulated provider
   # answers file_issues' n-th turn with the n-th answer given, then its usual one (mock-plan.js). The English texts are
-  # assumed. Budget (#568): scenarios 22 → 23 (this new path); two step definitions added (the signed-out seed and the
+  # assumed. Budget (#568): scenarios 22 → 23 for this new path: it starts differently (the GitHub CLI signed out
+  # before the plan is approved) and the plan scenario above walks the issues created, so neither can carry the other's
+  # checks without losing one of the two outcomes; two step definitions added (the signed-out seed and the
   # failure's why and what to do: no existing phrase says either), the suite using 128, within its 131: not raised. The
   # ⋯ menu's choice, the composer's "More options", the stage named on the Roadmap step's button and the moment's
   # optional usual time went into the existing next-step-bar, composer, done-state and moment definitions.
@@ -490,7 +493,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #352: one vocabulary across the Documents screens: the editor opened on the card's draft intent highlights
   # Intent (the old SDLC chain named intent.md "Plan", the track's third stage), its stages named like the track
   # #566: the card keeps its five-stage track; the editor's top has the four steps Intent · Spec · Plan · Roadmap
-  # #568 (proposal, open question 1): "Approve without writing now", in the editor's ⋯ menu, approves the intent and
+  # #568 (proposal, open question 1): "Approve the intention without writing the spec now", in the editor's ⋯ menu, approves the intent and
   # starts no writer: the editor goes on to the Spec step, whose main button is "Write the spec" (assumed, as a signed-off
   # spec's is "Write the plan"); back on the list, the card shows the intent done and opens the intent's document on the
   # same step with the same main button as the editor (the card and the editor lead to the same place)
@@ -505,7 +508,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I open the "Intents" tab of the Documents screen
     And I open the intent "Export runs as CSV"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
-    When I choose "Approve without writing now" in the editor's ⋯ menu
+    When I choose "Approve the intention without writing the spec now" in the editor's ⋯ menu
     Then the document's stages show "Intent" as "done"
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
     And the document's primary action reads "Write the spec"

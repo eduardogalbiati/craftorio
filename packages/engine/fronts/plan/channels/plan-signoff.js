@@ -14,7 +14,8 @@
 // - docs:plan-signoff { projectId, item, runId? } → the run's record (waiting for a placement in progress; `live`
 //   whether the run still goes on, so the screen stops waiting for a run that ended without its issues), else
 //   the item's latest record with a result (the done state after a restart; a newer one never filed is skipped),
-//   null when none;
+//   #568 else its latest record never filed, with `live` (a plan opened from its card after its run failed filing
+//   the issues: the screen reads why from that run's events), null when none;
 // - docs:place-issues { projectId, runId } → after a failure, the placement again ("Try again": the epic once, the
 //   chosen stage); else "Put on the roadmap" for issues left out: a new stage, the record kept.
 // Simulation (CRAFTORIO_SIMULATION_ONLY or a mock run): no platform call; the mock filer's issue and the epic get
@@ -60,7 +61,13 @@ module.exports = (ctx) => {
 
   // the item's latest placed record (run ids start with their time): the done state outlives the session; a newer
   // record with no result (chosen, never filed) is skipped, the screen shows nothing for it
-  const latestOf = (projectId, item) => signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: [item] }).get(item) || null;
+  const latestOf = (projectId, item) => {
+    const found = (any) => signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: [item], any }).get(item) || null;
+    const placed = found(false);
+    if (placed) return placed;
+    const unfiled = found(true);
+    return unfiled && { ...unfiled, live: !!ctx.active?.get?.(unfiled.runId) };
+  };
 
   // the highest issue number the project knows (Backlog, Roadmap): simulated numbers come after it
   function highestNumber(projectId) {
