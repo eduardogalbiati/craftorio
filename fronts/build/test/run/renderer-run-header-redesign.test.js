@@ -65,6 +65,16 @@ test('runActionPlan: an accepted Write & Review run leads with Save to issue', a
   assert.deepEqual(plan(app, { status: 'success' }, ['btn-run-sup', 'btn-run-resume', 'btn-run-save-issue', 'btn-run-analytics'], { past: true }).buttons, ['btn-run-save-issue']);
 });
 
+test('live controls retain their names, the chain shortcut and the supervisor menu', async () => {
+  const { el } = await runScreen();
+  const actions = html(el('run-actions'));
+  assert.match(actions, /data-chain="edit"[^>]*><svg class="ui-icon"/);
+  assert.match(actions, /class="sr-only">\+ When it finishes/);
+  for (const id of ['btn-run-sup', 'btn-run-watch', 'btn-run-analytics']) assert.ok(actions.includes(`id="${id}"`));
+  assert.match(html(el('btn-pause')), /class="sr-only">Pause after current step</);
+  assert.match(html(el('btn-stop')), /class="sr-only">Stop</);
+});
+
 test('the tab row: a finished run with changes shows Review changes as the accent button and the rest in a closed ⋮ menu', async () => {
   const { el } = await runScreen({ status: 'success', past: true, events: [{ type: 'worktree.ready', run_id: 'r1' }] });
   const row = html(el('run-actions'));
@@ -87,12 +97,28 @@ test('a live run at a human gate reads "Waiting for you" (data-status="waiting")
   const { el } = await runScreen({ status: 'running', gate: true });
   const pill = el('run-screen-status');
   assert.equal(pill.dataset.status, 'waiting');
+  assert.equal(pill.dataset.tone, 'warning');
   assert.equal(pill.textContent, 'Waiting for you');
 });
 
 test('a live run with no gate keeps "Running" (data-status="running")', async () => {
   const { el } = await runScreen({ status: 'running' });
   assert.equal(el('run-screen-status').dataset.status, 'running');
+});
+
+test('a failed check is red while the run is still polling and the station only shows its glyph', async () => {
+  const { app, el } = await runScreen({ trail: [
+    { type: 'step.started', step_id: 'pr_monitor', run_id: 'r1' },
+    { type: 'step.probe', step_id: 'pr_monitor', probe: 'pr_checks', action: 'poll', state: 'pending', wake: false, reason_key: 'run.watcher_failed_log' },
+  ] });
+  const banner = el('run-screen-status');
+  assert.equal(banner.dataset.status, 'running');
+  assert.equal(banner.dataset.tone, 'error');
+  assert.match(banner.textContent, /failed job/);
+  const stations = app.run('runStationsHtml(selectedView())');
+  assert.match(stations, /data-tone="error" class="run-station st-running"/);
+  assert.doesNotMatch(stations, /run-st-pill/);
+  assert.equal(app.run("runTone('running', 'run.watcher_checks_running')"), 'info');
 });
 
 test('the stations row shows the run\'s time and cost', async () => {
@@ -112,4 +138,24 @@ test('a failed run\'s banner: where it stopped (the trail\'s last step), Resume 
   assert.match(banner, /data-testid="run-fail-where">Stopped at /);
   assert.match(banner, /class="btn sm primary" id="btn-banner-resume"/);
   assert.match(banner, /id="btn-banner-sup"/);
+});
+
+test('a gate only shows ready Oracle advice for an available option', async () => {
+  const { app } = await runScreen({ gate: true });
+  const advice = (value) => app.run(`runOracleAdvice(${JSON.stringify(value)}, [{ id: 'approve' }])`);
+  assert.equal(advice(undefined), null);
+  assert.equal(advice({ state: 'pending', option: 'approve', reason: 'Waiting' }), null);
+  assert.equal(advice({ state: 'ready', reason: 'OK' }), null);
+  assert.equal(advice({ state: 'ready', option: 'other', reason: 'OK' }), null);
+  assert.equal(advice({ state: 'ready', option: 'approve', reason: 'OK' }).reason, 'OK');
+});
+
+test('Oracle banners only accompany failure, pause and the wait for a failed job log', async () => {
+  const { app } = await runScreen();
+  const banner = (status, wait) => app.run(`runBannerAdvice({ status: '${status}', oracleAdvice: 'ready' }, { wait: '${wait}' })`);
+  assert.equal(banner('success'), null);
+  assert.equal(banner('running', 'run.watcher_checks_running'), null);
+  assert.equal(banner('running', 'run.watcher_failed_log'), 'ready');
+  assert.equal(banner('paused'), 'ready');
+  assert.equal(banner('failed'), 'ready');
 });

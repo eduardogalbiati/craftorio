@@ -14,7 +14,7 @@ async function stopRun() {
   // its `type: workflow` steps' child runs in progress stop with it: always ask (#175)
   const kids = (r.childRuns || []).filter((c) => c.run_id && c.status === 'running');
   const children = kids.length ? t('run_controls.child_runs_will_stop', { count: kids.length, runs: kids.map((c) => c.label || c.run_id).join(', ') }) : '';
-  if ((state.settings.confirmStop || passed.length || kids.length) && !(await confirmDialog(t('run_controls.stop_workflow'), t('run_controls.why_children_running_sessions_of_r', { why, children, r: runLabel(r) }), t('run_controls.stop')))) return;
+  if ((state.settings.confirmStop || passed.length || kids.length) && !(await confirmDialog(t('run_controls.stop_workflow'), t('run_controls.stop_and_resume', { why, children, r: runLabel(r) }), t('run_controls.stop')))) return;
   api.stopRun(r.id);
 }
 
