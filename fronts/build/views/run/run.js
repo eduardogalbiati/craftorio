@@ -530,7 +530,7 @@ function renderChainBanner() {
   const pipe = c ? ChainModel.pipelineOf(c, r.id) : null;
   const pipeRun = pipe?.id ? pipelineRunOf(r, pipe) : null;
   const saved = chainUi.savedPipe?.runId === r.id ? chainUi.savedPipe : null;
-  const key = JSON.stringify([r.id, r.status, c, editing, savingPipe, saved, pipeRun, chainUi.busy, chainUi.error, r.parentRun, r.childRuns]);
+  const key = JSON.stringify([r.id, r.status, c, editing, savingPipe, saved, pipeRun, window.I18n?.getLanguage?.(), chainUi.busy, chainUi.error, r.parentRun, r.childRuns]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   const then = c?.then || null;
@@ -541,15 +541,15 @@ function renderChainBanner() {
   let actions = '';
   let text = '';
   if (editing) {
-    actions = `${btn('cancel-edit', 'Cancel')}${btn('save', 'Save', 'primary')}`;
+    actions = `${btn('cancel-edit', t('common.cancel'))}${btn('save', t('common.save'), 'primary')}`;
   } else if (savingPipe) {
-    actions = `${btn('cancel-pipe', 'Cancel')}${btn('save-pipe', 'Save pipeline', 'primary')}`;
+    actions = `${btn('cancel-pipe', t('common.cancel'))}${btn('save-pipe', t('run.chain_save_pipeline'), 'primary')}`;
   } else if (running) {
-    actions = then ? `${btn('edit', 'Edit')}${btn('clear', 'Cancel chain')}` : '';
-    if (then) text = 'Starts only if this run succeeds. Its gates still wait for you.';
+    actions = then ? `${btn('edit', t('run.chain_edit'))}${btn('clear', t('run.chain_cancel'))}` : '';
+    if (then) text = t('run.chain_condition');
   } else if (then && c.state === 'paused') {
-    actions = `${btn('drop', 'Drop chain')}${btn('edit', 'Edit')}${btn('resume', 'Resume chain', 'primary')}`;
-    text = c.reason || 'The chain paused.';
+    actions = `${btn('drop', t('run.chain_drop'))}${btn('edit', t('run.chain_edit'))}${btn('resume', t('run.chain_resume'), 'primary')}`;
+    text = c.reason || t('run.chain_paused');
   } else if (then) {
     text = c.reason || '';
     if (c.nextRunId) actions = `<button type="button" class="link-btn small" data-run-link="${esc(c.nextRunId)}">${t('run.open_the_next_run')}</button>`;
@@ -566,7 +566,7 @@ function renderChainBanner() {
       <div class="field pipe-save-desc"><label for="pipe-save-description">${t('run.description')}</label><input type="text" id="pipe-save-description" value="${esc(draft.description)}" placeholder="${t('run.what_the_pipeline_does_shown_when')}" /></div>
       <p class="muted small">${t('run.saved_in_the_workspace_s_pipelines')}</p>
     </div>` : '';
-  if (saved) text = `Saved as the pipeline "${saved.name}" (${saved.file}).`;
+  if (saved) text = t('run.chain_saved', { name: saved.name, file: saved.file });
   box.innerHTML = `<div class="chain-banner-head">
       <span class="chain-banner-title">${then || editing ? t('run.when_it_finishes_2') : !c?.from && family && !running ? t('run.linked_runs') : t('run.chain')}</span>${badges}
       ${text ? `<span class="muted small chain-banner-text" title="${esc(text)}">${esc(text)}</span>` : ''}
@@ -936,8 +936,10 @@ registerView({
         <!-- redesign 2026-11-28: the run's stations (the Roadmap lane's) and its time and cost -->
         <div id="run-progress-row" class="run-progress-row hidden" data-testid="run-progress-row">
           <ol id="run-stations" class="run-stations" aria-label="${t('run.workflow_stations')}"></ol>
-          <span id="run-stats" class="run-stats mono small" data-testid="run-stats" title="${t('run.time_and_cost_so_far')}"></span>
-          <span id="run-screen-id" class="muted mono small run-screen-id" data-testid="run-screen-id"></span>
+          <div class="run-progress-info">
+            <span id="run-stats" class="run-stats mono small" data-testid="run-stats" title="${t('run.time_and_cost_so_far')}"></span>
+            <span id="run-screen-id" class="muted mono small run-screen-id" data-testid="run-screen-id"></span>
+          </div>
         </div>
         <div id="run-fail-banner" class="fail-banner hidden"></div>
         <div id="run-pause-banner" class="run-pause-banner hidden" aria-live="polite"></div>

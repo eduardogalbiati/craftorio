@@ -178,9 +178,9 @@
 .run-pause-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the run's chain (#134): what follows it, its state and actions; Edit opens the ChainPicker in it */
 .chain-banner { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
-.chain-banner-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chain-banner-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .chain-banner-title { font-weight: 600; font-size: 12px; }
-.chain-banner-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chain-banner-text { min-width: 0; overflow-wrap: anywhere; }
 .chain-banner-edit { margin-top: 8px; max-width: 720px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
 /* a saved pipeline's run (#135) and the Save as pipeline form */
 .chain-banner-pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
@@ -200,8 +200,7 @@
 .run-gate-actions { flex-wrap: wrap; gap: 8px; }
 /* #410: the tab row's actions, on the right; they wrap on a narrow window, never scroll it sideways */
 .run-actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; min-width: 0; padding: 6px 0; }
-/* #412: the row itself never wraps, only its actions do: Pause after current step and Stop stay on the first line, at the right end */
-#view-run .run-tab-row { flex-wrap: nowrap; }
+#view-run #run-screen-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #view-run .run-tab-row > :not(.run-actions) { flex: none; }
 #view-run .run-tab-row > .run-actions { flex: 1 1 0; min-width: auto; }
 /* ---------- redesign 2026-11-28: the tab row's title, the ⋮ menu, the stations row ---------- */
@@ -209,13 +208,14 @@
 /* the actions keep one line (the rest is in ⋮), the title takes the room left and gives it back first */
 #view-run .run-tab-row > .run-actions { flex: none; flex-wrap: nowrap; }
 .run-actions > .link-btn { white-space: nowrap; }
-#view-run .run-tab-row > .run-screen-title { flex: 1 1 auto; min-width: 14em; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+#view-run .run-tab-row > .run-screen-title { flex: 1 1 14em; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
 .run-screen-title .run-screen-name { flex: 0 1 auto; font-size: 14px; font-weight: 600; min-width: 6em; overflow: hidden; text-overflow: ellipsis; }
 .run-screen-title .run-screen-wf { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-screen-title > .badge { flex: none; }
 /* #513: "Read-only" gives its room to the run's name first, ending in "…" (its title says why) */
 #view-run .run-tab-row > .run-screen-title > .run-screen-readonly { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.run-screen-id { flex: none; }
+.run-progress-info { display: grid; gap: 4px; margin-left: auto; text-align: right; min-width: 0; }
+.run-screen-id { overflow-wrap: anywhere; }
 .run-actions .btn { font-weight: 500; }
 .run-actions .btn.primary { font-weight: 600; }
 /* the ⋮ menu (Menu, menu.css): a popover under its button, on the right edge */
@@ -225,8 +225,8 @@
 .run-actions-pop .ui-menu { box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
 /* the run's stations (the Roadmap lane's glyphs) and its time and cost */
 .run-progress-row { flex: none; display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; padding: 8px 16px 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.run-stations { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-start; flex: 1 1 520px; min-width: 0; overflow-x: auto; }
-.run-station { position: relative; flex: 1 1 0; min-width: 72px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.run-stations { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-start; flex: 1 1 520px; min-width: 0; flex-wrap: wrap; row-gap: 8px; }
+.run-station { position: relative; flex: 1 1 84px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .run-station::before { content: ''; position: absolute; top: 10px; left: 0; right: 0; height: 1px; background: var(--border); z-index: 0; }
 .run-station:first-child::before { left: 50%; }
 .run-station:last-child::before { right: 50%; }
@@ -241,7 +241,10 @@
 .run-station.st-done .run-st-glyph { border-color: color-mix(in srgb, var(--green) 55%, var(--panel)); color: var(--green); }
 .run-station.st-gate .run-st-glyph { border-color: color-mix(in srgb, var(--amber) 55%, var(--panel)); color: var(--amber); }
 .run-station.st-back .run-st-glyph { color: var(--text); }
-.run-st-pill { font-size: 11px; padding: 1px 8px; white-space: nowrap; }
+.run-station .run-st-pill {
+  box-sizing: border-box; max-width: calc(100% - 8px); height: 20px; line-height: 18px;
+  padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .run-st-name { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; padding: 0 4px; }
 .run-station:is(.st-running, .st-waiting, .st-failed, .st-stopped) .run-st-name { color: var(--text); }
 .run-stats { flex: none; color: #a3aabb; white-space: nowrap; }
