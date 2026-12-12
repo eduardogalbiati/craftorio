@@ -124,6 +124,7 @@ async function runEach(entries, args, runSuite) {
     failed: sum(outs, 'failed'),
     in_change: sum(outs, 'in_change') ?? undefined,
     outside_change: sum(outs, 'outside_change') ?? undefined,
+    cannot_tell: sum(outs, 'cannot_tell') ?? undefined, // #684
     failures: all('failures'),
     flaky: all('flaky'),
     preexisting: all('preexisting'),
