@@ -195,7 +195,8 @@
   background: var(--bg); color: var(--muted); font-size: 13px; line-height: 20px; text-align: left; cursor: text;
 }
 .question-open:hover { color: var(--text); border-color: var(--question-hover-border); }
-.question-ask { position: relative; display: block; }
+/* Tab reaches suggestions from the input, which stays below them visually. */
+.question-ask { order: 1; position: relative; display: block; }
 .question .question-ask-input { color: var(--text); }
 .question .question-ask-input::placeholder { color: var(--muted); }
 .question .question-ask-input:focus { outline: none; border-color: var(--accent); }

@@ -184,8 +184,8 @@
       + `<span class="question-oracle" data-testid="question-oracle" aria-hidden="true">${face}</span>`
       + `<div class="question-balloons" data-testid="question-balloons" aria-live="polite">${said ? balloonHtml('reason', said) : ''}</div>`
       + '<div class="question-talk" data-testid="question-talk">'
-      + `<span class="question-ready-list" data-testid="question-ready-list" hidden>${ready}</span>`
       + ask
+      + `<span class="question-ready-list" data-testid="question-ready-list" hidden>${ready}</span>`
       + `<button type="button" class="question-open" data-testid="question-open">${esc(t('question.ask_open'))}</button>`
       + '</div></aside>';
   }
@@ -500,7 +500,8 @@
     }
     function openTurn() {
       turn('open');
-      (readyList && !readyList.hidden ? [...readyList.children].find((b) => !b.hidden) : input)?.focus({ preventScroll: true });
+      const first = input ?? [...(readyList?.children || [])].find((b) => !b.hidden);
+      first?.focus({ preventScroll: true });
     }
     // the buttons, by test id: what each one does
     const BUTTONS = {
@@ -573,6 +574,7 @@
     }
     const onKey = (e) => {
       const target = e.target;
+      if (target.matches?.(tid('question-ready')) && e.key === ' ') { stop(e); return; }
       const wrap = pickOf(target);
       if (wrap && el.contains(wrap)) { keyPick(e, wrap); return; }
       const field = target.closest?.(tid('question-field'));
