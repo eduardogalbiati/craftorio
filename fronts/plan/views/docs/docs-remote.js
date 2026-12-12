@@ -1,0 +1,76 @@
+// @ts-check
+/* global api, $, esc, t */
+// #652 Documents screen (views/docs/docs.js): the documents live on the remote. create({ docs, reload, refresh }) gives
+// the screen sync() (docs:sync before anything is shown or changed; never throws: no network keeps the computer's
+// copy, its acts marked Not published), news() (what arrived, one line each in #docs-remote-news and over the open
+// document), renderRemote() (the open document's #docs-remote-box: what arrived and, while one of its acts waits,
+// Not published with the reason; and, while a sync or an act said `stuck`, that this copy did not move to what is
+// published, #docs-copy-behind), published() (an act's `publish`: what arrived said, a conflict shown),
+// syncConflicts() (a sync that found the same section changed on both sides over the open document: its conflict
+// screen, docs-conflict.js; another document's waits for it, said by its card's badge) and startTimer() (the sync
+// every few minutes while the screen is shown; one fetch at a time: the channel shares one in flight).
+// `docs` is the screen's state ({ projectId, open, news, timer }). Browser: window.DocsRemote.
+(() => {
+  const g = /** @type {Record<string, any>} */ (/** @type {unknown} */ (globalThis)); // the page's window
+  const SYNC_MS = 3 * 60e3;
+
+  /** @param {{ docs: Record<string, any>, reload: () => any, refresh: () => any }} screen */
+  function create({ docs, reload, refresh }) {
+    const showConflict = () => g.DocsConflict.show(docs.projectId, docs.open.item, docs.open.doc, { done: () => reload() });
+
+    async function sync() {
+      if (!docs.projectId || !api.syncDocs) return null;
+      const out = await Promise.resolve(api.syncDocs(docs.projectId)).catch(() => null);
+      if (out) behind(out.stuck ? out.error : '');
+      if (out?.arrived?.length) news(out.arrived);
+      return out;
+    }
+
+    // published, but this copy could not move to it (a change not committed in the way): said until a sync moves it
+    function behind(reason) {
+      if ((docs.behind || '') === (reason || '')) return;
+      docs.behind = reason || '';
+      news(docs.news);
+    }
+    const behindHtml = () => (docs.behind
+      ? `<p class="warn small" role="status" data-testid="docs-copy-behind" title="${esc(docs.behind)}">${esc(t('docs.copy_behind'))}</p>`
+      : '');
+
+    async function syncConflicts(out) {
+      const o = docs.open;
+      if (!o || !(out?.conflicts || []).some((c) => c.item === o.item && c.doc === o.doc)) return;
+      await showConflict();
+    }
+
+    function news(arrived) {
+      docs.news = arrived || [];
+      const line = $('#docs-remote-news');
+      if (line) { line.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml(); line.hidden = !docs.news.length && !docs.behind; }
+      renderRemote();
+    }
+
+    function renderRemote() {
+      const box = $('#docs-remote-box');
+      if (box && docs.open) box.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml() + g.DocsList.unpublishedHtml(docs.open.data?.unpublished);
+    }
+
+    async function published(publish) {
+      if (!publish) return;
+      if (publish.status === 'pushed') behind(publish.stuck ? publish.reason : '');
+      if (publish.arrived?.length) news(publish.arrived);
+      if (publish.status === 'conflict' && docs.open) await showConflict();
+    }
+
+    function startTimer() {
+      if (docs.timer) return;
+      docs.timer = setInterval(() => {
+        if ($('#view-docs')?.classList.contains('hidden')) { clearInterval(docs.timer); docs.timer = null; return; }
+        if (docs.open) sync().then(async (out) => { await reload(); await syncConflicts(out); }); else refresh();
+      }, SYNC_MS);
+    }
+
+    return { news, published, renderRemote, startTimer, sync, syncConflicts };
+  }
+
+  g.DocsRemote = { SYNC_MS, create };
+})();

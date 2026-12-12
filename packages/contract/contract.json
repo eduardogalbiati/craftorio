@@ -1,5 +1,5 @@
 {
- "hash": "6cd8d9743774",
+ "hash": "bddb6c1d6d6d",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -6596,6 +6596,53 @@
     }
    },
    "hash": "0d86ca08aea5c07c"
+  },
+  {
+   "channel": "docs:propose-join",
+   "method": "proposeDocJoin",
+   "params": [
+    "projectId",
+    "item",
+    "doc",
+    "section"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "doc": {
+       "type": "string",
+       "maxLength": 20
+      },
+      "section": {
+       "type": "string",
+       "maxLength": 200
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "doc",
+      "section"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "45b708eaf8dc9466"
   },
   {
    "channel": "docs:read",

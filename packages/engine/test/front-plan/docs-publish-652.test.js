@@ -27,6 +27,7 @@
 //   folder's commits are published, never product code (a local product commit stays off the remote).
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 const { team, request } = require('./docs-remote-fixture-652');
 
@@ -143,6 +144,72 @@ test('#652 no network when syncing: an error said, nothing thrown', async (t) =>
   assert.deepEqual([Array.isArray(synced.arrived) && synced.arrived.length, typeof synced.error === 'string' && synced.error.length > 0], [0, true]);
 });
 
+// ---- an act committed while a sync is in flight ----
+// Ana has an act kept as not published and Bruno published another section; Ana's sync starts and, once its push has
+// reached the remote (the remote's main, a loose ref, is no longer Bruno's commit) and before the sync ends (the copy
+// moved onto what was pushed), she accepts the intent (docs:accept commits at once, its publish queued behind the sync).
+async function pushedPast(tm, sha, ms = 20e3) {
+  const ref = path.join(tm.origin, 'refs', 'heads', 'main');
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    let got = sha;
+    try { got = fs.readFileSync(ref, 'utf8').trim() || sha; } catch { /* being written */ }
+    if (got !== sha) return true;
+    await new Promise((r) => setImmediate(r));
+  }
+  return false;
+}
+
+async function actDuringSync(t, own) {
+  const tm = team(t, { own });
+  const { ana, bruno } = tm.people;
+  ana.git('remote', 'set-url', 'origin', path.join(tm.origin, '..', 'gone.git'));
+  assert.equal((await ana.call('docs:apply-request', request(tm, tm.LINES.r1, ANA_R1, 'msg-a'))).publish?.status, 'not_published');
+  ana.git('remote', 'set-url', 'origin', tm.origin);
+  assert.equal((await bruno.call('docs:apply-request', request(tm, tm.LINES.problem, BRUNO_PROBLEM, 'msg-b'))).publish?.status, 'pushed');
+  const brunoSha = tm.originHead();
+
+  let syncDone = false;
+  const syncing = ana.call('docs:sync', { projectId: 'app' }).finally(() => { syncDone = true; });
+  assert.equal(await pushedPast(tm, brunoSha), true, 'the sync pushed');
+  const inFlight = !syncDone;
+  const accepting = ana.call('docs:accept', { projectId: 'app', item: tm.OTHER, doc: 'intent', runId: null });
+  const written = ana.read(tm.intentFile); // the accept's commit is made before its call returns a promise
+  const [synced, accepted] = await Promise.all([syncing, accepting]);
+
+  assert.deepEqual([inFlight, /status: accepted/.test(written)], [true, true], 'the accept was made while the sync ran');
+  assert.deepEqual([synced.error ?? null, accepted.publish?.status], [null, 'pushed'], JSON.stringify({ synced, publish: accepted.publish }));
+  const spec = tm.originShow(tm.specFile);
+  assert.deepEqual(
+    [spec.includes(ANA_R1), spec.includes(BRUNO_PROBLEM), tm.originShow(tm.intentFile), tm.originAncestor(brunoSha, 'main')],
+    [true, true, written.trim(), true],
+    'both of Ana\'s acts on the remote, on top of Bruno\'s',
+  );
+  assert.equal(tm.originLog('%an|%s').filter((l) => l.startsWith('Ana|') && l.includes(tm.OTHER)).length, 1, tm.originLog('%an|%s').join('\n'));
+  assert.equal(ana.read(tm.intentFile), written, 'the accepted intent intact in the copy');
+}
+
+test('#652 an act committed while a sync is in flight: both published, the act\'s file intact in the copy', async (t) => {
+  await actDuringSync(t, false);
+});
+
+test('#652 own repository, an act committed while a sync is in flight: both published, the act\'s file intact in the copy', async (t) => {
+  await actDuringSync(t, true);
+});
+
+// ---- a copy that cannot move forward ----
+
+test('#652 a copy that cannot move forward (a change not committed in the file that arrived): the sync says why, throws nothing, the change kept', async (t) => {
+  const tm = team(t);
+  const { ana, bruno } = tm.people;
+  assert.equal((await bruno.call('docs:apply-request', request(tm, tm.LINES.r1, '**R1. List.** Bruno: every run.', 'msg-b'))).publish?.status, 'pushed');
+  const mine = ana.read(tm.specFile).replace('People cannot take their runs elsewhere.', 'Ana, not saved yet: people cannot keep their runs.');
+  ana.write(tm.specFile, mine);
+  const synced = await ana.call('docs:sync', { projectId: 'app' });
+  assert.equal(typeof synced.error === 'string' && synced.error.length > 0, true, `a reason: ${JSON.stringify(synced)}`);
+  assert.deepEqual([ana.read(tm.specFile), ana.git('status', '--porcelain')], [mine, `M ${tm.specFile}`]); // (the fixture's git output is trimmed)
+});
+
 test('#652 the product\'s own repository: the documents folder\'s commit is published, never product code', async (t) => {
   const tm = team(t, { own: true });
   const { ana } = tm.people;
@@ -155,4 +222,58 @@ test('#652 the product\'s own repository: the documents folder\'s commit is publ
     [/status: signed off/.test(tm.originShow(tm.specFile)), tm.originShow('src/app.js'), tm.originHas(productSha), tm.originLog('%an')[0]],
     [true, 'module.exports = 1;', false, 'Ana'],
   );
+});
+
+// ---- a run's document (channels/docs.js publishRun, on the run's `workflow.finished`) ----
+// No real run: the run's branch is made in Ana's copy and merged into her local main (what the run's merge: local step
+// does), then the run ends through the app's `run:event` (ctx.events) with the run in ctx.active. publishRun is only git;
+// CRAFTORIO_SIMULATION_ONLY=1 (a simulated run publishes nothing) is lifted for the test and restored after.
+function realRuns(t) {
+  const was = process.env.CRAFTORIO_SIMULATION_ONLY;
+  delete process.env.CRAFTORIO_SIMULATION_ONLY;
+  t.after(() => { if (was === undefined) delete process.env.CRAFTORIO_SIMULATION_ONLY; else process.env.CRAFTORIO_SIMULATION_ONLY = was; });
+}
+// the run's branch with R1 changed, merged into the local main; then the run ends
+async function runEnds(tm, p, said) {
+  const runId = '20261212-101010-run00652';
+  await p.call('docs:conflicts', { projectId: 'app' }); // the Documents channels open (they listen to the run events)
+  const branch = `write-doc/${tm.ITEM}-spec-${runId}`;
+  p.git('switch', '-q', '-c', branch);
+  p.write(tm.specFile, p.read(tm.specFile).replace('**R1. List.** The screen lists the runs.', said));
+  p.git('commit', '-q', '-am', `docs(${tm.ITEM}): the writer's R1`);
+  p.git('switch', '-q', 'main');
+  p.git('merge', '-q', '--no-ff', '-m', `merge ${branch}`, branch);
+  p.active.set(runId, { runId, projectId: 'app', status: 'completed', wf: { metadata: { name: 'write-doc' } }, inputs: { item: tm.ITEM, document: 'spec', docs_repo: p.dir, docs_folder: tm.FOLDER } });
+  p.events.emit('run:event', { type: 'workflow.finished', run_id: runId });
+}
+// publishRun answers nobody: the test waits (bounded) for what it leaves
+async function until(check, ms = 20e3) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = await check();
+    if (got || Date.now() > end) return got;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+test('#652 a run\'s document is published when the run ends', async (t) => {
+  realRuns(t);
+  const tm = team(t);
+  const { ana } = tm.people;
+  const before = tm.originHead();
+  await runEnds(tm, ana, ANA_R1);
+  const published = await until(() => tm.originHead() !== before);
+  assert.deepEqual([published, tm.originShow(tm.specFile).includes(ANA_R1), tm.originAncestor(before, 'main')], [true, true, true]);
+});
+
+test('#652 a run\'s change to the section a person published: a conflict, listed for the conflict screen', async (t) => {
+  realRuns(t);
+  const tm = team(t);
+  const { ana, bruno } = tm.people;
+  assert.equal((await bruno.call('docs:apply-request', request(tm, tm.LINES.r1, '**R1. List.** Bruno: every run.', 'msg-b'))).publish?.status, 'pushed');
+  const brunoSha = tm.originHead();
+  await runEnds(tm, ana, ANA_R1);
+  const list = await until(async () => { const l = await ana.call('docs:conflicts', { projectId: 'app' }); return l.length ? l : null; });
+  assert.deepEqual((list || []).map((c) => `${c.item}|${c.doc}|${c.section}|${c.theirs?.author}`), [`${tm.ITEM}|spec|Requirements|Bruno`]);
+  assert.deepEqual([tm.originHead(), list[0].mine.text.includes(ANA_R1)], [brunoSha, true]);
 });

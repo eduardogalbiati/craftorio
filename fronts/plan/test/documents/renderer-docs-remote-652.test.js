@@ -4,8 +4,9 @@
 // The contract (the developer renders exactly these; English asserted, the strings in packages/shared/i18n/en.json
 // and pt-BR.json through t()):
 // - brought before shown: opening Documents calls window.api.syncDocs(projectId) (channel docs:sync) and waits for
-//   it before listDocItems; opening a document calls syncDocs before readDoc; every few minutes it syncs again
-//   (the timer is not tested here);
+//   it before listDocItems; opening a document calls syncDocs before readDoc; every 3 minutes it syncs again, and a
+//   conflict that arrives then over the open document shows the conflict screen (the page's setInterval, a no-op in
+//   the harness, is the test runner's mocked one there: realTimers);
 // - what arrived, in one line per arrival, in the screen's markup: syncDocs' { arrived: [{ author, item, doc, title }] }
 //   → "Ana published the spec of Export runs" (the same line for an act's `publish.arrived`);
 // - not published: a docs:list item whose document entry has `unpublished: { reason }` shows "Not published" and the
@@ -34,7 +35,7 @@ const CONFLICT = {
 };
 
 // the Documents screen of p1; `order` every api call's name from the moment the screen is shown
-async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [] } = {}) {
+async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [], beforeShow = () => {} } = {}) {
   const order = [];
   const logged = (name, fn) => async (...a) => { order.push(name); return fn(...a); };
   const app = loadApp({
@@ -56,6 +57,7 @@ async function documents({ sync = async () => ({ arrived: [], published: [] }), 
     },
   });
   await app.boot();
+  beforeShow(app);
   order.length = 0;
   app.run("showView('docs')");
   await app.settle(10);
@@ -136,4 +138,48 @@ test('#652 Keep mine answers the conflict with the person\'s version', async () 
   await app.click(button.attrs.id ? `#${button.attrs.id}` : '#t-conflict-mine', { dataset, attrs: button.attrs, within: ['#docs-conflict', '#docs-editor', '#docs-editor-area'] });
   await app.settle(20);
   assert.deepEqual(app.callsTo('resolveDocConflict').map((a) => a.slice(0, 5)), [['p1', ITEM, 'spec', 'Requirements', 'mine']]);
+});
+
+// ---- the sync every few minutes ----
+
+const SYNC_MS = 3 * 60e3;
+// the page's setInterval / clearInterval (no-ops in the harness) are the test runner's, mocked: t.mock.timers.tick moves them
+function realTimers(t) {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  return (app) => {
+    const page = app.run('globalThis');
+    page.setInterval = (fn, ms) => setInterval(fn, ms);
+    page.clearInterval = (id) => clearInterval(id);
+  };
+}
+
+test('#652 the screen syncs again every 3 minutes, not before', async (t) => {
+  const app = await documents({ beforeShow: realTimers(t) });
+  const syncs = () => app.callsTo('syncDocs').length;
+  const shown = syncs();
+  t.mock.timers.tick(SYNC_MS - 1);
+  await app.settle(10);
+  const early = syncs();
+  t.mock.timers.tick(1);
+  await app.settle(10);
+  assert.deepEqual([shown >= 1, early - shown, syncs() - shown], [true, 0, 1]);
+});
+
+test('#652 a conflict that arrives with the sync every few minutes, over the open document, shows the conflict screen', async (t) => {
+  const conflicts = [];
+  let later = [];
+  const app = await documents({ conflicts, beforeShow: realTimers(t), sync: async () => ({ arrived: [], published: [], ...(later.length ? { conflicts: later } : {}) }) });
+  await openSpec(app);
+  const before = shownMarkup(app).includes('data-testid="docs-conflict"');
+  // meanwhile Bruno published the same section: the next sync finds the conflict
+  conflicts.push(CONFLICT);
+  later = [{ ...CONFLICT }];
+  const synced = app.callsTo('syncDocs').length;
+  t.mock.timers.tick(SYNC_MS);
+  await app.settle(20);
+  const shown = shownText(app);
+  assert.deepEqual(
+    [before, app.callsTo('syncDocs').length - synced, shownMarkup(app).includes('data-testid="docs-conflict"'), shown.includes('Mine: the last runs.'), shown.includes('Theirs: every run.')],
+    [false, 1, true, true, true],
+  );
 });

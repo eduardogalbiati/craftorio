@@ -25,8 +25,9 @@
 // docs:accept) is one commit with the person's own git identity and one push (engine/docs-publish.js), its result
 // gaining `publish: { status: 'pushed' | 'not_published' | 'conflict' | 'off', reason?, arrived? }`; docs:sync brings
 // what the others published (the screen calls it on opening, on a document and every few minutes) and publishes what
-// waits; docs:list's documents and docs:read carry `unpublished: { reason }` while an act waits; docs:conflicts and
-// docs:resolve-conflict (Keep mine / Keep theirs / Join both) answer the same section changed on both sides. A
+// waits; docs:list's documents and docs:read carry `unpublished: { reason }` while an act waits (docs:list's also
+// `conflict: true` while a section waits for an answer); docs:conflicts, docs:propose-join (the writer's joined text)
+// and docs:resolve-conflict (Keep mine / Keep theirs / Join both) answer the same section changed on both sides. A
 // write-doc run publishes when it ends (its local merge, then the same publish).
 // #308 docs:location says where they are and whether the manifest's documents repository is missing (then
 // docs:list and docs:intents are empty, never the product's own docs/work, and writes are refused).
@@ -42,6 +43,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const docs = require('../domains/docs');
+const joiner = require('../domains/docs-join'); // #652 Join both
 const runFiles = require('../domains/run-files');
 const signoff = require('../domains/plan-signoff');
 const DocModel = require('@craftorio/shared/doc-model');
@@ -50,6 +52,7 @@ const { docsLocation } = require('@craftorio/engine/domains/project/docs-locatio
 const projects = require('@craftorio/engine/domains/project');
 const publisher = require('@craftorio/engine/engine/docs-publish'); // #652
 const { contentLanguage } = require('@craftorio/engine/engine/repository-language');
+const { loadWorkflow } = require('@craftorio/engine/engine/workflow');
 const releases = require('@craftorio/engine/domains/releases');
 const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
 const { DOCS_FOLDER, docsTranslation } = require('@craftorio/engine/engine/work-item');
@@ -130,10 +133,22 @@ module.exports = (ctx) => {
     return publisher.publishAct(loc.repo, publishOpts(loc))
       .then((publish) => ({ ...result, publish: { ...publish, arrived: titled(loc, publish.arrived) } }));
   }
+  // #652 Join both's writer: the project's write-doc writer_provider / writer_model defaults (none: docs-join's own)
+  const writerOf = (projectId) => {
+    try {
+      const inputs = loadWorkflow(ctx.projectWorkflowFile(projectId, `${WORKFLOW}.yaml`)).inputs || {};
+      return { provider: inputs.writer_provider?.default || undefined, model: inputs.writer_model?.default || undefined };
+    } catch { return {}; }
+  };
   // #652 the acts waiting to be published, by `<item>|<doc>`
   const unpublishedOf = (loc) => {
     if (!loc || loc.missing || !loc.push || !loc.repo) return new Map();
     return new Map(publisher.pending(loc.repo).map((p) => [`${p.item}|${p.doc}`, { reason: String(p.reason || '') }]));
+  };
+  // #652 the documents with a conflict waiting for an answer, by `<item>|<doc>`
+  const conflictedOf = (loc) => {
+    if (!loc || loc.missing || !loc.push || !loc.repo) return new Set();
+    return new Set(publisher.conflicts(loc.repo).map((c) => `${c.item}|${c.doc}`));
   };
   const savedBase = (runId) => {
     try { return JSON.parse(fs.readFileSync(path.join(runDir(runId), BASE_FILE), 'utf8')); } catch { return null; }
@@ -162,7 +177,12 @@ module.exports = (ctx) => {
     const loc = location(projectId);
     if (loc.missing) return []; // #308 never the product's own docs/work
     const waiting = unpublishedOf(loc); // #652
-    const marked = (it) => (waiting.size ? { ...it, docs: (it.docs || []).map((d) => (waiting.has(`${it.item}|${d.doc}`) ? { ...d, unpublished: waiting.get(`${it.item}|${d.doc}`) } : d)) } : it);
+    const clashing = conflictedOf(loc); // #652 a section changed on both sides: the card's badge
+    const mark = (it, d) => {
+      const key = `${it.item}|${d.doc}`;
+      return { ...d, ...(waiting.has(key) ? { unpublished: waiting.get(key) } : {}), ...(clashing.has(key) ? { conflict: true } : {}) };
+    };
+    const marked = (it) => (waiting.size || clashing.size ? { ...it, docs: (it.docs || []).map((d) => mark(it, d)) } : it);
     const items = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, marked(it)]));
     for (const run of docRuns(projectId)) {
       const there = run.dir ? docs.listItems(run.dir, { folder: run.folder }).find((it) => it.item === run.item) : null;
@@ -440,6 +460,25 @@ module.exports = (ctx) => {
         return loc ? publisher.conflicts(loc.repo).map(({ item, doc, section, mine, theirs }) => ({ item, doc, section, mine, theirs })) : [];
       },
     },
+    // #652 Join both: the writer's one text of the section with both versions' ideas (domains/docs-join.js, one turn;
+    // simulated: the two versions one after the other), shown to the person to edit and approve; nothing is written
+    {
+      channel: 'docs:propose-join',
+      method: 'proposeDocJoin',
+      params: ['projectId', 'item', 'doc', 'section'],
+      schema: { params: args({ projectId: PROJECT_ID, item: ITEM, doc: DOC, section: text(200) }, ['projectId', 'item', 'doc', 'section']), result: OBJECT },
+      fn: async ({ projectId, item, doc, section }) => {
+        const loc = publishing(projectId);
+        const found = loc ? publisher.conflicts(loc.repo).find((c) => c.item === item && c.doc === doc && c.section === section) : null;
+        if (!found) throw clientError(`No conflict on ${section} of the ${doc} of ${item}.`);
+        const language = contentLanguage(loc.repo) || 'en';
+        return joiner.proposeJoin({
+          conflict: found, cwd: loc.repo, language, simulated: process.env.CRAFTORIO_SIMULATION_ONLY === '1', projectId,
+          ...writerOf(projectId),
+          usageFile: ctx.ws?.root ? path.join(ctx.ws.root, 'docs', 'join-usage.jsonl') : null,
+        });
+      },
+    },
     // #652 the answer to one conflict: mine (the person's version on top of the other), theirs (the person's change
     // dropped), join (`text`, the section the writer proposed and the person approved); never forced
     {
@@ -450,7 +489,7 @@ module.exports = (ctx) => {
       fn: async ({ projectId, item, doc, section, choice, text: joined }) => {
         const loc = publishing(projectId);
         if (!loc) throw clientError('The documents of this project are not published: there is no conflict to answer.');
-        if (!['mine', 'theirs', 'join'].includes(choice)) throw clientError(`Not an answer: ${choice} (mine, theirs, join).`);
+        if (!publisher.CHOICES.includes(choice)) throw clientError(`Not an answer: ${choice} (${publisher.CHOICES.join(', ')}).`);
         if (choice === 'join' && !String(joined || '').trim()) throw clientError('Join both needs the joined section.');
         const out = await publisher.resolveConflict(loc.repo, { ...publishOpts(loc), item, doc, section, choice, text: joined ?? null });
         return { ...out, publish: { ...out.publish, arrived: titled(loc, out.publish.arrived) } };

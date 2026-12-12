@@ -189,6 +189,12 @@
     ? `<span class="badge warn docs-unpublished" data-testid="docs-unpublished" role="status" title="${esc(t('docs.not_published_help'))}">${esc(t('docs.not_published', { reason: u.reason || '' }))}</span>`
     : '');
 
+  // #652 a section changed here and on the remote (docs:list's `conflict` on a document, e.g. found by the sync every few
+  // minutes or at a run's end): the card says it; the document opens its conflict screen
+  const conflictBadgeHtml = (it) => ((it.docs || []).some((d) => d.conflict)
+    ? `<span class="badge warn docs-conflict-badge" data-testid="docs-conflict-badge" role="status" title="${esc(t('docs.conflict_badge_help'))}">${esc(t('docs.conflict_badge'))}</span>`
+    : '');
+
   // #652 what the remote brought (docs:sync's or an act's `arrived`), one line each: "Ana published the spec of Export runs"
   const newsHtml = (arrived) => (arrived || []).map((a) => `<p class="docs-remote-line small">${esc(t('docs.remote_published', { author: a.author || '', doc: a.doc || '', title: a.title || itemLabel(a.item || '') }))}</p>`).join('');
 
@@ -215,6 +221,7 @@
           ${isDone(it) ? `<span class="badge docs-done" data-testid="docs-item-done">${t('docs.item_done')}</span>` : ''}
           ${maintainHtml(it)}
           ${unpublishedHtml((it.docs || []).find((d) => d.unpublished)?.unpublished)}
+          ${conflictBadgeHtml(it)}
           <div class="row docs-item-actions">${actionsHtml(it, s)}</div>
         </div>
       </article>`;
