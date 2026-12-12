@@ -75,7 +75,11 @@ const {
   runWorktree,
   suiteEntries,
 } = require('../../domains/oracle/oracle-gate-brief');
-const { oracleTools } = require('../../domains/oracle/oracle-tools');
+const {
+  callTool,
+  oracleTools,
+} = require('../../domains/oracle/oracle-tools');
+const { machinePlatformCli } = require('./project-onboarding');
 const { effectiveWorktreeBase } = require('../../engine/base-ref');
 const {
   cdPrefix,
@@ -89,17 +93,43 @@ const {
 } = require('../../engine/suite-command-parts');
 const { filesFor } = require('../../engine/suite-commands');
 const { sameTest } = require('../../engine/suite-failures');
+const { npmTestCommand } = require('../../engine/test-commands');
 const {
   isLocalRef,
   issueKey,
 } = require('@craftorio/shared/roadmap-model');
-const { projectPlatform } = require('@craftorio/shared/platforms');
+const {
+  PLATFORMS,
+  projectPlatform,
+} = require('@craftorio/shared/platforms');
 
 
 const ELSEWHERE_MS = 60e3;
 const DELEGATE_TEXT = 8000;
 const COMMIT_BRANCHES = ['main', 'master'];
 const QUESTIONS_FILE = 'questions.jsonl';
+
+/** #722: simulated import answers exercise local evidence without calling a model or platform CLI. */
+async function simulatedQuestion(prompt, { tools }) {
+  const question = prompt.split('\n').at(-1) || '';
+  let answer = 'Simulated Oracle: no model was called.';
+  if (tools.length && /\bwho works\b/i.test(question)) {
+    const log = await callTool(tools, 'repo_git', { command: 'log', args: ['--all', '--format=%an'] });
+    if (!log.isError && log.text.trim()) {
+      const names = [...new Set(log.text.trim().split('\n'))];
+      answer = 'Contributors in Git history: ' + names.join(', ') + '.';
+    }
+  } else if (tools.length && /\bhow.{0,30}\brun the tests\b/i.test(question)) {
+    const pkg = await callTool(tools, 'repo_read', { path: 'package.json' });
+    if (!pkg.isError) {
+      try {
+        const command = npmTestCommand(JSON.parse(pkg.text));
+        if (command) answer = `Run ${command}.`;
+      } catch { /* no readable test script */ }
+    }
+  }
+  return { text: JSON.stringify({ answer, offer: null }), costUsd: 0 };
+}
 
 const git = (folder, args) => new Promise((resolve, reject) => {
   execFile('git', withSafeGit(['-C', folder, ...args]), { timeout: 30e3, windowsHide: true, env: { ...engineGitEnv(), GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) => (err ? reject(new Error(String(stderr || err.message).trim())) : resolve(String(stdout).trim())));
@@ -674,6 +704,7 @@ module.exports = (ctx) => {
     if (!oracles.has(root)) {
       oracles.set(root, oracle.createOracle({
         dir, tools: () => tools, bridge, mcpCommand: () => mcpCommand(!!ctx.host?.isPackaged, resolveCommand),
+        createQuestionBridge: (questionTools) => createBridge({ tools: () => questionTools }),
         skillsDirs: () => [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR], resolveCommand, refuseReal: simulation.refuseRealOracle,
         agent: () => agents.readAgent(ctx.ws.agents, agents.ORACLE_ID),
         settings: () => workspace.readSettings(ctx.ws),
@@ -758,8 +789,16 @@ module.exports = (ctx) => {
   // cost and time go to <oracle dir>/questions.jsonl
   const oracleQuestion = createOracleQuestion({
     connected: () => simulation.simulationOnly() || !!resolveCommand('claude'),
-    turn: async (prompt, opts) => (simulation.simulationOnly()
-      ? { text: JSON.stringify({ answer: 'Simulated Oracle: no model was called.', offer: null }), costUsd: 0 }
+    repositoryFor: ({ id }) => ctx.onboardingRepository?.(id) || null,
+    execCli: async (cli, args) => {
+      const adapter = PLATFORMS.find((platform) => platform.cli === cli);
+      if (!adapter) throw new Error('Unknown platform CLI.');
+      const result = await machinePlatformCli(adapter.id, args);
+      if (!result.ok) throw new Error('The platform CLI could not read the imported repository.');
+      return result.out;
+    },
+    turn: (prompt, opts) => (simulation.simulationOnly()
+      ? simulatedQuestion(prompt, opts)
       : get().questionTurn(prompt, opts)),
     record: (entry) => {
       try {

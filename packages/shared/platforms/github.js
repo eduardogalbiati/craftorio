@@ -159,8 +159,8 @@
     retargetHint: ({ host, repo, number, base }) => `gh api --method PATCH${host ? github.apiHostArgs({ host }).map((a) => ` ${a}`).join('') : ''} repos/${repo || '<owner>/<repo>'}/pulls/${number || '<its PR number>'} -f base=${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
-    cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `${host}/${path}`),
-    apiHostArgs: ({ host }) => (host === OWN_HOST ? [] : ['--hostname', host]),
+    cliTarget: ({ host, path }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? path : `${host}/${path}`),
+    apiHostArgs: ({ host }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? [] : ['--hostname', host]),
 
     deploymentCommand: ({ host, path }, page) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/deployments?per_page=100&page=${page}`]),
     deploymentStatusesCommand: ({ host, path }, id) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/deployments/${id}/statuses?per_page=100`]),
@@ -174,6 +174,7 @@
     settingsUrl: ({ host, path }) => `https://${host}/${path}/settings`,
     // a file of the default branch (#486): the contents API (JSON, base64 content), else a public raw read
     fileCommand: ({ host, path }, file) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/contents/${file}`]),
+    deploymentsCommand: (repo, limit) => cmd(['api', ...github.apiHostArgs(repo, { explicitHost: true }), `repos/${repo.path}/deployments?per_page=${limit}`]),
     rawFileUrl: ({ path }, file) => `https://raw.githubusercontent.com/${path}/HEAD/${file}`,
     // #274: the repository's releases (`gh api`, read a page at a time by packages/engine/domains/releases/release-import.js)
     // and one of them as { tag, name, date, notes, prerelease, draft, url }

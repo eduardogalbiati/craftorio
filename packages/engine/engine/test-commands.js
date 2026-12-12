@@ -65,10 +65,15 @@ function hasPythonTests(dir, rel = '', depth = 0) {
   });
 }
 
-function npmCommand(dir) {
-  const test = readJson(path.join(dir, 'package.json'))?.scripts?.test;
+/** Return the npm test command for a parsed package.json with a real test script. */
+function npmTestCommand(pkg) {
+  const test = pkg?.scripts?.test;
   // npm init's placeholder is not a suite
   return typeof test === 'string' && test.trim() && !/no test specified/.test(test) ? 'npm test' : null;
+}
+
+function npmCommand(dir) {
+  return npmTestCommand(readJson(path.join(dir, 'package.json')));
 }
 
 function mavenCommand(dir) {
@@ -152,6 +157,7 @@ module.exports = {
   isGuessedPytest,
   joinTestCommands,
   MAKEFILES,
+  npmTestCommand,
   PYTHON_PROJECT_FILES,
   pythonProgram,
   someFile,
