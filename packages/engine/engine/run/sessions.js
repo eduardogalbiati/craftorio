@@ -26,6 +26,7 @@ const {
   instructionsExcludes,
   instructionsRoot,
 } = require('../project-instructions');
+const { parseExpectedFiles } = require('../expected-files');
 const testPaths = require('../test-paths');
 const { bundledDir } = require('../../domains/workspace/app-root');
 const chain = require('@craftorio/shared/chain-model');
@@ -399,7 +400,9 @@ const methods = {
       const root = own ? null : instructionsRoot(this.workingDir(agent), {
         runDir: this.runDir, roots: [this.worktree?.dir, this.ctx.worktree_dir, inputs.project_path, inputs.repo_path],
       });
-      const { files, text, refused } = root ? composeInstructions(root) : { files: [], text: '', refused: [] };
+      const { files, text, refused, overCap = [] } = root
+        ? composeInstructions(root, parseExpectedFiles(String(inputs.task || '')))
+        : { files: [], text: '', refused: [] };
       let file = null;
       if (files.length) {
         file = path.join(this.runDir, 'instructions', `${session.id}.md`);
@@ -409,8 +412,8 @@ const methods = {
       session.instructions = { files, file };
       const none = own ? `none: the workflow's own arguments have ${own}` : root ? `none: no CLAUDE.md or AGENTS.md of the repository in ${root}` : 'none: the agent works in no repository';
       this.emitEvent('log', {
-        level: own || refused.length ? 'warn' : 'info', kind: 'instructions', agent: session.agent, session_id: session.id, files, refused,
-        message: `[${session.agent}] ${session.id} project instructions: ${files.join(', ') || none}${refused.length ? ` · not followed, outside the repository: ${refused.join('; ')}` : ''}`,
+        level: own || refused.length || overCap.length ? 'warn' : 'info', kind: 'instructions', agent: session.agent, session_id: session.id, files, refused,
+        message: `[${session.agent}] ${session.id} project instructions: ${files.join(', ') || none}${refused.length ? ` · not followed, outside the repository: ${refused.join('; ')}` : ''}${overCap.length ? ` · left out: over the cap: ${overCap.join('; ')}` : ''}`,
       });
     }
     return session.instructions.file;

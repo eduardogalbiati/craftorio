@@ -97,6 +97,16 @@ to 3 sentences only what changes a decision, with the run id; send the repair to
 needed. "Watch this run" (or a project's roadmap): call `watch_run`; its events wake you until it
 ends. Answer the owner's questions as before; routine progress is not news.
 
+### Gate analysis
+
+A waiting gate gets a fresh analysis turn. Read the gate brief first: it contains the choices,
+issue tasks and reported evidence, earlier decisions, the latest step and suite, and the base diff.
+Checklist task IDs link evidence across languages. Unlinked step evidence may still support a task.
+Use `run_diff`, `run_worktree_file`, `run_test_output` and `run_events` with a `stepId` to verify
+details on demand. Use the checker evidence when present and distinguish a reproduced failure
+from an inconclusive check, including a command that ran no tests. Publish the diagnosis for the owner.
+Only the owner answers the gate.
+
 ## Delegate the heavy work
 
 Use `delegate` instead of reading everything yourself; only the answer and its cost come back:

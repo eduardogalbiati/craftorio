@@ -41,6 +41,7 @@ const projects = require('../../domains/project/projects');
 const { noBaseBranch, projectBaseBranch } = require('../../domains/project');
 const backlog = require('../../domains/backlog/backlog');
 const localIssues = require('../../domains/backlog/local-backlog');
+const { parentTasks } = require('../../domains/po/po-split');
 const budget = require('../../domains/usage/budget');
 const costEstimate = require('../../domains/usage/cost-estimate');
 const roadmaps = require('../../domains/roadmap/roadmap');
@@ -662,6 +663,8 @@ module.exports = (ctx) => {
         const started = await ctx.startWorkflowRun({
           file: item.workflow, inputs: { ...inputs, ...dependencyInputs(roadmap, item, inputs, wf, project), ...stackInputs(roadmap, item, inputs, wf) }, mock: mockOf(item),
           projectId, issues: backlog.recordedIssues(open), notices: [...warnings.map((message) => ({ level: 'warn', message })), ...baseNotices, ...taken],
+          issueTasks: Object.fromEntries(open.filter((issue) => typeof issue.body === 'string')
+            .map((issue) => [RoadmapModel.issueKey(issue), parentTasks(issue.body).map(({ n, text }) => ({ n, text }))])),
           allowKeptWork: keptWorkAllowed.has(`${projectId}:${item.id}`),
           then: item.then || null,
           agentOverrides: item.agentOverrides || null,

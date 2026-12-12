@@ -379,8 +379,8 @@ const methods = {
   },
 
   // #451: a recovered run that waited at a workflow gate opens it again as it was recorded (`ev`, its
-  // approval.requested: same id, message, choices and requested_at), with no new event: nothing wakes the Oracle
-  // or notifies again, and the step that opened it is not entered again (runStep takes it, takeRestoredGate).
+  // approval.requested: same id, message, choices and requested_at). The subsequent run.recovered wakes
+  // the Oracle's gate analysis (#714). The step that opened it is not entered again (takeRestoredGate).
   // Its timeout counts from when it was first asked. Returns the gate's id.
   restoreGate(step, ev) {
     const { seq, ts, run_id: runId, type, ...fields } = ev;
