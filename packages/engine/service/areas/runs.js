@@ -13,6 +13,7 @@ const {
   WorkflowRun,
 } = require('../../engine/workflow');
 const { childRunTotal } = require('../../engine/run/costs');
+const { issueName, sameWork } = require('../../engine/work-item');
 const { shownContract } = require('../../engine/refactor-contract');
 const { loadRepositoryWorkflow } = require('../../engine/run/load');
 const { Recorder } = require('../../engine/recorder');
@@ -502,7 +503,7 @@ module.exports = (ctx) => {
     // the same issues never get a second live run, from this app or another one: resume that run instead
     const twin = liveRunForIssues(issues);
     if (twin) {
-      const err = /** @type {Error & { runId?: string }} */ (new Error(`${twin.issues.map((i) => `#${i.number}`).join(', ')} already has a live run, ${twin.runId}${twin.runningElsewhere ? ' (in another app window or a terminal)' : ''}: open or resume that run instead of starting the same work twice.`));
+      const err = /** @type {Error & { runId?: string }} */ (new Error(`${twin.issues.map(issueName).join(', ')} already has a live run, ${twin.runId}${twin.runningElsewhere ? ' (in another app window or a terminal)' : ''}: open or resume that run instead of starting the same work twice.`));
       err.runId = twin.runId;
       throw err;
     }
@@ -785,13 +786,15 @@ module.exports = (ctx) => {
     return !!id && (runIsLive(id) || (!!ctx.ws && runOwner.runOwnedElsewhere(path.join(ctx.ws.runs, id))));
   };
 
-  // A live run (any app process) of one of these issues, or null (#112: no duplicate work).
+  // A live run (any app process) of one of these issues, or null (#112: no duplicate work). #699: the same
+  // issue is the same repository's too (sameWork): #2 of another repository is other work.
   function liveRunForIssues(issues) {
-    const numbers = new Set((issues || []).map((i) => Number(i?.number ?? i)).filter(Boolean));
-    if (!numbers.size || !ctx.ws) return null;
-    const mine = [...active.values()].find((r) => (r.issues || []).some((i) => numbers.has(Number(i.number))));
+    const wanted = (issues || []).filter((i) => i != null && i !== '');
+    if (!wanted.length || !ctx.ws) return null;
+    const holds = (r) => (r.issues || []).some((i) => wanted.some((w) => sameWork(w, i)));
+    const mine = [...active.values()].find(holds);
     if (mine) return { runId: mine.runId, issues: mine.issues, runningElsewhere: null };
-    return runs.listRuns(ctx.ws.runs).find((r) => r.status === 'running' && r.runningElsewhere && (r.issues || []).some((i) => numbers.has(Number(i.number)))) || null;
+    return runs.listRuns(ctx.ws.runs).find((r) => r.status === 'running' && r.runningElsewhere && holds(r)) || null;
   }
 
   // Before a restart (the code changed on disk, #83): refuses while runs are in progress unless

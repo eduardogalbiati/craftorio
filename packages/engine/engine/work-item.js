@@ -15,6 +15,8 @@
 //   `wanted`, or the item has one), else null.
 // - issueKey(issue), sameIssue(a, b) (#312) → an issue's { repo, number } and findItemByIssue's matching rule
 //   (domains/releases/release-items.js: every initiative a shipped release holds an issue of).
+// - sameWork(a, b), issueName(issue) (#699) → whether two run issues are the same work (the repository counts),
+//   and `owner/repo#12` for a message (service/areas/runs.js liveRunForIssues, areas/resume.js keptWorkForIssues).
 // @ts-check
 'use strict';
 
@@ -47,16 +49,18 @@ function newWorkItem(dir, name, day, folder = DOCS_FOLDER) {
   return DocModel.itemFor(workItemNames(dir, folder), name, day);
 }
 
-// #290 { repo, number } of a run's issue: a number, '#12', 'owner/repo#12', an issue URL or { number, url };
+// #290 { repo, number } of a run's issue: a number, '#12', 'owner/repo#12', an issue URL or { number, url, repo? };
 // null for a local issue (`local: true`, L-12: its own identity since #207, RoadmapModel.isLocalRef)
 /** @param {unknown} issue @returns {{ repo: string | null, number: number } | null} */
 function issueKey(issue) {
   if (issue && typeof issue === 'object') {
     if (RoadmapModel.isLocalRef(issue)) return null;
-    const o = /** @type {{ number?: unknown, url?: unknown }} */ (issue);
+    const o = /** @type {{ number?: unknown, url?: unknown, repo?: unknown }} */ (issue);
     const byUrl = o.url ? DocModel.issueRef(String(o.url)) : null;
     const number = Number(o.number ?? byUrl?.number);
-    return Number.isInteger(number) && number > 0 ? { repo: byUrl?.repo || null, number } : null;
+    // #699 the URL names the repository, else an `owner/repo` the ref carries
+    const repo = byUrl?.repo || (typeof o.repo === 'string' && o.repo.includes('/') ? o.repo : null);
+    return Number.isInteger(number) && number > 0 ? { repo, number } : null;
   }
   if (typeof issue === 'number') return Number.isInteger(issue) && issue > 0 ? { repo: null, number: issue } : null;
   const ref = DocModel.issueRef(/^\d+$/.test(String(issue ?? '').trim()) ? `#${String(issue).trim()}` : issue);
@@ -100,6 +104,28 @@ function listedIssues(text) {
 /** @param {{ repo: string | null, number: number }} a @param {{ repo: string | null, number: number }} b @returns {boolean} */
 function sameIssue(a, b) {
   return a.number === b.number && (!a.repo || !b.repo || a.repo.toLowerCase() === b.repo.toLowerCase());
+}
+
+// #699 whether two run issues are the same work: two platform issues by sameIssue (issue #2 of another
+// repository is other work; one with no repository known matches by number), two local issues by their
+// "L-<n>" key; a local issue is never a platform one (#207)
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
+function sameWork(a, b) {
+  const ka = issueKey(a);
+  const kb = issueKey(b);
+  if (ka && kb) return sameIssue(ka, kb);
+  if (ka || kb) return false;
+  const local = (/** @type {any} */ x) => RoadmapModel.issueKeyOf(x);
+  return a != null && a !== '' && local(a) === local(b);
+}
+
+// #699 how a run's issue is named in a message: `owner/repo#12` when its repository is known, "#12", "L-12" a local one
+/** @param {unknown} issue @returns {string} */
+function issueName(issue) {
+  const key = issueKey(issue);
+  if (key) return `${key.repo || ''}#${key.number}`;
+  const own = RoadmapModel.issueKeyOf(/** @type {any} */ (issue));
+  return typeof own === 'string' ? own : `#${own}`;
 }
 
 // #580 the one translation the documents flow keeps beside a source document (`<doc>.pt-BR.md`)
@@ -164,9 +190,11 @@ module.exports = {
   findItemByIssue,
   folderPath,
   issueKey,
+  issueName,
   listedIssues,
   newWorkItem,
   sameIssue,
+  sameWork,
   workItemFolder,
   workItemNames,
 };
