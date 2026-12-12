@@ -77,11 +77,13 @@ const {
 } = require('../../domains/oracle/oracle-gate-brief');
 const { oracleTools } = require('../../domains/oracle/oracle-tools');
 const { effectiveWorktreeBase } = require('../../engine/base-ref');
-const { filteredCommand } = require('../../engine/filtered-command');
+const {
+  cdPrefix,
+  filteredCommand,
+} = require('../../engine/filtered-command');
 const { resolveCommand } = require('../../engine/providers');
 const { stopProcessesIn } = require('../../engine/processes');
 const {
-  cdPrefix,
   prefixed,
   underFolder,
 } = require('../../engine/suite-command-parts');
@@ -646,7 +648,8 @@ module.exports = (ctx) => {
   async function reviewRange(runId, summary) {
     const wt = summary.worktree || {};
     const tip = !wt.branch_deleted && wt.branch ? wt.branch : summary.local_merge?.commit;
-    const events = supervisor.readEvents(ctx.runFolder(runId));
+    let events = [];
+    try { events = supervisor.readEvents(ctx.runFolder(runId)); } catch { /* fall back to the summary */ }
     const merged = events.findLast((e) => e.type === 'worktree.merged' && e.base_commit);
     const ready = events.find((e) => e.type === 'worktree.ready');
     const from = merged?.base_commit || effectiveWorktreeBase(events, ready).commit || wt.commit;

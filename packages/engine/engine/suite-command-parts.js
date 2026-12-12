@@ -6,16 +6,6 @@ const path = require('node:path');
 
 const PLAIN_FOLDER = /^[\w./-]+$/;
 
-// #684: `cd <dir> && <command>` → { dir (forward slashes, no ./ nor trailing slash), rest }, else null
-const CD = /^cd\s+(?:\/d\s+)?(?:"([^"]+)"|'([^']+)'|([^\s"'&|;]+))\s*&&\s*(\S.*)$/i;
-/** @param {string} command */
-function cdPrefix(command) {
-  const m = CD.exec(String(command || '').trim());
-  if (!m) return null;
-  const dir = String(m[1] || m[2] || m[3]).replace(/\\/g, '/').replace(/^\.\/+/, '').replace(/\/+$/, '');
-  return dir && dir !== '.' ? { dir, rest: m[4].trim() } : null;
-}
-
 /** #575 The entries as one line: `cd <folder> && ` before each one outside the root, joined with ` && `; '' for none. */
 function joinTestCommands(entries) {
   const cd = (folder) => (PLAIN_FOLDER.test(folder) ? folder : `"${folder}"`);
@@ -54,7 +44,6 @@ const prefixed = (folder, file) => (file && folder !== '.' && !path.isAbsolute(f
 const underFolder = (folder, files) => (folder === '.' ? files : files.filter((f) => String(f).startsWith(`${folder}/`)).map((f) => String(f).slice(folder.length + 1)));
 
 module.exports = {
-  cdPrefix,
   joinTestCommands,
   prefixed,
   splitTestCommands,
