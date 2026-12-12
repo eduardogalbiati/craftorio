@@ -68,7 +68,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #567 (same mockup, the moment after the review; decided 2026-12-10): a note is a question with two answers. The list
   # says "1 of 1 left", the score that it does not block; the important note left as it is stays listed as answered, the
   # approve warns in its status line (5.5 is below 7) and stays on; Undo opens the note again, and it is left once more.
-  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566 @issue-567
+  # #568 (same proposal, open question 1 answered "yes"): approving starts the spec's writer with no other click: right
+  # after the Enter the screen shows the spec's first draft being written, with no main button meanwhile (the moment is
+  # recorded from the approve on, so a quick simulated draft is still read); "Approve without writing now" is the ⋯ menu's.
+  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566 @issue-567 @issue-568
   Scenario: A new item's intent is drafted already reviewed, its notes applied or left as they are, changed on a selected passage, reviewed again and approved from the keyboard, which writes the spec
     Given the app is open
     When I open "Documents" in the sidebar
@@ -86,6 +89,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I choose "Leave as it is" on the review note
     Then the review shows no open note, the answered one "Left as it is"
     And the document's primary action reads "Approve the intention and write the spec", with no "Send to review" or "Review again" beside it, its status "Warning"
+    And the editor's ⋯ menu offers "Approve without writing now"
     When I choose "Undo" on the review note
     Then the review shows 1 open note under "General", "1 of 1 left" on top of its list
     And the document's primary action reads "Apply the N recommended", its status "1 left"
@@ -122,7 +126,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the changes by request show the change "Simulated note on the draft."
     And the document's primary action reads "Approve the intention and write the spec"
     When I reach the document's primary action with Tab and press Enter
-    Then the writer drafts the spec with the section "Requirements"
+    Then the writer's run shows the moment "first draft" with its elapsed time, with no main button meanwhile, the screen saying "The writer is writing the spec"
+    And the writer drafts the spec with the section "Requirements"
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
     And the document's stages show "Intent" as "done"
     When I open the "Intent" step on top
@@ -249,7 +254,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # Replaced: "Go to the Plan", "Apply 1 note", "Discard", the second review (walked by the intent's scenario above) and
   # "no issue was filed and no build was started" (the approve now starts the plan's writer; the plan files the issues).
   # #567: the applied note stays in the list as answered, "Applied", and is no change to confirm: no section has one left
-  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-567
+  # #568: approving the spec starts the plan's writer with no other click: the screen shows the plan's first draft being
+  # written, with no main button meanwhile; Home's "What needs you" leads to the same step and the same main button as
+  # the editor (checked above, before the note is applied)
+  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-567 @issue-568
   Scenario: The spec of an accepted intent comes out of the writer already reviewed, Home brings me back to it, its recommended note is applied, and approving it writes the plan
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
@@ -271,7 +279,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the review verdict is marked "before your changes"
     And the document's primary action reads "Approve the spec and write the plan", with "Review again" beside it
     When I choose "Approve the spec and write the plan" at the approval gate
-    Then the writer drafts the plan with the section "Order of work"
+    Then the writer's run shows the moment "first draft" with its elapsed time, with no main button meanwhile, the screen saying "The writer is writing the plan"
+    And the writer drafts the plan with the section "Order of work"
     And the document's stages show "Intent, Spec" as "done"
     And the document offers neither "Create epic and phase issues" nor "Start the Build"
     When I open the "Spec" step on top
@@ -308,7 +317,13 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # "Nothing starts by itself". Replaced: "Accept the plan, create N issues and put them on the roadmap", "Apply 1
   # note", the stage chosen before the accept ("new", "next open", "Don't put on the roadmap now" and its note), the
   # "Looks good" the preview waited for (the approve marks the changes as reviewed), "Plan accepted".
-  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566
+  # #568 (proposal: "Aprovar o plano e criar 4 issues"; depois o passo Roadmap, "Colocar na etapa 3 do Roadmap"): the
+  # approve is pressed from the keyboard (Tab to the main button, Enter); the Roadmap step's button names the stage,
+  # "Put in stage K of the Roadmap" (K the next stage's number, read from the button), and the done line then names the
+  # same K. Leaving it for later is leaving the screen: Home's "What needs you" brings me back to the Roadmap step with
+  # the same button (the state is kept). Assumed English for "Colocar na etapa K do Roadmap": "Put in stage K of the
+  # Roadmap". Replaced: "Put on the roadmap".
+  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-568
   Scenario: A plan's approve lists the issues it creates and their epic before the click, then shows them created, and the Roadmap step puts them on the roadmap
     Given the app is open
     And the roadmap is running as a simulation
@@ -328,16 +343,55 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the sign-off links the issues to "new epic: Export runs as CSV"
     And the sign-off's accept reads "Approve the plan and create N issues"
     And the sign-off's accept is the gate's only accept, with no "Create epic and phase issues" nor "Start the Build"
-    When I choose "Approve the plan and create N issues" at the approval gate
+    When I reach the document's primary action with Tab and press Enter
     Then the sign-off says "Creating the issues…" with its progress until the issues are created
     And the sign-off shows the issues created, each with its number, and the link to their epic
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
-    And the sign-off's done state says "Plan approved · N issues created" and offers "Put on the roadmap"
-    And the sign-off's done state says "Ready for the Roadmap" and offers "Put on the roadmap"
-    When I choose "Put on the roadmap" at the sign-off
+    And the sign-off's done state says "Plan approved · N issues created" and offers "Put in stage K of the Roadmap"
+    And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
+    When I open "Home" in the sidebar
+    And I open the document "Export runs as CSV" waiting for me in "What needs you" on Home
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
+    And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
+    When I choose "Put in stage K of the Roadmap" at the sign-off
     Then the sign-off's done state says "In stage K of the Roadmap" and offers "Open the Roadmap"
     When I choose "Open the Roadmap" at the sign-off
     Then stage K of the roadmap holds the issues created
+
+  # #568: a new path, the plan's issues that cannot be created (no scenario walks it: the simulated issue filer always
+  # files them). The GitHub CLI is signed out: write-doc's file_issues answers with no issue and gh's reason (#569, its
+  # issues_blocked gate). The screen says why in plain words ("The GitHub CLI is signed out", never gh's raw "To get
+  # started with GitHub CLI…") and what to do ("Sign in to the GitHub CLI"), the plan step keeps its place on top, and
+  # the one main button is "Try again", which creates them (only the missing ones) and reaches the Roadmap step.
+  # Simulation: through the #566 seam (window.e2eDocsMockSequences, passed once as the next simulated write-doc run's
+  # mockSequences), the developer adds mockSequences.answers: { file_issues: [<answer>, ...] }: the simulated provider
+  # answers file_issues' n-th turn with the n-th answer given, then its usual one (mock-plan.js). The English texts are
+  # assumed. Budget (#568): scenarios 22 → 23 (this new path); two step definitions added (the signed-out seed and the
+  # failure's why and what to do: no existing phrase says either), the suite using 128, within its 131: not raised. The
+  # ⋯ menu's choice, the composer's "More options", the stage named on the Roadmap step's button and the moment's
+  # optional usual time went into the existing next-step-bar, composer, done-state and moment definitions.
+  @issue-568
+  Scenario: When the plan's issues cannot be created because the GitHub CLI is signed out, the screen says why and what to do, and "Try again" creates them
+    Given the app is open
+    And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
+    And the GitHub CLI is signed out the first time the next plan's issues are created
+    When I open "Documents" in the sidebar
+    And I choose "Open the spec" on the item "Export runs as CSV"
+    And I click the document's primary action
+    Then the writer drafts the plan with the section "Order of work"
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
+    When I click the document's primary action
+    Then the review shows no open note
+    And the sign-off lists the issues the accept will create, each with its title and its labels
+    And the sign-off's accept reads "Approve the plan and create N issues"
+    When I choose "Approve the plan and create N issues" at the approval gate
+    Then the sign-off says why no issue was created, "The GitHub CLI is signed out", and what to do, "Sign in to the GitHub CLI"
+    And the document's primary action reads "Try again"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
+    When I click the document's primary action
+    Then the sign-off shows the issues created, each with its number, and the link to their epic
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
+    And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
 
   # #647 "Undoing a change in the unreviewed queue brings the previous text back" (was @quarantine):
   # dropped (#220). Run out of quarantine on 2026-12-02, the change row has no "Undo this change"
@@ -351,7 +405,11 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #319: the list was redrawn (frozen mockup documentos-proposta@2026-12-06): one centred column, the New item
   # composer on top (no side panel), then the cards with their five-stage track, badge and actions, the legend of
   # the track's colours and the filters with their counts (baseline: npm run test:e2e:update -- --grep @issue-319)
-  @issue-671 @issue-319 @visual
+  # #568: a new item writes directly; the interview moves under the composer's "More options" (proposal, open question
+  # 4), so the composer loses its two ways to start. The baseline 319-documents.png changes on purpose: the developer
+  # takes it again (npm run test:e2e:update -- --grep @issue-568), the owner sees it before and after, and only a person
+  # approves it (#696).
+  @issue-671 @issue-319 @issue-568 @visual
   Scenario: The Documents list shows each item's card with its five-stage track, badge and actions, under the New item composer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
@@ -359,7 +417,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the item "Export runs as CSV" shows its title, its summary, its date, its badge, its five stages and its actions
     And the item "Export runs as CSV" shows "Intent" as "done" on its track
     And the Documents screen shows the track's legend and the filters "All, Needs you, In progress, Shipped, Stopped", each with its count
-    And the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea
+    And the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and writes directly, the interview under "More options"
     And the Documents screen looks like the baseline "319-documents.png"
 
   # not merged with the sign-off scenario below (#220): both compare screenshots with @visual baselines, which
@@ -432,7 +490,11 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #352: one vocabulary across the Documents screens: the editor opened on the card's draft intent highlights
   # Intent (the old SDLC chain named intent.md "Plan", the track's third stage), its stages named like the track
   # #566: the card keeps its five-stage track; the editor's top has the four steps Intent · Spec · Plan · Roadmap
-  @issue-696 @issue-319 @issue-352 @issue-566
+  # #568 (proposal, open question 1): "Approve without writing now", in the editor's ⋯ menu, approves the intent and
+  # starts no writer: the editor goes on to the Spec step, whose main button is "Write the spec" (assumed, as a signed-off
+  # spec's is "Write the plan"); back on the list, the card shows the intent done and opens the intent's document on the
+  # same step with the same main button as the editor (the card and the editor lead to the same place)
+  @issue-696 @issue-319 @issue-352 @issue-566 @issue-568
   Scenario: A document's card shows its title, its summary, its badge, its five-stage track and its actions, its draft intent waiting for me
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent
@@ -443,6 +505,15 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I open the "Intents" tab of the Documents screen
     And I open the intent "Export runs as CSV"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
+    When I choose "Approve without writing now" in the editor's ⋯ menu
+    Then the document's stages show "Intent" as "done"
+    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
+    And the document's primary action reads "Write the spec"
+    When I open "Documents" in the sidebar
+    Then the item "Export runs as CSV" shows "Intent" as "done" on its track
+    When I choose "Open the intent" on the item "Export runs as CSV"
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Spec" open, each with its state
+    And the document's primary action reads "Write the spec"
 
   @issue-696 @issue-319
   Scenario: A long title is cut with an ellipsis on its card
@@ -628,7 +699,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # this walk; the issues' language is in ⋯ › Details
   # (the language step opens it when the choice is not on the screen); the accepted plan's own button is left to the
   # developer (its plan is approved already: only the issues are left to create)
-  @issue-12 @issue-369 @issue-376 @issue-566
+  # #568: the card leads to the same place as the editor, at the same step: the plan opens on its approve with the
+  # editor's main button, "Approve the plan and create N issues" (assumed for a plan accepted with no issue: the one act
+  # that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words.
+  @issue-12 @issue-369 @issue-376 @issue-566 @issue-568
   Scenario: An item whose plan is accepted with no issue opens the plan on its approve from its card, and no card creates issues itself
     Given the app is open
     And the demo project's repository has the item "Archive old runs" with a signed-off spec and no issue
@@ -643,6 +717,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
     And the sign-off lists the issues the accept will create, each with its title and its labels
     And the sign-off links the issues to "new epic: Export runs as CSV"
+    And the sign-off's accept reads "Approve the plan and create N issues"
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open
@@ -655,6 +730,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the sign-off writes the issues in "Português", offering the languages "Português, Inglês" in that order
     And the sign-off's row 1 says "não será criada: já feito", naming the repository "demo-app"
     And the sign-off's row 2 says "será criada", naming the repository "demo-app"
+    And the Documents screen shows none of the words "Approve, Create, Write, Apply, Leave as it is, Ask for a change, Pause, Details, Try again, Put in stage, Ready for the Roadmap"
 
   # #319: the stages are the card's five-stage track (Intent, Spec, Plan, Build, Shipped), no longer the SDLC chain
   @issue-12 @issue-319
@@ -694,22 +770,23 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # from the idea alone and no interview is shown (the interview is the #333 scenario below). "Write directly" is chosen
   # before each start (a click only when it is not chosen yet: the composer may keep it, as it keeps the start).
   # Assumes the start button keeps its name "Write the intent" with either way to start.
-  @issue-182 @issue-319 @issue-364 @issue-333
+  # #568 (proposal, open question 4 answered "directly"): a new item writes directly, with no choice to make: the
+  # interview is under the composer's "More options" (docs-new-more), not chosen; the "Write directly" clicks before each
+  # start left this walk (what the draft misses becomes a question in the review's list).
+  @issue-182 @issue-319 @issue-364 @issue-333 @issue-568
   Scenario: A new item started from the composer, written directly, gets a folder with today's date and opens in the editor, unless "Create another" keeps the composer open for the next one
     Given the app is open
     When I open "Documents" in the sidebar
-    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and offers to start with an interview or to write directly, the interview chosen
+    Then the New item composer sits on top of the list with the start choices "Intent, Spec, Plan", "Intent" chosen, and its "Write the intent" button disabled with no idea, and writes directly, the interview under "More options"
     When I turn on "Create another" in the New item panel
     And I type the idea "Dark mode" in the New item composer
-    And I choose to write directly in the New item composer
     And I start the new item from the composer
     Then the New item composer stays open and empty, with "Intent" chosen and "Create another" still turned on
     And the new item "Dark mode" is listed with today's date
     When I turn off "Create another" in the New item panel
     And I type the idea "Keyboard shortcuts" in the New item composer
     Then the New item composer suggests the title "Keyboard shortcuts", in a folder of today's date
-    When I choose to write directly in the New item composer
-    And I start the new item from the composer
+    When I start the new item from the composer
     Then the editor opens on the intent of "Keyboard shortcuts", with no interview
     And the writer drafts the intent with the section "Problem"
     When I open "Documents" in the sidebar
@@ -748,12 +825,14 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # decision card at a time" is its own definition again: #374 had rewritten the decision-card step for a known label and
   # its short option labels, which the interview's writer-made decisions do not have (the shared checks are one helper)
   # #567: the questions left open are asked in the review's list, all of them at once (no card at a time)
-  @issue-333 @issue-567
+  # #568: the interview is no longer the composer's preselected way to start: it is chosen under "More options"
+  @issue-333 @issue-567 @issue-568
   Scenario: A new intent started with the interview has its understanding adjusted and confirmed, asks one question per card while the answers form the draft beside it, a skipped question becoming an open decision, until I tell the writer to write
     Given the app is open
     And the demo project's repository has the item "Keyboard shortcuts" with a draft intent
     When I open "Documents" in the sidebar
     And I type the idea "Export runs as CSV" in the New item composer
+    And I choose to start with an interview in the New item composer
     And I start the new item from the composer
     Then the interview restates my idea and asks whether it understood it right, with no question yet
     When I adjust the interview's understanding with "Only the runs of the selected project, for the finance team"

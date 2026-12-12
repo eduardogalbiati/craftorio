@@ -143,7 +143,7 @@
     if (DocsAddRepo.click(e, refresh)) return undefined;
     // #319 a card's action: docs-card-actions.js (DocsCardActions)
     const action = e.target.closest('[data-action]');
-    if (action && !action.disabled) return DocsCardActions.run(action.dataset.action, docs.items.find((i) => i.item === action.dataset.item), { openDoc });
+    if (action && !action.disabled) return DocsCardActions.run(action.dataset.action, docs.items.find((i) => i.item === action.dataset.item), { openDoc, openStep: (id, o) => DocsPrimary.openStep(id, o, { docs, openDoc, renderHead }) });
     const open = e.target.closest('[data-docs-open]');
     if (open) return openDoc(open.dataset.item, open.dataset.docsOpen, open.dataset.run || null);
     return undefined;
@@ -305,8 +305,11 @@
     const docOf = (doc) => (it?.docs || []).find((d) => d.doc === doc);
     const roadmapDone = (o.doc === 'plan' && !!o.signoffFiled) || DocsPrimary.hasIssues(it);
     // #566 Intention, Spec, Plan, Roadmap, each with its state (the open one's: DocsPrimary.stepState); #376 skipped ones
-    // #566 the Roadmap step open (o.atRoadmap): the plan's issues just created, or the step chosen on top
-    const steps = DocsPanels.stepper({ current: o.atRoadmap ? 'roadmap' : o.doc, state: o.atRoadmap ? 'roadmap-done' : DocsPrimary.stepState(o, run.moment(o)), has: (doc) => !!docOf(doc) || doc === o.doc, approved: (doc) => DocsList.isAcceptedStatus(doc, docOf(doc)?.status), roadmapDone });
+    // #566 the Roadmap step open (o.atRoadmap): the plan's issues just created, or the step chosen on top; #568 the step
+    // shown (DocsPrimary.shownStep): the Roadmap once they are created, the next document's once this one is approved
+    const current = DocsPrimary.shownStep(o, it);
+    const state = { [o.doc]: () => DocsPrimary.stepState(o, run.moment(o)), roadmap: () => 'roadmap-done' }[current]?.() || 'pending';
+    const steps = DocsPanels.stepper({ current, state, has: (doc) => !!docOf(doc) || doc === o.doc, approved: (doc) => DocsList.isAcceptedStatus(doc, docOf(doc)?.status), roadmapDone });
     const version = `${esc(docFile(o.doc))} · v${versionOf(o)}${o.gate?.edit ? ` · ${t('docs.pill_editing')}` : ''}`; // i18n-ignore
     const folder = itemFolder(it, o.item, o.data?.source?.file); // #264 the documents' real folder
     $('#docs-editor-head').innerHTML = `
@@ -347,7 +350,7 @@
     pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); renderGate(); } });
   const review = DocsChanges.create({ docs, liveChanges, shownMarkdown, sectionAt, renderChip, setDrawer, accept: (c) => markReviewed(c), reload: () => reload(), editorError: (m) => editorError(m), showTab: (tab) => showTab(tab) }); // #326 one change at a time
   const decisions = DocsDecisions.create({ docs, changed: () => changed(), wake: (o) => requests.wake(o), reload: () => reload(), editorError: (m) => editorError(m) }); // #327, #567 the writer's questions
-  const signoff = DocsSignoff.create({ docs, render: () => renderGate(), error: (m) => editorError(m), showView: (v) => showView(v), refresh: () => refresh(), repo: projectRepo, repoLanguage: () => (state.projects || []).find((p) => p.id === docs.projectId)?.manifest?.language || null }); // #331 a plan's issues; #420 the repository's content language
+  const signoff = DocsSignoff.create({ docs, render: () => renderGate(), error: (m) => editorError(m), showView: (v) => showView(v), refresh: () => refresh(), later: () => closeDoc(), repo: projectRepo, repoLanguage: () => (state.projects || []).find((p) => p.id === docs.projectId)?.manifest?.language || null }); // #331 a plan's issues; #420 the repository's content language
   const notes = DocsNotes.create({ docs, outline, sectionsOf, sectionAt, matchesNote, noteKey, changed: () => changed(), renderChip, setDrawer, answerGate, yesNoGate: (g) => DocsPrimary.yesNoGate(g), editorError, stale: (o) => DocsChanges.changedSince(liveChanges(o), o.reviewedChanges), readOnly: (o) => language.readOnly(o),
     questions: decisions, liveChanges, send: (o, req) => requests.send(o, req), wake: (o) => requests.wake(o), undo: (commit) => review.undo(commit) }); // #329, #567 the list to answer; #366 stale: changed since the verdict; #332
   // #567 what is sent to the writer, one at a time: the requests waiting, then the answers, then the notes
@@ -372,7 +375,8 @@
     renderMore();
   }
   // #566 the ⋯ menu in the title bar (DocsLanguage.renderMore): Pause while a run writes it, Details at a gate
-  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate) });
+  // #568 and "Approve … without writing … now" while the main button approves an intent or a spec
+  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate), approveOnly: DocsPrimary.approveOnlyLabel(docs.open, docs.items) });
 
   // the reader's page (docs-page.js), in a sandboxed iframe without scripts: #325 the chosen section only (the
   // whole file in Markdown source), the blocks changes still to review touched marked
@@ -528,6 +532,17 @@
     || DocsPrimary.primaryAction(o, docs.items)?.action !== 'accept';
   const renderSignoff = (o) => signoff.render(o, textLeft, kept);
 
+  // merge_blocked: the local merge failed, a yes/no gate (try again, stop as failed); #322 the bar says why they are off;
+  // #569 issues_blocked: the plan's issues could not be created, the reason and the next step in its message;
+  // #568 said in plain words (DocsSignoff.failedHtml), "Try again" the bar's main button (DocsPrimary.primaryAction)
+  function yesNoHtml(g, wait) {
+    const stop = `<button type="button" class="btn ghost" data-testid="doc-gate-stop" data-docs-gate="no"${wait}>${t('docs.stop_as_failed')}</button>`;
+    if (g.step_id === 'issues_blocked') return `${DocsSignoff.failedHtml(g.message, { said: true })}${stop}`;
+    return `
+        <p class="muted small docs-gate-message" title="${esc(g.message || '')}">${esc(g.message || '')}</p>
+        <button type="button" class="btn" data-testid="doc-gate-retry" data-docs-gate="yes"${wait}>${t('docs.retry_the_merge')}</button>${stop}`;
+  }
+
   function renderGate() {
     const o = docs.open;
     const box = $('#docs-gate');
@@ -535,31 +550,27 @@
     const status = o.data?.status;
     const g = o.gate;
     o.signoffAccept = signoff.acceptLabel(o); // #331 a plan's accept names its issues and the roadmap stage
-    o.signoffFiled = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
+    const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
+    if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
     if (DocsPrimary.followRoadmap(o, signoff.creatingNow(o))) renderHead(); // #566 the issues just created: the Roadmap step opens
     let html = '';
     let note = ''; // #325 the next step bar's status line when the step is not off
     const moment = renderBand(o); // #328 the run's moment in the band under the header; its plain hint for the bar ('' when none)
     // a request still in flight: its commit lands before the gate is answered (#263 the tooltip says so)
     const wait = DocsPrimary.isBusy(o) ? ` disabled title="${esc(t('docs.primary_wait_request'))}"` : '';
+    if (g && wait) note = t('docs.primary_wait_request'); // #322 the bar says why the gate's answers are off
     if (g?.edit && !DocsPrimary.signoffGate(g)) {
       html = ''; // a run started before #366: Send to review is the next step bar's (#325)
     } else if (g && DocsPrimary.yesNoGate(g)) {
-      // merge_blocked: the local merge failed, a yes/no gate (try again, stop as failed); #322 the bar says why they are off;
-      // #569 issues_blocked: the plan's issues could not be created, the reason and the next step in its message
-      if (wait) note = t('docs.primary_wait_request');
-      const retry = g.step_id === 'issues_blocked' ? t('docs.try_again') : t('docs.retry_the_merge');
-      html = `
-        <p class="muted small docs-gate-message" title="${esc(g.message || '')}">${esc(g.message || '')}</p>
-        <button type="button" class="btn" data-testid="doc-gate-retry" data-docs-gate="yes"${wait}>${retry}</button>
-        <button type="button" class="btn ghost" data-testid="doc-gate-stop" data-docs-gate="no"${wait}>${t('docs.stop_as_failed')}</button>`;
+      html = yesNoHtml(g, wait);
     } else if (g) {
       // #329 no sign-off panel over the document: the approve is the bar's; #566 the gate's details in ⋯ › Details
-      if (wait) note = t('docs.primary_wait_request');
       if (o.detailsOpen) html = DocsPanels.gateDetails({ from: o.data?.status, to: acceptedStatus(o.doc), message: g.message });
     } else if (o.doc === 'maintain') {
       html = ''; // #650 the Monitor and the Night watch write it, no writer run
-    } else if (DocsPrimary.atLastStage(o, docs.items)) {
+    } else if (o.issuesFailed) {
+      html = DocsSignoff.failedHtml(o.issuesFailed); // #568 the run ended failed while filing the plan's issues
+    } else if (DocsPrimary.atLastStage(o, docs.items) && !signoff.offRoadmap(o)) {
       html = `<p class="muted small" data-testid="doc-last-stage">${t('docs.last_stage')}</p>`; // #263
     } else if (o.starting || o.runId) {
       note = ''; // #566 the bar's status line says the run's moment and about how long (DocsRun.hintText)
@@ -580,7 +591,8 @@
     docs.chat?.refresh?.();
   }
 
-  async function answerGate(choice) {
+  // #568 `next: false`: approved without writing the next document now (⋯ › Approve … without writing … now)
+  async function answerGate(choice, { next = true } = {}) {
     const o = docs.open;
     const g = o?.gate;
     if (!g || DocsPrimary.isBusy(o)) return;
@@ -591,7 +603,7 @@
     try {
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
-      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)); o.writeNext = DocsPrimary.NEXT_DOC[o.doc] || null; }
+      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
       await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, signoff.feedback(o, choice), o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
@@ -609,7 +621,9 @@
   // #566 Apply the N recommended: the major notes and the decisions' recommended options; Go on without a review
   const next = (o) => () => writeNextDoc(o, DocsPrimary.NEXT_DOC[o.doc] || null);
   const applyRecommended = (o) => { decisions.acceptRecommended(o); return notes.applyAll(); };
-  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
+  // #568 Try again after a run that ended failed while filing the plan's issues: filed again without a run (fileIssues)
+  const retryIssues = (o) => { o.issuesFailed = null; return fileIssues(o); };
+  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), retryIssues: () => retryIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
     applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
   // #671 ⋯ › Pause this document: the run stops after a confirmation (nothing is approved); #566 one word: pause
@@ -637,11 +651,15 @@
   }
 
   // #566 the ⋯ menu's items: Compare versions (the document back while it is open), Pause this document, Details
+  // #568 Approve … without writing … now: the gate's accept, or docs:accept without a run, with nothing written next
   function menuClick(el, o) {
-    const act = ['versions', 'stop', 'details'].find((a) => el(`[data-docs-${a}]`));
+    const act = ['approve-only', 'versions', 'stop', 'details'].find((a) => el(`[data-docs-${a}]`));
     if (!act) return false;
     o.moreOpen = false;
-    if (act === 'versions') showTab('diff');
+    if (act === 'approve-only') {
+      if (o.gate) answerGate('accept', { next: false });
+      else DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError });
+    } else if (act === 'versions') showTab('diff');
     else if (act === 'stop') { renderToolbar(); stopRun(); } else { o.detailsOpen = !o.detailsOpen; renderGate(); }
     return true;
   }
@@ -708,7 +726,10 @@
     if (interview.event(o, ev)) return; // #333 the interview's step and gate
     if (ev.type === 'session.message_received') requests.pump(); // #567 the writer is free: what waits goes
     if (ev.type === 'step.finished' && !ev.error) await onStepFinished(o, ev); // #566 a failed step (on_error) has no output
-    else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { renderHead(); renderGate(); } // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
+    else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
+      if (ev.step_id === 'file_issues') o.issuesFailed = String(ev.output?.error || (typeof ev.error === 'string' ? ev.error : '') || t('docs.issues_failed_todo')); // #568 why, and Try again
+      renderHead(); renderGate();
+    }
     else if (ev.type === 'step.started' && !o.data) await reload(); // the new document's skeleton, written at the run's first step
     else if (ev.type === 'approval.requested') await onApprovalRequested(o, ev);
     else if (ev.type === 'approval.resolved') {
