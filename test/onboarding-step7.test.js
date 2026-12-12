@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'changes', 'test_environment', 'when_release', 'ai_merge', 'delivery', 'summary'];
+const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', 'changes', 'test_environment', 'when_release', 'ai_merge', 'ask_first', 'delivery', 'summary'];
 const PROJECT_PAGE = path.join(ROOT, 'fronts', 'analyser', 'views', 'project', 'project.js');
 // #607: the full-screen import took the old dialog's place (project-wizard.js left)
 const WIZARD = path.join(ROOT, 'fronts', 'build', 'views', 'projects', 'project-import.js');
