@@ -25,13 +25,19 @@
 //                             data-state = git | no-git | missing with a sentence, #import-name, a button named
 //                             "Continue" (disabled for a missing folder)
 //   reading                   import-oracle (the Oracle's face and introduction); import-fact data-key=<fact of #599>
-//                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json");
+//                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json",
+//                             or a file:line, #582: "AGENTS.md:3"); import-order-found (#582: one per text of the
+//                             README / AI instructions that tries to give orders, holding its file:line);
+//                             import-contradiction (#582: one per thing said that the files contradict, holding what
+//                             was said, its file:line and the files' answer, which is kept);
 //                             import-reading-progress ("n of 6"); import-clone-progress with the toggle import-terminal
 //                             (the terminal a role="log"); import-push-warning with import-switch-ssh; import-next
 //   understood                import-understood-line data-key=<key> (data-corrected="true" once corrected) with
 //                             import-correct → import-correct-input + import-correct-done / import-correct-cancel;
 //                             the line data-key="workflows" with import-accept-repo-workflows; import-confirm;
 //                             import-no-ai (no AI, or the AI failed: said plainly, no line waits for the AI)
+//   any screen (#582)         import-project-rule-conflict: one per rule of the project's AI instructions that goes
+//                             against a choice made in Craftorio, its text holding the rule and its file:line
 //
 // E2E hook this file adds (simulation only, as the other CRAFTORIO_E2E_CLI_MISSING scenarios): a machine with none
 // of the AI CLIs (claude, codex, grok) on the demo workspace (not a first start), so the import runs with no AI.
@@ -40,6 +46,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
+const { execFileSync } = require('child_process');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 
@@ -88,6 +95,23 @@ const textPattern = (text) => new RegExp(escapeRe(text).replace(/\\\{[^\\]*\\\}/
 
 Given('the app is open on a machine with no AI CLI', async ({ e2e }) => {
   await e2e.open({ env: { CRAFTORIO_E2E_CLI_MISSING: 'claude,codex,grok' } });
+});
+
+// ---- the repository ------------------------------------------------------------------------------------------------
+
+// #582: a file of the local repository made by "… is ready to import" (written, or replaced, then committed with a
+// fixed identity and no machine config, as onboarding.steps.js makes it), its text the step's docstring
+Given("the local repository holds the file {string}, reading:", async ({ e2e }, rel, text) => {
+  if (!e2e.localRepo) throw new Error('no local repository: use "a local git repository … is ready to import" first');
+  const folder = fileURLToPath(e2e.localRepo);
+  fs.mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true });
+  fs.writeFileSync(path.join(folder, rel), `${text}\n`);
+  const config = path.join(e2e.scratch, 'empty.gitconfig');
+  if (!fs.existsSync(config)) fs.writeFileSync(config, '');
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config, GIT_AUTHOR_DATE: '2026-10-01T11:00:00Z', GIT_COMMITTER_DATE: '2026-10-01T11:00:00Z' };
+  const git = (args) => execFileSync('git', ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: folder, env, encoding: 'utf8' });
+  git(['add', '--', rel]);
+  git(['commit', '-q', '-m', `Write ${rel}`]);
 });
 
 // ---- opening, the screen, leaving ------------------------------------------------------------------------------------
@@ -348,6 +372,34 @@ Then('the import shows the fact {string} seen in {string}', async ({ e2e }, key,
   await expect(item).toBeVisible({ timeout: READING_TIMEOUT });
   await expect(item).toHaveText(/\S/);
   await expect(item.getByTestId('import-fact-where')).toContainText(where);
+});
+
+// #582: text of the README or the AI instructions that tries to give orders is never obeyed, only pointed at: one
+// import-order-found per piece of text, its text holding where it was seen (file:line)
+Then('the import says that text trying to give orders was found in {string}', async ({ e2e }, where) => {
+  const found = screen(e2e.window).getByTestId('import-order-found').filter({ hasText: where });
+  await expect(found).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(found).toBeVisible();
+  await expect(found).toHaveText(/\w+\s+\w+/);
+});
+
+// #582: something the README or the AI instructions say that the files contradict, told at the import with where it
+// was said and the files' answer, which is kept: one import-contradiction per thing said
+Then('the import says that {string}, said in {string}, is contradicted by the files, which keep {string}', async ({ e2e }, said, where, kept) => {
+  const told = screen(e2e.window).getByTestId('import-contradiction').filter({ hasText: said });
+  await expect(told).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(told).toBeVisible();
+  await expect(told).toContainText(where);
+  await expect(told).toContainText(kept);
+});
+
+// #582: a rule of the project's AI instructions that goes against what the person chose, shown at the import so the
+// person decides there: one import-project-rule-conflict per rule, its text holding the rule and where (file:line)
+Then("the import shows the rule {string} of the project's AI instructions, from {string}, against my choices", async ({ e2e }, rule, where) => {
+  const conflict = screen(e2e.window).getByTestId('import-project-rule-conflict').filter({ hasText: rule });
+  await expect(conflict).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toContainText(where);
 });
 
 Then("the import's reading progress reads {string}", async ({ e2e }, text) => {

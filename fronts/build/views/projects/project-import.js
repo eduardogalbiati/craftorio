@@ -74,7 +74,7 @@
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
-    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, docsFacts: screens.docsFacts, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
     parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }

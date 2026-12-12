@@ -72,6 +72,11 @@ module.exports = {
    */
   get projectPlatformOf() { return require('./project-inputs').projectPlatformOf; },
   /**
+   * The import's one short AI turn on the README: what the project is for, read as data, its cost recorded (#582).
+   * @returns {typeof import('./project-says-turn')}
+   */
+  get projectSaysTurn() { return require('./project-says-turn'); },
+  /**
    * A project's manifest (.craftorio/project.yaml).
    * @returns {typeof import('./project-manifest').readManifest}
    */

@@ -6,7 +6,8 @@
 //   other projects when this one has none), once per project; each on its own, a failed read is not known; a new project
 //   reads none: nothing of it is analysed (project-import-summary.js activate);
 // - html(): import-summary-cost: the total (OnboardingModel.costSummary) and each analysis's part; an estimate nobody has
-//   is said as not known, never as $0; no analysis that calls a model: said as free. #143: with Show costs in › Tokens,
+//   is said as not known, never as $0; no analysis that calls a model: said as free. #582: the README's short AI turn
+//   (an AI connected, a README read) is a part said as not known, left out of the total. #143: with Show costs in › Tokens,
 //   the estimated tokens (input + output).
 // Uses app.js globals (api, esc, t), usage-widget.js's costInTokens and fmtTokCost, window.I18n and window.OnboardingModel.
 
@@ -22,18 +23,30 @@
     const usdOf = (id) => (id === 'profile' ? cur().profileEstimate?.usd ?? null : cur().estimate ?? null);
     const tokensOf = (id) => (id === 'profile' ? cur().profileEstimate?.tokens ?? null : cur().estimateTokens ?? null);
 
+    // #582: the docs reading's one short AI turn on the README, paid on Activate: an AI connected, a README read, no turn yet.
+    // Nobody estimates it: its part is said as not known and the total says it leaves it out.
+    function readmeTurn() {
+      const c = cur();
+      const docs = c.onboarding?.readings?.docs;
+      if (c.noAgent || docs?.status !== 'done' || docs.turn || !Array.isArray(docs.facts)) return false;
+      const read = docs.facts.find((/** @type {any} */ f) => f?.key === 'docs_read');
+      return Array.isArray(read?.value) && read.value.some((/** @type {any} */ name) => /(^|\/)readme[^/]*$/i.test(String(name)));
+    }
+
     function html() {
       const note = (text, parts = '') => `<div class="pi-note pi-cost" data-testid="import-summary-cost" role="status"><p>${esc(text)}</p>${parts ? `<p class="muted small">${esc(parts)}</p>` : ''}</div>`;
       if (isNew()) return note(t('project_import.cost_free'));
       if (loading()) return note(t('project_import.cost_reading'));
       const ids = COSTED.filter((id) => !isFree(id));
-      if (!ids.length) return note(t('project_import.cost_free'));
+      const readme = readmeTurn() ? t('project_import.cost_part', { amount: t('onboarding.cost_not_known'), name: t('project_import.cost_readme') }) : '';
+      if (!ids.length) return readme ? note(t('project_import.cost_unknown'), readme) : note(t('project_import.cost_free'));
       const inTokens = costInTokens() && ids.some((id) => tokensOf(id) != null);
       const amountOf = inTokens ? tokensOf : usdOf;
       const said = (n) => (n == null ? t('onboarding.cost_not_known') : inTokens ? fmtTokCost(n) : window.I18n.formatCost(n));
       const { total } = window.OnboardingModel.costSummary(ids.map((id) => ({ checked: true, estimate: amountOf(id), id })));
-      const parts = ids.map((id) => t('project_import.cost_part', { amount: said(amountOf(id)), name: t(`onboarding.job_${id}`) })).join(' · ');
-      return note(total == null ? t('project_import.cost_unknown') : t('project_import.cost_line', { total: said(total) }), parts);
+      const parts = [...ids.map((id) => t('project_import.cost_part', { amount: said(amountOf(id)), name: t(`onboarding.job_${id}`) })), readme].filter(Boolean).join(' · ');
+      if (total == null) return note(t('project_import.cost_unknown'), parts);
+      return note(`${t('project_import.cost_line', { total: said(total) })}${readme ? ` ${t('onboarding.cost_partial')}` : ''}`, parts);
     }
 
     function readEstimates() {

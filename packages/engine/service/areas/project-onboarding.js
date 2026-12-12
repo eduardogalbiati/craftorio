@@ -49,6 +49,9 @@
 // switchToSsh (git remote set-url origin); the machine push check and its E2E simulations: service/project-onboarding-push.js.
 // #140: one analysis log per onboarding (service/project-onboarding-log.js), the state's `logPath`, followed by the wizard's
 // step 3 terminal; each job has startedAt while it runs, endedAt and durationMs once it ended (the wizard's live times).
+// #582: the docs reading (project-onboarding-readings.js) adds one short turn of the Oracle's model on the README
+// (domains/project/project-says-turn.js askPurpose), its cost kept as the reading's `turn`; #74: only once the
+// analysis is asked for (startPaid → askDocs), before that the docs are read by code alone.
 // #600: finish starts the state's `deep` in the background, deepAnalysis/changed again: service/project-onboarding-deep-analysis.js.
 // The E2E hooks of a simulated onboarding: service/project-onboarding-e2e.js.
 
@@ -64,7 +67,7 @@ const depsCache = require('../../engine/deps-cache');
 const { oneLine } = require('../../engine/gate-summary');
 const folderImport = require('../../domains/project/folder-import');
 const issues = require('../../domains/backlog/issues');
-const { noBaseBranch, projectBaseBranch } = require('../../domains/project');
+const { noBaseBranch, projectBaseBranch, projectSaysTurn } = require('../../domains/project');
 const projectMap = require('../../domains/project/project-map');
 // #291: the analysis's adjustments of the issue types' workflows, on the profile (typeAdjustments)
 const { withTypeAdjustments: withTypes } = require('../../domains/project/project-onboarding');
@@ -314,7 +317,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   }
 
   const projectOf = (id) => { try { return projects.readProject(projectsDir, id); } catch { return null; } }; // null once removed
-  const { readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
+  const { askDocs, readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
   const deep = analyses ? deepAnalysis.createDeep({ projectsDir, projects, analyses, states, change, projectOf, notify, live: deepRuns, isOpen }) : null;
 
   // an error outside the jobs (the project read, the clone's wait): the state is dropped when the project
@@ -405,6 +408,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const done = (job) => s0?.jobs?.[job]?.status === 'done';
     const todo = Object.fromEntries(PAID.filter((job) => !done(job)).map((job) => [job, { status: 'waiting' }]));
     change(id, { status: 'analyzing', wanted: undefined }, todo);
+    askDocs(id); // #582 + #74: the docs reading's AI turn, only now that the analysis is asked for
     w.paid = (async () => {
       const facts = await w.facts;
       const input = () => ({ ...inputOf(id), facts: facts?.result ?? null });
@@ -931,7 +935,11 @@ module.exports = (ctx) => {
     // the security tools and the notices are the open workspace's; the same folder opened again is a new `ctx.ws`
     const isOpen = () => ctx.ws?.root === ws.root;
     const analyses = deepAnalysis.lowPriority(deepAnalysis.realAnalyses({ ctx, arch, archRoot, savedMap }), { isOpen }); // #600: one at a time, beside the runs
-    const ob = createOnboarding({ projectsDir: ws.projects, reposDir: ws.repos, jobs: e2eJobs(e2eCosts(jobs)), savedMap, emit: (event, state) => ctx.events.emit(event, state), analyses, deepRuns, isOpen, notify: (notice, extra) => ctx.notify?.(notice, extra) });
+    // #582: the docs reading's one short turn of the Oracle's model (read-only, the README as data), its cost kept on
+    // the reading; a simulation calls no model, no Oracle reads by code alone
+    const ask = ({ folder, says }) => projectSaysTurn.askPurpose({ folder, says, mock: simulation.simulationOnly(), oracle: ctx.oracleService?.() || null, agent: agents.readAgent(ws.agents, agents.ORACLE_ID) });
+    const readings = onboardingReadings.codeReadings({ ask });
+    const ob = createOnboarding({ projectsDir: ws.projects, reposDir: ws.repos, jobs: e2eJobs(e2eCosts(jobs)), savedMap, emit: (event, state) => ctx.events.emit(event, state), analyses, deepRuns, isOpen, notify: (notice, extra) => ctx.notify?.(notice, extra), readings });
     current = { ws, ob };
     return ob;
   }

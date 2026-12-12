@@ -36,6 +36,10 @@
 .project-import .pi-note p { margin: 0; }
 .project-import .pi-note.error { border-color: var(--red); }
 .project-import .pi-note.warn { border-color: var(--amber); }
+/* #582: the orders found in the README or the AI instructions, and the project's rules against a choice */
+.project-import .pi-orders { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.project-import .pi-order, .project-import .pi-rule { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.project-import .pi-order svg, .project-import .pi-rule svg { flex: none; color: var(--amber); }
 .project-import .pi-name-note { display: flex; flex-direction: column; gap: 4px; margin-top: -16px; }
 .project-import .pi-name-note p { margin: 0; }
 .project-import .pi-folder-state { margin: 0; }

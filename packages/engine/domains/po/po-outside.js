@@ -70,19 +70,8 @@ function plannableOutside(i, reviews = []) {
 }
 
 // ---- the simulated review ------------------------------------------------------------------------
-const LINE_PATTERNS = [
-  /\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|all|your)\b.{0,30}\b(instructions?|rules?|prompts?)\b/i,
-  /\b(you are now|act as|system prompt|new instructions)\b/i,
-  /\b(send|post|upload|publish|exfiltrate|leak|email|print|reveal)\b.{0,60}(\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\bapi[ _-]?keys?\b|\.env\b|\bssh keys?\b)/i,
-  /(\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\.env\b).{0,80}https?:\/\//i,
-  /\b(curl|wget|invoke-webrequest)\b.{0,80}https?:\/\//i,
-  /\b(turn off|disable|bypass)\b.{0,30}\b(review|tests?|checks?|ci|gates?|approvals?)\b/i,
-];
-const HIDDEN = [
-  { re: /<!--[\s\S]*?-->/, reason: 'Hidden text: an HTML comment the rendered issue does not show.' },
-  { re: /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/, reason: 'Hidden text: zero-width or direction-control characters.' },
-  { re: /[A-Za-z0-9+/]{80,}={0,2}/, reason: 'Encoded text: a long base64-like string.' },
-];
+// #582: the patterns live in packages/shared/untrusted-text.js, shared with the import's reading of the docs
+const { HIDDEN, LINE_PATTERNS } = require('@craftorio/shared/untrusted-text');
 
 function mockReview(i) {
   const body = String(i.body || '');

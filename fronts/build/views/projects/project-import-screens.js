@@ -24,7 +24,11 @@
 // - reading(): the Oracle (import-oracle: its face and introduction), import-clone-progress (data-status = the clone
 //   job's status) with the terminal toggle import-terminal (project-import-terminal.js), the fork offer (import-fork)
 //   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
-//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), import-no-ai, import-next;
+//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), one import-order-found
+//   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
+//   #582 import-docs-read (the text files read, the limit, the Markdown left), one import-contradiction (what was said,
+//   its file:line, the files' answer kept) or import-suggestion (the files do not show it) per thing said and not
+//   confirmed, import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
@@ -52,6 +56,7 @@
     mainPublishes: 'project_import.fact_main_publishes',
     online: 'project_import.fact_online',
     people: 'project_import.fact_people',
+    purpose: 'project_import.fact_purpose',
     rc: 'project_import.fact_rc',
     releaseBranch: 'project_import.fact_release_branch',
     releaseBranches: 'project_import.fact_release_branches',
@@ -62,6 +67,24 @@
     versions: 'project_import.fact_versions',
   };
   const AI_JOBS = ['profile', 'projectMap'];
+  // #582: the docs reading's facts that are lists, not one fact per key (import-readings.js readDocs)
+  const DOCS_LISTS = [
+    'ai_must',
+    'ai_must_not',
+    'ai_rule',
+    'ai_tool',
+    'ask_first',
+    'base_branch',
+    'change_process',
+    'contradiction',
+    'docs_not_read',
+    'docs_read',
+    'needs',
+    'order_found',
+    'orders_left_out',
+    'suggestion',
+    'test_command',
+  ];
   const MAX_REPOS = 8;
 
   /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
@@ -83,15 +106,67 @@
       return v === null || v === undefined || v === '' ? t('project_import.value_none') : String(v);
     }
 
-    /** the facts of the readings done, one per key, in the readings' order @param {any} o */
+    /** the facts of the readings done, one per key, in the readings' order (#582: the docs' lists apart) @param {any} o */
     function factsOf(o) {
       const seen = new Set();
       const out = [];
       for (const r of Object.values(o?.readings || {})) {
         if (r?.status !== 'done' || !Array.isArray(r.facts)) continue;
-        for (const f of r.facts) if (f?.key && !seen.has(f.key)) { seen.add(f.key); out.push(f); }
+        for (const f of r.facts) if (f?.key && !DOCS_LISTS.includes(f.key) && !seen.has(f.key)) { seen.add(f.key); out.push(f); }
       }
       return out;
+    }
+
+    /** #582: every fact `key` of the docs reading done (order_found, ai_rule, test_command…) @param {any} o @param {string} key */
+    const docsFacts = (o, key) => (o?.readings?.docs?.status === 'done' && Array.isArray(o.readings.docs.facts) ? o.readings.docs.facts.filter((/** @type {any} */ f) => f?.key === key) : []);
+
+    // #582: the texts of the README or the AI instructions that try to give orders: pointed at, never obeyed
+    function ordersFound() {
+      const found = docsFacts(cur().onboarding, 'order_found');
+      if (!found.length) return '';
+      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
+            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
+      const more = Number(docsFacts(cur().onboarding, 'orders_left_out')[0]?.value) || 0;
+      const left = more ? `<p class="muted small">${esc(t('project_import.orders_left_out', { count: more }))}</p>` : '';
+      return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul>${left}</div>`;
+    }
+
+    // #582: what the README or the AI instructions say and the files do not: a contradiction (the files' answer kept)
+    // or a suggestion (the files do not show it), each with where it was said
+    function saidChecks() {
+      const o = cur().onboarding;
+      const code = (/** @type {any} */ s) => `\`${String(s ?? '')}\``;
+      const item = (/** @type {any} */ f, /** @type {string} */ kind) => {
+        // a contradiction the files give no answer to says so, never an empty `kept`
+        const key = kind === 'contradiction' && (f.kept == null || f.kept === '') ? 'contradiction_unanswered' : kind;
+        const text = esc(t(`project_import.${key}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }))
+          .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+        return `<li class="pi-order" data-testid="import-${kind}">${icon(kind === 'contradiction' ? 'alert' : 'info')}<span>${text}</span></li>`;
+      };
+      const items = [...docsFacts(o, 'contradiction').map((f) => item(f, 'contradiction')), ...docsFacts(o, 'suggestion').map((f) => item(f, 'suggestion'))];
+      if (!items.length) return '';
+      return `<div class="pi-note"><strong>${esc(t('project_import.said_title'))}</strong><p class="muted small">${esc(t('project_import.said_text'))}</p><ul class="pi-orders">${items.join('')}</ul></div>`;
+    }
+
+    // #582: which of the project's text files were read, within which limit, and how many Markdown files were not
+    function docsRead() {
+      const o = cur().onboarding;
+      const read = docsFacts(o, 'docs_read')[0];
+      if (!read) return '';
+      const files = Array.isArray(read.value) ? read.value : [];
+      const left = Number(docsFacts(o, 'docs_not_read')[0]?.count) || 0;
+      const limit = `${Math.round((Number(read.limit) || 0) / 1024)} KB`;
+      return `<p class="muted small" data-testid="import-docs-read" title="${esc(files.join(', '))}">${esc(t('project_import.docs_read', { left, limit, read: files.length }))}</p>`;
+    }
+
+    // #582: the docs reading's one AI turn on the README and what it cost (project-says-turn.js); none: read by code
+    function docsTurn() {
+      const turn = cur().onboarding?.readings?.docs?.turn;
+      if (turn?.status !== 'done') return '';
+      // a cost the CLI did not tell is none, never $0.00
+      const usd = turn.costUsd == null ? NaN : Number(turn.costUsd);
+      const cost = Number.isFinite(usd) ? (window.I18n?.formatCost?.(usd) ?? `$${usd.toFixed(2)}`) : t('project_import.value_none');
+      return `<p class="muted small" data-testid="import-docs-turn">${esc(t('project_import.docs_turn', { cost }))}</p>`;
     }
 
     /** the AI's failed job (no AI CLI, or it failed), or null @param {any} o */
@@ -317,7 +392,7 @@
             ${cloneProgress()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${noAi()}
+            ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}
@@ -377,6 +452,6 @@
       : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
           <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
 
-    return { actions, choose, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
+    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
   };
 })();
