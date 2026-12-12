@@ -24,7 +24,7 @@ async function asked(t, mode) {
   return Object.keys(recs).filter((id) => recs[id].asked);
 }
 
-const QUESTIONS = ['ai_merge', 'changes', 'delivery', 'test_environment', 'when_release'];
+const QUESTIONS = ['ai_merge', 'ask_first', 'changes', 'delivery', 'test_environment', 'when_release'];
 for (const mode of QUESTIONS) {
   test(`--view onboarding --mode ${mode}: its repository is asked that question`, async (t) => {
     assert.equal((await asked(t, mode)).includes(mode), true);

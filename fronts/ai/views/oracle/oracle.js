@@ -83,8 +83,12 @@
     try {
       [or.messages, or.service, or.wake] = await Promise.all([api.oracleHistory(), api.oracleState(), api.oracleWakeState().catch(() => null)]);
       or.loaded = true;
-    } catch (e) { or.error = errMsg(e); }
-    render();
+    } catch (e) {
+      or.error = errMsg(e);
+      render();
+      return;
+    }
+    renderAndSendQueued();
   }
   // a wake-up, a card or a result arrived (oracle:changed): reload once the burst is over
   let reloadTimer = null;
@@ -153,9 +157,15 @@
   // in view. queued: the context the question was asked with (a queued gate question keeps its gate)
   function ask(question, queued) {
     const q = String(question ?? '').trim();
+    if (!q) return;
+    const v = view();
     // #183: a question asked while another is answered waits in line, with its context
-    if (or.pending) { if (q) { or.queue.push({ q, context: queued ? queued.context : or.context }); render(); } return; }
-    if (!q || !view().chipsEnabled) return;
+    if (or.pending || v.state === 'answering') {
+      or.queue.push({ q, context: queued ? queued.context : or.context });
+      render();
+      return;
+    }
+    if (!v.chipsEnabled) return;
     nextQueued = queued || null;
     if (activeSurface() === 'dock') setDock(true); // #660: a question asked on Home opens the dock
     chats[activeSurface()].ask(q);
@@ -184,8 +194,8 @@
       Object.assign(or, { pending: null, pendingRef: null, live: null });
     }
   }
-  // after a send: paused (daily budget) or unavailable, the queue stays on screen, sent after the next question
-  function sent() {
+  // Resume the queue after a reply or refresh. While paused or unavailable, keep showing the queued questions.
+  function renderAndSendQueued() {
     render();
     if (or.queue.length && view().chipsEnabled) { const next = or.queue.shift(); ask(next.q, next); }
   }
@@ -756,7 +766,7 @@
       onPaste,
       send: (q) => send(q, w),
       onStop: () => api.cancelChatTurn('oracle', '').catch((err) => { or.error = errMsg(err); render(); }),
-      onDone: sent,
+      onDone: renderAndSendQueued,
     });
     chat.slot('top').innerHTML = `<div id="oracle-memory-${w}" class="oracle-memory hidden" data-testid="oracle-memory"></div>
       <div id="oracle-ops-${w}" class="oracle-ops hidden"></div>`;
@@ -877,8 +887,8 @@
         // a turn started elsewhere has no surface of its own: every mounted chat shows its steps
         for (const c of or.liveIn ? [chats[or.liveIn]] : Object.values(chats)) c?.setLiveTurn(or.live);
         if (started) render();
-        // at its end the conversation is reloaded, then the questions queued here meanwhile are sent (sent)
-        if (p.phase === 'end' && or.elsewhere) { Object.assign(or, { pending: null, live: null, liveIn: null, elsewhere: false }); load().then(sent); }
+        // Reload the conversation and send queued questions when a turn from another window ends.
+        if (p.phase === 'end' && or.elsewhere) { Object.assign(or, { pending: null, live: null, liveIn: null, elsewhere: false }); load(); }
       });
       document.addEventListener('click', (e) => {
         const t = /** @type {EventTarget & { closest(selector: string): (HTMLElement & { disabled?: boolean, target?: string }) | null }} */ (e.target);

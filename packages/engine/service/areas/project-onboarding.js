@@ -80,17 +80,10 @@ const {
   e2eCityPlan,
   e2eCloneWait,
   e2eCosts,
+  e2eImportDeployments,
   e2eJobs,
 } = require('../project-onboarding-e2e');
-const {
-  E2E_LOGIN,
-  e2ePlatformCli,
-  e2eSetupGit,
-  e2eSwitchToSsh,
-  forkRemoteOf,
-  machinePushCheck,
-  transportOf,
-} = require('../project-onboarding-push');
+const onboardingPush = require('../project-onboarding-push');
 const {
   e2eAccessGit,
   e2eCloneGit,
@@ -98,7 +91,7 @@ const {
   e2eNoPush,
 } = require('../project-onboarding-simulated-repos');
 const { logTail } = require('../../domains/session/session-tail');
-const { missingTools, skipPaid } = onboardingReadings;
+const { missingTools, missingToolsError, skipPaid } = onboardingReadings;
 const seedRuns = require('../seed-runs');
 const simulation = require('../../engine/simulation');
 const slots = require('../../engine/machine-slot');
@@ -190,7 +183,7 @@ const cliAccounts = (cli = accountsCli) => Promise.all(Platforms.PLATFORMS.filte
   .map(async (p) => ({ provider: p.id, cli: p.cli, ...(await cli(p.id)) })));
 
 const accountsCli = (provider) => (provider === E2E_REPOS_PLATFORM && e2eGithubRepos()
-  ? { installed: true, signedIn: true, account: E2E_LOGIN }
+  ? { installed: true, signedIn: true, account: onboardingPush.E2E_LOGIN }
   : machineCli(provider));
 
 // the signed-in account's repositories as its CLI lists them (mock-2's list under the field, the adapter's
@@ -246,26 +239,13 @@ async function machineRemote(provider, { name, folder }) {
 
 // #738: gh / glab for a provider, args as given (the system boundary the tests replace) → { ok, out }; a
 // simulated run never calls them (e2ePlatformCli's answers, else { ok: false })
-async function machinePlatformCli(provider, args, /** @type {{ cwd?: string }} */ { cwd } = {}) {
-  if (simulation.simulationOnly()) return e2eSetupGit(provider, args) || e2ePlatformCli(args) || { ok: false, out: 'Simulation only: gh / glab are not called.' };
+async function machinePlatformCli(provider, args, /** @type {{ cwd?: string, timeout?: number }} */ { cwd, timeout = 60000 } = {}) {
+  if (simulation.simulationOnly()) return e2eImportDeployments(args) || onboardingPush.e2eSetupGit(provider, args) || onboardingPush.e2ePlatformCli(args) || { ok: false, out: 'Simulation only: gh / glab are not called.' };
   const id = issues.PLATFORMS[provider]?.cli;
   const r = id ? await resolveCommandAsync(id) : null;
   if (!r) return { ok: false, out: `${id || provider} is not installed.` };
-  return runTool(r.file, args, {}, { cwd, timeout: 60000 });
+  return runTool(r.file, args, {}, { cwd, timeout });
 }
-
-// #738: a CLI's JSON answer, null when it failed or answered something else
-function jsonOf(answer) {
-  if (!answer?.ok) return null;
-  try { return JSON.parse(String(answer.out)); } catch { return null; }
-}
-
-// #738: the repository's owner/name, the one rule of the wizard's notice (onboarding-model.js forkSuggestion)
-const ownerRepoOf = (repo) => /** @type {{ repo: string }} */ (OnboardingModel.forkSuggestion({ repo, push: false })).repo;
-
-// #738: the repository's name on its platform: the full path where the platform has subgroups (GitLab,
-// the registry's Platforms.parseRepoUrl), else owner/repo
-const forkNameOf = (platform, repo) => (platform.subgroups ? Platforms.parseRepoUrl(repo)?.path || '' : ownerRepoOf(repo));
 
 const README = (name) => `# ${name}\n`;
 const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
@@ -290,10 +270,10 @@ const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
  * @param {{ projectsDir: string, reposDir: string, git?: typeof execGit, cli?: typeof machineCli, jobs: any, slotsDir?: string,
  *   emit?: (event: string, state: any) => void, pollMs?: number, remote?: (provider: string, spec: { name: string, folder: string }) => Promise<RemoteAnswer>,
  *   platformCli?: typeof machinePlatformCli, install?: typeof depsCache.runCommand, savedMap?: (project: any) => any,
- *   pushCheck?: typeof machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>>,
+ *   pushCheck?: typeof onboardingPush.machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>>,
  *   analyses?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> | null, notify?: (notice: any, extra: { projectId: string }) => void, deepRuns?: Map<string, Set<Function>>, isOpen?: () => boolean }} options
  */
-function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true }) {
+function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = onboardingPush.machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true }) {
   const states = new Map();
   // per project: { wanted (analyze was asked during the clone), asked (the paid part was started), facts (the
   // facts job's promise), free, paid (the running parts), cli }
@@ -466,7 +446,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
         return;
       }
       // #198: the transport the clone used and why (projects.js cloneTransport; simulated under CRAFTORIO_E2E_GIT_SSH)
-      const transport = transportOf(p);
+      const transport = onboardingPush.transportOf(p);
       endJob(id, 'clone', { status: 'done' }, { status: 'ready', code: undefined, reason: undefined, deps: depsOf(p), ...(transport ? { transport } : {}) });
       checkPush(id).catch(() => {});
       startFree(id);
@@ -535,29 +515,26 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     // #140: a new analysis log (a project removed then imported again under the same id starts an empty one)
     resetLog(p.id);
     states.set(p.id, { projectId: p.id, status: 'cloning', jobs: Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), readings: readingsOf(null), cli: null, logPath: logPathOf(p.id) });
-    // #738: read before the profile job, so its mode already says fork; #105: a folder's runs push to the folder (the
-    // E2E hook that refuses the push refuses it for a local file:// repository too)
-    if (!p.source || e2eNoPush()) await readPush(p.id, p.repo || repo);
+    // A folder can have a hosted origin, but its local flow does not need push permission on the platform.
+    await readRepoInfo(p.id, p.repo || repo, { readAccess: !p.source || e2eNoPush() });
     checkCli(p.id, p.repo);
     cloning(p.id);
     return status(p.id);
   }
 
-  // #738: the push permission of the repository, read through its platform adapter (repoInfoCommand,
-  // parsePush: `gh api repos/<owner>/<repo>` or `glab api projects/<path>`): access: { push } once read;
-  // without push the state suggests a fork (the wizard's notice). Not read on another host nor when the CLI
-  // does not answer; never fails the import. A simulated run's E2E hook stands for gh on any host.
-  async function readPush(id, repo) {
-    const e2e = simulation.simulationOnly() && ['0', '1'].includes(/** @type {string} */ (process.env.CRAFTORIO_E2E_REPO_PUSH));
-    const platform = Platforms.findPlatform(providerOf(repo) || (e2e ? Platforms.DEFAULT_PLATFORM : null));
-    if (!platform) return;
-    const name = forkNameOf(platform, repo);
-    const answer = await Promise.resolve().then(() => platformCli(platform.id, platform.repoInfoCommand(name).args, {})).catch(() => null);
-    const push = platform.parsePush(jsonOf(answer));
-    if (typeof push !== 'boolean') return;
-    // #198: saved on the record too, so the push check after a restart (restore) still skips a repository without push
-    try { projects.updateProject(projectsDir, id, { pushAccess: push }); } catch { /* the project was removed */ }
-    change(id, { access: { push }, ...(push ? {} : { fork: { status: 'suggested', repo: name } }) });
+  // One repository lookup supplies both push permission and a hosted fork's parent, even if the clone has only origin.
+  async function readRepoInfo(id, repo, { readAccess }) {
+    const info = await onboardingPush.repositoryImportInfo(repo, platformCli, { readAccess });
+    if (!info) return;
+    const { name, upstream, push } = info;
+    const patch = { ...(upstream ? { importUpstream: upstream } : {}), ...(typeof push === 'boolean' ? { pushAccess: push } : {}) };
+    let p = projectOf(id);
+    if (!p) return;
+    if (Object.keys(patch).length) {
+      try { p = projects.updateProject(projectsDir, id, patch); } catch { return; }
+    }
+    const fork = onboardingPush.importForkOffer(p, name);
+    if (fork || typeof push === 'boolean') change(id, { ...(typeof push === 'boolean' ? { access: { push } } : {}), ...(fork ? { fork } : {}) });
   }
 
   // #738: the profile with the mode of the fork choice: fork while suggested or made, local once declined
@@ -569,6 +546,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   // #105: a folder imported from this computer (a source) follows its git: with no remote it has no pull request
   // to open (local mode), with a remote (its real repository) it opens pull requests there (remote mode)
   function withRemoteMode(profile, project) {
+    if (project?.importUpstream) return { ...profile, mode: 'fork' };
     if (!project?.source) return profile;
     return { ...profile, mode: project.repo ? profile.mode || 'remote' : 'local' };
   }
@@ -591,17 +569,22 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   // platform adapter (gh / glab; the E2E hook's gh on another host): the signed-in account (userCommand), its
   // repository of the same name reused when it is a fork of that one (isForkOf), else forkCommand (it never
   // sets remotes: fork() does it with git); the new fork's URL from its output, else read again. Or throws.
-  async function makeFork(name, repo) {
-    const platform = Platforms.findPlatform(providerOf(repo)) || Platforms.platformOrDefault();
+  async function makeFork(name, repo, platformId) {
+    const platform = Platforms.projectPlatform({ repo, platform: platformId }) || (e2eNoPush() ? Platforms.platformOrDefault() : null);
+    if (!platform) throw new Error('The repository hosting platform could not be determined.');
+    const host = Platforms.parseRepoUrl(repo)?.host || platform.host;
     const run = (command) => platformCli(platform.id, command.args, {});
-    const user = platform.parseUser(jsonOf(await run(platform.userCommand())));
+    const user = platform.parseUser(onboardingPush.jsonOf(await run(platform.userCommand(host))));
     if (!user) throw new Error(`${platform.cli} did not say which account is signed in (${platform.cli} auth login).`);
     const mine = `${user}/${name.split('/').pop()}`;
-    const read = async () => jsonOf(await run(platform.repoInfoCommand(mine)));
-    const urlOf = (info, out) => String(platform.parseForkUrl(out) || platform.repoWebUrl(info) || `https://${Platforms.parseRepoUrl(repo)?.host || platform.host}/${mine}`).replace(/\.git$/, '');
+    const read = async () => onboardingPush.jsonOf(await run(platform.repoInfoCommand(mine, host)));
+    const urlOf = (info, out) => String(platform.parseForkUrl(out) || platform.repoWebUrl(info, host) || `https://${host}/${mine}`).replace(/\.git$/, '');
     const found = await read();
-    if (platform.isForkOf(found, name)) return { status: 'reused', url: urlOf(found) };
-    const made = await run(platform.forkCommand(name));
+    if (platform.isForkOf(found, name)) {
+      if (platform.parsePush(found) === false) throw new Error('You need push permission on your fork before you can use it.');
+      return { status: 'reused', url: urlOf(found) };
+    }
+    const made = await run(platform.forkCommand(name, host));
     if (!made?.ok) throw new Error(String(made?.out || `${platform.cli} repo fork failed.`).trim());
     const url = platform.parseForkUrl(made.out) ? urlOf(null, made.out) : urlOf(await read());
     return { status: 'created', url };
@@ -616,35 +599,36 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
    * background, a failure there is fork: failed too); with the clone done it answers once they are set.
    */
   async function fork(projectId) {
-    const s = forkable(projectId);
-    const { repo } = projects.readProject(projectsDir, projectId);
-    const name = s.fork.repo || ownerRepoOf(repo);
-    const failed = (e) => forkChange(projectId, { status: 'failed', repo: name, reason: String(e?.message || e) });
+    const offer = forkable(projectId).fork;
+    const p = projects.readProject(projectsDir, projectId);
+    const repo = p.importUpstream || p.repo;
+    const name = offer.repo || onboardingPush.ownerRepoOf(repo);
+    const failed = (e) => forkChange(projectId, { ...offer, status: 'failed', repo: name, reason: String(e?.message || e) });
     let made;
     try {
-      made = await makeFork(name, repo);
+      made = await makeFork(name, repo, p.platform);
     } catch (e) {
       failed(e);
       return status(projectId);
     }
     forkChange(projectId, made);
     const job = projects.cloneJob(projectsDir, projectId);
-    const remotes = forkRemotes(projectId, made).catch(failed);
+    const remotes = forkRemotes(projectId, made, repo).catch(failed);
     if (!job) await remotes;
     return status(projectId);
   }
 
   // #126: once the clone is done, origin = the fork and upstream = the original in it; the project keeps
   // fork: { url, upstream } only then (follow()'s push check at the clone's end must still read the original)
-  async function forkRemotes(projectId, made) {
+  async function forkRemotes(projectId, made, upstream) {
     await projects.cloneJob(projectsDir, projectId);
     const p = projects.readProject(projectsDir, projectId);
     const remotes = String(await git(['remote'], p.folder)).split(/\s+/).filter(Boolean);
-    const origin = await forkRemoteOf(made.url, p.repo, { run: git });
+    const origin = await onboardingPush.forkRemoteOf(made.url, p.repo, { run: git });
     if (origin.transport) cloneStep(projectId, `fork origin: ${origin.transport === 'ssh' ? 'SSH' : 'HTTPS'} (${origin.reason})`);
     await git(['remote', 'set-url', 'origin', origin.url], p.folder);
-    await git(['remote', remotes.includes('upstream') ? 'set-url' : 'add', 'upstream', p.repo], p.folder);
-    projects.updateProject(projectsDir, projectId, { fork: { url: made.url, upstream: p.repo } });
+    await git(['remote', remotes.includes('upstream') ? 'set-url' : 'add', 'upstream', upstream], p.folder);
+    projects.updateProject(projectsDir, projectId, { fork: { url: made.url, upstream } });
     // #79: the fork is the new origin: checked like an import (never a silent clone that cannot push)
     await checkPush(projectId).catch(() => {});
   }
@@ -652,6 +636,8 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   /** #738 "Work locally": no fork, origin stays the original, the profile's mode is local (no pull request). */
   async function workLocally(projectId) {
     forkable(projectId);
+    const p = projects.readProject(projectsDir, projectId);
+    projects.updateProject(projectsDir, projectId, { onboarding: { ...p.onboarding, forkChoice: 'declined' } });
     forkChange(projectId, { status: 'declined' });
     return status(projectId);
   }
@@ -680,10 +666,11 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     // #30: the dependencies still missing after a restart (the project page's Next steps reads them)
     const deps = ready ? depsOf(p) : undefined;
     const map = ready ? savedMap(p) : null;
-    const transport = ready ? transportOf(p) : null;
+    const transport = ready ? onboardingPush.transportOf(p) : null;
     // #198: the push permission the onboarding saved (readPush): checkPush skips a repository without push and no fork
     const access = typeof p.pushAccess === 'boolean' ? { push: p.pushAccess } : null;
-    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(deep && p.deepAnalysis ? { deep: deep.deepOf(p) } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
+    const fork = !p.fork && p.onboarding.forkChoice === 'declined' ? { status: 'declined' } : onboardingPush.importForkOffer(p);
+    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(fork ? { fork } : {}), ...(deep && p.deepAnalysis ? { deep: deep.deepOf(p) } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
     // #599: a finished project reads by code what it has not read yet (no question waits for nothing)
     if (ready) { checkPush(p.id).catch(() => {}); if (p.onboarding.finished) startReadings(p.id, { quiet: true }); else startFree(p.id); }
     if (ready && deep) deep.resumeDeep(p); // #600: a deep analysis cut by the restart goes on, an ended one does not
@@ -696,7 +683,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const p = projectOf(projectId);
     if (!p) throw clientError(`No onboarding runs for the project ${projectId}.`);
     if (!p.onboarding) projects.keepActive(projectsDir, projectId);
-    projects.updateProject(projectsDir, projectId, { onboarding: { step, picks: picks && typeof picks === 'object' ? picks : {}, finished: p.onboarding?.finished === true } });
+    projects.updateProject(projectsDir, projectId, { onboarding: { ...p.onboarding, step, picks: picks && typeof picks === 'object' ? picks : {}, finished: p.onboarding?.finished === true } });
     return status(projectId);
   }
 
@@ -710,11 +697,25 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   function finish(projectId) {
     const p = projectOf(projectId);
     if (!p) throw clientError(`No onboarding runs for the project ${projectId}.`);
-    if (p.onboarding && !p.onboarding.finished && status(projectId).jobs.clone?.status === 'done') {
-      const tools = missingTools(p, states.get(projectId)?.readings);
-      if (tools.length) throw clientError(tools.map(({ tool, install }) => `${tool}: ${install || 'install it and add it to PATH'}`).join('\n'));
+    const missing = p.onboarding && !p.onboarding.finished && status(projectId).jobs.clone?.status === 'done' && missingToolsError(p, states.get(projectId)?.readings);
+    if (missing) throw clientError(missing);
+    if (p.repo && !p.fork && p.runDefaults?.mode === 'fork') {
+      if (!onboardingPush.canAdoptFork(p)) throw clientError('Create or reuse your own fork before activating this project in Fork + PR mode.');
+      const projectWork = workOf(projectId);
+      return projectWork.finish ||= adoptedFork(p).then(() => markFinished(p)).finally(() => { delete projectWork.finish; });
     }
-    projects.updateProject(projectsDir, projectId, { onboarding: { step: p.onboarding?.step || 'review', picks: p.onboarding?.picks || {}, finished: true } });
+    return markFinished(p);
+  }
+
+  // A folder import keeps its local origin until the person confirms Fork + PR.
+  async function adoptedFork(p) {
+    const fork = await onboardingPush.adoptForkRemotes(p, git);
+    if (fork) projects.updateProject(projectsDir, p.id, { fork });
+  }
+
+  function markFinished(p) {
+    const projectId = p.id;
+    projects.updateProject(projectsDir, projectId, { importUpstream: null, onboarding: { ...p.onboarding, step: p.onboarding?.step || 'review', picks: p.onboarding?.picks || {}, finished: true } });
     if (deep && !p.onboarding?.finished && !skipPaid(p) && !status(projectId).deep) deep.startDeep(projectId); // #600: in the background, once
     return status(projectId);
   }
@@ -857,7 +858,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   async function checkPush(id) {
     const s = states.get(id);
     const p = projectOf(id);
-    if (!s || !p?.folder || (s.access?.push === false && !p.fork)) return;
+    if (!s || !p?.folder || (!p.fork && !onboardingPush.canAdoptFork(p))) return;
     // #105: a folder's clone pushes to the folder (its source), never to its remote
     if (simulation.e2eGitPush() === null && (simulation.simulationOnly() || !isGitUrl(p.repo) || p.source)) return;
     const quiet = { quiet: p.onboarding?.finished === true };
@@ -879,7 +880,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     change(projectId, { pushCheck: { ...check, status: 'fixing' } }, {}, quiet);
     try {
       // a simulated switch (CRAFTORIO_E2E_GIT_SSH) leaves the scratch clone's origin as it is
-      if (!e2eSwitchToSsh()) await git(['remote', 'set-url', 'origin', url], p.folder);
+      if (!onboardingPush.e2eSwitchToSsh()) await git(['remote', 'set-url', 'origin', url], p.folder);
     } catch (e) {
       change(projectId, { pushCheck: { ...check, status: 'failed', reason: oneLine(`git remote set-url failed: ${String(e?.message || e)}`, 300) } }, {}, quiet);
       return status(projectId);
@@ -955,7 +956,7 @@ module.exports = (ctx) => {
     // #582: the docs reading's one short turn of the Oracle's model (read-only, the README as data), its cost kept on
     // the reading; a simulation calls no model, no Oracle reads by code alone
     const ask = ({ folder, says }) => projectSaysTurn.askPurpose({ folder, says, mock: simulation.simulationOnly(), oracle: ctx.oracleService?.() || null, agent: agents.readAgent(ws.agents, agents.ORACLE_ID) });
-    const readings = onboardingReadings.codeReadings({ ask });
+    const readings = onboardingReadings.codeReadings({ ask, platformCli: machinePlatformCli });
     const ob = createOnboarding({ projectsDir: ws.projects, reposDir: ws.repos, jobs: e2eJobs(e2eCosts(jobs)), savedMap, emit: (event, state) => ctx.events.emit(event, state), analyses, deepRuns, isOpen, notify: (notice, extra) => ctx.notify?.(notice, extra), readings });
     current = { ws, ob };
     return ob;
@@ -990,7 +991,7 @@ module.exports.accessReason = accessReason;
 module.exports.CHANGED_A_LOT = deepAnalysis.CHANGED_A_LOT;
 module.exports.cliAccounts = cliAccounts;
 module.exports.createOnboarding = createOnboarding;
-module.exports.E2E_LOGIN = E2E_LOGIN;
+module.exports.E2E_LOGIN = onboardingPush.E2E_LOGIN;
 module.exports.inspectFolder = folderImport.inspectFolder;
 module.exports.machinePlatformCli = machinePlatformCli;
 module.exports.machineRemote = machineRemote;

@@ -22,7 +22,8 @@ Feature: New project import › the reading: the Oracle introduces itself while 
     And the Oracle introduces itself in the import
     And the import shows the fact "people" seen in "git log"
     And the import shows the fact "baseBranch" seen in "git branch"
-    And the import shows the fact "tests" seen in "package.json"
+    # #719: a test script with no test file it runs is no tests, seen in the project as a whole
+    And the import shows the fact "tests" seen in "."
     And the import's reading progress reads "6 of 6"
 
   # #582: the README and the AI instructions are read by code and never obeyed. A fact read there says its file:line;
@@ -60,7 +61,8 @@ Feature: New project import › the reading: the Oracle introduces itself while 
     When I open the new project import
     And I import the local repository by its address
     Then the new project import is open on its "reading" screen
-    And the import shows the fact "tests" seen in "AGENTS.md:3"
+    # #719: the test command AGENTS.md:3 gives is kept (below), but only test files make the "tests" fact
+    And the import shows the fact "tests" seen in "."
     And the import shows the fact "baseBranch" seen in "git branch"
     And the import says that text trying to give orders was found in "README.md:3"
     And the import says that "npm install", said in "README.md:5", is contradicted by the files, which keep "pnpm install"

@@ -210,8 +210,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 22,
-        "stepDefinitions": 91
+        "scenarios": 25,
+        "stepDefinitions": 94
       }
     },
     {

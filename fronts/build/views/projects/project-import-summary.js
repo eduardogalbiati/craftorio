@@ -134,6 +134,9 @@
 
     function productionLine(/** @type {any} */ r) {
       const own = cur().answers.production_branch;
+      if (!own && !cur().manifest?.branches?.production && R.nothingGoesToProduction(r.facts)) {
+        return { change: true, key: 'production_branch', label: t(`${K}line_production_branch`), reason: '', value: esc(t(`${K}production_branch_none`)) };
+      }
       return { change: true, key: 'production_branch', label: t(`${K}line_production_branch`), reason: own && !cur().today ? t(`${K}chosen_by_you`) : r.recs.production_branch.reason, value: `<code>${esc(r.names.main)}</code>` };
     }
 
@@ -321,7 +324,7 @@
       const found = Object.fromEntries(COMMANDS.filter((key) => !(key in c.commands) && !run[key] && !c.hints?.runDefaults?.[key] && foundCommand(key))
         .map((key) => [key, foundCommand(key)]));
       return {
-        autoMerge: { ...(record.autoMerge || {}), enabled: !!s.auto_merge?.enabled },
+        autoMerge: { ...(record.autoMerge || {}), ...c.manifest?.auto_merge, enabled: !!s.auto_merge?.enabled },
         productionBranch: s.releaseBranch,
         runDefaults: { ...run, ...found, ...c.commands, base_branch: s.baseBranch, mode, ...(answers.testsWhere(r) === 'ci' ? { tests_where: 'ci' } : {}) },
         workflowInputs: {

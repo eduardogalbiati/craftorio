@@ -219,6 +219,22 @@ test('#723 solo pull requests, explicit previews and AI authors are read indepen
   assert.equal(rules.toSettings({ changes: 'solo-pr' }).mode, 'remote');
 });
 
+test('#723 one person merging their own branches, with no pull request seen, lands changes directly', async (t) => {
+  const dir = fixture(t, { 'src/app.js': 'module.exports = 1;\n' });
+  const { git, commit } = history(dir);
+  commit('Ana', 'ana@example.test', 'Initial source');
+  for (const [n, subject] of [[1, "Merge branch 'topic-1'"], [2, 'Merge pull request #2 from ana/topic-2']]) {
+    git('checkout', '-q', '-b', `topic-${n}`);
+    commit('Ana', 'ana@example.test', `Change ${n}`);
+    git('checkout', '-q', 'main');
+    git('-c', 'user.name=Ana', '-c', 'user.email=ana@example.test', 'merge', '-q', '--no-ff', '-m', subject, `topic-${n}`);
+    const found = values(await facts('history', dir));
+    assert.equal(found.people, 'one');
+    assert.equal(found.landing, n === 1 ? 'direct' : 'reviewed', subject);
+    assert.equal(rules.recommend({ ...found, remote: 'platform' }).changes.option, n === 1 ? 'local' : 'solo-pr', subject);
+  }
+});
+
 test('#723 two people with the same name and different e-mails can work directly on main', async (t) => {
   const dir = fixture(t, { 'app.js': 'module.exports = true;\n' });
   const { commit } = history(dir);

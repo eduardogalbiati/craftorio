@@ -106,7 +106,8 @@ function landingOf({ merges, squashes = 0, mergers, straight, personOf, people =
 
 // #581 / #599: the people and how changes land from git's answers (shortlog -sne, rev-list --merges --count, shortlog
 // -sne --merges, the first-parent log, the upstream remote), robots left out → { authorList, team, merges, squashes,
-// landing }; shared by the simulated analysis and the import's history reading
+// landing, usesAi, pullRequests (#723: a squash or a platform's merge subject, not a merge of one's own branch) };
+// shared by the simulated analysis and the import's history reading
 /** @param {{ authors: string | null, merges: string | null, mergers: string | null, firstParent: string | null, upstream: string | null, coauthors?: string | null, mergeSubjects?: string | null, repo?: boolean }} out */
 function teamLandingOf({ authors, merges, mergers, firstParent, upstream, coauthors, mergeSubjects, repo = true }) {
   const identities = shortlogOf(authors);
@@ -125,12 +126,13 @@ function teamLandingOf({ authors, merges, mergers, firstParent, upstream, coauth
     upstream: str(upstream) || null,
     repo,
   });
-  if (repo && team.count === 1 && (squashes || PR_MERGE.test(mergeSubjects || '')) && !upstream) {
+  const pullRequests = !!squashes || PR_MERGE.test(mergeSubjects || '');
+  if (repo && team.count === 1 && pullRequests && !upstream) {
     landing.mode = 'remote';
     landing.reason = { seen: 'one contributor, with pull request merges or squashes', where: WHERE_HISTORY };
   }
   const usesAi = identities.some(({ identity }) => AI.test(identity)) || String(coauthors || '').split('\n').some((line) => AI.test(line.trim()));
-  return { authorList, team, merges: nMerges, squashes, landing, usesAi };
+  return { authorList, team, merges: nMerges, squashes, landing, usesAi, pullRequests };
 }
 
 // #581: the ref of the base branch read by branch-roles.js (local, else origin's), else HEAD
@@ -149,7 +151,7 @@ async function historyAnswersOf(/** @type {string} */ folder, /** @type {string 
   // Folder import creates the first commit itself. Ignore it even after the person adds real commits.
   const first = fromFiles ? await git(folder, ['rev-list', '--first-parent', '--max-parents=0', 'HEAD']) : null;
   const actual = first && /^[0-9a-f]{40,64}$/.test(first) ? ['HEAD', `^${first}`] : ['HEAD'];
-  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream, coauthors, mergeSubjects] = await Promise.all([
+  const [authors, merges, commits, tags, head, mergers, firstParent, files, upstream, coauthors, mergeSubjects, mergeCommitters] = await Promise.all([
     git(folder, ['shortlog', '-sne', ...actual]),
     git(folder, ['rev-list', '--merges', '--count', landed]),
     git(folder, ['rev-list', '--count', ...actual]),
@@ -161,8 +163,24 @@ async function historyAnswersOf(/** @type {string} */ folder, /** @type {string 
     git(folder, ['remote', 'get-url', 'upstream']),
     git(folder, ['log', '-n', '100', '--format=%(trailers:key=Co-authored-by,valueonly)', ...actual]),
     git(folder, ['log', '--first-parent', '--merges', '-n', '100', '--format=%s', landed]),
+    git(folder, ['shortlog', '-sne', '--committer', '--first-parent', '--merges', landed]),
   ]);
-  return { landed, authors, merges, commits, tags, head, mergers, firstParent, files, upstream, coauthors, mergeSubjects };
+  return { landed, authors, merges, commits, tags, head, mergers, firstParent, files, upstream, coauthors, mergeSubjects, mergeCommitters };
+}
+
+// A maintainer repeatedly lands other people's work. The author of a squash cannot identify who landed it.
+function singleMerger(/** @type {string | null} */ shortlog) {
+  const mergers = shortlogOf(shortlog).filter(person);
+  return mergers.reduce((n, m) => n + m.n, 0) >= 2 && peopleOf(mergers.map((m) => m.identity)).count === 1;
+}
+
+// A remote can contain credentials. Keep its address for the reading without credentials or URL parameters.
+function upstreamAddress(/** @type {string} */ remote) {
+  try {
+    const url = new URL(remote);
+    if (url.hostname) return `${url.host}${url.pathname.replace(/\.git$/, '')}`;
+  } catch { /* scp-style address or local path */ }
+  return remote.replace(/^[^@/]+@(?=[^:/]+:)/, '').replace(/[?#].*$/, '').replace(/\.git$/, '');
 }
 
 module.exports = {
@@ -175,6 +193,8 @@ module.exports = {
   person,
   ROBOT,
   shortlogOf,
+  singleMerger,
   squashesOf,
   teamLandingOf,
+  upstreamAddress,
 };

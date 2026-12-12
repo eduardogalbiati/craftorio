@@ -57,6 +57,8 @@
     languages: 'project_import.line_language',
     near_empty: 'project_import.fact_near_empty',
     mainPublishes: 'project_import.fact_main_publishes',
+    mergeHistory: 'project_import.fact_merge_history',
+    mergePolicy: 'project_import.fact_merge_policy',
     online: 'project_import.fact_online',
     people: 'project_import.fact_people',
     previews: 'project_import.fact_previews',
@@ -69,6 +71,7 @@
     testBranch: 'project_import.fact_test_branch',
     tests: 'project_import.fact_tests',
     tests_pass_empty: 'project_import.fact_tests_pass_empty',
+    upstream: 'project_import.fact_upstream',
     uses_ai: 'project_import.fact_uses_ai',
     versions: 'project_import.fact_versions',
   };
@@ -92,6 +95,7 @@
     'suggestion',
     'test_command',
   ];
+  const INTERNAL_FACTS = new Set(['platformCadence', 'platformPublishes']);
   const MAX_REPOS = 8;
 
   /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
@@ -113,6 +117,26 @@
       return v === null || v === undefined || v === '' ? t('project_import.value_none') : String(v);
     }
 
+    /** @param {any[]} facts */
+    const noProduction = (facts) => window.ImportRules.nothingGoesToProduction(Object.fromEntries(facts.map((f) => [f.key, f.value])));
+
+    /** @param {any} f @param {boolean} publishesNothing */
+    function shownFact(f, publishesNothing) {
+      if (f.key === 'mergeHistory') return t('project_import.ai_merge_why_merge_history');
+      if (f.key === 'mergePolicy') return f.excerpt || t('project_import.ai_merge_why_merge_policy');
+      if (f.key === 'previews') return t('project_import.test_environment_preview_now');
+      if (f.key === 'mainPublishes' && f.evidence) {
+        const { branch, production: count, provider, source, sampled } = f.evidence;
+        const key = source === 'checks' ? 'publication_checks' : provider ? 'publication_count_provider' : 'publication_count';
+        const publication = t(`project_import.${key}`, { branch, count, provider });
+        return sampled ? t('project_import.publication_sample', { publication }) : publication;
+      }
+      if (f.key === 'releaseBranch' && publishesNothing) {
+        return t('project_import.production_branch_none');
+      }
+      return valueText(f.value);
+    }
+
     /** the facts of the readings done, one per key, in the readings' order (#582: the docs' lists apart) @param {any} o */
     function factsOf(o) {
       const seen = new Set();
@@ -131,8 +155,8 @@
     function ordersFound() {
       const found = docsFacts(cur().onboarding, 'order_found');
       if (!found.length) return '';
-      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
-            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
+      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found">
+            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code><br><q class="text-prose">${esc(String(f.value || ''))}</q></span></li>`).join('');
       const more = Number(docsFacts(cur().onboarding, 'orders_left_out')[0]?.value) || 0;
       const left = more ? `<p class="muted small">${esc(t('project_import.orders_left_out', { count: more }))}</p>` : '';
       return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul>${left}</div>`;
@@ -342,8 +366,9 @@
       if (!M.forkPending(o)) return '';
       const off = cur().busy ? ' disabled' : '';
       const failed = o.fork.status === 'failed' ? `<p class="small">${esc(t('onboarding.fork_failed', { error: o.fork.reason || t('onboarding.no_reason') }))}</p>` : '';
+      const notice = o.fork.origin ? t('onboarding.fork_notice_original', { repo: o.fork.origin, upstream: o.fork.repo }) : t('onboarding.fork_notice', { repo: o.fork.repo || '' });
       return `<div class="pi-note warn" data-testid="import-fork">
-          <strong>${esc(t('onboarding.fork_notice', { repo: o.fork.repo || '' }))}</strong>${failed}
+          <strong>${esc(notice)}</strong>${failed}
           <div class="pi-actions-row"><button type="button" class="btn primary" data-act="fork-create" data-testid="import-create-fork"${off}>${esc(t('onboarding.fork_create'))}</button>
             <button type="button" class="btn" data-act="work-locally" data-testid="import-work-locally"${off}>${esc(t('onboarding.fork_work_locally'))}</button></div>
         </div>`;
@@ -389,8 +414,10 @@
       const o = c.onboarding;
       const readings = Object.values(o?.readings || {});
       const n = readings.filter((/** @type {any} */ r) => ['done', 'failed'].includes(r?.status)).length;
-      const facts = factsOf(o).map((f) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
-            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(factValue(f))}</strong>
+      const list = factsOf(o);
+      const publishesNothing = noProduction(list);
+      const facts = list.filter((f) => !INTERNAL_FACTS.has(f.key)).map((f) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
+            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(factValue(f, publishesNothing))}</strong>
             <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-two">
           <div class="pi-column">
@@ -408,14 +435,15 @@
 
     // ---- understood ------------------------------------------------------------------------------------------------
 
-    function factValue(/** @type {any} */ f) {
+    /** @param {any} f @param {boolean} publishesNothing */
+    function factValue(f, publishesNothing) {
       if (f.key === 'languages') {
         const label = f.staticSite ? t('project_import.language_static_site') : window.ProjectsView.languageNames(f.value);
         return [f.framework, label].filter(Boolean).join(' · ');
       }
       if (f.key === 'people' && typeof f.count === 'number') return String(f.count);
       if (f.key === 'near_empty') return t('project_import.near_empty_missing');
-      return valueText(f.value);
+      return shownFact(f, publishesNothing);
     }
 
     function notReady() {
@@ -431,8 +459,8 @@
       return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
     }
 
-    /** @param {{ key: string, value: any, where?: string }} f */
-    function line(f) {
+    /** @param {{ key: string, value: any, where?: string }} f @param {boolean} publishesNothing */
+    function line(f, publishesNothing) {
       const c = cur();
       const corrected = Object.prototype.hasOwnProperty.call(c.corrections, f.key);
       const label = factLabel(f.key);
@@ -443,7 +471,7 @@
               <button type="button" class="btn primary sm" data-act="correct-done" data-testid="import-correct-done">${esc(t('project_import.correct_done'))}</button>
               <button type="button" class="btn ghost sm" data-act="correct-cancel" data-testid="import-correct-cancel">${esc(t('project_import.correct_cancel'))}</button></span></li>`;
       }
-      const value = corrected ? c.corrections[f.key] : factValue(f);
+      const value = corrected ? c.corrections[f.key] : factValue(f, publishesNothing);
       const source = corrected ? `<span class="badge" data-testid="import-corrected">${esc(t('project_import.corrected'))}</span>`
         : `<span class="muted small">${esc(t('project_import.seen_in'))} <code>${esc(String(f.where || ''))}</code></span>`;
       return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>${head}
@@ -465,7 +493,9 @@
 
     function understood() {
       const c = cur();
-      const lines = factsOf(c.onboarding).map(line).join('') + workflowsLine();
+      const facts = factsOf(c.onboarding);
+      const publishesNothing = noProduction(facts);
+      const lines = facts.filter((f) => !INTERNAL_FACTS.has(f.key)).map((f) => line(f, publishesNothing)).join('') + workflowsLine();
       return `<div class="pi-column pi-centered">
           ${title(t('project_import.understood_title'))}
           <p class="muted pi-line">${esc(t('project_import.understood_line'))}</p>

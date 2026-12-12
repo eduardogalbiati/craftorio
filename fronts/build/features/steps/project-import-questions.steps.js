@@ -105,6 +105,10 @@ Then('the import keeps {string} inactive because {string} is missing', async ({ 
   expect((await savedProject(e2e.window, project))?.onboarding?.finished).toBe(false);
 });
 
+Given('the app is open with simulated platform deployments', async ({ e2e }) => {
+  await e2e.open({ env: { CRAFTORIO_E2E_IMPORT_DEPLOYMENTS: '1' } });
+});
+
 // a project of today: its settings saved as the project page saves them
 Given('the project {string} works in a team on {string}, with {string} in production and the AI merging by itself', async ({ e2e }, name, work, production) => {
   const page = e2e.window;
@@ -152,6 +156,16 @@ When(/^I go on with (the answer|every answer) already marked in the import$/, as
   if (how === 'the answer') { await goOn(page); return; }
   for (let i = 0; i < MAX_QUESTIONS && (await screenName(page)) !== 'summary'; i++) await goOn(page);
   await expect(screen(page)).toHaveAttribute('data-screen', 'summary');
+});
+
+When('I accept the marked answers up to the {string} import question', async ({ e2e }, question) => {
+  const page = e2e.window;
+  for (let i = 0; i < MAX_QUESTIONS && ![question, 'summary'].includes(await screenName(page)); i++) await goOn(page);
+  await expect(screen(page)).toHaveAttribute('data-screen', question);
+});
+
+Then('the import gives a reason mentioning {string}', async ({ e2e }, text) => {
+  await expect(visible(screen(e2e.window).locator('[data-testid="question-balloon"][data-kind="reason"]')).first()).toContainText(text);
 });
 
 When('I mark {string} in the import', async ({ e2e }, label) => {
@@ -261,7 +275,8 @@ When("I change the import's line for {string} to {string}", async ({ e2e }, word
   await expect(screen(page)).toHaveAttribute('data-screen', 'summary', { timeout: LOAD_TIMEOUT });
 });
 
-When(/^I activate the project in the import( with the keyboard only)?$/, async ({ e2e }, keyboard) => {
+// "I try to activate": the import may refuse (#719: a missing tool), so it is not waited to close
+When(/^I (try to )?activate the project in the import( with the keyboard only)?$/, async ({ e2e }, tryOnly, keyboard) => {
   const page = e2e.window;
   const activate = screen(page).getByTestId('import-activate');
   await expect(activate).toBeEnabled({ timeout: LOAD_TIMEOUT });
@@ -271,7 +286,7 @@ When(/^I activate the project in the import( with the keyboard only)?$/, async (
   } else {
     await activate.click();
   }
-  await expect(screen(page)).toBeHidden({ timeout: LOAD_TIMEOUT });
+  if (!tryOnly) await expect(screen(page)).toBeHidden({ timeout: LOAD_TIMEOUT });
 });
 
 // ---- what was saved --------------------------------------------------------------------------------------------------------

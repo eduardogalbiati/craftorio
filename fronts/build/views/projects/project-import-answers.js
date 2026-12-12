@@ -69,7 +69,7 @@
       return undefined;
     }
 
-    const manifest = () => { const m = cur().manifest; return m && !m.errors?.length ? m : null; };
+    const manifest = () => cur().manifest;
     const repoUrl = () => { const url = String(project()?.repo || cur().model.repository || ''); return M.isGitUrl(url) ? url : ''; };
     const platform = () => (repoUrl() ? window.Platforms?.projectPlatform?.({ platform: project()?.platform, repo: repoUrl() }) || null : null);
 
@@ -82,10 +82,12 @@
         if (q?.options?.includes(option)) out[id] = { option, reason: t(`${K}why_manifest`) };
       };
       const m = manifest();
-      const inputs = { mode: m?.mode, ...(m?.kinds?.fix?.inputs || {}), ...(m?.kinds?.feature?.inputs || {}) };
+      const inputs = { ...(m?.mode ? { mode: m.mode } : {}), ...(m?.importInputs || { ...m?.kinds?.fix?.inputs, ...m?.kinds?.feature?.inputs }) };
+      const seen = factsOf(cur().onboarding);
+      const existingFork = seen.some((/** @type {any} */ f) => f.key === 'landing' && f.value === 'fork');
       if (fork === 'declined') out.changes = { option: 'local', reason: t(`${K}changes_why_work_locally`) };
-      else if (!['created', 'reused'].includes(fork)) {
-        const people = factsOf(cur().onboarding).find((/** @type {any} */ f) => f.key === 'people')?.value;
+      else if ((!existingFork || inputs.mode === 'fork') && !['created', 'reused'].includes(fork)) {
+        const people = seen.find((/** @type {any} */ f) => f.key === 'people')?.value;
         declare('changes', inputs.mode === 'remote' && people === 'one' ? 'solo-pr' : inputs.mode === 'local' && people === 'many' ? 'team-direct' : inputs.mode);
       }
       declare('test_order', TEST_ORDER.toAnswer[String(inputs.test_order)]);
@@ -112,13 +114,15 @@
       return names;
     }
 
-    function facts() {
+    function facts(/** @type {string} */ declaredOption) {
+      const declaredMode = R.modeOfChanges(declaredOption);
       const c = cur();
       const list = factsOf(c.onboarding);
       /** @type {Record<string, any>} */
       const f = { ...shownNames(list) };
       for (const x of list) f[x.key] = x.value;
       f.n = list.find((x) => x.key === 'people')?.count;
+      if (declaredMode === 'fork') f.manifestMode = 'fork';
       const branches = manifest()?.branches;
       const said = { baseBranch: branches?.work, releaseBranch: branches?.production };
       for (const [key, text] of Object.entries(c.corrections || {})) {
@@ -137,15 +141,15 @@
       if (typeof push === 'boolean') f.canPush = push ? 'yes' : 'no';
       if (repoUrl()) f.remote = platform() ? 'platform' : 'other';
       // a way of working the repository declares exists, whatever its server
-      if (f.remote === 'other' && ['remote', 'fork'].includes(R.modeOfChanges(decided().changes?.option))) delete f.remote;
+      if (f.remote === 'other' && ['remote', 'fork'].includes(declaredMode)) delete f.remote;
       // the folder is the project's own door (Use a folder): with an address, where it comes from is asked
       if (c.viaFolder && f.remote === 'platform') f.folder = 'with-remote';
       return f;
     }
 
     function read() {
-      const f = facts();
       const set = decided();
+      const f = facts(set.changes?.option || '');
       const given = { ...Object.fromEntries(Object.entries(set).map(([id, d]) => [id, d.option])), ...cur().answers };
       const recs = R.recommend(f, given);
       const view = R.view(f, given);

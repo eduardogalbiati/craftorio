@@ -195,6 +195,24 @@ test('#599 a restart in the middle of the readings keeps the facts already told'
   assert.deepEqual({ history: s.readings?.history?.facts, sensitive: s.readings?.sensitive?.facts }, { history: FACTS.history, sensitive: FACTS.sensitive });
 });
 
+test('#717 and #718 resuming an import keeps the merge excerpt and deployment evidence', async (t) => {
+  const root = tmp(t);
+  const excerpt = { key: 'mergePolicy', value: 'maintainer', where: 'CONTRIBUTING.md:2', excerpt: 'The maintainer merges approved pull requests.' };
+  const deploy = { key: 'mainPublishes', value: 'customers', where: 'platform deployments',
+    evidence: { branch: 'main', production: 37, provider: 'Vercel', source: 'deployments', previews: true, previewSource: 'checks', sampled: true } };
+  const readings = { ...fakeReadings([]).readings, docs: async () => ({ facts: [excerpt] }), ci: async () => ({ facts: [deploy] }) };
+  const ob = make(root, { readings, jobs: fakeJobs([]) });
+  const { projectId } = await ob.start({ name: 'Deployment evidence', repo: GITHUB });
+  await until(ob, projectId, allDone, 'the readings saved');
+  await ob.saveWizard(projectId, { step: 'reading', picks: {} });
+  const log = [];
+  const resumed = make(root, { readings: fakeReadings(log).readings, jobs: fakeJobs(log) }).status(projectId);
+  assert.equal(resumed.wizard.step, 'reading');
+  assert.deepEqual(resumed.readings.docs.facts, [excerpt]);
+  assert.deepEqual(resumed.readings.ci.facts, [deploy]);
+  assert.equal(log.includes('docs') || log.includes('ci'), false);
+});
+
 // ---- not active until finished -----------------------------------------------------------------------
 
 test('#599 a project in configuration is listed as not active', async (t) => {
@@ -210,6 +228,10 @@ test('#599 the project becomes active once the onboarding is finished', async (t
 });
 
 test('#719 an unavailable test executable blocks activation until the command is corrected', async (t) => {
+  // a simulated run reads a missing tool from the E2E hook, never from this machine's PATH
+  const hook = process.env.CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS;
+  process.env.CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS = 'fixture-uninstalled-tool';
+  t.after(() => { if (hook === undefined) delete process.env.CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS; else process.env.CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS = hook; });
   const { ob, projectId, projectsDir } = await imported(t);
   await until(ob, projectId, allDone, 'every reading done');
   ob.saveWizard(projectId, { step: 'summary', picks: { source: 'import' } });
@@ -225,6 +247,9 @@ test('#719 an unavailable test executable blocks activation until the command is
     assert.throws(() => ob.finish(projectId), /fixture-uninstalled-tool/);
     assert.equal(projects.listProjects(projectsDir).find((p) => p.id === projectId)?.active, false);
   }
+  // a tool absent from this machine but not named by the hook is installed in a simulated run (pnpm on a CI runner)
+  projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: 'fixture-tool-not-on-path test' } });
+  assert.deepEqual(ob.status(projectId).missingTools || [], []);
   projects.updateProject(projectsDir, projectId, { runDefaults: { test_command: '' } });
   assert.equal(ob.finish(projectId).wizard.finished, true);
 });

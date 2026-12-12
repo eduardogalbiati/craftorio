@@ -12,8 +12,8 @@
 //                 with "Run gh auth setup-git", --review switch-ssh (#198) the one with Switch to SSH
 //   understood    "What I understood" of that repository; --review repo-workflows (#142) or awaiting (#40): a repository with
 //                 workflows of its own, to review and accept
-//   changes | test_environment | when_release | ai_merge | delivery: that question, the ones before it agreed with
-//                 (delivery: a library, a project that is not online)
+//   changes | test_environment | when_release | ask_first | ai_merge | delivery: that question, the ones before it agreed
+//                 with (delivery: a library, a project that is not online; ask_first: a migrations folder)
 //   summary       "All right?", every question agreed with; a line open: --click "[data-testid=import-summary-line]
 //                 [data-key=docs]"
 // The repositories of the questions are the E2E scenarios' (features/support/import-repositories.js).
@@ -26,7 +26,7 @@ const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
 const { importRepository } = require('../../../features/support/import-repositories');
 
-const QUESTIONS = ['changes', 'test_environment', 'when_release', 'ai_merge', 'delivery'];
+const QUESTIONS = ['changes', 'test_environment', 'when_release', 'ask_first', 'ai_merge', 'delivery'];
 const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', ...QUESTIONS, 'summary'];
 // the modes that import a repository of this computer
 const LOCAL = ['reading', 'understood', ...QUESTIONS, 'summary'];
@@ -109,21 +109,25 @@ function sampleRepository(folder, { awaiting = false, repoWorkflows = false } = 
   return pathToFileURL(folder).href;
 }
 
-// the repository whose import asks the question of `mode`, under `dir`: a team with a develop branch, or a repository with
-// only main that is a package (delivery) or cuts its versions by tag (when_release)
+// the repository whose import asks the question of `mode`, under `dir`: a team with a develop branch (ask_first: with a
+// migrations folder, a sensitive place), or a repository with only main that is a package (delivery) or cuts its
+// versions by tag (when_release)
 function repositoryFor(mode, dir) {
   const onlyMain = ['delivery', 'when_release'].includes(mode);
   const { folder, url } = importRepository(dir, onlyMain ? 'one person with no tests' : 'a team with a develop branch');
-  if (!onlyMain) return url;
+  if (!onlyMain && mode !== 'ask_first') return url;
   const git = gitIn(folder, path.join(dir, 'empty.gitconfig'));
-  if (mode === 'delivery') {
+  if (mode === 'ask_first') {
+    fs.mkdirSync(path.join(folder, 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(folder, 'migrations', '001-orders.sql'), 'CREATE TABLE orders (id INTEGER PRIMARY KEY);\n');
+  } else if (mode === 'delivery') {
     fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: '@demo/date-kit', version: '1.2.0', publishConfig: { access: 'public' } }, null, 2));
   } else {
     fs.mkdirSync(path.join(folder, '.github', 'workflows'), { recursive: true });
     fs.writeFileSync(path.join(folder, '.github', 'workflows', 'release.yml'), RELEASE_ON_TAG);
   }
   git(['add', '-A']);
-  git(['commit', '-q', '-m', 'Publish each version']);
+  git(['commit', '-q', '-m', mode === 'ask_first' ? 'Add the first migration' : 'Publish each version']);
   if (mode === 'when_release') for (const [tag, at] of [['v1.0.0', 'main~1'], ['v1.1.0', 'main']]) git(['tag', tag, at]);
   return url;
 }

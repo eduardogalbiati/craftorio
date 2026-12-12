@@ -16,7 +16,7 @@ Feature: New project import › "All right?": everything else filled in, what an
     And I go on with every answer already marked in the import
     Then the new project import is open on its "summary" screen
     And the import says how to install the missing tool "go" from "go.dev/dl/"
-    When I activate the project in the import
+    When I try to activate the project in the import
     Then the import keeps "go-app" inactive because "go" is missing
 
   # One click on each question when the person agrees; left half way, the project is not active and goes on from there
@@ -39,6 +39,7 @@ Feature: New project import › "All right?": everything else filled in, what an
     Then the new project import is open on its "test_environment" screen
     And the import recommends "No", already marked, and says why
     When I go on with the answer already marked in the import
+    And I go on with the answer already marked in the import
     Then the new project import is open on its "ai_merge" screen
     When I go on with the answer already marked in the import
     Then the new project import is open on its "summary" screen
@@ -68,7 +69,7 @@ Feature: New project import › "All right?": everything else filled in, what an
       | repository                                                                   | name         | way    | work    | merge              |
       | a local git repository                                                       | sample-repo  | local  | main    | waits for my yes   |
       | a local git repository of "one person with a develop branch"                 | calendar-app | local  | develop | merges by itself   |
-      | a local git repository of "a team with a develop branch"                     | web-shop     | remote | develop | merges by itself   |
+      | a local git repository of "a team with a develop branch"                     | web-shop     | remote | develop | waits for my yes   |
       | a local git repository whose manifest declares the "remote" mode for feature and fix | sample-repo | remote | main | waits for my yes |
 
   @screen-project-wizard-import @issue-607
