@@ -16,7 +16,8 @@
 // - workflowId(file): the id hiddenWorkflows keeps (the file name without .yaml);
 // - installHintText(tool): #110, a missing CLI's install prose in the interface language (setup.install_text.<id>);
 // - codexModelsWarning(tool): #111, { text, usable } when the Codex account (tool.models) lacks the models Codex runs
-//   on as the orchestrator (orchestrator-models.js codexFallbacks), else null.
+//   on as the orchestrator (orchestrator-models.js codexFallbacks), else null;
+// - ghSignedOut(text): #568, true when gh's message says it is not signed in (the Usage card, the plan's issues).
 // The labels are in the interface language (#329, packages/shared/i18n.js); the states never change.
 // Browser: window.SetupModel; Node: module.exports (packages/engine/domains/workflow/workflow-requirements.js, the tests).
 (function (root) {
@@ -102,6 +103,12 @@
     return { text: t('setup.codex_models_fallback', { pairs }), usable: true };
   }
 
+  // #410, #568: gh's own message when it is not signed in (its first line), read by the Usage screen and the plan's
+  // issues failure (fronts/ai/views/usage/usage.js, fronts/plan/views/docs/docs-signoff.js)
+  const GH_SIGNED_OUT = /To get started with GitHub CLI|gh auth login|not logged in/i;
+  /** @param {unknown} text */
+  const ghSignedOut = (text) => GH_SIGNED_OUT.test(String(text ?? ''));
+
   function visibleWorkflows(workflows, hidden) {
     const set = new Set(Array.isArray(hidden) ? hidden : []);
     return (workflows || []).filter((w) => !set.has(w.id));
@@ -110,6 +117,7 @@
   const api = {
     AGENT_TOOLS,
     codexModelsWarning,
+    ghSignedOut,
     installHintText,
     missingLabel,
     missingRequirements,

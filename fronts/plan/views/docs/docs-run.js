@@ -18,8 +18,9 @@
 // document; hintText falls back on TYPICAL_MS ("~2 min") with no past run; a failed step ends its moment and
 // reviewFailed(events) says the last review failed (step.failed, or step.finished with `error` through on_error).
 // endedWell(ev): a run-ending event of a run that succeeded (#566 the next document is written only then).
+// #568 issuesFailed(events): why the run ended without filing the plan's issues (null when it did not fail there).
 // Browser: window.DocsRun; Node: module.exports (RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, endedWell,
-// reviewFailed, stretches, usual).
+// issuesFailed, reviewFailed, stretches, usual).
 (function (root) {
   'use strict';
 
@@ -106,6 +107,25 @@
     return failed;
   }
 
+  // #568 the run ended without filing the plan's issues: the last file_issues visit failed (step.failed, step.finished
+  // with `error`, which the engine emits only when the supervisor redirects the step) or the run ended failed while it
+  // ran (the supervisor gave up: only workflow.finished with its error). → null (none, still running, or a later visit
+  // filed them) | the reason ('' when no event says it). A new visit forgets the failure of the last one.
+  /** @param {any[] | undefined} events */
+  function issuesFailed(events) {
+    let filing = false;
+    let reason = '';
+    for (const ev of Array.isArray(events) ? events : []) {
+      if (ev?.step_id === 'file_issues' && ev.type === 'step.started') { filing = true; reason = ''; }
+      else if (ev?.step_id === 'file_issues' && (ev.type === 'step.failed' || ev.type === 'step.finished')) {
+        const err = ev.output?.error || (typeof ev.error === 'string' ? ev.error : '');
+        if (ev.type === 'step.finished' && !ev.error) filing = false;
+        else if (err) reason = String(err);
+      } else if (filing && ENDED.has(ev?.type)) return endedWell(ev) ? null : String(reason || (typeof ev.error === 'string' ? ev.error : '') || '');
+    }
+    return null;
+  }
+
   // #366 the sign-off is answered at the edit gate now (`edit` accept); `approval` stays for the runs started before
   /** @param {any} ev */
   const isAccept = (ev) => ((ev.step_id === 'approval' || ev.step_id === 'edit') && ev.choice === 'accept') || (ev.step_id === 'merge_blocked' && ev.approved === true);
@@ -172,7 +192,7 @@
   }
 
   // not named api: load() reads the preload's window.api (g.api)
-  const pure = { RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, endedWell, reviewFailed, stretches, usual };
+  const pure = { RUN_ENDED, STEP_MOMENTS, TYPICAL_MS, current, duration, endedWell, issuesFailed, reviewFailed, stretches, usual };
   if (typeof module === 'object' && module.exports) { module.exports = pure; return; }
 
   // the moment's words; #566 the first draft names the document ("The writer is writing the plan")

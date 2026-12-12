@@ -150,7 +150,7 @@
     if (!isAccepted(o)) return applyAction(o, busy, wait, false) || approveAction(o, { action: 'accept_without_run', disabled: busy, why: wait });
     const next = NEXT_DOC[o.doc];
     // #568 the run ended failed while filing the plan's issues: the screen says why (docs.js), "Try again" files them
-    if (!next && o.issuesFailed) return { action: 'retry_issues', label: t('docs.try_again'), disabled: busy, why: wait };
+    if (!next && o.issuesFailed != null) return { action: 'retry_issues', label: t('docs.try_again'), disabled: busy, why: wait };
     if (!next) return { action: 'issues', label: nextLabel(o.doc), disabled: busy, why: wait };
     // #566 approved, the next document there or on its way: shown only (the steps on top lead on)
     if (nextTaken(it, next)) return none(t(`docs.doc_approved_${o.doc}`));
