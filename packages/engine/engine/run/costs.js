@@ -207,7 +207,7 @@ const methods = {
         ...advice,
         options: [
           { id: 'continue', consequence: I18n.t('engine.context_limit_continue_help', { size: m(lim) }) },
-          { id: 'stop', consequence: I18n.t('engine.gate_stop_help') },
+          { id: 'stop', consequence: (await this.stopConsequence?.()) || I18n.t('engine.gate_stop_help') }, // #691
         ],
         details: [I18n.t('engine.context_limit_detail', { step: stepId })],
       },

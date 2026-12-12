@@ -416,18 +416,21 @@ function lightPathOf(events) {
 
 // #799: where a run stopped: a failed run's step that reported the error with no step started after
 // it (an error its on_error route took on is past), else the last step started; null for a run that
-// ended well or never reached a step
+// ended well or never reached a step. #691: a run stopped between two steps (a limit checked before the next one
+// starts, after the last one finished and routed) stopped at the step it was going to: the finished one is done.
 function stoppedStep(events) {
   let lastStarted = null;
   let failedAt = null;
   let status = null;
+  let next = null;
   for (const ev of events) {
-    if (ev.type === 'step.started') { lastStarted = ev.step_id; failedAt = null; }
-    if (ev.type === 'step.finished') failedAt = ev.error ? ev.step_id : null;
+    if (ev.type === 'step.started') { lastStarted = ev.step_id; failedAt = null; next = null; }
+    if (ev.type === 'step.finished') { failedAt = ev.error ? ev.step_id : null; next = null; }
+    if (ev.type === 'step.transition' && !failedAt) next = ['end', 'fail'].includes(ev.to) || ev.to === ev.from ? null : ev.to;
     if (ev.type === 'workflow.finished') ({ status } = ev);
   }
   if (status === 'success') return null;
-  return (status === 'failed' && failedAt) || lastStarted;
+  return (status === 'failed' && failedAt) || next || lastStarted;
 }
 
 // #312: the account (its name, null for none) of the conversation resumeSpec keeps for an agent: a
