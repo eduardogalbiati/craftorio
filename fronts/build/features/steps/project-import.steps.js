@@ -28,6 +28,8 @@
 //                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json",
 //                             or a file:line, #582: "AGENTS.md:3"); import-order-found (#582: one per text of the
 //                             README / AI instructions that tries to give orders, holding its file:line);
+//                             import-contradiction (#582: one per thing said that the files contradict, holding what
+//                             was said, its file:line and the files' answer, which is kept);
 //                             import-reading-progress ("n of 6"); import-clone-progress with the toggle import-terminal
 //                             (the terminal a role="log"); import-push-warning with import-switch-ssh; import-next
 //   understood                import-understood-line data-key=<key> (data-corrected="true" once corrected) with
@@ -379,6 +381,16 @@ Then('the import says that text trying to give orders was found in {string}', as
   await expect(found).toHaveCount(1, { timeout: READING_TIMEOUT });
   await expect(found).toBeVisible();
   await expect(found).toHaveText(/\w+\s+\w+/);
+});
+
+// #582: something the README or the AI instructions say that the files contradict, told at the import with where it
+// was said and the files' answer, which is kept: one import-contradiction per thing said
+Then('the import says that {string}, said in {string}, is contradicted by the files, which keep {string}', async ({ e2e }, said, where, kept) => {
+  const told = screen(e2e.window).getByTestId('import-contradiction').filter({ hasText: said });
+  await expect(told).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(told).toBeVisible();
+  await expect(told).toContainText(where);
+  await expect(told).toContainText(kept);
 });
 
 // #582: a rule of the project's AI instructions that goes against what the person chose, shown at the import so the

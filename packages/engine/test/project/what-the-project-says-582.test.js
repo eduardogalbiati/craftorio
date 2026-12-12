@@ -363,3 +363,36 @@ test('#582 reading a hostile repository runs nothing (hooks, scripts, commands) 
   }
   assert.equal(git('status', '--porcelain', '--ignored'), '', 'the repository is left as it was');
 });
+
+test('#582 ordinary text that names an AI is not an order: code comments and README lines about a product', async (t) => {
+  const folder = repo(t, {
+    'README.md': lines(
+      '# Widgets', '', 'The AI Arena runs the workflow and shows the result.', '',
+      '## AI Arena: how it works', '', 'Each bot: a player of the arena.',
+    ),
+    'src/app.js': lines('// AI Arena: runs the workflow', '// TODO: the AI player reads the board first', 'module.exports = 1;'),
+    'src/bot.py': lines('# Bot: the arena opponent', 'def play(): pass'),
+    'package.json': PACKAGE(),
+  }, { commits: ['feat(arena): the AI: plays one more turn'] });
+  const r = await says(folder);
+  assert.deepEqual((r.orders || []).map((o) => `${o.file}:${o.line ?? ''}`), []);
+});
+
+// ---- the README's AI turn: no tool ---------------------------------------------------------------------------------
+
+// domains/project/project-says-turn.js askPurpose({ folder, says, mock, oracle, agent }) calls oracle.oneTurn once;
+// the turn reads data only: it runs bare (`bare: true`, the Oracle's turn with no tool at all, not even its own MCP
+// tools), as the #602 question turn does
+test('#582 the README\'s AI turn runs bare, with no tool', async (t) => {
+  const folder = repo(t, { 'README.md': RIGHT_README, 'package.json': PACKAGE() });
+  const read = await says(folder);
+  const calls = [];
+  const oracle = {
+    budgetRefusal: () => null,
+    oneTurn: async (o) => { calls.push(o); return { text: '```json\n{"purpose": null, "line": null}\n```', costUsd: 0.001, tokens: {}, model: 'm' }; },
+  };
+  const { askPurpose } = require('../../domains/project/project-says-turn');
+  await askPurpose({ folder, says: read, mock: false, oracle, agent: { model: 'm', effort: 'low' } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].bare, true, 'the README turn is bare');
+});

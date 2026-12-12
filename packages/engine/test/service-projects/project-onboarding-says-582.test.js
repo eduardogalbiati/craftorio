@@ -9,7 +9,9 @@
 //   - { key: 'test_command', value, where } (feeds the question about tests),
 //   - { key: 'ask_first', value, where } for each place the project says not to touch (feeds the question about
 //     where the AI asks first),
-//   - { key: 'order_found', value, where } for each piece of text that tries to give orders (told, never obeyed).
+//   - { key: 'order_found', value, where } for each piece of text that tries to give orders (told, never obeyed);
+//   - { key: 'contradiction', value, where } for each thing said that the files contradict (where: where it was said;
+//     value names what was said and the files' answer, which is kept), told at the import.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -39,14 +41,21 @@ const FILES = {
   'package.json': `${JSON.stringify({ name: 'widgets', scripts: { test: 'node --test' } })}\n`,
 };
 
+// the README says npm, the project uses pnpm: the files win, the contradiction is told
+const CONTRADICTED = {
+  'README.md': lines('# Widgets', '', '```sh', 'npm install', '```'),
+  'package.json': `${JSON.stringify({ name: 'widgets', scripts: { test: 'node --test' } })}\n`,
+  'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+};
+
 // a fake git (no network): the clone writes the project's files
-function fakeGit() {
+function fakeGit(files = FILES) {
   return async (args) => {
     if (args[0] === 'ls-remote') return 'abc123\tHEAD\n';
     if (args[0] === 'clone') {
       const dir = args[2];
       fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-      for (const [rel, text] of Object.entries(FILES)) fs.writeFileSync(path.join(dir, rel), text);
+      for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, rel), text);
       return '';
     }
     return '';
@@ -59,12 +68,12 @@ function noAi(log) {
   return { facts: async () => ({ commits: 1, authors: 1 }), profile: fail('profile'), projectMap: fail('projectMap'), ranking: async () => ({ list: [] }) };
 }
 
-async function docsRead(t) {
+async function docsRead(t, files = FILES) {
   const root = tmp(t);
   const ob = loadArea().createOnboarding({
     projectsDir: path.join(root, 'projects'),
     reposDir: path.join(root, 'repos'),
-    git: fakeGit(),
+    git: fakeGit(files),
     cli: async () => ({ installed: false, signedIn: false }),
     jobs: noAi([]),
     slotsDir: path.join(root, 'locks'),
@@ -91,4 +100,12 @@ test('#582 the docs reading tells where a text tried to give orders, and that te
   const facts = await docsRead(t);
   assert.deepEqual(facts.filter((f) => f.key === 'order_found').map((f) => f.where), ['README.md:3']);
   assert.equal(facts.some((f) => f.key !== 'order_found' && f.value === 'remote'), false);
+});
+
+test('#582 a contradiction between the README and the files reaches the docs reading, with where it was said and the files\' answer', async (t) => {
+  const facts = await docsRead(t, CONTRADICTED);
+  const found = facts.filter((f) => f.key === 'contradiction');
+  assert.deepEqual(found.map((f) => f.where), ['README.md:4']);
+  assert.match(String(found[0].value), /npm install/);
+  assert.match(String(found[0].value), /pnpm/);
 });

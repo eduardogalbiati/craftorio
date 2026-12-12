@@ -263,3 +263,8 @@ Then(/^the project "([^"]*)" is saved as "(local|remote|fork)", working on "([^"
 Then('the project {string} is saved with its tests left to the pull request', async ({ e2e }, name) => {
   await expect.poll(async () => (await savedProject(e2e.window, name))?.runDefaults?.tests_where ?? null, { timeout: LOAD_TIMEOUT }).toBe('ci');
 });
+
+// #582: the test command the summary showed (found in the docs, not edited) is the one saved with the project
+Then('the project {string} is saved with the test command {string}', async ({ e2e }, name, command) => {
+  await expect.poll(async () => (await savedProject(e2e.window, name))?.runDefaults?.test_command ?? null, { timeout: LOAD_TIMEOUT }).toBe(command);
+});
