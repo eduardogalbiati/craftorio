@@ -49,6 +49,8 @@
 // switchToSsh (git remote set-url origin); the machine push check and its E2E simulations: service/project-onboarding-push.js.
 // #140: one analysis log per onboarding (service/project-onboarding-log.js), the state's `logPath`, followed by the wizard's
 // step 3 terminal; each job has startedAt while it runs, endedAt and durationMs once it ended (the wizard's live times).
+// #600: finish starts the state's `deep` in the background, deepAnalysis/changed again: service/project-onboarding-deep-analysis.js.
+// The E2E hooks of a simulated onboarding: service/project-onboarding-e2e.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +71,14 @@ const { withTypeAdjustments: withTypes } = require('../../domains/project/projec
 const projects = require('../../domains/project/projects');
 const { createOnboardingLog } = require('../project-onboarding-log');
 const onboardingReadings = require('../project-onboarding-readings'); // #599: the state's `readings` and `questions`
+const deepAnalysis = require('../project-onboarding-deep-analysis'); // #600: the state's `deep`
+const {
+  e2eAnalyzeRefuse,
+  e2eCityPlan,
+  e2eCloneWait,
+  e2eCosts,
+  e2eJobs,
+} = require('../project-onboarding-e2e');
 const {
   E2E_LOGIN,
   e2ePlatformCli,
@@ -151,57 +161,6 @@ function failureOf(e) {
   const line = cut(error.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || 'The job failed without a reason.');
   const code = OnboardingModel.FAILURE_CODES.find((c) => FAILURE_TESTS[c](e, error)) || 'failed';
   return { code, ...(code === 'cli-missing' ? { cli: /** @type {RegExpMatchArray} */ (error.match(CLI_MISSING))[1] } : {}), reason: line };
-}
-
-// an E2E hook's comma-separated list of names (the environment variable named)
-const listed = (name) => String(process.env[name] || '').split(',').map((s) => s.trim()).filter(Boolean);
-
-// #725: the E2E hooks of a simulated run (features/steps/onboarding.steps.js): the jobs named in
-// CRAFTORIO_E2E_ONBOARDING_HOLD never end, those in CRAFTORIO_E2E_ONBOARDING_FAIL throw
-function e2eJobs(jobs) {
-  if (!simulation.simulationOnly()) return jobs;
-  const hold = listed('CRAFTORIO_E2E_ONBOARDING_HOLD');
-  const fail = listed('CRAFTORIO_E2E_ONBOARDING_FAIL');
-  if (!hold.length && !fail.length) return jobs;
-  return Object.fromEntries(Object.entries(jobs).map(([name, run]) => [name, async (input) => {
-    if (hold.includes(name)) return new Promise(() => {});
-    if (fail.includes(name)) throw new Error(`The simulated ${name} failed (e2e).`);
-    return run(input);
-  }]));
-}
-
-// #74: the E2E hook of a simulated run (simulation.js e2eOnboardingCosts): a job named there acts as a paid one
-// with that cost, the profile as one the Oracle completes only once the analysis is asked for
-function e2eCosts(jobs) {
-  const costs = simulation.e2eOnboardingCosts();
-  if (!costs) return jobs;
-  return Object.fromEntries(Object.entries(jobs).map(([name, run]) => [name, async (input) => {
-    const result = await run(input);
-    if (!Number.isFinite(costs[name])) return result;
-    const paid = { ...result, simulated: false };
-    return name === 'profile' && !input.oracle ? { ...paid, needsOracle: true } : { ...paid, costUsd: costs[name], cost_usd: costs[name] };
-  }]));
-}
-
-// #731: the E2E hook of a simulated run (features/steps/onboarding.steps.js): CRAFTORIO_E2E_CITY_PLAN_FAIL=1
-// makes the projectMap job's city plan throw before the Oracle's report
-function e2eCityPlan() {
-  if (simulation.simulationOnly() && process.env.CRAFTORIO_E2E_CITY_PLAN_FAIL === '1') throw new Error('The simulated city plan failed (e2e).');
-}
-
-// #101: the E2E hook of a simulated run (features/steps/project-wizard-101-102-103.steps.js):
-// CRAFTORIO_E2E_ONBOARDING_ANALYZE_REFUSE=1 makes analyze() refuse before starting anything
-function e2eAnalyzeRefuse() {
-  if (simulation.simulationOnly() && process.env.CRAFTORIO_E2E_ONBOARDING_ANALYZE_REFUSE === '1') throw clientError('The simulated analysis was refused (e2e).');
-}
-
-// #724 #743: the clone is not one of those jobs (follow() awaits projects.cloneJob): in a simulated run
-// CRAFTORIO_E2E_ONBOARDING_HOLD=clone keeps it cloning, CRAFTORIO_E2E_ONBOARDING_CLONE_DELAY_MS slows it
-function e2eCloneWait() {
-  if (!simulation.simulationOnly()) return null;
-  if (listed('CRAFTORIO_E2E_ONBOARDING_HOLD').includes('clone')) return new Promise(() => {});
-  const ms = Number(process.env.CRAFTORIO_E2E_ONBOARDING_CLONE_DELAY_MS);
-  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null;
 }
 
 // 'github' | 'gitlab' (a platform with a CLI) from the repository's URL, null for another host
@@ -320,12 +279,16 @@ const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
  * { costUsd } | null, the project map an earlier process saved (default: none); #79: pushCheck(folder) → { ok, reason?,
  * fix?, setupGit? }, whether the clone can push (default: machinePushCheck); #98: folderLimitBytes, the largest folder
  * imported as a copy of its files (default: projects.FOLDER_IMPORT_LIMIT_BYTES). #599: readings, by id (default: by code).
+ * #600: analyses { security, quality, map } → { attention } (default: none, no deep analysis), notify(notice, { projectId }),
+ * deepRuns: the deep analyses running, shared by the onboardings of one service (default: its own); isOpen: whether
+ * this onboarding's workspace is still the open one (default: always), else its deep analysis stops until it is again.
  * @param {{ projectsDir: string, reposDir: string, git?: typeof execGit, cli?: typeof machineCli, jobs: any, slotsDir?: string,
  *   emit?: (event: string, state: any) => void, pollMs?: number, remote?: (provider: string, spec: { name: string, folder: string }) => Promise<RemoteAnswer>,
  *   platformCli?: typeof machinePlatformCli, install?: typeof depsCache.runCommand, savedMap?: (project: any) => any,
- *   pushCheck?: typeof machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> }} options
+ *   pushCheck?: typeof machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>>,
+ *   analyses?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> | null, notify?: (notice: any, extra: { projectId: string }) => void, deepRuns?: Map<string, Set<Function>>, isOpen?: () => boolean }} options
  */
-function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings() }) {
+function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true }) {
   const states = new Map();
   // per project: { wanted (analyze was asked during the clone), asked (the paid part was started), facts (the
   // facts job's promise), free, paid (the running parts), cli }
@@ -352,6 +315,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
 
   const projectOf = (id) => { try { return projects.readProject(projectsDir, id); } catch { return null; } }; // null once removed
   const { readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
+  const deep = analyses ? deepAnalysis.createDeep({ projectsDir, projects, analyses, states, change, projectOf, notify, live: deepRuns, isOpen }) : null;
 
   // an error outside the jobs (the project read, the clone's wait): the state is dropped when the project
   // was removed, else it ends failed with the error as its reason
@@ -703,9 +667,10 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const transport = ready ? transportOf(p) : null;
     // #198: the push permission the onboarding saved (readPush): checkPush skips a repository without push and no fork
     const access = typeof p.pushAccess === 'boolean' ? { push: p.pushAccess } : null;
-    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
+    states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(deep && p.deepAnalysis ? { deep: deep.deepOf(p) } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
     // #599: a finished project reads by code what it has not read yet (no question waits for nothing)
     if (ready) { checkPush(p.id).catch(() => {}); if (p.onboarding.finished) startReadings(p.id, { quiet: true }); else startFree(p.id); }
+    if (ready && deep) deep.resumeDeep(p); // #600: a deep analysis cut by the restart goes on, an ended one does not
   }
 
   // #741: the wizard's state saved with the project (its step, the picks, finished kept); #606: SAVED_STEPS has the import's;
@@ -730,8 +695,20 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const p = projectOf(projectId);
     if (!p) throw clientError(`No onboarding runs for the project ${projectId}.`);
     projects.updateProject(projectsDir, projectId, { onboarding: { step: p.onboarding?.step || 'review', picks: p.onboarding?.picks || {}, finished: true } });
+    if (deep && !p.onboarding?.finished && !status(projectId).deep) deep.startDeep(projectId); // #600: in the background, once
     return status(projectId);
   }
+
+  // #600: deepAnalysis (again, nothing while one runs) and changed (CHANGED_A_LOT commits since) of an activated project
+  function deepCall(projectId, call) {
+    if (!status(projectId).wizard?.finished) throw clientError(`The project ${projectId} is not activated yet: its analysis starts when it is.`);
+    if (!deep) throw clientError('The deep analysis is not available here.');
+    call(deep);
+    return status(projectId);
+  }
+
+  // #600: at the workspace's opening, the deep analyses a restart cut go on, and the projects that changed a lot run again
+  const wakeDeep = async () => deep?.wake(projects.listProjects(projectsDir), status);
 
   /** Asks for the paid part: runs it now on a ready project, else once the clone is ready. */
   async function analyze(projectId) {
@@ -909,11 +886,12 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     return status(projectId);
   }
 
-  return { analyze, create, finish, fork, installDeps, readLog, retry, saveWizard, setupGit, start, status, switchToSsh, workLocally };
+  return { analyze, changed: (id, o) => deepCall(id, (d) => d.changed(id, o || {})), create, deepAnalysis: (id) => deepCall(id, (d) => d.deepAnalysis(id)), finish, fork, installDeps, readLog, retry, saveWizard, setupGit, start, status, switchToSsh, wakeDeep, workLocally };
 }
 
 module.exports = (ctx) => {
   let current = null;
+  const deepRuns = new Map(); // #600: kept across the workspace's openings, so one opened again never analyses twice
 
   // one onboarding per open workspace, with the real jobs
   function onboarding() {
@@ -950,7 +928,10 @@ module.exports = (ctx) => {
       const last = arch.listReports(archRoot, p.id)[0];
       return last && !last.simulated && seedRuns.sinceCreated(p, last.date) ? last : null;
     };
-    const ob = createOnboarding({ projectsDir: ws.projects, reposDir: ws.repos, jobs: e2eJobs(e2eCosts(jobs)), savedMap, emit: (event, state) => ctx.events.emit(event, state) });
+    // the security tools and the notices are the open workspace's; the same folder opened again is a new `ctx.ws`
+    const isOpen = () => ctx.ws?.root === ws.root;
+    const analyses = deepAnalysis.lowPriority(deepAnalysis.realAnalyses({ ctx, arch, archRoot, savedMap }), { isOpen }); // #600: one at a time, beside the runs
+    const ob = createOnboarding({ projectsDir: ws.projects, reposDir: ws.repos, jobs: e2eJobs(e2eCosts(jobs)), savedMap, emit: (event, state) => ctx.events.emit(event, state), analyses, deepRuns, isOpen, notify: (notice, extra) => ctx.notify?.(notice, extra) });
     current = { ws, ob };
     return ob;
   }
@@ -959,6 +940,7 @@ module.exports = (ctx) => {
     onboardingAccounts: () => cliAccounts(),
     onboardingAnalyze: ({ projectId }) => onboarding().analyze(projectId),
     onboardingCreate: (data) => onboarding().create(data),
+    onboardingDeepAnalysis: ({ projectId }) => onboarding().deepAnalysis(projectId),
     onboardingFinish: ({ projectId }) => onboarding().finish(projectId),
     onboardingFork: ({ projectId }) => onboarding().fork(projectId),
     // #98: what a picked folder is (no workspace needed)
@@ -974,10 +956,12 @@ module.exports = (ctx) => {
     onboardingStatus: ({ projectId }) => onboarding().status(projectId),
     onboardingSwitchToSsh: ({ projectId }) => onboarding().switchToSsh(projectId),
     onboardingWorkLocally: ({ projectId }) => onboarding().workLocally(projectId),
+    wakeDeepAnalyses: () => onboarding().wakeDeep(),
   };
 };
 
 module.exports.accessReason = accessReason;
+module.exports.CHANGED_A_LOT = deepAnalysis.CHANGED_A_LOT;
 module.exports.cliAccounts = cliAccounts;
 module.exports.createOnboarding = createOnboarding;
 module.exports.E2E_LOGIN = E2E_LOGIN;

@@ -17,6 +17,16 @@ module.exports = {
    */
   get bundledDir() { return require('./app-root').bundledDir; },
   /**
+   * The deep analysis's analyses, in the order they run and are listed (#600).
+   * @returns {typeof import('./notifications').DEEP_ANALYSES}
+   */
+  get DEEP_ANALYSES() { return require('./notifications').DEEP_ANALYSES; },
+  /**
+   * The notice of a deep analysis that ended, kept until seen (#600).
+   * @returns {typeof import('./notifications').deepAnalysisNotice}
+   */
+  get deepAnalysisNotice() { return require('./notifications').deepAnalysisNotice; },
+  /**
    * The workspace's folders and files.
    * @returns {typeof import('./workspace').layout}
    */

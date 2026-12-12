@@ -15,6 +15,9 @@ test('#178 the workspace entry keeps its contract', async (t) => {
   const fixtures = {
     appRoot: { args: [] },
     bundledDir: { args: ['workflows'] },
+    // #600: the deep analysis's order and its notice
+    DEEP_ANALYSES: {},
+    deepAnalysisNotice: { args: [{ project: { id: 'demo', name: 'Demo' }, analyses: { security: { status: 'ready', attention: 2 }, quality: { status: 'failed' }, map: { status: 'ready', attention: 0 } } }] },
     layout: { args: [ws] },
     readSettings: { args: [ws] },
     storeFor: { args: [ws] },

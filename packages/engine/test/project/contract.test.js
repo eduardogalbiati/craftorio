@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { allowanceOf, checkContract } = require('../helpers/module-contract');
 
 const ENTRY = path.join(__dirname, '..', '..', 'domains', 'project', 'index.js');
@@ -21,7 +22,16 @@ test('#178 the project entry keeps its contract', async (t) => {
   fs.writeFileSync(path.join(repo, 'package.json'), `${JSON.stringify(pkg)}\n`);
   fs.writeFileSync(path.join(repo, 'packages', 'a', 'package.json'), '{"name":"a"}\n');
   fs.writeFileSync(path.join(repo, 'index.js'), 'module.exports = 1;\n');
+  // #600: the map's facts read a repository with a commit
+  const mapped = path.join(ws, 'mapped');
+  fs.mkdirSync(mapped);
+  fs.writeFileSync(path.join(mapped, 'index.js'), 'module.exports = 1;\n');
+  for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '--no-verify', '-m', 'first']]) {
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd: mapped, stdio: 'ignore' });
+  }
   const fixtures = {
+    // #600: a whole module, checked against its declared type (like gitHistory)
+    architectureFacts: {},
     detectLanguage: { args: [repo] },
     docsLocation: { args: [projects, 'demo'] },
     gradeProject: { args: [{ security: null, quality: null, tests: null, probe: null, activity: null }, { now: new Date() }] },
@@ -29,6 +39,7 @@ test('#178 the project entry keeps its contract', async (t) => {
     gitHistory: {},
     importReadings: {},
     lockEntries: { args: [{ '': { name: 'repo' }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', hasInstallScript: true } }] },
+    mapFacts: { args: [{ folder: mapped, archRoot: path.join(ws, 'architecture'), projectId: 'demo' }] },
     noBaseBranch: { args: [{ name: 'Demo' }] },
     projectBaseBranch: { args: [{ runDefaults: { base_branch: 'develop' }, folder: repo }] },
     projectBaseBranchNow: { args: [{ folder: repo }, () => null] },

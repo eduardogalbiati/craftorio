@@ -11,6 +11,9 @@
 //   po       the Backlog's Product Owner answered a question (#149); target = { view: 'backlog', projectId, openPO: true }
 //   oracle   the Oracle acted on its own under the owner's Night watch (#123); target = { openOracle: true };
 //            or a Night watch ended (its morning summary, #172); target = { view: 'nightwatch' }
+//   project  #600: the deep analysis after "Activate" ended (events analysis-ready | analysis-failed);
+//            target = { view: 'projects', projectId, keepUntilSeen: true, ready, retry? } (deepAnalysisNotice); no
+//            setting silences it, and the notification center keeps it until it is read (store.js pruneNotifications)
 //
 // Nothing is shown while the window is focused on the notice's run, session or Product Owner drawer.
 // Titles and bodies are in the interface language (#329, packages/shared/i18n.js, set by
@@ -254,6 +257,26 @@ function roadmapFinishedNotice({ project = {}, off = 0 } = {}) {
   };
 }
 
+// #600: the analyses of the deep analysis after "Activate", in the order they run and are shown
+const DEEP_ANALYSES = ['security', 'quality', 'map'];
+
+// #600: the notice that the deep analysis ended (in the interface language): `project` { id, name }, `analyses`
+// { security, quality, map: { status: ready | failed, attention? } }. The body counts what the ready ones found;
+// target.ready lists them (in DEEP_ANALYSES order), target.retry is set when one failed; kept until seen.
+function deepAnalysisNotice({ project = {}, analyses = {} } = {}) {
+  const name = clip(project.name || project.id || 'project', 60);
+  const ready = DEEP_ANALYSES.filter((id) => analyses[id]?.status === 'ready');
+  const failed = DEEP_ANALYSES.some((id) => analyses[id]?.status === 'failed');
+  const count = ready.reduce((n, id) => n + (Number(analyses[id].attention) || 0), 0);
+  const projectId = project.id || null;
+  return {
+    kind: 'project', event: failed ? 'analysis-failed' : 'analysis-ready',
+    title: t(failed ? 'notify.deep_failed' : 'notify.deep_ready', { project: name }),
+    body: t(failed ? 'notify.deep_failed_body' : 'notify.deep_ready_body', { count }),
+    target: { view: 'projects', projectId, keepUntilSeen: true, ready, ...(failed ? { retry: { projectId } } : {}) },
+  };
+}
+
 // What the window shows, as reported by the UI: { focused, runId, terminalId, poProjectId } (poProjectId:
 // the project whose Product Owner drawer is open on the Backlog).
 function normalizeContext(ctx) {
@@ -395,6 +418,8 @@ class WaitDetector {
 module.exports = {
   attentionSignal,
   chainNotice,
+  DEEP_ANALYSES,
+  deepAnalysisNotice,
   findingsWaitingNotice,
   interruptedNotice,
   isRunLifecycle,

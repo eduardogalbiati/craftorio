@@ -7,6 +7,11 @@
 
 module.exports = {
   /**
+   * The quality and architecture facts of a project's folder (lizard when installed) (#600).
+   * @returns {typeof import('./architecture-facts')}
+   */
+  get architectureFacts() { return require('./architecture-facts'); },
+  /**
    * The main language of a project's folder.
    * @returns {typeof import('./project-inputs').detectLanguage}
    */
@@ -36,6 +41,11 @@ module.exports = {
    * @returns {typeof import('./lock-entries').lockEntries}
    */
   get lockEntries() { return require('./lock-entries').lockEntries; },
+  /**
+   * The project map's facts by code: its files, folders and manifests, no model (#600).
+   * @returns {typeof import('./project-map').mapFacts}
+   */
+  get mapFacts() { return require('./project-map').mapFacts; },
   /**
    * The message of a project whose base branch is unknown (#579).
    * @returns {typeof import('./project-inputs').noBaseBranch}

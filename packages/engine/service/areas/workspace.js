@@ -88,7 +88,9 @@ module.exports = (ctx) => {
     ctx.stopStillRoadmaps?.();
     setTimeout(() => (ctx.recoverLiveRuns?.(recovering) ?? Promise.resolve())
       .then(() => ctx.dispatchRoadmaps?.({ readPrs: false })).catch((e) => console.error('roadmap dispatch:', e))
-      .then(() => { if (ws === next) ctx.watchStillRoadmaps?.(); }), 0);
+      .then(() => { if (ws === next) ctx.watchStillRoadmaps?.(); })
+      // #600: the deep analyses the app's closing cut go on, so their notice comes without opening the project
+      .then(() => (ws === next ? ctx.wakeDeepAnalyses?.() : null)).catch((e) => console.error('deep analyses:', e)), 0);
     return ws;
   }
 
