@@ -15,6 +15,11 @@
 //   waited for a few polls, then the agent is woken saying it could not be read (a commit status, an external CI),
 //   with each way the engine tried and why it failed (#639).
 //   An infrastructure failure (classifyFailure) is re-run once per head and job (action 'rerun'), no agent.
+//   #697: red jobs whose only failures are the project's known flaky tests (flaky-tests.js ciFlakyRerun) are
+//   re-run once per head too (reason_key run.watcher_flaky_rerun); green after it, watchPr records them
+//   (recordCiRerun); red again, the agent is woken as for any failure. A job with a failure read without a file or
+//   a test name is never eligible. The head's first red (the agent woken) that goes green on the same head (a rerun
+//   on the platform) records its named failures too (flaky_after 'same_head'): how a test first enters from the CI.
 // - failedJob(job): whether a snapshot job failed (probes.js reads these jobs' logs).
 // - classifyFailure(log) → infra | code | unknown (the ci step's failure_class).
 // - githubSnapshot({ pr, logs }) / gitlabSnapshot({ mr, jobs, discussions, logs }): the platforms' JSON → snapshot.
@@ -25,10 +30,14 @@
 
 'use strict';
 
+const path = require('path');
 const github = require('@craftorio/shared/platforms/github');
 const gitlab = require('@craftorio/shared/platforms/gitlab');
 // runner / infrastructure errors: the one list, shared with #397's probes.js runner_failed
 const { runnerFailure } = require('./check-logs');
+const { flakyListPath } = require('./base-health-store'); // #697
+const { ciFlakyRerun, recordCiRerun } = require('./flaky-tests'); // #697
+const { parseFailures } = require('./suite-failures');
 
 /** @param {string | null | undefined} log @returns {'infra' | 'code' | 'unknown'} */
 function classifyFailure(log) {
@@ -85,6 +94,9 @@ function memoryOf(prev, snap, newHead) {
     ci_woken: newHead ? null : prev?.ci_woken ?? null,
     no_log: newHead ? null : prev?.no_log ?? null,
     rerun: newHead ? [] : prev?.rerun || [],
+    flaky_rerun: newHead ? null : prev?.flaky_rerun ?? null,
+    flaky_pending: newHead ? null : prev?.flaky_pending ?? null,
+    red_seen: newHead ? null : prev?.red_seen ?? null,
     conflict_woken: snap.conflict ? (newHead ? null : prev?.conflict_woken ?? null) : null,
     behind_woken: prev?.behind_woken ?? null,
     comments: prev?.comments || [],
@@ -99,11 +111,39 @@ function conflictEvent(mem, snap, events) {
   events.push({ kind: 'conflict', head: mem.head, why: 'the PR/MR conflicts with its base' });
 }
 
+/** @typedef {(jobs: { id: any, name: string, failures: { file: string, test: string }[] }[]) => { rerun: any[], reason: string }} FlakyRerun */
+
+// #697: the failed jobs with the failures their logs name ([{ id, name, failures: [{ file, test }] }]), or null when
+// a job has no log, no failure read, or one read without a file or a test name (go test, cargo, dotnet without a
+// location): such a job could hide a real failure, so it is never a flaky one
+/** @param {any[]} failed */
+function namedFailures(failed) {
+  const jobs = failed.map((j) => ({ id: j.name, name: j.name, failures: j.log_available ? parseFailures(String(j.log || '')) : [] }));
+  if (jobs.some((j) => !j.failures.length || j.failures.some((f) => !f.file || !f.test))) return null;
+  return jobs.map((j) => ({ ...j, failures: j.failures.map((f) => ({ file: f.file, test: f.test })) }));
+}
+
+// #697: red jobs whose only failures (read from their logs) are known flaky tests (flakyRerun: flaky-tests.js
+// ciFlakyRerun on the project's list) are re-run once per head (out.action 'rerun', out.flaky_reason); the jobs
+// wait in mem.flaky_pending until the next poll tells green (observe's flaky_passed: recorded) or red (dropped)
+/** @param {any} mem @param {ReturnType<typeof ciOf>} ci @param {any} out @param {FlakyRerun | null} flakyRerun */
+function flakyEvent(mem, ci, out, flakyRerun) {
+  if (!flakyRerun || mem.flaky_rerun === mem.head || ci.noLog.length) return false;
+  const jobs = namedFailures(ci.failed);
+  if (!jobs) return false;
+  const res = flakyRerun(jobs);
+  if (!res.rerun.length || res.rerun.length !== ci.failed.length) return false;
+  mem.flaky_rerun = mem.head;
+  mem.flaky_pending = { head: mem.head, jobs };
+  Object.assign(out, { action: 'rerun', rerun_jobs: ci.failed.map((j) => j.name), rerun: ci.failed, flaky_reason: res.reason });
+  return true;
+}
+
 // failed jobs with their logs and nothing running: an infrastructure failure is re-run once (out.action 'rerun'),
 // otherwise it wakes once per head, run of the jobs and set of failed jobs. A log still missing once every job
 // finished is waited for LOG_WAIT_POLLS polls, then the agent is woken without it.
-/** @param {any} mem @param {ReturnType<typeof ciOf>} ci @param {any[]} events @param {any} out */
-function ciEvent(mem, ci, events, out) {
+/** @param {any} mem @param {ReturnType<typeof ciOf>} ci @param {any[]} events @param {any} out @param {FlakyRerun | null} flakyRerun */
+function ciEvent(mem, ci, events, out, flakyRerun) {
   if (ci.running.length) {
     // the jobs run again on the same head (a re-run on the platform, after the gate): their next failure is new
     if (mem.ci_woken && mem.ci_woken.startsWith(`${mem.head}:`)) mem.ci_woken = null;
@@ -125,8 +165,14 @@ function ciEvent(mem, ci, events, out) {
     Object.assign(out, { action: 'rerun', rerun_jobs: toRerun.map((j) => j.name), rerun: toRerun });
     return;
   }
+  if (flakyEvent(mem, ci, out, flakyRerun)) return;
+  mem.flaky_pending = null; // #697: red again after the flaky rerun: a real failure, nothing recorded
   if (mem.ci_woken === key) return;
   mem.ci_woken = key;
+  // #697: the first red of this head (no flaky rerun on it): its named failures, recorded when the same head goes
+  // green later (a rerun on the platform); a second red on the head is never flaky
+  const firstRed = mem.flaky_rerun !== mem.head && mem.red_seen?.head !== mem.head;
+  mem.red_seen = { head: mem.head, jobs: firstRed ? namedFailures(ci.failed) : null };
   const failureClass = infra ? 'infra' : classes.includes('code') ? 'code' : 'unknown';
   const names = ci.failed.map((j) => j.name);
   const noLog = ci.noLog.length ? ` (no log could be read for ${ci.noLog.map((j) => j.name).join(', ')})` : '';
@@ -170,8 +216,9 @@ function quietOutcome(mem, snap, ci, newHead) {
   return ciWaiting(ci, newHead);
 }
 
-/** @param {any} memory @param {any} snap */
-function observe(memory, snap) {
+// opts.flakyRerun (#697): see flakyEvent; without it, no flaky rerun
+/** @param {any} memory @param {any} snap @param {{ flakyRerun?: FlakyRerun | null }} [opts] */
+function observe(memory, snap, { flakyRerun = null } = {}) {
   const prev = memory && typeof memory === 'object' ? memory : null;
   const newHead = !!prev && prev.head !== (snap.head || null);
   /** @type {any} */
@@ -186,16 +233,27 @@ function observe(memory, snap) {
   /** @type {any} */
   const out = {};
   conflictEvent(mem, snap, events);
-  ciEvent(mem, ci, events, out);
+  ciEvent(mem, ci, events, out, flakyRerun);
   reviewEvent(mem, snap, events);
   behindEvent(mem, snap, events);
+  if (out.action === 'rerun' && out.flaky_reason) {
+    return { memory: mem, wake: false, status: 'pending', event: null, events: [], reason: `known flaky tests in ${out.rerun_jobs.join(', ')}: ${out.flaky_reason} (no agent)`, reason_key: 'run.watcher_flaky_rerun', ...out };
+  }
   if (out.action === 'rerun') {
     return { memory: mem, wake: false, status: 'pending', event: null, events: [], reason: `infrastructure failure in ${out.rerun_jobs.join(', ')}: re-running the failed jobs once (no agent)`, reason_key: 'run.watcher_infra_rerun', ...out };
   }
   if (events.length) {
     return { memory: mem, wake: true, status: EVENT_STATUS[events[0].kind], event: events[0], events, reason: `woke the agent: ${events.map((e) => e.why).join('; ')}`, reason_key: null, ...out };
   }
-  return { memory: mem, wake: false, event: null, events, ...quietOutcome(mem, snap, ci, newHead) };
+  const quiet = quietOutcome(mem, snap, ci, newHead);
+  // #697: the flaky rerun went green, or the head's first red went green on the same head: its jobs, to record in
+  // the project's list (flaky_after: 'flaky_rerun' | 'same_head')
+  const passed = quiet.status === 'passed';
+  const afterRerun = passed && mem.flaky_pending?.head === mem.head ? mem.flaky_pending.jobs : null;
+  const sameHead = passed && !afterRerun && mem.red_seen?.head === mem.head ? mem.red_seen.jobs : null;
+  const flakyPassed = afterRerun || sameHead;
+  if (passed) { mem.flaky_pending = null; mem.red_seen = null; }
+  return { memory: mem, wake: false, event: null, events, ...quiet, ...(flakyPassed ? { flaky_passed: flakyPassed, flaky_after: afterRerun ? 'flaky_rerun' : 'same_head' } : {}) };
 }
 
 // ---- the platforms' JSON → the snapshot ----------------------------------------------------------------
@@ -291,10 +349,24 @@ const prWatchMethods = {
     return this.finishStep(step, st, output, { ...this.ctx, output, iteration: st.iteration }, t0, { probe: w.probe });
   },
 
+  // #697: observe with the project's known flaky tests (a real run with a project): a red CI of only those reruns
+  // once; the rerun green, its tests are recorded in the list
+  /** @this {any} @param {any} step @param {any} st @param {any} snapshot */
+  observeWithFlaky(step, st, snapshot) {
+    const listPath = this.projectId && !this.machine?.simulated && this.runDir ? flakyListPath(path.dirname(path.dirname(this.runDir)), this.projectId) : null;
+    const seen = observe(st.prWatch ?? null, snapshot, { flakyRerun: listPath ? (jobs) => ciFlakyRerun(listPath, jobs) : null });
+    if (listPath && seen.flaky_passed) {
+      const updated = recordCiRerun(listPath, { jobs: seen.flaky_passed, passed: true, platform: 'ci', at: new Date().toISOString() });
+      const how = seen.flaky_after === 'same_head' ? 'red then green on the same commit' : 'the rerun of the known flaky tests passed';
+      this.emitEvent('log', { level: 'info', kind: 'pr_watch_flaky', step_id: step.id, message: `${step.id}: ${how}: ${updated.map((e) => `${e.file} (${e.count} times)`).join(', ')} recorded as flaky` });
+    }
+    return seen;
+  },
+
   /** @this {any} @param {any} step @param {any} st @param {any} r @param {{ target: string, grace: string, finishWith: (key: string) => any }} opts */
   async watchPr(step, st, r, { target, grace, finishWith }) {
     const w = step.wait;
-    const seen = observe(st.prWatch ?? null, r.snapshot);
+    const seen = this.observeWithFlaky(step, st, r.snapshot);
     st.prWatch = seen.memory;
     Object.assign(r, { reason: seen.reason, reason_key: seen.reason_key, wake: seen.wake, failure_log: seen.failure_log || null });
     if (seen.action === 'rerun') {

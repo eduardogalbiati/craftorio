@@ -47,6 +47,18 @@ test('#697 the Run screen names the known flaky test the suite met and that it p
   assert.equal(/passed alone/i.test(text), true, `the block says it passed alone: ${text}`);
 });
 
+test('#697 a flaky test met in an earlier round stays on the Run screen when the next round passes clean', async () => {
+  const round = (visit, output) => [
+    { type: 'step.started', step_id: 'suite', visit },
+    { type: 'step.log', step_id: 'suite', path: `logs/suite-${visit}.log`, command: 'npm test' },
+    { type: 'step.finished', step_id: 'suite', visit, output: { kind: 'suite', status: 'pass', round: visit, scope: 'full', command: 'npm test', log: `logs/suite-${visit}.log`, failures: [], ...output } },
+  ];
+  const app = await runScreen([...round(1, { flaky: [FLAKY] }), ...round(2, { flaky: [] })]);
+  const blocks = flakyBlocks(markup(app));
+  assert.equal(blocks.length > 0, true, 'the run met a flaky test: the block is still drawn after a clean round');
+  assert.equal(H.visibleText(blocks[0].inner).includes('test/load.test.js'), true);
+});
+
 test('#697 a run whose suite met no flaky test shows no flaky block', async () => {
   const app = await runScreen(suiteFinished({ flaky: [] }));
   assert.equal(flakyBlocks(markup(app)).length, 0);

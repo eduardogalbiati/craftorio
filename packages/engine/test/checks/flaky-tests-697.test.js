@@ -194,3 +194,47 @@ test('#697 a CI rerun that stayed red leaves the list unchanged', (t) => {
   assert.deepEqual(recordCiRerun(listPath, { jobs: [JOB_A, JOB_B], passed: false, platform: 'linux', at: at(11) }), []);
   assert.equal(fs.readFileSync(listPath, 'utf8'), before);
 });
+
+// recordRoundGreen(listPath, output, { stepId }) (review of #697): a whole round that passed is a green only for
+// the listed tests that round runs. An entry remembers the step that recorded it (recordFlaky's `step`: 'suite',
+// 'e2e'…): a round of another step never counts for it. A round that ran only part of the E2E scenarios
+// (runSuite's `scenarios: { ran, total }` with ran < total) is no green either.
+const SCENARIO = { file: 'features/backlog.feature', test: 'Backlog › Kanban board @issue-223' };
+const fullRound = (over = {}) => ({ status: 'pass', scope: 'full', command: 'npm test', failures: [], flaky: [], ...over });
+
+test('#697 a passing round of the unit suite counts a green for its own flaky tests, never for one the e2e step recorded', (t) => {
+  const { recordFlaky, recordRoundGreen, knownFlaky } = load();
+  const listPath = listPathOf(t);
+  recordFlaky(listPath, { ...LOAD, platform: 'linux', at: at(10), source: 'run', step: 'suite' });
+  recordFlaky(listPath, { ...SCENARIO, platform: 'linux', at: at(10), source: 'run', step: 'e2e' });
+  recordRoundGreen(listPath, fullRound(), { stepId: 'suite' });
+  assert.equal(knownFlaky(listPath, LOAD).green_streak, 1, 'the unit test ran green in the round');
+  assert.equal(knownFlaky(listPath, SCENARIO).green_streak, 0, 'the unit suite does not run the scenario');
+});
+
+test('#697 a passing E2E round counts a green for the scenarios the e2e step recorded, not for the unit suite\'s tests', (t) => {
+  const { recordFlaky, recordRoundGreen, knownFlaky } = load();
+  const listPath = listPathOf(t);
+  recordFlaky(listPath, { ...LOAD, platform: 'linux', at: at(10), source: 'run', step: 'suite' });
+  recordFlaky(listPath, { ...SCENARIO, platform: 'linux', at: at(10), source: 'run', step: 'e2e' });
+  recordRoundGreen(listPath, fullRound({ command: 'npm run test:e2e' }), { stepId: 'e2e' });
+  assert.equal(knownFlaky(listPath, SCENARIO).green_streak, 1);
+  assert.equal(knownFlaky(listPath, LOAD).green_streak, 0);
+});
+
+test('#697 an E2E round that ran only some of the scenarios is no green for a listed scenario', (t) => {
+  const { recordFlaky, recordRoundGreen, knownFlaky } = load();
+  const listPath = listPathOf(t);
+  recordFlaky(listPath, { ...SCENARIO, platform: 'linux', at: at(10), source: 'run', step: 'e2e' });
+  recordRoundGreen(listPath, fullRound({ command: 'npm run test:e2e -- --grep "@issue-12(?![0-9])"', scenarios: { ran: 3, total: 40 } }), { stepId: 'e2e' });
+  assert.equal(knownFlaky(listPath, SCENARIO).green_streak, 0);
+});
+
+test('#697 a red round, or one that met the test as flaky again, is no green for it', (t) => {
+  const { recordFlaky, recordRoundGreen, knownFlaky } = load();
+  const listPath = listPathOf(t);
+  recordFlaky(listPath, { ...LOAD, platform: 'linux', at: at(10), source: 'run', step: 'suite' });
+  recordRoundGreen(listPath, fullRound({ status: 'fail', failures: [{ file: 'test/x.test.js', test: 'x' }] }), { stepId: 'suite' });
+  recordRoundGreen(listPath, fullRound({ flaky: [{ file: LOAD.file, failures: [{ ...LOAD }], alone: { status: 'pass' } }] }), { stepId: 'suite' });
+  assert.equal(knownFlaky(listPath, LOAD).green_streak, 0);
+});

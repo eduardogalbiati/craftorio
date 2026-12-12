@@ -16,6 +16,7 @@
 //   the language's separators; costs stay in US$ ('US$ 6,48' in Portuguese, '$6.48' in English);
 // - formatTokens(n, lang?): a token count, compact (950, 950k, 1.2M / 1,2M in Portuguese, #143);
 //   formatTokenCost(n, lang?, approx?): "1.2M tokens"; costsInTokens(settings): Settings › Show costs in;
+// - formatOrdinal(n, lang?): "4th" / "4ª" (#697);
 // - onChange(fn) / notify(): open screens redraw when the language changes (interface-language.js).
 // Browser: window.I18n and window.t, the catalogs read once with a sync request next to this file
 // (file:// and the server alike), the first language from localStorage 'interfaceLanguage' else
@@ -125,6 +126,13 @@
   // #143: a cost in tokens, "1.2M tokens" ("≈ 1.2M tokens" when approx), and the one rule of Settings ›
   // Show costs in (settings.costUnit): tokens unless the owner chose dollars (no settings: tokens)
   const formatTokenCost = (n, lang, approx = false) => t('usage_widget.tokens_figure', { figure: `${approx ? '≈ ' : ''}${formatTokens(n, lang)}` }, lang);
+  // #697: an ordinal, "4th" (1st, 2nd, 3rd, 11th, 21st) in English, "4ª" in Portuguese
+  function formatOrdinal(n, lang) {
+    const v = Math.round(Number(n) || 0);
+    if (/^pt\b/i.test(lang || current)) return `${v}ª`;
+    const teen = v % 100 >= 11 && v % 100 <= 13;
+    return `${v}${teen ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[v % 10] || 'th'}`;
+  }
   const costsInTokens = (settings) => settings?.costUnit !== 'dollars';
 
   // open screens redraw when the language changes (packages/ui-kit/interface-language.js)
@@ -138,6 +146,7 @@
     costsInTokens,
     formatCost,
     formatNumber,
+    formatOrdinal,
     formatPercent,
     formatTokenCost,
     formatTokens,
