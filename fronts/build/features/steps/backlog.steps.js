@@ -275,8 +275,10 @@ When('I press Resume on the roadmap with Simulated off', async ({ e2e }) => {
   await setSimulated(page, false);
   await rmBar(page).getByRole('button', { name: 'Resume', exact: true }).click();
   const dialog = confirmModal(page);
-  await expect(dialog).toBeVisible();
+  // wait for the state, not a moment: either the push choice or the resume confirm itself (#696)
   const anyway = dialog.getByRole('button', { name: 'Start anyway', exact: true });
+  const resume = page.getByRole('dialog', { name: /^Resume stage/ });
+  await expect(anyway.or(resume)).toBeVisible({ timeout: 20000 });
   if (await anyway.isVisible()) await anyway.click();
 });
 
@@ -288,12 +290,12 @@ When('I resume the roadmap as a simulation', async ({ e2e }) => {
 
 Then('the confirm dialog is titled {string} with a {string} button', async ({ e2e }, title, button) => {
   const dialog = e2e.window.getByRole('dialog', { name: title, exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: button, exact: true })).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20000 });
+  await expect(dialog.getByRole('button', { name: button, exact: true })).toBeVisible({ timeout: 20000 });
 });
 
 Then('the confirm dialog says the roadmap pauses again when the stage is done', async ({ e2e }) => {
-  await expect(confirmModal(e2e.window)).toContainText(/pauses again when (this|that|the) stage is done/i);
+  await expect(confirmModal(e2e.window)).toContainText(/pauses again when (this|that|the) stage is done/i, { timeout: 20000 });
 });
 
 When('I press Cancel in the confirm dialog', async ({ e2e }) => {

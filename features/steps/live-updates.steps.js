@@ -22,8 +22,8 @@ const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
 const { railArea } = require('../support/area-menu');
 
-// "at once": the answer's own HTTP reply updates the window; no push arrives while the relay holds them
-const AT_ONCE = 5000;
+// The answer's own HTTP reply updates the window while the relay holds every push: the steps wait for that
+// state with the suite's usual timeout (a fixed short wait after the click failed on a loaded CI machine, #696)
 const LOAD_TIMEOUT = 30000;
 const WS_URL = /\/ws(\?.*)?$/;
 
@@ -123,18 +123,18 @@ When('I answer the gate card with its first choice', async ({ e2e }) => {
 Then('the gate card shows the gate answered', async ({ e2e }) => {
   const page = e2e.window;
   const card = gateCard(page, (await theGate(e2e)).approval);
-  await expect(card).toContainText(/answered/i, { timeout: AT_ONCE });
-  await expect(card.getByTestId('run-gate-choice').filter({ visible: true }).and(page.locator(':enabled'))).toHaveCount(0, { timeout: AT_ONCE });
+  await expect(card).toContainText(/answered/i, { timeout: LOAD_TIMEOUT });
+  await expect(card.getByTestId('run-gate-choice').filter({ visible: true }).and(page.locator(':enabled'))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
 Then('the sidebar\'s waiting-gates badge counts one gate less', async ({ e2e }) => {
   expect(e2e.gatesBefore, 'the badge counted the gate before the answer').toBeGreaterThanOrEqual(1);
-  await expect.poll(() => badgeCount(e2e.window), { timeout: AT_ONCE }).toBe(e2e.gatesBefore - 1);
+  await expect.poll(() => badgeCount(e2e.window), { timeout: LOAD_TIMEOUT }).toBe(e2e.gatesBefore - 1);
 });
 
 Then('the run\'s entry in the sidebar is no longer waiting at a gate', async ({ e2e }) => {
   const { run } = await theGate(e2e);
-  await expect(runRow(e2e.window, run).and(e2e.window.locator('[data-gate="1"]'))).toHaveCount(0, { timeout: AT_ONCE });
+  await expect(runRow(e2e.window, run).and(e2e.window.locator('[data-gate="1"]'))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
 
