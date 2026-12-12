@@ -136,6 +136,61 @@ function runBannerAdvice(run, last) {
   return null;
 }
 
+
+function runRecoveryOptions(status, option, steps) {
+  if (status === 'paused' && ['resume', 'stay_paused'].includes(option)) return ['resume', 'stay_paused'];
+  if (status === 'failed' && steps?.some(({ step }) => step && option === 'resume_' + step)) return [option, 'other'];
+  return [];
+}
+
+// Keep the original resume controls and their confirmation dialogs as the execution path.
+function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
+  const choices = runRecoveryOptions(run.status, advice.option, steps);
+  if (!choices.length) return;
+  const paused = run.status === 'paused';
+  const action = parent.querySelector(paused ? '[data-pause-act="resume"]' : '#btn-banner-resume');
+  if (!action) return;
+  const list = document.createElement('div');
+  list.className = 'run-recovery-options';
+  list.setAttribute('role', 'radiogroup');
+  list.setAttribute('aria-label', action.textContent);
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.className = 'btn primary';
+  const step = paused ? '' : advice.option.slice('resume_'.length);
+  const labels = paused ? [t('run.resume'), t('run.stay_paused')]
+    : [t('resume_dialog.resume_from_step') + ' · ' + agentLabel(step, window.runStepNames?.(run) ?? run.stepNames), t('run.other_step')];
+  for (const [i, value] of choices.entries()) {
+    const row = document.createElement('label');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'run-recovery';
+    radio.value = value;
+    radio.checked = value === advice.option;
+    const select = () => {
+      confirm.textContent = paused ? labels[i] : i ? labels[i] : t('resume_dialog.resume_from_step');
+      confirm.onclick = () => {
+        if (action.disabled) return;
+        if (value === 'stay_paused') {
+          // Staying paused is local. Keep Resume available without calling the engine.
+          list.hidden = confirm.hidden = true;
+          action.focus();
+        } else if (paused || i) action.click();
+        else openResumeDialog(run.id, { step });
+      };
+    };
+    radio.onchange = select;
+    row.append(radio, labels[i]);
+    if (radio.checked) {
+      row.append(badge);
+      select();
+    }
+    list.append(row);
+  }
+  action.before(list, confirm);
+  added.push(list, confirm);
+}
+
 function renderRunOracle() {
   const notice = document.querySelector('#view-run .run-notice');
   if (!notice || !window.Question?.mount) return;
@@ -150,7 +205,7 @@ function renderRunOracle() {
     const id = gate?.approval_id || run.id;
     const key = JSON.stringify([run.id, id, level, advice.option, advice.reason, advice.draft, advice.evidence, window.I18n.getLanguage()]);
     targets.add(parent);
-    if (parent._oracle?.key === key && parent.querySelector('.run-oracle-column')) return;
+    if (parent._oracle?.key === key && parent.querySelector('.run-oracle-column') && parent._oracle.intact()) return;
     parent._oracle?.destroy();
     const chat = document.createElement('div');
     chat.className = 'run-oracle-chat';
@@ -173,6 +228,9 @@ function renderRunOracle() {
       (parent.querySelector('.run-gate-head, .fail-banner-text') || chat).append(label);
       added.push(label);
     }
+    const badge = document.createElement('span');
+    badge.className = 'run-oracle-mark';
+    badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
     let recommended;
     if (gate) {
       const choice = options.find((o) => o.key === advice.option || o.id === advice.option);
@@ -180,12 +238,11 @@ function renderRunOracle() {
         b.dataset.choice !== undefined ? b.dataset.choice === choice.key : b.dataset.answer === String(choice.id));
       if (button) {
         recommended = button;
-        const badge = document.createElement('span');
-        badge.className = 'run-oracle-mark';
-        badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
         button.querySelector('.gate-choice-label')?.after(badge);
         added.push(badge);
       }
+    } else {
+      mountRecoveryChoices(parent, run, advice, view.trail?.steps, badge, added);
     }
     const confirm = parent.querySelector('[data-gate-confirm]');
     const originalLabel = confirm?.getAttribute('aria-label');
@@ -225,7 +282,7 @@ function renderRunOracle() {
       .filter((label) => typeof label === 'string' && label.trim() && !advice.reason.includes(label)) : [];
     const reason = [advice.reason, ...evidence].join('\n');
     const instance = window.Question.mount(chat, { recommended: { reason }, keepHistory: true, askLabel: t('run.oracle_ask'), ask });
-    parent._oracle = { key, destroy() {
+    parent._oracle = { key, intact: () => added.every((el) => parent.contains(el)), destroy() {
       clearDraft();
       parent.removeEventListener('click', pickChoice);
       parent.removeEventListener('change', onPick);

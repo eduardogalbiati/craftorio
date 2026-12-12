@@ -158,4 +158,11 @@ test('Oracle banners only accompany failure, pause and the wait for a failed job
   assert.equal(banner('running', 'run.watcher_failed_log'), 'ready');
   assert.equal(banner('paused'), 'ready');
   assert.equal(banner('failed'), 'ready');
+  const options = (status, option) => app.run(`runRecoveryOptions('${status}', '${option}', [{ step: 'test' }]).join(',')`);
+  assert.equal(options('paused', 'resume'), 'resume,stay_paused');
+  assert.equal(options('paused', 'stay_paused'), 'resume,stay_paused');
+  assert.equal(options('failed', 'resume_test'), 'resume_test,other');
+  assert.equal(options('failed', 'resume_unknown'), '');
+  assert.equal(options('running', 'resume'), '');
+  assert.equal(options('paused', 'unknown'), '');
 });
