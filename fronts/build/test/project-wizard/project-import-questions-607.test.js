@@ -423,6 +423,19 @@ test('#723 the invalid default workflow is explained and can be chosen during im
   assert.ok(P.savedPatch(page).workflows.some(({ name, origin }) => name === 'custom' && origin === 'repository'));
 });
 
+test('#723 an invalid default keeps every valid manifest workflow, one without a file too, as a choice', SLOW, async () => {
+  const page = await P.toSummary({
+    manifest: { errors: [], preferenceErrors: ['.craftorio/project.yaml: default "banana" must be one of: feature, custom.'], workflows: [{ name: 'feature' }, { name: 'custom' }] },
+    repoWorkflows: [{ name: 'custom', category: 'build', origin: 'manifest' }],
+  });
+  const select = P.part(page, 'import-default-workflow');
+  assert.deepEqual([...select.querySelectorAll('option')].map((option) => option.value), ['feature', 'custom']);
+  select.value = 'custom';
+  select.dispatchEvent(new page.dom.classes.Event('change', { bubbles: true }));
+  await P.activate(page);
+  assert.equal(P.savedPatch(page).defaultWorkflow, 'custom');
+});
+
 test('#723 activation saves the sensitive paths when marked and clears them when unmarked', SLOW, async () => {
   const paths = ['includes/config.php', 'pagamento'];
   for (const option of ['marked', 'none']) {

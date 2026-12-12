@@ -32,6 +32,7 @@ const os = require('os');
 const path = require('path');
 const worktree = require('./worktree');
 const { withoutSpecifiers } = require('./import-specifiers'); // #495
+const { shellWords } = require('./suite-command-parts'); // #719
 
 // Read-only queries: one retry, so a transient failure (a git process that dies without a word
 // while the machine is busy, seen under the full test suite on Windows) does not fail the turn.
@@ -95,14 +96,62 @@ function isTestSource(file) {
   return hasTestFiles(file);
 }
 
-/** The runner's JavaScript discovery rules for a file relative to its suite folder. */
+// #719: the flags whose value is the next word (`--require ./setup.js`, `--config x`), never a file or a filter
+const NODE_VALUE_FLAG = /^(?:-r|-C|--require|--import|--loader|--experimental-loader|--conditions|--env-file|--test-reporter|--test-reporter-destination|--test-name-pattern|--test-skip-pattern|--test-concurrency|--test-timeout|--test-shard|--watch-path)$/;
+const VITEST_VALUE_FLAG = /^(?:-c|-r|-t|--config|--root|--dir|--project|--reporter|--environment|--testNamePattern|--mode|--shard|--outputFile|--pool|--exclude|--maxWorkers|--minWorkers|--retry|--bail|--testTimeout|--hookTimeout|--browser\.name)$/;
+const VITEST_SUBCOMMAND = /^(?:run|watch|dev|bench|list)$/;
+const asPath = (w) => w.replace(/\\/g, '/').replace(/^\.\//, '');
+// a command's words after its runner, split by the suite command's own quote and escape rules (suite-command-parts.js)
+function argsAfter(part, runner) {
+  const words = shellWords(part);
+  return words.slice(words.findIndex((w) => runner.test(w)) + 1);
+}
+// the positional words ('/' separators, no leading ./), the flags and their values aside
+const positionals = (args, valueFlag) => args.filter((w, i) => !w.startsWith('-') && !valueFlag.test(args[i - 1] || '')).map(asPath);
+// a flag's value, `--dir x` or `--dir=x`; null when not given
+function flagValue(args, flag) {
+  for (const [i, w] of args.entries()) {
+    if (w === flag && args[i + 1] != null) return asPath(args[i + 1]);
+    if (w.startsWith(`${flag}=`)) return asPath(w.slice(flag.length + 1));
+  }
+  return null;
+}
+
+/**
+ * #719: the JavaScript files one `node --test` invocation runs, relative to its folder: the files and globs it names,
+ * read as node reads them (path.matchesGlob, node's own glob: `*.js` is the folder's own files, `spec/*.{js,mjs}`
+ * both extensions), else node's discovery.
+ */
+function nodeInvocation(part) {
+  const targets = positionals(argsAfter(part, /^node(?:\.exe)?$/), NODE_VALUE_FLAG);
+  if (!targets.length) return (file) => NODE_TEST_FILE.test(file);
+  return (file) => targets.some((t) => t === file || path.posix.matchesGlob(file, t));
+}
+
+/**
+ * #719: the files one `vitest` invocation runs: its test files under its `--dir` when given, kept by its filters
+ * (`vitest run src/unit`) when named.
+ */
+function vitestInvocation(part) {
+  const args = argsAfter(part, /^vitest$/);
+  const words = positionals(args, VITEST_VALUE_FLAG);
+  const dir = flagValue(args, '--dir')?.replace(/\/+$/, '');
+  // `vitest related <sources>` names source files, not filters: any test file may run
+  const filters = words[0] === 'related' ? [] : words.filter((w, i) => !(i === 0 && VITEST_SUBCOMMAND.test(w)));
+  return (file) => VITEST_FILE.test(file)
+    && (!dir || dir === '.' || file.startsWith(`${dir}/`))
+    && (!filters.length || filters.some((f) => file.toLowerCase().includes(f.toLowerCase())));
+}
+
+/**
+ * The runner's JavaScript discovery rules for a file relative to its suite folder: each invocation's own selection
+ * (`node --test && node --test spec/price.js` runs both's), any test source when no runner is known.
+ */
 function testSourceMatcher(parts) {
-  const node = parts.some((part) => NODE_TEST_COMMAND.test(part));
-  const vitest = parts.some((part) => VITEST_COMMAND.test(part));
-  if (!node && !vitest) return isTestSource;
-  return (file) => JS.test(file)
-    ? (node && NODE_TEST_FILE.test(file)) || (vitest && VITEST_FILE.test(file))
-    : isTestSource(file);
+  const runs = parts.map((part) => (NODE_TEST_COMMAND.test(part) ? nodeInvocation(part) : VITEST_COMMAND.test(part) ? vitestInvocation(part) : null))
+    .filter(Boolean);
+  if (!runs.length) return isTestSource;
+  return (file) => (JS.test(file) ? runs.some((run) => run(file)) : isTestSource(file));
 }
 
 // #71: whether the folder has a test file, committed or new (ignored ones out); null: git cannot list it

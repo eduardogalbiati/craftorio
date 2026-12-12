@@ -146,10 +146,16 @@
       return { change: true, key: 'workflows', label: t(`${K}line_workflows`), reason: t(`${K}${Object.keys(cur().types).length ? 'chosen_by_you' : 'workflows_why'}`), value: esc(value) };
     }
 
+    // #723: an invalid default flags that value only: every valid workflow the manifest declares stays a choice (one
+    // named without a file, e.g. a workspace workflow, is not among the repository's files), else the project's set
+    const defaultChoices = (/** @type {any} */ set) => {
+      const declared = (cur().manifest?.workflows || []).map((/** @type {any} */ workflow) => workflow?.name).filter(Boolean);
+      return declared.length ? [...new Set(declared)] : set.workflows.map((/** @type {any} */ workflow) => workflow.name);
+    };
     function defaultWorkflowPick(/** @type {any} */ r) {
       if (!invalidDefault()) return '';
       const set = setOf(r);
-      const names = set.workflows.map((/** @type {any} */ workflow) => workflow.name);
+      const names = defaultChoices(set);
       const title = t(`${K}default_workflow_prompt`);
       return `<label class="pi-type"><span>${esc(title)}</span>${window.Select.markup('data-testid="import-default-workflow"', names, cur().defaultWorkflow || set.defaultWorkflow)}</label>`;
     }
@@ -329,7 +335,7 @@
           },
         },
         ...set,
-        ...(invalidDefault() && set.workflows.some((/** @type {any} */ workflow) => workflow.name === c.defaultWorkflow) ? { defaultWorkflow: c.defaultWorkflow } : {}),
+        ...(invalidDefault() && defaultChoices(set).includes(c.defaultWorkflow) ? { defaultWorkflow: c.defaultWorkflow } : {}),
         ...workflows.patch(record, set, mode),
         ...(c.kind ? { kind: c.kind } : {}),
         ...(s.ask_first ? { sensitivePaths: s.ask_first === 'marked' ? answers.sensitivePaths() : [] } : {}),

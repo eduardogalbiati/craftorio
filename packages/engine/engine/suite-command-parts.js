@@ -57,6 +57,43 @@ function topLevelParts(line, { shell = false, platform = process.platform } = {}
 /** Simple shell segments that can start an executable, including either side of a pipeline. */
 const shellSegments = (line, platform) => topLevelParts(line, { shell: true, platform }).filter(Boolean);
 
+// inside POSIX double quotes a backslash escapes only these; before anything else it stays
+const DOUBLE_QUOTED_ESCAPE = /[$`"\\\n]/;
+/**
+ * #719 A simple segment's words, split at unquoted whitespace with topLevelParts' quote and escape rules (POSIX: `'`,
+ * `"` and `\`; Windows: `"` and `^`), their quotes and escapes removed: `node --test "spec/price test.js"` and
+ * `spec/price\ test.js` (`^ ` on Windows) are one word each.
+ * @param {string} segment
+ * @param {string} [platform]
+ * @returns {string[]}
+ */
+function shellWords(segment, platform = process.platform) {
+  const windows = platform === 'win32';
+  const quotes = windows ? '"' : '"\'';
+  const text = String(segment || '');
+  const words = [];
+  let word = null;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (shellEscape(ch, quote, windows) && i + 1 < text.length) {
+      const next = text[++i];
+      word = (word ?? '') + (quote === '"' && !windows && !DOUBLE_QUOTED_ESCAPE.test(next) ? ch : '') + next;
+    } else if (quote) {
+      if (ch === quote) quote = '';
+      else word += ch;
+    } else if (quotes.includes(ch)) {
+      quote = ch;
+      word = word ?? '';
+    } else if (/\s/.test(ch)) {
+      if (word != null) words.push(word);
+      word = null;
+    } else word = (word ?? '') + ch;
+  }
+  if (word != null) words.push(word);
+  return words;
+}
+
 const IN_FOLDER = /^\(cd (?:"([^"]+)"|(\S+)) && (.+)\)$/;
 
 /** #575 The entries of a line joinTestCommands wrote → [{ folder, command }], or null (not such a line). */
@@ -79,6 +116,7 @@ module.exports = {
   joinTestCommands,
   prefixed,
   shellSegments,
+  shellWords,
   splitTestCommands,
   underFolder,
 };

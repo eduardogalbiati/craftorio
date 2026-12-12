@@ -10,6 +10,7 @@ const { missingCommandTools } = require('../../engine/check-tools');
 const { read } = require('../../domains/project/import-readings');
 const { parseManifest } = require('../../domains/project/project-manifest');
 const { importCommandsOf } = require('../../domains/project/project-run-defaults');
+const { shellWords } = require('../../engine/suite-command-parts');
 
 function fixture(t, files) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'import-readings-719-723-'));
@@ -71,6 +72,90 @@ test('#719 Node discovers test/price.js and Vitest ignores support files without
     'backend/test/price.js': "require('node:test')('price', () => {});",
   });
   assert.equal(values(await facts('tests', node)).tests, 'unit');
+});
+
+test('#719 a node --test command that names its files counts those files as tests', async (t) => {
+  for (const script of ['node --test spec/price.js', 'node --require ./spec/setup.js --test "spec/*.js"']) {
+    const folder = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: script } }), 'spec/price.js': "require('node:test')('price', () => {});" });
+    const out = values(await facts('tests', folder));
+    assert.equal(out.tests, 'unit', script);
+    assert.equal(out.tests_pass_empty, undefined, script);
+  }
+  const elsewhere = fixture(t, { 'package.json': '{"scripts":{"test":"node --test spec/price.js"}}', 'spec/other.js': 'module.exports = 1;' });
+  assert.equal(values(await facts('tests', elsewhere)).tests, 'none');
+});
+
+test('#719 a Vitest filter keeps only the test files it names', async (t) => {
+  const folder = fixture(t, { 'package.json': '{"scripts":{"test":"vitest run src/unit --passWithNoTests"}}', 'src/integration/price.test.js': 'export {};' });
+  const out = values(await facts('tests', folder));
+  assert.equal(out.tests, 'none');
+  assert.deepEqual(out.tests_pass_empty, ['vitest run src/unit --passWithNoTests']);
+  const kept = fixture(t, { 'package.json': '{"scripts":{"test":"vitest run src/unit --passWithNoTests"}}', 'src/unit/price.test.js': 'export {};' });
+  assert.equal(values(await facts('tests', kept)).tests, 'unit');
+});
+
+test('#719 a node --test glob is read from the command folder', async (t) => {
+  const nested = fixture(t, { 'package.json': '{"scripts":{"test":"node --test \\"*.js\\""}}', 'nested/price.js': 'module.exports = 1;' });
+  assert.equal(values(await facts('tests', nested)).tests, 'none');
+  const root = fixture(t, { 'package.json': '{"scripts":{"test":"node --test \\"*.js\\""}}', 'price.js': 'module.exports = 1;' });
+  assert.equal(values(await facts('tests', root)).tests, 'unit');
+});
+
+test('#719 a node --test glob with braces selects each named extension', async (t) => {
+  for (const file of ['spec/price.js', 'spec/price.mjs']) {
+    const folder = fixture(t, { 'package.json': '{"scripts":{"test":"node --test \\"spec/*.{js,mjs}\\""}}', [file]: 'export {};' });
+    assert.equal(values(await facts('tests', folder)).tests, 'unit', file);
+  }
+  const other = fixture(t, { 'package.json': '{"scripts":{"test":"node --test \\"spec/*.{js,mjs}\\""}}', 'spec/price.cjs': 'module.exports = 1;' });
+  assert.equal(values(await facts('tests', other)).tests, 'none');
+});
+
+test('#719 a Vitest --dir limits discovery before its filters', async (t) => {
+  for (const script of ['vitest run --dir src/unit --passWithNoTests', 'vitest run --dir=src/unit price --passWithNoTests']) {
+    const folder = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: script } }), 'src/integration/price.test.js': 'export {};' });
+    const out = values(await facts('tests', folder));
+    assert.equal(out.tests, 'none', script);
+    assert.deepEqual(out.tests_pass_empty, [script]);
+  }
+  const kept = fixture(t, { 'package.json': '{"scripts":{"test":"vitest run --dir src/unit --passWithNoTests"}}', 'src/unit/price.test.js': 'export {};' });
+  assert.equal(values(await facts('tests', kept)).tests, 'unit');
+});
+
+test('#719 quoted flag values and targets are read without their quotes', async (t) => {
+  // single quotes group words in a POSIX shell only (cmd.exe, npm's Windows shell, keeps them)
+  const singleQuoted = process.platform === 'win32' ? [] : ["vitest run --dir 'src/unit tests' --passWithNoTests"];
+  for (const script of ['vitest run --dir="src/unit tests" --passWithNoTests', ...singleQuoted, 'vitest run --dir="src/unit tests" "unit tests/price" --passWithNoTests']) {
+    const folder = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: script } }), 'src/unit tests/price.test.js': 'export {};' });
+    const out = values(await facts('tests', folder));
+    assert.equal(out.tests, 'unit', script);
+    assert.equal(out.tests_pass_empty, undefined, script);
+  }
+  const node = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: 'node --test "spec/price test.js"' } }), 'spec/price test.js': 'module.exports = 1;' });
+  assert.equal(values(await facts('tests', node)).tests, 'unit');
+});
+
+test('#719 a node --test path with an escaped space or in quotes keeps its space', async (t) => {
+  // the escape of the shell npm runs the script with: a backslash in POSIX, a caret in cmd.exe
+  const escaped = process.platform === 'win32' ? 'node --test spec/price^ test.js' : 'node --test spec/price\\ test.js';
+  for (const script of [escaped, 'node --test "spec/price test.js" --test-reporter spec']) {
+    const folder = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: script } }), 'spec/price test.js': 'module.exports = 1;' });
+    assert.equal(values(await facts('tests', folder)).tests, 'unit', script);
+    const elsewhere = fixture(t, { 'package.json': JSON.stringify({ scripts: { test: script } }), 'spec/price.js': 'module.exports = 1;', 'test.js': 'module.exports = 1;' });
+    assert.equal(values(await facts('tests', elsewhere)).tests, 'none', script);
+  }
+});
+
+test('#719 shell words follow the suite command quote and escape rules of each platform', () => {
+  assert.deepEqual(shellWords('node --test spec/price\\ test.js', 'linux'), ['node', '--test', 'spec/price test.js']);
+  assert.deepEqual(shellWords('node --test "spec/price test.js" \'a b\' "x\\"y" "c\\d"', 'linux'), ['node', '--test', 'spec/price test.js', 'a b', 'x"y', 'c\\d']);
+  assert.deepEqual(shellWords('vitest --dir="src/unit tests" ""', 'linux'), ['vitest', '--dir=src/unit tests', '']);
+  assert.deepEqual(shellWords('node --test spec/price^ test.js "spec\\a b.js" \'c d\'', 'win32'), ['node', '--test', 'spec/price test.js', 'spec\\a b.js', "'c", "d'"]);
+});
+
+test('#719 each node --test invocation keeps its own discovery', async (t) => {
+  const folder = fixture(t, { 'package.json': '{"scripts":{"test":"node --test && node --test spec/price.js"}}', 'test/other.js': 'module.exports = 1;' });
+  const out = (await facts('tests', folder)).find(({ key }) => key === 'tests');
+  assert.equal(out?.value, 'unit');
 });
 
 test('#719 Windows resolves Maven and Gradle wrappers from the project folder', (t) => {
