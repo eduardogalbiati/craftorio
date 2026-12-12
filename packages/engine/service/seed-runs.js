@@ -209,27 +209,34 @@ function runDefaultsNow(ctx, project) {
   return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
 }
 
-const RUN_MODES = ['local', 'remote', 'fork'];
 const MODE_KINDS = ['feature', 'fix'];
+// a `mode` origin of projectParams → the source the Releases screen names, strongest first
+const MODE_SOURCES = [['project', 'project'], ['repository', 'repository'], ['detected', 'profile']];
 /**
- * #687: the mode the project's runs take (Local, Remote, Fork), so its release works the same way: this project's
- * Feature / Fix parameters (Settings › Workflow parameters, `workflowInputs`), the run defaults the owner set, the
- * kinds' saved inputs, the repository's kinds (.craftorio/project.yaml), then the run defaults (the wizard's pick,
- * the ways-of-working profile); Local when none says. → { mode, source: project | repository | profile | default }
+ * #687: the mode the project's runs take (Local, Remote, Fork), so its release works the same way: the `mode` a
+ * Feature run, then a Fix run, of this project would get from projectParams (this project's parameters, the
+ * repository's kinds, then the run defaults: the wizard's pick, the ways-of-working profile), the stronger origin of
+ * either kind first; Local when none says. → { mode, source: project | repository | profile | default }
  * @param {any} ctx @param {any} project
  */
 function projectRunMode(ctx, project) {
-  const pick = (v) => (RUN_MODES.includes(v) ? v : null);
-  const first = (values) => values.map(pick).find(Boolean) || null;
-  const own = first([...MODE_KINDS.map((k) => project?.workflowInputs?.[k]?.mode), project?.runDefaults?.mode, ...MODE_KINDS.map((k) => project?.workflowKinds?.[k]?.inputs?.mode)]);
-  if (own) return { mode: own, source: 'project' };
-  let manifest = null;
-  try { manifest = projects.withManifest(project)?.manifest; } catch { /* no manifest */ }
-  const repository = first(MODE_KINDS.map((k) => manifest?.kinds?.[k]?.inputs?.mode));
-  if (repository) return { mode: repository, source: 'repository' };
-  let profile = null;
-  try { profile = pick(runDefaultsNow(ctx, project)?.mode); } catch { /* no profile to read: Local */ }
-  return profile ? { mode: profile, source: 'profile' } : { mode: 'local', source: 'default' };
+  let detected = {};
+  try { detected = runDefaultsNow(ctx, project) || {}; } catch { /* no profile to read */ }
+  const found = [];
+  for (const kind of MODE_KINDS) {
+    try {
+      const shown = projects.withManifest(project);
+      const file = `${DefaultWorkflow.kindWorkflowName(shown, shown.manifest, kind)}.yaml`;
+      const wf = loadWorkflow(ctx.projectWorkflowFile(project.id, file));
+      const params = projectParams(project, { file, wf, typed: {}, detected });
+      if (params.values.mode) found.push({ mode: params.values.mode, origin: params.origins.mode });
+    } catch { /* a workflow that does not load says nothing */ }
+  }
+  for (const [origin, source] of MODE_SOURCES) {
+    const hit = found.find((f) => f.origin === origin);
+    if (hit) return { mode: hit.mode, source };
+  }
+  return { mode: 'local', source: 'default' };
 }
 
 /** #579: runDefaultsNow with the branch the project works on read (projectBaseBranchNow, synchronous git), for a
