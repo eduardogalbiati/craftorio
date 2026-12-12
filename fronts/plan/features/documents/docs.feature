@@ -897,22 +897,95 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # came from. No network: the documents repository is a local git repository named by its file:// URL (as
   # onboarding.feature imports one), and the unreachable one a file:// URL of a folder that does not exist.
   # #319: the added repository's item is read on its card's five-stage track (was the row's "Plan ✓")
-  @screen-documents @issue-308 @issue-319
-  Scenario: A project whose manifest keeps its documents in a repository not in the workspace offers to add it, and one click shows that repository's items
+  # #652: the documents live on the remote. The manifest's team rule turns publishing on for everybody (`docs.push:
+  # true`, the key of the #652 unit tests), so Project Settings › Documents shows "Commit and push automatically" on and says why (the
+  # label kept and the line's text assumed: the developer may rename both, the steps then follow). A teammate, Ana,
+  # publishes to the remote (a commit under her name in the file:// repository, the push the app would receive): opening
+  # Documents fetches first and says what arrived in one line. An approval (the ⋯ menu's approve, an act with no run) is
+  # published at once: the remote's main holds it. With the remote out of reach (its folder moved away) the next approval
+  # is kept "Not published" with the reason, on the document and on its card; once the remote answers again (assumed: at
+  # the latest when the Documents screen is opened) it is published and the mark goes away. Was (#308) "Commit and push
+  # automatically" turned off: off stays the default with no team rule (projects.feature, #290).
+  # Budget (#652): see the conflict scenario below.
+  @screen-documents @issue-308 @issue-319 @issue-652
+  Scenario: A project whose manifest keeps its documents in a repository not in the workspace offers to add it, one click shows that repository's items, and each approval is published at once, or kept "Not published" while the remote cannot be reached
     Given the app is open
     And the demo project's repository has the item "Archive old runs" with an accepted intent
-    And the demo project's manifest keeps its documents in the folder "intents" of the repository "craftorio-docs", not in the workspace, which has the item "Export runs as CSV"
+    And the demo project's manifest keeps its documents in the folder "intents" of the repository "craftorio-docs", not in the workspace, which has the item "Export runs as CSV", and turns publishing on for everybody
     When I open "Documents" in the sidebar
     Then the Documents screen says the documents of "demo-app" live in "craftorio-docs" and offers "Add craftorio-docs"
     And the item "Archive old runs" is not listed
     When I choose "Add craftorio-docs" on the Documents screen
     Then the item "Export runs as CSV" shows "Intent" as "done" on its track
     And the item "Archive old runs" is not listed
+    When "Ana" publishes the item "Dark mode" with a draft intent in "craftorio-docs"
+    And I open "Documents" in the sidebar
+    Then the Documents screen says in one line "Ana published the intent of Dark mode"
+    And the item "Dark mode" shows "Intent" as "waiting for me" on its track
+    When I open the "Intents" tab of the Documents screen
+    And I open the intent "Dark mode"
+    And I choose "Approve the intention without writing the spec now" in the editor's ⋯ menu
+    Then the document's stages show "Intent" as "done"
+    And "craftorio-docs" holds the intent of "Dark mode" as "accepted"
+    And the document no longer says "Not published"
+    When "Ana" publishes the item "Keyboard shortcuts" with a draft intent in "craftorio-docs"
+    And I open "Documents" in the sidebar
+    Then the Documents screen says in one line "Ana published the intent of Keyboard shortcuts"
+    When "craftorio-docs" cannot be reached
+    And I open the "Intents" tab of the Documents screen
+    And I open the intent "Keyboard shortcuts"
+    And I choose "Approve the intention without writing the spec now" in the editor's ⋯ menu
+    Then the document's stages show "Intent" as "done"
+    And the document says "Not published", with the reason
+    When I open "Documents" in the sidebar
+    Then the item "Keyboard shortcuts" says "Not published", with the reason
+    And the item "Dark mode" no longer says "Not published"
+    When "craftorio-docs" can be reached again
+    And I open "Documents" in the sidebar
+    Then the item "Keyboard shortcuts" no longer says "Not published"
+    And "craftorio-docs" holds the intent of "Keyboard shortcuts" as "accepted"
     When I open "Projects" in the sidebar
     And I open the settings of the project "demo-app" from the Projects screen
     And I open the "Documents" section of the project settings
     Then the project settings say the documents' location comes "from the repository's manifest"
-    And the project settings show "Commit and push automatically" turned off
+    And the project settings show "Commit and push automatically" turned on
+    And the project settings say "Turned on for everybody by the repository's manifest"
+
+  # #652: a new path, a conflict (no scenario walks one). The same section changed by two people: I answer the draft's
+  # decision D1 while Ana, meanwhile, published another answer to it (after I opened the document, so the fetch on
+  # opening did not bring it): the answer is recorded in Open questions (its **Chosen:** line, docs-decisions.js
+  # keepDecisions, whatever the simulated writer gives back), its publish finds the remote ahead and the same lines
+  # changed, and the conflict screen opens: one section at a time ("1 of 1": Ana changed only Open questions), side by
+  # side "Your version" and "Ana's version, published 4 min ago" (her commit dated 4 minutes back; the step allows the
+  # minute to turn), the line saying it is a product decision two people answered differently, and the three answers.
+  # Leaving the screen keeps both versions until answered: the document opened again shows the same conflict.
+  # "Keep theirs" is walked (its result is known: Ana's answer, published; "Join both" has the writer propose a text
+  # the person approves, its simulated text unknown here: offered, not walked). Assumed: opening a document with a
+  # conflict left open shows the conflict screen again.
+  # Budget (#652): scenarios 23 → 24 (this new path) and step definitions 131 → 138 (+7): a teammate's publish (a new
+  # item or a decision's answer, one definition), the screen's one line of what arrived, the remote out of reach / back,
+  # "Not published" on the document or a card, what the remote holds, the conflict screen's two versions (or closed) and
+  # its why and answers. Merged, no new definition: the manifest's Given (its draft with decisions and the team rule),
+  # "I choose … on the Documents / conflict screen", "the project settings say …" (the location's or any line).
+  @issue-652
+  Scenario: A decision I answered while a teammate published another answer opens the conflict screen, one section at a time, both versions side by side, kept until answered, and "Keep theirs" publishes theirs
+    Given the app is open
+    And the demo project's manifest keeps its documents in the folder "intents" of the repository "craftorio-docs", not in the workspace, which has the item "Export runs as CSV" with a draft intent and its open decisions, and turns publishing on for everybody
+    When I open "Documents" in the sidebar
+    And I choose "Add craftorio-docs" on the Documents screen
+    And I open the "Intents" tab of the Documents screen
+    And I open the intent "Export runs as CSV"
+    And "Ana" published the answer "The runs of the last 30 days" to the decision "D1" of the item "Export runs as CSV" in "craftorio-docs" 4 minutes ago
+    And I answer the decision "D1" with its option "Every run of the project"
+    Then the conflict screen shows the section "Open questions", 1 of 1: "Your version" with "Every run of the project" beside "Ana's version, published 4 min ago" with "The runs of the last 30 days"
+    And the conflict screen says it is a product decision two people answered differently, and offers "Keep mine, Keep theirs, Join both"
+    When I open "Documents" in the sidebar
+    And I open the "Intents" tab of the Documents screen
+    And I open the intent "Export runs as CSV"
+    Then the conflict screen shows the section "Open questions", 1 of 1: "Your version" with "Every run of the project" beside "Ana's version, published 4 min ago" with "The runs of the last 30 days"
+    When I choose "Keep theirs" on the conflict screen
+    Then the conflict screen is closed
+    And "craftorio-docs" holds the intent of "Export runs as CSV" with "The runs of the last 30 days" chosen for the decision "D1"
 
   @screen-documents @issue-308
   Scenario: A documents repository the manifest names that cannot be reached is not added, and the screen says why

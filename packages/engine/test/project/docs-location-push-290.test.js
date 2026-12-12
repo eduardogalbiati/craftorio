@@ -1,11 +1,11 @@
 // #290: the project setting that lets the app push the documents repository (Project Settings › Documents,
-// "Commit and push automatically"): off by default, only for documents in an external repository.
+// "Commit and push automatically"): off by default. #652 lets the product's own documents folder publish too.
 // Acceptance tests written before the code.
 //
 // The interface these tests assume:
 // - projects.js cleanDocs (updateProject's `docs`): { mode: 'repo', project, folder, push: true } keeps `push: true`;
-//   push false / missing / not a boolean → no `push` key (off is the default, the record unchanged); a
-//   { mode: 'project' } setting never keeps `push` (the product repository is never pushed).
+//   push missing / not a boolean → no `push` key (off is the default, the record unchanged); since #652 an
+//   explicit `push: false` is kept and { mode: 'project' } keeps `push: true` (its documents folder only).
 // - docs-location.js docsLocation(...) → also `push`: true only for { mode: 'repo', push: true } with a separate
 //   repository, else false.
 // - docsRunInputs(location) → also `docs_push`: 'yes' when location.push and location.separate, else 'no'.
@@ -32,17 +32,13 @@ test('#290 cleanDocs keeps push: true for documents in another project\'s reposi
   assert.deepEqual(set({ mode: 'repo', project: 'docs', folder: 'intents', push: true }), { mode: 'repo', project: 'docs', folder: 'intents', push: true });
 });
 
-test('#290 cleanDocs: push off, missing or not a boolean is no push key (off by default)', (t) => {
+// #652: an explicit `push: false` is now kept (the person's off beats the manifest's on), and the product's own
+// repository keeps `push: true` (only its documents folder is published): see docs-location-publish-652.test.js.
+test('#290 cleanDocs: push missing or not a boolean is no push key (off by default)', (t) => {
   const dir = projectsDir(t, [{ id: 'app', name: 'App', folder: '/x/app' }, { id: 'docs', name: 'Docs', folder: '/x/docs' }]);
   const set = (docs) => projects.updateProject(dir, 'app', { docs }).docs;
   const plain = { mode: 'repo', project: 'docs', folder: 'intents' };
-  assert.deepEqual([set({ ...plain, push: false }), set({ ...plain, push: 'yes' }), set(plain)], [plain, plain, plain]);
-});
-
-test('#290 cleanDocs: documents in the project\'s own repository never keep push', (t) => {
-  const dir = projectsDir(t, [{ id: 'app', name: 'App', folder: '/x/app' }]);
-  const docs = projects.updateProject(dir, 'app', { docs: { mode: 'project', folder: 'notes', push: true } }).docs;
-  assert.deepEqual(docs, { mode: 'project', folder: 'notes' });
+  assert.deepEqual([set({ ...plain, push: 'yes' }), set(plain)], [plain, plain]);
 });
 
 test('#290 docsLocation and docsRunInputs: push on for an external repository gives push true and docs_push yes', async (t) => {
@@ -56,17 +52,12 @@ test('#290 docsLocation and docsRunInputs: push on for an external repository gi
   assert.deepEqual([loc.push, inputs.docs_push, inputs.docs_repo], [true, 'yes', docsRepo.dir]);
 });
 
-test('#290 docsLocation and docsRunInputs: push off by default, and never for the project\'s own repository', async (t) => {
+test('#290 docsLocation and docsRunInputs: push off by default', async (t) => {
   const docsRepo = makeRepo(t, { 'intents/.keep': '' });
   const dir = projectsDir(t, [
     { id: 'app', name: 'App', folder: '/x/app', docs: { mode: 'repo', project: 'docs', folder: 'intents' } },
     { id: 'docs', name: 'Docs', folder: docsRepo.dir },
-    { id: 'own', name: 'Own', folder: '/x/own', docs: { mode: 'project', folder: 'notes', push: true } },
   ]);
   const off = docsLocation(dir, 'app');
-  const own = docsLocation(dir, 'own');
-  assert.deepEqual(
-    [off.push, (await docsRunInputs(off)).docs_push, own.push, (await docsRunInputs(own)).docs_push],
-    [false, 'no', false, 'no'],
-  );
+  assert.deepEqual([off.push, (await docsRunInputs(off)).docs_push], [false, 'no']);
 });

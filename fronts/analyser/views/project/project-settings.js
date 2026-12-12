@@ -119,6 +119,8 @@
   // #308 when the project has no docs setting, the repository's manifest (.craftorio/project.yaml `docs`) may
   // name the location (docs:location's source 'manifest'): a note says so, with that repository and folder, and the
   // push switch shows (off) for a separate documents repository; the owner's choice here still wins once saved
+  // #652 the manifest's `docs.push: true` turns publishing on for everybody: the switch shows on, with a line saying
+  // so (docs-push-team); unchecked, it saves push:false, off on this computer only
   const manifestDocs = (p) => (!p.docs && loaded?.id === p.id && loaded.docs?.source === 'manifest' ? loaded.docs : null);
   function manifestNote(p) {
     const loc = manifestDocs(p);
@@ -137,8 +139,16 @@
     // #304 "Local only" ('~local', not a project id): documents in the workspace, never in a repository
     const local = [LOCAL_DOCS, t('project.settings_docs_local')];
     const options = declared ? [['', t('project.settings_docs_manifest')], ['.', t('project.settings_docs_here')], local, ...others] : [['', t('project.settings_docs_here')], local, ...others];
-    const value = p.docs?.mode === 'repo' ? p.docs.project : p.docs?.mode === 'local' ? LOCAL_DOCS : declared && p.docs?.mode === 'project' ? '.' : '';
-    return window.Select.markup('id="ps-docs" data-testid="project-docs"', options, value);
+    return window.Select.markup('id="ps-docs" data-testid="project-docs"', options, docsValue(p));
+  }
+  // the #ps-docs value of the saved setting
+  const docsValue = (p) => (p.docs?.mode === 'repo' ? p.docs.project : p.docs?.mode === 'local' ? LOCAL_DOCS : manifestDeclared(p) && p.docs?.mode === 'project' ? '.' : '');
+  // #290 the push switch for another project's repository; #652 also for the manifest's location (its own documents
+  // folder included), under the team's rule, or once this repository's folder publishes; never for "Local only"
+  function pushOffered(p, value) {
+    if (value === LOCAL_DOCS) return false;
+    if (value && value !== '.') return true;
+    return teamRule(p) || (!value && !!manifestDocs(p)) || p.docs?.push === true;
   }
   // the repository id picked in #ps-docs ('' for this repository or the manifest's)
   const pickedRepo = () => { const v = $('#ps-docs')?.value || ''; return v === '.' || v === LOCAL_DOCS ? '' : v; };
@@ -149,8 +159,9 @@
     return `${row('ps-docs', t('project.settings_docs'), docsSelect(p), { hint: t('project.settings_docs_hint') })}
       <div id="ps-docs-source">${manifestNote(p)}</div>
       <div id="ps-docs-folder-box"${p.docs?.mode === 'local' ? ' class="hidden"' : ''}>${row('ps-docs-folder', t('project.settings_docs_folder'), `<input type="text" id="ps-docs-folder" data-testid="project-docs-folder" value="${esc(p.docs?.folder || '')}" placeholder="${esc(t('project.settings_docs_folder_placeholder'))}" />`, { hint: t('project.settings_docs_folder_hint') })}</div>
-      <div id="ps-docs-push-box"${repo || manifestDocs(p)?.separate ? '' : ' class="hidden"'}>
-        ${check('ps-docs-push', 'docs-push-switch', t('project.settings_docs_push'), t('project.settings_docs_push_hint'), repo && p.docs?.push === true)}
+      <div id="ps-docs-push-box"${pushOffered(p, docsValue(p)) ? '' : ' class="hidden"'}>
+        ${check('ps-docs-push', 'docs-push-switch', t('project.settings_docs_push'), t('project.settings_docs_push_hint'), p.docs?.push === true || (p.docs?.push !== false && teamRule(p)))}
+        ${teamRule(p) ? `<p class="muted small" data-testid="docs-push-team">${esc(t('project.settings_docs_push_team'))}</p>` : ''}
         <p id="ps-docs-push-warning" class="muted small${publicRepo(repo) ? '' : ' hidden'}" data-testid="docs-push-warning">${esc(t('project.settings_docs_push_public'))}</p>
       </div>`;
   }
@@ -159,11 +170,13 @@
   // unknown visibility counts as public, #158)
   const publicRepo = (id) => !!id && !['private', 'internal'].includes((state.projects || []).find((x) => x.id === id)?.repoVisibility?.value);
 
-  // #290: the push switch and its warning follow the repository picked in #ps-docs
+  // #652 the repository's manifest turns publishing on for everybody (docs:location's `team`)
+  const teamRule = (p) => loaded?.id === p.id && loaded.docs?.team === true;
+
+  // #290: the push switch and its warning follow the repository picked in #ps-docs; #652 every place but "Local only"
   function docsPushShown() {
     const repo = pickedRepo();
-    const followsManifest = !($('#ps-docs')?.value) && !!(cur?.p && manifestDocs(cur.p)?.separate);
-    $('#ps-docs-push-box')?.classList.toggle('hidden', !repo && !followsManifest);
+    $('#ps-docs-push-box')?.classList.toggle('hidden', !(cur?.p && pushOffered(cur.p, $('#ps-docs')?.value || '')));
     $('#ps-docs-push-warning')?.classList.toggle('hidden', !publicRepo(repo));
     $('#ps-docs-folder-box')?.classList.toggle('hidden', $('#ps-docs')?.value === LOCAL_DOCS);
   }
@@ -172,14 +185,24 @@
   function docsOf(val) {
     const project = val('#ps-docs');
     const folder = val('#ps-docs-folder');
+    // #652 the person's own choice only where it differs from the manifest's team rule: on (no rule) is push:true,
+    // off over the rule is push:false (off on this computer); following the rule saves nothing
+    const team = !!(cur?.p && teamRule(cur.p));
+    const on = !!$('#ps-docs-push')?.checked;
+    const push = on && !team ? { push: true } : !on && team ? { push: false } : {};
     // #308 "this repository" picked over a manifest: kept as the owner's choice, docs/work included (cleanDocs)
-    if (project === '.') return { mode: 'project', folder: folder || 'docs/work', explicit: true };
+    if (project === '.') return { mode: 'project', folder: folder || 'docs/work', explicit: true, ...push };
     // #304 local only: the workspace's folder, docs/work in it, never pushed
     if (project === LOCAL_DOCS) return { mode: 'local' };
-    if (project) return { mode: 'repo', project, folder: folder || 'docs/work', ...($('#ps-docs-push')?.checked ? { push: true } : {}) };
-    // #308 push turned on for the manifest's documents repository: saved as the owner's own setting
+    if (project) return { mode: 'repo', project, folder: folder || 'docs/work', ...push };
+    // #308 push turned on (or #652 off over the team's rule) for the manifest's location: saved as the owner's own setting
     const fromManifest = cur?.p ? manifestDocs(cur.p) : null;
-    if (fromManifest?.docsProjectId && $('#ps-docs-push')?.checked) return { mode: 'repo', project: fromManifest.docsProjectId, folder: folder || fromManifest.folder, push: true };
+    if (fromManifest && push.push !== undefined) {
+      if (fromManifest.docsProjectId) return { mode: 'repo', project: fromManifest.docsProjectId, folder: folder || fromManifest.folder, ...push };
+      if (fromManifest.mode === 'project') return { mode: 'project', folder: folder || fromManifest.folder || 'docs/work', explicit: true, ...push };
+    }
+    // #652 this repository's own documents folder published (cleanDocs keeps push:true for docs/work too)
+    if (!fromManifest && push.push === true) return { mode: 'project', folder: folder || 'docs/work', ...push };
     return folder && folder !== 'docs/work' ? { mode: 'project', folder } : null;
   }
 

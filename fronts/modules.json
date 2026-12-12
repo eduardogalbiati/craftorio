@@ -1437,9 +1437,11 @@
         "readDocAt",
         "requestEdit",
         "resolveApproval",
+        "resolveDocConflict",
         "runEvents",
         "startRun",
         "stopRun",
+        "syncDocs",
         "undoDocChange"
       ]
     },

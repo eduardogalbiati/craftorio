@@ -51,6 +51,9 @@
 // #329 the review's score coloured by quality above the document, its notes pinned to their sections (counted in the
 // section list, "General": the whole document; docs-review.js, DocsReview); an intent's or a spec's approval gate
 // has no sign-off panel over the document any more (DocsPanels.gateAnswers).
+// #652 the documents live on the remote: opening the screen, a document and every few minutes bring them first (docs:sync),
+// what arrived in one line (#docs-remote-news), an act kept here "Not published" with its reason, the same section
+// changed on both sides over the document (docs-conflict.js, DocsConflict).
 // #328 the drawer's header (×, Esc) and the requests waiting in context (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun). #333 an intent's interview before its draft (docs-interview.js, DocsInterview: its step, gate and bar).
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, openModal, closeModal, showToast, showView, confirmDialog), markdownHtml (artifact-render.js),
@@ -68,7 +71,9 @@
   // #325 section (the chosen section's index), reviewed (the section ids marked reviewed: none is kept yet), #327 answers, drafts, answeredQuestions (docs-decisions.js), #328 drawer, queueEditing (docs-writer.js), events, pastRuns (docs-run.js) }
   // #650 view: the list's tab (items | intents), intents: docs:intents' rows; #182 sort: the Items' order (oldest | date)
   // #319 filter: the cards' filter group (all | you | running | done | stopped)
-  const docs = { projectId: null, items: [], intents: [], view: 'items', sort: 'oldest', filter: 'all', seq: 0, open: null, chat: null, busy: false, early: [] };
+  // #652 news: what the remote brought last (docs:sync's or an act's `arrived`); timer: the sync every few minutes
+  const docs = { projectId: null, items: [], intents: [], view: 'items', sort: 'oldest', filter: 'all', seq: 0, open: null, chat: null, busy: false, early: [], news: [], timer: null };
+  const SYNC_MS = 3 * 60e3;
 
   const projectFolder = () => (state.projects || []).find((p) => p.id === docs.projectId)?.folder || null;
   const projectRepo = () => (state.projects || []).find((p) => p.id === docs.projectId)?.repo || null; // #376 the sign-off's rows
@@ -77,12 +82,53 @@
   // #671 the header's project, also before the app's start has listed the projects
   const currentProjectId = async () => (await (window.CurrentProject?.resolve?.() ?? window.CurrentProject?.get?.())) || null;
 
+  // ---- #652 the remote ----------------------------------------------------------------------------
+  // the documents branch brought (and what waits published) before anything is shown or changed; never throws: no
+  // network keeps the computer's copy, its acts marked Not published
+  async function sync() {
+    if (!docs.projectId || !api.syncDocs) return;
+    const out = await Promise.resolve(api.syncDocs(docs.projectId)).catch(() => null);
+    if (out?.arrived?.length) news(out.arrived);
+  }
+
+  // what arrived, one line each, on the list and over the open document
+  function news(arrived) {
+    docs.news = arrived || [];
+    const line = $('#docs-remote-news');
+    if (line) { line.innerHTML = DocsList.newsHtml(docs.news); line.hidden = !docs.news.length; }
+    renderRemote();
+  }
+
+  // the open document's box: what arrived and, while one of its acts waits, Not published with the reason
+  function renderRemote() {
+    const box = $('#docs-remote-box');
+    if (box && docs.open) box.innerHTML = DocsList.newsHtml(docs.news) + DocsList.unpublishedHtml(docs.open.data?.unpublished);
+  }
+
+  // an act's `publish` (docs:accept, docs:apply-request… without a run): what arrived said, a conflict shown
+  async function published(publish) {
+    if (!publish) return;
+    if (publish.arrived?.length) news(publish.arrived);
+    const o = docs.open;
+    if (publish.status === 'conflict' && o) await DocsConflict.show(docs.projectId, o.item, o.doc, { done: () => reload() });
+  }
+
+  // the sync every few minutes while the screen is shown (one fetch at a time: the channel shares one in flight)
+  function startTimer() {
+    if (docs.timer) return;
+    docs.timer = setInterval(() => {
+      if ($('#view-docs')?.classList.contains('hidden')) { clearInterval(docs.timer); docs.timer = null; return; }
+      if (docs.open) sync().then(() => reload()); else refresh();
+    }, SYNC_MS);
+  }
+
   // ---- the list ---------------------------------------------------------------------------------
   async function refresh() {
     const seq = ++docs.seq;
     docs.projectId = await currentProjectId();
     let [items, intents, location, error] = [[], [], null, '']; // #308 location: docs:location's answer
     if (docs.projectId) {
+      await sync(); // #652 the remote's newest first
       try {
         [items, intents, location] = await Promise.all([api.listDocItems(docs.projectId), api.listDocIntents?.(docs.projectId) ?? [], api.docsLocation?.(docs.projectId) ?? null]);
       } catch (e) { error = errMsg(e); }
@@ -210,6 +256,7 @@
   // runId: the write-doc run in progress on this document (the list's), its waiting gate found again
   async function openDoc(item, doc, runId, { creating = false, projectId = null } = {}) {
     docs.projectId = projectId || (await currentProjectId()) || docs.projectId;
+    await sync(); // #652 the remote's newest before the document is read
     // opened before the list was read (DocsActions); the writer panel drawn in the saved language
     if (!docs.items.length && docs.projectId) docs.items = (await api.listDocItems(docs.projectId).catch(() => [])) || [];
     if (!docs.chat) mountChat();
@@ -232,6 +279,8 @@
     else if (doc === 'plan') await recallIssuesFailed(docs.open); // #568 its card: no run id once the run ended
     if (docs.open) run.load(docs.open); // #328 the run's events so far and the past runs' usual durations
     await reload(); if (docs.open) interview.render(docs.open); // #333 its run's interview, kept while it lasts
+    const opened = docs.open; // #652 the same section changed here and on the remote: its conflict over the document
+    if (opened) await DocsConflict.show(docs.projectId, item, doc, { done: () => reload() });
     requests.pump();
   }
 
@@ -280,7 +329,7 @@
   }
 
   function closeDoc() {
-    requests.leave(docs.open); docs.open = null; run.stop(); interview.clear();
+    requests.leave(docs.open); docs.open = null; run.stop(); interview.clear(); DocsConflict.clear(); // #652 both versions stay until answered
     $('#docs-editor-area').classList.add('hidden');
     $('#docs-list-area').classList.remove('hidden');
     refresh();
@@ -309,7 +358,7 @@
       if (rec.show) { o.reviewVisit = rec.show.visit; showReview(o, rec.show.output); } if (rec.reviewed) { o.reviewedChanges = rec.reviewed; if (rec.show) notes.recall(o); }
       if (!o.original || !language.more(o)) { o.original = false; o.lang = o.data?.translation ? language.preferred() : 'en'; } // #332 no pt-BR text yet: the English one; the preference changed, no original to show
     } catch (e) { editorError(errMsg(e)); }
-    renderEditor();
+    renderEditor(); renderRemote(); // #652 Not published, with the reason
   }
 
   // the changes still in the document, oldest first; the draft is v1, each request the next version
@@ -635,7 +684,7 @@
     try {
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
-      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
+      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
       await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, signoff.feedback(o, choice), o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
@@ -848,6 +897,8 @@
       for (const ev of events) await onRunEvent({ run_id: runId, ...ev });
       if (pastRuns) renderGate();
     },
+    // #652 an act's `publish` from the editor's modules (docs-primary.js, docs-requests.js, docs-decisions.js…)
+    published: (publish) => published(publish),
   };
 
   // #649 "Write a document" on a Discovery card (views/discovery/discovery.js): the writer on a new intent named after the
@@ -888,6 +939,7 @@
             <section id="docs-new-item" class="docs-new-item" data-testid="docs-new-item" data-moment="idea" aria-labelledby="docs-new-heading"></section>
             ${DocsList.listBarHtml(docs.sort)}
             <div id="docs-list-tools" class="docs-list-tools"></div>
+            <div id="docs-remote-news" class="docs-remote-news" data-testid="docs-remote-news" role="status" hidden></div>
             <p id="docs-list-error" class="error small"></p>
             <div id="docs-list" class="docs-list" data-testid="docs-list" role="tabpanel"></div>
             <div id="docs-intents" class="docs-list hidden" data-testid="docs-intents" role="tabpanel"></div>
@@ -936,12 +988,12 @@
     // the menu's Documents entry goes back to the list (with its Items/Intents tabs) from an open document
     fromMenu() {
       if (!docs.open) return;
-      requests.leave(docs.open); docs.open = null; run.stop(); interview.clear();
+      requests.leave(docs.open); docs.open = null; run.stop(); interview.clear(); DocsConflict.clear();
       $('#docs-editor-area').classList.add('hidden');
       $('#docs-list-area').classList.remove('hidden');
       // #568 back on the Items tab: the document just left is a card there, never hidden behind the Intents tab
       docs.view = 'items'; DocsList.applyView('items');
     },
-    show: () => { DocsNewItem.render(); return docs.open ? reload() : refresh(); },
+    show: () => { DocsNewItem.render(); startTimer(); return docs.open ? sync().then(() => reload()) : refresh(); }, // #652 brought first
   });
 })();

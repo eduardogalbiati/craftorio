@@ -19,7 +19,15 @@
 // also read an item's maintain.md (written by the Monitor and the Night watch, areas/docs-maintain.js).
 // #259 where the documents are: the project's docs setting (domains/project/docs-location.js), its own
 // repository's docs/work by default, else another project's repository (craftorio-docs, `intents/`); a run's
-// documents stay where it started (its `docs_folder` / `docs_repo` inputs). Nothing here pushes.
+// documents stay where it started (its `docs_folder` / `docs_repo` inputs).
+// #652 the documents live on the remote when the location publishes (docs-location.js `push`, the person's setting or
+// the manifest's team rule): each act made without a run (docs:create, docs:apply-draft, docs:apply-request, docs:undo,
+// docs:accept) is one commit with the person's own git identity and one push (engine/docs-publish.js), its result
+// gaining `publish: { status: 'pushed' | 'not_published' | 'conflict' | 'off', reason?, arrived? }`; docs:sync brings
+// what the others published (the screen calls it on opening, on a document and every few minutes) and publishes what
+// waits; docs:list's documents and docs:read carry `unpublished: { reason }` while an act waits; docs:conflicts and
+// docs:resolve-conflict (Keep mine / Keep theirs / Join both) answer the same section changed on both sides. A
+// write-doc run publishes when it ends (its local merge, then the same publish).
 // #308 docs:location says where they are and whether the manifest's documents repository is missing (then
 // docs:list and docs:intents are empty, never the product's own docs/work, and writes are refused).
 // #319 docs:list also carries what the Documents card reads (DocModel.itemState): the intent's summary, a live
@@ -40,6 +48,7 @@ const DocModel = require('@craftorio/shared/doc-model');
 const Language = require('@craftorio/shared/language');
 const { docsLocation } = require('@craftorio/engine/domains/project/docs-location');
 const projects = require('@craftorio/engine/domains/project');
+const publisher = require('@craftorio/engine/engine/docs-publish'); // #652
 const { contentLanguage } = require('@craftorio/engine/engine/repository-language');
 const releases = require('@craftorio/engine/domains/releases');
 const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
@@ -98,6 +107,34 @@ module.exports = (ctx) => {
     const r = liveRun(runId);
     return r ? runDocsFolder(r) : location(projectId).folder;
   };
+  // #652 the location whose documents are published (no run: a run's worktree publishes when the run ends), else null
+  const publishing = (projectId) => {
+    const loc = location(projectId);
+    return loc.missing || !loc.push || !loc.repo ? null : loc;
+  };
+  const publishOpts = (loc) => ({ folder: loc.folder, own: !loc.separate });
+  // #652 who published what: the item's title as docs:list gives it
+  const titled = (loc, arrived) => {
+    if (!arrived?.length) return [];
+    let titles = new Map();
+    try { titles = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, it.title])); } catch { /* none */ }
+    return arrived.map((a) => ({ ...a, title: titles.get(a.item) || DocModel.itemLabel(a.item) }));
+  };
+  // #652 an act's result with its publish (the act committed in the documents' repository, without a run); only a
+  // publish waits on git, so an act with publishing off (or in a run's worktree) still answers at once
+  function published(projectId, runId, result) {
+    if (runId) return result;
+    const loc = location(projectId);
+    if (loc.missing) return result;
+    if (!loc.push) return { ...result, publish: { status: 'off' } };
+    return publisher.publishAct(loc.repo, publishOpts(loc))
+      .then((publish) => ({ ...result, publish: { ...publish, arrived: titled(loc, publish.arrived) } }));
+  }
+  // #652 the acts waiting to be published, by `<item>|<doc>`
+  const unpublishedOf = (loc) => {
+    if (!loc || loc.missing || !loc.push || !loc.repo) return new Map();
+    return new Map(publisher.pending(loc.repo).map((p) => [`${p.item}|${p.doc}`, { reason: String(p.reason || '') }]));
+  };
   const savedBase = (runId) => {
     try { return JSON.parse(fs.readFileSync(path.join(runDir(runId), BASE_FILE), 'utf8')); } catch { return null; }
   };
@@ -124,7 +161,9 @@ module.exports = (ctx) => {
   function listWithRuns(projectId) {
     const loc = location(projectId);
     if (loc.missing) return []; // #308 never the product's own docs/work
-    const items = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, it]));
+    const waiting = unpublishedOf(loc); // #652
+    const marked = (it) => (waiting.size ? { ...it, docs: (it.docs || []).map((d) => (waiting.has(`${it.item}|${d.doc}`) ? { ...d, unpublished: waiting.get(`${it.item}|${d.doc}`) } : d)) } : it);
+    const items = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, marked(it)]));
     for (const run of docRuns(projectId)) {
       const there = run.dir ? docs.listItems(run.dir, { folder: run.folder }).find((it) => it.item === run.item) : null;
       const date = DocModel.itemDate(run.item);
@@ -231,7 +270,17 @@ module.exports = (ctx) => {
       if (ev.type === 'step.started' && !savedBase(r.runId)) prepareRun(r);
       else if (ev.type === 'step.finished' && ev.step_id === 'draft' && typeof ev.output?.source_text === 'string') writeDraft(r, ev.output);
       else if (ev.type === 'step.finished' && ev.step_id === 'review' && ev.output && !ev.error) writeReview(r, ev);
+      else if (ev.type === 'workflow.finished') publishRun(r);
     } catch (e) { console.error('Documents:', e.message); }
+  }
+  // #652 a write-doc run publishes when it ends: its branch merged into the local base, the base's acts go to the
+  // remote (a conflict waits on the Documents screen's conflict screen, like an act's)
+  function publishRun(r) {
+    const loc = r.projectId ? publishing(r.projectId) : null;
+    if (!loc || process.env.CRAFTORIO_SIMULATION_ONLY === '1') return;
+    publisher.publishAct(loc.repo, publishOpts(loc)).then((p) => {
+      if (p.status !== 'pushed') console.error(`Documents: ${r.inputs.item} not published: ${p.reason}`);
+    }, (e) => console.error('Documents:', e.message));
   }
   ctx.events?.on?.('run:event', onRunEvent);
 
@@ -278,7 +327,11 @@ module.exports = (ctx) => {
       method: 'readDoc',
       params: ['projectId', 'item', 'doc', 'runId'],
       schema: { params: onDoc(), result: OBJECT },
-      fn: ({ projectId, item, doc, runId }) => docs.readDoc(dirOf(projectId, runId), { item, doc, folder: folderOf(projectId, runId) }),
+      fn: ({ projectId, item, doc, runId }) => {
+        const read = docs.readDoc(dirOf(projectId, runId), { item, doc, folder: folderOf(projectId, runId) });
+        const waits = runId ? null : unpublishedOf(location(projectId)).get(`${read.item}|${doc}`); // #652
+        return waits ? { ...read, unpublished: waits } : read;
+      },
     },
     // a new document from the playbook's skeleton (a new item: its intent), one commit
     {
@@ -289,7 +342,7 @@ module.exports = (ctx) => {
       fn: ({ projectId, item, doc, title, runId }) => {
         const dir = dirOf(projectId, runId);
         const folder = folderOf(projectId, runId);
-        return docs.createDoc(dir, { item, doc, title: title || item, folder, ...newDocShape(projectFolderOf(projectId), dir, { item, doc, folder }) });
+        return published(projectId, runId, docs.createDoc(dir, { item, doc, title: title || item, folder, ...newDocShape(projectFolderOf(projectId), dir, { item, doc, folder }) }));
       },
     },
     // the writer's whole draft, written only when it passes the machine lint
@@ -298,7 +351,7 @@ module.exports = (ctx) => {
       method: 'applyDocDraft',
       params: ['projectId', 'item', 'doc', 'source', 'translation', 'runId'],
       schema: { params: onDoc({ source: STRING, translation: nullable(STRING) }, ['source']), result: OBJECT },
-      fn: ({ projectId, item, doc, source, translation, runId }) => docs.applyDraft(dirOf(projectId, runId), { item, doc, source, translation, folder: folderOf(projectId, runId) }),
+      fn: ({ projectId, item, doc, source, translation, runId }) => published(projectId, runId, docs.applyDraft(dirOf(projectId, runId), { item, doc, source, translation, folder: folderOf(projectId, runId) })),
     },
     // one request: the lines swapped in the source and its translation, one commit
     {
@@ -306,7 +359,7 @@ module.exports = (ctx) => {
       method: 'applyDocRequest',
       params: ['projectId', 'item', 'doc', 'messageId', 'request', 'source', 'translation', 'runId'],
       schema: { params: onDoc({ messageId: text(200), request: nullable(STRING), source: SWAP, translation: nullable(SWAP) }, ['messageId', 'source']), result: OBJECT },
-      fn: ({ projectId, item, doc, messageId, request, source, translation, runId }) => docs.applyRequest(dirOf(projectId, runId), { item, doc, messageId, request, source, translation, folder: folderOf(projectId, runId) }),
+      fn: ({ projectId, item, doc, messageId, request, source, translation, runId }) => published(projectId, runId, docs.applyRequest(dirOf(projectId, runId), { item, doc, messageId, request, source, translation, folder: folderOf(projectId, runId) })),
     },
     // the changes by request, newest last; `base` the commit the run started from (the run's own by default)
     {
@@ -330,7 +383,7 @@ module.exports = (ctx) => {
       method: 'undoDocChange',
       params: ['projectId', 'commit', 'runId'],
       schema: { params: args({ projectId: PROJECT_ID, commit: SHA, runId: RUN }, ['projectId', 'commit']), result: OBJECT },
-      fn: ({ projectId, commit, runId }) => docs.undoChange(dirOf(projectId, runId), { commit }),
+      fn: ({ projectId, commit, runId }) => published(projectId, runId, docs.undoChange(dirOf(projectId, runId), { commit })),
     },
     // the reviewer saw this change: it leaves the run's unreviewed queue
     {
@@ -357,7 +410,50 @@ module.exports = (ctx) => {
       // the approver: the repository's git identity, else the person at this machine
       fn: ({ projectId, item, doc, runId }) => {
         const dir = dirOf(projectId, runId);
-        return docs.acceptDoc(dir, { item, doc, approver: gitName(dir) || owner(), folder: folderOf(projectId, runId) });
+        return published(projectId, runId, docs.acceptDoc(dir, { item, doc, approver: gitName(dir) || owner(), folder: folderOf(projectId, runId) }));
+      },
+    },
+    // #652 what the others published, brought (fetched, the copy moved forward) and the acts waiting published: the
+    // screen calls it on opening, on a document and every few minutes; one fetch at a time per repository, no agent;
+    // never throws (error: why the remote did not answer)
+    {
+      channel: 'docs:sync',
+      method: 'syncDocs',
+      params: ['projectId'],
+      schema: { params: args({ projectId: PROJECT_ID }, ['projectId']), result: OBJECT },
+      fn: async ({ projectId }) => {
+        const loc = publishing(projectId);
+        if (!loc) return { arrived: [], published: [], off: true };
+        const synced = await publisher.syncDocs(loc.repo, publishOpts(loc));
+        return { ...synced, arrived: titled(loc, synced.arrived) };
+      },
+    },
+    // #652 the sections changed on both sides, one entry each: { item, doc, section, mine: { text }, theirs: { text,
+    // author, at } }, kept in the copy until answered
+    {
+      channel: 'docs:conflicts',
+      method: 'listDocConflicts',
+      params: ['projectId'],
+      schema: { params: args({ projectId: PROJECT_ID }, ['projectId']), result: listOf(OBJECT) },
+      fn: ({ projectId }) => {
+        const loc = publishing(projectId);
+        return loc ? publisher.conflicts(loc.repo).map(({ item, doc, section, mine, theirs }) => ({ item, doc, section, mine, theirs })) : [];
+      },
+    },
+    // #652 the answer to one conflict: mine (the person's version on top of the other), theirs (the person's change
+    // dropped), join (`text`, the section the writer proposed and the person approved); never forced
+    {
+      channel: 'docs:resolve-conflict',
+      method: 'resolveDocConflict',
+      params: ['projectId', 'item', 'doc', 'section', 'choice', 'text'],
+      schema: { params: args({ projectId: PROJECT_ID, item: ITEM, doc: DOC, section: text(200), choice: text(10), text: nullable(STRING) }, ['projectId', 'item', 'doc', 'section', 'choice']), result: OBJECT },
+      fn: async ({ projectId, item, doc, section, choice, text: joined }) => {
+        const loc = publishing(projectId);
+        if (!loc) throw clientError('The documents of this project are not published: there is no conflict to answer.');
+        if (!['mine', 'theirs', 'join'].includes(choice)) throw clientError(`Not an answer: ${choice} (mine, theirs, join).`);
+        if (choice === 'join' && !String(joined || '').trim()) throw clientError('Join both needs the joined section.');
+        const out = await publisher.resolveConflict(loc.repo, { ...publishOpts(loc), item, doc, section, choice, text: joined ?? null });
+        return { ...out, publish: { ...out.publish, arrived: titled(loc, out.publish.arrived) } };
       },
     },
   ];

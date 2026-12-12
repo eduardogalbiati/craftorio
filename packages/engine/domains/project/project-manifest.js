@@ -273,26 +273,29 @@ function cleanDocsFolder(v) {
   return parts.some((p) => !p || p === '.' || p === '..' || p.toLowerCase() === '.git') ? null : folder;
 }
 
-// #308: the optional `docs: { repo?, folder? }`, where the project's documents live -> { repo, folder } or null
-// (absent, or refused with an error naming docs)
+// #308: the optional `docs: { repo?, folder?, push? }`, where the project's documents live -> { repo, folder, push }
+// or null (absent, or refused with an error naming docs). #652 `push: true`: the team's rule, every act of the
+// Documents screen published at once for everybody (a person can still turn it off on their computer).
 function parseDocs(doc, errors) {
   const d = doc.docs;
   if (d == null) return null;
-  const shape = `${MANIFEST_FILE}: docs is { repo?: <owner>/<name> or a git URL, folder: <folder of that repository> }`;
+  const shape = `${MANIFEST_FILE}: docs is { repo?: <owner>/<name> or a git URL, folder: <folder of that repository>, push?: true | false }`;
   if (typeof d !== 'object' || Array.isArray(d)) { errors.push(`${shape}.`); return null; }
   const folder = d.folder == null ? DOCS_FOLDER : cleanDocsFolder(repoFolder(d.folder));
   if (!folder) { errors.push(`${shape}: folder "${d.folder}" must be a relative folder inside the repository.`); return null; }
   const repo = d.repo == null ? null : docsRepo(d.repo);
   if (d.repo != null && !repo) { errors.push(`${shape}: repo "${d.repo}" is neither <owner>/<name> nor a git URL.`); return null; }
+  if (d.push != null && typeof d.push !== 'boolean') errors.push(`${shape}: push "${d.push}" is neither true nor false.`);
+  const push = d.push === true;
   // #580 `translation`: the language tag of the copy each document keeps (work-item.js docsTranslation); none by
   // default; a tag the documents flow does not keep a copy in is refused like any other value
-  if (d.translation == null) return { repo, folder };
+  if (d.translation == null) return { repo, folder, push };
   const translation = languageTag(d.translation);
   if (!translation || Language.repositoryCode(translation) !== DOCS_TRANSLATION) {
     errors.push(`${MANIFEST_FILE}: docs.translation "${d.translation}" is not a language the documents keep a copy in (${DOCS_TRANSLATION}).`);
-    return { repo, folder };
+    return { repo, folder, push };
   }
-  return { repo, folder, translation: DOCS_TRANSLATION };
+  return { repo, folder, push, translation: DOCS_TRANSLATION };
 }
 
 // #46: one product -> { id, folder, tag_prefix, version_command, paths } or the reasons it is refused
@@ -419,7 +422,7 @@ function parseBranches(doc, errors) {
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();

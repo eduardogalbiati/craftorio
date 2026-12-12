@@ -422,6 +422,7 @@
         const text = keepDecisions(out.source_text, md.split('\n').slice(lines.start - 1, lines.end), lines.start, list, b);
         const done = await api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, subject(list, answers), { lines, text },
           tr && typeof out.translation_text === 'string' ? { lines: tr, text: out.translation_text } : null, o.runId);
+        g.DocsActions?.published?.(done?.publish); // #652 the answer published: what arrived, a conflict
         o.messages = [...o.messages, { role: 'agent', text: out.reply || turn.text || '', ts: new Date().toISOString() }];
         o.answeredQuestions = [...(o.answeredQuestions || []), { items, commit: done?.commit || null }];
         gone();

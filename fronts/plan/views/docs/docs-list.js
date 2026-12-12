@@ -183,6 +183,15 @@
     ? `<button type="button" class="btn sm ghost" data-testid="docs-open-maintain" data-docs-open="maintain" data-item="${esc(it.item)}" title="${esc(t('docs.open_maintain_help'))}">${t('docs.step_maintain')}</button>`
     : '');
 
+  // #652 an act kept on this computer (no network, the remote refused it): "Not published" and the reason, on the card
+  // and on the document; published by the next sync
+  const unpublishedHtml = (u) => (u
+    ? `<span class="badge warn docs-unpublished" data-testid="docs-unpublished" role="status" title="${esc(t('docs.not_published_help'))}">${esc(t('docs.not_published', { reason: u.reason || '' }))}</span>`
+    : '');
+
+  // #652 what the remote brought (docs:sync's or an act's `arrived`), one line each: "Ana published the spec of Export runs"
+  const newsHtml = (arrived) => (arrived || []).map((a) => `<p class="docs-remote-line small">${esc(t('docs.remote_published', { author: a.author || '', doc: a.doc || '', title: a.title || itemLabel(a.item || '') }))}</p>`).join('');
+
   function cardHtml(it, project) {
     const s = window.DocModel.itemState(it);
     const tone = s.state === 'failed' ? ' failed' : s.waitsForOwner ? ' waits' : '';
@@ -205,6 +214,7 @@
           ${issueLink(it, project)}
           ${isDone(it) ? `<span class="badge docs-done" data-testid="docs-item-done">${t('docs.item_done')}</span>` : ''}
           ${maintainHtml(it)}
+          ${unpublishedHtml((it.docs || []).find((d) => d.unpublished)?.unpublished)}
           <div class="row docs-item-actions">${actionsHtml(it, s)}</div>
         </div>
       </article>`;
@@ -368,6 +378,7 @@
     legendHtml,
     listBarHtml,
     missingRepoHtml,
+    newsHtml,
     repoName,
     runOf,
     signedOff,
@@ -377,5 +388,6 @@
     stepOfDoc,
     tabsHtml,
     trackHtml,
+    unpublishedHtml,
   };
 })();
