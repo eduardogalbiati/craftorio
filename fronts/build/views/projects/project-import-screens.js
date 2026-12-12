@@ -165,7 +165,7 @@
       if (turn?.status !== 'done') return '';
       // a cost the CLI did not tell is none, never $0.00
       const usd = turn.costUsd == null ? NaN : Number(turn.costUsd);
-      const cost = Number.isFinite(usd) ? (window.I18n?.formatCost?.(usd) ?? `$${usd.toFixed(2)}`) : t('project_import.value_none');
+      const cost = Number.isFinite(usd) ? window.I18n.formatCost(usd) : t('project_import.value_none');
       return `<p class="muted small" data-testid="import-docs-turn">${esc(t('project_import.docs_turn', { cost }))}</p>`;
     }
 
