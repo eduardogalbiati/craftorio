@@ -224,6 +224,82 @@ test('#652 the product\'s own repository: the documents folder\'s commit is publ
   );
 });
 
+// ---- an act made on another branch, then the copy back on the documents branch ----
+// Nothing a person did stays only on their computer without being said: back on the documents branch, the next sync
+// either publishes the act or keeps the document marked Not published with a reason; never the mark gone while the act
+// is not on the remote.
+
+test('#652 an act made on another branch, then back on the documents branch and synced: published, or still marked Not published', async (t) => {
+  const tm = team(t);
+  const { ana } = tm.people;
+  const ON_BRANCH = '**R1. List.** Ana, on a branch: the last runs.';
+  ana.git('switch', '-q', '-c', 'feature');
+  const out = await ana.call('docs:apply-request', request(tm, tm.LINES.r1, ON_BRANCH, 'msg-1'));
+  assert.equal(out.publish?.status, 'not_published', JSON.stringify(out.publish));
+  ana.git('switch', '-q', 'main');
+  const synced = await ana.call('docs:sync', { projectId: 'app' });
+  const onRemote = tm.originShow(tm.specFile).includes(ON_BRANCH);
+  const read = await ana.call('docs:read', { projectId: 'app', item: tm.ITEM, doc: 'spec', runId: null });
+  const listed = (await ana.call('docs:list', { projectId: 'app' })).find((it) => it.item === tm.ITEM).docs.find((d) => d.doc === 'spec');
+  const marked = [typeof read.unpublished?.reason === 'string' && read.unpublished.reason.length > 0, typeof listed.unpublished?.reason === 'string' && listed.unpublished.reason.length > 0];
+  assert.equal(
+    onRemote || marked.every(Boolean), true,
+    `the act is not on the remote and the document is no longer marked Not published (read: ${JSON.stringify(read.unpublished ?? null)}, list: ${JSON.stringify(listed.unpublished ?? null)}, sync: ${JSON.stringify(synced)})`,
+  );
+});
+
+// the spec's Not published marks, on the document and on the list (null when none)
+async function marksOf(tm, p) {
+  const read = await p.call('docs:read', { projectId: 'app', item: tm.ITEM, doc: 'spec', runId: null });
+  const listed = (await p.call('docs:list', { projectId: 'app' })).find((it) => it.item === tm.ITEM).docs.find((d) => d.doc === 'spec');
+  return { read: read.unpublished ?? null, list: listed.unpublished ?? null };
+}
+
+test('#652 an act made on another branch whose content reached the documents branch in another commit (a squash): no longer marked Not published', async (t) => {
+  const tm = team(t);
+  const { ana, bruno } = tm.people;
+  const ON_BRANCH = '**R1. List.** Ana, on a branch: the last runs.';
+  ana.git('switch', '-q', '-c', 'feature');
+  const out = await ana.call('docs:apply-request', request(tm, tm.LINES.r1, ON_BRANCH, 'msg-1'));
+  assert.equal(out.publish?.status, 'not_published', JSON.stringify(out.publish));
+  const actSha = ana.git('rev-parse', 'HEAD');
+  // the branch squashed into main elsewhere: the same file content, a new commit, pushed
+  bruno.write(tm.specFile, ana.read(tm.specFile));
+  bruno.git('commit', '-q', '-am', `docs(${tm.ITEM}): squash of feature`);
+  bruno.git('push', '-q', 'origin', 'main');
+  ana.git('switch', '-q', 'main');
+  const synced = await ana.call('docs:sync', { projectId: 'app' });
+  const marks = await marksOf(tm, ana);
+  assert.deepEqual(
+    [tm.originShow(tm.specFile).includes(ON_BRANCH), tm.originHas(actSha), marks.read, marks.list],
+    [true, false, null, null],
+    `sync: ${JSON.stringify(synced)}`,
+  );
+});
+
+test('#652 own repository, an act made on another branch merged locally into the documents branch, then synced: published, or still marked Not published; never product code', async (t) => {
+  const tm = team(t, { own: true });
+  const { ana } = tm.people;
+  const ON_BRANCH = '**R1. List.** Ana, on a branch: the last runs.';
+  ana.git('switch', '-q', '-c', 'feature');
+  ana.write('src/app.js', 'module.exports = 2;\n');
+  ana.git('commit', '-q', '-am', 'feat: product code not to publish');
+  const productSha = ana.git('rev-parse', 'HEAD');
+  const out = await ana.call('docs:apply-request', request(tm, tm.LINES.r1, ON_BRANCH, 'msg-1'));
+  assert.equal(out.publish?.status, 'not_published', JSON.stringify(out.publish));
+  ana.git('switch', '-q', 'main');
+  ana.git('merge', '-q', '--no-ff', '-m', 'merge feature', 'feature');
+  const synced = await ana.call('docs:sync', { projectId: 'app' });
+  const onRemote = tm.originShow(tm.specFile).includes(ON_BRANCH);
+  const marks = await marksOf(tm, ana);
+  const marked = [marks.read, marks.list].every((m) => typeof m?.reason === 'string' && m.reason.length > 0);
+  assert.equal(
+    onRemote || marked, true,
+    `the act is not on the remote and the document is no longer marked Not published (${JSON.stringify(marks)}, sync: ${JSON.stringify(synced)})`,
+  );
+  assert.deepEqual([tm.originShow('src/app.js'), tm.originHas(productSha)], ['module.exports = 1;', false], 'product code never published');
+});
+
 // ---- a run's document (channels/docs.js publishRun, on the run's `workflow.finished`) ----
 // No real run: the run's branch is made in Ana's copy and merged into her local main (what the run's merge: local step
 // does), then the run ends through the app's `run:event` (ctx.events) with the run in ctx.active. publishRun is only git;

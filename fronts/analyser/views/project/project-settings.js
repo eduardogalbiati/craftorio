@@ -159,11 +159,16 @@
     return `${row('ps-docs', t('project.settings_docs'), docsSelect(p), { hint: t('project.settings_docs_hint') })}
       <div id="ps-docs-source">${manifestNote(p)}</div>
       <div id="ps-docs-folder-box"${p.docs?.mode === 'local' ? ' class="hidden"' : ''}>${row('ps-docs-folder', t('project.settings_docs_folder'), `<input type="text" id="ps-docs-folder" data-testid="project-docs-folder" value="${esc(p.docs?.folder || '')}" placeholder="${esc(t('project.settings_docs_folder_placeholder'))}" />`, { hint: t('project.settings_docs_folder_hint') })}</div>
-      <div id="ps-docs-push-box"${pushOffered(p, docsValue(p)) ? '' : ' class="hidden"'}>
+      <div id="ps-docs-push-box"${pushOffered(p, docsValue(p)) ? '' : ' class="hidden"'}>${pushControls(p, repo)}</div>`;
+  }
+  // the push switch, the team rule's line and the public repository's warning; drawn again once docs:location is read
+  // (#652: the team rule comes with it, after the first draw)
+  function pushControls(p, repo) {
+    return `
         ${check('ps-docs-push', 'docs-push-switch', t('project.settings_docs_push'), t('project.settings_docs_push_hint'), p.docs?.push === true || (p.docs?.push !== false && teamRule(p)))}
         ${teamRule(p) ? `<p class="muted small" data-testid="docs-push-team">${esc(t('project.settings_docs_push_team'))}</p>` : ''}
         <p id="ps-docs-push-warning" class="muted small${publicRepo(repo) ? '' : ' hidden'}" data-testid="docs-push-warning">${esc(t('project.settings_docs_push_public'))}</p>
-      </div>`;
+      `;
   }
 
   // #290: the documents project's repository may be public: its record says neither private nor internal (an
@@ -758,6 +763,9 @@
         const next = $('#ps-docs');
         if (picked && next && Array.from(next.options || []).some((o) => o.value === picked)) next.value = picked;
       }
+      // #652 the switch follows the manifest's team rule, unless the person already changed a field
+      const push = $('#ps-docs-push-box');
+      if (push && !cur.dirty) push.innerHTML = pushControls(cur.p, pickedRepo());
       docsPushShown();
     }
   }

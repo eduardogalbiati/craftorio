@@ -3,7 +3,7 @@
 // #652 Documents screen (views/docs/docs.js): the same `##` section of a document changed here and on the remote
 // (docs:conflicts, packages/engine/engine/docs-publish.js). show() draws, over the open document (#docs-conflict-box),
 // one section at a time ("1 of N"): "Your version" and "<name>'s version, published <n> min ago" side by side, why it
-// reaches the person (a product decision two people answered in different ways) and three answers, delegated from
+// reaches the person (a product decision two people answered differently) and three answers, delegated from
 // #docs-conflict: Keep mine, Keep theirs, Join both (the writer proposes one text with both ideas, docs:propose-join,
 // with its turn's cost; the channel gives both versions one after the other and `error` when the turn fails; shown
 // for editing and approval first, then
@@ -90,10 +90,24 @@
     conflict.busy = true; conflict.error = '';
     render();
     try {
-      await api.resolveDocConflict(conflict.projectId, c.item, c.doc, c.section, choice, ...(text == null ? [] : [text]));
+      const out = await api.resolveDocConflict(conflict.projectId, c.item, c.doc, c.section, choice, ...(text == null ? [] : [text]));
+      conflict.joining = null;
+      if (out?.publish?.status === 'conflict') {
+        // still a conflict: another section of the document waits (the answer is kept, the next one shows), or the
+        // remote changed this section again before the answer was published (asked again, with the newest versions)
+        await show(conflict.projectId, conflict.item, conflict.doc, { done: conflict.done });
+        conflict.busy = false;
+        if (!conflict.list.length) { render(); await conflict.done(); return; }
+        const again = conflict.list.findIndex((x) => x.section === c.section);
+        if (again >= 0) {
+          conflict.at = again;
+          conflict.error = t('docs.conflict_changed_again', { section: c.section });
+        }
+        render();
+        return;
+      }
       conflict.list.splice(conflict.at, 1);
       conflict.at = Math.min(conflict.at, Math.max(0, conflict.list.length - 1));
-      conflict.joining = null;
     } catch (e) { conflict.error = errMsg(e); }
     conflict.busy = false;
     render();

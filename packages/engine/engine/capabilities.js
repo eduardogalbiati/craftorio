@@ -291,6 +291,14 @@ function dedupeFlags(args, already = []) {
   });
 }
 
+// A read-only one-shot turn outside a run (the mockup designer, the Documents' Join both #652): Claude's own tool
+// flags (`claude`), another CLI its read-only capability flags; `extra` after them, the provider's own args deduped.
+function readOnlyTurnArgs(provider, { claude = false, extra = [] } = {}) {
+  const readOnlyFlags = claude ? ['--tools', 'Read,Glob,Grep', '--allowedTools', 'Read Glob Grep'] : [];
+  const caps = claude ? null : normalize({ tools: ['read'], web: false });
+  return dedupeFlags([...providerArgs(provider.type, { caps, isolated: true }).args, ...readOnlyFlags, ...extra], provider.args || []);
+}
+
 // One line for the Workflows screen and the run log. With the provider type (the run log), it
 // also says which tool offers the sub-agents, so a log shows whether the agent could start one.
 function describe(caps, type) {
@@ -317,6 +325,7 @@ module.exports = {
   platformsOf,
   providerArgs,
   READ_UTILITIES,
+  readOnlyTurnArgs,
   RUN_DIRS,
   runDirs,
   validate,

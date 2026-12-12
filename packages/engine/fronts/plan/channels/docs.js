@@ -103,6 +103,8 @@ module.exports = (ctx) => {
   const isDocRun = (r) => r?.wf?.metadata?.name === WORKFLOW;
   // a run's worktree, else the documents' repository folder
   const dirOf = (projectId, runId) => liveRun(runId)?.worktree?.workDir || repo(projectId);
+  // #652 the act lands in a run's worktree (published when the run ends), not in the documents' repository
+  const inWorktree = (runId) => !!liveRun(runId)?.worktree?.workDir;
   const runFolderOf = (r) => r.worktree?.workDir || r.inputs?.docs_repo || r.inputs?.project_path || null;
   // #259 the documents folder: a run's own (where it started), else the project's
   const runDocsFolder = (r) => r?.inputs?.docs_folder || DOCS_FOLDER;
@@ -123,10 +125,11 @@ module.exports = (ctx) => {
     try { titles = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, it.title])); } catch { /* none */ }
     return arrived.map((a) => ({ ...a, title: titles.get(a.item) || DocModel.itemLabel(a.item) }));
   };
-  // #652 an act's result with its publish (the act committed in the documents' repository, without a run); only a
-  // publish waits on git, so an act with publishing off (or in a run's worktree) still answers at once
+  // #652 an act's result with its publish (the act committed in the documents' repository, dirOf: no run, or a run
+  // without a worktree); only a publish waits on git, so an act with publishing off (or in a run's worktree, published
+  // when the run ends) still answers at once
   function published(projectId, runId, result) {
-    if (runId) return result;
+    if (inWorktree(runId)) return result;
     const loc = location(projectId);
     if (loc.missing) return result;
     if (!loc.push) return { ...result, publish: { status: 'off' } };
@@ -349,7 +352,7 @@ module.exports = (ctx) => {
       schema: { params: onDoc(), result: OBJECT },
       fn: ({ projectId, item, doc, runId }) => {
         const read = docs.readDoc(dirOf(projectId, runId), { item, doc, folder: folderOf(projectId, runId) });
-        const waits = runId ? null : unpublishedOf(location(projectId)).get(`${read.item}|${doc}`); // #652
+        const waits = inWorktree(runId) ? null : unpublishedOf(location(projectId)).get(`${read.item}|${doc}`); // #652
         return waits ? { ...read, unpublished: waits } : read;
       },
     },
