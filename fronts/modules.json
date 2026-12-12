@@ -1433,6 +1433,7 @@
         "markDocReviewed",
         "placePlanOnRoadmap",
         "planSignoff",
+        "proposeDocJoin",
         "readDoc",
         "readDocAt",
         "requestEdit",

@@ -73,7 +73,6 @@
   // #319 filter: the cards' filter group (all | you | running | done | stopped)
   // #652 news: what the remote brought last (docs:sync's or an act's `arrived`); timer: the sync every few minutes
   const docs = { projectId: null, items: [], intents: [], view: 'items', sort: 'oldest', filter: 'all', seq: 0, open: null, chat: null, busy: false, early: [], news: [], timer: null };
-  const SYNC_MS = 3 * 60e3;
 
   const projectFolder = () => (state.projects || []).find((p) => p.id === docs.projectId)?.folder || null;
   const projectRepo = () => (state.projects || []).find((p) => p.id === docs.projectId)?.repo || null; // #376 the sign-off's rows
@@ -82,45 +81,8 @@
   // #671 the header's project, also before the app's start has listed the projects
   const currentProjectId = async () => (await (window.CurrentProject?.resolve?.() ?? window.CurrentProject?.get?.())) || null;
 
-  // ---- #652 the remote ----------------------------------------------------------------------------
-  // the documents branch brought (and what waits published) before anything is shown or changed; never throws: no
-  // network keeps the computer's copy, its acts marked Not published
-  async function sync() {
-    if (!docs.projectId || !api.syncDocs) return;
-    const out = await Promise.resolve(api.syncDocs(docs.projectId)).catch(() => null);
-    if (out?.arrived?.length) news(out.arrived);
-  }
-
-  // what arrived, one line each, on the list and over the open document
-  function news(arrived) {
-    docs.news = arrived || [];
-    const line = $('#docs-remote-news');
-    if (line) { line.innerHTML = DocsList.newsHtml(docs.news); line.hidden = !docs.news.length; }
-    renderRemote();
-  }
-
-  // the open document's box: what arrived and, while one of its acts waits, Not published with the reason
-  function renderRemote() {
-    const box = $('#docs-remote-box');
-    if (box && docs.open) box.innerHTML = DocsList.newsHtml(docs.news) + DocsList.unpublishedHtml(docs.open.data?.unpublished);
-  }
-
-  // an act's `publish` (docs:accept, docs:apply-request… without a run): what arrived said, a conflict shown
-  async function published(publish) {
-    if (!publish) return;
-    if (publish.arrived?.length) news(publish.arrived);
-    const o = docs.open;
-    if (publish.status === 'conflict' && o) await DocsConflict.show(docs.projectId, o.item, o.doc, { done: () => reload() });
-  }
-
-  // the sync every few minutes while the screen is shown (one fetch at a time: the channel shares one in flight)
-  function startTimer() {
-    if (docs.timer) return;
-    docs.timer = setInterval(() => {
-      if ($('#view-docs')?.classList.contains('hidden')) { clearInterval(docs.timer); docs.timer = null; return; }
-      if (docs.open) sync().then(() => reload()); else refresh();
-    }, SYNC_MS);
-  }
+  // #652 the remote: brought first, what arrived, Not published, the timer (docs-remote.js, DocsRemote)
+  const { published, renderRemote, startTimer, sync } = window.DocsRemote.create({ docs, reload: () => reload(), refresh: () => refresh() });
 
   // ---- the list ---------------------------------------------------------------------------------
   async function refresh() {

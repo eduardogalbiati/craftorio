@@ -9,10 +9,13 @@
 //   own false: a separate documents repository (the records: 'app' with docs { mode: 'repo', project: 'docs',
 //   folder: 'intents', push: true }, 'docs' the copy); own true: the product's own repository, its documents in
 //   docs/work (the record: 'app' with docs { mode: 'project', folder: 'docs/work', push: true }), with product code
-//   in src/app.js.
-// - a person: { name, email, dir, projectsDir, git(...args), read(rel), write(rel, text), call(channel, params),
-//   reopen() } — call() awaits the channel's fn (a channel missing fails the test naming it); reopen() makes a
-//   fresh set of channels (the app opened again), keeping the copy and the workspace.
+//   in src/app.js. translated true: the spec keeps its pt-BR translation (spec.pt-BR.md, the same lines, the
+//   sections ## Problema and ## Requisitos; ptFile its path).
+// - a person: { name, email, dir, projectsDir, active, events, git(...args), read(rel), write(rel, text),
+//   call(channel, params), reopen() } — call() awaits the channel's fn (a channel missing fails the test naming it);
+//   reopen() makes a fresh set of channels (the app opened again), keeping the copy and the workspace; active (the
+//   app's live runs, a Map) and events (an EventEmitter, `run:event`) let a test end a write-doc run without one.
+// - request(team, line, text, messageId, pt?): docs:apply-request's params, `pt` the translation's same line's text.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -20,6 +23,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { EventEmitter } = require('events');
 
 const ITEM = '2026-12-01-export-runs';
 const OTHER = '2026-12-02-import-runs';
@@ -47,12 +51,26 @@ const INTENT = `${fm({ item: OTHER, stage: 'intent', status: 'draft', date: '202
 Runs come from elsewhere.
 `;
 const LINES = { problem: 12, r1: 16, r2: 18 };
+// the spec's pt-BR translation (team(t, { translated: true })): the same lines as SPEC, its sections named in Portuguese
+const SPEC_PT = `${fm({ item: ITEM, stage: 'design', status: 'draft', date: '2026-12-01' })}
+# Spec: Exportar execuções
+
+## Problema
+
+As pessoas não conseguem levar as execuções para outro lugar.
+
+## Requisitos
+
+**R1. Lista.** A tela lista as execuções.
+
+**R2. Formato.** O arquivo é JSON.
+`;
 
 function gitEnv(cfg) {
   return { ...process.env, GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_NOSYSTEM: '1' };
 }
 
-function team(t, { own = false } = {}) {
+function team(t, { own = false, translated = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-652-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
   const cfg = path.join(root, 'gitconfig');
@@ -70,6 +88,7 @@ function team(t, { own = false } = {}) {
     'README.md': '# docs\n',
     [`${FOLDER}/${ITEM}/spec.md`]: SPEC,
     [`${FOLDER}/${OTHER}/intent.md`]: INTENT,
+    ...(translated ? { [`${FOLDER}/${ITEM}/spec.pt-BR.md`]: SPEC_PT } : {}),
     ...(own ? { 'src/app.js': 'module.exports = 1;\n' } : {}),
   };
   for (const [rel, text] of Object.entries(files)) {
@@ -99,9 +118,12 @@ function team(t, { own = false } = {}) {
       : [{ id: 'app', name: 'App', folder: product, docs: { mode: 'repo', project: 'docs', folder: FOLDER, push: true } }, { id: 'docs', name: 'Docs', folder: dir }];
     for (const r of records) fs.writeFileSync(path.join(projectsDir, `${r.id}.json`), JSON.stringify(r, null, 2));
     let channels = null;
-    const open = () => require('../../fronts/plan/channels/docs')({ ws: { projects: projectsDir, runs: path.join(home, 'workspace', 'runs') }, active: new Map() });
+    // the app's live runs and run events: a test puts a run in `active` and emits its `run:event` (no real run)
+    const active = new Map();
+    const events = new EventEmitter();
+    const open = () => require('../../fronts/plan/channels/docs')({ ws: { projects: projectsDir, runs: path.join(home, 'workspace', 'runs') }, active, events });
     const p = {
-      name, email, dir, projectsDir,
+      name, email, dir, projectsDir, active, events,
       git: (...args) => run(dir, args),
       read: (rel) => fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8'),
       write: (rel, text) => fs.writeFileSync(path.join(dir, ...rel.split('/')), text),
@@ -121,6 +143,7 @@ function team(t, { own = false } = {}) {
   return {
     origin, people, FOLDER, ITEM, OTHER, SPEC, INTENT, LINES,
     specFile: `${FOLDER}/${ITEM}/spec.md`,
+    ptFile: `${FOLDER}/${ITEM}/spec.pt-BR.md`,
     intentFile: `${FOLDER}/${OTHER}/intent.md`,
     originShow: (rel) => atOrigin(['show', `main:${rel}`]),
     originHead: () => atOrigin(['rev-parse', 'main']),
@@ -131,7 +154,11 @@ function team(t, { own = false } = {}) {
   };
 }
 
-// one line of the spec swapped by a request (docs:apply-request's params; no translation kept)
-const request = (team_, line, text, messageId) => ({ projectId: 'app', item: team_.ITEM, doc: 'spec', messageId, request: `Change line ${line}`, source: { lines: { start: line, end: line }, text }, translation: null, runId: null });
+// one line of the spec swapped by a request (docs:apply-request's params; `pt` the same line of the translation, else
+// no translation kept)
+const request = (team_, line, text, messageId, pt = null) => ({
+  projectId: 'app', item: team_.ITEM, doc: 'spec', messageId, request: `Change line ${line}`,
+  source: { lines: { start: line, end: line }, text }, translation: pt === null ? null : { lines: { start: line, end: line }, text: pt }, runId: null,
+});
 
 module.exports = { team, request, ITEM, OTHER };

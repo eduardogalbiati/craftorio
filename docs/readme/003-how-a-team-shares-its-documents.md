@@ -21,11 +21,10 @@ passing draft.
 - **What the others published arrives first**: opening Documents, opening a document and every few minutes while the
   screen is open fetch the documents branch and move the copy forward. The screen says in one line what arrived
   ("Ana published the spec of Export runs").
-- **Two people at once**: when the push is refused because somebody published first, the change is put on top of
-  theirs and published again by itself, as long as the other change touched another document or another section.
-  Only the same section changed on both sides reaches the person: the conflict screen shows "Your version" and the
-  other person's, side by side, with Keep mine, Keep theirs or Join both. Nothing is overwritten; leaving the screen
-  keeps both versions until it is answered.
+- **Two people at once**: a refused push is put on top of what arrived and published again by itself when the other
+  change touched another document or section.
+- **The same section on both sides**: the conflict screen shows both versions side by side, with Keep mine, Keep
+  theirs or Join both (the writer proposes one text). Nothing is overwritten; leaving keeps both until answered.
 - **No network**: the act is kept on the computer as "Not published", with the reason, on the document and on the
   list, and published the next time the remote answers.
 - Any git remote works (GitHub, GitLab, a server of your own): publishing uses the computer's own git credentials.

@@ -34,6 +34,8 @@ function readLines(file, { strict = false } = {}) {
 /**
  * Appends one real turn to an agent's usage file → the line. `startReason`: why the turn started a
  * session (null: it resumed one); `extra`: the agent's own fields (cumulativeUsd, the Oracle's wake).
+ * @param {string} file
+ * @param {{ agent: string, projectId?: string|null, provider?: string, model?: any, tokens?: any, costUsd?: any, sessionId?: any, startReason?: string|null, contextTokens?: number|null, extra?: object }} turn
  */
 function appendTurn(file, { agent, projectId = null, provider = 'claude', model, tokens, costUsd, sessionId, startReason = null, contextTokens = null, extra = {} }) {
   const line = {
