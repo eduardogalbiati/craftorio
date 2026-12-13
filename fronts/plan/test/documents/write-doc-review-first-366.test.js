@@ -10,7 +10,7 @@
 // - the i18n keys of the Documents screen: `docs.review_again` ("Review again" / "Revisar de novo") and
 //   `docs.review_before_changes` (the verdict marked as given before the person's changes);
 // - the "Review again" button carries data-docs-gate="review_again" and data-testid="docs-review-again";
-// - with #329 (main): the verdict is drawn in #docs-verdict (docs-review-verdict, "8 / 10"), and its "before your
+// - with #329 (main): the verdict is drawn in #docs-verdict (docs-review-verdict, #567 "8 of 10"), and its "before your
 //   changes" mark goes there too; while a review note is open the sign-off waits, off with "1 open note", and "Apply 1
 //   note" is a ghost beside it (#384), so the sign-off tests below use a review with no note;
 // - #384 the bar names the intent's sign-off by where it goes: "Go to the Spec" (the gate's choice keeps its label).
@@ -221,7 +221,7 @@ test('#366 the reviewer\'s verdict is shown at the edit gate (its score), with n
   const app = await editorAtEditGate({ changed: false });
   const verdict = String(app.el('#docs-verdict').innerHTML || '');
   assert.match(verdict, /data-testid="docs-review-verdict"/);
-  assert.match(text(verdict), /(^|[^\d.])8(\.0)?\s*\/\s*10/);
+  assert.match(text(verdict), /(^|[^\d.])8(\.0)? of 10/);
   assert.equal(/Send to review/.test(markup(app)), false, 'the editor still offers Send to review');
 });
 

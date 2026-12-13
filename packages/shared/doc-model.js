@@ -599,6 +599,12 @@
     return [run?.file, run?.workflow].some((v) => /^write-doc(\.ya?ml)?$/.test(String(v || '')));
   }
 
+  // #567 the commit subject of a document request (docs:apply-request writes it; the editor finds an applied
+  // review note again by it): one line, 120 characters at most
+  function requestSubject(request) {
+    return String(request ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+
   const api = {
     ACCEPTED,
     VERDICT_KEYS,
@@ -625,6 +631,7 @@
     planStatus,
     progressRows,
     replaceLines,
+    requestSubject,
     rowDone,
     scoreQuality,
     SECTION_NAMES,

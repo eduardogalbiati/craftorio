@@ -2,8 +2,8 @@
 // the intent's and the spec's accept named by where it goes ("Go to the Spec" / "Go to the Plan", its title saying it
 // accepts / signs the document first; a plan keeps "Accept plan"), never a decision action (those live in the decision
 // card, docs-decisions.js). It waits, off with ONE reason, in this order: the writer's changes left to review (#362),
-// then the open decisions ("N decisions have no answer yet", "Record the decisions first" once one is answered,
-// "Recording…" while the writer records), then the open review notes ("N open notes"). "Apply N notes" is a ghost
+// then the open decisions ("N decisions have no answer yet"; #567 their answers are sent by themselves, it waits while
+// one is on its way), then the open review notes ("N open notes"). "Apply N notes" is a ghost
 // beside it (data-docs-primary="apply_notes", testid docs-apply-notes), never the filled step. The approval gate
 // cannot record decisions: only the notes hold its accept. The real docs-primary.js, docs-decisions.js and
 // docs-review.js (with docs-sections.js) in a vm with the real i18n; DocsList / DocsPanels reduced to what primaryAction reads.
@@ -72,10 +72,10 @@ test('#384 the reasons in order: the changes left, then the decisions, then the 
   assert.deepEqual(bar(S, all, { left: 2, next: null }), { action: 'apply_recommended', label: 'Apply the 1 recommended', disabled: false, why: '', help: '', ghosts: [] });
   // no change left: the open decision
   assert.equal(bar(S, all).action, 'apply_recommended'); // #566: the open decision is applied, not a disabled approve
-  // the decision answered, not recorded yet
-  assert.equal(bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } } })).why, 'Record the decisions first');
-  // the writer recording it
-  assert.equal(bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } }, recordingDecisions: true })).why, S.DocsDecisions.recordingText());
+  // #567 the answer on its way to the writer (sent by itself, nothing to record): off, saying to wait
+  assert.deepEqual([bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } }, requesting: true })).disabled, bar(S, doc({ notes: NOTES, answers: { D1: { option: 0 } }, sending: true })).why], [true, 'Wait for the current request to finish.']);
+  // a question with nothing recommended has only the person's answer: it holds the approve
+  assert.equal(bar(S, doc({ md: WITH_DECISION.replace(' **Recommended:** yes.', '') })).why, '1 decision has no answer yet');
   // no decision: the open notes
   // #566: minor notes do not hold the approve; no "Apply N notes" ghost
   assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })), { action: 'accept', label: 'Approve the spec and write the plan', disabled: false, why: '', help: '', ghosts: [] });
@@ -112,10 +112,9 @@ test('#384 the approval gate: only what is left to resolve holds its accept (it 
   assert.deepEqual(bar(S, doc({ gate: APPROVAL_GATE, md: NO_DECISION, notes: NOTES })), { action: 'accept', label: 'Approve the spec and write the plan', disabled: false, why: '', help: '', ghosts: [] });
 });
 
-test('#384 in pt-BR: "Aplicar a 1 recomendada", "Grave as decisões primeiro", no notes ghost, "Aprovar a intenção e escrever a spec"', () => {
+test('#384 in pt-BR: "Aplicar a 1 recomendada", no notes ghost, "Aprovar a intenção e escrever a spec"', () => {
   const S = load('pt-BR');
   assert.deepEqual([bar(S, doc()).label, bar(S, doc()).why], ['Aplicar a 1 recomendada', '']); // #566: apply the recommended, on
-  assert.equal(bar(S, doc({ answers: { D1: { option: 0 } } })).why, 'Grave as decisões primeiro');
   assert.deepEqual(bar(S, doc({ md: NO_DECISION, notes: NOTES })).ghosts, []); // #566: no "Aplicar N notas" ghost
   assert.equal(bar(S, doc({ doc: 'intent', md: NO_DECISION })).label, 'Aprovar a intenção e escrever a spec'); // #566: new label
 });

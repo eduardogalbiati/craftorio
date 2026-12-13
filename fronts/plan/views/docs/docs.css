@@ -175,7 +175,8 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 .docs-gate-panel:empty { display: none; }
 .docs-gate-message { flex-basis: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .docs-next-step-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.docs-next-step-status { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-next-step-status { flex: 1; min-width: 0; margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.docs-next-step-status.warn { color: var(--yellow); }
 /* #566 the bar's buttons never wrap (1024 px too) and show their focus; a toast rises above the bar while the editor is
    open, so it never covers the main button (1366×768) */
 .docs-next-step-bar .btn { flex-shrink: 0; white-space: nowrap; }
@@ -183,7 +184,9 @@ button.docs-track-name:focus-visible { outline: var(--focus-ring); outline-offse
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom: 96px; }
 
 /* #325 section list | section pane (toolbar, the section, its mocks, previous / next); in Diff the changes take the reader's place */
-.docs-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
+/* #567 the document (or the plan's issues to create) with the one list to answer beside it */
+.docs-editor-main { flex: 1; min-height: 0; display: flex; gap: 16px; }
+.docs-editor-body { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
 .docs-section-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 8px; }
 .docs-section-pane { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; position: relative; }
 .docs-toolbar-box { min-width: 0; }
@@ -199,6 +202,9 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-writer-drawer { max-height: 50vh; overflow-y: auto; flex-shrink: 0; }
 .docs-writer-drawer[hidden] { display: none; }
 .docs-writer-drawer .docs-chat { min-height: 200px; }
+/* #567 a message is told by who says it, no stripe on one side (the shared chat's) */
+.docs-chat .sup-wmsg { border: 0; }
+.docs-chat .sup-wmsg.user { background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
 /* #366 with #362 and #331: at the edit gate (after the review, its verdict on top) the drawer is lower while a change
    is under review (C1: its answers in view) or a plan's issues are shown, and the plan's issues wait while it is open */
 /* #566 Compare versions too: at 1366×768 a 50vh drawer left the git view and its tabs no room */
@@ -206,7 +212,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-editor:has(.docs-writer-drawer:not([hidden])) .docs-plan-signoff { display: none; }
 /* #326 Send waiting for a request is not filled: the next step bar's button stays the screen's only filled one */
 .docs-writer-drawer .agent-chat-send:disabled { background: var(--panel-2); border-color: var(--border); color: var(--muted); opacity: 1; }
-/* #328 frame C3: the header row "Ask the writer" · the selection · Queue · ×, the × at its top right */
+/* #328 frame C3: the header row "Ask for a change" · the selection · Queue · ×, the × at its top right */
 .docs-writer-head-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .docs-writer-title { margin: 0; font-size: 13px; flex-shrink: 0; }
 .docs-writer-sel { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; overflow: hidden; white-space: nowrap; }
@@ -217,7 +223,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-writer-close:focus-visible, .docs-queue-toggle:focus-visible { outline: var(--focus-ring); }
 /* #328 frame C3b: each queued request with its section and its passage, edit / remove */
 .docs-writer-queue { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
-.docs-queue-why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-queue-why { margin: 0; }
 .docs-queue-list .docs-queue-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: start; padding: 6px 0; border-top: 1px solid var(--border); }
 .docs-queue-item:first-child { border-top: 0; }
 .docs-queue-where { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; }
@@ -225,11 +231,8 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-queue-passage { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--muted); }
 .docs-queue-toggle { flex-shrink: 0; min-height: 24px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 12px; cursor: pointer; }
 .docs-queue-toggle.has-items { border-color: var(--yellow); color: var(--yellow); }
-.docs-queue-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .docs-queue-input { grid-column: 1; min-width: 0; font-size: 12px; }
 .docs-queue-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 4px; }
-.docs-selection-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.docs-selection-actions [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* #328 frames C4a-f: the run's moment in the bar's status line, its elapsed time and the usual duration */
 .docs-run-band { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel-2); }
 .docs-run-band[hidden] { display: none; }
@@ -274,7 +277,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-primary { font-weight: 600; padding-left: 14px; padding-right: 14px; min-height: 24px; white-space: nowrap; }
 .docs-primary:disabled { cursor: not-allowed; }
 
-.docs-chip-box:empty, .docs-queue:empty, #docs-selection-box:empty { display: none; }
+.docs-chip-box:empty, .docs-queue:empty { display: none; }
 .docs-chip { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--accent); border-radius: var(--radius); min-width: 0; }
 .docs-chip-label { flex-shrink: 0; }
 .docs-chip-text { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -282,6 +285,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-chip-x:focus-visible { outline: var(--focus-ring); }
 .docs-queue { display: flex; flex-direction: column; gap: 4px; }
 .docs-queue-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.docs-queue-title { font-size: 12px; }
 .docs-queue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .docs-queue-list[hidden] { display: none; }
 .docs-queue-list li { display: flex; align-items: center; gap: 6px; }
@@ -338,35 +342,29 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-change-review-actions { gap: 6px; }
 .docs-change-git { color: var(--muted); }
 .docs-change-keys { margin: 0; }
-/* #327 the open decisions as option cards in the section pane (design C2) */
-/* #374 one big card at a time: the box takes the pane, no half-height split */
-.docs-decision-box { flex: 0 1 auto; min-height: 0; overflow: auto; }
-.docs-decision-box:empty { display: none; }
-.docs-decisions { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
-.docs-decisions-head { display: flex; align-items: center; gap: 8px; }
-.docs-decisions-title { font-size: 13px; }
-.docs-decision-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-/* #566 no stripe on one side: the card's state is said in words (its badge), the open one framed */
-.docs-decision-card[aria-current="true"] { border-color: var(--accent); }
-.docs-decision-question { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
+/* #327 the writer's open decisions, #567 questions of the list to answer: each option a button, a click is the answer
+   (the interview's cards share the option and its radio) */
+.docs-decision-question { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .docs-decision-id { margin-right: 4px; font-size: 12px; color: var(--muted); }
 .docs-decision-options { display: flex; flex-direction: column; gap: 8px; }
 .docs-decision-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; text-align: left; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
 .docs-decision-option:hover { border-color: var(--accent); }
 .docs-decision-option:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.docs-decision-option:disabled { cursor: not-allowed; opacity: .6; }
 .docs-decision-option[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .docs-decision-radio { flex: none; width: 14px; height: 14px; border: 2px solid var(--muted); border-radius: 50%; }
 .docs-decision-option[aria-pressed="true"] .docs-decision-radio { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--panel-2); }
 /* #374 an option is a short label (one line, cut with an ellipsis); the whole text is its tooltip */
 .docs-decision-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-decisions-counter { margin-left: auto; }
-.docs-decisions-foot { display: flex; align-items: center; gap: 8px; }
-.docs-decisions-recorded { margin: 0; color: var(--green); }
+.docs-answers .docs-decision-options { gap: 6px; }
+.docs-answers .docs-decision-option { min-height: 32px; padding: 4px 10px; gap: 8px; background: var(--panel); }
+.docs-answers .docs-decision-option[data-recommended="true"] { border-color: var(--accent); }
+.docs-answers .docs-decision-text { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.docs-decision-send { align-self: flex-start; }
 /* #374 the section list's decision rows ("D1 · to decide") and the collapsed "Decided · N" group */
 .docs-decision-rows > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .docs-decision-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 0 12px; text-align: left; background: transparent; border: 0; border-radius: 8px; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .docs-decision-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.docs-decision-row[aria-current="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); }
 .docs-decision-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .docs-decision-row-dot { flex: none; width: 10px; height: 10px; margin-right: 4px; border-radius: 50%; background: var(--yellow); }
 .docs-decision-row-id { flex: none; order: 1; white-space: nowrap; }
@@ -378,7 +376,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-decided-id { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; }
 .docs-decided-id .docs-decision-row-dot { background: var(--green); }
 .docs-decision-rec { flex: none; color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
-.docs-decision-status { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); }
 .docs-decision-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
 .docs-decision-other-field { display: flex; flex-direction: column; gap: 4px; }
 .docs-decision-other-text { width: 100%; resize: vertical; font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
@@ -389,6 +386,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-new-how .docs-new-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .docs-new-how .docs-decision-rec { font-size: 11px; }
 .docs-editor-body.docs-interviewing { display: flex; }
+.docs-editor-main:has(.docs-interviewing) > .docs-notes { display: none; }
 .docs-editor-body.docs-interviewing > .docs-section-list, .docs-editor-body.docs-interviewing > .docs-section-pane { display: none; }
 .docs-interview-box { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .docs-interview { display: flex; gap: 20px; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
@@ -421,41 +419,57 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-section-pending { flex: none; font-size: 12px; font-weight: 400; color: var(--yellow); }
 .docs-changes-remaining { flex: 0 0 auto; }
 
-.docs-notes { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+/* #567 the one list to answer, beside the document (craftorio-docs assets/issues/documents-simple-flow) */
+.docs-notes { flex: 0 0 340px; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.docs-notes.hidden { display: none; }
+.docs-answers { display: flex; flex-direction: column; gap: 8px; }
+.docs-answers-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.docs-answers-head h3 { margin: 0; font-size: 13px; }
+.docs-answers-left { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.docs-answers-bar { height: 4px; flex: none; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.docs-answers-bar > span { display: block; height: 100%; background: var(--green); transition: width .2s; }
+@media (prefers-reduced-motion: reduce) { .docs-answers-bar > span { transition: none; } }
+.docs-answers-why { margin: 0; }
+.docs-answers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.docs-answer { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.docs-answer p { margin: 0; }
+.docs-answer-meta { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.docs-answer-important { color: var(--text); font-weight: 600; }
+.docs-answer-place { margin: 0; min-width: 0; max-width: 100%; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-answer-place .link-btn { min-height: 24px; max-width: 100%; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-answer-rec { border-color: var(--accent); color: var(--accent); }
+.docs-answer-hint { font-size: 12px; }
+.docs-answer-done { flex-direction: row; align-items: center; gap: 8px; padding: 6px 10px; background: transparent; }
+.docs-answer-mark { flex: none; display: inline-flex; color: var(--muted); }
+.docs-answer-done[data-answer="applied"] .docs-answer-mark { color: var(--green); }
+.docs-answer-said { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.docs-answer-undo { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.docs-notes button:focus-visible, .docs-notes summary:focus-visible, .docs-verdict button:focus-visible, .docs-verdict summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.docs-checks-fold > summary { min-height: 24px; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 6px; }
 .docs-check { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .docs-check-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-note { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: var(--radius); border: 1px solid var(--border); }
-.docs-note.major { border-color: var(--yellow); }
-.docs-note-top { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.docs-note-quote { margin: 0; font-style: italic; font-size: 12px; color: var(--muted); }
-.docs-note-text { white-space: normal; }
+.docs-note-quote { margin: 0; font-style: italic; font-size: 12px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.docs-note-text { white-space: normal; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 
-/* #329 the verdict (frame C5a): the score coloured by quality, never amber; the open notes grouped by section */
+/* #329 the score coloured by quality, never amber; #567 one line: what it is, what is missing, that it does not block */
 .docs-verdict-box { flex: none; }
-.docs-verdict { --q: var(--accent); display: flex; align-items: center; gap: 12px; padding: 8px 14px; border: 1px solid color-mix(in srgb, var(--q) 35%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--q) 12%, var(--panel)); color: var(--q); }
+.docs-verdict { --q: var(--accent); display: flex; align-items: center; gap: 4px 8px; padding: 4px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); font-size: 13px; color: var(--q); }
+.docs-verdict > * { flex: none; }
 .docs-verdict[data-quality="good"] { --q: var(--green); }
 .docs-verdict[data-quality="weak"] { --q: var(--red); }
-.docs-verdict-ring { flex: none; width: 44px; height: 44px; }
-.docs-verdict-ring circle { fill: none; stroke-width: 4; }
-.docs-verdict-track { stroke: var(--border); }
-.docs-verdict-arc { stroke: var(--q); stroke-linecap: round; }
-.docs-verdict-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.docs-verdict-score { font-size: 16px; font-weight: 700; line-height: 1; color: var(--text); }
-.docs-verdict-words { font-size: 13px; font-weight: 600; }
-.docs-verdict-chip { font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 99px; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); }
-.docs-verdict-chip.none { color: var(--muted); }
-.docs-review-notes { display: flex; flex-direction: column; gap: 8px; }
-.docs-review-group { display: flex; flex-direction: column; gap: 6px; }
-.docs-review-group-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-review-note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.docs-review-note { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel-2); }
+.docs-verdict-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--q); }
+.docs-verdict-score { font-weight: 700; color: var(--text); }
+.docs-verdict-words { font-weight: 600; }
+.docs-verdict > .docs-verdict-missing { flex: 0 1 auto; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-verdict-free { color: var(--muted); }
+.docs-verdict .link-btn { min-height: 24px; }
+.docs-verdict-when { color: var(--muted); font-size: 12px; }
+.docs-verdict:has(.docs-verdict-when[open]) { flex-wrap: wrap; }
+.docs-verdict > .docs-verdict-when[open] { flex: 1 0 100%; }
+.docs-verdict-when > summary { line-height: 24px; cursor: pointer; border-radius: 6px; }
+.docs-verdict-when > p { margin: 4px 0; max-width: 90ch; line-height: 1.45; }
 /* #374: no coloured left border on the notes (the frames draw none); the open notes' count a small accent pill */
 .docs-section-notes { flex: none; min-width: 20px; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; text-align: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border: 0; }
-/* the nav's full notes list, collapsed (the shown section's notes float over the text) */
-.docs-notes:has(.docs-notes-fold) { padding: 0; border: 0; background: none; }
-.docs-notes-fold > summary { min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 8px 4px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); cursor: pointer; border-radius: 6px; }
-.docs-notes-fold > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.docs-notes-fold[open] > summary { margin-bottom: 6px; }
 .docs-gate-details { flex: 0 1 auto; min-width: 0; max-width: 40%; }
 
 .docs-gate-fm-line { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
@@ -489,6 +503,15 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-step.skipped { color: var(--muted); border-style: dashed; }
 @media (max-width: 1100px) {
   .docs-editor-body { grid-template-columns: 240px minmax(0, 1fr); }
+  .docs-verdict { flex-wrap: wrap; }
+  .docs-verdict > .docs-verdict-missing { max-width: 40ch; }
+}
+/* #567 the list beside the document: the section list gives it the room, then becomes a strip over the document */
+.docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1280px) {
+  .docs-notes { flex-basis: 320px; }
+  .docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .docs-editor-main:has(> .docs-notes:not(.hidden)) .docs-section-list { max-height: 120px; }
 }
 /* #325 a narrow window: the section list collapses to a short strip above the pane */
 @media (max-width: 900px) {
@@ -497,15 +520,3 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
   .docs-interview { flex-direction: column; align-items: stretch; }
   .docs-interview-draft { flex: none; }
 }
-/* #384: with open decisions the card takes the section pane; the raw Open questions text is hidden */
-.docs-decision-box:has(.docs-decision-card) { flex: 1 1 auto; min-height: 260px; }
-.docs-decision-box:has(.docs-decision-card) ~ .docs-reader { display: none; }
-
-/* #374: the shown section's open notes float over the reader's top (docs-notes.js renderFloat) */
-.docs-note-float { position: absolute; right: 16px; width: min(440px, calc(100% - 32px)); max-height: 45%; overflow-y: auto; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--yellow); border-radius: var(--radius); background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
-.docs-note-float.hidden, .docs-mode-diff .docs-note-float, .docs-decision-box:has(.docs-decision-card) ~ .docs-note-float { display: none; }
-.docs-note-float.collapsed { width: auto; padding: 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
-.docs-note-float-head { display: flex; align-items: center; gap: 8px; }
-.docs-note-float-title { font-size: 13px; }
-.docs-note-float-toggle { margin-left: auto; }
-.docs-note-float .docs-review-notes > .docs-section-head, .docs-note-float .docs-review-group-title { display: none; }

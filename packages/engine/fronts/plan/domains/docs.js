@@ -372,7 +372,7 @@ function applyRequest(dir, { item, doc, messageId, request, source, translation,
   if (nextPt !== pt) fs.writeFileSync(f.full(f.translation), nextPt);
   // #569 the lines already said it: nothing to commit, the request is covered (never git's "nothing to commit" error)
   if (!git(dir, ['status', '--porcelain', '--', ...changed])) return { commit: null, unchanged: true, problems: lint(doc, nextEn, nextPt) };
-  const subject = String(request || `edit the ${doc}`).replace(/\s+/g, ' ').trim().slice(0, 120);
+  const subject = DocModel.requestSubject(request || `edit the ${doc}`);
   const sha = commit(dir, changed, `docs(${f.item}): ${subject}\n\nDoc-Request: ${messageId}`);
   return { commit: sha, problems: lint(doc, nextEn, nextPt) };
 }

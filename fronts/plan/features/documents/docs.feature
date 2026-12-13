@@ -65,7 +65,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # shows the intent (no main button), and the editor fits 1024 px too. Replaced (#566 removed them): "Go to the Spec",
   # "Apply 1 note", "Discard", "Edit" on the note, the selection's "Apply now" / "Queue", "Looks good" / "Review the
   # next change" as the main button, "N changes left to review before the sign-off" in the bar.
-  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566
+  # #567 (same mockup, the moment after the review; decided 2026-12-10): a note is a question with two answers. The list
+  # says "1 of 1 left", the score that it does not block; the important note left as it is stays listed as answered, the
+  # approve warns in its status line (5.5 is below 7) and stays on; Undo opens the note again, and it is left once more.
+  @smoke @issue-647 @issue-319 @issue-325 @issue-326 @issue-328 @issue-329 @issue-362 @issue-366 @issue-332 @issue-566 @issue-567
   Scenario: A new item's intent is drafted already reviewed, its notes applied or left as they are, changed on a selected passage, reviewed again and approved from the keyboard, which writes the spec
     Given the app is open
     When I open "Documents" in the sidebar
@@ -73,16 +76,21 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the editor fits a 1366×768 window, the page not scrolling as a whole and each panel scrolling inside
     And the writer drafts the intent with the section "Problem"
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
-    And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak"
+    And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak", saying it does not block the approval
     And the review verdict is on the current text
-    And the review shows 1 open note under "General"
+    And the review shows 1 open note under "General", "1 of 1 left" on top of its list
     And a review note offers "Apply" and "Leave as it is"
     And the document's primary action reads "Apply the N recommended", its status "1 left", no toast over it
     And the Documents screen shows none of the words "sign-off, Sign off, Accept intent, Sign off spec, Queue, verdict"
     And the editor's ⋯ menu offers "Pause this document, Details"
     When I choose "Leave as it is" on the review note
-    Then the review shows no open note
-    And the document's primary action reads "Approve the intention and write the spec", with no "Send to review" or "Review again" beside it
+    Then the review shows no open note, the answered one "Left as it is"
+    And the document's primary action reads "Approve the intention and write the spec", with no "Send to review" or "Review again" beside it, its status "Warning"
+    When I choose "Undo" on the review note
+    Then the review shows 1 open note under "General", "1 of 1 left" on top of its list
+    And the document's primary action reads "Apply the N recommended", its status "1 left"
+    When I choose "Leave as it is" on the review note
+    Then the review shows no open note, the answered one "Left as it is"
     And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints, Open questions", each with its review state
     And the section pane shows the section "Problem" with its previous and next section links
     And the writer's drawer is closed
@@ -240,7 +248,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # beside the score) and the approve writes the plan at once (no "Write the plan" click, no "Signed off": "Approved").
   # Replaced: "Go to the Plan", "Apply 1 note", "Discard", the second review (walked by the intent's scenario above) and
   # "no issue was filed and no build was started" (the approve now starts the plan's writer; the plan files the issues).
-  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566
+  # #567: the applied note stays in the list as answered, "Applied", and is no change to confirm: no section has one left
+  @issue-647 @issue-696 @issue-325 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-567
   Scenario: The spec of an accepted intent comes out of the writer already reviewed, Home brings me back to it, its recommended note is applied, and approving it writes the plan
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
@@ -256,7 +265,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the editor opens on the spec of "Export runs as CSV", not the run screen
     And the document's primary action reads "Apply the N recommended", its status "1 left"
     When I choose "Apply" on the review note
-    Then the review shows no open note
+    Then the review shows no open note, the answered one "Applied"
+    And the section "Requirements" shows 0 changes left to review in the section list
     And the changes by request show the change "Simulated note on the draft."
     And the review verdict is marked "before your changes"
     And the document's primary action reads "Approve the spec and write the plan", with "Review again" beside it
@@ -366,7 +376,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # item's card and on the Roadmap); the main button is "Apply the 1 recommended"; the writer panel offers "Ask" (the
   # old Send) and "Attach image", no "Apply now" / "Queue". The baseline 671-editor.png is taken again on purpose by
   # the developer (npm run test:e2e:update -- --grep @issue-566); this scenario does not change it.
-  @issue-671 @issue-325 @issue-366 @issue-332 @issue-566 @visual
+  # #567: the drawer's button reads "Ask for a change", the one way to ask by hand. The baseline changes on purpose: the
+  # developer takes it again (npm run test:e2e:update -- --grep @issue-567), the owner sees it before and after, and only
+  # a person approves it (#696).
+  @issue-671 @issue-325 @issue-366 @issue-332 @issue-566 @issue-567 @visual
   Scenario: The editor shows the item's four steps, the section list, the toolbar, the next step and the writer's drawer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
@@ -391,7 +404,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # #566: a note offers "Apply" and "Leave as it is" (one word per act); its "Edit" moved to the note's ⋯ (the step
   # opens it, docs-note-more); the main button is "Apply the 1 recommended". The baseline 329-review.png is taken again
   # on purpose by the developer (npm run test:e2e:update -- --grep @issue-566); this scenario does not change it.
-  @issue-671 @issue-329 @issue-366 @issue-566 @visual
+  # #567: the notes are one list of questions with "1 of 1 left" on top, the score says it does not block. The baseline
+  # changes on purpose: the developer takes it again (npm run test:e2e:update -- --grep @issue-567), the owner sees it
+  # before and after, and only a person approves it (#696). The note's "Edit" stays in its ⋯.
+  @issue-671 @issue-329 @issue-366 @issue-566 @issue-567 @visual
   Scenario: After the review, the score and the open notes pinned to their sections lead the next step, and a note is edited in the writer's drawer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
@@ -399,8 +415,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And I choose "Open the intent" on the item "Export runs as CSV"
     And I click the document's primary action
     Then the writer drafts the spec with the section "Requirements"
-    And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak"
-    And the review shows 1 open note under "General"
+    And the review verdict reads "5.5" out of 10 and "Needs changes", coloured as "weak", saying it does not block the approval
+    And the review shows 1 open note under "General", "1 of 1 left" on top of its list
     And a review note offers "Apply" and "Leave as it is"
     And the section "Requirements" shows 0 open notes in the section list
     And the document's primary action reads "Apply the N recommended", its status "1 left"
@@ -475,72 +491,42 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And I open the "Intents" tab of the Documents screen
     Then the intents list shows the intent "Export runs as CSV" as "accepted"
 
-  # #327: a new path, a draft whose Open questions hold open decisions (the simulated writer's draft has none, and the
-  # #650 walk above accepts its draft with no run, which recording decisions would end). Each open decision is a card with
-  # its options, "Recommended" marked and "Other" with a free text; an answer moves the focus to the next unanswered
-  # decision; one control accepts every recommendation (assumed: every decision takes its recommended option, an earlier
-  # answer included); "Record N decisions" is the next step bar's filled button, disabled with its reason while a decision
-  # has no answer or "Other" has no text, and sends every answer to the writer in one request.
-  # Budget (#327): scenarios 16 → 17 (this new path) and step definitions 90 → 95: the decision cards, an option chosen
-  # (with "Other"'s text and the focus), a decision's answer, "accept every recommendation" and the one writer request;
-  # the seed, the disabled reason and the click merged into the existing draft-intent, primary-action and click steps
-  # #374 (frozen frame craftorio-docs assets/issues/editor-redesign/C2.dc.html): the section list has one row per open
-  # decision ("D1 · to decide") and a collapsed "Decided · N" group; the pane shows one card at a time, the focused one,
-  # the others reached from their rows and the "next" control; each option shows a short label (its first clause,
-  # capitalised: the seed's D1 recommendation is a longer sentence), the full text on demand (assumed: its tooltip); the
-  # next step is "Accept the recommendation" for the focused decision ("D1 · or choose another option above"), which
-  # answers it with its recommended option and moves to the next; "Record N decisions" counts the answered ones and
-  # records a partial set (the rest stays open), "Recording… · usually takes ~1 min" while the writer works, then "N
-  # decision(s) recorded in a single pass"; with every decision answered the next step is "Record N decisions".
-  # Replaced (#374 removed the behaviour): the stacked cards, "Record 2 decisions" disabled while a decision has no answer,
-  # the answers changed on their cards after "accept every recommendation" and "Other"'s confirmation (C2 confirms
-  # "Other" with its own next step, not in #374's contract; "Other" stays checked on the card as an option).
-  # Budget (#374): none raised; the card step rewritten in place, the decision rows and the recording states added, the
-  # option-chosen and decision-answered steps (no longer walked) removed; the record button, the next-step status and the
-  # next decision control merged into the existing primary-action, click and open-section steps
-  # #384: the decisions' actions live in their card: its footer has ONE filled step, on the right, "Next: D2" (off with
-  # "Choose an option" until the shown decision is answered: an option's click answers it) and "Record N decisions" on
-  # the last open one; no "Accept the recommendation". The next step bar keeps the document's next step, "Go to the
-  # Spec" for an intent, off while decisions are open ("2 decisions have no answer yet", then "Record the decisions
-  # first"). Budget (#384): none raised; "the decision card's step" merged into the primary-action and click steps,
-  # "I answer the decision ... with its recommendation" into the open-section step
-  # #566: a writer's open decision is a question to answer like a note: its recommended option counts in the main
-  # button, "Apply the N recommended" ("Go to the Spec" off with its reason is gone), its status the questions left. Not
-  # changed here (open question for the owner): the proposal also drops "Record N decisions" and "Next: D2" (each answer
-  # recorded at once, notes and questions in one list); this walk keeps them until that is decided.
-  @issue-327 @issue-374 @issue-384 @issue-566
-  Scenario: A draft's open decisions are answered one card at a time, the card's one filled step leading on, recorded in part and then the rest in one writer pass, the document's next step waiting for them
+  # #327: a draft whose Open questions hold open decisions (the simulated writer's draft has none, and the #650 walk
+  # above approves its draft with no run, which recording a decision would end). Each option reads its short label (#374:
+  # its first clause, capitalised: the seed's D1 recommendation is a longer sentence), its full text on demand.
+  # #567 (owner, 2026-12-10: the mockup is approved with its recommendations, which settles what #566 left open here): the
+  # writer's questions sit in the same list as the reviewer's notes, "2 of 2 left" on top; an option's click is the answer
+  # and is recorded at once, in its own request, with nothing else to press; "Apply the N recommended" answers the rest
+  # with their recommended option. Replaced: one card at a time in the section pane, "Next: D2", "Record N decisions",
+  # "Accept all recommendations" and the approve waiting for the record.
+  # The draft is opened with no run: the first answer starts its writer and is sent once it waits, so the run's review
+  # comes with it: its one important note (the simulated reviewer's) joins the question left, and both are applied by the
+  # main button. Assumed: the list's total then is not checked (whether a recorded question still counts is not decided).
+  # Budget (#567): scenarios kept; the two decision-card steps became one, "accept every recommendation" and "the
+  # decisions' record reads" left, so the suite uses fewer definitions and no budget is raised.
+  @issue-327 @issue-374 @issue-384 @issue-566 @issue-567
+  Scenario: A draft's open questions are answered in the same list as the reviewer's notes, one by its option, recorded at once, and the rest with "Apply the N recommended"
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent and its open decisions
     When I open "Documents" in the sidebar
     And I open the "Intents" tab of the Documents screen
     And I open the intent "Export runs as CSV"
     Then the section "Open questions" is shown in the section list as "with open decisions"
-    When I open the section "Open questions" from the section list
-    Then the section list shows the decisions "D1, D2" as "to decide", and no decided group
-    And the section pane shows only the decision card "D1", its options by their short labels "The runs shown on the Runs screen, Every run of the project, The runs of the last 30 days", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    And the decision card's step reads "Next: D2", disabled with the reason "Choose an option"
+    And the section list shows the decisions "D1, D2" as "to decide", and no decided group
+    And the review shows no open note, "2 of 2 left" on top of its list
+    And the review's list asks the decision "D1" with the options "The runs shown on the Runs screen, Every run of the project, The runs of the last 30 days", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
+    And the review's list asks the decision "D2" with the options "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
     And the document's primary action reads "Apply the N recommended", its status "2 left"
-    When I open the decision "D2" from the section list
-    Then the section pane shows only the decision card "D2", its options by their short labels "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    And the decision card's step reads "Next: D1", disabled with the reason "Choose an option"
-    When I open the decision "D1" from the section list
-    Then the section pane shows only the decision card "D1", its options by their short labels "The runs shown on the Runs screen, Every run of the project, The runs of the last 30 days", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    When I answer the decision "D1" with its recommendation
-    Then the section pane shows only the decision card "D2", its options by their short labels "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    And the decision card's step reads "Record 1 decision"
-    And the document's record button reads "Record 1 decision"
-    And the document's primary action reads "Apply the N recommended", its status "1 left"
+    When I answer the decision "D1" with its option "Every run of the project"
+    Then the writer gets the 1 answer in one request, the decision "D1" answered "Every run of the project"
     And the section list shows the decision "D2" as "to decide", and the decided group "Decided · 1", collapsed
-    When I click the document's record button
-    Then the decisions' record reads "Recording… · usually takes ~1 min" while the writer works, then "1 decision recorded in a single pass"
-    And the writer gets the 1 answer in one request, the decision "D1" answered "The runs shown on the Runs screen"
-    And the section list shows the decision "D2" as "to decide", and the decided group "Decided · 1", collapsed
-    When I accept every recommendation
-    Then the decision card's step reads "Record 1 decision"
-    When I click the decision card's step
+    And the review shows 1 open note under "General"
+    And the document's primary action reads "Apply the N recommended", its status "2 left"
+    When I click the document's primary action
     Then the writer gets the 1 answer in one request, the decision "D2" answered "A comma"
     And the section list shows no decision to decide, and the decided group "Decided · 2", collapsed
+    And the review shows no open note
+    And the document's primary action reads "Approve the intention and write the spec"
 
   # #328 (closes #320): a new path, a write-doc run followed through its moments (the editor said only "The writer is
   # working"): first draft, requests being applied, reviewer reading, accept and merge, issue creation, each its own
@@ -577,7 +563,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # itself in "Your requests" (its section and passage shown) and is applied once the review is over; the main button
   # is then "Apply the 1 recommended" with the quiet "Review again" (the text changed after the review); the note is
   # left as it is and "Approve the plan and create N issues" files the issues (no stage chosen before it).
-  @issue-328 @issue-320 @issue-366 @issue-566 @timeout:300000
+  # #567: no request waits for a click: the one asked while the reviewer reads is sent by the screen (as walked here)
+  @issue-328 @issue-320 @issue-366 @issue-566 @issue-567 @timeout:300000
   Scenario: While the writer's run works, the editor offers no main button and shows each of its moments with the time taken and the usual time of past runs, and a request asked while the reviewer reads waits and is applied once the run allows it
     Given the app is open with slow simulated turns
     And the demo project has 2 past writer runs that recorded their first draft in 4 minutes, a request applied in 2, the review in 3 and the accept and merge in 1, and no issue creation
@@ -760,7 +747,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # the existing composer and editor-opens definitions; after the rebase on #376 (+1) the skipped questions' "one
   # decision card at a time" is its own definition again: #374 had rewritten the decision-card step for a known label and
   # its short option labels, which the interview's writer-made decisions do not have (the shared checks are one helper)
-  @issue-333
+  # #567: the questions left open are asked in the review's list, all of them at once (no card at a time)
+  @issue-333 @issue-567
   Scenario: A new intent started with the interview has its understanding adjusted and confirmed, asks one question per card while the answers form the draft beside it, a skipped question becoming an open decision, until I tell the writer to write
     Given the app is open
     And the demo project's repository has the item "Keyboard shortcuts" with a draft intent
@@ -818,8 +806,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the interview says the draft is ready for my reading, offering to answer more questions or to open the draft
     When I open the draft to review in the interview
     Then the writer drafts the intent with the section "Problem"
-    When I open the section "Open questions" from the section list
-    Then the section pane shows one decision card at a time, with its options, the recommended one marked "Recommended", and "Other" for a free text
+    And the review's list asks the writer's open questions, each with its options, the recommended one marked "Recommended", and "Other" for a free text
 
   # #308: the repository's .craftorio/project.yaml names where its documents live (docs: { repo, folder }); when that
   # repository is not a project of the workspace, the Documents screen says so and offers to add it (projects:create

@@ -12,8 +12,10 @@
 //   says what it does), the next document written right after (docs.js);
 // - "Review again" when the review failed (DocsRun.reviewFailed), "Go on without a review" quiet beside it.
 // The writer's changes to review never hold the approve (approving marks them reviewed, docs.js); "Review again" once
-// the text changed is a quiet link beside the score (docs-review.js); #374 the approve still waits, off with "Record the
-// decisions first", for answered decisions not recorded yet. None at the merge gate (Retry, yesNoGate); a run started
+// the text changed is a quiet link beside the score (docs-review.js). #567 the score never blocks: below 7 with an important
+// note left as it is the status warns in one line (approveWarning) and the approve stays on; an optional note with no
+// answer stays as it is, the status says so; only a question with no recommended option holds the approve until it is
+// answered. While answers or requests are on their way (o.requesting, o.sending) it waits, off. None at the merge gate (Retry, yesNoGate); a run started
 // before #366: its edit gate's Send to review. State only: the markup is DocsPanels.nextStepBar's, the clicks docs.js's.
 // Uses app.js globals (t, errMsg), DocsList, DocsPanels, DocsReview, DocsDecisions, DocsRun. Browser: window.DocsPrimary.
 (() => {
@@ -61,33 +63,38 @@
   // #566 no main button: the status line says what is the case (the run's moment when '', docs.js)
   const none = (status = '') => ({ action: 'none', none: true, label: '', status });
 
-  // #374, #384 the approve waits, off, for the decisions answered and not recorded yet ("Record the decisions first");
-  // "Recording… · usually takes ~1 min" while the writer records them
-  function decisionsWhy(o) {
-    const D = window.DocsDecisions;
-    const decisions = D ? D.parse(o.data?.source?.markdown) : [];
-    if (!decisions.length || isAccepted(o)) return '';
-    if (o.recordingDecisions) return D.recordingText();
-    const st = D.recordState(decisions, o.answers || {});
-    return st.count > 0 ? t('docs.decisions_record_first') : t('docs.decisions_why_unanswered', { count: decisions.length });
-  }
-  function waitDecisions(o, base) {
-    if (!base || base.disabled) return base;
-    const why = decisionsWhy(o);
-    return why ? { ...base, disabled: true, why } : base;
-  }
+  // #567 a request, or the answers and requests still on their way one after the other (DocsRequests)
+  const isBusy = (o) => !!o.requesting || !!o.answering || !!o.sending;
 
-  // #566 what is left to resolve: the open notes (a queued one is no longer open) and the unanswered decisions;
-  // recommended: the `major` notes and the decisions with a recommended option (what "Apply the N recommended" applies)
+  // #566 what is left to resolve: the notes and the questions with no answer (#567 one on its way, or being reworded, has
+  // none yet: `left`); recommended: the `major` notes and the questions with a recommended option (what "Apply the N
+  // recommended" applies); optional: the open minor notes; holding: what still holds the approve
   function toResolve(o) {
+    const all = (o.notes || []).filter((n) => n && !n.answer);
     const notes = window.DocsReview.open(o.notes);
     const D = window.DocsDecisions;
     const decisions = D && !isAccepted(o) ? D.parse(o.data?.source?.markdown) : [];
     const unanswered = decisions.filter((d) => !D.valid(d, o.answers || {}));
-    const majors = notes.filter((n) => n?.severity === 'major');
-    return { majors, recommended: majors.length + unanswered.filter((d) => d.options.some((x) => x.recommended)).length, left: notes.length + unanswered.length };
+    const majors = notes.filter((n) => n.severity === 'major');
+    const recommended = unanswered.filter((d) => d.options.some((x) => x.recommended)).length;
+    return { majors, recommended: majors.length + recommended, left: all.length + decisions.length, optional: notes.length - majors.length, unanswered: unanswered.length - recommended, holding: majors.length + decisions.length };
   }
   const leftText = (n) => (n ? t('docs.left', { count: n }) : '');
+
+  // #567 the one case where the score matters: below 7 and an important note left as it is ('' otherwise)
+  function approveWarning(o) {
+    if (window.DocModel?.scoreQuality(o.score) !== 'weak' || !(o.notes || []).some((n) => n?.severity === 'major' && n.answer === 'left')) return '';
+    return t(`docs.approve_warning_${o.doc}`, { score: window.I18n.formatNumber(o.score) });
+  }
+  // the approve with its status: the warning, the optional notes that stay as they are, else what is left; off while a
+  // question with nothing recommended has no answer
+  function approveAction(o, base) {
+    const r = toResolve(o);
+    const warning = approveWarning(o);
+    const optional = r.optional && r.optional === r.left ? t('docs.optional_left', { count: r.optional }) : '';
+    const out = { ...base, label: approveLabel(o), status: warning || optional || base.status || leftText(r.left), warn: !!warning };
+    return !out.disabled && r.unanswered ? { ...out, disabled: true, why: t('docs.decisions_why_unanswered', { count: r.unanswered }) } : out;
+  }
 
   // "Apply the N recommended" (null when none is recommended); with no run (`notes` false) the notes cannot be sent to a
   // writer: only the decisions count
@@ -95,7 +102,7 @@
     const r = toResolve(o);
     const count = notes ? r.recommended : r.recommended - r.majors.length;
     if (!count) return null;
-    return { action: 'apply_recommended', label: t('docs.apply_recommended', { count }), disabled: busy || !!o.recordingDecisions, why: busy ? wait : decisionsWhy(o), status: leftText(r.left) };
+    return { action: 'apply_recommended', label: t('docs.apply_recommended', { count }), disabled: busy, why: busy ? wait : '', status: leftText(r.left) };
   }
 
   // #566 the review failed: "Review again" (answered at the edit gate; with no gate to answer, off saying why) and the
@@ -114,15 +121,14 @@
     if (window.DocsRun?.reviewFailed(o.events) && !o.skipReview) return failedAction(o, busy, wait);
     const apply = applyAction(o, busy, wait);
     if (apply) return apply;
-    const status = o.skipReview ? t('docs.going_on_without_review') : leftText(toResolve(o).left);
-    return waitDecisions(o, { action: 'accept', gate: 'accept', label: approveLabel(o), disabled: busy, why: wait, status });
+    return approveAction(o, { action: 'accept', gate: 'accept', disabled: busy, why: wait, status: o.skipReview ? t('docs.going_on_without_review') : '' });
   }
 
   // { action, label, disabled, why, status, secondary } ({ none } no main button; null: nothing at all); `items` docs:list's
   // rows (the next document may exist)
   function primaryAction(o, items) {
     if (o.doc === 'maintain' || (o.gate && !o.gate.edit && yesNoGate(o.gate)) || atLastStage(o, items)) return null;
-    const busy = !!o.requesting || !!o.answering;
+    const busy = isBusy(o);
     const wait = t('docs.primary_wait_request');
     // a run started before #366: its edit gate's Send to review
     if (legacyEdit(o.gate)) return { action: 'send_to_review', gate: 'send_to_review', label: t('docs.review_again'), disabled: busy, why: wait };
@@ -134,7 +140,7 @@
   function noGateAction(o, it, busy, wait) {
     // a run writes this document (opened here without it too): none, the status line says the moment
     if (o.starting || o.runId || DocsList.runOf(it, o.doc)) return o.runId && window.DocsRun?.reviewFailed(o.events) ? failedAction(o, busy, wait) : none();
-    if (!isAccepted(o)) return applyAction(o, busy, wait, false) || waitDecisions(o, { action: 'accept_without_run', label: approveLabel(o), disabled: busy, why: wait });
+    if (!isAccepted(o)) return applyAction(o, busy, wait, false) || approveAction(o, { action: 'accept_without_run', disabled: busy, why: wait });
     const next = NEXT_DOC[o.doc];
     if (!next) return { action: 'issues', label: nextLabel(o.doc), disabled: busy, why: wait };
     // #566 approved, the next document there or on its way: shown only (the steps on top lead on)
@@ -143,14 +149,14 @@
   }
 
   // #566 the open step's state on top (DocsPanels.stepper's data-state): approved, review-failed, the run's moment
-  // (reading, writing, reviewing), at a gate notes (something left) or ready, else draft; `moment` DocsRun's current
+  // (reading, writing, reviewing), at a gate notes (an answer is needed) or ready, else draft; `moment` DocsRun's current
   const MOMENT_STATE = { applying: 'writing', 'filing-issues': 'approved', 'first-draft': 'writing', merging: 'approved', reading: 'reading', reviewing: 'reviewing' };
   function stepState(o, moment) {
     if (isAccepted(o)) return 'approved';
     if (o.runId && window.DocsRun?.reviewFailed(o.events) && !o.skipReview) return 'review-failed';
     if (moment && MOMENT_STATE[moment.id]) return MOMENT_STATE[moment.id];
     if (o.starting) return 'reading';
-    if (o.gate && signoffGate(o.gate)) return toResolve(o).left ? 'notes' : 'ready';
+    if (o.gate && signoffGate(o.gate)) return toResolve(o).holding ? 'notes' : 'ready'; // #567 an optional note holds nothing
     return 'draft';
   }
 
@@ -219,11 +225,13 @@
     followRoadmap,
     openStep,
     acceptWithoutRun,
+    approveWarning,
     atLastStage,
     click,
     forgetRun,
     hasIssues,
     isAccepted,
+    isBusy,
     nextTaken,
     primaryAction,
     signoffGate,

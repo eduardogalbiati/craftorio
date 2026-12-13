@@ -42,15 +42,16 @@
 // an approved one only shown), one main button per state (docs-primary.js), approving marks the writer's changes
 // reviewed and writes the next document when the run ends, a failed review offers Review again / Go on without a
 // review, the quiet actions in the ⋯ menu (Pause this document, Details), the writer's requests wait on their own.
-// #327 the open decisions as option cards in the section pane, every answer recorded in one writer pass (docs-decisions.js, DocsDecisions); #374 frame C2: one card at a time, its rows in the section list, "Accept the recommendation" as the next step, a partial set recorded.
+// #327 the writer's open decisions, answered by a click on an option (docs-decisions.js, DocsDecisions); #374 their rows in the section list.
+// #567 (craftorio-docs assets/issues/documents-simple-flow) after the review one list to answer beside the document: each note a question with two answers,
+// the writer's questions with them, "N of M left", an Undo each (docs-notes.js, docs-answers.js); the score in one line, never a lock; what is asked of the writer goes one at a time, by itself (docs-requests.js, DocsRequests).
 // #331 a plan's sign-off previews its issues, epic and roadmap stage, then shows them created (docs-signoff.js, DocsSignoff). #369 a card only opens its document (docs-card-actions.js); the next step is in front here.
 // #364 an item started from the composer opens in the editor at once (unless its "Create another" is checked); the list
 // shown, its items' runs redraw their cards (onRunEvent).
-// #329 the review's score as a verdict coloured by quality above the document, its open notes listed apart and pinned to
-// their sections (counted in the section list, "General" for an old review's), Apply / Edit / Discard each and "Apply N
-// notes" as the bar's next step while any is open (docs-review.js, DocsReview); an intent's or a spec's approval gate
+// #329 the review's score coloured by quality above the document, its notes pinned to their sections (counted in the
+// section list, "General": the whole document; docs-review.js, DocsReview); an intent's or a spec's approval gate
 // has no sign-off panel over the document any more (DocsPanels.gateAnswers).
-// #328 the drawer's header (×, Esc), the queue in context and the selection's Apply now / Queue (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun). #333 an intent's interview before its draft (docs-interview.js, DocsInterview: its step, gate and bar).
+// #328 the drawer's header (×, Esc) and the requests waiting in context (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun). #333 an intent's interview before its draft (docs-interview.js, DocsInterview: its step, gate and bar).
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, openModal, closeModal, showToast, showView, confirmDialog), markdownHtml (artifact-render.js),
 // DocModel (packages/shared/doc-model.js), CurrentProject and AgentChat.
@@ -62,9 +63,9 @@
   // open: the document in the editor { item, doc, data (docs:read), runId, base (the commit the
   // run started from, docs:changes'), gate (the run's waiting approval.requested), changes,
   // unreviewed, notes and checks (the reviewer's), messages, selection, requesting (a request in
-  // flight), tab (edit | diff | preview), lang (en | pt), source (the markdown shown), mode (now |
-  // queue), queue (the queued requests), pendingNotes (applied at the next edit gate), changeOpen,
-  // #325 section (the chosen section's index), reviewed (the section ids marked reviewed: none is kept yet), #327 answers, decisionFocus, pendingDecisions (docs-decisions.js), #328 drawer, queueEditing (docs-writer.js), events, pastRuns (docs-run.js) }
+  // flight), sending (docs-requests.js at work), tab (edit | diff | preview), lang (en | pt), source (the markdown shown),
+  // queue (the requests waiting), pendingNotes (the notes on their way to the writer), editing (a note reworded), changeOpen,
+  // #325 section (the chosen section's index), reviewed (the section ids marked reviewed: none is kept yet), #327 answers, drafts, answeredQuestions (docs-decisions.js), #328 drawer, queueEditing (docs-writer.js), events, pastRuns (docs-run.js) }
   // #650 view: the list's tab (items | intents), intents: docs:intents' rows; #182 sort: the Items' order (oldest | date)
   // #319 filter: the cards' filter group (all | you | running | done | stopped)
   const docs = { projectId: null, items: [], intents: [], view: 'items', sort: 'oldest', filter: 'all', seq: 0, open: null, chat: null, busy: false, early: [] };
@@ -212,14 +213,15 @@
     // opened before the list was read (DocsActions); the writer panel drawn in the saved language
     if (!docs.items.length && docs.projectId) docs.items = (await api.listDocItems(docs.projectId).catch(() => [])) || [];
     if (!docs.chat) mountChat();
+    requests.leave(docs.open);
     docs.open = {
       item, doc, data: null, runId: runId || null, creating, base: null, gate: null, changes: [], unreviewed: [], notes: [], checks: [], messages: [], selection: null, problems: [],
-      tab: doc === 'maintain' ? 'preview' : 'edit', /* #650 maintain.md: no writer, opens whole */ lang: language.preferred(), original: false, moreOpen: false, source: false, mode: 'now', queue: [], pendingNotes: [], changeOpen: null,
-      section: 0, reviewed: [], answers: {}, decisionFocus: null, pendingDecisions: null, drawer: { panel: 'closed', back: null }, queueEditing: null, events: [], pastRuns: null,
+      tab: doc === 'maintain' ? 'preview' : 'edit', /* #650 maintain.md: no writer, opens whole */ lang: language.preferred(), original: false, moreOpen: false, source: false, queue: [], pendingNotes: [], changeOpen: null,
+      section: 0, reviewed: [], answers: {}, drafts: {}, answeredQuestions: [], editing: null, drawer: { panel: 'closed', back: null }, queueEditing: null, events: [], pastRuns: null,
       // #369 any document opened from its card keeps its item's title (its sign-off, its epic)
       title: (docs.intents || []).find((i) => i.item === item)?.title || docs.items.find((i) => i.item === item)?.title || undefined,
     };
-    notes.restore(docs.open); // #329 the notes a request in flight could not send once this document was left
+    notes.restore(docs.open); requests.restore(docs.open); // #329, #567 the notes and requests not sent when this document was left
     $('#docs-list-area').classList.add('hidden');
     $('#docs-editor-area').classList.remove('hidden');
     setDrawer(false); interview.clear(); // #333 never the last document's interview on this one
@@ -229,6 +231,7 @@
     if (runId) await restoreGate(docs.open);
     if (docs.open) run.load(docs.open); // #328 the run's events so far and the past runs' usual durations
     await reload(); if (docs.open) interview.render(docs.open); // #333 its run's interview, kept while it lasts
+    requests.pump();
   }
 
   async function restoreGate(o) {
@@ -242,7 +245,7 @@
   }
 
   function closeDoc() {
-    docs.open = null; run.stop(); interview.clear();
+    requests.leave(docs.open); docs.open = null; run.stop(); interview.clear();
     $('#docs-editor-area').classList.add('hidden');
     $('#docs-list-area').classList.remove('hidden');
     refresh();
@@ -268,7 +271,7 @@
       o.unreviewed = ch.unreviewed || [];
       o.base = o.base || ch.base || null;
       const rec = DocsChanges.recorded(o.reviewVisit, ch); // #366 the verdict kept (a document opened after its review), the commits it read
-      if (rec.show) { o.reviewVisit = rec.show.visit; showReview(o, rec.show.output); } o.reviewedChanges = rec.reviewed || o.reviewedChanges;
+      if (rec.show) { o.reviewVisit = rec.show.visit; showReview(o, rec.show.output); } if (rec.reviewed) { o.reviewedChanges = rec.reviewed; if (rec.show) notes.recall(o); }
       if (!o.original || !language.more(o)) { o.original = false; o.lang = o.data?.translation ? language.preferred() : 'en'; } // #332 no pt-BR text yet: the English one; the preference changed, no original to show
     } catch (e) { editorError(errMsg(e)); }
     renderEditor();
@@ -286,10 +289,9 @@
     renderSections();
     renderToolbar();
     renderReader();
-    review.render(); decisions.render();
+    review.render();
     renderChip();
     renderChanges();
-    renderNotes();
     renderGate();
   }
 
@@ -338,18 +340,25 @@
   };
 
   // ---- #325 the sections and the writer's drawer (docs-section-view.js) ----------------------------
-  function setDrawer(open) { showDrawer(open); if (docs.open) renderSignoff(docs.open); } // #376 the plan's sign-off gives the document back (or takes its place again)
+  function setDrawer(open) { showDrawer(open); if (!open) notes.stopEditing(); // #567 a note being reworded and not asked is open again
+    if (docs.open) renderSignoff(docs.open); } // #376 the plan's sign-off gives the document back (or takes its place again)
   const { changeRanges, chooseSection, drawerOpen, loadDiff, renderSections, sectionAt, sectionsOf, setDrawer: showDrawer } = DocsSectionView.create({
     docs, shownMarkdown, liveChanges, kicker: (o) => `${stepName(o.doc)} · ${docFile(o.doc)}`, renderDiff, renderReader, renderToolbar, // i18n-ignore
-    pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); decisions.render(); renderGate(); } });
+    pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); renderGate(); } });
   const review = DocsChanges.create({ docs, liveChanges, shownMarkdown, sectionAt, renderChip, setDrawer, accept: (c) => markReviewed(c), reload: () => reload(), editorError: (m) => editorError(m), showTab: (tab) => showTab(tab) }); // #326 one change at a time
-  const decisions = DocsDecisions.create({ docs, sectionsOf, sectionAt, renderGate, reload: () => reload(), startWriter: () => startWriter(), editorError: (m) => editorError(m), chooseSection, renderSections, showTab: (tab) => showTab(tab) }); // #327, #374 a decision's row
+  const decisions = DocsDecisions.create({ docs, changed: () => changed(), wake: (o) => requests.wake(o), reload: () => reload(), editorError: (m) => editorError(m) }); // #327, #567 the writer's questions
   const signoff = DocsSignoff.create({ docs, render: () => renderGate(), error: (m) => editorError(m), showView: (v) => showView(v), refresh: () => refresh(), repo: projectRepo, repoLanguage: () => (state.projects || []).find((p) => p.id === docs.projectId)?.manifest?.language || null }); // #331 a plan's issues; #420 the repository's content language
-  const notes = DocsNotes.create({ docs, outline, sectionsOf, sectionAt, matchesNote, noteKey, renderSections, renderGate, renderChip, setDrawer, sendFromView, answerGate, yesNoGate: (g) => DocsPrimary.yesNoGate(g), editorError, stale: (o) => DocsChanges.changedSince(liveChanges(o), o.reviewedChanges), readOnly: (o) => language.readOnly(o) }); // #329; #366 stale: changed since the verdict; #332
+  const notes = DocsNotes.create({ docs, outline, sectionsOf, sectionAt, matchesNote, noteKey, changed: () => changed(), renderChip, setDrawer, answerGate, yesNoGate: (g) => DocsPrimary.yesNoGate(g), editorError, stale: (o) => DocsChanges.changedSince(liveChanges(o), o.reviewedChanges), readOnly: (o) => language.readOnly(o),
+    questions: decisions, liveChanges, send: (o, req) => requests.send(o, req), wake: (o) => requests.wake(o), undo: (commit) => review.undo(commit) }); // #329, #567 the list to answer; #366 stale: changed since the verdict; #332
+  // #567 what is sent to the writer, one at a time: the requests waiting, then the answers, then the notes
+  const requests = DocsRequests.create({ docs, moment: (o) => run.moment(o), readOnly: (o) => language.readOnly(o), changed: () => changed(), renderChip: () => renderChip(), reload: () => reload(), startWriter: () => startWriter(),
+    next: (o) => decisions.next(o) || notes.next(o), reopen: (o) => { decisions.reopen(o); notes.reopen(o); }, handBack: (o) => notes.handBack(o), answered: (o, n, res) => notes.answered(o, n, res) });
+  // the list to answer, the section list's counts and the next step, drawn again
+  function changed() { renderSections(); renderGate(); }
   const run = DocsRun.create({ docs, render: () => { renderHead(); renderGate(); } }); // #328 the run's moments; #566 the step's state on top
   const language = DocsLanguage.create({ docs, liveChanges, renderToolbar, settings: () => (typeof state !== 'undefined' ? state.settings : null), // #332
-    redraw: (on) => { if (on) setDrawer(false); renderSections(); review.render(); decisions.render(); renderChip(); renderReader(); renderNotes(); renderDiff(); renderGate(); } });
-  const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, applyQueue: () => applyQueue(), refreshChat: () => docs.chat?.refresh?.(), readOnly: (o) => language.readOnly(o) }); // #328; #332 readOnly
+    redraw: (on) => { if (on && docs.open) writer.closeDrawer(docs.open); else if (on) setDrawer(false); renderSections(); /* #567 the original ends a queue edit too */ review.render(); renderChip(); renderReader(); renderDiff(); renderGate(); if (!on) requests.pump(); } });
+  const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, retry: (o, id) => requests.retry(o, id), wake: (o) => requests.wake(o), reopenNote: (o, n) => notes.answered(o, n, { ok: false }), readOnly: (o) => language.readOnly(o) }); // #328; #332 readOnly
   const interview = DocsInterview.controller({ docs, renderGate: () => renderGate(), error: (m) => editorError(m), reload: () => reload(), moment: (o) => run.html(o).hint }); // #333
 
   // #671 the toolbar of mock-2: the view tabs, the Markdown source and Versions; #332 the More menu with the original,
@@ -377,7 +386,7 @@
     o.drawnChanges = JSON.stringify(changed);
     // #362 Whole document (the preview tab, frame C1): the whole text with the changes marked
     frame.srcdoc = DocsPage.html(shownMarkdown(o), { doc: o.doc, kicker: `${stepName(o.doc)} · ${docFile(o.doc)} · v${versionOf(o)}`, source: o.source, range: o.tab === 'preview' ? null : sec, changed }); // i18n-ignore
-    renderMocks(); notes.renderFloat(); // #374 the section's notes over the reader (docs-notes.js)
+    renderMocks();
   }
 
   // #650 the document's ```html mock blocks, each running in its own opaque-origin frame (DocsPage.mockFrame);
@@ -418,136 +427,21 @@
     return '';
   }
 
-  // #322 what a disabled Send waits for ('' when it can send): the chat's title on Send, shown under the chip too
-  function sendWhy(o) {
-    if (!o) return '';
-    if (o.requesting || o.answering) return t('docs.primary_wait_request');
-    if (o.mode === 'queue' ? !o.data : !o.gate?.edit) return t('docs.the_writer_is_not_waiting');
-    return o.selection ? '' : t('docs.select_a_passage_on_the_page');
-  }
-
   function renderChip() {
     const box = $('#docs-chip');
     const s = docs.open?.selection;
     if (!box) return;
-    if (docs.open) writer.syncMode(docs.open); // #566 the moment's mode first: the reason below reads it
-    const why = sendWhy(docs.open);
+    const why = requests.sendWhy(docs.open);
     box.innerHTML = `<span class="muted small docs-chip-label">${t('docs.selected')}</span>${s ? `
       <span class="docs-chip" data-testid="doc-selection-chip" title="${esc(s.text)}">
         <span class="badge">${esc(s.title || t('docs.selection'))}</span>
         <span class="docs-chip-text">${esc(s.text)}</span>
         <button type="button" class="docs-chip-x" data-docs-unselect aria-label="${t('docs.clear_the_selection')}">${window.Icons.icon('close')}</button>
       </span>` : ''}${why || !s ? `<p class="muted small" data-testid="doc-send-why">${esc(why || t('docs.select_a_passage_on_the_page'))}</p>` : ''}`;
-    writer.render(); // #328 the drawer's header, the selection's Apply now / Queue, the queue
+    writer.render(); // #328 the drawer's header, the requests waiting
   }
 
-  // One request: a writer turn of the edit gate with the selection payload, its answer swapped into
-  // both files as one commit. #671: in Queue mode the request waits in the queue instead.
-  async function sendRequest(text, attachments) {
-    const o = docs.open;
-    if (o?.mode === 'queue') {
-      if (!o.selection) return { ok: false, error: t('docs.select_a_passage_first') };
-      if (!String(text || '').trim()) return { ok: false, error: t('docs.queue_needs_text') }; // the chat keeps the images
-      // #328 the request with the passage and the drawer header's section (in the language read); applyQueue reads the raw selection again
-      const payload = window.DocModel.selectionPayload({ selection: o.selection, source: o.data.source, translation: o.data.translation });
-      const req = DocsWriter.requestFor({ text, selection: { ...payload, passage: o.selection.text }, markdown: o.data.source.markdown });
-      o.queue = DocsWriter.add(o.queue, { ...req, section: o.selection.title || req.section, selection: o.selection, attachments: attachments || [] });
-      o.selection = null;
-      renderChip();
-      return { messages: o.messages };
-    }
-    if (!o?.gate?.edit || !o.runId) return { ok: false, error: t('docs.the_writer_is_not_waiting') };
-    if (!o.selection) return { ok: false, error: t('docs.select_a_passage_first') };
-    const payload = window.DocModel.selectionPayload({ selection: o.selection, source: o.data.source, translation: o.data.translation });
-    const prompt = [
-      `Request: ${text}`,
-      `Selection (${payload.anchor}, lines ${payload.lines.start}-${payload.lines.end} of ${payload.file}):`,
-      JSON.stringify(payload),
-      `Answer source_text with the lines that replace these lines, ${o.data.translation ? 'translation_text with the same lines in its translation, ' : ''}reply with one sentence.`,
-    ].join('\n');
-    o.messages = [...o.messages, { role: 'user', text, ts: new Date().toISOString() }];
-    // the gate waits for this request's commit: Review again and the sign-off are off until then
-    o.requesting = true;
-    decisions.render(); renderGate(); // #374 the record button off, with its reason
-    try {
-      const images = await savedImages(attachments);
-      const turn = await api.requestEdit(o.runId, o.gate.approval_id, prompt, images.length ? images : undefined);
-      const out = turn?.output || {};
-      if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));
-      const tr = o.data.translation ? window.DocModel.alignedLines(o.data.source.markdown, o.data.translation.markdown, payload.lines) : null;
-      const done = await api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: payload.lines, text: out.source_text },
-        tr && typeof out.translation_text === 'string' ? { lines: tr, text: out.translation_text } : null, o.runId);
-      if (docs.open !== o) return { messages: o.messages };
-      o.problems = done.problems || [];
-      o.selection = null;
-      o.changeOpen = null;
-      // #569 the lines already said it: nothing changed, the request is covered and the chat says so
-      const covered = !!done.unchanged;
-      const reply = [out.reply || turn.text || '', covered ? t('docs.request_already_covered') : ''].filter(Boolean).join('\n\n');
-      o.messages = [...o.messages, { role: 'agent', text: reply, ts: new Date().toISOString() }];
-      o.requesting = false;
-      await reload();
-      return { messages: o.messages, ...(covered ? { covered } : {}) };
-    } catch (e) {
-      o.messages = o.messages.slice(0, -1);
-      return { ok: false, error: errMsg(e) };
-    } finally {
-      if (o.requesting) { o.requesting = false; decisions.render(); renderGate(); }
-    }
-  }
-
-  // The chat's pasted images ({ name, dataUrl }) saved as files (clipboard:saveImage, as PasteImage
-  // does), the { path, name } run:request-edit reads
-  async function savedImages(attachments) {
-    const out = [];
-    for (const a of attachments || []) {
-      if (a?.path) { out.push({ path: a.path, name: a.name }); continue; }
-      const url = String(a?.dataUrl || '');
-      if (!url.includes(',')) continue;
-      const saved = await api.clipboardSaveImage(url.slice(url.indexOf(',') + 1), a.name || 'image.png');
-      out.push({ path: saved.path, name: saved.name || a.name });
-    }
-    return out;
-  }
-
-  // ---- #671 the writer panel's controls (mock-2); #328 the queue is docs-writer.js's ---------------------
-  // A request sent without the text box (a queued one, a review note), drawn in the writer's chat;
-  // its answer ({ ok: false, error } on a failure) says whether it was applied
-  async function sendFromView(text, attachments) {
-    const o = docs.open;
-    docs.chat?.update?.({ busy: true });
-    const res = await sendRequest(text, attachments);
-    docs.chat?.update?.({ busy: false, messages: o.messages, error: res?.ok === false ? res.error : '' });
-    return res;
-  }
-
-  // The queued requests sent one by one, from the end of the document up, so that each request's
-  // lines are still where its selection found them; one that fails stays queued with its error
-  async function applyQueue() {
-    const o = docs.open;
-    if (!o || !writer.sendOf(o).ok) return; // #328 at the edit gate, no moment running
-    o.mode = 'now';
-    // #321 a pt-BR selection's src is the translation's line: order by the source's line (selectionPayload's rule)
-    const start = (q) => {
-      try {
-        return window.DocModel.selectionPayload({ selection: q.selection, source: o.data.source, translation: o.data.translation }).lines.start;
-      } catch { return Number(String(q.selection?.src || '0').split('-')[0]); }
-    };
-    const list = [...o.queue].sort((a, b) => start(b) - start(a));
-    for (const q of list) {
-      if (docs.open !== o || !o.gate?.edit) break;
-      o.selection = q.selection;
-      q.sending = true; // #566 the waiting message gives way to the sent one
-      const res = await sendFromView(q.text, q.attachments);
-      q.sending = false;
-      if (res?.ok === false) q.error = res.error;
-      else o.queue = o.queue.filter((x) => x !== q);
-      docs.chat?.setMessages?.(o.messages);
-    }
-    o.selection = null;
-    renderChip();
-  }
-
+  // ---- #671 the writer panel's controls (mock-2); the requests are docs-requests.js's, their queue docs-writer.js's ----
   function attachImages(files) {
     for (const file of [...(files || [])]) {
       const r = new FileReader();
@@ -579,7 +473,7 @@
   function showTab(tab) {
     const o = docs.open;
     o.tab = tab; o.selection = tab === 'edit' ? o.selection : null;
-    renderToolbar(); renderReader(); review.render(); decisions.render(); renderGate(); renderChanges(); renderChip();
+    renderToolbar(); renderReader(); review.render(); renderGate(); renderChanges(); renderChip();
     docs.chat?.refresh?.();
   }
 
@@ -626,12 +520,12 @@
   }
 
   // #376 frame C5b: a plan's sign-off takes the document's place (DocsSignoff.render); the writer's drawer and the read-only original (#332) always
-  // keep the document in view (kept), and at a gate an open note (#384 the bar's accept waits, off) or decision or a request in flight
+  // keep the document in view (kept), and at a gate an important note or a question with no answer, or a request in flight
   // (textLeft); #566 a writer's change still to review no longer holds the approve (the approve marks it reviewed), so
-  // the sign-off takes the document's place at once; Compare versions (the ⋯ menu's) brings the document back while open
+  // the sign-off takes the document's place at once, the list to answer beside it (#567); Compare versions (the ⋯ menu's) brings the document back while open
   const kept = (o) => drawerOpen() || !!language.readOnly(o);
-  const textLeft = (o) => kept(o) || !!o.requesting || o.tab === 'diff' || DocsDecisions.parse(o.data?.source?.markdown || '').length > 0
-    || DocsReview.open(o.notes).length > 0 || DocsPrimary.primaryAction(o, docs.items)?.action !== 'accept';
+  const textLeft = (o) => kept(o) || !!o.requesting || !!o.sending || o.tab === 'diff' || DocsDecisions.parse(o.data?.source?.markdown || '').length > 0
+    || DocsPrimary.primaryAction(o, docs.items)?.action !== 'accept';
   const renderSignoff = (o) => signoff.render(o, textLeft, kept);
 
   function renderGate() {
@@ -647,7 +541,7 @@
     let note = ''; // #325 the next step bar's status line when the step is not off
     const moment = renderBand(o); // #328 the run's moment in the band under the header; its plain hint for the bar ('' when none)
     // a request still in flight: its commit lands before the gate is answered (#263 the tooltip says so)
-    const wait = o.requesting || o.answering ? ` disabled title="${esc(t('docs.primary_wait_request'))}"` : '';
+    const wait = DocsPrimary.isBusy(o) ? ` disabled title="${esc(t('docs.primary_wait_request'))}"` : '';
     if (g?.edit && !DocsPrimary.signoffGate(g)) {
       html = ''; // a run started before #366: Send to review is the next step bar's (#325)
     } else if (g && DocsPrimary.yesNoGate(g)) {
@@ -682,16 +576,17 @@
     language.lockToggle(o, $('#docs-writer-toggle'));
     renderToolbar();
     renderChip();
+    renderNotes();
     docs.chat?.refresh?.();
   }
 
   async function answerGate(choice) {
     const o = docs.open;
     const g = o?.gate;
-    if (!g || o.answering || o.requesting) return;
+    if (!g || DocsPrimary.isBusy(o)) return;
     o.answering = true; o.detailsOpen = false;
     if (choice === 'accept' && drawerOpen()) setDrawer(false); // (review of #376) any accept closes the writer's drawer (a plan's: "Creating the issues…" in view)
-    decisions.render(); renderGate(); // #322 its answers off, with the reason, while this one is on its way
+    renderGate(); // #322 its answers off, with the reason, while this one is on its way
     const yesNo = DocsPrimary.yesNoGate(g);
     try {
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
@@ -706,14 +601,14 @@
       editorError(errMsg(e));
     } finally {
       o.answering = false;
-      if (docs.open === o) { decisions.render(); renderGate(); } // a failed answer gives the gate back (#322)
+      if (docs.open === o) { renderGate(); requests.pump(); } // a failed answer gives the gate back (#322), what waited goes
     }
   }
 
   // #263 what the primary action does (DocsPrimary.click)
   // #566 Apply the N recommended: the major notes and the decisions' recommended options; Go on without a review
   const next = (o) => () => writeNextDoc(o, DocsPrimary.NEXT_DOC[o.doc] || null);
-  const applyRecommended = async (o) => { o.answers = DocsDecisions.acceptAll(DocsDecisions.parse(o.data?.source?.markdown || ''), o.answers || {}); decisions.render(); renderGate(); await notes.applyAll(); };
+  const applyRecommended = (o) => { decisions.acceptRecommended(o); return notes.applyAll(); };
   const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
     applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
@@ -732,13 +627,13 @@
     renderToolbar();
     renderSections();
     renderReader();
-    decisions.render(); renderGate(); // #327 no cards over the Markdown source
+    renderGate();
   }
 
   // the writer panel's controls (Attach image, the queue): true when the click was one of them
   function onWriterClick(el, o) {
     if (el('[data-docs-attach]')) { $('#docs-attach-file')?.click(); return true; }
-    return interview.click(el) || writer.click(el, o); // #333 the interview's next step; #328 the drawer's ×, the queue, the selection's Apply now / Queue
+    return interview.click(el) || writer.click(el, o); // #333 the interview's next step; #328 the drawer's ×, the requests waiting
   }
 
   // #566 the ⋯ menu's items: Compare versions (the document back while it is open), Pause this document, Details
@@ -757,21 +652,23 @@
     if (el('[data-docs-back]')) return closeDoc();
     if (!o) return undefined;
     if (language.blocks(el, o)) return undefined; // #332 on the read-only original nothing writes
-    // #329 a note's Apply / Edit / Discard first: the note itself carries data-docs-section (the section it is pinned to)
+    const back = el('[data-docs-answer-undo]'); // #567 an answer taken back
+    if (back) return notes.undo(back.dataset.docsAnswerUndo);
+    // #329 a note's Apply / Edit / Leave as it is first: the note itself carries data-docs-section (the section it is pinned to)
     for (const action of ['apply', 'edit', 'dismiss', 'more']) { // #566 the note's ⋯
       const note = el(`[data-docs-note-${action}]`);
       if (note) return notes.onNote(action, Number(note.getAttribute(`data-docs-note-${action}`)));
     }
     const section = el('[data-docs-section]'); // #325 a section item, a previous / next link
     if (section) return chooseSection(section.dataset.docsSection);
-    if (el('[data-docs-writer-toggle]')) return setDrawer(!drawerOpen());
+    if (el('[data-docs-writer-toggle]')) return drawerOpen() ? writer.closeDrawer(o) : setDrawer(true); // #567 closing ends a queue edit too
     if (el('[data-docs-unselect]')) { o.selection = null; renderChip(); return docs.chat?.refresh?.(); }
     const undo = el('[data-docs-undo]'), reviewed = el('[data-docs-reviewed]');
     if (undo) return review.undo(undo.dataset.docsUndo); // #569 its refusal said in plain words (DocsChanges)
     if (reviewed) return markReviewed(reviewed.dataset.docsReviewed);
     const adjust = el('[data-docs-adjust]'); // #326 Ask for an adjustment
     if (adjust) return review.adjust(adjust.dataset.docsAdjust);
-    if (decisions.click(el)) return undefined; // #327 an option, "Other", Apply the recommended options
+    if (decisions.click(el)) return undefined; // #327 an option, "Other", a question's row
     const primary = el('[data-docs-gate], [data-docs-primary]');
     if (primary) return DocsPrimary.click(primary, primaryHandlers(o));
     if (menuClick(el, o)) return undefined; // #566 the ⋯ menu's items
@@ -785,7 +682,7 @@
     if (step) return DocsPrimary.openStep(step.dataset.docsStepOpen, o, { docs, openDoc, renderHead });
     if (onWriterClick(el, o)) return undefined;
     const change = el('[data-docs-change]');
-    if (change) { o.changeOpen = change.dataset.docsChange; o.tab = 'diff'; o.selection = null; renderToolbar(); review.render(); decisions.render(); renderGate(); renderChip(); return renderChanges(); }
+    if (change) { o.changeOpen = change.dataset.docsChange; o.tab = 'diff'; o.selection = null; renderToolbar(); review.render(); renderGate(); renderChip(); return renderChanges(); }
     return undefined;
   }
 
@@ -796,8 +693,9 @@
     && docs.items.some((it) => it.runId === ev.run_id);
   // the reviewer's verdict: its notes, checks and score; #366 the commits it read guessed (reviewedAt) until reload's recorded
   function showReview(o, out) {
-    const list = (v) => (Array.isArray(v) ? v : []); Object.assign(o, { notes: list(out.notes), checks: list(out.checks), score: out.score, reviewedChanges: DocsChanges.reviewedAt(liveChanges(o), o.unreviewed) });
-    renderNotes(); renderSections(); if (o.gate) renderGate();
+    const list = (v) => (Array.isArray(v) ? v : []); Object.assign(o, { notes: list(out.notes), pendingNotes: [], editing: null, answeredQuestions: [], checks: list(out.checks), score: out.score, summary: typeof out.summary === 'string' ? out.summary : '', reviewedChanges: DocsChanges.reviewedAt(liveChanges(o), o.unreviewed) });
+    notes.recall(o); // #567 the answers given to these notes before (the document opened again)
+    changed();
   }
 
   async function onRunEvent(ev) {
@@ -808,6 +706,7 @@
     if (ev.run_id !== o.runId) return;
     run.push(o, ev); run.sync(); // #328 the run's moment, from its events
     if (interview.event(o, ev)) return; // #333 the interview's step and gate
+    if (ev.type === 'session.message_received') requests.pump(); // #567 the writer is free: what waits goes
     if (ev.type === 'step.finished' && !ev.error) await onStepFinished(o, ev); // #566 a failed step (on_error) has no output
     else if (ev.type === 'step.failed' || (ev.type === 'step.finished' && ev.error)) { renderHead(); renderGate(); } // #566 the review failed: Review again; a run ending with an error still reaches onRunEnded
     else if (ev.type === 'step.started' && !o.data) await reload(); // the new document's skeleton, written at the run's first step
@@ -820,8 +719,8 @@
 
   async function onStepFinished(o, ev) {
     if (ev.step_id === 'draft') {
-      // the draft is in the run's worktree (channels/docs.js): read it again; #327 a run for the recorded decisions replies once, in their flush
-      if (ev.output?.reply && !o.pendingDecisions) o.messages = [...o.messages, { role: 'agent', text: ev.output.reply }];
+      // the draft is in the run's worktree (channels/docs.js): read it again; #327 a run started for the person's answers replies once, when they are sent
+      if (ev.output?.reply && !Object.keys(o.answers).length) o.messages = [...o.messages, { role: 'agent', text: ev.output.reply }];
       docs.chat?.setMessages(o.messages);
       await reload();
     } else if (ev.step_id === 'review' && ev.output) {
@@ -831,22 +730,16 @@
 
   async function onApprovalRequested(o, ev) {
     o.gate = ev;
-    if (!ev.edit) setDrawer(false); // #325 the sign-off's answers and the next step lead, the chat waits
-    else writer.showQueue(o); // #328 the requests queued meanwhile
+    if (!ev.edit) writer.closeDrawer(o); // #567 a queue edit ends too; #325 the sign-off's answers and the next step lead, the chat waits
     renderGate();
     renderHead();
-    renderNotes(); // #566 the verdict's quiet "Review again" needs the gate, which opens after the review
-    if (!ev.edit) return;
-    if (o.queue?.length) await applyQueue(); // #566 the requests asked while the writer was busy, sent now that it waits
-    if (docs.open !== o || o.gate !== ev) return;
-    // the review notes applied at the approval gate: sent now that the writer waits again
-    if (o.pendingNotes.length) { const list = o.pendingNotes; o.pendingNotes = []; await notes.applyEach(o, list); }
-    await decisions.flush(); // #327 the decisions recorded before the writer ran
+    await requests.pump(); // #566, #567 the requests, the answers and the notes given while the writer was busy
   }
 
   async function onRunEnded(o, ev) {
     DocsPrimary.forgetRun(o, docs.items); // #263 and the list read again
-    o.gate = null; o.pendingDecisions = null; // #327 ended before its edit gate: "Record N decisions" usable again
+    o.gate = null;
+    if (!DocsPrimary.isAccepted(o)) requests.stopped(o); // #567 ended before its edit gate: nothing waits for a writer that will not come
     const nextDoc = DocsRun.endedWell(ev) ? o.writeNext : null; // #566 a failed or paused run writes nothing next
     o.writeNext = null;
     renderGate();
@@ -871,15 +764,15 @@
       sendLabel: t('docs.ask'),
       pasteImages: true,
       classes: { form: 'docs-chat-form' },
-      send: (text, attachments) => sendRequest(text, attachments),
-      canSend: () => !!(docs.open?.selection && !docs.open.answering && (docs.open.mode === 'queue' ? docs.open.data : docs.open.gate?.edit)),
-      inputEnabled: () => !!(docs.open?.mode === 'queue' ? docs.open?.data : docs.open?.gate?.edit),
-      sendTitle: () => sendWhy(docs.open), // #322 a disabled Send says what it waits for
+      send: (text, attachments) => requests.ask(text, attachments),
+      canSend: () => !!docs.open?.selection && requests.canAsk(docs.open),
+      inputEnabled: () => requests.canAsk(docs.open),
+      sendTitle: () => requests.sendWhy(docs.open), // #322 a disabled Send says what it waits for
       emptyHtml: () => `<p class="muted small">${t('docs.the_writer_answers_here')}</p>`,
       afterHtml: () => DocsPanels.waitingHtml(docs.open), // #566 the requests waiting
     });
     const compose = docs.chat.slot?.('compose');
-    if (compose) compose.innerHTML = '<div id="docs-chip" class="docs-chip-box"></div><div id="docs-selection-box"></div><div id="docs-queue" class="docs-queue"></div>'; // i18n-ignore
+    if (compose) compose.innerHTML = '<div id="docs-chip" class="docs-chip-box" data-testid="docs-selection-actions"></div><div id="docs-queue" class="docs-queue"></div>'; // i18n-ignore
     const actions = docs.chat.slot?.('actions');
     if (actions) {
       // #566 no Apply now / Queue: a request asked while the writer is busy waits in "Your requests" by itself
@@ -980,7 +873,7 @@
       $('#docs-editor').addEventListener('click', onEditorClick);
       // the page has no script of its own: the selection is read from here
       $('#docs-reader').addEventListener('load', () => {
-        const doc = $('#docs-reader').contentDocument;
+        const doc = $('#docs-reader').contentDocument; notes.markReader();
         doc?.addEventListener('mouseup', () => setTimeout(onReaderSelect, 0));
         doc?.addEventListener('keyup', (e) => { if (e.key !== 'Escape') onReaderSelect(); }); // #328 Esc's keyup never reopens it
         doc?.addEventListener('keydown', (e) => { if (!review.keydown(e)) writer.keydown(e); }); // #328 Esc closes the drawer, #362 Enter = Looks good
@@ -991,7 +884,7 @@
     // the menu's Documents entry goes back to the list (with its Items/Intents tabs) from an open document
     fromMenu() {
       if (!docs.open) return;
-      docs.open = null; run.stop(); interview.clear();
+      requests.leave(docs.open); docs.open = null; run.stop(); interview.clear();
       $('#docs-editor-area').classList.add('hidden');
       $('#docs-list-area').classList.remove('hidden');
     },

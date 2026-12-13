@@ -22,52 +22,33 @@
 //   - a decision already answered (a `**Chosen:**` / `**Escolhido:**` line) is not open: left out.
 // answers: { [decision id]: { option: <index in options> } | { other: '<free text>' } } (no entry: unanswered).
 //   An answer is valid with an option index, or an `other` text that is not blank.
-// nextOpen(decisions, answers, after?) → the id of the first decision after `after` (in order) without a valid answer,
-//   else the first such one from the start, else null.
 // acceptAll(decisions, answers) → a NEW answers object where every decision WITHOUT a valid answer that has a
 //   recommended option is answered { option: <its index> }; valid answers (an option, a typed Other) are kept; the
 //   arguments are not modified.
-// recordState(decisions, answers) → { count, disabled, why }: count = the number of valid answers; disabled when one
-//   decision has no valid answer; why = the i18n key of the reason ('' when enabled):
-//   'docs.decisions_why_other_empty' when an "Other" was chosen without a text, else 'docs.decisions_why_unanswered'.
 // batch(decisions, answers) → [{ id, question, choice, other }] one entry per validly answered decision, in order:
 //   choice the chosen option's text or the free text, other true for a free text. This is what the ONE writer turn
 //   receives (api.requestEdit's 5th argument, the engine's requestEdit opts.decisions).
 // subject(decisions, answers) → the request's one-line subject for the ONE commit, "Record the chosen option for
 //   D1: yes; D2: …" (it starts with "Record the chosen option for ", so DocsChanges.kindOf gives 'option' and the
 //   change enters reviewed, #326).
-// cardsHtml({ decisions, answers, focus }) → HTML (page only):
-//   - one `data-testid="docs-decision-card"` per decision with data-docs-decision="<id>", its question in it, the card
-//     of `focus` with aria-current="true" (no other card has it);
-//   - one `data-testid="docs-decision-option"` per option with data-docs-decision="<id>" data-docs-option="<index>";
-//     the recommended one carries data-recommended="true" and the text t('docs.decision_recommended'); the chosen one
-//     aria-pressed="true";
-//   - one `data-testid="docs-decision-other"` per card (data-docs-decision="<id>" data-docs-option="other", the text
-//     t('docs.decision_other')) and, when "Other" is the answer, a `data-testid="docs-decision-other-text"` field
-//     holding the free text (escaped);
-//   - one `data-testid="docs-decisions-accept-all"` button (data-docs-decisions-accept-all) with the text
-//     t('docs.decisions_accept_all').
-//
-// #374 (frame C2) changes the contract above:
-// recordState: a PARTIAL set can be recorded: disabled only when no decision has a valid answer (why
-//   'docs.decisions_why_unanswered') or an "Other" was chosen without a text (why 'docs.decisions_why_other_empty');
-//   with one valid answer or more and no blank "Other": { count, disabled: false, why: '' }.
+// #567 (one list to answer, no card at a time, no "Record" nor "Next") cardHtml({ decision, other, meta, off }) → HTML
+//   (page only), one question of the list:
+//   - `data-testid="docs-decision-card"` with data-docs-decision="<id>", its question in it;
+//   - one `data-testid="docs-decision-option"` per option with data-docs-decision="<id>" data-docs-option="<index>", its
+//     short label in a `data-testid="docs-decision-option-label"` element and the whole text in its title; the
+//     recommended one carries data-recommended="true" and the text t('docs.decision_recommended');
+//   - one `data-testid="docs-decision-other"` (data-docs-option="other", t('docs.decision_other')); with `other` a text,
+//     a `data-testid="docs-decision-other-text"` field holding it (escaped) and its `docs-decision-other-send`, off while
+//     it is blank; `off`: the attributes of every control when nothing can be answered.
 // label(option) (Node and page) → the option's short label: the writer-given title (parse sets option.title from a
 //   bold phrase that opens the option, e.g. `**Recommended:** **Local search** a field above…` → title 'Local search';
 //   text stays the whole plain text), else the first clause of its text (cut at the first ", " "; " ": " " — " " ("
 //   or ". "), its first letter upper-cased, no trailing period, at most 60 characters (longer: cut at a word boundary,
 //   ending with "…").
-// cardsHtml({ decisions, answers, focus }) draws ONE card: the `focus` decision's (no focus or an unknown one: the
-//   first without a valid answer, else the first), aria-current="true"; only its options; each option's short label
-//   in a `data-testid="docs-decision-option-label"` element, the whole text in the card too (on demand: a title, a
-//   details, a hidden part); with more than one decision a `data-testid="docs-decision-next"` control with
-//   data-docs-decision-next="<the following decision's id, the first after the last>".
 // DocsDiff.cards (the v-change cards): a chosen-option change ("Record the chosen option for …", the English commit
 //   subject) shows its request in the interface language.
 // i18n (packages/shared/i18n/en.json and pt-BR.json, flat keys): docs.decision_recommended ("Recommended" /
-//   "Recomendado"), docs.decision_other ("Other" / "Outro"), docs.decisions_accept_all, docs.decisions_record
-//   ({count}: "Record N decisions" / "Gravar N decisões", a plural object or a text), docs.decisions_why_unanswered,
-//   docs.decisions_why_other_empty.
+//   "Recomendado"), docs.decision_other ("Other" / "Outro"), docs.decisions_why_unanswered.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -180,17 +161,6 @@ test('#327 parse: the sections with open decisions are the ones the section list
 });
 
 // ---- the answers --------------------------------------------------------------------------------------
-test('#327 nextOpen: after an answer, the focus goes to the next unanswered decision, then back to an earlier one, then nothing', () => {
-  const { parse, nextOpen } = load();
-  const list = parse(DOC);
-  assert.equal(nextOpen(list, {}), 'D1');
-  assert.equal(nextOpen(list, { D1: { option: 0 } }, 'D1'), 'D2');
-  assert.equal(nextOpen(list, { D1: { option: 0 }, D2: { option: 1 } }, 'D2'), 'D3');
-  assert.equal(nextOpen(list, { D3: { option: 0 } }, 'D3'), 'D1', 'it does not go back to an earlier unanswered decision');
-  assert.equal(nextOpen(list, { D1: { option: 0 }, D2: { other: '   ' }, D3: { option: 0 } }, 'D3'), 'D2', 'an "Other" without text counts as answered');
-  assert.equal(nextOpen(list, ALL, 'D3'), null);
-});
-
 test('#327 acceptAll answers every open decision with its recommended option, without modifying the answers given', () => {
   const { parse, acceptAll } = load();
   const list = parse(DOC);
@@ -216,33 +186,6 @@ test('#327 acceptAll: a blank Other is not an answer, so it takes the recommenda
   const list = parse(DOC);
   const out = acceptAll(list, { [list[0].id]: { other: '  ' } });
   assert.deepEqual(plain(out[list[0].id]), { option: list[0].options.findIndex((o) => o.recommended) });
-});
-
-test('#327 recordState: every decision answered → "Record N decisions" enabled with N the answers', () => {
-  const { parse, recordState, acceptAll } = load();
-  const list = parse(DOC);
-  assert.deepEqual(plain(recordState(list, ALL)), { count: 3, disabled: false, why: '' });
-  assert.deepEqual(plain(recordState(list, acceptAll(list, {}))), { count: 3, disabled: false, why: '' });
-});
-
-test('#327 recordState: no answer yet disables the button, with the reason', () => {
-  const { parse, recordState } = load();
-  const list = parse(DOC);
-  assert.deepEqual(plain(recordState(list, {})), { count: 0, disabled: true, why: 'docs.decisions_why_unanswered' });
-});
-
-test('#374 recordState: a partial set can be recorded, counting only the answered decisions', () => {
-  const { parse, recordState } = load();
-  const list = parse(DOC);
-  assert.deepEqual(plain(recordState(list, { D1: { option: 0 } })), { count: 1, disabled: false, why: '' });
-  assert.deepEqual(plain(recordState(list, { D1: { option: 0 }, D3: { option: 0 } })), { count: 2, disabled: false, why: '' });
-  assert.deepEqual(plain(recordState(list, { D2: { other: 'A toolbar icon' } })), { count: 1, disabled: false, why: '' });
-});
-
-test('#327 recordState: "Other" chosen without a text disables the button, with its own reason', () => {
-  const { parse, recordState } = load();
-  const list = parse(DOC);
-  assert.deepEqual(plain(recordState(list, { D1: { option: 0 }, D2: { other: '  ' }, D3: { option: 0 } })), { count: 2, disabled: true, why: 'docs.decisions_why_other_empty' });
 });
 
 // ---- the one pass -------------------------------------------------------------------------------------
@@ -315,69 +258,41 @@ const tags = (html, mark) => [...String(html).matchAll(/<[a-zA-Z][^>]*>/g)].map(
 const attr = (tag, name) => (new RegExp(`\\s${name}="([^"]*)"`).exec(tag) || [])[1];
 const textOf = (html) => String(html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
-test('#327 in the page the module is window.DocsDecisions with the pure functions and cardsHtml', () => {
+test('#567 in the page the module is window.DocsDecisions with the pure functions and cardHtml', () => {
   const api = page();
-  assert.deepEqual(['parse', 'nextOpen', 'acceptAll', 'recordState', 'batch', 'subject', 'cardsHtml'].map((k) => typeof api[k]), Array(7).fill('function'));
+  assert.deepEqual(['parse', 'acceptAll', 'batch', 'subject', 'cardHtml'].map((k) => typeof api[k]), Array(5).fill('function'));
 });
 
-const cardIds = (html) => tags(html, 'data-testid="docs-decision-card"').map((t) => attr(t, 'data-docs-decision'));
 const optionIds = (html) => tags(html, 'data-testid="docs-decision-option"').map((t) => `${attr(t, 'data-docs-decision')}:${attr(t, 'data-docs-option')}`);
+const cardOf = (api, id, args = {}, md = DOC) => String(api.cardHtml({ decision: api.parse(md).find((d) => d.id === id), ...args }));
 
-test('#374 cardsHtml: one card at a time, the focused decision\'s, current, with only its question and options', () => {
+test('#567 cardHtml: one question with only its options, the recommended one marked "Recommended", and "Other"', () => {
   const api = page();
-  const decisions = api.parse(DOC);
-  const html = String(api.cardsHtml({ decisions, answers: {}, focus: 'D2' }));
-  assert.deepEqual(cardIds(html), ['D2']);
-  assert.deepEqual(tags(html, 'data-testid="docs-decision-card"').map((t) => attr(t, 'aria-current')), ['true']);
+  const html = cardOf(api, 'D2');
+  assert.deepEqual(tags(html, 'data-testid="docs-decision-card"').map((t) => attr(t, 'data-docs-decision')), ['D2']);
   assert.equal(textOf(html).includes('Where the export lives'), true, textOf(html));
-  assert.deepEqual(['Offline?', 'Export format'].filter((q) => textOf(html).includes(q)), [], 'another decision\'s question is drawn');
   assert.deepEqual(optionIds(html), ['D2:0', 'D2:1', 'D2:2']);
-});
-
-test('#374 cardsHtml: with no focus (or an unknown one) the card is the first unanswered decision', () => {
-  const api = page();
-  const decisions = api.parse(DOC);
-  assert.deepEqual(cardIds(String(api.cardsHtml({ decisions, answers: {}, focus: null }))), ['D1']);
-  assert.deepEqual(cardIds(String(api.cardsHtml({ decisions, answers: { D1: { option: 0 } }, focus: 'D9' }))), ['D2']);
-});
-
-test('#327 cardsHtml: each option a control, the recommended one marked "Recommended", "Other" on the card, one accept-all', () => {
-  const api = page();
-  const decisions = api.parse(DOC);
-  const html = String(api.cardsHtml({ decisions, answers: {}, focus: 'D2' }));
-  const options = tags(html, 'data-testid="docs-decision-option"');
-  assert.deepEqual(options.filter((t) => attr(t, 'data-recommended') === 'true').map((t) => `${attr(t, 'data-docs-decision')}:${attr(t, 'data-docs-option')}`), ['D2:0']);
+  assert.deepEqual(tags(html, 'data-testid="docs-decision-option"').filter((t) => attr(t, 'data-recommended') === 'true').map((t) => attr(t, 'data-docs-option')), ['0']);
   assert.equal(textOf(html).includes('Recommended'), true, 'no "Recommended" label (docs.decision_recommended)');
-  const others = tags(html, 'data-testid="docs-decision-other"');
-  assert.deepEqual(others.map((t) => [attr(t, 'data-docs-decision'), attr(t, 'data-docs-option')]), [['D2', 'other']]);
-  assert.equal(/\bOther\b/.test(textOf(html)), true, 'no "Other" label (docs.decision_other)');
-  const all = tags(html, 'data-testid="docs-decisions-accept-all"');
-  assert.equal(all.length, 1, 'no single accept-all control');
-  assert.equal(/recommend/i.test(textOf(html.slice(html.indexOf('data-testid="docs-decisions-accept-all"')))), true, 'the accept-all control does not say it takes the recommendations');
+  assert.deepEqual(tags(html, 'data-testid="docs-decision-other"').map((t) => [attr(t, 'data-docs-decision'), attr(t, 'data-docs-option'), attr(t, 'aria-expanded')]), [['D2', 'other', 'false']]);
+  assert.equal(tags(html, 'data-testid="docs-decision-other-text"').length, 0, 'the free text is open before "Other" is chosen');
 });
 
-test('#327 cardsHtml: the chosen option is pressed; "Other" chosen shows its free-text field with the text, escaped', () => {
+test('#567 cardHtml: "Other" open shows its free text, escaped, its Answer off while it is blank', () => {
   const api = page();
-  const decisions = api.parse(DOC);
-  const answers = { D1: { option: 0 }, D2: { other: 'A <b>toolbar</b> icon' } };
-  const d1 = String(api.cardsHtml({ decisions, answers, focus: 'D1' }));
-  const pressed = tags(d1, 'data-testid="docs-decision-option"').filter((t) => attr(t, 'aria-pressed') === 'true').map((t) => `${attr(t, 'data-docs-decision')}:${attr(t, 'data-docs-option')}`);
-  assert.deepEqual(pressed, ['D1:0']);
-  const html = String(api.cardsHtml({ decisions, answers, focus: 'D2' }));
-  const fields = tags(html, 'data-testid="docs-decision-other-text"');
-  assert.equal(fields.length, 1, 'no free-text field for the "Other" answer');
+  const html = cardOf(api, 'D2', { other: 'A <b>toolbar</b> icon' });
+  assert.equal(tags(html, 'data-testid="docs-decision-other-text"').length, 1, 'no free-text field');
   assert.equal(html.includes('<b>toolbar</b>'), false, 'the free text is not escaped');
   assert.equal(html.includes('A &lt;b&gt;toolbar&lt;/b&gt; icon'), true, 'the free text is not in its field');
+  const send = (other) => tags(cardOf(api, 'D2', { other }), 'data-testid="docs-decision-other-send"')[0] || '';
+  assert.deepEqual([/\sdisabled\b/.test(send('An icon')), /\sdisabled\b/.test(send('  ')), attr(send('  '), 'title')], [false, true, 'Write your answer']);
 });
 
-test('#374 cardsHtml: a "next" control leads to the following decision (the first after the last); none with one decision', () => {
-  const api = page();
-  const decisions = api.parse(DOC);
-  const nextOf = (focus) => tags(String(api.cardsHtml({ decisions, answers: {}, focus })), 'data-testid="docs-decision-next"').map((t) => attr(t, 'data-docs-decision-next'));
-  assert.deepEqual(nextOf('D1'), ['D2']);
-  assert.deepEqual(nextOf('D3'), ['D1']);
-  const single = String(api.cardsHtml({ decisions: api.parse(DOC_PT), answers: {}, focus: 'D1' }));
-  assert.equal(tags(single, 'data-testid="docs-decision-next"').length, 0);
+test('#567 cardHtml: with nothing to answer (the read-only original) every control is off, saying why', () => {
+  const html = cardOf(page(), 'D2', { other: 'x', off: ' disabled title="Read only"' });
+  const controls = [...tags(html, '<button'), ...tags(html, '<textarea')];
+  assert.equal(controls.length, 6, html);
+  assert.deepEqual(controls.filter((t) => !/\sdisabled\b/.test(t) || attr(t, 'title') !== 'Read only'), []);
 });
 
 // ---- short option labels (#374) -------------------------------------------------------------------------
@@ -423,9 +338,9 @@ test('#374 label: a bold phrase opening the option is the writer-given title; th
   assert.equal(String(opt.text).includes('a field above the list that filters as you type'), true, String(opt.text));
 });
 
-test('#374 cardsHtml: each option shows its short label; the whole text is still in the card', () => {
+test('#374 cardHtml: each option shows its short label; the whole text is still in the card', () => {
   const api = page();
-  const html = String(api.cardsHtml({ decisions: api.parse(LONG), answers: {}, focus: 'D1' }));
+  const html = cardOf(api, 'D1', {}, LONG);
   const labels = [...html.matchAll(/data-testid="docs-decision-option-label"[^>]*>([^<]*)</g)].map((m) => m[1].trim());
   assert.deepEqual(labels.slice(0, 2), ['A field above the expenses list', 'Keep the search local to the expenses list']);
   assert.equal(labels.length, 3, html);
@@ -445,7 +360,7 @@ test('#374 the v-change card of a recorded decision shows its request in the int
 
 // ---- i18n ---------------------------------------------------------------------------------------------
 const catalog = (lang) => JSON.parse(fs.readFileSync(path.join(I18N, `${lang}.json`), 'utf8'));
-const KEYS = ['docs.decision_recommended', 'docs.decision_other', 'docs.decisions_accept_all', 'docs.decisions_record', 'docs.decisions_why_unanswered', 'docs.decisions_why_other_empty'];
+const KEYS = ['docs.decision_recommended', 'docs.decision_other', 'docs.decision_write_answer', 'docs.decisions_why_unanswered'];
 const textFor = (value, count) => (value && typeof value === 'object' ? String(value.other ?? Object.values(value)[0] ?? '') : String(value ?? '')).replace('{count}', String(count));
 
 test('#327 i18n: every language catalog has the decision cards\' texts', () => {
@@ -457,13 +372,9 @@ test('#327 i18n: every language catalog has the decision cards\' texts', () => {
   }
 });
 
-test('#327 i18n: "Recommended" / "Recomendado", "Other" / "Outro", "Record N decisions" / "Gravar N decisões"', () => {
+test('#327 i18n: "Recommended" / "Recomendado", "Other" / "Outro"', () => {
   const en = catalog('en');
   const pt = catalog('pt-BR');
   assert.deepEqual([textFor(en['docs.decision_recommended']), textFor(pt['docs.decision_recommended'])], ['Recommended', 'Recomendado']);
   assert.deepEqual([textFor(en['docs.decision_other']), textFor(pt['docs.decision_other'])], ['Other', 'Outro']);
-  assert.match(textFor(en['docs.decisions_record'], 3), /^Record 3 decisions$/);
-  assert.match(textFor(pt['docs.decisions_record'], 3), /^Gravar 3 decisões$/);
-  assert.match(textFor(en['docs.decisions_accept_all']), /recommend/i);
-  assert.match(textFor(pt['docs.decisions_accept_all']), /recomend/i);
 });
