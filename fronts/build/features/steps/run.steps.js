@@ -733,8 +733,10 @@ When('I open the run {string} in Analytics from the list', async ({ e2e }, fragm
 
 // the Run screen's steps list: each step's lines (its readable name, then its agent or kind)
 const stepLines = async (page) => {
-  const steps = page.getByTestId('run-progress-row').getByRole('button', { name: 'Steps', exact: true });
-  if (await steps.getAttribute('aria-expanded') !== 'true') await steps.click();
+  if (!await page.getByTestId('run-steps').isVisible()) {
+    await runTab(page, 'Overview').click({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId('run-overview-steps').click({ timeout: LOAD_TIMEOUT });
+  }
   const box = visibleTestId(page, 'run-steps');
   await expect(box.getByRole('listitem').first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   return box.getByRole('listitem').filter({ visible: true }).evaluateAll((els) => els.map((el) => el.innerText.split('\n').map((l) => l.trim()).filter(Boolean)));

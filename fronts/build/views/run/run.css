@@ -186,6 +186,8 @@
 .run-notice:has([data-tone="warning"], .run-pause-banner:not(.hidden)) { --run-tone: var(--yellow); }
 .run-notice:has([data-tone="error"]) { --run-tone: var(--red); }
 .run-notice:has([data-tone="success"]) { --run-tone: var(--green); }
+/* Keep gate content on the same 16px inset as the tabs, including the accent. */
+.run-notice:not([data-pr-tone]):has(.run-gates:not(.hidden)) { padding-left: calc(16px - 3px); }
 .run-notice:not([data-pr-tone]):has(.run-gates:not(.hidden) .run-gate:not(.run-gate-answered)) { --run-tone: var(--yellow); }
 .run-notice:has(.fail-banner:not(.hidden), .run-gates:not(.hidden), [data-state="pausing"]) #run-screen-status {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
