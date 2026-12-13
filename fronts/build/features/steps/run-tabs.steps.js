@@ -12,11 +12,16 @@ const rowButton = (page, name) => runTabRow(page).getByRole('button', { name: ne
 async function expectHeaderOrder(page) {
   const tabs = runTabs(page);
   const row = runTabRow(page);
-  const progress = row.getByTestId('run-progress-row');
+  const progress = page.getByTestId('run-progress-row');
   const title = row.getByTestId('run-screen-title');
   const gate = page.getByTestId('run-gate').filter({ visible: true }).first();
   const notice = await gate.count() ? gate : runScreenStatus(page);
-  for (const [above, below] of [[notice, title], [title, progress], [progress, tabs]]) {
+  const overview = await runTab(page, 'Overview').getAttribute('aria-selected') === 'true';
+  const host = overview ? page.getByTestId('run-overview') : row;
+  await expect(host.getByTestId('run-progress-row')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  const pairs = [[notice, title], [title, tabs]];
+  if (overview) pairs.push([tabs, progress]);
+  for (const [above, below] of pairs) {
     await expect(above).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(below).toBeVisible({ timeout: LOAD_TIMEOUT });
     const box = await above.boundingBox();
@@ -46,12 +51,12 @@ When(/^I open the run's "([^"]+)" (tab|list|dialog)$/, async ({ e2e }, name, kin
     return openRunSessions(page);
   }
   if (kind === 'list') {
-    const row = runTabRow(page).getByTestId('run-progress-row');
-    const button = row.getByRole('button', { name, exact: true });
-    await expect(button).toHaveAttribute('aria-expanded', 'false', { timeout: LOAD_TIMEOUT });
-    await button.click();
-    await expect(button).toHaveAttribute('aria-expanded', 'true');
-    await expect(row.getByTestId('run-steps')).toBeVisible();
+    expect(name).toBe('Steps');
+    await runTab(page, 'Overview').click();
+    const steps = page.getByTestId('run-steps');
+    await expect(steps).toBeHidden();
+    await page.getByTestId('run-overview-steps').click({ timeout: LOAD_TIMEOUT });
+    await expect(steps).toBeVisible();
     return;
   }
   const tab = name === 'Deliveries and comparison' ? runTabs(page).getByTestId('run-tab-artifacts') : runTab(page, name);
@@ -63,12 +68,13 @@ Then('the run\'s header offers {string}', async ({ e2e }, name) => {
   await expect(rowButton(e2e.window, name)).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
-Then("the run's actions menu offers {string}, {string} and {string}", async ({ e2e }, a, b, c) => {
+Then("the run's actions menu offers {string} and {string}", async ({ e2e }, a, b) => {
   const page = e2e.window;
   const more = runTabRow(page).getByTestId('run-actions-more');
   await more.click();
   const menu = page.getByTestId('run-actions-menu');
-  for (const name of [a, b, c]) {
+  await expect(menu.getByRole('menuitem', { name: /Ask the supervisor/ })).toHaveCount(0);
+  for (const name of [a, b]) {
     const item = menu.getByRole('menuitem', { name: new RegExp(escapeRe(name) + '$') });
     await expect(item).toBeVisible();
     await expect(item).toBeEnabled();

@@ -56,6 +56,7 @@ window.RunActivity = (() => {
   }
 
   function rowTag(m) {
+    if (m.waitingCredits) return 'run-waiting-credits';
     if (m.fallback) return 'run-chat-fallback';
     if (m.accountSwitch) return 'run-chat-account-switch';
     if (m.sessionId) return 'run-chat-turn';

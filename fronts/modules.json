@@ -1179,6 +1179,7 @@
         "runchat",
         "sessions",
         "supervisor",
+        "term_dock",
         "workflow_texts"
       ],
       "entry": "fronts/build/entries/run.js",

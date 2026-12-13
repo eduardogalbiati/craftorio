@@ -2,7 +2,7 @@
 // leads the row; a live run at a human gate reads "Waiting for you"; at most two actions show as buttons, the
 // one the run's state calls for first, and every other action is an entry of the row's ⋮ menu with its old id;
 // the run's stations (the Roadmap lane's) and its time and cost sit under the row; a failed run's banner says
-// where it stopped and carries Resume from step… (the accent button) and Ask the supervisor.
+// where it stopped and carries Resume from step… (the accent button) without a second question action.
 // The page is the real one (test/renderer-app-harness.js), as in renderer-run-tabs-410.test.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,42 +35,42 @@ const plan = (app, r, ids, opts) => JSON.parse(app.run(`JSON.stringify(runAction
 
 test('runActionPlan: a live run shows no action button (Stop belongs to the row), all go to ⋮', async () => {
   const { app } = await runScreen();
-  const p = plan(app, { status: 'running' }, ['btn-run-sup', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']);
+  const p = plan(app, { status: 'running' }, ['btn-run-oracle', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']);
   assert.deepEqual(p.buttons, []);
-  assert.deepEqual(p.menu, ['btn-run-sup', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']);
+  assert.deepEqual(p.menu, ['btn-run-oracle', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']);
 });
 
-test('runActionPlan: a failed run leaves Resume and the supervisor to its fail banner: no button on the row', async () => {
+test('runActionPlan: a failed run leaves Resume to its fail banner: no button on the row', async () => {
   const { app } = await runScreen();
-  const p = plan(app, { status: 'failed' }, ['btn-run-sup', 'btn-run-resume', 'btn-run-analytics'], { failBanner: true });
+  const p = plan(app, { status: 'failed' }, ['btn-run-oracle', 'btn-run-resume', 'btn-run-analytics'], { failBanner: true });
   assert.deepEqual(p.buttons, []);
   assert.equal(p.menu.length, 3, 'nothing is gone: every action is a ⋮ entry');
 });
 
 test('runActionPlan: an ended run with changes leads with Review changes (accent), then Resume from step…', async () => {
   const { app } = await runScreen();
-  const p = plan(app, { status: 'success' }, ['btn-run-sup', 'btn-run-resume', 'btn-run-diff', 'btn-run-analytics', 'btn-run-replay-map'], { past: true });
+  const p = plan(app, { status: 'success' }, ['btn-run-oracle', 'btn-run-resume', 'btn-run-diff', 'btn-run-analytics', 'btn-run-replay-map'], { past: true });
   assert.deepEqual(p.buttons, ['btn-run-diff', 'btn-run-resume']);
   assert.equal(p.primary, true);
-  assert.deepEqual(p.menu, ['btn-run-sup', 'btn-run-analytics', 'btn-run-replay-map']);
+  assert.deepEqual(p.menu, ['btn-run-oracle', 'btn-run-analytics', 'btn-run-replay-map']);
 });
 
-test('runActionPlan: an ended run without changes leads with Resume from step…, then Ask the supervisor', async () => {
+test('runActionPlan: an ended run without changes leads with Resume from step…, then Ask the Oracle', async () => {
   const { app } = await runScreen();
-  assert.deepEqual(plan(app, { status: 'cancelled' }, ['btn-run-sup', 'btn-run-resume', 'btn-run-analytics'], { past: true }).buttons, ['btn-run-resume', 'btn-run-sup']);
+  assert.deepEqual(plan(app, { status: 'cancelled' }, ['btn-run-oracle', 'btn-run-resume', 'btn-run-analytics'], { past: true }).buttons, ['btn-run-resume', 'btn-run-oracle']);
 });
 
 test('runActionPlan: an accepted Write & Review run leads with Save to issue', async () => {
   const { app } = await runScreen();
-  assert.deepEqual(plan(app, { status: 'success' }, ['btn-run-sup', 'btn-run-resume', 'btn-run-save-issue', 'btn-run-analytics'], { past: true }).buttons, ['btn-run-save-issue']);
+  assert.deepEqual(plan(app, { status: 'success' }, ['btn-run-oracle', 'btn-run-resume', 'btn-run-save-issue', 'btn-run-analytics'], { past: true }).buttons, ['btn-run-save-issue']);
 });
 
-test('live controls retain their names, the chain shortcut and the supervisor menu', async () => {
+test('live controls retain their names, the chain shortcut and the Oracle menu', async () => {
   const { el } = await runScreen();
   const actions = html(el('run-actions'));
   assert.match(actions, /data-chain="edit"[^>]*><svg class="ui-icon"/);
   assert.match(actions, /data-chain="edit"[^>]*aria-label="\+ When it finishes…"/);
-  for (const id of ['btn-run-sup', 'btn-run-watch', 'btn-run-analytics']) assert.ok(actions.includes(`id="${id}"`));
+  for (const id of ['btn-run-oracle', 'btn-run-watch', 'btn-run-analytics']) assert.ok(actions.includes(`id="${id}"`));
   assert.doesNotMatch(actions, /run-pause/);
   assert.match(html(el('btn-stop')), /class="sr-only">Stop</);
 });
@@ -116,7 +116,7 @@ test('a failed check is red while the run is still polling and the station only 
   assert.equal(banner.dataset.tone, 'error');
   assert.match(banner.textContent, /failed job/);
   const stations = app.run('runStationsHtml(selectedView())');
-  assert.match(stations, /data-tone="error" class="run-station st-running"/);
+  assert.match(stations, /data-tone="error" class="run-station st-running run-st-live"/);
   assert.doesNotMatch(stations, /run-st-pill/);
   assert.equal(app.run("runTone('running', 'run.watcher_checks_running')"), 'info');
 });
@@ -130,14 +130,14 @@ test('the stations row shows the run\'s time and cost', async () => {
   assert.match(String(el('run-stats').textContent), /\$|US\$/);
 });
 
-test('a failed run\'s banner: where it stopped (the trail\'s last step), Resume from step… as the accent button and Ask the supervisor', async () => {
+test('a failed run\'s banner: where it stopped (the trail\'s last step), Resume from step… as the only primary action', async () => {
   const ts = new Date().toISOString();
   const trail = [{ type: 'step.started', step_id: 'secret_scan', ts, run_id: 'r1' }];
   const { el } = await runScreen({ status: 'failed', past: true, trail });
   const banner = html(el('run-fail-banner'));
   assert.match(banner, /data-testid="run-fail-where">Stopped at /);
   assert.match(banner, /class="btn sm primary" id="btn-banner-resume"/);
-  assert.match(banner, /id="btn-banner-sup"/);
+  assert.doesNotMatch(banner, /id="btn-banner-(?:sup|oracle)"/);
 });
 
 test('a gate only shows ready Oracle advice for an available option', async () => {

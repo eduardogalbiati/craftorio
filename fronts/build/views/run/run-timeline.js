@@ -42,26 +42,50 @@
     });
     if (!steps.length) return null;
     steps.sort((a, b) => a.start - b.start);
+    // Keep the original visit index for the drawer. Additional poll intervals
+    // contribute time, never another visit, retry, failure or human decision.
+    const spans = [...steps];
+    for (const item of steps) {
+      if (item.s.step !== 'ci') continue;
+      const sleeps = run.ciWaits?.get(item.s.visit || 1) || [];
+      let wait;
+      for (const sleep of sleeps) {
+        const until = Math.min(sleep.end, Number.isFinite(now) ? now : sleep.end);
+        if (until <= sleep.start) continue;
+        const name = t('run.timeline_ci_wait');
+        if (sleep.start < item.end && until > item.start) { item.name = name; item.hasWait = true; }
+        const from = Math.max(item.end, sleep.start);
+        if (until <= from) continue;
+        if (wait && from <= wait.end + 2000) wait.end = Math.max(wait.end, until);
+        else {
+          wait = { ...item, start: from, end: until, name, polling: true };
+          spans.push(wait);
+        }
+      }
+    }
+    spans.sort((a, b) => a.start - b.start);
     const origin = stamp(run.startedAt);
     const start = Number.isFinite(origin) ? Math.min(origin, steps[0].start) : steps[0].start;
     let end = Number.isFinite(now) ? now : start;
     let cursor = start, covered = 0;
     const passes = [], points = [], failed = new Set(), counts = Array(phases.length).fill(0);
-    for (const item of steps) {
+    for (const item of spans) {
       const { phase, round, s, name } = item;
       const prev = passes.at(-1);
       const mark = (at, label, color, symbol) => points.push({ at, label, color, symbol, item });
       end = Math.max(end, item.end);
       covered += Math.max(0, item.end - Math.max(cursor, item.start));
       cursor = Math.max(cursor, item.end);
-      if (prev && prev.phase === phase && prev.round === round && item.start <= prev.end + 2000) {
+      const polling = !!(item.polling || item.hasWait);
+      if (prev && prev.polling === polling && prev.phase === phase && prev.round === round && item.start <= prev.end + 2000) {
         prev.end = Math.max(prev.end, item.end);
         prev.items.push(item);
       } else {
         const { color, title } = phases[phase];
-        const label = t('run.timeline_pass', { name: title, number: round });
-        passes.push({ phase, round, color, label, start: item.start, end: item.end, items: [item] });
+        const label = polling ? name : t('run.timeline_pass', { name: title, number: round });
+        passes.push({ phase, round, color, label, polling, start: item.start, end: item.end, items: [item] });
       }
+      if (item.polling) continue;
       // Returning via a loose step does not count as a new visit to the group.
       if (s.status !== 'skipped') {
         if (failed.delete(s.step)) mark(item.start, t('run.timeline_retry', { name }), 'accent', 'refresh');
@@ -136,6 +160,7 @@
   // width, including clamped endpoints. Dense bursts keep the latest three
   // levels and offer the complete list, rather than growing the chart forever.
   function arrangeMarkers(strip) {
+    if (!strip.parentElement) return;
     const marks = Array.from(strip.querySelectorAll('.run-timeline-mark')).reverse();
     const more = strip.parentElement.querySelector('.run-timeline-more');
     const width = strip.clientWidth;

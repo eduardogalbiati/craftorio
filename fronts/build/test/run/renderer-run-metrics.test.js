@@ -38,7 +38,7 @@ test('Overview totals exclude cached and duplicate reasoning tokens while exposi
   const html = metrics.summary(run);
   assert.equal(value(html, 'duration'), '3.2s');
   assert.equal(value(html, 'tokens'), '2,700');
-  assert.equal(value(html, 'agents'), '2');
+  assert.match(html, /class="ro-metrics-map"/);
   assert.equal(value(html, 'cache-read'), '8,000');
   assert.equal(value(html, 'cache-write'), '400');
   assert.match(value(html, 'cost'), /\$1\.50.*partial/);

@@ -13,6 +13,7 @@ function deliveries(runDiff) {
   document.body.innerHTML = '<div id="run-deliveries"></div><div id="run-artifact-files"></div>';
   const opened = [], requests = [], selected = [];
   const panel = { files: [], runId: 'one', root: $('#run-artifact-files'), select: item => selected.push(item.path) };
+  window.Select = require('@craftorio/ui-kit/select');
   window.PrCard = require('@craftorio/shared/pr-card');
   window.DiffViewerModel = require('@craftorio/ui-kit/diff-viewer-model');
   window.DiffViewer = { open: item => opened.push(item) };

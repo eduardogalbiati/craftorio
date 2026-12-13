@@ -284,6 +284,7 @@ Then('the run\'s total cost in {string} shows the price {float} separately', asy
   const price = el.locator('..').getByTestId('run-price');
   await expect(price).toBeVisible();
   expect(amountOf(await price.innerText())).toBe(usd);
+  if (name === 'the Run screen') await closeRunSessions(e2e.window);
 });
 
 Then('the run\'s total cost in {string} does not mention tokens', async ({ e2e }, name) => {

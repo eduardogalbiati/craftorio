@@ -68,6 +68,19 @@ window.RunDiagnostics = (() => {
       return;
     }
     const ask = async question => {
+      const view = selectedView();
+      const gates = view?.run?.id === run.id && !view.past ? [...(view.approvals?.values() || [])] : [];
+      const gate = gates.length === 1 ? gates[0] : null;
+      if (gate?.step_id === 'developer_check' && !gate.resolved && !gate.closed) {
+        const shape = gateShapeOf(gate);
+        const askGate = runQuestionHandler(box, gate, runOracleAdvice(gate.oracleAdvice, shape.options) || {},
+          shape, view.run, gate.approval_id, view);
+        if (askGate) return askGate(question);
+      }
+      if (view?.run?.id === run.id && view.run.status === 'failed') {
+        const askFailure = runQuestionHandler(box, null, view.run.oracleAdvice || {}, null, view.run, run.id, view);
+        if (askFailure) return askFailure(question);
+      }
       const answer = await api.askOracleQuestion({
         screen: 'run', subject: { id: run.id, kind: 'run' }, question,
         title: run.workflow || run.id, lang: window.I18n.getLanguage(), options: [],
@@ -182,6 +195,7 @@ window.RunDiagnostics = (() => {
       <div class="rd-timeline"></div><h3>${t('run.diagnostics_steps')}</h3>
       <ol class="rd-log"></ol></section>
       <aside class="rd-oracle text-prose"><h3>${window.Robots?.svg('oracle', 'idle', { visor: true }) || icon('bot')}${t('run.diagnostics_history')}</h3>
+        <div class="rd-gate-links" hidden></div>
         <div class="rd-stream"></div><div class="rd-history-error" hidden>${t('run.diagnostics_missing_history')}
           <button type="button" class="link-btn">${t('run.diagnostics_retry')}</button></div>
         <div class="run-oracle-chat"></div></aside></div>`;
@@ -226,6 +240,15 @@ window.RunDiagnostics = (() => {
     const ctx = current;
     ctx.run = run;
     ctx.events = view.events || [];
+    const gates = view.past ? [] : [...(view.approvals?.values() || [])].filter(g =>
+      g.step_id === 'developer_check' && !g.resolved && !g.closed);
+    const links = box.querySelector('.rd-gate-links');
+    const gateKey = JSON.stringify(gates.map(g => g.approval_id));
+    if (ctx.gateKey !== gateKey) {
+      ctx.gateKey = gateKey;
+      links.innerHTML = gates.map(g => window.GateOracle?.gateOracleButtonHtml(g) || '').join('');
+      links.hidden = !links.childElementCount;
+    }
     drawVisits(ctx);
     if (ctx.last !== ctx.events.at(-1) || ctx.count !== ctx.events.length || !ctx.rows) {
       ctx.count = ctx.events.length;

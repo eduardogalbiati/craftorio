@@ -265,8 +265,19 @@ Then('the developer check offers only Run App as a tool', async ({ e2e }) => {
   await expect(card.getByTestId('gate-confirm')).toBeInViewport({ ratio: 1 });
 });
 
-Then('the chat gate still awaits my approval', async ({ e2e }) => {
-  await expect(shapedGate(e2e.window).getByTestId('run-chat-gate-state')).toHaveAttribute('data-state', 'waiting');
+When('I expand the developer gate details', async ({ e2e }) => {
+  const card = shapedGate(e2e.window);
+  e2e.pendingApproval = await card.getAttribute('data-approval');
+  expect(e2e.pendingApproval).toBeTruthy();
+  const details = card.getByTestId('gate-details');
+  await details.getByText(/^Details/).first().click();
+  await expect(details).toHaveJSProperty('open', true);
+});
+
+Then('the same developer gate still awaits my approval', async ({ e2e }) => {
+  const card = shapedGate(e2e.window);
+  await expect(card).toHaveAttribute('data-approval', e2e.pendingApproval);
+  await expect(card.getByTestId('gate-confirm')).toBeVisible();
 });
 
 // #183: a human gate's "Interact with Oracle" button opens the Oracle's drawer beside the gate, with
@@ -275,8 +286,8 @@ const gateCard = (page) => page.getByTestId('run-gate').first();
 const oracleDrawer = (page) => page.getByRole('complementary', { name: 'Oracle', exact: true });
 const contextChip = (page) => oracleDrawer(page).getByTestId('oracle-context-chip');
 
-When('I click the gate\'s "Interact with Oracle" button', async ({ e2e }) => {
-  const button = shapedGate(e2e.window).getByTestId('gate-oracle');
+When('I click the gate\'s "Interact with Oracle" button in Diagnostics', async ({ e2e }) => {
+  const button = e2e.window.getByTestId('gate-oracle').filter({ visible: true });
   await expect(button).toHaveAccessibleName(/Interact with Oracle/);
   await button.click();
 });

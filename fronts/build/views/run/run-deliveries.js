@@ -153,11 +153,11 @@ window.RunDeliveries = (() => {
     const types = window.ArtifactsPanel;
     const options = (group, entries) => entries.map(([id, label]) =>
       `<option value="${group}:${id}">${esc(label)}</option>`).join('');
-    return `<select aria-label="${esc(t('artifacts_panel.filter_by_kind'))}">
+    return window.Select.markup(`aria-label="${esc(t('artifacts_panel.filter_by_kind'))}" data-testid="run-delivery-type"`,`
       <option value="">${t('run.delivery_all_types')}</option>
       <optgroup label="${esc(t('artifacts_panel.filter_by_kind'))}">${options('kind', [...(types?.KINDS || []), ['other', t('run.delivery_other')]])}</optgroup>
       <optgroup label="${esc(t('artifacts_panel.filter_by_category'))}">${options('category', (types?.CATEGORIES || []).filter(([id]) => id !== 'process'))}</optgroup>
-    </select>`;
+    `);
   }
 
   function refreshSearch() {

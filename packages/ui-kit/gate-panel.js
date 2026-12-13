@@ -745,6 +745,10 @@ function toggleGateTerminal(runId, approval) {
   else { showDock(); activateTab(tab); }
 }
 
+function openWorktreeTerminal(runId, dir) {
+  return openTerminal({ kind: 'shell', runId, sessionId: dir, label: t('gate_panel.worktree'), open: (cols, rows) => api.termOpen({ kind: 'shell', folder: dir, cols, rows }) });
+}
+
 async function onGateTool(e, runId) {
   const b = e.target.closest('[data-gate-tool]');
   const box = b?.closest('.gate-tools');
@@ -754,7 +758,7 @@ async function onGateTool(e, runId) {
   try {
     if (b.dataset.gateTool === 'folder') await api.openPath(dir);
     else if (b.dataset.gateTool === 'shell') {
-      await openTerminal({ kind: 'shell', runId, sessionId: dir, label: t('gate_panel.worktree'), open: (cols, rows) => api.termOpen({ kind: 'shell', folder: dir, cols, rows }) });
+      await openWorktreeTerminal(runId, dir);
     } else if (b.dataset.gateTool === 'diff') {
       DiffViewer.open({ runId, approvalId: approval });
     } else if (b.dataset.gateTool === 'stop') {

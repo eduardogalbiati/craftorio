@@ -77,7 +77,7 @@ window.RunMetrics = (() => {
       ${metric('clock', t('run.metrics_duration'), elapsed, 'run-overview-duration')}
       ${metric('tag', t('run.metrics_cost'), price(sum, !list.length && run.finishedAt == null), 'run-overview-cost')}
       ${metric('layers', t('run.metrics_tokens') + button, fmtNum(sum.tokens.total), 'run-overview-tokens')}
-      ${metric('bot', t('run.metrics_agents'), fmtNum(group(list, (s) => s.agent).length), 'run-overview-agents')}
+      <div class="ro-metrics-map"><dt class="sr-only">${t('run.workflow_stations')}</dt><dd></dd></div>
       </dl>${cacheDetail(list, sum.tokens, open)}${counts(run.steps || [])}</section>`;
   }
 

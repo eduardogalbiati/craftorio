@@ -6,7 +6,7 @@
 //
 // Assumed interface (the developer's names are free except where listed):
 // - The FIRST row of section#view-run (a direct child of it, before #run-fail-banner,
-//   #run-pause-banner, #run-chain and #run-gates) holds a role="tablist" (class "tabs") with five
+//   #run-pause-banner, #run-chain and #run-gates) holds a role="tablist" (class "tabs") with six
 //   tabs. Overview starts selected.
 // - The run's actions keep their ids (#btn-run-sup, #btn-run-watch, #btn-run-resume, #btn-run-diff,
 //   #btn-run-analytics…) and conditions, but sit in that row (outside the tablist), not in the
@@ -99,10 +99,10 @@ function workflowPanel(html) {
 // ---- the tab row --------------------------------------------------------------------------------
 
 // #407: one tab row, Overview · Activity · Artifacts · Events · 3D, Overview selected
-const RUN_TABS_407 = ['Overview', 'Activity', 'Artifacts', 'Events', '3D'];
+const RUN_TABS_407 = ['Overview', 'Activity', 'Deliveries', 'Diagnostics', 'Terminals', '3D'];
 const tabName = (e) => H.visibleText(e.inner).trim().split(/\s+/)[0]; // a count may follow the name
 
-test('#410 #407 Run screen: Overview, Activity, Artifacts, Events and 3D are tabs of a role="tablist" (.tabs), Overview selected', () => {
+test('#410 #407 Run screen: Overview, Activity, Deliveries, Diagnostics, Terminals and 3D are tabs of a role="tablist" (.tabs), Overview selected', () => {
   const app = loadApp();
   const markup = app.defs.get('run').markup;
   const list = tablist(markup);
@@ -147,21 +147,21 @@ test('#410 #407 a live run keeps the conversation inside Activity in the same ta
 
 // ---- the run's actions on the tab row ------------------------------------------------------------
 
-test('#410 Details, a live run: Ask the supervisor, Watch, Review changes and Open in Analytics sit on the tab row, outside the tablist, not in the Workflow panel', async () => {
+test('#410 Details, a live run: Watch, Review changes and Open in Analytics sit on the tab row, outside the tablist, not in the Workflow panel', async () => {
   const { app, html } = await runScreen({ status: 'running', events: [{ type: 'worktree.ready', run_id: 'r1' }] });
   const row = tabRow(html);
   const list = H.findEl(row.outer, (e) => e.attrs.role === 'tablist');
   assert.equal(hasIn(row.outer, byId('run-actions')), true, 'the actions\' box is on the tab row');
-  for (const id of ['btn-run-sup', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']) {
+  for (const id of ['btn-run-watch', 'btn-run-diff', 'btn-run-analytics']) {
     assert.equal(hasIn(rowActions(app), byId(id)), true, `#${id} is on the tab row (a button or a ⋮ entry)`);
     assert.equal(hasIn(list.outer, byId(id)), false, `#${id} is not one of the tabs`);
     assert.equal(hasIn(workflowPanel(html), byId(id)), false, `#${id} left the Workflow panel`);
   }
 });
 
-test('#410 Details, a failed run: Resume from step… is on the tab row with Ask the supervisor; no Watch (same conditions as before)', async () => {
+test('#410 Details, a failed run: Resume from step… is on the tab row without the retired supervisor shortcut; no Watch (same conditions as before)', async () => {
   const { app, html } = await runScreen({ status: 'failed', past: true });
-  assert.equal(hasIn(rowActions(app), byId('btn-run-sup')), true, 'Ask the supervisor on the tab row (its ⋮ menu)');
+  assert.equal(hasIn(rowActions(app), byId('btn-run-sup')), false, 'No retired supervisor shortcut');
   assert.equal(hasIn(rowActions(app), byId('btn-run-resume')), true, 'Resume from step… on the tab row (its ⋮ menu)');
   assert.equal(hasIn(html, byId('btn-run-watch')), false, 'no Watch for a run that ended');
   assert.equal(hasIn(workflowPanel(html), byId('btn-run-resume')), false, 'Resume left the Workflow panel');
@@ -257,8 +257,8 @@ test('#410 switching to another run opens it on Overview; selecting the same run
 });
 
 // this file's own reading of the screen (passes before and after the change): the run's actions render
-test('harness: a live run\'s screen renders its actions (Ask the supervisor, Open in Analytics) somewhere on it', async () => {
+test('harness: a live run\'s screen renders its actions (Open in Analytics) somewhere on it', async () => {
   const { app } = await runScreen({ status: 'running' });
-  assert.equal(hasIn(rowActions(app), byId('btn-run-sup')), true);
+  assert.equal(hasIn(rowActions(app), byId('btn-run-sup')), false);
   assert.equal(hasIn(rowActions(app), byId('btn-run-analytics')), true);
 });

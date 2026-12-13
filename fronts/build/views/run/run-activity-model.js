@@ -10,6 +10,12 @@ window.RunActivityModel = (() => {
   };
   const text = value => typeof value === 'string' ? value : '';
   const number = value => Number.isFinite(value) ? value : null;
+  const machineStatuses = {
+    passed: 'done',
+    skipped: 'skipped',
+    not_run: 'skipped',
+    failed: 'failed',
+  };
   const turnKey = e => e.session_id + ':' + e.turn;
 
   function row(kind, id, step, visit, start) {
@@ -134,7 +140,9 @@ window.RunActivityModel = (() => {
     const item = data.gates.get(id);
     if (!item) return;
     item.end = time(event.ts);
-    item.status = event.withdrawn ? 'skipped' : 'done';
+    item.status = event.withdrawn
+      ? 'skipped'
+      : 'done';
     item.decision = [data.chat.gates.get(id)?.resolved?.label, text(event.feedback)].filter(Boolean).join('\n');
     if (event.by && event.by !== 'user') {
       item.agent = event.by;
@@ -173,8 +181,7 @@ window.RunActivityModel = (() => {
     }
     details(current);
     current.item.error = text(current.machine.error);
-    const stateOf = { passed: 'done', skipped: 'skipped', not_run: 'skipped', failed: 'failed' };
-    current.item.status = stateOf[current.machine.state] || 'unknown';
+    current.item.status = machineStatuses[current.machine.state] || 'unknown';
     current.item.text = text(current.machine.summary || current.machine.name);
     current.item.end = time(event.ts);
     data.machines.delete(step);
@@ -257,6 +264,22 @@ window.RunActivityModel = (() => {
       case 'supervisor.decision':
         supervisor(data, event);
         break;
+      case 'run.waiting_credits': {
+        const [id] = data.chat.apply(event);
+        const wait = data.chat.byId.get(id);
+        if (!wait) break;
+        const item = row('agent', 'credits:' + data.items.length, wait.stepId, wait.visit, time(wait.ts));
+        item.agent = wait.agent;
+        item.waitingCredits = true;
+        const until = time(wait.until);
+        const provider = wait.provider;
+        item.text = until == null ? t('runchat.waiting_credits', { provider })
+          : t('runchat.waiting_credits_until', { provider, until: new Date(until).toLocaleString() });
+        item.end = item.start;
+        item.status = 'done';
+        data.items.push(item);
+        break;
+      }
       case 'agent.account_switch':
       case 'agent.fallback':
         fallback(data, event);

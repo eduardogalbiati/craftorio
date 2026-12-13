@@ -236,9 +236,9 @@ test(`#513 at 1366 px the tab row leaves the run's name at least ${NAME_MIN_CHAR
   assert.ok(textOf(name).includes('Atualizar a tela'), `the name is the run's title: "${textOf(name)}"`);
   // the row: every item but the title keeps its content (flex: none); the title takes what is left
   assert.equal(sheet.computed(row).display, 'grid');
-  assert.equal(declared(sheet, '.run-progress-row', 'grid-row'), '-3 / -2');
-  assert.equal(declared(sheet, '#view-run .run-tab-row > .tabs', 'grid-row'), '-2 / -1');
-  const rowItems = shown(sheet, row).filter((item) => !item.classes.has('run-progress-row') && !item.classes.has('tabs'));
+  assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-column'), '1 / -1');
+  assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-row'), '-2 / -1');
+  const rowItems = shown(sheet, row).filter((item) => !item.classes.has('run-tabs-line'));
   const rowContent = mainWidth(sheet) - (px(sheet.computed(row).padL) || 0) - (px(sheet.computed(row).padR) || 0);
   const others = rowItems.filter((c) => c !== title).reduce((a, c) => a + maxContent(sheet, c), 0);
   const titleBox = Math.max(rowContent - others - columnGap(sheet, '#view-run .run-tab-row') * (rowItems.length - 1), px(sheet.computed(title).minWidth) || 0);

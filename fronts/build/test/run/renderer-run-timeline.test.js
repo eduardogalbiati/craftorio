@@ -44,6 +44,16 @@ test('A missing visit is not invented; overlapping steps count once and gaps are
   assert.doesNotMatch(html, /NaN|Infinity|pause/i);
 });
 
+test('CI polling stays in its phase, capped at now and counted once across overlapping checks', () => {
+  const { render } = timeline();
+  const html = render({ status: 'running', startedAt: NOW - 10000,
+    steps: [{ step: 'ci', visit: 1, ts: iso(NOW - 10000), durationMs: 1000 }],
+    ciWaits: new Map([[1, [{ start: NOW - 9000, end: NOW - 4000 }, { start: NOW - 4200, end: NOW + 50000 }]]]) });
+  assert.match(html, /CI \(waiting for checks\)/);
+  assert.match(html, /In steps<\/dt><dd>10s/);
+  assert.match(html, /Between steps<\/dt><dd>0s/);
+});
+
 test('A live human gate ends at now, and a run with no visits does not draw a fictitious bar', () => {
   const { render } = timeline();
   const run = { status: 'running', startedAt: NOW - 30000, steps: [] };

@@ -6,9 +6,11 @@ window.RunOverview = (() => {
   const clock = (ms) => Number.isFinite(ms) ? timeOf(ms) : '—';
 
   function openSteps(step) {
-    const all = $('#run-progress-row .run-st-all');
-    if (!all) return;
-    if (all.getAttribute('aria-expanded') !== 'true') all.click();
+    const details = $('#run-step-details');
+    details.hidden = false;
+    details.open = true;
+    renderSteps();
+    const all = details.querySelector('summary');
     const card = step && Array.from($('#steps').querySelectorAll('li[data-step]')).find(el => el.getAttribute('data-step') === step);
     const group = card?.closest('details');
     if (group) group.open = true;
@@ -16,6 +18,33 @@ window.RunOverview = (() => {
     const target = card || all;
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: 'nearest' });
+  }
+
+  // A CI poll can follow step.finished without starting another agent visit.
+  // Bound each sleep by the next event that ends it, including an early wake.
+  function ciWaits(view) {
+    const waits = new Map();
+    let visit = null, pending = null;
+    for (const e of view.events || []) {
+      const ci = e.step_id === 'ci';
+      const boundary = e.type === 'step.started' || e.type === 'workflow.finished' ||
+        (ci && ['step.waiting', 'step.finished', 'step.probe'].includes(e.type)) ||
+        (e.type === 'step.transition' && e.from === 'ci' && e.to !== 'ci');
+      if (!boundary) continue;
+      const at = Date.parse(e.ts);
+      if (pending && Number.isFinite(at)) {
+        pending.end = Math.min(pending.end, at);
+        pending = null;
+      }
+      if (e.type === 'step.started') visit = ci ? e.visit || 1 : null;
+      if (e.type !== 'step.waiting' || !ci || visit == null || !Number.isFinite(at)) continue;
+      const until = e.until ? Date.parse(e.until) : at + Number(e.interval_ms);
+      if (!Number.isFinite(until) || until <= at) continue;
+      if (!waits.has(visit)) waits.set(visit, []);
+      pending = { start: at, end: until };
+      waits.get(visit).push(pending);
+    }
+    return waits;
   }
 
   // The shared trail describes visits. Only the matching finish event can tell us
@@ -38,7 +67,7 @@ window.RunOverview = (() => {
       const result = window.RunChatModel.machineOutcome(event);
       return result === 'passed' ? s : { ...s, status: result === 'not_run' ? 'skipped' : result };
     });
-    return { ...r, groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
+    return { ...r, ciWaits: ciWaits(view), groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
   }
 
   function quality(run) {
@@ -95,6 +124,9 @@ window.RunOverview = (() => {
   }
 
   function render(view, { receiptOnly = false } = {}) {
+    const progress = $('#run-progress-row');
+    const tabs = $('#view-run .run-tabs-line');
+    if (progress && tabs && progress.parentElement !== tabs && (receiptOnly || !view?.run || view.run.status === 'loading')) tabs.append(progress);
     if (receiptOnly) {
       if (view?.run?.status === 'success' && $('#run-pr-monitor .ro-receipt')) mergedReceipt(view, snapshot(view));
       return;
@@ -134,6 +166,8 @@ window.RunOverview = (() => {
     const merged = run.mergedCommit ? t('run.overview_commit', { sha: String(run.mergedCommit).slice(0, 9) }) : '';
     update('.ro-result', run.status === 'success' && !mergedReceipt(view, run) ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
     update('.ro-stats', RunMetrics.summary(run));
+    const slot = box.querySelector('.ro-metrics-map dd');
+    if (slot && progress && progress.parentElement !== slot) slot.append(progress);
     if (update('.ro-time', RunTimeline.render(run))) RunTimeline.bind(box, run, { openStep });
     update('.ro-grid > div:first-child', recent(run));
     update('.ro-grid > div:last-child', RunMetrics.agents(run));

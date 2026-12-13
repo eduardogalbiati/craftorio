@@ -22,6 +22,8 @@
 .rd-step:focus-visible, .rd-turn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .rd-oracle { position: sticky; top: 0; display: flex; flex-direction: column; --rd-height: min(60dvh, 680px); max-height: var(--rd-height); }
 .rd-oracle h3, .rd-stream header { display: flex; align-items: center; gap: 8px; }
+.rd-gate-links .oracle-avatar { display: none; }
+.rd-gate-links .gate-oracle { margin-bottom: 8px; }
 .rd-oracle h3 svg { width: 36px; height: 36px; }
 .rd-stream { overflow-y: auto; padding-right: 8px; min-height: 0; }
 .rd-stream article { border-radius: 4px var(--radius) var(--radius); background: var(--panel); padding: 12px; line-height: 1.5; margin-bottom: 12px; }

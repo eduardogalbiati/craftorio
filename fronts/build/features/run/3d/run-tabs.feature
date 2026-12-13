@@ -1,11 +1,11 @@
 @issue-410
 @screen-run-3d
 Feature: The Run screen's tabs
-  The run's status comes first, followed by its title and actions, progress and tabs.
+  The run's status comes first, followed by its title and actions, then tabs. Overview holds the progress map in its metrics.
   Activity and Deliveries share the header.
 
   # Slow simulated turns (#368) keep the run live (status running) while the row is read.
-  # #407: one tab row (Overview · Activity · Deliveries and comparison · Diagnostics · 3D, a single tablist whose tabs
+  # #407: one tab row (Overview · Activity · Deliveries and comparison · Diagnostics · Terminals · 3D, a single tablist whose tabs
   # each control their tabpanel) replaces Chat | Details | 3D and Details' side tabs; a run opens
   # on Overview. The Run header's breadcrumb "Runs › feature · #1 …" leads back to the Runs list
   # (Workflows › Runs); Diagnostics includes a table with type chips, a search and "showing N of M", each row
@@ -15,9 +15,9 @@ Feature: The Run screen's tabs
     Given the app is open with slow simulated turns
     When I start a simulated run with the task "Add a /health endpoint"
     And an agent's turn of the run is under way
-    Then the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · 3D", each tab controlling its panel
+    Then the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · Terminals · 3D", each tab controlling its panel
     And the "Overview" tab of the run is selected
-    And the run's actions menu offers "Ask the supervisor", "Watch" and "Open in Analytics"
+    And the run's actions menu offers "Watch" and "Open in Analytics"
     And the run's header offers "+ When it finishes…"
     And the Run screen shows no "Chain" banner
     And the run's breadcrumb starts with "Runs › feature · #"
@@ -37,10 +37,10 @@ Feature: The Run screen's tabs
     Then the run is running
     When I open the run's "Activity" tab
     Then the "Activity" tab of the run is selected
-    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · Terminals · 3D", each tab controlling its panel
     When I open the run's "Deliveries and comparison" tab
     Then the "Deliveries and comparison" tab of the run is selected
-    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · Terminals · 3D", each tab controlling its panel
 
   # Without WebGL or the 3D bundle the 3D tab is disabled and says why: the step accepts that instead
   @issue-407
@@ -52,4 +52,4 @@ Feature: The Run screen's tabs
     And I open the run's 3D tab, or it says why it is unavailable
     And I close the run's 3D view if it opened
     Then the "Activity" tab of the run is selected
-    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Activity · Deliveries and comparison · Diagnostics · Terminals · 3D", each tab controlling its panel

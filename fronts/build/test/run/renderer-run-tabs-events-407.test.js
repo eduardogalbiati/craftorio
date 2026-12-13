@@ -128,7 +128,7 @@ test('#407 one tab row: the Run screen has exactly one role="tablist", with Over
 test('#407 one tab row: every role="tab" has aria-controls naming an element with role="tabpanel"', { timeout: 60000 }, async () => {
   const page = await openRun('en');
   const all = tabs(page);
-  assert.equal(all.length, 5, `five tabs (found ${all.length})`);
+  assert.equal(all.length, 6, `six tabs (found ${all.length})`);
   const broken = all.filter((t) => {
     const id = t.getAttribute('aria-controls');
     const panel = id ? page.document.getElementById(id) : null;
@@ -244,11 +244,12 @@ test('#407 pt-BR: the "Saved to issue" date follows the interface language (dd/m
   assert.doesNotMatch(text, /\b3\/4\/2026\b|\b[AP]M\b/, text);
 });
 
-test('#407 pt-BR: the single tab row has five tabs, none of them in English (Overview, Activity, Deliveries and comparison, Events)', { timeout: 60000 }, async () => {
+test('#407 pt-BR: the single tab row has six tabs, none of them in English (Overview, Activity, Deliveries and comparison, Events)', { timeout: 60000 }, async () => {
   const page = await openRun('pt-BR');
   assert.equal(tablists(page).length, 1, 'one tablist on the Run screen');
   const names = tablists(page)[0].querySelectorAll('[role="tab"]').map((t) => flat(t).replace(/\s*\d+$/, ''));
-  assert.equal(names.length, 5, names.join(' | '));
+  assert.equal(names.length, 6, names.join(' | '));
+  assert.ok(names.some(name => /terminais/i.test(name)));
   assert.equal(names[1], 'Atividade');
   assert.deepEqual(names.filter((n) => /^(overview|activity|deliveries and comparison|diagnostics|artifacts|sessions|events)$/i.test(n)), []);
 });
@@ -421,7 +422,9 @@ test('Merged PR fills one shared receipt with its recorded details and opens Del
   const monitor = page.$('#run-pr-monitor');
   assert.match(flat(monitor), /#734/);
   assert.match(flat(monitor), /ab3456789/);
-  assert.ok(monitor.querySelector('[data-pr-open]'));
+  assert.equal(monitor.querySelector('[data-pr-open]'), null);
+  monitor.querySelector('.rb-trigger').click();
+  assert.equal(monitor.querySelector('.rb-expanded').hidden, false);
   assert.ok(monitor.querySelector('.pr-open-link'));
   assert.equal(flat(page.$('#run-overview .ro-result')), '');
   for (const name of ['activity', 'deliveries and comparison', 'diagnostics']) {

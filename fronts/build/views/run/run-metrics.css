@@ -14,6 +14,15 @@
   padding: 12px 0;
 }
 .ro-metrics-stats > div, .ro-metrics-cache dl > div { padding: 0 16px; min-width: 0; overflow-wrap: anywhere; }
+.ro-metrics-stats .ro-metrics-map { display: grid; align-items: center; padding: 0 8px; }
+.ro-metrics-stats .ro-metrics-map dd { margin: 0; min-width: 0; }
+.ro-metrics-map .run-progress-row { margin-inline: auto; width: fit-content; min-width: min(100%, 110px); padding-block: 4px 24px; }
+.ro-metrics-map .run-st-name { bottom: 4px; }
+.ro-metrics-map .run-station:not(.sr-only) ~ .run-station:not(.sr-only)::before { width: clamp(3px, 1.5cqi, 22px); }
+.ro-metrics-map .run-stations { max-width: 100%; }
+.ro-metrics-map .run-station { min-width: 0; }
+.ro-metrics-map .run-st-glyph { min-width: 0; }
+.ro-metrics-map .run-st-glyph svg { max-width: 100%; }
 .ro-metrics-stats > div + div { border-left: 1px solid var(--border); }
 .ro-metrics-stats dt, .ro-metrics-agents header, .ro-metrics-counts, .ro-metrics-labels, .ro-metrics-labels span {
   display: flex;

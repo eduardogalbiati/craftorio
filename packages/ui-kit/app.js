@@ -51,8 +51,13 @@ function showRun(runId, { workflow, running } = {}) {
   if (v && runId !== state.runId) state.tab = 'summary';
   if (v) state.runId = runId;
   const live = running ?? isRunLive(runId);
-  if (state.runView === 'chat' && window.openRunChat) {
-    window.openRunChat({ runId, workflow: workflow || v?.run?.workflow, running: live });
+  const name = workflow || v?.run?.workflow;
+  // Arena and Write & Review have dedicated readers, independent of the generic Run tab.
+  const dedicated = name === 'ai-arena' ? window.openArenaRun : name === 'writer-reviewer' ? window.openDuoRun : null;
+  if (dedicated) {
+    dedicated(runId, { running: live });
+  } else if (state.runView === 'chat' && window.openRunChat) {
+    window.openRunChat({ runId, workflow: name, running: live });
   } else if (v || live) {
     showView('run');
   } else {

@@ -83,7 +83,7 @@ function initTerminalDock() {
   });
 
   // terminals live in the dock or in the Sessions screen (sessions.js)
-  const findTab = (id) => dock.tabs.find((x) => x.id === id) || window.SessionsView?.findTab(id);
+  const findTab = (id) => dock.tabs.find((x) => x.id === id) || window.SessionsView?.findTab(id) || window.RunTerminals?.findTab(id);
   api.onTermData?.(({ id, data }) => {
     const t = findTab(id);
     if (t) t.term.write(data);
@@ -252,6 +252,7 @@ function wireTerminal(tab) {
     else pasteIntoTerm(tab);
   });
   pane.addEventListener('mousedown', () => (tab.onFocus ? tab.onFocus() : activateTab(tab)));
+  return () => clearTimeout(resizeTimer);
 }
 
 async function copyFromTerm(tab) {
