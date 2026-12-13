@@ -18,6 +18,7 @@
   "agent_names.developer": "Desenvolvedor",
   "agent_names.evidence": "Evidências",
   "agent_names.healer": "Reparador",
+  "agent_names.hotfix_reviewer": "Revisor do hotfix",
   "agent_names.issue_filer": "Registrador de issues",
   "agent_names.issue_keeper": "Guardião de issues",
   "agent_names.issue_writer": "Redator de issues",

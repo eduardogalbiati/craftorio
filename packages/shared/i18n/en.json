@@ -18,6 +18,7 @@
   "agent_names.developer": "Developer",
   "agent_names.evidence": "Evidence",
   "agent_names.healer": "Healer",
+  "agent_names.hotfix_reviewer": "Hotfix reviewer",
   "agent_names.issue_filer": "Issue filer",
   "agent_names.issue_keeper": "Issue keeper",
   "agent_names.issue_writer": "Issue writer",
