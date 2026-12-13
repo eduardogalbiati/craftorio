@@ -17,6 +17,7 @@
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('./fixtures');
 
+const { openRunPanel } = require('../support/run-screen');
 const LOAD_TIMEOUT = 30000;
 // the browser's own message when it denies the clipboard-read permission
 const DENIED = "Failed to execute 'readText' on 'Clipboard': Read permission denied.";
@@ -57,6 +58,7 @@ When('I open the gate card\'s {string}', async ({ e2e }, name) => {
 // its Live terminal follows the run's orchestrator log): one definition for both (#219 step budget)
 When(/^I open the Live terminal of the run's (first agent session|orchestrator)$/, async ({ e2e }, who) => {
   const page = e2e.window;
+  await openRunPanel(page, 'Sessions');
   const which = who === 'orchestrator' ? '[data-id="orchestrator"]' : ':not([data-id="orchestrator"])';
   const card = page.locator(`[data-testid="run-session-card"]${which}`).filter({ visible: true }).first();
   await expect(card).toBeVisible({ timeout: LOAD_TIMEOUT });

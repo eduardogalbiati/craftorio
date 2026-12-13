@@ -40,7 +40,7 @@
   const num = (n) => I18n.formatNumber(n);
   const usd = (n) => (n == null ? '—' : I18n.formatCost(n));
   const tok = (n) => (n == null ? '—' : I18n.formatTokens(n));
-  const tokText = (n) => t('runsboard.tok', { tokens: tok(n) });
+  const price = (r) => r.tokensDetail ? runPriceHtml(r.usd, r.usdApprox, r.usdUnknown, r.usdPartial) : '';
   // the run lists' cost text (tokens when Settings › Show costs in says so; #117 unknown; partial)
   const costHtml = (r) => runCostText({ usd: r.usd, approx: r.usdApprox, unknown: r.usdUnknown, partial: r.usdPartial, runTokens: r.tokensDetail || null }, fmtUsd);
   const dur = (m) => (m == null ? '—' : m < 60 ? t('runsboard.minutes', { n: m }) : t('runsboard.hours_minutes', { h: Math.floor(m / 60), m: m % 60 }));
@@ -235,7 +235,7 @@
       const header = `<div class="fit-box">${titleLine(r)}
           <div class="rnb-meta"><span class="rnb-tag rnb-tag-origin">${esc(originText(r.origin))}</span>${activity}<span class="rnb-meta-time">${esc(wfLabel(r.workflowName || ''))} · ${started(r.startedAt)}</span></div></div>
         ${cols.map((c) => `<span class="rnb-c">${stepCell(by.get(c.key))}</span>`).join('')}
-        <div class="rnb-progress"><span class="rnb-ring${r.chip === 'waiting' ? ' warn' : ''}" style="--p:${r.progress || 0}" role="img" aria-label="${t('runsboard.progress_pct', { n: r.progress || 0 })}">${r.progress || 0}%</span><span class="rnb-progress-text">${dur(r.minutes)}<br><span data-testid="run-list-cost">${costHtml(r)}</span>${r.tokens ? ` · ${tokText(r.tokens)}` : ''}</span></div>
+        <div class="rnb-progress"><span class="rnb-ring${r.chip === 'waiting' ? ' warn' : ''}" style="--p:${r.progress || 0}" role="img" aria-label="${t('runsboard.progress_pct', { n: r.progress || 0 })}">${r.progress || 0}%</span><span class="rnb-progress-text">${dur(r.minutes)}<br><span data-testid="run-list-cost">${costHtml(r)}</span>${price(r)}</span></div>
         <span class="rnb-caret">${ICON.caret}</span>`;
       return rowShell(r, `rnb-grid-run${r.chip === 'waiting' ? ' rnb-row-waiting' : ''}`, header, `style="${grid}"`);
     };
@@ -258,13 +258,12 @@
       : parent ? `${t('runsboard.children_line', { n: r.children.length, ok: r.children.filter((c) => c.chip === 'success').length, failed: r.children.filter((c) => c.chip === 'failed').length, time: '' }).replace(/ · $/, '')} · ${wf} · ${started(r.startedAt)}`
         : [wf, child ? '' : esc(originText(r.origin)), roundsText(r.rounds), started(r.startedAt)].filter(Boolean).join(' · ');
     const delta = r.estimateDeltaPct == null ? '' : `<br><span class="${r.estimateDeltaPct <= 0 ? 'rnb-ok' : 'rnb-warn'}" title="${t('runsboard.vs_median')}">${t('runsboard.vs_estimate', { pct: `${r.estimateDeltaPct > 0 ? '+' : '−'}${Math.abs(r.estimateDeltaPct)}%` })}</span>`;
-    const tokens = r.tokens && !child ? `<br><span class="muted">${tokText(r.tokens)}</span>` : '';
     const fold = parent ? `<button type="button" class="rnb-fold${showKids ? ' open' : ''}" data-rb-fold="${esc(r.id)}" aria-expanded="${showKids}" aria-label="${t(showKids ? 'runsboard.fold' : 'runsboard.unfold')}">${ICON.caret}</button>` : '';
     const header = `<span>${runPill(r)}</span>
       <div class="fit-box${child ? ' rnb-child' : ''}">${titleLine(r, fold)}<div class="rnb-sub text-cut">${sub}</div></div>
       <span>${miniSteps(r)}</span>
       <span class="mono small">${dur(r.minutes)}${delta}</span>
-      <span class="mono small"><span data-testid="run-list-cost">${costHtml(r)}</span>${tokens}</span>
+      <span class="mono small"><span data-testid="run-list-cost">${costHtml(r)}</span>${price(r)}</span>
       <span class="small rnb-result">${result(r)}</span>`;
     return rowShell(r, `rnb-grid-done${parent ? ' rnb-row-parent' : ''}`, header) + (showKids ? r.children.map((c) => doneRow(c, true)).join('') : '');
   }

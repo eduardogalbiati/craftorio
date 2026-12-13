@@ -167,11 +167,16 @@ When('I close the run\'s 3D view if it opened', async ({ e2e }) => {
   await expect(overlay(page)).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
-Then("the run header offers {string} and {string} before the actions menu", async ({ e2e }, pause, stop) => {
+Then("the run header offers {string} before the actions menu", async ({ e2e }, stop) => {
   const row = runTabRow(e2e.window);
-  const buttons = [row.getByTestId('run-pause'), row.getByTestId('run-stop'), row.getByTestId('run-actions-more')];
-  await expect(buttons[0]).toHaveAccessibleName(pause);
-  await expect(buttons[1]).toHaveAccessibleName(stop);
+  await expect(row.getByTestId('run-pause')).toHaveCount(0);
+  const buttons = [row.getByTestId('run-stop'), row.getByTestId('run-actions-more')];
+  await expect(buttons[0]).toHaveAccessibleName(stop);
+  await buttons[0].focus();
+  for (const button of buttons.slice(1)) {
+    await e2e.window.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+  }
   const tabs = await runTabs(e2e.window).boundingBox();
   let last;
   for (const button of buttons) {
