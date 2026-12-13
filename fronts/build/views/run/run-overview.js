@@ -74,7 +74,8 @@ window.RunOverview = (() => {
 
   // The monitor keeps the PR actions, read errors and fix history. Complete its
   // merged receipt in place instead of showing a second success message.
-  function mergedReceipt(view, run, go) {
+  const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
+  function mergedReceipt(view, run) {
     const receipt = $('#run-pr-monitor .ro-receipt');
     if (!receipt || run.status !== 'success') return false;
     const { issues, commit, reported } = window.RunDeliveries.facts(view);
@@ -93,7 +94,11 @@ window.RunOverview = (() => {
     return true;
   }
 
-  function render(view) {
+  function render(view, { receiptOnly = false } = {}) {
+    if (receiptOnly) {
+      if (view?.run?.status === 'success' && $('#run-pr-monitor .ro-receipt')) mergedReceipt(view, snapshot(view));
+      return;
+    }
     const box = $('#run-overview');
     const r = view?.run;
     if (!box || !r || r.status === 'loading') {
@@ -126,9 +131,8 @@ window.RunOverview = (() => {
       }
       return true;
     }
-    const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
     const merged = run.mergedCommit ? t('run.overview_commit', { sha: String(run.mergedCommit).slice(0, 9) }) : '';
-    update('.ro-result', run.status === 'success' && !mergedReceipt(view, run, go) ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
+    update('.ro-result', run.status === 'success' && !mergedReceipt(view, run) ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
     update('.ro-stats', RunMetrics.summary(run));
     if (update('.ro-time', RunTimeline.render(run))) RunTimeline.bind(box, run, { openStep });
     update('.ro-grid > div:first-child', recent(run));

@@ -410,7 +410,7 @@ test('Overview maps machine outcomes like the run chat without interpreting agen
   });
 });
 
-test('Merged PR fills one Overview receipt with its recorded details and opens Deliveries', { timeout: 60000 }, async () => {
+test('Merged PR fills one shared receipt with its recorded details and opens Deliveries', { timeout: 60000 }, async () => {
   const page = await openRun('en', { [RUN_ID]: [
     EVENTS[0],
     ev(2, 'step.finished', { step_id: 'develop', output: { files_changed: ['a.js', 'b.js'] } }),
@@ -424,6 +424,13 @@ test('Merged PR fills one Overview receipt with its recorded details and opens D
   assert.ok(monitor.querySelector('[data-pr-open]'));
   assert.ok(monitor.querySelector('.pr-open-link'));
   assert.equal(flat(page.$('#run-overview .ro-result')), '');
+  for (const name of ['activity', 'deliveries and comparison', 'diagnostics']) {
+    tabNamed(page, new RegExp('^' + name, 'i')).click();
+    await settle(20);
+    assert.equal(monitor.querySelectorAll('.ro-receipt').length, 1);
+    assert.match(flat(monitor), /ab3456789/);
+    assert.ok(monitor.querySelector('[data-overview="artifacts"]'));
+  }
   monitor.querySelector('[data-overview="artifacts"]').click();
   await settle(20);
   assert.equal(page.run('state.tab'), 'artifacts');

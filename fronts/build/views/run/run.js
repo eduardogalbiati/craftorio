@@ -143,7 +143,7 @@ function renderRunScreen() {
   window.PrMonitorCard?.renderRun(selectedView()); // #809: the PR monitor's card, while the run waits for its merge
   renderRunSummary();
   renderSteps();
-  if (state.tab === 'summary') window.RunOverview?.render(selectedView());
+  window.RunOverview?.render(selectedView(), { receiptOnly: state.tab !== 'summary' });
   renderSessions();
   // the tab's count follows the selected run even while another tab shows
   const files = window.RunDeliveries?.filesFor?.(state.runId);
