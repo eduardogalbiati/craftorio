@@ -110,12 +110,13 @@ function onRunGateClick(e) {
   confirmRunChoice(card, b, answer).then((ok) => (ok ? send() : buttons.forEach((x) => (x.disabled = false))));
 }
 
-// Brings the Run screen's gate card into view and focuses its first answer.
+// Brings the Run screen's gate card into view and focuses the PR question or the first answer.
 function focusRunGate() {
   requestAnimationFrame(() => {
     const card = $('#run-gates .run-gate');
     const notice = card?.closest('.run-notice');
     if (notice?.dataset.prGate === 'closed') notice.dataset.prGate = 'open';
+    const heading = notice?.dataset.prGate === 'open' && window.PrMonitorCard.gateHeading(card);
     // scrolls the Run view only, never the page (#208: scrollIntoView also scrolled the page sideways)
     const view = card?.closest('.view');
     if (card && view) {
@@ -123,7 +124,7 @@ function focusRunGate() {
       if (c.top < v.top) view.scrollTop -= v.top - c.top;
       else if (c.bottom > v.bottom) view.scrollTop += Math.min(c.bottom - v.bottom, c.top - v.top);
     }
-    card?.querySelector('.run-gate-actions button')?.focus({ preventScroll: true });
+    (heading || card?.querySelector('.run-gate-actions button'))?.focus({ preventScroll: true });
   });
 }
 

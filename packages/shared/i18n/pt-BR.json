@@ -9351,6 +9351,8 @@
   "run.banner_draft": "Rascunho",
   "run.banner_working": "CI em andamento",
   "run.banner_hands_off": "Você não precisa agir agora.",
+  "run.banner_retrying": "Uma verificação falhou. O Craftorio já está tentando de novo.",
+  "run.banner_unanswered": { "one": "{count} comentário sem resposta.", "other": "{count} comentários sem resposta." },
   "run.banner_treating": "O Craftorio está tratando uma falha no CI.",
   "run.banner_decision": "Decisão necessária",
   "run.banner_stopped": "O Craftorio parou de tentar.",

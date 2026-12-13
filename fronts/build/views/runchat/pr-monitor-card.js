@@ -124,13 +124,41 @@
     const output = events.findLast(e => e.type === 'step.finished' && e.step_id === 'ci' && e.output?.pr_url);
     const pr = typeof runPr === 'function' ? runPr(run) : run.pr;
     const url = monitor?.url || (probe?.seq > (output?.seq || 0) && /^https?:/.test(probe.target) && probe.target) || output?.output.pr_url || pr?.url || probe?.target;
-    return { probe, output, pr, url };
+    const latest = events.findLast(e => e === output || e === probe);
+    return { probe, output, pr, url, latest };
+  }
+
+  // The CI step reports failures before the PR monitor starts (#816).
+  // A new poll supersedes the previous failure even if the PR list is cached.
+  function probeResult(event) {
+    if (event?.type === 'step.finished') {
+      const status = event.output.ci_status;
+      return status === 'success' ? 'passed' : status;
+    }
+    if (['run.watcher_failed_log', 'run.watcher_failed_running'].includes(event?.reason_key)) return 'failed';
+    if (event?.state === 'pending') return 'running';
+    if (event?.state === 'failing') return 'failed';
+    return event?.state;
+  }
+
+  function failedNames(probe) {
+    const reason = probe?.reason || probe?.detail || '';
+    const names = reason.match(/^checks failed: ([^;]+)/)?.[1] ||
+      reason.match(/(?:^woke the agent: |; |^)([^;]+?) failed\b/)?.[1];
+    return names ? names.split(', ') : [];
   }
 
   function refreshChecks(view, ctx, tick) {
     const { run, prMonitor: monitor } = view;
     if (!run.projectId || run.mock || state.simulationOnly || view.past || ctx.loading ||
         run.status !== 'running' || view.prMerge?.merged || root.PrCard.ended(monitor?.state)) return;
+    if (!monitor && ctx.status === 'failed' && typeof api.pullRequestDetail === 'function') {
+      if (ctx.tick === tick) return;
+      ctx.tick = tick;
+      ctx.loading = true;
+      readMonitorChecks(ctx, run.projectId, 'failed');
+      return;
+    }
     if (!monitor) {
       if (ctx.tick === tick || typeof api.listPullRequests !== 'function') return;
       ctx.tick = tick;
@@ -140,7 +168,7 @@
     }
     const result = monitor.ci?.status;
     const stamp = JSON.stringify([monitor.head, result, monitor.ci?.failed, monitor.ci?.running]);
-    if (monitor.ci?.total || !['passed', 'running', 'failed'].includes(result) ||
+    if ((monitor.ci?.total && result !== 'failed') || !['passed', 'running', 'failed'].includes(result) ||
         typeof api.pullRequestDetail !== 'function' || ctx.stamp === stamp) return;
     ctx.stamp = stamp;
     ctx.counts = null;
@@ -157,17 +185,22 @@
       preview = null;
       return null;
     }
-    const { probe, output, pr, url } = ciTarget(view);
+    const { probe, output, pr, url, latest } = ciTarget(view);
     const match = typeof url === 'string' && url.match(/^https?:\/\/[^\s]+\/(?:pull|merge_requests)\/(\d+)\/?$/);
     if (!match) { preview = null; return null; }
     const number = Number(match[1]);
     const id = JSON.stringify([run.id, run.projectId, url]);
     if (preview?.id !== id) preview = { id, number, url, revision: 0 };
+    const status = probeResult(latest);
+    // In-flight reads from an earlier attempt must not supply this attempt's logs.
+    if (preview.status !== status) {
+      preview = { ...preview, status, loading: false, counts: null, logs: null, stale: false };
+    }
     const ctx = preview;
-    const tick = [monitor?.checked_at, monitor?.seq, probe?.seq || probe?.ts, output?.seq || output?.ts].join('/');
+    const tick = [monitor?.checked_at, monitor?.seq, probe?.seq || probe?.ts, ctx.status, output?.seq || output?.ts].join('/');
     refreshChecks(view, ctx, tick);
-    return { ...ctx, draft: ctx.pull?.draft ?? (last?.draft || pr?.state === 'draft' || probe?.draft === true),
-      wait: last?.wait, since: last?.waitSince, seq: tick, status: output?.output?.ci_status };
+    return { ...ctx, draft: probe?.draft === true || (ctx.pull?.draft ?? (last?.draft || pr?.state === 'draft')),
+      wait: last?.wait, since: last?.waitSince, seq: tick, probe };
   }
 
   // The monitor can report only an outcome. Read the individual checks for
@@ -228,11 +261,12 @@
   const icon = name => root.Icons?.icon(name) || '';
 
   function ciTime(events, since, finished) {
-    const start = events.find(e => e.step_id === 'ci' && e.type === 'step.started')?.ts || since;
-    const end = finished && events.findLast(e => e.step_id === 'ci' && e.type === 'step.finished')?.ts;
+    const start = events.findLast(e => e.step_id === 'ci' && e.type === 'step.started')?.ts || since;
+    const finish = finished && events.findLast(e => e.step_id === 'ci' && e.type === 'step.finished')?.ts;
+    const end = finish && (!start || Date.parse(finish) >= Date.parse(start)) ? finish : null;
     if (!start && !end) return '';
     const elapsed = (end ? Date.parse(end) : Date.now()) - Date.parse(start);
-    const minutes = elapsed >= 60000 && (!finished || end) ? ' · ' + label('min', { count: Math.floor(elapsed / 60000) }) : '';
+    const minutes = elapsed >= 60000 ? ' · ' + label('min', { count: Math.floor(elapsed / 60000) }) : '';
     return label(end ? 'end' : 'since', { time: timeOf(end || start) }) + minutes;
   }
 
@@ -242,14 +276,15 @@
     const ci = pr.ci || {};
     const merged = card.state === 'merged';
     const draft = !merged && (pr.state === 'draft' || pr.draft === true || ['draft', 'testing'].includes(pr.draft?.state));
-    const passed = ci.status === 'passed';
+    const failed = ci.status === 'failed' || !!ci.failed?.length;
+    const passed = !failed && ci.status === 'passed';
     const base = view.run.inputs?.base_branch || pr.baseBranch || label('base');
-    const good = passed ? t('run.pr_ci_passed') : '';
+    const result = failed ? label('failed') : passed ? t('run.pr_ci_passed') : '';
     const b = { base, draft, tone: 'blue', pill: draft ? label('draft') : label('waiting'),
-      text: draft ? t('run.pr_ci_draft') + '.' : '', emphasis: '', gate, ci,
-      heading: good || (ci.status === 'none' ? card.lines.find(l => l.key === 'ci')?.text : label('working')),
-      time: ciTime(events, ctx?.since, passed || merged || !!gate || !!view.prMonitor) };
-    if (ctx?.wait === 'run.waiting_pr_checks_none' && !view.prMonitor && !passed) b.heading = t(ctx.wait);
+      text: draft && !passed ? t('run.pr_ci_draft') + '.' : '', emphasis: '', gate, ci,
+      heading: result || (ci.status === 'none' ? card.lines.find(l => l.key === 'ci')?.text : label('working')),
+      time: ciTime(events, ctx?.since, passed || merged || !!gate || (failed && !ci.running?.length)) };
+    if (ctx?.wait === 'run.waiting_pr_checks_none' && !view.prMonitor && !result) b.heading = t(ctx.wait);
     return b;
   }
 
@@ -263,7 +298,7 @@
     b.pill = t('pr_card.title_merged');
     b.text = label('merged');
     b.emphasis = base;
-    if (b.ci.status !== 'passed') b.heading = card.lines.find(l => l.key === 'ci')?.text || t('pr_card.ci');
+    if (!['passed', 'failed'].includes(b.ci.status)) b.heading = card.lines.find(l => l.key === 'ci')?.text || t('pr_card.ci');
   }
 
   function stoppedBanner(b, events, failed) {
@@ -292,7 +327,10 @@
       b.heading = label('failed');
       b.detailsAction = true;
       b.action = t('run.pr_controls');
-    } else b.text = label('treating');
+    } else if (b.ci.status === 'failed' || b.ci.failed?.length) {
+      b.showFailure = true;
+      b.text = label(b.ci.failed?.length > 1 ? 'treating' : 'retrying');
+    }
   }
 
   function reviewBanner(b, card, changes, review) {
@@ -301,6 +339,11 @@
     b.merge = !changes && !review;
     b.text = changes ? label('changes') : b.ci.status === 'passed' ? label('green') : '';
     b.emphasis = changes ? '' : review ? label('approval') : label('ready');
+    const count = Number(card.pr.comments?.unanswered);
+    if (b.merge && b.ci.status === 'passed' && count > 0) {
+      b.text += ' ' + label('unanswered', { count });
+      b.emphasis = '';
+    }
     b.action = b.merge ? label('merge') : label('review');
   }
 
@@ -366,7 +409,7 @@
       const later = key === 'review' && b.draft && card.pr.review?.status !== 'changes_requested';
       const text = later ? label('after') : card.pr[key] && line?.text || label('unknown');
       const title = t('pr_card.' + key);
-      const count = badgeCount(card.pr, key, later);
+      const count = root.PrCard.ended(card.state) ? 0 : badgeCount(card.pr, key, later);
       const cls = !count ? '' : key === 'conflicts' ? 'rb-alert' : 'rb-warn';
       const clear = key === 'conflicts' && card.pr.conflicts?.status === 'none';
       const tip = esc(clear ? label('no_conflicts') : title + ' · ' + text);
@@ -426,7 +469,7 @@
     const log = (b.ci.failed || []).map(name => {
       const url = b.logs?.find(check => check.name === name)?.url;
       const more = /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label('log'))} ↗</a>` : '';
-      return `<div class="rb-log" data-testid="pr-check-failure"><strong>${esc(label('failed'))}</strong>${esc(name)}${more}</div>`;
+      return `<div class="rb-log" data-testid="pr-check-failure"><strong>${esc(name)}</strong>${more}</div>`;
     }).join('');
     return `<div class="pr-monitor rb-card" data-testid="pr-monitor-card">
       <div class="rb-banner">
@@ -436,8 +479,9 @@
         <div class="rb-act"><div class="rb-icons">${icons}</div>
         <button type="button" class="rb-trigger" data-testid="pr-banner-details" aria-expanded="${!!card.expanded}" aria-controls="rb-details">${esc(t('run.metrics_details'))} ${icon('chevron-down')}</button>${primary}</div>
       </div>${error}
+      ${b.showFailure && log ? `<div class="rb-failures">${log}</div>` : ''}
       <div class="rb-expanded" id="rb-details"${card.expanded ? '' : ' hidden'}>
-        <div class="rb-data">${data}${external}</div>${log}
+        <div class="rb-data">${data}${external}</div>${b.showFailure ? '' : log}
         ${feedback}
         ${card.overview ? '<span class="ro-refs"></span><div class="ro-receipt"></div>' : ''}
         ${other}${fixHtml(card, { runId })}
@@ -473,13 +517,19 @@
   }
 
   function monitorData(monitor, ctx) {
-    const fallback = ctx?.status === 'success' ? 'passed' : ctx?.status === 'failed' ? 'failed' :
-      ['run.watcher_failed_log', 'run.watcher_failed_running'].includes(ctx?.wait) ? 'failed' : 'running';
-    const ev = monitor ? { ...monitor } : { ...ctx.pull, url: ctx.url, number: ctx.number, draft: ctx.draft,
-      checked_at: ctx.checkedAt, comments: ctx.pull?.comments || ctx.comments, ci: ctx.pull?.ci || { status: fallback } };
+    if (!monitor) {
+      const checks = ctx.counts || ctx.pull?.ci;
+      const status = ['passed', 'failed', 'running'].includes(ctx.status) ? ctx.status :
+        ['run.watcher_failed_log', 'run.watcher_failed_running'].includes(ctx.wait) ? 'failed' : checks?.status || 'running';
+      const ci = checks?.status === status ? { ...checks } : { status };
+      if (status === 'failed' && !ci.failed?.length) ci.failed = failedNames(ctx.probe);
+      return { ...ctx.pull, url: ctx.url, number: ctx.number, draft: ctx.draft,
+        checked_at: ctx.checkedAt, comments: ctx.pull?.comments || ctx.comments, ci };
+    }
+    const ev = { ...monitor };
     // Keep check counts only for the same PR and outcome. Permissions always come from the monitor.
     const counts = ctx?.counts || ctx?.pull?.ci;
-    if (monitor?.ci && counts?.total && counts.status === monitor.ci.status && !monitor.ci.total) {
+    if (monitor.ci && counts?.total && counts.status === monitor.ci.status && !monitor.ci.total) {
       ev.ci = { ...monitor.ci, ...counts };
     }
     return ev;
@@ -522,9 +572,9 @@
     const { gate, ctx, monitor, merge, notice, live, runId, visible, banner } = layout;
     positionBanner(box, layout);
     const fixEvents = v?.prFixes || [];
-    const minute = visible && live && !monitor && !gate ? Math.floor(Date.now() / 60000) : null;
+    const minute = visible && live && !gate && (!monitor || monitor.ci?.status === 'running' || monitor.ci?.running?.length) ? Math.floor(Date.now() / 60000) : null;
     const key = visible ? JSON.stringify([v.run.id, minute, !!banner, ctx?.id, ctx?.revision, ctx?.wait, ctx?.seq, ctx?.draft,
-      monitor?.seq, monitor?.ts, monitor?.checked_at, monitor?.error, merge?.ts, gate?.approval_id,
+      monitor?.seq, monitor?.ts, monitor?.checked_at, monitor?.error, merge?.ts, layout.state, gate?.approval_id,
       v.run.status, v.run.mergedCommit, fixEvents.length, root.I18n?.getLanguage?.()]) : '';
     if (box.dataset.key === key) return;
     box.dataset.key = key;
@@ -536,6 +586,16 @@
       notice.dataset.prTone = card.banner.tone;
     }
     drawMonitor(v, box, card, runId);
+  }
+
+  // The PR gate scrolls independently of the run. Start at the question before focusing it.
+  function gateHeading(card) {
+    const heading = card.querySelector('.run-gate-head');
+    if (heading) {
+      heading.tabIndex = -1;
+      card.closest('.run-gates').scrollTop = 0;
+    }
+    return heading;
   }
 
   function onBannerClick(button) {
@@ -595,5 +655,5 @@
     document.addEventListener('change', onFixInput);
   }
 
-  root.PrMonitorCard = { html, renderRun };
+  root.PrMonitorCard = { html, renderRun, gateHeading };
 })(window);

@@ -412,7 +412,7 @@
 .run-notice[data-pr-gate="closed"] #run-gates { display: none; }
 .run-notice[data-pr-gate="open"] { flex-direction: column; align-items: stretch; }
 .run-notice[data-pr-gate="open"] #run-pr-monitor { order: -1; flex: auto; }
-.run-notice[data-pr-gate="open"] #run-gates { flex: auto; }
+.run-notice[data-pr-gate="open"] #run-gates { flex: auto; padding: 0 16px 8px 13px; }
 #run-pr-monitor .rb-card {
   display: block; max-width: none; padding: 0; border: 0; background: transparent;
   --rb-line: #ffffff24;
@@ -504,7 +504,8 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 .rb-key, .rb-log { color: var(--rb-muted); }
 .rb-key b { color: var(--text); }
 .rb-log { background: var(--bg); border-radius: 6px; gap: 8px 12px; padding: 8px 12px; }
-.rb-log strong { color: var(--red); }
+.rb-card > .rb-failures { max-height: 20vh; overflow: auto; margin: 0 19px 12px; }
+.rb-log strong { color: var(--red); overflow-wrap: anywhere; }
 .rb-log a { margin-left: auto; color: var(--accent); }
 @container pr-banner (max-width: 1030px) {
   .rb-banner { grid-template-columns: repeat(2, minmax(0, 1fr)); }

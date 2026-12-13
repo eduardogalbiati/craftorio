@@ -9351,6 +9351,8 @@
   "run.banner_draft": "Draft",
   "run.banner_working": "CI in progress",
   "run.banner_hands_off": "No action needed.",
+  "run.banner_retrying": "A check failed. Craftorio is already retrying.",
+  "run.banner_unanswered": { "one": "{count} unanswered comment.", "other": "{count} unanswered comments." },
   "run.banner_treating": "Craftorio is handling a failed check.",
   "run.banner_decision": "Decision needed",
   "run.banner_stopped": "Craftorio stopped retrying.",
