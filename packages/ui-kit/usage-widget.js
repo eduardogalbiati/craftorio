@@ -146,8 +146,10 @@ function renderUsageWidget() {
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
   const tokens = ioTok(m.tokens);
-  // #778: money spent with no token count known (an agent's turn that told only its cost) is said in dollars, never "0 tokens"
-  $('#usage-widget-text').textContent = costInTokens() && !(tokens > 0) && m.costUsd > 0 ? fmtUsd(m.costUsd, m.costApprox) : fmtCostOf(tokens, m.costUsd, m.costApprox);
+  // #778: money spent with no token count known at all (an agent's turn that told only its cost: no input, output or total)
+  // is said in dollars, never "0 tokens"; a usage that knows its tokens keeps the token figure the setting asks for
+  const noTokens = !(tokens > 0) && !(Number(m.tokens?.total) > 0);
+  $('#usage-widget-text').textContent = costInTokens() && noTokens && m.costUsd > 0 ? fmtUsd(m.costUsd, m.costApprox) : fmtCostOf(tokens, m.costUsd, m.costApprox);
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
   const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };
