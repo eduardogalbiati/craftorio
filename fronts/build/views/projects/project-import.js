@@ -1,8 +1,8 @@
-/* global api, errMsg, loadCliStatus, showToast, state, t */
+/* global api, errMsg, esc, loadCliStatus, showToast, state, t */
 // @ts-check
 // #606, #607: the project import (craftorio-docs assets/issues/project-import/: mockup.html, layout.md), the one way a
 // project enters Craftorio: choosing it, the reading while the person waits (the Oracle along, #599's facts as they are
-// read), "What I understood", the questions, "All right?" and the project active. window.ProjectImport = { close(), isOpen(),
+// read), "What I understood", every question (#720), the end and the project active. window.ProjectImport = { close(), isOpen(),
 // open({ projectId?, questions? }), projectId() }; the action openProjectWizard (actions.js) opens it for the kit (the header's project
 // menu, Home, the Start panel, the Setup's last step); projects.js for New project, a card's Continue and its questions.
 // - #project-import (data-testid="project-import"): a <section> named by its one h1 (#project-import-title) that takes
@@ -16,14 +16,17 @@
 //   finished project of that repository → "already a project"; else the reading.
 // - reading → understood: the engine's state (api.onOnboardingChanged); the fork offer and the push warning call FORK_CALLS.
 // - That's right (import-confirm) → the questions the rules ask of this project, in order (project-import-answers.js asked(),
-//   project-import-questions.js), each waiting only for what it needs; then "All right?" (project-import-summary.js). Change
-//   on one of its lines opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
+//   project-import-questions.js), each waiting only for what it needs; then the end (project-import-summary.js, #720: no
+//   review, only the questions left unanswered); one of those opens that question and comes back to it (cur.returnTo). Activate saves the settings and makes
 //   the project active, then opens its page with the Next steps card; a refusal stays here with its reason.
-// - An event of the engine never redraws a question or "All right?": what the person marked or typed stays.
-// - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types…) are
-//   saved with the project at each change (api.saveOnboardingWizard, once the project exists); open({ projectId }) reads
-//   api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a line changed from
-//   "All right?" is saved as that screen). An import left half done in the dialog before this one (its steps repository
+// - An event of the engine never redraws a question or the end: what the person marked or typed stays.
+// - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types, the
+//   questions seen…) are saved with the project at each change (api.saveOnboardingWizard, once the project exists);
+//   #721: a save that does not reach the engine shows import-save-lost (not saved, import-save-again; sent again at the
+//   next change and when the engine is back, api.onReconnect), and Activate without the engine says so
+//   (project_import.activate_lost): never "your answers are saved", never a raw "Failed to fetch";
+//   open({ projectId }) reads api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a
+//   question opened from the end is saved as the end). An import left half done in the dialog before this one (its steps repository
 //   with picks | analysis | review) goes on at "What I understood", with the picks it had; 'repository' with no picks is
 //   where the engine starts every onboarding: the reading.
 // - A project of today (no onboarding on its record, or one finished in the old dialog: open({ projectId, questions: true })) goes through the questions once, filled in with its settings
@@ -43,7 +46,7 @@
   /** @type {Record<string, string>} */
   const FORK_CALLS = { 'fork-create': 'forkOnboarding', 'push-fix': 'setupGitOnboarding', 'push-switch-ssh': 'switchToSshOnboarding', 'work-locally': 'workLocallyOnboarding' };
   // the picks saved with the project as they are, and what each is while nothing was picked
-  const PICKS = ['answers', 'commands', 'corrections', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
+  const PICKS = ['answers', 'commands', 'corrections', 'defaultWorkflow', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
 
   let root = null;
   /** @type {any} */
@@ -70,11 +73,11 @@
     const terminal = window.ProjectImportTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render() });
     const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
     const answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
-    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), redraw: () => render(), repos });
+    const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), internalFacts: screens.internalFacts, redraw: () => render(), repos, said: screens.said });
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
     const workflows = window.ProjectImportWorkflows({ cur: () => cur, project });
-    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, docsFacts: screens.docsFacts, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, questions, title: screens.title, workflows });
+    const summary = window.ProjectImportSummary({ answers, costs, cur: () => cur, docs, screens, icon: (/** @type {string} */ name) => window.Icons.icon(name), picks, project, title: screens.title, workflows });
     parts = { answers, costs, folder, newFolder, questions, repos, screens, summary, terminal };
     return parts;
   }
@@ -89,9 +92,11 @@
       filter: '', url: '', submitted: '', model: { name: '', source: 'import', repository: '' }, nameTyped: false,
       projectId: null, onboarding: null, error: null, exists: null, busy: false, loading: false, folderPath: '', folderState: null,
       corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false, noAgent: false,
-      // the questions and "All right?" (#607)
-      activateError: null, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, editing: null, estimate: undefined, filling: false,
-      focusEdit: false, focusLine: null, hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
+      // #721: saveLost, the picks a save could not send (the engine was not reached): import-save-lost says so
+      saveLost: null,
+      // the questions and the end (#607, #720); #721: activateLost, Activate did not reach the engine
+      activateError: null, activateLost: false, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, estimate: undefined, filling: false,
+      hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
       reads: null, readsDone: false, returnTo: null, seen: new Set(), today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
     };
   }
@@ -135,7 +140,7 @@
     } catch { /* a control gone with the new screen */ }
   }
 
-  // "All right?" and a question's screen: the Oracle of a screen drawn again keeps its conversation
+  // the end and a question's screen: the Oracle of a screen drawn again keeps its conversation
   function render() {
     if (!cur || !root) return;
     const { questions, screens, summary, terminal } = parts;
@@ -150,42 +155,31 @@
     if (!asking && !oracle) questions.unmount();
     root.setAttribute('data-screen', cur.screen);
     const body = asking ? screens.question(ready) : last ? summary.html() : screens[cur.screen]();
-    root.innerHTML = `${screens.header()}<div class="pi-body${asking || last ? ' pi-asking' : ''}">${body}</div>`;
+    root.innerHTML = `${screens.header()}${lostBlock()}<div class="pi-body${asking || last ? ' pi-asking' : ''}">${body}</div>`;
     paintSlots();
     if (asking && ready) questions.mount(document.getElementById('import-question'), cur.screen, { keep: !moved });
     if (last) {
       const slot = document.getElementById('import-question');
       if (oracle && slot) slot.replaceWith(oracle);
-      else questions.oracle(slot, 'summary');
+      else questions.oracle(slot, 'summary', { pending: summary.pending() });
     }
     // a new screen: the focus on its title (a screen reader says where the person is); else back where it was
     if (moved) focus('project-import-title');
-    else if (!focusLine()) refocus(mark);
-    Object.assign(cur, { focusEdit: false, focusLine: null });
+    else refocus(mark);
     save();
     terminal.scroll();
   }
 
-  // a line of "All right?" just opened or closed: its first control, or its Change again
-  function focusLine() {
-    const key = cur.focusEdit ? cur.editing : cur.focusLine;
-    if (!key) return false;
-    const line = root.querySelector(`[data-testid="import-summary-line"][data-key="${key}"]`);
-    const el = line?.querySelector(cur.focusEdit ? '[aria-pressed="true"], input, select, button' : '[data-testid="import-summary-change"]');
-    el?.focus?.();
-    return !!el;
-  }
-
-  // the estimates arrive after "All right?" is drawn: only their own part changes
+  // the estimates arrive after the end is drawn: only their own part changes
   function paintCost() {
     const slot = cur?.screen === 'summary' ? document.getElementById('import-cost') : null;
     if (slot) slot.innerHTML = parts.costs.html();
   }
 
-  // the steps the person counts: from "What I understood" (a project of today: the first question) to "All right?"
+  // the steps the person counts: from "What I understood" (a project of today: the first question) to the end
   function stepsLeft() {
     if (!cur.readsDone || ['choose', 'folder', 'reading'].includes(cur.screen)) return null;
-    const path = [...(cur.today ? [] : ['understood']), ...parts.answers.asked(), 'summary'];
+    const path = [...(cur.today ? [] : ['understood']), ...order(), 'summary'];
     const at = cur.returnTo ? -1 : path.indexOf(cur.screen);
     return { at: at < 0 ? path.length - 1 : at, total: path.length };
   }
@@ -216,28 +210,64 @@
       const v = cur[key];
       if (v && (typeof v !== 'object' || Object.keys(v).length)) out[key] = typeof v === 'object' ? { ...v } : v;
     }
+    // #720: the questions seen, so the end lists only what was left unanswered after coming back
+    if (cur.seen.size) out.seen = [...cur.seen];
     return out;
   }
 
-  // a question opened from "All right?" is that screen's
+  // a question opened from the end is that screen's
   const snapshot = () => ({ step: cur.returnTo || cur.screen, picks: picks() });
   const markSaved = () => sent.set(cur.projectId, JSON.stringify(snapshot()));
 
+  // #721: whether an error is the engine not reached (the connection lost, a fetch that never got an answer), not a refusal
+  let engineUp = true;
+  window.api?.onConnectionChange?.((/** @type {any} */ up) => { engineUp = up !== false; });
+  const engineLost = (/** @type {any} */ e) => !engineUp || /failed to fetch|networkerror|load failed|network request failed/i.test(String(e?.message || e));
+  // an error as the import says it: the engine not reached in the interface language, never a raw "Failed to fetch"
+  const reasonOf = (/** @type {any} */ e) => (engineLost(e) ? t('project_import.engine_lost_reason') : errMsg(e));
+
+  // #721: true while the import draws that a save was lost: that redraw does not send it again (it would loop while
+  // the engine is down); the next change, an engine event, Save again or the engine back do
+  let sayingLost = false;
   function save() {
-    if (!cur?.projectId || cur.loading || !saved().includes(cur.returnTo || cur.screen)) return;
+    if (sayingLost || !cur?.projectId || cur.loading || !saved().includes(cur.returnTo || cur.screen)) return;
     const snap = snapshot();
     const key = JSON.stringify(snap);
     if (sent.get(cur.projectId) === key) return;
     sent.set(cur.projectId, key);
     const projectId = cur.projectId;
-    // a failed save never stops the import: the next change sends it again
-    Promise.resolve().then(() => api.saveOnboardingWizard({ projectId, ...snap })).catch(() => { if (sent.get(projectId) === key) sent.delete(projectId); });
+    const mine = cur;
+    // a failed save never stops the import: the next change sends it again; #721: and the import says it was not saved
+    Promise.resolve().then(() => api.saveOnboardingWizard({ projectId, ...snap })).then(() => {
+      if (cur !== mine || !mine.saveLost) return;
+      mine.saveLost = null;
+      render();
+    }, () => {
+      if (sent.get(projectId) === key) sent.delete(projectId);
+      if (cur !== mine) return;
+      const shown = !!mine.saveLost;
+      mine.saveLost = key;
+      if (shown) return; // already said
+      sayingLost = true;
+      try { render(); } finally { sayingLost = false; }
+    });
+  }
+
+  // #721: import-save-lost: the last change did not reach the engine, so it is not saved (never "your answers are saved")
+  function lostBlock() {
+    if (!cur?.saveLost) return '';
+    return `<div class="pi-note error pi-save-lost" data-testid="import-save-lost" role="alert">
+        <strong>${esc(t('project_import.save_lost'))}</strong>
+        <p>${esc(t('project_import.save_lost_line'))}</p>
+        <div class="pi-actions-row"><button type="button" class="btn" data-act="save-again" data-testid="import-save-again">${esc(t('project_import.save_again'))}</button></div>
+      </div>`;
   }
 
   /** the saved screen and picks onto the import @param {any} wizard */
   function apply(wizard) {
     const p = wizard?.picks && typeof wizard.picks === 'object' ? wizard.picks : {};
     for (const key of PICKS) if (p[key]) cur[key] = typeof p[key] === 'object' ? { ...p[key] } : p[key];
+    if (Array.isArray(p.seen)) cur.seen = new Set(p.seen.filter((/** @type {any} */ id) => typeof id === 'string'));
     const before = classic(wizard);
     if (before) cur.answers = parts.answers.fromClassic(p);
     if (typeof p.name === 'string' && p.name) { cur.model.name = p.name; cur.nameTyped = true; }
@@ -263,7 +293,7 @@
     let status = null;
     try {
       status = today ? await api.saveOnboardingWizard({ projectId, step: 'changes', picks: { today: true } }) : await api.onboardingStatus(projectId);
-    } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); }
+    } catch (e) { showToast(t('onboarding.action_failed'), reasonOf(e)); }
     if (cur !== mine) return;
     if (today && !status) { close(); return; } // nothing was started: the project stays as it is
     cur.loading = false;
@@ -293,7 +323,7 @@
     if (!cur || !s?.projectId || s.projectId !== cur.projectId || cur.loading) return;
     cur.onboarding = s;
     if (cur.correcting) return; // the line being corrected keeps its caret: Done or Cancel draws what came
-    // nor what the person marked, typed or asked on a question or on "All right?"
+    // nor what the person marked, typed or asked on a question or on the end
     if (cur.screen === 'summary' || parts.questions.mounted() === cur.screen) return;
     if (cur.screen === 'understood') loadRepoWorkflows();
     render();
@@ -304,7 +334,7 @@
   async function call(/** @type {() => any} */ fn) {
     cur.busy = true;
     render();
-    try { remember(await fn()); } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); } finally { if (cur) { cur.busy = false; render(); } }
+    try { remember(await fn()); } catch (e) { showToast(t('onboarding.action_failed'), reasonOf(e)); } finally { if (cur) { cur.busy = false; render(); } }
   }
 
   // gh / glab's sign-in, then each signed-in account's repositories 
@@ -379,16 +409,19 @@
   }
 
   function go(/** @type {string} */ screen) {
-    Object.assign(cur, { activateError: null, correcting: null, docsOther: false, draft: null, editing: null, screen });
+    Object.assign(cur, { activateError: null, correcting: null, docsOther: false, draft: null, screen });
     afterScreen();
   }
 
-  // the answer of the question `id` was given: the next one, or back to "All right?"
+  // #720: every question's screen in order, tests_where right after ai_merge when the tests can run on CI
+  const order = () => parts.answers.asked().flatMap((/** @type {string} */ q) => (q === 'ai_merge' && parts.answers.testsWhere() !== null ? [q, 'tests_where'] : [q]));
+
+  // the answer of the question `id` was given: the next one, else the end
   function goOn(/** @type {string} */ id) {
     if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
-    const order = window.ImportRules.questions.map((/** @type {any} */ q) => q.id);
-    const next = parts.answers.asked().find((/** @type {string} */ q) => order.indexOf(q) > order.indexOf(id));
-    go(next || 'summary');
+    const all = order();
+    const at = all.indexOf(id);
+    go((at >= 0 && all[at + 1]) || 'summary');
   }
 
   // ---- starting the import ----------------------------------------------------------------------------------------
@@ -414,7 +447,7 @@
     cur.model = { ...cur.model, name, repository: repo };
     render();
     let answer;
-    try { answer = await api.startOnboarding({ name, repo }); } catch (e) { answer = { status: 'failed', code: 'failed', reason: errMsg(e) }; }
+    try { answer = await api.startOnboarding({ name, repo }); } catch (e) { answer = { status: 'failed', code: 'failed', reason: reasonOf(e) }; }
     if (cur !== mine) return;
     cur.busy = false;
     started(answer, name);
@@ -434,7 +467,7 @@
     } catch (e) {
       if (cur !== mine) return;
       cur.busy = false;
-      if (!parts.newFolder.refused(errMsg(e))) cur.error = { code: 'failed', reason: errMsg(e) };
+      if (!parts.newFolder.refused(errMsg(e))) cur.error = { code: 'failed', reason: reasonOf(e) };
       render();
       focus('import-name');
     }
@@ -455,13 +488,13 @@
 
   // ---- the person's clicks -------------------------------------------------------------------------------------------
 
-  // the screen before a question or "All right?": the question before it, else "What I understood"; a project of today
-  // has none before its first question
+  // the screen before a question or the end: the question before it (tests_where included), else "What I understood"; a
+  // project of today has none before its first question
   function backFrom(/** @type {string} */ screen) {
     if (cur.returnTo) { const to = cur.returnTo; cur.returnTo = null; go(to); return; }
-    const asked = parts.answers.asked();
-    const at = screen === 'summary' ? asked.length : asked.indexOf(screen);
-    if (at > 0) go(asked[at - 1]);
+    const all = order();
+    const at = screen === 'summary' ? all.length : all.indexOf(screen);
+    if (at > 0) go(all[at - 1]);
     else if (cur.today) close();
     else go('understood');
   }
@@ -509,13 +542,15 @@
   async function activate() {
     if (!cur.projectId || cur.busy) return;
     const mine = cur;
-    Object.assign(cur, { activateError: null, busy: true });
+    Object.assign(cur, { activateError: null, activateLost: false, busy: true });
     render();
     try {
       await parts.summary.activate();
     } catch (e) {
-      if (cur !== mine) { showToast(t('project_import.activate_failed'), errMsg(e)); return; }
-      Object.assign(cur, { activateError: errMsg(e), busy: false });
+      // #721: the engine not reached: nothing was activated and the answers may not be saved, said so (no raw error)
+      const lost = engineLost(e) || !!mine.saveLost;
+      if (cur !== mine) { showToast(t(lost ? 'project_import.activate_lost' : 'project_import.activate_failed'), reasonOf(e)); return; }
+      Object.assign(cur, { activateError: reasonOf(e), activateLost: lost, busy: false });
       render();
       /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="import-activate"]'))?.focus?.();
       return;
@@ -547,6 +582,7 @@
     confirm: () => confirm(),
     activate: () => activate(),
     'sum-change': (btn) => { cur.returnTo = 'summary'; go(btn.dataset.key || ''); },
+    'save-again': () => save(), // #721
   };
 
   async function onClick(e) {
@@ -650,6 +686,8 @@
   }
 
   if (typeof window.api?.onOnboardingChanged === 'function') window.api.onOnboardingChanged(remember);
+  // #721: the engine back: what a save lost is sent again
+  window.api?.onReconnect?.(() => { if (cur?.saveLost) save(); });
   window.I18n?.onChange?.(() => render()); // a live language switch draws the open screen again
 
   window.ProjectImport = {

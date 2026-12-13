@@ -26,8 +26,9 @@
 // true once finished, without an onboarding and with `keptActive` (keepProjectsActive: the projects that existed when
 // this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js);
 // #600: `deepAnalysis`, the deep analysis after "Activate" (service/project-onboarding-deep-analysis.js).
+// #721: `importAnalysis: { status: analyzing | analyzed }`, the import's paid analysis asked for (a cut one is resumed).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
-// #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readPush).
+// #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readRepoInfo).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
 // #105: a folder on this computer given as a file:// URL is the clone's `source` (the clone's origin, where a run
 // pushes), not the project's repository: `repo` is the folder's own origin when it is a git URL, else none (local backlog).
@@ -183,6 +184,11 @@ function startClone(dir, id, { git, defaultWorkflow = null, onStep = null }) {
         }
         step(`$ git clone ${url} ${p.folder}`);
         await git(cloneArgs({ cli }, url, p.folder), path.dirname(p.folder));
+      }
+      if (p.source && !p.fromFiles) {
+        const from = fileURLToPath(p.source);
+        const upstream = await git(['remote', 'get-url', 'upstream'], from).then((url) => String(url).trim(), () => '');
+        if (upstream) await git(['remote', 'add', 'upstream', withoutCredentials(upstream)], p.folder);
       }
       const patch = { status: 'ready', cloneError: null, ...(cloneTransport ? { cloneTransport } : {}) };
       if (!cleanWorkflows(p.workflows).length) {
@@ -463,6 +469,7 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   // #735: backend / frontend / full-stack as the owner confirmed it, and the run defaults edited on the project page
   if (patch.kind !== undefined) next.kind = cleanKind(patch.kind);
   if (patch.runDefaults !== undefined) next.runDefaults = cleanRunDefaults(patch.runDefaults);
+  if (Array.isArray(patch.sensitivePaths)) next.sensitivePaths = cleanSensitivePaths(patch.sensitivePaths);
   // #267: the project's own workflow parameters per kind, against its workflows (workflowKinds already patched)
   if (patch.workflowInputs !== undefined) next.workflowInputs = cleanWorkflowInputs(patch.workflowInputs, workflowsOf ? workflowsOf(next) : {});
   patchDocs(next, patch, dir, id);
@@ -554,6 +561,11 @@ function cleanDocs(v, dir, id) {
 }
 // #735: backend / frontend / full-stack, else null (detected from the facts)
 const cleanKind = (v) => (runDefaultsModule().KINDS.includes(v) ? v : null);
+
+function cleanSensitivePaths(paths) {
+  const clean = paths.filter((file) => typeof file === 'string').map((file) => file.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''));
+  return [...new Set(clean.filter((file) => file && !/^(?:\/|[A-Za-z]:)|[\x00-\x1f]/.test(file) && !file.split('/').includes('..')))];
+}
 // #735: the run defaults the owner set on the project page, only the known keys, empty ones dropped
 function cleanRunDefaults(v) {
   const out = {};
@@ -569,15 +581,24 @@ function cleanRunDefaults(v) {
 function cleanOnboarding(v) {
   if (!v || typeof v !== 'object') return null;
   const picks = v.picks && typeof v.picks === 'object' && !Array.isArray(v.picks) ? JSON.parse(JSON.stringify(v.picks)) : {};
-  return { step: String(v.step || 'start'), picks, finished: v.finished === true };
+  return { step: String(v.step || 'start'), picks, finished: v.finished === true, ...(v.forkChoice === 'declined' ? { forkChoice: 'declined' } : {}) };
 }
 
 // #741: the new-project wizard's state (its step, the owner's picks, finished), so an onboarding resumes; #599: the
 // import's readings done, kept so a restart does not read them again
 function patchOnboarding(next, patch) {
   if (patch.onboarding !== undefined) next.onboarding = cleanOnboarding(patch.onboarding);
+  if (patch.importUpstream !== undefined) {
+    if (typeof patch.importUpstream === 'string' && /^https:\/\/[\w.-]+(?:\/[\w.-]+){2,}$/.test(patch.importUpstream)) next.importUpstream = patch.importUpstream;
+    else delete next.importUpstream;
+  }
   if (patch.importReadings !== undefined) next.importReadings = cleanImportReadings(patch.importReadings);
   if (patch.deepAnalysis !== undefined) next.deepAnalysis = cleanDeepAnalysis(patch.deepAnalysis);
+  // #721: the import's paid analysis asked for, { status: analyzing | analyzed }: one cut by a restart goes on
+  if (patch.importAnalysis !== undefined) {
+    if (['analyzing', 'analyzed'].includes(patch.importAnalysis?.status)) next.importAnalysis = { status: patch.importAnalysis.status };
+    else delete next.importAnalysis;
+  }
 }
 
 const DEEP_STATUSES = ['waiting', 'running', 'ready', 'failed'];
@@ -605,7 +626,12 @@ function cleanImportReadings(v) {
   for (const [id, r] of Object.entries(v)) {
     if (r?.status !== 'done') continue;
     const facts = (Array.isArray(r.facts) ? r.facts : []).filter((f) => f && typeof f.key === 'string' && f.key)
-      .map((f) => ({ key: f.key, value: f.value ?? null, where: String(f.where ?? '') }));
+      .map((f) => ({ key: f.key, value: f.value ?? null, where: String(f.where ?? ''),
+        ...(typeof f.count === 'number' ? { count: f.count } : {}), ...(typeof f.path === 'string' ? { path: f.path } : {}),
+        ...(typeof f.framework === 'string' ? { framework: f.framework } : {}), ...(f.staticSite === true ? { staticSite: true } : {}),
+        ...(typeof f.excerpt === 'string' ? { excerpt: f.excerpt } : {}),
+        ...(f.evidence && typeof f.evidence === 'object' && !Array.isArray(f.evidence) ? { evidence: f.evidence } : {}),
+      }));
     out[id] = { status: 'done', facts };
   }
   return Object.keys(out).length ? out : null;
@@ -733,16 +759,18 @@ const AFTER_CLONE = 'The repository could not be read without credentials: its w
  * project exists: from a local folder, or from a remote repository through its provider's contents
  * API (gh api / glab api), else an unauthenticated raw read for a public one. Never clones.
  * @param {{ url?: string, folder?: string }} target
- * @returns {Promise<{ workflows: object[], default: string|null, kinds: object, docs?: { repo: string|null, folder: string }, errors?: string[], pending?: true, message?: string }|null>}
+ * @returns {Promise<{ workflows: object[], default: string|null, kinds: object, docs?: { repo: string|null, folder: string }, errors?: string[], preferenceErrors?: string[], pending?: true, message?: string, mode?: string, auto_merge?: object, importInputs?: object, branches?: object }|null>}
  *   null: no manifest; errors: the manifest's own (invalid YAML, an unknown category), shown by the block;
  *   #790 / #791: `default` and `kinds` as the manifest declares them (what the wizard and the project page read)
  */
 async function projectManifest(target, { exec, fetch = globalThis.fetch } = {}) {
   const { LEGACY_MANIFEST_FILE, MANIFEST_FILE, parseManifest } = require('./project-manifest');
   const entries = (text) => {
-    const { workflows, default: def, kinds, errors, release_flow: releaseFlow, docs } = parseManifest(text);
+    const { workflows, default: def, kinds, errors, preferenceErrors, release_flow: releaseFlow, docs, mode, auto_merge, autoMergeDeclared, importInputs, branches } = parseManifest(text);
     // #475 and its `docs` when it declares one: the wizard's unanswered documents question then leaves it to the manifest
-    return { workflows, default: def, kinds, ...(releaseFlow ? { release_flow: releaseFlow } : {}), ...(docs ? { docs } : {}), ...(errors.length ? { errors } : {}) };
+    return { workflows, default: def, kinds, ...(releaseFlow ? { release_flow: releaseFlow } : {}), ...(docs ? { docs } : {}), ...(mode ? { mode } : {}),
+      ...(autoMergeDeclared ? { auto_merge } : {}), ...(importInputs ? { importInputs } : {}), ...(branches ? { branches } : {}),
+      ...(errors.length ? { errors } : {}), ...(preferenceErrors.length ? { preferenceErrors } : {}) };
   };
   if (target?.folder) {
     const file = [MANIFEST_FILE, LEGACY_MANIFEST_FILE].map((f) => path.join(String(target.folder), ...f.split('/'))).find((f) => fs.existsSync(f));
@@ -871,5 +899,6 @@ module.exports = {
   slugify,
   updateProject,
   withManifest,
+  withoutCredentials,
   workflowForKind,
 };

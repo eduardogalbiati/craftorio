@@ -53,7 +53,7 @@ Feature: Runs and gates
   # the gate) and #320 (the gate card's Continue line, right after the turns). The simulated Oracle
   # answers with a fixed text and never proposes "Ask for changes" text, so the "Use this text" card
   # has no deterministic E2E path: the journey checks the gate stays pending.
-  @issue-183 @issue-320
+  @issue-183 @issue-320 @issue-714
   Scenario: A human gate's card says what Continue re-reads, opens the Oracle with the gate as context, and asking it never answers the gate
     Given the app is open
     When I open the Start panel
@@ -64,6 +64,7 @@ Feature: Runs and gates
     And the gate card's Continue line does not say "cold"
     When I click the gate's "Interact with Oracle" button
     Then the Oracle drawer opens
+    And the Oracle's automatic analysis appears on the gate card and in the Oracle feed
     And the gate card is still in view with its choices enabled
     And the Oracle's question box shows a context chip naming the gate's run and step
     And the Oracle suggests "What was implemented, in plain words?", "Does it cover every task of the issue?", "What could break?" and "Should I approve or ask for changes?"

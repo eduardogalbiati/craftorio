@@ -279,6 +279,14 @@ function providerArgs(type, { caps = null, isolated = true, mcpServers = {}, den
   return { args, notes };
 }
 
+/** An isolated Claude turn without built-in tools. Oracle chat may add its own MCP server. */
+function bareClaudeArgs(options = {}) {
+  const { args, notes } = providerArgs(registry.byId('claude')?.type, { ...options, caps: null, isolated: true });
+  return { args: [...args, '--tools', ''], notes };
+}
+
+const RETROSPECTIVE_OUTPUT_TOKENS = 8192;
+
 // Extra arguments without a bare flag given twice (capabilities, cli_args) or already in
 // `already` (the provider's own args).
 function dedupeFlags(args, already = []) {
@@ -313,6 +321,7 @@ function describe(caps, type) {
 module.exports = {
   AGENT_ENV,
   agentEnv,
+  bareClaudeArgs,
   CLAUDE_SUBAGENT_TOOLS,
   CODEX_FEATURES_OFF,
   commandGuide,
@@ -326,6 +335,7 @@ module.exports = {
   providerArgs,
   READ_UTILITIES,
   readOnlyTurnArgs,
+  RETROSPECTIVE_OUTPUT_TOKENS,
   RUN_DIRS,
   runDirs,
   validate,

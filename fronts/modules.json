@@ -557,6 +557,7 @@
       "globals": [
         "ACTIONS_STATUS_TEXT",
         "PRICE_KEYS",
+        "actOnLearning",
         "actionsCard",
         "closeSkillMenu",
         "loadActionsUsage",
@@ -567,6 +568,7 @@
         "orchestratorSplit",
         "planBlock",
         "providerCard",
+        "refreshLearnings",
         "refreshSkills",
         "renderPrices",
         "renderSkillList",
@@ -583,14 +585,17 @@
         "trashSkill"
       ],
       "channels": [
+        "applyLearning",
         "askOracle",
         "cancelChatTurn",
         "clipboardWrite",
         "createAgent",
         "createSkill",
+        "dismissLearning",
         "getActionsUsage",
         "importOracleMemory",
         "listAgents",
+        "listLearnings",
         "listSkills",
         "markOracleRead",
         "monitorAutomation",

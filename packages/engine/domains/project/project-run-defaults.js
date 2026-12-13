@@ -56,8 +56,15 @@ const oracleSeeds = require('../oracle/oracle-seeds');
 const { checkCommand, checkCommands } = require('../../engine/check-step');
 const { foundChecks } = require('../../engine/check-tools');
 const { projectSubfolders, workspaceFolders } = require('./npm-workspaces');
-const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
-const { hasTestFiles } = require('../../engine/test-paths');
+const {
+  detectTestCommands,
+  isGuessedPytest,
+  joinTestCommands,
+  packageManagerOf,
+  splitTestCommands,
+} = require('../../engine/test-commands');
+const { hasTestFiles, isTestSource, testSourceMatcher } = require('../../engine/test-paths');
+const { prefixed, shellSegments, underFolder } = require('../../engine/suite-command-parts');
 const { packageScript } = require('../../engine/package-script');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
@@ -159,7 +166,7 @@ function folderE2eCommand(folder) {
   const pkg = readJson(path.join(folder || '', 'package.json'));
   const scripts = pkg?.scripts || {};
   const name = Object.keys(scripts).find((s) => /(^|:)e2e$/.test(s));
-  if (name) return `npm run ${name}`;
+  if (name) return `${packageManagerOf(folder, pkg) || 'npm'} run ${name}`;
   const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies });
   const configs = E2E_CONFIGS.filter((f) => exists(folder, f));
   const found = E2E_FRAMEWORKS.find((fw) => configs.some((f) => fw.config.test(f)) && fw.packages.some((p) => deps.includes(p)));
@@ -330,16 +337,36 @@ function testCommandOf(folder, files = null) {
 }
 
 /**
- * #844 / #599 The project's kind of tests → { tests: unit+e2e | unit | none, testCommand, e2eCommand, files }: no test
- * command and no test file is no tests, never an invented unit style; `files` as testCommandOf's (the folder's own
- * when null, returned as read).
+ * #719 A test command is evidence of how to run tests. Test sources determine whether any exist.
  */
 function testsKindOf(folder, files = null) {
   const listed = files ?? folderFiles(folder);
   const e2eCommand = detectE2eCommand(folder);
   const testCommand = testCommandOf(folder, listed);
-  const none = !testCommand && !e2eCommand && !hasTestFiles(listed);
-  return { tests: e2eCommand ? 'unit+e2e' : none ? 'none' : 'unit', testCommand, e2eCommand, files: listed };
+  const paths = [listed].flat().flatMap((line) => line.split(/\r?\n/));
+  const entries = testCommand ? splitTestCommands(testCommand) || testCommand.split(' && ').map((command) => ({ command, folder: '.' })) : [];
+  const suites = entries.map(({ command, folder: rel }) => {
+    const script = packageScript(command, path.join(folder, rel)) || command;
+    const file = underFolder(rel, paths).find(testSourceMatcher(shellSegments(script)));
+    return { script, testFile: prefixed(rel, file), rel };
+  });
+  const testFile = suites.find((suite) => suite.testFile)?.testFile
+    || paths.find((file) => isTestSource(file) && (e2eCommand || !suites.some(({ rel }) => rel === '.' || file.startsWith(`${rel}/`))));
+  const passingWithoutTests = suites.filter(({ script, testFile }) =>
+    /^(?:exit\s+0|true)\s*$/.test(script) || (!testFile && /\s--passWithNoTests(?:\s|$|=true)/.test(script))).map(({ script }) => script);
+  return { tests: !testFile ? 'none' : e2eCommand ? 'unit+e2e' : 'unit', testCommand, e2eCommand, files: listed, passingWithoutTests, testFile };
+}
+
+/** Commands to offer during import, including an optional build. */
+function importCommandsOf(folder) {
+  if (!folder) return {};
+  const pkg = readJson(path.join(folder, 'package.json'));
+  const manager = packageManagerOf(folder, pkg) || 'npm';
+  return {
+    test_command: testCommandOf(folder) || '',
+    check_command: checkCommand(folder) || foundChecks(folder).checks.filter(({ tool }) => ['lint', 'typecheck'].includes(tool)).map(({ command }) => command).join(' && '),
+    build_command: typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim() ? `${manager} run build` : '',
+  };
 }
 
 /** runDefaultsWith's E2E, screenshot and UI folder defaults; no UI (backend, docs) turns them off. */
@@ -412,6 +439,7 @@ module.exports = {
   folderFiles,
   GIT_PROFILE,
   hasE2eSuites,
+  importCommandsOf,
   KINDS,
   OVERRIDABLE,
   ownE2eRunner,

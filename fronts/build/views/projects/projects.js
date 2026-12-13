@@ -21,8 +21,8 @@
 const onboardingUnfinished = (p) => p.onboarding?.finished === false;
 // #607: a project from before the import's questions: no onboarding on its record, or one finished in the old dialog
 // (the engine's finish keeps its last step, `review`) or half way through the questions (saveWizard keeps `finished`,
-// and its picks say `today`), "All right?" included until Activate marks them `answered` (project-import-summary.js);
-// a new import finished on "All right?" (`summary`, not `today`) answered them
+// and its picks say `today`), the end included until Activate marks them `answered` (project-import-summary.js);
+// a new import finished on the end (`summary`, not `today`) answered them
 const questionsOffered = (p) => {
   const o = p.onboarding;
   if (p.error || p.exists === false || p.active === false) return false;

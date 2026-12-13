@@ -261,7 +261,8 @@ function roadmapFinishedNotice({ project = {}, off = 0 } = {}) {
 const DEEP_ANALYSES = ['security', 'quality', 'map'];
 
 // #600: the notice that the deep analysis ended (in the interface language): `project` { id, name }, `analyses`
-// { security, quality, map: { status: ready | failed, attention? } }. The body counts what the ready ones found;
+// { security, quality, map: { status: ready | failed, attention? } }. The body counts what the ready ones found (#721:
+// with nothing found, a plain "nothing needs you", no invitation);
 // target.ready lists them (in DEEP_ANALYSES order), target.retry is set when one failed; kept until seen.
 function deepAnalysisNotice({ project = {}, analyses = {} } = {}) {
   const name = clip(project.name || project.id || 'project', 60);
@@ -269,10 +270,12 @@ function deepAnalysisNotice({ project = {}, analyses = {} } = {}) {
   const failed = DEEP_ANALYSES.some((id) => analyses[id]?.status === 'failed');
   const count = ready.reduce((n, id) => n + (Number(analyses[id].attention) || 0), 0);
   const projectId = project.id || null;
+  // #721: nothing found is said plainly, never "0 things deserve attention: open the project to see them"
+  const body = failed ? (count ? 'notify.deep_failed_body' : 'notify.deep_failed_body_none') : (count ? 'notify.deep_ready_body' : 'notify.deep_ready_body_none');
   return {
     kind: 'project', event: failed ? 'analysis-failed' : 'analysis-ready',
     title: t(failed ? 'notify.deep_failed' : 'notify.deep_ready', { project: name }),
-    body: t(failed ? 'notify.deep_failed_body' : 'notify.deep_ready_body', { count }),
+    body: t(body, { count }),
     target: { view: 'projects', projectId, keepUntilSeen: true, ready, ...(failed ? { retry: { projectId } } : {}) },
   };
 }

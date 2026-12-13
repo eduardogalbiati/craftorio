@@ -26,6 +26,57 @@ async function refreshSkills() {
   // a failed agents list only empties "Used by"
   [state.skills, skillList.agents] = await Promise.all([api.listSkills(), api.listAgents().catch(() => [])]);
   renderSkillList();
+  await refreshLearnings();
+}
+
+async function refreshLearnings() {
+  const box = $('#skills-learnings');
+  if (!box || !api.listLearnings) return;
+  const body = box.querySelector('.learnings-items');
+  const count = box.querySelector('[data-testid="learnings-count"]');
+  try {
+    const items = (await api.listLearnings()).filter((item) => item.state === 'proposed');
+    count.textContent = items.length;
+    body.innerHTML = items.length ? items.map((item) => `
+      <article class="learning-card" data-testid="learning-item" data-learning-id="${esc(item.id)}">
+        <h3 class="mono" title="${esc(item.file)}">${esc(item.file)}</h3>
+        <p>${esc(item.trigger.focus)}</p>
+        <div class="muted small mono">${esc(item.evidence.runId)}</div>
+        <pre class="muted small">${esc(item.evidence.lines.join('\n'))}</pre>
+        <pre class="learning-diff mono small" tabindex="0" aria-label="${esc(t('skills.learning_diff'))}">${esc(item.diff)}</pre>
+        ${item.weakensChecks ? `<p class="badge">${esc(t('skills.learning_checks'))}</p>` : ''}
+        <div class="row">
+          <button type="button" class="btn primary" data-testid="learning-apply" data-learning-action="apply" ${item.weakensChecks ? 'disabled' : ''}>${t('skills.learning_apply')}</button>
+          <button type="button" class="btn ghost" data-testid="learning-dismiss" data-learning-action="dismiss">${t('skills.learning_dismiss')}</button>
+        </div>
+        <p class="error small" role="status" ${item.stale ? '' : 'hidden'}>${item.stale ? esc(t('skills.learning_stale')) : ''}</p>
+      </article>`).join('') : `<p class="muted">${t('skills.learning_empty')}</p>`;
+  } catch {
+    count.textContent = '';
+    body.innerHTML = `<p class="error" role="status">${t('skills.learning_load_error')}</p>`;
+  }
+}
+
+async function actOnLearning(event) {
+  const button = event.target.closest('[data-learning-action]');
+  if (!button) return;
+  const card = button.closest('[data-learning-id]');
+  const id = card.dataset.learningId;
+  const buttons = [...card.querySelectorAll('button:not(:disabled)')];
+  buttons.forEach((control) => { control.disabled = true; });
+  try {
+    if (button.dataset.learningAction === 'apply') await api.applyLearning(id);
+    else await api.dismissLearning(id);
+    await refreshSkills();
+    ($('#skills-learnings button:not(:disabled)') || $('#skills-learnings-title')).focus({ preventScroll: true });
+  } catch (error) {
+    const status = card.querySelector('[role="status"]');
+    const message = errMsg(error);
+    status.hidden = false;
+    status.textContent = /stale|no longer applies/i.test(message) ? t('skills.learning_stale') : message;
+    buttons.forEach((control) => { control.disabled = false; });
+    button.focus({ preventScroll: true });
+  }
 }
 
 function renderSkillList() {
@@ -137,6 +188,13 @@ registerView({
             <button id="btn-new-skill" class="btn primary">${t('skills.new_skill')}</button>
           </div>
         </div>
+        <section id="skills-learnings" aria-labelledby="skills-learnings-title">
+          <div class="row">
+            <h2 id="skills-learnings-title" tabindex="-1">${t('skills.learning_title')}</h2>
+            <span class="badge" data-testid="learnings-count" aria-live="polite"></span>
+          </div>
+          <div class="learnings-items" aria-live="polite"><p class="muted">${t('skills.learning_loading')}</p></div>
+        </section>
         ${window.AgentCards.listToolbar('skills')}
         <div id="skills-list" class="skills-list"></div>
         <div id="skills-menu-host"></div>
@@ -167,6 +225,7 @@ registerView({
     </form>
   </div>`,
   mount() {
+    $('#skills-learnings').onclick = actOnLearning;
     $('#btn-new-skill').onclick = () => openSkillModal(null);
     $('#btn-skills-folder').onclick = () => api.openPath(state.ws.skills);
     $('#skill-form').onsubmit = saveSkill;

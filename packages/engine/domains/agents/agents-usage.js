@@ -54,6 +54,10 @@ const costOf = (u) => Number(u.turnUsd ?? u.costUsd) || 0;
 const noTokens = () => Object.fromEntries(TOKEN_KINDS.map((k) => [k, 0]));
 const addTokens = (sum, tokens) => { for (const k of TOKEN_KINDS) sum[k] += Number(tokens?.[k]) || 0; return sum; };
 
+// One usage line as a run's session (packages/shared/session-cost.js reads it): dayRuns and agentTurnRuns share it,
+// so Usage, the Agents tab and the day's budget read a turn the same way.
+const sessionOf = (u) => ({ provider: u.provider || 'claude', model: u.model, tokens: u.tokens || {}, cost_usd: costOf(u), provider_session_id: u.sessionId || null, turns: 1 });
+
 /**
  * An agent's spend as summary-like runs, one per local day (settings.timeZone, #273; default UTC)
  * (usage.computeUsage's `extraRuns`): it is in no run folder, and counts in Usage and the monthly
@@ -65,9 +69,18 @@ function dayRuns(lines, { id, workflow, timeZone = 'UTC' }) {
     if (!u.ts) continue;
     const day = TimeZone.dayKey(u.ts, timeZone);
     if (!days.has(day)) days.set(day, { run_id: `${id}-${day}`, workflow, started_at: u.ts, status: 'succeeded', sessions: [] });
-    days.get(day).sessions.push({ provider: u.provider || 'claude', model: u.model, tokens: u.tokens || {}, cost_usd: costOf(u), provider_session_id: u.sessionId || null, turns: 1 });
+    days.get(day).sessions.push(sessionOf(u));
   }
   return [...days.values()];
+}
+
+/**
+ * #721: the agents' lines as runs of one session each, started at the turn's own time, for the day's and the
+ * night's budget (packages/engine/domains/usage/budget.js spentSince; packages/engine/service/areas/budget.js budgetNow).
+ * @param {any[]} lines
+ */
+function agentTurnRuns(lines) {
+  return (lines || []).filter((u) => u?.ts).map((u) => ({ startedAt: u.ts, sessions: [sessionOf(u)] }));
 }
 
 // The sessions of an agent's turns (oldest first). A turn continues the session before it when it
@@ -136,6 +149,7 @@ function agentsAnalytics({ oracle = [], productOwner = [], supervisor = [], from
 
 module.exports = {
   agentsAnalytics,
+  agentTurnRuns,
   appendTurn,
   dayRuns,
   readLines,

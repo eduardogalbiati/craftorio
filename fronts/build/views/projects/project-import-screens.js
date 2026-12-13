@@ -11,7 +11,8 @@
 //   waiting while what it needs is still being read;
 // - choose(): the GitHub / GitLab pills (import-provider-<id>, the picked one aria-pressed; GitHub first: the registry's
 //   order), #import-repo-filter over the slot #import-repo-slot (repoList()), #import-url + import-url-continue (any
-//   git address), import-error (the refusal in the interface language, git's own line under it), the notice of a
+//   git address), import-error (the refusal in the interface language, git's own line under it; #721: a folder's under
+//   a folder's title, import-error-nested naming the repositories a folder holds), the notice of a
 //   project that exists already, import-use-folder and import-new-empty. A new project (cur().mode 'new') shows its
 //   name #import-name, the slot #import-name-note (nameNote(): the folder and import-name-taken) and #import-actions;
 // - repoList(): import-repo-list, one import-repo button per repository of the picked provider whose owner/name holds
@@ -42,6 +43,7 @@
   /** @type {Record<string, string>} */
   const ERRORS = {
     'folder-too-large': 'project_import.error_folder_too_large',
+    'nested-repository': 'project_import.error_nested_repository',
     'not-a-git-repo': 'project_import.error_not_a_git_repo',
     'repo-no-access': 'project_import.error_repo_no_access',
     'repo-not-found': 'project_import.error_repo_not_found',
@@ -50,12 +52,18 @@
   /** @type {Record<string, string>} */
   const FACTS = {
     baseBranch: 'project_import.fact_base_branch',
+    build_command: 'project_import.line_build_command',
     ci: 'project_import.fact_ci',
     history: 'project_import.fact_history',
     landing: 'project_import.fact_landing',
+    languages: 'project_import.line_language',
+    near_empty: 'project_import.fact_near_empty',
     mainPublishes: 'project_import.fact_main_publishes',
+    mergeHistory: 'project_import.fact_merge_history',
+    mergePolicy: 'project_import.fact_merge_policy',
     online: 'project_import.fact_online',
     people: 'project_import.fact_people',
+    previews: 'project_import.fact_previews',
     purpose: 'project_import.fact_purpose',
     rc: 'project_import.fact_rc',
     releaseBranch: 'project_import.fact_release_branch',
@@ -64,6 +72,9 @@
     tagPublishes: 'project_import.fact_tag_publishes',
     testBranch: 'project_import.fact_test_branch',
     tests: 'project_import.fact_tests',
+    tests_pass_empty: 'project_import.fact_tests_pass_empty',
+    upstream: 'project_import.fact_upstream',
+    uses_ai: 'project_import.fact_uses_ai',
     versions: 'project_import.fact_versions',
   };
   const AI_JOBS = ['profile', 'projectMap'];
@@ -75,6 +86,7 @@
     'ai_tool',
     'ask_first',
     'base_branch',
+    'check_command',
     'change_process',
     'contradiction',
     'docs_not_read',
@@ -85,7 +97,33 @@
     'suggestion',
     'test_command',
   ];
+  const INTERNAL_FACTS = new Set(['platformCadence', 'platformPublishes']);
+  // #720: the facts the import works out besides the readings (project-import-answers.js facts()), said as a proof too
+  const WORKED_OUT = ['canPush', 'folder', 'remote'];
+  // #720: the facts said as one sentence per value (project_import.said_<fact>_<value>); a value left out is one that does
+  // not matter to the person (history yes, no release candidates…) and is not said
+  /** @type {Record<string, any[]>} */
+  const SAID_VALUES = {
+    canPush: ['no'],
+    ci: ['none', 'release', 'pr+release'],
+    folder: ['with-remote', 'local-only'],
+    history: ['empty'],
+    landing: ['direct', 'reviewed', 'fork'],
+    mergeHistory: ['maintainer'],
+    mergePolicy: ['maintainer'],
+    online: [false],
+    previews: ['yes'],
+    rc: ['yes'],
+    releaseBranches: ['yes'],
+    remote: ['platform', 'other', 'none'],
+    tagPublishes: ['yes'],
+    tests: ['unit', 'unit+e2e', 'few', 'none'],
+    uses_ai: ['yes'],
+  };
+  // #720: the facts of "The team" (the rest are "The project")
+  const TEAM_FACTS = ['landing', 'mergeHistory', 'mergePolicy', 'people', 'uses_ai'];
   const MAX_REPOS = 8;
+  const snake = (/** @type {string} */ s) => String(s).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`).replace(/[^a-z0-9]+/gi, '_').toLowerCase();
 
   /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
   window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, stepsLeft, terminal }) {
@@ -106,6 +144,75 @@
       return v === null || v === undefined || v === '' ? t('project_import.value_none') : String(v);
     }
 
+    /** @param {any[]} facts */
+    const noProduction = (facts) => window.ImportRules.nothingGoesToProduction(Object.fromEntries(facts.map((f) => [f.key, f.value])));
+
+    /** @param {any} f @param {boolean} publishesNothing */
+    function shownFact(f, publishesNothing) {
+      if (f.key === 'mergeHistory') return t('project_import.ai_merge_why_merge_history');
+      if (f.key === 'mergePolicy') return f.excerpt || t('project_import.ai_merge_why_merge_policy');
+      if (f.key === 'previews') return t('project_import.test_environment_preview_now');
+      if (f.key === 'mainPublishes' && f.evidence) {
+        const { branch, production: count, provider, source, sampled } = f.evidence;
+        const key = source === 'checks' ? 'publication_checks' : provider ? 'publication_count_provider' : 'publication_count';
+        const publication = t(`project_import.${key}`, { branch, count, provider });
+        return sampled ? t('project_import.publication_sample', { publication }) : publication;
+      }
+      if (f.key === 'releaseBranch' && publishesNothing) {
+        return t('project_import.production_branch_none');
+      }
+      return valueText(f.value);
+    }
+
+    // a text's `code` pieces (a branch, a file, a command) as code
+    const prose = (/** @type {any} */ s) => esc(String(s ?? '')).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+
+    /** #720: what the sentences need of the other facts: the production branch, a test branch, nothing published @param {any[]} list */
+    function contextOf(list) {
+      const value = (/** @type {string} */ key) => list.find((f) => f.key === key)?.value;
+      return { main: value('releaseBranch') || window.ImportRules.namesOf({}).main, publishesNothing: noProduction(list), testBranch: value('testBranch') === 'yes' };
+    }
+
+    /**
+     * #720: a fact as one short sentence in the interface language (`code` pieces in backticks), '' for a fact that does
+     * not matter to the person or that another sentence already says (testBranch with the work branch)
+     * @param {any} f @param {{ main: string, publishesNothing: boolean, testBranch: boolean }} ctx @param {Record<string, any>} [names]
+     */
+    function sentence(f, ctx, names = {}) {
+      const v = f.value;
+      if (INTERNAL_FACTS.has(f.key)) return '';
+      const own = SENTENCES[f.key];
+      if (own) return own(f, ctx);
+      if (['build_command', 'purpose', 'upstream'].includes(f.key)) return known(v) ? sayFact(snake(f.key), { value: String(v) }) : '';
+      return (SAID_VALUES[f.key] || []).includes(v) ? sayFact(`${snake(f.key)}_${snake(String(v))}`, names) : '';
+    }
+    const sayFact = (/** @type {string} */ name, /** @type {Record<string, any>} */ params = {}) => t(`project_import.said_${name}`, params);
+
+    /** #720: the facts whose sentence is not a value's own @type {Record<string, (f: any, ctx: { main: string, publishesNothing: boolean, testBranch: boolean }) => string>} */
+    const SENTENCES = {
+      // the reading says where work lands, a test branch or straight on production's (#606: each fact is shown)
+      baseBranch: (f, ctx) => {
+        if (!known(f.value)) return '';
+        return sayFact(ctx.testBranch && f.value !== ctx.main ? 'base_branch' : 'base_branch_main', { branch: f.value });
+      },
+      languages: (f) => { const text = factValue(f, false); return text ? sayFact('languages', { languages: text }) : ''; },
+      mainPublishes: (f, ctx) => {
+        if (f.value === 'customers' && f.evidence) return shownFact(f, false);
+        return ['nothing', 'customers', 'test'].includes(f.value) ? sayFact(`main_publishes_${f.value}`, { branch: f.evidence?.branch || ctx.main }) : '';
+      },
+      near_empty: () => sayFact('near_empty'),
+      people: (f) => {
+        const count = typeof f.count === 'number' ? f.count : (typeof f.value === 'number' ? f.value : 0);
+        if (count > 0) return sayFact('people_count', { count });
+        return ['one', 'many'].includes(f.value) ? sayFact(`people_${f.value}`) : '';
+      },
+      // nothing published: the sentence of mainPublishes says it already
+      releaseBranch: (f, ctx) => (ctx.publishesNothing ? '' : sayFact('release_branch', { branch: f.value })),
+      sensitive: (f) => (f.value === 'found' ? sayFact('sensitive_found', { where: f.path || f.where }) : ''),
+      tests_pass_empty: (f) => (Array.isArray(f.value) && f.value.length ? sayFact('tests_pass_empty', { commands: f.value.map((/** @type {string} */ c) => `\`${c}\``).join(', ') }) : ''),
+    };
+    const known = (/** @type {any} */ v) => window.ImportRules.known(v);
+
     /** the facts of the readings done, one per key, in the readings' order (#582: the docs' lists apart) @param {any} o */
     function factsOf(o) {
       const seen = new Set();
@@ -124,8 +231,8 @@
     function ordersFound() {
       const found = docsFacts(cur().onboarding, 'order_found');
       if (!found.length) return '';
-      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found" title="${esc(String(f.value || ''))}">
-            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code></span></li>`).join('');
+      const items = found.map((/** @type {any} */ f) => `<li class="pi-order" data-testid="import-order-found">
+            ${icon('alert')}<span>${esc(t('project_import.order_found'))} <code>${esc(String(f.where || ''))}</code><br><q class="text-prose">${esc(String(f.value || ''))}</q></span></li>`).join('');
       const more = Number(docsFacts(cur().onboarding, 'orders_left_out')[0]?.value) || 0;
       const left = more ? `<p class="muted small">${esc(t('project_import.orders_left_out', { count: more }))}</p>` : '';
       return `<div class="pi-note warn"><strong>${esc(t('project_import.orders_title'))}</strong><p class="muted small">${esc(t('project_import.orders_text'))}</p><ul class="pi-orders">${items}</ul>${left}</div>`;
@@ -192,13 +299,19 @@
 
     // ---- choose ----------------------------------------------------------------------------------------------------
 
-    /** a refused import (no project made), in the interface language, git's own line under it */
+    /** a refused import (no project made), in the interface language, git's own line under it; #721: a folder's refusal
+     * under a title that fits a folder, and the folder holding other repositories said whole in the interface language
+     * (the engine's English sentence left out) */
     function errorBlock() {
       const e = cur().error;
       if (!e) return '';
+      const folder = /^file:\/\//i.test(String(cur().model?.repository || ''));
+      const key = ERRORS[e.code] || (folder ? 'project_import.error_failed_folder' : 'project_import.error_failed');
+      const nested = e.code === 'nested-repository' && Array.isArray(e.nested) && e.nested.length
+        ? `<p data-testid="import-error-nested">${esc(t('project_import.error_nested_repository_line', { folders: e.nested.join(', ') }))}</p>` : '';
       return `<div class="pi-note error" data-testid="import-error" role="alert">
-          <strong>${esc(t(ERRORS[e.code] || 'project_import.error_failed'))}</strong>
-          ${e.reason ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : ''}
+          <strong>${esc(t(key))}</strong>
+          ${nested || (e.reason && e.code !== 'nested-repository' ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : '')}
         </div>`;
     }
 
@@ -335,8 +448,9 @@
       if (!M.forkPending(o)) return '';
       const off = cur().busy ? ' disabled' : '';
       const failed = o.fork.status === 'failed' ? `<p class="small">${esc(t('onboarding.fork_failed', { error: o.fork.reason || t('onboarding.no_reason') }))}</p>` : '';
+      const notice = o.fork.origin ? t('onboarding.fork_notice_original', { repo: o.fork.origin, upstream: o.fork.repo }) : t('onboarding.fork_notice', { repo: o.fork.repo || '' });
       return `<div class="pi-note warn" data-testid="import-fork">
-          <strong>${esc(t('onboarding.fork_notice', { repo: o.fork.repo || '' }))}</strong>${failed}
+          <strong>${esc(notice)}</strong>${failed}
           <div class="pi-actions-row"><button type="button" class="btn primary" data-act="fork-create" data-testid="import-create-fork"${off}>${esc(t('onboarding.fork_create'))}</button>
             <button type="button" class="btn" data-act="work-locally" data-testid="import-work-locally"${off}>${esc(t('onboarding.fork_work_locally'))}</button></div>
         </div>`;
@@ -382,14 +496,16 @@
       const o = c.onboarding;
       const readings = Object.values(o?.readings || {});
       const n = readings.filter((/** @type {any} */ r) => ['done', 'failed'].includes(r?.status)).length;
-      const facts = factsOf(o).map((f) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
-            <span class="pi-fact-label">${esc(factLabel(f.key))}</span><strong class="pi-fact-value">${esc(valueText(f.value))}</strong>
+      const list = factsOf(o);
+      const ctx = contextOf(list);
+      const facts = list.map((f) => [f, sentence(f, ctx)]).filter(([, said]) => said).map(([f, said]) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
+            <span class="pi-fact-value">${prose(said)}</span>
             <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
       return `<div class="pi-two">
           <div class="pi-column">
             ${title(t('project_import.reading_title', { name: shownName() || '' }))}
             ${forkOffer()}${pushWarning()}
-            ${cloneProgress()}
+            ${cloneProgress()}${notReady()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
             ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
@@ -401,23 +517,46 @@
 
     // ---- understood ------------------------------------------------------------------------------------------------
 
-    /** @param {{ key: string, value: any, where?: string }} f */
-    function line(f) {
+    /** @param {any} f @param {boolean} publishesNothing */
+    function factValue(f, publishesNothing) {
+      if (f.key === 'languages') {
+        const label = f.staticSite ? t('project_import.language_static_site') : window.ProjectsView.languageNames(f.value);
+        return [f.framework, label].filter(Boolean).join(' · ');
+      }
+      if (f.key === 'people' && typeof f.count === 'number') return String(f.count);
+      if (f.key === 'near_empty') return t('project_import.near_empty_missing');
+      return shownFact(f, publishesNothing);
+    }
+
+    function notReady() {
+      const tools = cur().onboarding?.missingTools || [];
+      if (!tools.length) return '';
+      const items = tools.map((/** @type {any} */ { tool, install }) => `<li>${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}</li>`).join('');
+      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong><ul>${items}</ul></div>`;
+    }
+
+    function manifestIssues() {
+      const errors = [...(cur().manifest?.errors || []), ...(cur().manifest?.preferenceErrors || [])];
+      if (!errors.length) return '';
+      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
+    }
+
+    /** #720: a fact's line of "What I understood": its sentence (or what the person said instead) and its Correct @param {any} f @param {string} said */
+    function line(f, said) {
       const c = cur();
       const corrected = Object.prototype.hasOwnProperty.call(c.corrections, f.key);
-      const label = factLabel(f.key);
-      const head = `<span class="pi-line-label">${esc(label)}</span>`;
+      const label = said ? said.replace(/`/g, '') : factLabel(f.key);
       if (c.correcting?.key === f.key) {
-        return `<li class="pi-understood editing" data-testid="import-understood-line" data-key="${esc(f.key)}">${head}
+        return `<li class="pi-understood editing" data-testid="import-understood-line" data-key="${esc(f.key)}"><span class="pi-line-value">${prose(said)}</span>
             <span class="pi-inline"><input id="import-correct-input" data-testid="import-correct-input" type="text" autocomplete="off" value="${esc(c.correcting.text)}" aria-label="${esc(label)}">
               <button type="button" class="btn primary sm" data-act="correct-done" data-testid="import-correct-done">${esc(t('project_import.correct_done'))}</button>
               <button type="button" class="btn ghost sm" data-act="correct-cancel" data-testid="import-correct-cancel">${esc(t('project_import.correct_cancel'))}</button></span></li>`;
       }
-      const value = corrected ? c.corrections[f.key] : valueText(f.value);
+      const text = corrected ? esc(t('project_import.said_corrected', { text: c.corrections[f.key] })) : prose(said);
       const source = corrected ? `<span class="badge" data-testid="import-corrected">${esc(t('project_import.corrected'))}</span>`
         : `<span class="muted small">${esc(t('project_import.seen_in'))} <code>${esc(String(f.where || ''))}</code></span>`;
-      return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>${head}
-          <strong class="pi-line-value">${esc(value)}</strong>${source}
+      return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>
+          <span class="pi-line-value">${text}</span>${source}
           <button type="button" class="link-btn small" data-act="correct" data-key="${esc(f.key)}" data-testid="import-correct">${esc(t('project_import.correct'))}</button></li>`;
     }
 
@@ -435,12 +574,21 @@
 
     function understood() {
       const c = cur();
-      const lines = factsOf(c.onboarding).map(line).join('') + workflowsLine();
+      const facts = factsOf(c.onboarding);
+      const ctx = contextOf(facts);
+      const said = facts.map((f) => /** @type {[any, string]} */ ([f, sentence(f, ctx)])).filter(([f, s]) => s || Object.prototype.hasOwnProperty.call(c.corrections, f.key));
+      // #720: two blocks, the project and the team, one sentence per line
+      const group = (/** @type {string} */ id, /** @type {[any, string][]} */ items) => (items.length ? `<section class="pi-understood-group" data-testid="import-understood-group" data-group="${id}">
+            <h2 class="pi-group-title">${esc(t(`project_import.understood_${id}`))}</h2>
+            <ul class="pi-lines">${items.map(([f, s]) => line(f, s)).join('')}</ul></section>` : '');
+      const team = said.filter(([f]) => TEAM_FACTS.includes(f.key));
+      const groups = group('project', said.filter(([f]) => !TEAM_FACTS.includes(f.key))) + group('team', team);
+      const workflows = workflowsLine();
       return `<div class="pi-column pi-centered">
           ${title(t('project_import.understood_title'))}
           <p class="muted pi-line">${esc(t('project_import.understood_line'))}</p>
-          ${noAi()}
-          ${lines ? `<ul class="pi-lines">${lines}</ul>` : `<p class="muted" data-testid="import-understood-empty">${esc(t('project_import.nothing_read'))}</p>`}
+          ${notReady()}${manifestIssues()}${noAi()}
+          ${groups || workflows ? `${groups}${workflows ? `<ul class="pi-lines">${workflows}</ul>` : ''}` : `<p class="muted" data-testid="import-understood-empty">${esc(t('project_import.nothing_read'))}</p>`}
           <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="confirm" data-testid="import-confirm"${c.busy ? ' disabled' : ''}>${esc(t('project_import.confirm'))}</button></div>
         </div>`;
     }
@@ -452,6 +600,19 @@
       : `<div class="pi-column pi-centered" data-testid="import-question-waiting">${title(t('project_import.question_waiting_title'))}
           <p class="muted pi-line" role="status">${SPINNER} ${esc(t('project_import.question_waiting'))}</p></div>`);
 
-    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, nameNote, question, reading, repoList, title, understood };
+    /**
+     * #720: a fact of the readings as its sentence and where it was seen, else one of `facts` (the import works some out
+     * besides the readings: remote, canPush, folder); null when it is not known or not said
+     * @param {string} key @param {Record<string, any>} [facts]
+     */
+    function said(key, facts = {}) {
+      const list = factsOf(cur().onboarding);
+      const f = list.find((x) => x.key === key) || (WORKED_OUT.includes(key) && known(facts[key]) ? { key, value: facts[key] } : null);
+      // the platform's name is the import's own (shownNames: the platform's label, else the address's host)
+      const text = f ? sentence(f, contextOf(list), { platform: facts.platform }) : '';
+      return text ? { text, where: String(f.where || '') } : null;
+    }
+
+    return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, internalFacts: INTERNAL_FACTS, manifestIssues, nameNote, notReady, question, reading, repoList, said, title, understood };
   };
 })();

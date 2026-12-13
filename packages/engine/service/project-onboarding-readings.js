@@ -16,16 +16,27 @@
 // state change (pushed), `projectOf(id)` the project or null.
 
 const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
+const fs = require('node:fs');
+const path = require('node:path');
 const { importReadings } = require('../domains/project');
+const { programOnPath } = require('../engine/command-missing');
+const { e2eToolInstalled } = require('./project-onboarding-e2e');
+const { readDeployments } = require('./project-import-deployments');
 
 const { READINGS } = importReadings;
 
 /**
  * The default readings: each read by code from the clone. #582 `ask`: the docs reading's one short AI turn
  * (domains/project/project-says-turn.js askPurpose with the service's Oracle); none: the code alone.
- * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any> }} [options]
+ * @param {{ ask?: (input: { folder: string, says: any }) => Promise<any>, platformCli?: Parameters<typeof readDeployments>[2] }} [options]
  */
-const codeReadings = ({ ask } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, paid?: boolean }} */ { folder, paid }) => importReadings.read(r, { folder, ...(r === 'docs' && ask && paid ? { ask } : {}) })]));
+const codeReadings = ({ ask, platformCli } = {}) => Object.fromEntries(READINGS.map((r) => [r, (/** @type {{ folder: string, fromFiles?: boolean, paid?: boolean, project?: any }} */ { folder, fromFiles, paid, project }) => importReadings.read(r, {
+  folder,
+  fromFiles,
+  ...(r === 'history' ? { importUpstream: project?.importUpstream || project?.fork?.upstream } : {}),
+  ...(r === 'docs' && ask && paid ? { ask } : {}),
+  ...(r === 'ci' && platformCli && project?.repo ? { deployments: (/** @type {string} */ branch) => readDeployments(project, branch, platformCli) } : {}),
+})]));
 
 /** What each import question still waits for → { <question id>: { ready, readings } }. */
 const questionsOf = (/** @type {any} */ readings) => Object.fromEntries(QUESTIONS.map((/** @type {any} */ q) => [q.id, importReadings.waitsFor(q.id, readings)]));
@@ -35,6 +46,20 @@ const withQuestions = (/** @type {any} */ snap) => (snap.readings ? { ...snap, q
 
 /** A new project's readings: nothing to read, no question waits. */
 const skippedReadings = () => Object.fromEntries(READINGS.map((r) => [r, { status: 'skipped' }]));
+
+const missingTools = (/** @type {any} */ project, /** @type {any} */ readings) => importReadings.missingTools(project, readings, {
+  installed: (tool) => e2eToolInstalled(tool) ?? programOnPath(tool),
+});
+/** What keeps an import inactive (one line per missing tool, with how to install it), else ''. */
+const missingToolsError = (/** @type {any} */ project, /** @type {any} */ readings) => missingTools(project, readings)
+  .map(({ tool, install }) => `${tool}: ${install || 'install it and add it to PATH'}`).join('\n');
+// Base the decision on an imported checkout that is present, including a Git worktree.
+function skipPaid(/** @type {any} */ project) {
+  if (!project?.folder || (!project.source && !project.repo)) return false;
+  const gitDir = path.join(project.folder, '.git');
+  const checkout = fs.existsSync(path.join(gitDir, 'HEAD')) || fs.statSync(gitDir, { throwIfNoEntry: false })?.isFile();
+  return !!checkout && importReadings.nearEmpty(project.folder);
+}
 
 /**
  * @param {{ projectsDir: string, projects: { readProject: Function, updateProject: Function }, readings: Record<string, Function>,
@@ -71,7 +96,8 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
     setReading(id, reading, { status: 'running' }, quiet);
     const paying = paysDocs(id, reading);
     try {
-      const out = await readings[reading]({ projectId: id, folder, paid: paying });
+      const project = projectOf(id);
+      const out = await readings[reading]({ projectId: id, folder, fromFiles: project?.fromFiles === true, paid: paying, project });
       const facts = Array.isArray(out?.facts) ? out.facts : [];
       if (!states.get(id)) return;
       const done = { status: 'done', facts, ...(out?.turn ? { turn: out.turn } : {}) };
@@ -111,7 +137,10 @@ function createReadings({ projectsDir, projects, readings, states, change, proje
 module.exports = {
   codeReadings,
   createReadings,
+  missingTools,
+  missingToolsError,
   questionsOf,
+  skipPaid,
   skippedReadings,
   withQuestions,
 };

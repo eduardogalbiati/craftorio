@@ -169,12 +169,13 @@ test('#606 a correction whose save failed is sent again at the next change, and 
   await open(page, PID);
   const before = saves(page).length; // opening may save the project's name
   page.record.failSaves = 1;
-  await correct(page, 'baseBranch', 'develop');
+  // #720: a base branch equal to main says nothing of its own, so the tests' sentence is the one corrected
+  await correct(page, 'tests', 'only e2e');
   await emit(page, READ);
   await emit(page, READ);
   const sent = saves(page).slice(before);
   assert.equal(sent.length, 2, 'the failed save and its second try');
-  assert.deepEqual(sent.map((s) => [s.projectId, s.step, s.picks.corrections]), Array(2).fill([PID, 'understood', { baseBranch: 'develop' }]));
+  assert.deepEqual(sent.map((s) => [s.projectId, s.step, s.picks.corrections]), Array(2).fill([PID, 'understood', { tests: 'only e2e' }]));
 });
 
 test('#606 opening a project whose state cannot be read saves nothing over its corrections', { timeout: 30000 }, async () => {

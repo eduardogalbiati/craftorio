@@ -21,8 +21,8 @@
         "fronts/ai/views/skills/**"
       ],
       "budget": {
-        "scenarios": 22,
-        "stepDefinitions": 82
+        "scenarios": 23,
+        "stepDefinitions": 89
       }
     },
     {
@@ -210,8 +210,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 21,
-        "stepDefinitions": 86
+        "scenarios": 25,
+        "stepDefinitions": 94
       }
     },
     {
@@ -420,7 +420,7 @@
       ],
       "budget": {
         "scenarios": 23,
-        "stepDefinitions": 112
+        "stepDefinitions": 113
       }
     },
     {

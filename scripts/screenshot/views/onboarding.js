@@ -12,10 +12,10 @@
 //                 with "Run gh auth setup-git", --review switch-ssh (#198) the one with Switch to SSH
 //   understood    "What I understood" of that repository; --review repo-workflows (#142) or awaiting (#40): a repository with
 //                 workflows of its own, to review and accept
-//   changes | test_environment | when_release | ai_merge | delivery: that question, the ones before it agreed with
-//                 (delivery: a library, a project that is not online)
-//   summary       "All right?", every question agreed with; a line open: --click "[data-testid=import-summary-line]
-//                 [data-key=docs]"
+//   changes | test_environment | when_release | ask_first | ai_merge | delivery: that question, the ones before it agreed
+//                 with, the questions between them too (#720) (delivery: a library, a project that is not online;
+//                 ask_first: a migrations folder)
+//   summary       the end (#720: no "All right?" review): what was left unanswered, the cost and Activate
 // The repositories of the questions are the E2E scenarios' (features/support/import-repositories.js).
 // With --ref of an app from before #607 the New project dialog it had is captured as it opens.
 // Nothing reaches the network nor a model (CRAFTORIO_SIMULATION_ONLY).
@@ -26,14 +26,20 @@ const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
 const { importRepository } = require('../../../features/support/import-repositories');
 
-const QUESTIONS = ['changes', 'test_environment', 'when_release', 'ai_merge', 'delivery'];
+// #720: every question of the rules is a mode, but source (asked only of a folder with an address of its own) and
+// push (asked only with a remote server's address: a file:// import has none)
+const QUESTIONS = [
+  'tasks', 'changes', 'test_environment', 'delivery', 'production_branch', 'work_branch', 'when_release', 'promote',
+  'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'ai_merge', 'tests_where',
+];
 const MODES = ['choose', 'new', 'access-error', 'cloning', 'reading', 'understood', ...QUESTIONS, 'summary'];
 // the modes that import a repository of this computer
 const LOCAL = ['reading', 'understood', ...QUESTIONS, 'summary'];
 // the access check (git ls-remote, up to 30 s in the engine), a local clone and the readings
 const IMPORT_WAIT_MS = 45000;
 const SCREEN_WAIT_MS = 10000;
-const MAX_QUESTIONS = 8;
+// #720: every question of the rules is asked
+const MAX_QUESTIONS = 20;
 const DEMO = ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', '-c', 'core.autocrlf=false'];
 
 // the file:// URL of the seeded repository (seed and open run in the same process)
@@ -109,21 +115,26 @@ function sampleRepository(folder, { awaiting = false, repoWorkflows = false } = 
   return pathToFileURL(folder).href;
 }
 
-// the repository whose import asks the question of `mode`, under `dir`: a team with a develop branch, or a repository with
-// only main that is a package (delivery) or cuts its versions by tag (when_release)
+// the repository whose import asks the question of `mode`, under `dir`: a team with a develop branch (ask_first: with a
+// migrations folder, a sensitive place), or a repository with only main that is a package (delivery) or cuts its
+// versions by tag (when_release)
 function repositoryFor(mode, dir) {
-  const onlyMain = ['delivery', 'when_release'].includes(mode);
+  // publisher: asked only of a repository whose automation publishes each tag (the when_release one)
+  const onlyMain = ['delivery', 'when_release', 'publisher'].includes(mode);
   const { folder, url } = importRepository(dir, onlyMain ? 'one person with no tests' : 'a team with a develop branch');
-  if (!onlyMain) return url;
+  if (!onlyMain && mode !== 'ask_first') return url;
   const git = gitIn(folder, path.join(dir, 'empty.gitconfig'));
-  if (mode === 'delivery') {
+  if (mode === 'ask_first') {
+    fs.mkdirSync(path.join(folder, 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(folder, 'migrations', '001-orders.sql'), 'CREATE TABLE orders (id INTEGER PRIMARY KEY);\n');
+  } else if (mode === 'delivery') {
     fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: '@demo/date-kit', version: '1.2.0', publishConfig: { access: 'public' } }, null, 2));
   } else {
     fs.mkdirSync(path.join(folder, '.github', 'workflows'), { recursive: true });
     fs.writeFileSync(path.join(folder, '.github', 'workflows', 'release.yml'), RELEASE_ON_TAG);
   }
   git(['add', '-A']);
-  git(['commit', '-q', '-m', 'Publish each version']);
+  git(['commit', '-q', '-m', mode === 'ask_first' ? 'Add the first migration' : 'Publish each version']);
   if (mode === 'when_release') for (const [tag, at] of [['v1.0.0', 'main~1'], ['v1.1.0', 'main']]) git(['tag', tag, at]);
   return url;
 }
@@ -193,13 +204,15 @@ async function importUpTo(page, url, to) {
   await pressOn(page, 'import-next');
   if (to === 'understood') return;
   await pressOn(page, 'import-confirm');
+  const asked = [];
   for (let i = 0; i <= MAX_QUESTIONS; i++) {
     const screen = await js('return document.querySelector(\'[data-testid="project-import"]\').dataset.screen;');
     if (screen === to) return;
+    asked.push(screen);
     if (screen === 'summary') break;
     await pressOn(page, 'question-main', IMPORT_WAIT_MS);
   }
-  throw new Error(`the import never asked "${to}"`);
+  throw new Error(`the import never asked "${to}" (it showed ${asked.join(', ')})`);
 }
 
 // #632: gh signed in as a demo account, glab missing

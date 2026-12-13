@@ -133,6 +133,8 @@ async function commitFolderFiles(source, target, { git = execGit, origin = null 
   if (origin) await git(['remote', 'add', 'origin', origin], target);
 }
 
+// #721: the most nested repositories a refusal names
+const NESTED_SHOWN = 10;
 const nestedMessage = (dirs) => `The folder holds other git repositories (${dirs.slice(0, 3).join(', ')}${dirs.length > 3 ? '…' : ''}): their files would not be copied into the new repository. Import each repository on its own, or move them out of the folder.`;
 
 const sizeText = (bytes) => (bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024))} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} bytes`);
@@ -142,7 +144,8 @@ const sizeText = (bytes) => (bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 
  * a missing or unreadable folder, any other URL: the clone as before); { fromFiles: true } for a plain folder or a
  * repository without a commit; { refused } (a refusal's access) when its files exceed `limit` (cause
  * folder-too-large, the limit in its message; also a file list over git's output buffer), when it holds other git
- * repositories (cause nested-repository) or when git is missing (status no-git). Never rejects for those.
+ * repositories (cause nested-repository, #721: their folders in `nested`, at most NESTED_SHOWN) or when git is missing
+ * (status no-git). Never rejects for those.
  */
 async function planFolderImport(repo, { git = execGit, limit = FOLDER_IMPORT_LIMIT_BYTES } = {}) {
   if (!FILE_URL.test(String(repo || '').trim())) return null;
@@ -158,7 +161,8 @@ async function planFolderImport(repo, { git = execGit, limit = FOLDER_IMPORT_LIM
     if (/maxBuffer/i.test(String(err?.message))) return tooLarge;
     return { refused: { status: 'failed', cause: 'folder-unreadable', message: `The folder's files could not be listed: ${String(err?.message || err)}` } };
   }
-  if (contents.nested.length) return { refused: { status: 'failed', cause: 'nested-repository', message: nestedMessage(contents.nested) } };
+  // #721: the repositories found too (`nested`): the import says the refusal in the interface language with them
+  if (contents.nested.length) return { refused: { status: 'failed', cause: 'nested-repository', message: nestedMessage(contents.nested), nested: contents.nested.slice(0, NESTED_SHOWN) } };
   return contents.bytes <= limit ? { fromFiles: true } : tooLarge;
 }
 

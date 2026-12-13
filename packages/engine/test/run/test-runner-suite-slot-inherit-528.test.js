@@ -35,6 +35,8 @@ const RUNNER = [
   'packages/engine/engine/base-ref.js',
   // #684: affected-tests.js reads a failure's file from the folder a `cd <dir> &&` command runs in
   'packages/engine/engine/filtered-command.js', 'packages/engine/engine/package-script.js', 'packages/engine/engine/output-lines.js',
+  // #719: filtered-command.js splits a command line with the suite's shared parser
+  'packages/engine/engine/suite-command-parts.js',
   // T2b: the runner bridges the old MULTIAGENT_* names first
   'packages/engine/domains/workspace/legacy-env.js',
   // #239: source-tree.js matches the fronts' globs with the shared helper

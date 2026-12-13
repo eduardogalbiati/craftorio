@@ -7,7 +7,7 @@
 // in e2e.localRepo), the progress tray, the Projects screen and its card's Continue (projects.steps.js).
 //
 // Every New project entry opens this import, with no switch (#607): the old wizard (#project-wizard) is gone. The
-// questions, "All right?" and Activate are project-import-questions.steps.js's.
+// questions, the end (#720: no "All right?" review) and Activate are project-import-questions.steps.js's.
 //
 // What the screen exposes (the renderer's contract for these steps), roles, ids and data-testid only:
 //   project-import            #project-import, the whole window (not a dialog: no role="dialog", no aria-modal; a
@@ -36,6 +36,10 @@
 //                             import-correct → import-correct-input + import-correct-done / import-correct-cancel;
 //                             the line data-key="workflows" with import-accept-repo-workflows; import-confirm;
 //                             import-no-ai (no AI, or the AI failed: said plainly, no line waits for the AI)
+//                             #720: the lines in two blocks, import-understood-group data-group="project" | "team", each
+//                             with a heading ("The project", "The team") and its lines; each line one short sentence in
+//                             the interface language (a branch, a command or a file in <code>), with one import-correct
+//                             named by the catalog's project_import.correct; no raw key (camelCase) nor English value
 //   any screen (#582)         import-project-rule-conflict: one per rule of the project's AI instructions that goes
 //                             against a choice made in Craftorio, its text holding the rule and its file:line
 //
@@ -61,6 +65,10 @@ const TITLE_BAR = 48;
 const I18N_DIR = path.join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'i18n');
 const LANGUAGE_CODES = { English: 'en', 'Português (Brasil)': 'pt-BR' };
 const FOLDER_STATES = ['git', 'no-git', 'missing'];
+// #720: the two blocks of "What I understood", and the facts' raw English values (packages/shared/import-rules-data.js
+// FACT_VALUES) that a sentence in another language never shows
+const UNDERSTOOD_GROUPS = ['project', 'team'];
+const ENGLISH_VALUES = ['yes', 'none', 'one', 'many', 'direct', 'reviewed', 'nothing', 'customers', 'few', 'empty', 'found', 'with-remote', 'local-only', 'per-merge', 'unknown', 'maintainer'];
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const visible = (locator) => locator.filter({ visible: true });
@@ -464,6 +472,48 @@ Then('the understood line {string} reads {string}, marked as corrected', async (
   await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(line).toHaveAttribute('data-corrected', 'true');
   await expect(line).toContainText(text);
+});
+
+// #720: two blocks, the project and the team; every line (but the workflows one) a sentence with its own Correct, in the
+// interface language: no raw key, no catalog key, and in another language no English value nor English-only text
+Then("the import's understanding reads, in {string}, as plain sentences in two blocks, the project and the team, each with its own Correct", async ({ e2e }, language) => {
+  const code = languageCode(language);
+  const root = screen(e2e.window);
+  await expect(root).toHaveAttribute('data-screen', 'understood', { timeout: LOAD_TIMEOUT });
+  for (const group of UNDERSTOOD_GROUPS) {
+    const block = root.locator(`[data-testid="import-understood-group"][data-group="${group}"]`);
+    await expect(block, `the block "${group}"`).toBeVisible({ timeout: READING_TIMEOUT });
+    await expect(block.getByRole('heading').first()).toHaveText(/\S/);
+    await expect(block.getByTestId('import-understood-line').first()).toBeVisible();
+  }
+  const mine = importTexts(code);
+  const correct = (mine['project_import.correct'] || [])[0];
+  const read = await root.locator('[data-testid="import-understood-line"]:not([data-key="workflows"])').evaluateAll((els) => els.map((el) => {
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll('button, code, input, [data-testid="import-corrected"]').forEach((x) => x.remove());
+    return {
+      corrects: [...el.querySelectorAll('[data-testid="import-correct"]')].map((b) => (b.textContent || '').trim()),
+      group: el.closest('[data-testid="import-understood-group"]')?.getAttribute('data-group') || '',
+      key: el.getAttribute('data-key') || '',
+      text: (copy.textContent || '').replace(/\s+/g, ' ').trim(),
+    };
+  }));
+  expect(read.length, 'the sentences of what the import understood').toBeGreaterThan(0);
+  const english = importTexts('en');
+  const englishOnly = code === 'en' ? [] : Object.entries(english).flatMap(([k, ts]) => ts.filter((x) => x.length >= 12 && !(mine[k] || []).includes(x)));
+  const problems = [];
+  for (const { corrects, group, key, text } of read) {
+    if (!UNDERSTOOD_GROUPS.includes(group)) problems.push(`${key}: outside the two blocks`);
+    if (corrects.length !== 1 || corrects[0] !== correct) problems.push(`${key}: not one "${correct}" of its own (${corrects.join(', ')})`);
+    if (text.split(' ').length < 3) problems.push(`${key}: "${text}" is not a sentence`);
+    if (/\b[a-z]+[A-Z]\w*\b/.test(text) || text.includes('project_import.')) problems.push(`${key}: a raw key in "${text}"`);
+    if (code === 'en') continue;
+    const values = ENGLISH_VALUES.filter((v) => new RegExp(`(^|[^\\w-])${escapeRe(v)}($|[^\\w-])`).test(text));
+    if (values.length) problems.push(`${key}: English values ${values.join(', ')} in "${text}"`);
+    const left = englishOnly.filter((x) => textPattern(x).test(text));
+    if (left.length) problems.push(`${key}: English left in "${text}"`);
+  }
+  expect(problems, `what the import understood, in ${language}`).toEqual([]);
 });
 
 Then("the import's understood workflows line offers to accept the repository's workflows {string} and {string}", async ({ e2e }, a, b) => {

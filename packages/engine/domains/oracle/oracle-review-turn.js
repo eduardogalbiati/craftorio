@@ -5,7 +5,7 @@
 // 'oracle', kind: 'review', runId, complete, tasks, costUsd, text } message; the recommended step is a card
 // through the Oracle's propose() (an issue comment: it waits for the owner's click). An issue with no task
 // list, or a simulated batch, costs no model call. reviewEach: one review per run, the daily budget checked
-// again before each one after the first (a refused review joins the wake-refused digest).
+// again after the caller's check for the first review (a refusal joins the wake-refused digest).
 
 'use strict';
 
@@ -46,7 +46,7 @@ async function reviewRun({ runId, summary }, { mock, reviewFacts, post, turn, pr
 }
 
 /**
- * Every review of a wake-up, in order; the budget (`refusal()`) is checked again before each one after the first.
+ * Every review of a wake-up, in order. The caller checks the first one's budget before calling.
  * @param {Array<{ runId: string, summary: any }>} reviews
  * @param {{ mock?: boolean, reviewFacts: Function, post: Function, turn: Function, propose: Function, refusal: Function }} deps
  */

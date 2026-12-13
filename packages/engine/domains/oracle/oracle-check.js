@@ -19,8 +19,11 @@ const { execFile } = require('child_process');
 const { childEnv } = require('../../engine/child-env');
 const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
 const { killTree, OWN_GROUP, resolveCommand } = require('../../engine/providers');
+const { ranNoTest } = require('../../engine/suite-counts');
+const { failuresIn } = require('../../engine/suite-failures');
 const { isUnder } = require('../../engine/worktree');
 const { runShim } = require('../machine/shell');
+const { insidePath } = require('./oracle-read');
 
 const QUICK_MS = 2 * 60e3;
 const LONG_MS = 20 * 60e3;
@@ -222,12 +225,25 @@ function failingTests(output) {
   return names;
 }
 
+function scopedCheck(dir, { folder, files, commandFor }) {
+  const cwd = insidePath(dir, folder);
+  if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) return { argv: [], cwd, missingFiles: files };
+  const present = files.filter((file) => fs.statSync(insidePath(cwd, file), { throwIfNoEntry: false })?.isFile());
+  const missingFiles = files.filter((file) => !present.includes(file));
+  if (!present.length) return { argv: [], cwd, missingFiles };
+  const narrowed = commandFor(present, cwd);
+  if (!narrowed) throw new Error('The recorded suite command could not be restricted to the failing files.');
+  return { argv: parseCheckCommand(narrowed), cwd, missingFiles };
+}
+
 /**
- * Runs `command` on a scratch checkout of `branch` of the repository in `folder`.
- * → { ok, text, exitCode, durationMs, timedOut, failures, commit }
+ * Runs a command on a scratch checkout. For a scoped suite, construct the command after
+ * finding which files are present in the checkout being tested.
+ * @param {{ folder: string, branch: string, command?: string, checksDir: string, timeoutMs?: number,
+ *   scope?: { folder: string, files: string[], commandFor: (files: string[], cwd: string) => string|null } }} options
  */
-async function runCheck({ folder, branch, command, checksDir, timeoutMs = QUICK_MS }) {
-  const argv = parseCheckCommand(command);
+async function runCheck({ folder, branch, command, checksDir, timeoutMs = QUICK_MS, scope }) {
+  const rawArgv = scope ? [] : parseCheckCommand(command);
   const ref = String(branch || '').trim();
   if (!ref || ref.startsWith('-') || !SAFE_ARG.test(ref)) throw new Error('Say which branch to check out (e.g. "feature/x").');
   if (!folder || !fs.existsSync(folder)) throw new Error('The project\'s folder is missing.');
@@ -239,32 +255,48 @@ async function runCheck({ folder, branch, command, checksDir, timeoutMs = QUICK_
   const modules = path.join(dir, 'node_modules');
   let linked = false;
   let res;
+  let check;
   try {
     const own = path.join(folder, 'node_modules');
     if (fs.existsSync(own) && !fs.existsSync(modules)) {
       try { fs.symlinkSync(own, modules, 'junction'); linked = true; } catch { /* the check runs without it */ }
     }
-    checkPathArgs(argv, dir, linked ? [own] : []);
-    res = await runCommand(argv, dir, timeoutMs);
+    check = scope ? scopedCheck(dir, scope) : { argv: rawArgv, cwd: dir, missingFiles: [] };
+    const { argv, cwd } = check;
+    if (argv.length) {
+      checkPathArgs(argv, cwd, linked ? [own] : []);
+      res = await runCommand(argv, cwd, timeoutMs);
+    } else {
+      res = { output: '', code: null, timedOut: false, durationMs: 0 };
+    }
+    return describeCheck({ ...check, ref, commit, timeoutMs, res, suiteFolder: scope?.folder });
   } finally {
     // the link first: removing the checkout must never reach the project's own node_modules
     if (linked) { try { fs.unlinkSync(modules); } catch { /* removed with the checkout */ } }
     await git(folder, ['worktree', 'remove', '--force', dir]).catch(() => fs.rmSync(dir, { recursive: true, force: true }));
     await git(folder, ['worktree', 'prune']).catch(() => {});
   }
+}
+
+function describeCheck({ argv, cwd, missingFiles, ref, commit, timeoutMs, res, suiteFolder }) {
   const failures = failingTests(res.output);
-  const ok = !res.timedOut && res.code === 0;
+  const parsedFailures = failuresIn(res.output, cwd, argv.join(' '));
+  const noTests = !argv.length || (!res.timedOut && ranNoTest(res.output, res.code));
+  const ok = !res.timedOut && !noTests && res.code === 0;
   const verdict = res.timedOut
     ? `stopped after ${Math.round(timeoutMs / 1000)} s (longer than a quick check: propose a check.run card)`
-    : ok ? 'pass' : `fail (exit code ${res.code})`;
+    : noTests ? 'no tests ran' : ok ? 'pass' : `fail (exit code ${res.code})`;
   const tail = res.output.length > TAIL_CHARS ? `…${res.output.slice(-TAIL_CHARS)}` : res.output;
+  const executed = argv.join(' ');
+  const location = suiteFolder && suiteFolder !== '.' ? ` in ${suiteFolder}` : '';
   const text = [
-    `Check of ${ref} (${commit.slice(0, 12)}): \`${argv.join(' ')}\` with CRAFTORIO_SIMULATION_ONLY=1, on a scratch checkout (removed).`,
+    `Check of ${ref} (${commit.slice(0, 12)}): ${executed ? `\`${executed}\`${location} with CRAFTORIO_SIMULATION_ONLY=1` : 'no command ran'}, on a scratch checkout (removed).`,
     `Result: ${verdict}, ${(res.durationMs / 1000).toFixed(1)} s.`,
+    missingFiles.length ? `Test files missing on the base${location}: ${missingFiles.join(', ')}` : '',
     failures.length ? `Failing tests:\n${failures.map((f) => `- ${f}`).join('\n')}` : '',
     `Output (end):\n${tail.trim() || '(none)'}`,
   ].filter(Boolean).join('\n\n');
-  return { ok, text, exitCode: res.code, durationMs: res.durationMs, timedOut: res.timedOut, failures, commit };
+  return { ok, text, command: executed ? executed + location : null, missingFiles, exitCode: res.code, durationMs: res.durationMs, timedOut: res.timedOut, failures, parsedFailures, noTests, commit };
 }
 
 module.exports = {

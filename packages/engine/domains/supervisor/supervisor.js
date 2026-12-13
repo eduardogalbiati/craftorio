@@ -23,6 +23,7 @@ const yaml = require('js-yaml');
 const registry = require('@craftorio/shared/providers');
 const Language = require('@craftorio/shared/language');
 const OrchestratorModels = require('@craftorio/shared/orchestrator-models');
+const { effectiveWorktreeBase } = require('../../engine/base-ref');
 
 // The supervisor's words reach the person and decisions.tsv, and its instructions reach the agents, so
 // the language is pinned instead of following the task's (#94, #121): English, or the AI agents
@@ -340,6 +341,15 @@ function analysisMarkdown(a, { question, model } = {}) {
 // (run_settings: auto_merge, run/setup.js resolveRunSettings), which a resume or a recovery keeps
 const startedInputs = (started) => ({ ...(started.run_settings || {}), ...(started.inputs || {}) });
 
+function resumeWorktree(events) {
+  const saved = events.findLast((ev) => ev.type.startsWith('worktree.') && ev.dir);
+  if (!saved) return null;
+  const branch = events.findLast((ev) => ev.type.startsWith('worktree.') && ev.dir && ev.branch)?.branch || null;
+  const ready = events.find((ev) => ev.type === 'worktree.ready');
+  const base = effectiveWorktreeBase(events, ready);
+  return { dir: saved.dir, branch, ...(base.commit ? { baseRef: base.ref, baseCommit: base.commit } : {}) };
+}
+
 /**
  * What a new run needs to resume a previous one from `fromStep`: the previous steps' outputs and
  * visits, the agents' provider conversations (so persistent agents keep their context) and their
@@ -358,7 +368,6 @@ function resumeSpec(runDir, fromStep) {
   const sessionAccounts = {}; // #312: agent -> the account of its conversation (null: none)
   // #262: the run's agent overrides, then the fallbacks its agents took
   const agentOverrides = { ...(started.agent_overrides || {}) };
-  let worktree = null; // the run's git worktree (worktree.ready / .kept / .removed): the resume continues there
   // its `type: workflow` steps' child runs (#175): a resume reuses the ones that succeeded and resumes the others
   const childRuns = new Map(); // run id -> { run_id, step_id, index?, label, status }
   for (const ev of events) {
@@ -369,7 +378,6 @@ function resumeSpec(runDir, fromStep) {
     noteSessionAccount(ev, sessionAccounts);
     // #233: the CLI's running total per CLI session, so the resumed turn costs only its own part
     if (ev.session?.provider_session_id && ev.session.cli_total_cost_usd != null) cliTotals[ev.session.provider_session_id] = ev.session.cli_total_cost_usd;
-    if (/^worktree\./.test(ev.type) && ev.dir) worktree = { dir: ev.dir, branch: ev.branch || worktree?.branch || null };
     if (ev.type === 'handoff.saved' && ev.agent && ev.note) handoffs[ev.agent] = { text: ev.note, step: ev.step_id, visit: ev.visit, path: ev.path };
     // #262: an agent that fell back stays on its fallback (its conversation is there)
     const to = ev.type === 'agent.fallback' && ev.agent && /^([^:]+):(.+)$/.exec(String(ev.to || ''));
@@ -379,8 +387,8 @@ function resumeSpec(runDir, fromStep) {
   // orchestrator (#97): the orchestrator AI the run recorded, which its resume keeps (run/orchestrator-choice.js)
   return { runId: path.basename(runDir), file: started.file, inputs: startedInputs(started), attachments: started.attachments || null, mock: !!started.mock, projectId: started.project_id || null, orchestrator: started.orchestrator_ai,
     // runs recorded before groups have a single `issue`
-    issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, cliTotals, handoffs, worktree,
-    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: issueContractOf(events), agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
+    issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, cliTotals, handoffs, worktree: resumeWorktree(events),
+    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: issueContractOf(events), issueTasks: started.issue_tasks, agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
 }
 
 // #609: how the run passed the check of what its issue names as its design or contract (run/issue-preconditions.js):
@@ -616,6 +624,7 @@ module.exports = {
   analysisMarkdown,
   analyzeRun,
   analyzeSessions,
+  carriedSteps,
   DECISION_SCHEMA,
   decisionPrompt,
   ESCALATION_ACTIONS,

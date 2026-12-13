@@ -192,6 +192,7 @@ const methods = {
     let stoppedUsd = 0;
 
     for (let a = 1; a <= maxAttempts; a++) {
+      await this.reserveRetrospectiveTurn(stepId, prompt, agent.model);
       const t0 = Date.now();
       this.setStatus(session, 'active');
       // tool calls of this turn: refused ones (allowlist) vs the ones that ran
@@ -415,6 +416,17 @@ const methods = {
       : costUsd != null ? ` (US$ ${costUsd.toFixed(2)}, estimated from ${calls})`
         : ` (cost not recorded: no price for ${agent.model || 'the model'}, ${calls})`;
     return { costUsd: costUsd || 0, note };
+  },
+
+  async reserveRetrospectiveTurn(stepId, prompt, model) {
+    if (!this.retrospectiveTrigger) return;
+    if (this.retrospectiveDispatched) throw new Error('Automatic retrospectives allow one model turn.');
+    if (!this.admitRetrospective || !(await this.admitRetrospective(Buffer.byteLength(prompt), model))) {
+      throw new Error('Automatic retrospective deferred by its budget.');
+    }
+    if (this.retrospectiveDispatched) throw new Error('Automatic retrospectives allow one model turn.');
+    this.retrospectiveDispatched = true;
+    this.emitEvent('retrospective.dispatched', { step_id: stepId });
   },
 
   // An agent silent for idleWarnMs while a command is waiting: probably polling for output that never

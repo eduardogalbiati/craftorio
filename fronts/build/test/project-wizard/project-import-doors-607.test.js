@@ -92,11 +92,12 @@ test('#607 a project of today may go through the questions, filled in with what 
   await P.click(page, questionsButton(page), 'the questions on the card');
   const seen = {};
   while (P.screen(page) !== 'summary') {
-    assert.equal(Object.keys(seen).length < 9, true, `"All right?" comes after the questions (${Object.keys(seen).join(', ')})`);
+    // #720: every question of the rules is asked, tasks first
+    assert.equal(Object.keys(seen).length < 20, true, `the end comes after the questions (${Object.keys(seen).join(', ')})`);
     seen[P.screen(page)] = P.marked(page);
     await P.answer(page);
   }
-  assert.deepEqual([Object.keys(seen)[0], seen.changes, seen.ai_merge], ['changes', 'remote', 'see_first']);
+  assert.deepEqual([Object.keys(seen)[0], seen.changes, seen.ai_merge], ['tasks', 'remote', 'see_first']);
   await P.activate(page);
   const { runDefaults, productionBranch, autoMerge } = P.savedPatch(page);
   assert.deepEqual([runDefaults?.mode, runDefaults?.base_branch, productionBranch, autoMerge?.enabled], ['remote', 'develop', 'main', false]);
@@ -124,7 +125,7 @@ test('#607 a project finished in the old dialog is offered the questions too', S
   await show(page, 'projects');
   assert.equal(!!questionsButton(page), true, 'its card offers the questions');
   await P.click(page, questionsButton(page), 'the questions on the card');
-  assert.equal(P.screen(page), 'changes', 'the import opens on the first question');
+  assert.equal(P.screen(page), 'tasks', 'the import opens on the first question (#720: tasks is asked too)');
   assert.equal(P.shown(page, 'project-wizard'), false, 'today\'s dialog is not shown');
 });
 
@@ -136,7 +137,7 @@ test('#607 a project of the old dialog left half way through the questions can g
   const door = questionsButton(page) || page.$('[data-testid="project-card"] [data-act="continue"]');
   assert.equal(!!door, true, 'its card offers the questions (or Continue)');
   await P.click(page, door, 'the way back to the questions on the card');
-  assert.equal(['changes', 'ai_merge'].includes(P.screen(page)), true, `the import opens on the questions (screen ${P.screen(page)})`);
+  assert.equal(['tasks', 'changes', 'ai_merge'].includes(P.screen(page)), true, `the import opens on the questions (screen ${P.screen(page)})`);
   assert.equal(P.shown(page, 'project-wizard'), false, 'today\'s dialog is not shown');
 });
 

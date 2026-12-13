@@ -272,6 +272,16 @@ Then('the Oracle drawer opens', async ({ e2e }) => {
   await expect(oracleDrawer(e2e.window)).toBeVisible();
 });
 
+Then('the Oracle\'s automatic analysis appears on the gate card and in the Oracle feed', async ({ e2e }) => {
+  const page = e2e.window;
+  const analysis = gateCard(page).getByTestId('gate-oracle-analysis');
+  await expect(analysis).toBeVisible({ timeout: GATE_TIMEOUT });
+  await expect(analysis).toHaveText(/\S/, { timeout: GATE_TIMEOUT });
+  const text = (await analysis.innerText()).trim();
+  const feedAnalysis = oracleDrawer(page).getByTestId('oracle-gate-analysis').filter({ hasText: text });
+  await expect(feedAnalysis).toBeVisible({ timeout: GATE_TIMEOUT });
+});
+
 // the choices can still be clicked: nothing (the drawer, a backdrop) lies over them
 Then('the gate card is still in view with its choices enabled', async ({ e2e }) => {
   const card = gateCard(e2e.window);
@@ -319,9 +329,11 @@ When('I ask the Oracle the suggested question {string}', async ({ e2e }, questio
   await oracleDrawer(e2e.window).getByRole('button', { name: question, exact: true }).click();
 });
 
-// the simulated Oracle (CRAFTORIO_SIMULATION_ONLY) answers without a model: "Simulated Oracle: ..."
+// Only a simulated chat answer describes whether the question started or continued a session.
 Then('the Oracle shows a simulated answer', async ({ e2e }) => {
-  await expect(oracleDrawer(e2e.window)).toContainText('Simulated Oracle', { timeout: 30000 });
+  const answer = oracleDrawer(e2e.window).getByRole('log', { name: 'Conversation with Oracle' })
+    .getByRole('paragraph').filter({ hasText: /^This question (started a new|continued the same) session/ });
+  await expect(answer).toBeVisible({ timeout: 30000 });
 });
 
 // #286: the developer's effort (developer_effort: default | low | medium | high | xhigh), a row of
