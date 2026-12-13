@@ -1,14 +1,6 @@
 /* global api, state */
-// The sidebar's run queue indicator (#424), next to the Run item: "2 queued · 3 waiting" (the runs waiting for a free
-// run slot, #423, and the live runs that only wait for a merge or a person's answer), hidden when both are zero. A click
-// opens a small panel listing them in queue order, each a button to where it leads (openEntry, shared with the Runs
-// screen): its run, its gate, its parent run, or, for a roadmap item with no run yet, its stage on its project's Roadmap.
-// Reads the engine's runs:queue (api.runQueue, areas/runs.js runQueue): on every run event (at most once a second) and
-// every 5 s. The Runs screen's Queue and Waiting sections (fronts/build/views/workflows/workflows-runs.js) share
-// reasonText and waitsText. Browser: window.RunQueue; Node: module.exports (the model, tested).
-// #741: the document runs on hold (runs:queue `documents`) sit in their own group "Documents · N", never among the
-// waiting runs: each row the document's title and where it stopped (docWaitsText); a click opens the document on the
-// Documents screen (DocsActions.openDoc), never the run screen.
+// Sidebar summary and grouped queue. Active attempts come from run-meta, the rest from runs:queue.
+// #741: only documents awaiting an answer appear under Needs you. They open directly in Documents.
 (function (root) {
   const t = (...a) => (typeof module === 'object' && module.exports ? require('@craftorio/shared/i18n') : root.I18n)?.t(...a) ?? a[0];
   const REFRESH_MS = 5000;
@@ -60,58 +52,271 @@
   const button = () => document.getElementById('nav-run-queue');
   const panel = () => document.getElementById('run-queue-panel');
 
-  function draw() {
-    const btn = button();
-    if (!btn) return;
-    const text = indicatorText(last);
-    btn.classList.toggle('hidden', !text);
-    const label = btn.querySelector('.nrq-text');
-    if (label) label.textContent = text;
-    btn.title = t('run_queue.indicator_hint');
-    if (!text) close();
-    else if (!panel()?.classList.contains('hidden')) drawPanel();
+  const icon = name => root.Icons.icon(name);
+  const actionKinds = ['failure', 'decision', 'documents'];
+  const kinds = [...actionKinds, 'live', 'external', 'slot', 'hold'];
+  const mini = () => document.getElementById('nav-runs');
+  const previewLimit = 3;
+  let active = [];
+  let rows = new Map();
+  let origin;
+  const waitingKinds = ['external', 'slot', 'hold'];
+  const panelKinds = ['failure', 'decision', 'waiting', 'live', 'slot', 'hold'];
+  const scopes = { waiting: waitingKinds, actions: actionKinds, all: kinds };
+  const kindLabels = () => ({
+    failure: t('run_queue.sidebar_failure'),
+    decision: t('run_queue.sidebar_decision'),
+    live: t('run_queue.sidebar_live'),
+    waiting: t('run_queue.sidebar_waiting'),
+    external: t('run_queue.sidebar_external'),
+    slot: t('run_queue.sidebar_slot'),
+    hold: t('run_queue.sidebar_hold'),
+  });
+
+  function classify(v, entry, step) {
+    if (v?.approvals?.size || entry.waits === 'gate') return 'decision';
+    if (entry.queued) return 'slot';
+    const status = v?.run?.status;
+    if (status === 'failed' || status === 'interrupted') return 'failure';
+    if (status === 'paused' || v?.waitingCredits) return 'hold';
+    if (entry.waits === 'merge' || step?.type === 'pr_monitor' ||
+      (step?.id === 'ci' && step.status === 'waiting')) return 'external';
+    return 'live';
   }
-  // the panel's entries: the queue in order, then the runs that only wait
-  function drawPanel() {
-    const box = panel();
-    if (!box) return;
-    const entry = (e, key, lead, sub, testid) => {
-      const ref = e.issue ? '#' + e.issue : '';
-      const title = ref && !String(e.title).startsWith(ref + ' ') && e.title !== ref ? ref + ' ' + e.title : e.title;
-      const current = e.runId && state.runId === e.runId && state.view === 'run';
-      const pr = state.runMeta?.get(e.runId)?.pr || (e.pr || e.prUrl ? { number: e.pr, url: e.prUrl } : null);
-      const badge = root.RunBadges.prBadgeHtml(pr, { compact: true });
-      return `<li class="rqp-item" data-testid="${testid}">
-        <button type="button" class="rqp-link" data-rq="${key}"${current ? ' aria-current="true"' : ''}>${lead}<span class="rqp-title text-cut" title="${escHtml(title)}">${escHtml(title)}</span></button>
-        <span class="rqp-sub muted">${badge}<span>${escHtml(sub)}</span></span>
-      </li>`;
+
+  function row(v, entry, id) {
+    const r = v?.run;
+    const [key, step] = [...(v?.steps || [])].findLast(([, s]) => ['running', 'waiting', 'failed'].includes(s.status)) || [];
+    const kind = classify(v, entry, step);
+    const ref = entry.issue ? '#' + entry.issue : '';
+    const entryTitle = entry.title || entry.itemId || entry.runId || '';
+    const title = r ? root.runTitle(r) : ref && !String(entryTitle).includes(ref) ? ref + ' ' + entryTitle : entryTitle;
+    const shown = new Set(title.match(/(?:#|\bL-)\d+\b/g));
+    const refs = r ? issueRefs(r).split(', ').filter(issue => !shown.has(issue)).join(', ') : '';
+    const gate = v?.approvals?.values().next().value;
+    // Finished steps are marked done, including failed steps replayed from history.
+    const failedStep = kind === 'failure' && v?.events?.findLast(event =>
+      event.type === 'step.finished' && (event.error || event.status === 'failed'));
+    const stepId = gate?.step_id || failedStep?.step_id || step?.id || key;
+    const phase = stepId && agentLabel(stepId, root.runStepNames?.(r) ?? r?.stepNames);
+    const status = {
+      decision: phase ? t('app.waiting_for_you_at', { step: phase }) : t('run_queue.sidebar_answer'),
+      failure: phase ? t('run.stopped_at_step', { step: phase }) : t('run_queue.sidebar_error'),
+      external: step?.id === 'ci' ? t('run.timeline_ci_wait') : t('app.run_waiting_for_merge'),
+      slot: reasonText(entry), hold: t('run_queue.sidebar_hold'), live: phase || t('app.run_starting'),
+    }[kind];
+    return { id, kind, title, v, entry, subtitle: [refs, status].filter(Boolean).join(' · ') };
+  }
+
+  // An accepted answer takes effect while the next queue poll is still pending.
+  function pendingGate(entry) {
+    if (!entry.gate) return true;
+    const view = state.runs.get(entry.runId);
+    return !view?.answered?.has(entry.gate) && !view?.events?.some(event =>
+      event.type === 'approval.resolved' && event.approval_id === entry.gate);
+  }
+
+  function collect({ waiting, queued, documents }) {
+    const map = new Map();
+    const add = (e, index) => {
+      const key = e.runId || 'queue-' + index;
+      map.set(key, row(state.runs.get(e.runId), e, key));
     };
-    const queued = last.queued.map((e, i) => entry(e, `q${i}`, `<span class="rqp-pos">${e.position}</span>`, reasonText({ reason: e.reason }), 'run-queue-panel-item'));
-    const waiting = last.waiting.map((w, i) => entry(w, `w${i}`, '', waitsText(w), 'run-queue-panel-waiting'));
-    // #741 the documents on hold: a reminder of where each one stopped, the document's title (never the workflow's)
-    const docIcon = root.Icons?.icon?.('document') || '';
-    const documents = last.documents.map((d, i) => `<li class="rqp-item" data-testid="run-queue-panel-item">
-        <button type="button" class="rqp-link" id="rq-entry-d${i}" data-rq="d${i}"><span class="rqp-doc-icon" aria-hidden="true">${docIcon}</span><span class="rqp-title text-cut" title="${escHtml(d.title)}">${escHtml(d.title)}</span></button>
-        <span class="rqp-sub muted"><span>${escHtml(docWaitsText(d))}</span></span>
-      </li>`);
-    box.innerHTML = `<div class="rqp-head">${escHtml(t('run_queue.panel_title'))}</div>
-      ${queued.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.title'))}</div><ol class="rqp-list">${queued.join('')}</ol>` : ''}
-      ${waiting.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.waiting_title'))}</div><ul class="rqp-list">${waiting.join('')}</ul>` : ''}
-      ${documents.length ? `<div class="rqp-docs" data-testid="run-queue-panel-documents"><div class="rqp-lbl" title="${escHtml(t('run_queue.documents_hint'))}">${escHtml(t('run_queue.documents_title', { count: documents.length }))}</div><ul class="rqp-list">${documents.join('')}</ul></div>` : ''}
-      ${queued.length || waiting.length || documents.length ? '' : `<p class="muted small">${escHtml(t('run_queue.panel_empty'))}</p>`}`;
+    waiting.forEach(add);
+    queued.forEach((e,i) => add({ ...e, queued: true }, i));
+    for (const { v, attempt, earlier } of active) {
+      const id = v.run.id;
+      const item = map.get(id) || row(v, { runId: id }, id);
+      map.set(id, { ...item, attempt, earlier });
+    }
+    // Prefer the document title and destination over a run from an earlier poll.
+    for (const entry of documents) {
+      map.set(entry.runId, { id: entry.runId, kind: 'decision', title: entry.title, entry, subtitle: docWaitsText(entry) });
+    }
+    return map;
   }
-  function open() {
+
+  function phases(item) {
+    const v = item.v;
+    if (item.kind === 'slot' || !v || typeof root.runStations !== 'function') return {};
+    const stations = root.runStations(v);
+    const names = root.runStepNames?.(v.run) ?? v.run.stepNames;
+    const current = stations.findIndex(s => ['running', 'waiting', 'failed', 'stopped'].includes(s.state));
+    const round = stations[current]?.round;
+    const bars = stations.map((station, i) => {
+      const name = root.RunProgress.stationLabel(station, t, agentLabel, names);
+      const ms = (v.trail?.steps || []).reduce((sum, step) => sum + (station.steps?.includes(step.step) ? step.durationMs || 0 : 0), 0);
+      const hint = name + (ms && root.RunMetrics?.duration ? ' · ' + root.RunMetrics.duration(ms) : '');
+      const progressClass = i === current ? 'current' : station.state === 'done' ? 'complete' : '';
+      return `<i class="${progressClass}" title="${escHtml(hint)}"></i>`;
+    }).join('');
+    return { round, bar: bars ? `<span class="rq-phases">${bars}</span>` : '' };
+  }
+
+  function prBadge(entry) {
+    const pr = state.runMeta?.get(entry.runId)?.pr || (entry.pr || entry.prUrl ? { number: entry.pr, url: entry.prUrl } : null);
+    return root.RunBadges.prBadgeHtml(pr, { compact: true });
+  }
+
+  function itemHtml(item, compact = false) {
+    const { kind, title, subtitle, id, v, entry } = item;
+    const { round, bar = '' } = compact ? {} : phases(item);
+    const caption = round > 1 ? subtitle + ' · ' + t('run_queue.sidebar_round', { n: round }) : subtitle;
+    const phase = v?.trail?.steps?.at(-1)?.step;
+    const liveIcon = /review|revis/i.test(phase) ? 'eye' : /develop|desenvolv|build|compil/i.test(phase) ? 'code' : 'flow';
+    const glyph = { failure: 'circle-alert', decision: entry.document ? 'document' : 'user',
+      live: liveIcon, external: 'git-merge', slot: 'clock', hold: 'clock' }[kind];
+    const testid = compact ? 'run-queue-sidebar-item' : 'run-queue-panel-item';
+    const current = entry.runId && state.runId === entry.runId && state.view === 'run';
+    const badge = compact || entry.document ? '' : prBadge(entry);
+    const doc = entry.document ? ` data-document="${escHtml(entry.document)}"` : '';
+    const workflow = v?.run.workflow?.replace(/\.ya?ml$/i, '');
+    const hint = [title, workflow && !title.startsWith(workflow) && workflow, subtitle].filter(Boolean).join(' · ');
+    const attempt = item.attempt > 1 ? `<span class="nav-run-attempt-chip" data-testid="nav-run-attempt">
+      ${escHtml(t('backlog_roadmap.attempt_n', { n: item.attempt }))}</span>` : '';
+    const card = `<button type="button" class="rq-entry rq-${kind}" data-rq="${escHtml(id)}" data-kind="${kind}"${doc}
+      data-testid="${testid}" title="${escHtml(hint)}"${current ? ' aria-current="true"' : ''}>
+      <span title="${escHtml(subtitle)}">${icon(glyph)}</span>
+      <span class="rq-copy"><b>${escHtml(title)}</b><small>${escHtml(caption)}</small>${bar}</span>
+      ${attempt}${badge}${compact ? '' : icon('chevron-right')}</button>`;
+    return item.earlier?.length ? attemptGroup(item, card) : card;
+  }
+
+  function attemptGroup(item, card) {
+    const earlier = item.earlier.map(run => {
+      const timestamp = new Date(run.finishedAt || run.startedAt);
+      const when = Number.isNaN(+timestamp) ? '' : fmtRelative(timestamp.toISOString());
+      const title = [t('app.open_earlier_attempt', { run: root.runTitle(run) }), run.error].filter(Boolean).join(' · ');
+      return `<button type="button" class="nav-run-attempt st-${runSessionStatus(run.status)}"
+        data-testid="nav-run-earlier" data-rq-earlier="${escHtml(run.id)}" title="${escHtml(title)}"
+        ${run.id === state.runId && state.view === 'run' ? 'aria-current="true"' : ''}>
+        <span class="status-dot"></span><span class="nav-run-text"><span class="nav-run-sub">
+        <span class="nav-run-at">${escHtml(statusLabel(run))}</span><span class="nav-run-when">${escHtml(when)}</span></span>
+        ${run.error ? `<span class="nav-run-error">${escHtml(run.error)}</span>` : ''}</span></button>`;
+    }).join('');
+    const opened = item.earlier.some(run => run.id === state.runId) ? ' open' : '';
+    return `<div class="nav-run-group">${card}<details class="nav-run-attempts" data-attempts="${escHtml(item.id)}"${opened}>
+      <summary data-testid="nav-run-attempts">${escHtml(t('app.earlier_attempts', { count: item.earlier.length }))}</summary>
+      ${earlier}</details></div>`;
+  }
+
+  function updateQueueRows(box, html) {
+    if (box._html === html) return;
+    const opened = new Set([...box.querySelectorAll('.nav-run-attempts[open]')].map(el => el.dataset.attempts));
+    box.innerHTML = html;
+    box._html = html;
+    for (const el of box.querySelectorAll('.nav-run-attempts')) {
+      if (opened.has(el.dataset.attempts)) el.open = true;
+    }
+  }
+
+  function drawIndicator(btn, { failure, decision, documents, live }, labels, queue) {
+    const actions = failure.length + decision.length + documents.length;
+    const count = actions || live.length || rows.size;
+    const name = actions ? decision.length || documents.length ? t('run_queue.sidebar_needs') : labels.failure
+      : live.length ? labels.live : rows.size ? t('run_queue.sidebar_waiting') : t('run_queue.sidebar_runs');
+    const summary = indicatorText(queue);
+    btn.dataset.panel = actions ? 'actions' : 'all';
+    btn.title = summary || name;
+    btn.setAttribute('aria-label', summary ? `${name} · ${summary}` : name);
+    const badge = count ? `<span>${count}</span>` : '';
+    const html = `${escHtml(name)}${badge}${icon('chevron-right')}`;
+    if (btn._text === html) return;
+    btn.innerHTML = html;
+    btn._text = html;
+  }
+
+  function sidebarFooter(live, actions, shown) {
+    if (rows.size && rows.size <= shown) return '';
+    const count = rows.size;
+    const label = count === 1 ? t('run_queue.sidebar_one') : t('run_queue.sidebar_total', { count });
+    const running = actions && live.length ? `${live.length} ${escHtml(t('run_queue.sidebar_running'))}` : '';
+    if (!count) return `<button type="button" class="rq-foot" data-all>${escHtml(t('run_queue.sidebar_history'))}${icon('chevron-right')}</button>`;
+    return `<button type="button" class="rq-foot" data-panel>${running}<span>${escHtml(label)}${icon('chevron-right')}</span></button>`;
+  }
+
+  function summaryHtml(buckets, labels) {
+    const { live } = buckets;
+    // Show one of each action first, then fill unused slots in the same order.
+    const groups = actionKinds.map(k => buckets[k]).filter(group => group.length);
+    const priority = [...groups.map(group => group[0]), ...groups.flatMap(group => group.slice(1))];
+    const actions = priority.length;
+    const visible = (actions ? priority : live).slice(0, previewLimit);
+    const remaining = actions ? actions - visible.length : 0;
+    const waits = waitingKinds.filter(k => buckets[k].length).map(k => `${buckets[k].length} ${labels[k].toLowerCase()}`).join(' · ');
+    const more = remaining ? `<button type="button" data-panel="actions">+${remaining} ${escHtml(t('run_queue.sidebar_more'))}</button>` : '';
+    const waiting = waits ? `<button type="button" class="rq-waits" data-panel="waiting">${icon('clock')}<span>${escHtml(waits)}</span></button>` : '';
+    return visible.map(item => itemHtml(item, true)).join('') + more + waiting + sidebarFooter(live, actions, visible.length);
+  }
+
+  function draw() {
+    const box = mini(), btn = button(), queuePanel = panel();
+    if (!box || !btn || !queuePanel) return;
+    const documents = last.documents.filter(pendingGate);
+    const docIds = new Set(last.documents.map(d => d.runId));
+    const queue = {
+      documents,
+      waiting: last.waiting.filter(e => !docIds.has(e.runId) && pendingGate(e)),
+      queued: last.queued.filter(e => !docIds.has(e.runId)),
+    };
+    rows = collect(queue);
+    const buckets = Object.fromEntries(kinds.map(k => [k, []]));
+    for (const item of rows.values()) buckets[item.entry.document ? 'documents' : item.kind].push(item);
+    const labels = kindLabels();
+    drawIndicator(btn, buckets, labels, queue);
+    const html = summaryHtml(buckets, labels);
+    box.parentElement?.classList.toggle('rq-moving', buckets.live.length > 0);
+    updateQueueRows(box, html);
+    if (!queuePanel.classList.contains('hidden')) drawPanel(queuePanel, buckets, labels);
+  }
+
+  function drawPanel(box, buckets, labels) {
+    // Only the panel groups human and external waits together. The sidebar counts them separately.
+    const groups = { ...buckets, waiting: [...buckets.documents, ...buckets.external] };
+    const html = panelKinds.filter(k => groups[k].length).map(k => {
+      const attrs = k === 'waiting' ? ' data-testid="run-queue-panel-waiting"' : '';
+      return `<details open data-kind="${k}"${attrs}><summary class="rq-${k}">${escHtml(labels[k])} · ${groups[k].length}
+        ${icon('chevron-down')}</summary>${groups[k].map(item => itemHtml(item)).join('')}</details>`;
+    }).join('');
+    const list = box.querySelector('.rq-list');
+    const content = html || `<p>${escHtml(t('run_queue.sidebar_panel_empty'))}</p>`;
+    if (!list || list._html === content) return;
+    const expanded = new Map([...list.querySelectorAll('details[data-kind]')].map(d => [d.dataset.kind, d.open]));
+    const focus = document.activeElement;
+    const scroll = list.scrollTop;
+    const scope = scopes[box.dataset.scope] || kinds;
+    updateQueueRows(list, content);
+    for (const d of list.querySelectorAll('details[data-kind]')) {
+      const kind = d.dataset.kind;
+      const inScope = kind === 'waiting'
+        ? ['documents', 'external'].some(k => scope.includes(k) && buckets[k].length)
+        : scope.includes(kind);
+      d.open = expanded.get(kind) ?? inScope;
+      if (focus?.tagName === 'SUMMARY' && focus.parentElement?.dataset.kind === d.dataset.kind) d.firstElementChild?.focus({ preventScroll: true });
+    }
+    if (focus?.dataset.rq) [...list.querySelectorAll('[data-rq]')].find(b => b.dataset.rq === focus.dataset.rq)?.focus({ preventScroll: true });
+    list.scrollTop = scroll;
+  }
+
+  function open(from) {
+    origin = from;
     const box = panel();
-    if (!box) return;
-    drawPanel();
+    box.dataset.scope = from.dataset.panel || 'all';
+    box.innerHTML = `<div class="rq-head"><b>${escHtml(t('run_queue.sidebar_runs'))}</b>
+      <button type="button" data-all data-testid="run-queue-all">${escHtml(t('run_queue.sidebar_all'))}${icon('arrow-right')}</button>
+      <button type="button" data-close aria-label="${escHtml(t('common.close'))}">${icon('close')}</button>
+      </div><div class="rq-list"></div>`;
     box.classList.remove('hidden');
-    button()?.setAttribute('aria-expanded', 'true');
-    /** @type {HTMLElement | null} */ (box.querySelector('.rqp-link'))?.focus({ preventScroll: true });
+    button().setAttribute('aria-expanded', 'true');
+    draw();
+    if (from.matches(':focus-visible')) box.querySelector('[data-close]')?.focus({ preventScroll: true });
   }
-  function close() {
-    panel()?.classList.add('hidden');
-    button()?.setAttribute('aria-expanded', 'false');
+  function close(restore = false) {
+    panel().classList.add('hidden');
+    button().setAttribute('aria-expanded','false');
+    if (restore) (origin?.isConnected ? origin : button()).focus({ preventScroll: true });
   }
+  root.RunQueue.setActive = list => { active = list; draw(); };
   // Where an entry of the queue or the waiting list leads (this panel and the Runs screen): its gate (its run when the
   // gate is not on screen, as the Runs screen's "review"), its run, its parent run (a new child has no run yet), or its
   // roadmap stage, in the item's own project (BacklogActions.focusProject first, as notification-center.js does)
@@ -123,17 +328,6 @@
     if (!e.itemId) return null;
     if (e.projectId) w.BacklogActions?.focusProject(e.projectId);
     return e.stage ? w.BacklogActions?.openStage(e.stage) : w.BacklogActions?.showRoadmap();
-  }
-  // #741 a document on hold opens on the Documents screen, never the run screen
-  function openDocument(d) {
-    if (!d) return null;
-    return /** @type {any} */ (window).DocsActions?.openDoc(d.item, d.document, { runId: d.runId, projectId: d.projectId || null });
-  }
-  function go(key) {
-    const at = Number(key.slice(1));
-    close();
-    if (key[0] === 'd') return openDocument(last.documents[at]);
-    return openEntry(key[0] === 'q' ? last.queued[at] : last.waiting[at]);
   }
 
   async function refresh() {
@@ -153,25 +347,43 @@
   // run events come in bursts (logs): one read at most every SOON_MS
   const soon = () => { if (pending) return; pending = setTimeout(() => { pending = null; refresh(); }, SOON_MS); };
 
+  function onQueueClick(e) {
+    const btn = button(), box = panel();
+    const link = e.currentTarget === btn ? btn : e.target.closest('button, [data-all], [data-rq], [data-rq-earlier]');
+    if (!link) return;
+    if (link.hasAttribute('data-panel') || link === btn) {
+      if (box.classList.contains('hidden') || box.dataset.scope !== (link.dataset.panel || 'all')) open(link);
+      else close(true);
+      return;
+    }
+    if (link.hasAttribute('data-close')) return close(true);
+    close();
+    if (link.hasAttribute('data-all')) {
+      state.workflowsTab = 'runs';
+      return showView('workflows', { tab: 'runs' });
+    }
+    if (link.dataset.rqEarlier) return openEntry({ runId: link.dataset.rqEarlier });
+    const item = rows.get(link.dataset.rq);
+    if (!item) return;
+    if (item.entry.document) {
+      const { item: key, document: doc, runId, projectId } = item.entry;
+      return root.DocsActions?.openDoc(key, doc, { runId, projectId: projectId || null });
+    }
+    return openEntry(item.kind === 'decision' ? { ...item.entry, waits: 'gate' } : item.entry);
+  }
+
   function init() {
-    const btn = button();
-    if (!btn || btn.dataset.wired) return;
+    const btn = button(), box = mini(), queuePanel = panel();
+    if (!btn || !box || !queuePanel || btn.dataset.wired) return;
     btn.dataset.wired = '1';
-    btn.addEventListener('click', (e) => {
-      // The sidebar delegates navigation to every .nav-item. This one only toggles the queue.
-      e.stopPropagation();
-      if (panel()?.classList.contains('hidden')) open(); else close();
-    });
-    panel()?.addEventListener('click', (e) => {
-      const link = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-rq]'));
-      if (link) go(link.dataset.rq || '');
-    });
-    document.addEventListener('click', (e) => {
-      const el = /** @type {Node} */ (e.target);
-      if (!panel()?.classList.contains('hidden') && !panel()?.contains(el) && !button()?.contains(el)) close();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !panel()?.classList.contains('hidden')) { close(); button()?.focus({ preventScroll: true }); }
+    for (const el of [btn, box, queuePanel]) el.addEventListener('click', onQueueClick);
+    const outside = e => {
+      if (!queuePanel.classList.contains('hidden') && ![btn, box, queuePanel].some(el => el === e.target || el === e.currentTarget || el.contains(e.target))) close();
+    };
+    document.addEventListener('click', outside, true);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !queuePanel.classList.contains('hidden')) { e.stopPropagation(); close(true); }
     });
     api.onEvent?.(() => soon());
     timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);

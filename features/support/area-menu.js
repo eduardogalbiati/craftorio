@@ -5,10 +5,9 @@
 //
 // The renderer's contract: <nav data-testid="nav-rail" aria-label="Areas">, one icon button per area
 // (data-testid="rail-<area id>", aria-label and title = the area's name; the current area aria-current="true"),
-// then its foot: rail-runs (only while runs are live), rail-oracle, rail-terminals, rail-notices,
-// rail-settings. Beside it <nav data-testid="area-menu" aria-label="<area name>">: a heading, the area's
-// screens as buttons named by their label (the open one aria-current="page") and, in Plan, Build and
-// Understand, the project selector (data-testid="project-selector").
+// then its foot: rail-terminals and rail-settings. Beside it <nav data-testid="area-menu" aria-label="<area name>">
+// holds a heading and the area's screens (the open one aria-current="page"). The shared project selector
+// sits above the rail and area menu.
 // Locators are roles and data-testid only (skills/ui-conventions). No test() or describe() here.
 
 const { expect } = require('@playwright/test');
@@ -22,12 +21,11 @@ const entryName = (name) => new RegExp(`^${escapeRe(name)}(\\s+LAB)?(\\s+(☾\\s
 const rail = (page) => page.getByTestId('nav-rail');
 const areaMenu = (page) => page.getByTestId('area-menu').filter({ visible: true });
 const railArea = (page, name) => rail(page).getByRole('button', { name, exact: true });
-const areaItem = (page, name) => areaMenu(page).getByRole('button', { name: entryName(name) });
+const menuList = (page) => page.getByTestId('sidebar-menu');
+const areaItem = (page, name) => menuList(page).getByRole('button', { name: entryName(name) });
 // the area's screens shown: its buttons but the project selector and Findings, which opens an overlay over the
 // window (a lab screen is hidden out of Developer mode)
-const areaScreens = (page) => areaMenu(page).locator('button:not([data-testid="project-selector"]):not([data-testid="findings-button"])').filter({ visible: true });
-// the bar's buttons that open a panel, not an area
-const NOT_AREAS = new Set(['rail-runs', 'rail-oracle', 'rail-notices']);
+const areaScreens = (page) => menuList(page).locator('button:not([data-testid="findings-button"])').filter({ visible: true });
 
 // Names the scenarios gave the old sidebar's entries that are no screen of the new menu, and where they are
 // now (the scenarios keep their words):
@@ -55,8 +53,7 @@ const SIDEBAR_ALIASES = {
 // the bar's areas, top to bottom, by data-testid (rail-home … rail-settings)
 async function areaIds(page) {
   await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  const ids = await rail(page).locator('button[data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
-  return ids.filter((id) => !NOT_AREAS.has(id));
+  return rail(page).locator('button[data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
 }
 
 // opens an area by its button's data-testid and waits for its menu (an area without one, Home or Terminals,
@@ -64,7 +61,7 @@ async function areaIds(page) {
 async function showArea(page, id) {
   const button = rail(page).getByTestId(id);
   await button.click();
-  const name = await button.getAttribute('aria-label');
+  const name = await button.getAttribute('title');
   const menu = page.getByTestId('area-menu');
   await expect.poll(async () => !(await menu.isVisible()) || (await menu.getAttribute('aria-label')) === name,
     `the menu beside the bar shows the area "${name}"`).toBe(true);
@@ -107,7 +104,7 @@ async function showScreen(page, name) {
 // group) is not offered; an area's list hidden because another area is shown does not count.
 async function menuEntries(page) {
   await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  return page.getByTestId('area-menu').getByRole('button', { includeHidden: true }).evaluateAll((buttons) => buttons.flatMap((b) => {
+  return menuList(page).getByRole('button', { includeHidden: true }).evaluateAll((buttons) => buttons.flatMap((b) => {
     const area = b.closest('div[data-area]');
     if (!area) return []; // the project selector, the sidebar's runs
     for (let n = b; n !== area; n = n.parentElement) if (getComputedStyle(n).display === 'none') return [];

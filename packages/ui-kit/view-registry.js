@@ -67,6 +67,13 @@ const nav = {
 const areaById = (id) => window.NavGroups.AREAS.find((a) => a.id === id);
 const areaName = (area) => navText(area.label, area.id);
 
+function labelRailButton(btn, area) {
+  const label = area.id === 'settings' ? navText('nav.rail.settings', areaName(area)) : areaName(area);
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', areaName(area));
+  btn.querySelector('.rail-label').textContent = label;
+}
+
 function railButton(area) {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -74,9 +81,8 @@ function railButton(area) {
   btn.id = `rail-${area.id}`;
   btn.dataset.testid = `rail-${area.id}`;
   btn.dataset.area = area.id;
-  btn.innerHTML = window.Icons.icon(area.icon);
-  btn.setAttribute('aria-label', areaName(area));
-  btn.setAttribute('title', areaName(area));
+  btn.innerHTML = window.Icons.icon(area.icon) + '<span class="rail-label"></span>';
+  labelRailButton(btn, area);
   btn.onclick = () => openArea(area.id);
   return btn;
 }
@@ -204,7 +210,6 @@ function showArea(id) {
   if (area.label) menu.dataset.i18nAriaLabel = area.label; // a live language switch names the shown area
   menu.dataset.area = id;
   $('#area-menu-title').textContent = areaName(area);
-  $('#area-project').classList.toggle('hidden', !area.project);
 }
 
 /** Opens an item of the menu: its screen, on its tab and section (#622). */
@@ -337,8 +342,7 @@ function relabelNav() {
     g.title.textContent = text;
   }
   for (const [id, btn] of nav.rail) {
-    btn.setAttribute('aria-label', areaName(areaById(id)));
-    btn.setAttribute('title', areaName(areaById(id)));
+    labelRailButton(btn, areaById(id));
   }
   if (nav.shown) showArea(nav.shown);
 }

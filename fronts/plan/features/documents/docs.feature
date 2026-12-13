@@ -532,8 +532,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the items are listed in the order "Modular monolith, Archive old runs, Export runs as CSV"
     And the item "Modular monolith" shows the date "11/29/2026"
 
-  # #741: while the interview waits for me, the document run is on hold in the sidebar's run queue, in its own
-  # Documents group with what it waits for and no attention badge; its row opens the document again (not the run).
+  # #741: when the interview needs me, the document counts under Needs you. The queue panel shows it
+  # under Waiting with what it waits for. Its row reopens the document in the editor.
   @issue-182 @issue-319 @issue-364 @issue-333 @issue-568 @issue-741
   Scenario: New document starts an Intent interview with an editable title and a dated folder
     Given the app is open
@@ -545,7 +545,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I start the new item from the composer
     Then the interview restates my idea and asks whether it understood it right, with no question yet
     When I open the run queue from the sidebar's indicator
-    Then the run queue panel holds "Keyboard shortcuts" among its documents, waiting for the interview, with no attention badge
+    Then the run queue panel holds "Keyboard shortcuts" under Waiting, counted under Needs you and waiting for the interview
     When I open "Documents" in the sidebar
     And I open the run queue from the sidebar's indicator
     And I click "Keyboard shortcuts" in the run queue panel

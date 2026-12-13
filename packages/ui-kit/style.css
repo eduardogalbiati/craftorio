@@ -19,9 +19,9 @@
   --info: #7dd3fc;
   --radius: 10px;
   /* #622 the bar of areas, its buttons and the area's menu beside it */
-  --rail-width: 48px;
+  --rail-width: 72px;
   --rail-button: 40px;
-  --area-menu-width: 208px;
+  --area-menu-width: 262px;
   --mono: "Cascadia Code", Consolas, "SF Mono", monospace;
   /* focus ring shared by buttons, switches, checkboxes and radios */
   --focus-ring: 2px solid var(--accent);
@@ -165,11 +165,11 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 /* ---------- shell: sidebar + content + right drawer ---------- */
 .shell { flex: 1; min-height: 0; display: flex; position: relative; overflow: clip; }
 .sidebar {
-  width: var(--area-menu-width); flex: none; background: var(--panel); border-right: 1px solid var(--border);
+  width: var(--area-menu-width); flex: none; background: color-mix(in srgb, var(--bg) 45%, var(--panel)); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
 }
 /* #411 two parts: the menu scrolls, the footer (Keeping awake, Run, the runs) stays pinned at the bottom */
-.sidebar-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px 8px; }
+.sidebar-menu { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0 0 8px; }
 .sidebar-footer { flex: none; max-height: 50vh; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 12px; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
@@ -183,61 +183,126 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 .nav-item.active { background: rgba(124,156,255,.12); color: var(--text); }
 .nav-item.active svg { color: var(--accent); }
 .nav-item { flex: none; }
-/* #622 the bar of areas (view-registry.js draws its buttons from nav-groups.js): areas on top, its foot at the
-   bottom (what appears and goes, the live runs, first: the rest keeps its place) */
+/* #622 Area navigation. Keep the project and automation tools below the work areas. */
 .nav-rail {
-  width: var(--rail-width); flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 8px 0; background: var(--panel); border-right: 1px solid var(--border);
+  width: var(--rail-width); flex: none; display: flex; flex-direction: column; align-items: center;
+  padding: 8px 0; gap: 12px; background: var(--panel); border-right: 1px solid var(--border);
+  overflow-y: auto; overflow-x: hidden;
 }
-.nav-rail-areas, .nav-rail-foot { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.nav-rail-areas, .nav-rail-foot, .nav-rail-foot > span { width: 100%; }
+.nav-rail-areas, .nav-rail-foot {
+  display: flex; flex: none; flex-direction: column; align-items: center; gap: 4px;
+}
 .nav-rail-foot { margin-top: auto; }
 .rail-btn {
-  position: relative; width: var(--rail-button); height: var(--rail-button); display: grid; place-items: center; flex: none;
-  border: none; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+  position: relative; width: calc(100% - 10px); margin-inline: auto; min-height: 54px; padding: 6px 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: none;
+  border: none; border-radius: 8px; background: none;
+  color: color-mix(in srgb, var(--muted), var(--text) 16%); cursor: pointer;
 }
 .rail-btn svg { width: 20px; height: 20px; }
+.rail-label { font: 400 11.5px/16px "Segoe UI", sans-serif; }
+#rail-projects { margin-top: 16px; }
+#rail-projects::before {
+  content: ""; position: absolute; left: 16%; right: 16%; top: -10px;
+  border-top: 1px solid var(--border);
+}
 .rail-btn:hover { color: var(--text); background: var(--panel-2); }
-.rail-btn[aria-current="true"], .rail-btn[aria-expanded="true"] { color: var(--text); background: var(--panel-2); }
-.rail-btn[aria-current="true"] svg { color: var(--accent); }
-.rail-btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.rail-btn[aria-current="true"], .rail-btn[aria-expanded="true"] {
+  color: color-mix(in srgb, var(--accent), var(--text) 22%);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.rail-btn:focus { outline: none; }
+.rail-btn:focus-visible { box-shadow: inset 3px 0 var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .rail-btn.hidden { display: none; }
-#rail-runs { color: var(--accent); }
+@media (max-height: 640px) {
+  .rail-btn { min-height: 48px; padding: 4px 0; gap: 2px; }
+}
+@media (min-width: 2600px) and (min-height: 1500px) {
+  :root { --rail-width: 128px; }
+  .rail-btn { min-height: 88px; gap: 8px; }
+  .rail-label { font-size: 20px; line-height: 24px; }
+  .rail-btn svg { width: 32px; height: 32px; }
+}
 .rail-count {
   position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--panel-2); color: var(--text); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
 }
 .rail-count:empty { display: none; }
 .rail-count.warn { background: var(--orange); color: #1a1a1a; } /* #794 workflows waiting for acceptance */
-/* the chosen area's menu beside the bar (.sidebar, width --area-menu-width): its title, the project selector
-   (Plan, Build, Understand), its screens */
-.area-menu-head { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 10px 0; }
-.area-menu-title { margin: 0; padding: 0 10px; font-size: 16px; font-weight: 600; }
-.area-list { display: flex; flex-direction: column; gap: 2px; }
+/* At the 1100px minimum, reserve 820px for the view after both navigation columns. */
+@media (max-width: 1439px) {
+  :root { --area-menu-width: 208px; }
+}
+/* The area's menu beside the bar. */
+.area-menu-head { flex: none; padding: 16px 16px 12px; }
+.area-menu-title {
+  margin: 0; font-size: 16px; font-weight: 600; letter-spacing: normal;
+  text-transform: none; color: var(--text);
+}
+.area-list { display: flex; flex-direction: column; }
+.sidebar-menu .nav-item {
+  min-height: 37px; padding: 8px 14px; border-radius: 0; gap: 10px;
+  font-size: 13px; font-weight: 400; color: color-mix(in srgb, var(--text) 78%, var(--muted));
+}
+.sidebar-menu .nav-item svg { color: color-mix(in srgb, var(--muted), var(--text) 15%); }
+.sidebar-menu .nav-item:hover { color: var(--text); background: var(--panel-2); }
+.sidebar-menu .nav-item.active {
+  color: color-mix(in srgb, var(--accent), var(--text) 22%);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  box-shadow: inset 3px 0 var(--accent); font-weight: 600;
+}
+.sidebar-menu .nav-item:is(.active, :hover) svg { color: inherit; }
+.sidebar-menu .nav-item:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
+.sidebar-menu .nav-group-title { padding-inline: 14px; }
+.sidebar-menu .nav-group-items { gap: 0; }
 .area-list.hidden { display: none; }
-.area-project { position: relative; }
-.area-project.hidden { display: none; }
-.project-selector {
-  display: flex; align-items: center; gap: 8px; width: 100%; height: var(--rail-button); padding: 0 10px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text);
-  font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+/* Project scope belongs to both navigation columns. */
+.shell { --project-strip: 46px; }
+.shell > .sidebar, .shell > .nav-rail { margin-top: var(--project-strip); }
+.area-project {
+  position: absolute; top: 0; left: 0; width: calc(var(--rail-width) + var(--area-menu-width));
+  height: var(--project-strip); background: var(--panel);
+  border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
 }
-.project-selector:hover { border-color: var(--muted); }
-.project-selector:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.project-selector svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
-.project-selector-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-listbox {
-  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; max-height: 50vh; overflow-y: auto;
-  padding: 4px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 16px 40px rgba(0,0,0,.5);
+.area-project button, .project-option {
+  display: flex; align-items: center; gap: 10px; border: none; border-radius: 0; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
-.project-listbox.hidden { display: none; }
-.project-option {
-  padding: 8px 10px; border-radius: 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.area-project button[hidden], .nav-project-panel.hidden { display: none; }
+.area-project .project-selector { width: 100%; height: 100%; padding: 0 16px; font-size: 14px; font-weight: 600; }
+.area-project svg { width: 16px; height: 16px; flex: none; }
+.project-selector > :last-child { color: var(--muted); }
+.project-selector[aria-expanded="true"] > :last-child { transform: rotate(180deg); }
+.project-selector-name, .project-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-project-panel {
+  position: absolute; z-index: 12; top: 6px; left: calc(100% + 12px); width: min(320px, calc(100vw - 24px));
+  display: flex; flex-direction: column; max-height: calc(100dvh - 112px); padding: 0;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 16px 40px rgba(0,0,0,.5); overflow: hidden;
 }
-.project-option:hover, .project-option:focus { background: var(--panel); outline: none; }
-.project-option:focus-visible { outline: var(--focus-ring); }
-.project-option[aria-selected="true"] { color: var(--accent); font-weight: 600; }
-/* a group's title in an area's menu: Settings' App, Factory, System; Automation's Developer mode */
+.nav-project-heading { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+.nav-project-heading strong { font-size: 15px; }
+.nav-project-heading button { padding: 6px; gap: 4px; font-size: 13px; }
+#nav-project-close { margin-left: auto; color: var(--muted); }
+#nav-projects-link, #nav-project-add { color: var(--accent); }
+#nav-project-add { flex: none; border-top: 1px solid var(--border); padding: 10px 16px; }
+.project-listbox { overflow-y: auto; overscroll-behavior: contain; }
+.project-option { padding: 8px 16px; min-height: 36px; }
+.project-option[aria-selected="true"] { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.area-project .project-selector:hover { background: color-mix(in srgb, var(--text) 4%, var(--panel-2)); }
+.nav-project-panel button:hover, .project-option:not([aria-selected="true"]):hover { background: var(--panel-2); }
+.area-project button:focus-visible, .project-option:focus-visible { outline: none; box-shadow: inset 3px 0 var(--accent); }
+@media (max-width: 760px) {
+  .project-selector > :last-child { transform: rotate(90deg); }
+  .project-selector[aria-expanded="true"] > :last-child { transform: rotate(-90deg); }
+  .nav-project-panel { top: calc(100% + 4px); left: 8px; max-height: calc(100dvh - 176px); }
+}
+@media (max-width: 630px) {
+  .shell:has(#view-run:not(.hidden)) > .area-project { grid-area: 2 / 2; width: 100%; }
+  .shell:has(#view-run:not(.hidden)) > .nav-rail { margin-top: 0; }
+  .shell:has(#view-run:not(.hidden)) .nav-project-panel { width: calc(100% - 16px); }
+}
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; flex: none; }
 .nav-group.hidden { display: none; }
 .nav-group-title {

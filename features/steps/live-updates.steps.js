@@ -13,9 +13,8 @@
 //
 // Locators are roles and data-testid only (skills/ui-conventions):
 //   run-gate, run-gate-choice      the gate card (data-approval, data-run) and its choices (existing)
-//   sidebar-footer                 the sidebar's runs, one [data-run] row each, data-gate="1" when waiting (existing)
+//   run-queue-sidebar-item         the pinned sidebar run, with data-kind="decision" while waiting
 //   toast                          the shell's toast (existing)
-//   nav-run-gates                  NEW: the sidebar's waiting-gates badge (today #nav-run-gates)
 //   connection-status              NEW: the shell's "Disconnected, reconnecting…" indicator
 
 const { expect } = require('@playwright/test');
@@ -29,8 +28,7 @@ const WS_URL = /\/ws(\?.*)?$/;
 
 const visibleGate = (page) => page.getByTestId('run-gate').filter({ visible: true }).first();
 const gateCard = (page, { run, approval }) => page.locator(`[data-testid="run-gate"][data-run="${run}"][data-approval="${approval}"]`).filter({ visible: true }).first();
-const gatesBadge = (page) => page.getByTestId('nav-run-gates');
-const runRow = (page, runId) => page.getByTestId('sidebar-footer').locator(`[data-run="${runId}"]`);
+const waitingRows = (page) => page.getByTestId('run-queue-sidebar-item').and(page.locator('[data-kind="decision"]'));
 const connectionStatus = (page) => page.getByTestId('connection-status');
 
 function relayOf(e2e) {
@@ -46,13 +44,6 @@ async function theGate(e2e) {
   e2e.gate = { approval: await card.getAttribute('data-approval'), run: await card.getAttribute('data-run') };
   expect(e2e.gate.approval, 'the gate card names its gate').toBeTruthy();
   return e2e.gate;
-}
-
-// the number on the waiting-gates badge, 0 when it is hidden
-async function badgeCount(page) {
-  const badge = gatesBadge(page);
-  if (!(await badge.isVisible())) return 0;
-  return Number((await badge.textContent()).trim()) || 0;
 }
 
 // a call to the served engine's HTTP API, as another client makes it → the channel's result
@@ -113,8 +104,8 @@ When('the browser\'s live connection to the engine comes back', async ({ e2e }) 
 When('I answer the gate card with its first choice', async ({ e2e }) => {
   const page = e2e.window;
   const gate = await theGate(e2e);
-  await expect(gatesBadge(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  e2e.gatesBefore = await badgeCount(page);
+  await expect(waitingRows(page).and(page.locator(`[data-rq="${gate.run}"]`))).toBeVisible({ timeout: LOAD_TIMEOUT });
+  e2e.gatesBefore = await waitingRows(page).count();
   const card = gateCard(page, gate);
   const choice = card.getByRole('radio').first();
   await expect(choice).toBeEnabled({ timeout: LOAD_TIMEOUT });
@@ -153,14 +144,15 @@ Then('the gate card shows the gate answered', async ({ e2e }) => {
   await expect(card.getByTestId('run-gate-choice').filter({ visible: true }).and(page.locator(':enabled'))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
-Then('the sidebar\'s waiting-gates badge counts one gate less', async ({ e2e }) => {
-  expect(e2e.gatesBefore, 'the badge counted the gate before the answer').toBeGreaterThanOrEqual(1);
-  await expect.poll(() => badgeCount(e2e.window), { timeout: LOAD_TIMEOUT }).toBe(e2e.gatesBefore - 1);
+Then('the sidebar shows one less run waiting at a gate', async ({ e2e }) => {
+  expect(e2e.gatesBefore, 'the sidebar listed the gate before the answer').toBeGreaterThanOrEqual(1);
+  await expect(waitingRows(e2e.window)).toHaveCount(e2e.gatesBefore - 1, { timeout: LOAD_TIMEOUT });
 });
 
 Then('the run\'s entry in the sidebar is no longer waiting at a gate', async ({ e2e }) => {
   const { run } = await theGate(e2e);
-  await expect(runRow(e2e.window, run).and(e2e.window.locator('[data-gate="1"]'))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
+  const page = e2e.window;
+  await expect(waitingRows(page).and(page.locator(`[data-rq="${run}"]`))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
 

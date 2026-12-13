@@ -108,7 +108,6 @@ function followRunActivity(runId, workflow) {
 // ---------------------------------------------------------------------------
 async function init() {
   // #412: Stop and Pause sit on the Run screen's tab row (run.js mount)
-  $('#nav-run-gates').onclick = (e) => { e.stopPropagation(); openNextGate(); };
 
   // navigation (delegated: one listener for the static entries and those views/ added with registerView)
   $('nav.sidebar').addEventListener('click', (e) => {
@@ -123,10 +122,6 @@ async function init() {
     viewRegistry.get(b.dataset.view)?.fromMenu?.();
     showView(b.dataset.view, b.dataset.tab ? { tab: b.dataset.tab } : undefined);
   });
-  // #622 the bar's foot: the Oracle and notices open the header panels. The runs shortcut always opens the list (#771).
-  $('#rail-oracle').onclick = (e) => { e.stopPropagation(); $('#nav-oracle')?.click(); };
-  $('#rail-notices').onclick = (e) => { e.stopPropagation(); toggleNotificationCenter(); };
-  $('#rail-runs').onclick = () => showView('workflows', { tab: 'runs' });
   refreshUnpushed();
   refreshWorkflowsAcceptance();
 

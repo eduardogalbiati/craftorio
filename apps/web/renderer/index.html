@@ -144,15 +144,25 @@
   <div id="release-banner"></div>
 
   <div class="shell">
+    <div id="area-project" class="area-project">
+      <button id="project-selector" class="project-selector" type="button" data-testid="project-selector" aria-haspopup="dialog" aria-expanded="false" aria-controls="nav-project-panel">
+        <span data-icon="folder"></span><span class="project-selector-name"></span><span data-icon="chevron-right"></span>
+      </button>
+      <div id="nav-project-panel" class="nav-project-panel hidden" role="dialog" aria-labelledby="nav-project-title">
+        <div class="nav-project-heading">
+          <strong id="nav-project-title" data-i18n="nav.choose_project">Choose project</strong>
+          <button type="button" id="nav-projects-link" data-testid="nav-projects-link"><span data-i18n="nav.area.projects">Projects</span><span data-icon="arrow-right"></span></button>
+          <button type="button" id="nav-project-close" data-testid="nav-project-close" aria-label="Close" data-i18n-aria-label="common.close"><span data-icon="close"></span></button>
+        </div>
+        <div id="project-listbox" class="project-listbox" role="listbox" aria-label="Projects" data-i18n-aria-label="nav.area.projects"></div>
+        <button type="button" id="nav-project-add" data-testid="nav-project-add"><span data-icon="plus"></span><span data-i18n="nav.add_project">Add project</span></button>
+      </div>
+    </div>
     <!-- ================= The bar of areas (#622, view-registry.js draws the areas from nav-groups.js) ================= -->
     <nav id="nav-rail" class="nav-rail" data-testid="nav-rail" aria-label="Areas" data-i18n-aria-label="nav.areas">
       <div id="nav-rail-areas" class="nav-rail-areas"></div>
-      <!-- its foot: what appears and goes (the live runs) on top, the rest keeps its place -->
       <div class="nav-rail-foot">
-        <button id="rail-runs" class="rail-btn hidden" type="button" data-testid="rail-runs" aria-label="Runs in progress" title="Runs in progress" data-i18n-aria-label="shell.runs_in_progress" data-i18n-title="shell.runs_in_progress"><span data-icon="circle-play"></span><span id="rail-runs-count" class="rail-count"></span></button>
-        <button id="rail-oracle" class="rail-btn" type="button" data-testid="rail-oracle" aria-label="Oracle" title="Oracle" data-i18n-aria-label="oracle.oracle_2" data-i18n-title="oracle.oracle_2"><span data-icon="chat"></span></button>
         <span id="rail-slot-terminals"></span>
-        <button id="rail-notices" class="rail-btn" type="button" data-testid="rail-notices" aria-label="Notices" title="Notices" data-i18n-aria-label="nav.notices" data-i18n-title="nav.notices" aria-controls="notification-center"><span data-icon="bell"></span><span id="rail-notices-count" class="rail-count hidden"></span></button>
         <span id="rail-slot-settings"></span>
       </div>
     </nav>
@@ -160,11 +170,7 @@
     <nav class="sidebar" data-testid="area-menu" aria-label="Home" data-i18n-aria-label="nav.area.home">
       <div class="area-menu-head">
         <h2 id="area-menu-title" class="area-menu-title"></h2>
-        <!-- #622 the project of Plan, Build and Understand: one, shared (current-project.js) -->
-        <div id="area-project" class="area-project hidden">
-          <button id="project-selector" class="project-selector" type="button" data-testid="project-selector" aria-haspopup="listbox" aria-expanded="false" aria-controls="project-listbox"><span class="project-selector-name"></span><span data-icon="chevron-down"></span></button>
-          <div id="project-listbox" class="project-listbox hidden" role="listbox" aria-label="Projects" data-i18n-aria-label="nav.area.projects"></div>
-        </div>
+
       </div>
       <!-- #411 the menu (view-registry.js fills it) is the only part that scrolls -->
       <div id="sidebar-menu" class="sidebar-menu" data-testid="sidebar-menu"></div>
@@ -175,19 +181,11 @@
           <span data-icon="coffee"></span>
           <span data-i18n="shell.keeping_awake">Keeping awake</span>
         </button>
-        <button id="nav-run" class="nav-item nav-run st-idle hidden" data-view="run" title="No run in progress" data-i18n-title="shell.no_run_in_progress">
-          <span id="nav-run-dot" class="status-dot"></span>
-          <span data-i18n="shell.run">Run</span>
-          <span id="nav-run-count" class="nav-run-count hidden"></span>
-          <span id="nav-run-gates" class="nav-gates hidden" role="button" data-testid="nav-run-gates"></span>
-        </button>
-        <!-- the run queue (#424, run-queue.js): "2 queued · 3 waiting", hidden at zero; a click opens the panel -->
-        <button id="nav-run-queue" class="nav-item nav-run-queue hidden" type="button" data-testid="sidebar-queue-indicator" aria-expanded="false" aria-controls="run-queue-panel">
-          <span data-icon="list"></span>
-          <span class="nrq-text"></span>
-        </button>
-        <div id="run-queue-panel" class="run-queue-panel hidden" data-testid="run-queue-panel" role="dialog" aria-label="Run queue" data-i18n-aria-label="run_queue.panel_title"></div>
-        <div id="nav-runs" class="nav-runs hidden" aria-label="Runs in progress" data-i18n-aria-label="shell.runs_in_progress"></div>
+        <div class="rq-hub">
+          <button id="nav-run-queue" type="button" data-testid="sidebar-queue-indicator" aria-haspopup="dialog" aria-expanded="false" aria-controls="run-queue-panel"></button>
+          <div id="nav-runs"></div>
+          <div id="run-queue-panel" class="run-queue-panel hidden" data-testid="run-queue-panel" role="dialog" aria-label="Run queue" data-i18n-aria-label="run_queue.panel_title"></div>
+        </div>
       </div>
     </nav>
 

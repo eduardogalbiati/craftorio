@@ -1,22 +1,5 @@
-// #741 document runs (write-doc, the Documents screen) in the sidebar: on hold like a pull request, with no attention
-// badge, in their own group "Documents · N" that works as a reminder of where each document stopped; a click opens the
-// document on the Documents screen, never the run screen. Acceptance tests, written before the code.
-//
-// Seams: packages/ui-kit/run-queue.js's pure texts (Node: module.exports) and the real page (renderer-app-harness.js,
-// its fake DOM) for the panel, its click and the Run item's gates badge (renderNavRuns, run-meta.js).
-//
-// The interface these tests assume (the developer implements it as named):
-// - runs:queue (api.runQueue) answers { queued, waiting, documents }: `documents` the document runs waiting for the
-//   person, each { runId, title (the document's title), item, document ('intent' | 'spec' | 'plan'), waitsFor:
-//   'interview' | 'review' | 'sign' | 'issues', questions (the open interview questions, for 'interview') }.
-// - indicatorText never counts the documents among the "waiting" runs.
-// - The panel (#run-queue-panel) draws them in their own group (data-testid="run-queue-panel-documents"), headed
-//   "Documents · N" ("Documentos · N" in pt-BR), each row with the document's title and what it waits for
-//   (pt-BR: "3 perguntas da entrevista", "revisão para ler", "pronto para assinar", "Criar issues"); never the
-//   workflow's name. A row is #rq-entry-d<i> with data-rq="d<i>"; its click opens the document through the Documents
-//   front (window.DocsActions.openDoc(item, document, { runId })), not window.showRun.
-// - A run of state.runs whose run is a document run (`document: true`, workflow 'write-doc.yaml') waiting at its
-//   interview_answers gate adds nothing to the Run item's gates badge (#nav-run-gates); a code run's gate still does.
+// #741 documents with pending gates count under Needs you and open in the Documents editor.
+// The Waiting group lists these documents first, with their title and the reason for waiting.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -48,23 +31,23 @@ async function openPanel(queue, { language = null } = {}) {
   if (language) app.sandbox.I18n.setLanguage(language);
   app.el('#nav-run-queue').contains = () => true; // a click inside the button is not a click outside the panel
   await app.click('#nav-run-queue');
-  return { app, html: String(app.el('#run-queue-panel').innerHTML || '') };
+  return { app, html: String(app.el('.rq-list').innerHTML || '') };
 }
 
-test('#741 pt-BR: the panel groups the documents under "Documentos · 4", each with its title and what it waits for', async () => {
+test('#741 pt-BR: Em espera lists documents with their reasons before external waits', async () => {
   const { app, html } = await openPanel({ queued: [], waiting: [CODE_WAITING], documents: DOCS }, { language: 'pt-BR' });
   try {
     assert.deepEqual(
       [
-        html.includes('data-testid="run-queue-panel-documents"'),
-        html.includes('Documentos · 4'),
+        html.includes('data-testid="run-queue-panel-waiting"'),
+        html.includes('Em espera · 5'),
         DOCS.every((d) => html.includes(d.title)),
         html.includes('3 perguntas da entrevista'),
         html.includes('documento pronto'),
         html.includes('pronto para assinar'),
         html.includes('Criar issues'),
         html.includes('write-doc'),
-        html.includes('Run waiting for merge'),
+        html.indexOf('data-rq="d4"') < html.indexOf('data-rq="r3"'),
       ],
       [true, true, true, true, true, true, true, false, true],
     );
@@ -73,16 +56,22 @@ test('#741 pt-BR: the panel groups the documents under "Documentos · 4", each w
   }
 });
 
-test('#741 the panel heads the documents group "Documents · 1" in English', async () => {
-  const { html } = await openPanel({ queued: [], waiting: [CODE_WAITING], documents: [DOCS[0]] });
-  assert.equal(html.includes('Documents · 1'), true);
+test('#741 the Waiting group contains both a document and an external wait, but only one needs you', async () => {
+  const queued = [{ runId: 'q1', title: 'Queued code', reason: 'slot' }];
+  const { app, html } = await openPanel({ queued, waiting: [CODE_WAITING], documents: [DOCS[0]] });
+  const waiting = html.match(/<details\b[^>]*data-testid="run-queue-panel-waiting"[^>]*>[\s\S]*?<\/details>/)?.[0];
+  assert.match(waiting, /Waiting · 2/);
+  assert.deepEqual([...waiting.matchAll(/data-rq="([^"]+)"/g)].map(m => m[1]), ['d1', 'r3']);
+  assert.match(html, /data-kind="slot"[\s\S]*data-rq="q1"/);
+  assert.match(attention(app), /^Needs you<span>1<\/span>/);
 });
 
 test('#741 a click on a document of the queue opens it on the Documents screen, not the run screen', async () => {
   const { app } = await openPanel({ queued: [], waiting: [CODE_WAITING], documents: DOCS });
   app.run('window.__shown = []; window.showRun = (id) => { window.__shown.push(id); }');
   app.run('window.__opened = []; window.DocsActions = { openDoc: (item, doc, o) => { window.__opened.push([item, doc, (o && o.runId) || null].join("|")); } }');
-  await app.click('#rq-entry-d0', { dataset: { rq: 'd0' }, within: ['#run-queue-panel'] });
+  assert.match(app.el('.rq-list').innerHTML, /data-rq="d1"[^>]*data-document="intent"/);
+  await app.click('[data-rq="d1"]', { attrs: { 'data-rq': 'd1' }, dataset: { rq: 'd1' }, within: ['#run-queue-panel'] });
   await app.settle(10);
   assert.deepEqual(
     [Array.from(app.run('window.__shown')), Array.from(app.run('window.__opened'))],
@@ -93,27 +82,38 @@ test('#741 a click on a document of the queue opens it on the Documents screen, 
 const gate = (runId, approvalId, stepId) => `new Map([['${approvalId}', { run_id: '${runId}', approval_id: '${approvalId}', step_id: '${stepId}' }]])`;
 const seedRun = (runId, workflow, document, approvals) => `state.runs.set('${runId}', { run: { id: '${runId}', status: 'running', workflow: '${workflow}', document: ${document}, project: 'demo', startedAt: Date.now() }, approvals: ${approvals}, steps: new Map() });`;
 
-test('#741 a document run at its interview adds no attention badge; a code run at a gate still counts in it', async () => {
-  const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [], documents: [DOCS[0]] }) } });
+const attention = (app) => app.el('#nav-run-queue').innerHTML;
+const cards = (app) => app.el('#nav-runs').innerHTML;
+const countRow = (html, id) => html.split('data-rq="' + id + '"').length - 1;
+
+test('#741 a document gate counts once under Needs you even if the run is already active', async () => {
+  const staleWaiting = { runId: 'd1', waits: 'gate', gate: 'interview_answers:1' };
+  const docs = [{ ...DOCS[0], gate: 'interview_answers:1' }];
+  const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [staleWaiting], documents: docs }) } });
   await app.boot();
   await app.settle(10);
-  app.run(`${seedRun('d1', 'write-doc.yaml', true, gate('d1', 'interview_answers:1', 'interview_answers'))} renderNavRuns();`);
-  const badge = app.el('#nav-run-gates');
-  const onlyDoc = [badge.classList.contains('hidden'), String(badge.textContent || '')];
-  app.run(`${seedRun('c1', 'software-development.yaml', false, gate('c1', 'review:1', 'review'))} renderNavRuns();`);
-  const withCode = [badge.classList.contains('hidden'), String(badge.textContent || '')];
-  assert.equal(onlyDoc[0] === true || onlyDoc[1] === '0' || onlyDoc[1] === '', true, `badge with only a document run: ${onlyDoc.join(' ')}`);
-  assert.deepEqual(withCode, [false, '1']);
+  app.run(seedRun('d1', 'write-doc.yaml', true, gate('d1', 'interview_answers:1', 'interview_answers')) + 'renderNavRuns();');
+  assert.match(attention(app), /^Needs you<span>1<\/span>/);
+  assert.equal(countRow(cards(app), 'd1'), 1);
+  app.run(seedRun('c1', 'software-development.yaml', false, gate('c1', 'review:1', 'review')) + 'renderNavRuns();');
+  assert.match(attention(app), /^Needs you<span>2<\/span>/);
+  assert.equal(countRow(cards(app), 'd1'), 1);
+  assert.equal(countRow(cards(app), 'c1'), 1);
 });
 
-// Review round 3 (f4e4268d2): a write-doc run without an item (a docs issue from the Backlog: no inputs.item,
-// document: false from runs:active) stays a common run: its gate counts in the badge and it keeps its run card.
-test('#741 a write-doc run without an item counts in the attention badge and keeps its run card', async () => {
-  const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [], documents: [] }) } });
+test('#741 a document that is running without a gate adds nothing to Needs you', async () => {
+  const app = loadApp();
   await app.boot();
-  await app.settle(10);
-  app.run(`${seedRun('w1', 'write-doc.yaml', false, gate('w1', 'approval:1', 'approval'))} renderNavRuns();`);
-  const badge = app.el('#nav-run-gates');
-  const cards = String(app.el('#nav-runs').innerHTML || '');
-  assert.deepEqual([badge.classList.contains('hidden'), String(badge.textContent || ''), cards.includes('data-run="w1"')], [false, '1', true]);
+  app.run(seedRun('d1', 'write-doc.yaml', true, 'new Map()') + 'renderNavRuns();');
+  assert.doesNotMatch(attention(app), /Needs you/);
+  assert.equal(countRow(cards(app), 'd1'), 0);
+});
+
+test('#741 a write-doc run without an item keeps its regular decision card', async () => {
+  const app = loadApp();
+  await app.boot();
+  app.run(seedRun('w1', 'write-doc.yaml', false, gate('w1', 'approval:1', 'approval')) + 'renderNavRuns();');
+  assert.match(attention(app), /^Needs you<span>1<\/span>/);
+  assert.equal(countRow(cards(app), 'w1'), 1);
+  assert.doesNotMatch(cards(app), /data-document=/);
 });

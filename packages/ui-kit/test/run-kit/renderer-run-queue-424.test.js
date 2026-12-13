@@ -110,20 +110,20 @@ test('#424 the sidebar indicator reads the queue with no argument, shows "2 queu
   const btn = app.el('#nav-run-queue');
   const reads = app.callsTo('runQueue');
   assert.deepEqual(
-    [reads.length > 0, reads[0]?.length, btn.classList.contains('hidden'), String(app.el('.nrq-text').textContent)],
+    [reads.length > 0, reads[0]?.length, btn.classList.contains('hidden'), btn.title],
     [true, 0, false, '2 queued · 1 waiting'],
   );
   // a click inside the button is not a click outside the panel
   btn.contains = () => true;
   await app.click('#nav-run-queue');
   const panel = app.el('#run-queue-panel');
-  const html = String(panel.innerHTML || '');
+  const html = String(app.el('.rq-list').innerHTML || '');
   assert.deepEqual(
     [panel.classList.contains('hidden'), html.indexOf('Returning run') >= 0, html.indexOf('Returning run') < html.indexOf('New roadmap item'), html.includes('Run waiting for merge'), html.includes('PR #12')],
     [false, true, true, true, true],
   );
   app.run('window.__shown = []; window.showRun = (id) => { window.__shown.push(id); }');
-  await app.click('#rq-entry-q0', { dataset: { rq: 'q0' }, within: ['#run-queue-panel'] });
+  await app.click('#returning-run', { dataset: { rq: 'r1' }, within: ['#run-queue-panel'] });
   assert.deepEqual([Array.from(app.run('window.__shown')), panel.classList.contains('hidden')], [['r1'], true]);
 });
 
@@ -137,7 +137,7 @@ test('the queue keeps the issue in the title and uses the shared badge for the r
   app.run("state.runId = 'r3'; state.view = 'run'; state.runMeta.set('r3', { pr: { number: 7, state: 'conflict' } })");
   app.el('#run-queue-panel').classList.add('hidden');
   await app.click('#nav-run-queue');
-  const html = String(app.el('#run-queue-panel').innerHTML);
+  const html = String(app.el('.rq-list').innerHTML);
   assert.match(html, /aria-current="true"/);
   assert.match(html, />#33 Run waiting for merge</);
   assert.match(html, />#42 Review</);
@@ -148,9 +148,11 @@ test('the queue keeps the issue in the title and uses the shared badge for the r
   assert.match(html, />#7</);
 });
 
-test('#424 the sidebar indicator stays hidden when nothing is queued nor waiting', async () => {
+test('#424 the sidebar offers history when nothing is queued nor waiting', async () => {
   const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [] }) } });
   await app.boot();
   await app.settle(10);
-  assert.equal(app.el('#nav-run-queue').classList.contains('hidden'), true);
+  assert.equal(app.el('#nav-run-queue').title, 'Runs');
+  assert.doesNotMatch(app.el('#nav-runs').innerHTML, /data-testid="run-queue-sidebar-item"/);
+  assert.match(app.el('#nav-runs').innerHTML, /data-all>History/);
 });

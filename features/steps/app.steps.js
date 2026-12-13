@@ -23,9 +23,7 @@ const header = (page) => page.getByRole('banner');
 const workflowsTabs = (page) => page.getByRole('tablist', { name: 'Workflows', exact: true });
 const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
 
-// #622: the bar of areas and the menu beside it: features/support/area-menu.js (its contract and the old
-// menu's names). The project selector beside the menu of Plan, Build and Understand: data-testid
-// "project-selector", aria-haspopup="listbox", aria-label "Project: <name>. Change project".
+// The project selector above the navigation opens a dialog with the projects and their actions.
 const projectSelector = (page) => page.getByTestId('project-selector').filter({ visible: true });
 
 Given('the app is open', async ({ e2e }) => {
@@ -191,8 +189,7 @@ Then('the sidebar reads, top to bottom:', async ({ e2e }, table) => {
 
 // ---- the bar of areas and its menus (#622; locators: see SIDEBAR_ALIASES above) -----------------------
 
-// the bar's buttons top to bottom, each by data-testid rail-<the name in lower case> (Home → rail-home,
-// Notices → rail-notices), and each with an accessible name, as an icon-only button needs (its tooltip)
+// The rail's buttons top to bottom, each by data-testid and with an accessible name.
 Then('the bar of areas holds, top to bottom, {string}', async ({ e2e }, names) => {
   const page = e2e.window;
   let lastY = -Infinity;
@@ -206,10 +203,8 @@ Then('the bar of areas holds, top to bottom, {string}', async ({ e2e }, names) =
   }
 });
 
-// | area | screens | project selector |: each area, opened by its button in the bar (named like the area),
-// shows a menu named after it listing those screens in that order (others may sit between them: a
-// project's tabs, a Developer-mode group, a lab screen) and the project selector only where it says yes
-Then('each area of the bar opens its menu:', async ({ e2e }, table) => {
+// Each area opens its menu, which lists the named screens in order.
+Then('the navigation offers its shared controls and each area opens its menu:', async ({ e2e }, table) => {
   const page = e2e.window;
   await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   for (const row of table.hashes()) {
@@ -225,10 +220,29 @@ Then('each area of the bar opens its menu:', async ({ e2e }, table) => {
       expect(box.y, `"${screen}" comes after the screen above it in "${row.area}"`).toBeGreaterThan(lastY);
       lastY = box.y;
     }
-    if (row['project selector'] === 'yes') await expect(projectSelector(page), `the project selector in "${row.area}"`).toBeVisible();
-    else await expect(projectSelector(page), `no project selector in "${row.area}"`).toHaveCount(0);
   }
+  await checkSharedNavigation(page);
 });
+
+async function checkSharedNavigation(page) {
+  const picker = projectSelector(page);
+  await expect(picker).toHaveCount(1);
+  await expect(areaMenu(page).getByTestId('project-selector')).toHaveCount(0);
+  const project = await picker.boundingBox();
+  const areas = await rail(page).boundingBox();
+  expect(project.y + project.height).toBeLessThanOrEqual(areas.y);
+
+  const menu = areaMenu(page);
+  const trigger = menu.getByTestId('sidebar-oracle');
+  await expect(trigger).toHaveAccessibleName(/Oracle/);
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  const updates = menu.getByRole('dialog', { name: 'Oracle updates' });
+  await expect(updates).toBeVisible();
+  await menu.getByTestId('sidebar-oracle-close').click();
+  await expect(trigger).toBeFocused();
+  await expect(updates).toBeHidden();
+}
 
 // keyboard: Up/Down move between the bar's buttons
 Then('the {word} arrow on the {string} area of the bar moves the focus to {string}', async ({ e2e }, key, from, to) => {
