@@ -141,6 +141,22 @@ Then('the run queue panel lists {string}', async ({ e2e }, title) => {
   await expect(queuePanelItem(e2e.window, title).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
+// #741: a document run (write-doc) waiting for the person sits on hold in the panel's own group
+// (data-testid="run-queue-panel-documents", headed "Documents · N"), its row the document's title and what it
+// waits for (the interview's questions), never the workflow's name; it adds nothing to the sidebar's gates
+// badge (data-testid="nav-run-gates", today #nav-run-gates).
+Then('the run queue panel holds {string} among its documents, waiting for the interview, with no attention badge', async ({ e2e }, title) => {
+  const page = e2e.window;
+  const group = queuePanel(page).getByTestId('run-queue-panel-documents');
+  await expect(group).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(group).toContainText(/Documents · \d+/, { timeout: LOAD_TIMEOUT });
+  const row = group.getByTestId('run-queue-panel-item').filter({ hasText: title }).first();
+  await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(row).toContainText(/interview/i);
+  await expect(row).not.toContainText('write-doc');
+  await expect(page.getByTestId('nav-run-gates').or(page.locator('#nav-run-gates')).first()).toBeHidden({ timeout: LOAD_TIMEOUT });
+});
+
 // the entry is the link itself, or holds it (a button or an <a> named with the title)
 When('I click {string} in the run queue panel', async ({ e2e }, title) => {
   const item = queuePanelItem(e2e.window, title).first();
