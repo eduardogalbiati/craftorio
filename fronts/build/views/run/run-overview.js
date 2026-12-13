@@ -2,7 +2,7 @@
 // Coordinate the selected run's overview with the existing steps, sessions and artifacts.
 window.RunOverview = (() => {
   const icon = (name) => Icons.icon(name);
-  const link = (action, label) => `<button type="button" class="ro-link" data-overview="${action}">${label}${icon('chevron-right')}</button>`;
+  const link = (action, label) => `<button type="button" class="ro-link" data-testid="run-overview-${action}-link" data-overview="${action}">${label}${icon('chevron-right')}</button>`;
   const clock = (ms) => Number.isFinite(ms) ? timeOf(ms) : '—';
 
   function openSteps(step) {
@@ -57,7 +57,7 @@ window.RunOverview = (() => {
       const label = s.visit > 1 ? t('run.timeline_visit', { name, number: s.visit }) : name;
       const glyph = { done: 'circle-check', failed: 'circle-alert', waiting: 'user' }[s.status] || 'clock';
       return `<li><time>${clock(Date.parse(s.ts) + (s.durationMs || 0))}</time>
-        <button type="button" data-overview="${run.steps.length - 1 - i}" class="ro-item text-prose">
+        <button type="button" data-overview="${run.steps.length - 1 - i}" class="ro-item text-prose" data-testid="run-overview-recent-step">
         ${icon(glyph)}${esc(label)}<small>${s.status === 'skipped' ? t('runchat.orch_skipped') : esc(StatusPill.statusLabel(s.status === 'done' ? 'success' : s.status))}</small></button></li>`;
     });
     if (run.status === 'success') rows.unshift(`<li><time>${clock(run.finishedAt)}</time><span>${icon('circle-check')}${t('run.timeline_complete')}</span></li>`);
@@ -69,7 +69,7 @@ window.RunOverview = (() => {
     const longest = run.steps.reduce((best, s) => s.durationMs > (best?.durationMs || 0) ? s : best, null);
     const when = run.startedAt ? dateOf(run.startedAt) : '';
     const step = longest ? `<p>${t('run.timeline_longest')} · ${esc(agentLabel(longest.step, run.stepNames))} · ${fmtDur(longest.durationMs)}</p>` : '';
-    return `<details class="ro-info"><summary>${t('run.overview_info')}</summary>${step}
+    return `<details class="ro-info"><summary data-testid="run-overview-info">${t('run.overview_info')}</summary>${step}
       <p class="text-prose">${esc([run.workflow, when, run.id].filter(Boolean).join(' · '))}</p></details>`;
   }
 

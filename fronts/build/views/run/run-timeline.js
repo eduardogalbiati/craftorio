@@ -74,9 +74,9 @@
     const bars = passes.map((p, i) => {
       const label = esc(p.label + ' · ' + interval(p));
       return `<span style="left:${pct(p.start - start)};width:${pct(p.end - p.start)};--phase:var(--${p.color})" title="${label}">
-        <button type="button" data-pass="${i}" aria-label="${label}"></button></span>`;
+        <button type="button" data-testid="run-timeline-pass" data-pass="${i}" aria-label="${label}"></button></span>`;
     }).join('');
-    const legend = phases.map(([color, name], i) => counts[i] ? `<button type="button" data-phase="${i}"><i style="background:var(--${color})"></i>${esc(name())}</button>` : '').join('');
+    const legend = phases.map(([color, name], i) => counts[i] ? `<button type="button" data-testid="run-timeline-phase" data-phase="${i}"><i style="background:var(--${color})"></i>${esc(name())}</button>` : '').join('');
     const tick = (ms) => elapsed < 10000 && ms >= 1000 ? fmtNum(Math.round(ms / 100) / 10) + 's' : duration(ms);
     const ticks = elapsed ? [0, 1, 2, 3, 4].map(i => `<span>${tick(elapsed * i / 4)}</span>`).join('') : '';
     // Make room for adjacent markers, without moving events to invented times.
@@ -89,12 +89,12 @@
     const markers = visible.map(i => {
       const p = points[i];
       const label = esc(timeOf(p.at) + ' · ' + p.label);
-      return `<button type="button" class="run-timeline-mark" data-point="${i}" title="${label}" aria-label="${label}"
+      return `<button type="button" class="run-timeline-mark" data-testid="run-timeline-marker" data-point="${i}" title="${label}" aria-label="${label}"
         style="color:var(--${p.color});left:clamp(13px,${pct(p.at - start)},100% - 13px)">${icon(p.symbol)}</button>`;
     }).join('');
-    const line = (p, i) => `<button type="button" data-point="${i}"><time>${timeOf(p.at)}</time><i style="color:var(--${p.color})">${icon(p.symbol)}</i><span class="text-prose">${esc(p.label)}</span>${icon('chevron-right')}</button>`;
+    const line = (p, i) => `<button type="button" data-testid="run-timeline-event" data-point="${i}"><time>${timeOf(p.at)}</time><i style="color:var(--${p.color})">${icon(p.symbol)}</i><span class="text-prose">${esc(p.label)}</span>${icon('chevron-right')}</button>`;
     const events = points.length > 3
-      ? points.slice(0, 3).map(line).join('') + `<details><summary>${t('run.timeline_all', { count: points.length })}</summary>${points.slice(3).map((p, i) => line(p, i + 3)).join('')}</details>`
+      ? points.slice(0, 3).map(line).join('') + `<details><summary data-testid="run-timeline-all">${t('run.timeline_all', { count: points.length })}</summary>${points.slice(3).map((p, i) => line(p, i + 3)).join('')}</details>`
       : points.map(line).join('');
     const location = run.inputs?.tests_where;
     const metric = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
@@ -133,14 +133,14 @@
       const visit = ({ s, i, name, start, end }) => {
         const label = t('run.timeline_visit', { name, number: s.visit || 1 });
         const agents = (s.agents || []).map(a => agentLabel(a.agent, run.agentNames)).join(' · ');
-        return `<button type="button" data-visit="${i}"><span class="text-prose">${esc(label)}
+        return `<button type="button" data-testid="run-timeline-visit" data-visit="${i}"><span class="text-prose">${esc(label)}
           <small>${esc(interval({ start, end }))}</small>${agents ? `<small>${esc(agents)}</small>` : ''}</span>${icon('chevron-right')}</button>`;
       };
       const dialog = document.createElement('dialog');
       dialog.className = 'run-timeline-sheet';
       dialog.setAttribute('aria-label', title);
       dialog.innerHTML = `<header><h3 class="text-prose">${esc(title)}</h3>
-        <button class="btn ghost sm" type="button" data-close aria-label="${t('common.close')}">${icon('close')}</button></header>
+        <button class="btn ghost sm" type="button" data-testid="run-timeline-close" data-close aria-label="${t('common.close')}">${icon('close')}</button></header>
         ${selected ? visit(selected.item) : spans.map(p => `<h4>${esc(interval(p))}</h4>${p.items.map(visit).join('')}`).join('')}`;
       dialog.onclick = (e) => {
         const target = /** @type {Element | null} */ (e.target)?.closest('button');
