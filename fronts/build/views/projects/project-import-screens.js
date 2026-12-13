@@ -29,7 +29,8 @@
 //   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
 //   #582 import-docs-read (the text files read, the limit, the Markdown left), one import-contradiction (what was said,
 //   its file:line, the files' answer kept) or import-suggestion (the files do not show it) per thing said and not
-//   confirmed, import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
+//   confirmed, #775 import-manifest-problems (one import-manifest-problem per problem of .craftorio/project.yaml, in the
+//   person's language), import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
@@ -91,6 +92,7 @@
     'contradiction',
     'docs_not_read',
     'docs_read',
+    'manifest_problem',
     'needs',
     'order_found',
     'orders_left_out',
@@ -508,7 +510,7 @@
             ${cloneProgress()}${notReady()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
+            ${manifestProblems()}${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}
@@ -535,10 +537,32 @@
       return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong><ul>${items}</ul></div>`;
     }
 
+    // #775: a manifest problem in the person's language: the field, the value given and what Craftorio takes there;
+    // another problem says Craftorio could not use that part, with the parser's detail
+    /** @param {{ text: string, field?: string, value?: any, allowed?: string[] }} p */
+    function problemText(p) {
+      if (p.field) {
+        const allowed = (p.allowed || []).map((a) => `\`${a}\``).join(', ');
+        const value = p.value == null || typeof p.value === 'object' ? '' : String(p.value);
+        return value ? t('project_import.manifest_value_invalid', { field: p.field, value, allowed }) : t('project_import.manifest_value_missing', { field: p.field, allowed });
+      }
+      return t('project_import.manifest_problem_other', { detail: String(p.text || '').replace(/^[^:]+:\s*/, '') });
+    }
+
+    // #775: the manifest's problems, told by the docs reading (never only on the last screen)
+    function manifestProblems() {
+      const found = docsFacts(cur().onboarding, 'manifest_problem');
+      if (!found.length) return '';
+      const items = found.map((/** @type {any} */ f) => `<li data-testid="import-manifest-problem">${icon('alert')}<span>${prose(problemText({ text: f.value, field: f.field, value: f.given, allowed: f.allowed }))}</span></li>`).join('');
+      return `<div class="pi-note warn" data-testid="import-manifest-problems"><strong>${esc(t('project_import.manifest_problems_title'))}</strong> <code>${esc(String(found[0].where || ''))}</code><ul class="pi-orders">${items}</ul></div>`;
+    }
+
     function manifestIssues() {
-      const errors = [...(cur().manifest?.errors || []), ...(cur().manifest?.preferenceErrors || [])];
+      const m = cur().manifest;
+      const errors = [...(m?.errors || []), ...(m?.preferenceErrors || [])];
       if (!errors.length) return '';
-      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
+      const problems = errors.map((text) => (m?.problems || []).find((/** @type {any} */ p) => p.text === text) || { text });
+      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${problems.map((p) => `<li>${prose(problemText(p))}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
     }
 
     /** #720: a fact's line of "What I understood": its sentence (or what the person said instead) and its Correct @param {any} f @param {string} said */

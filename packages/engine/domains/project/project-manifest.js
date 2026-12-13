@@ -11,7 +11,8 @@
 // #791: an optional `kinds` map, the workflow and inputs of each kind of work (`feature: { name }`,
 // `fix: { name: fix, mode: remote }`: every key but `name` is an input; #278: any kind of
 // DefaultWorkflow.KIND_ENTRIES, one per issue type, `docs: { name: write-doc }`). Both must name one of the manifest's `workflows`, an entry with a
-// `file` named after that file: another name is an error naming it, and that value is ignored
+// `file` named after that file, or (#775) a workflow built into Craftorio (DefaultWorkflow.BUILTIN_WORKFLOWS: feature,
+// fix, write-doc…) the manifest does not list: another name is an error naming it, and that value is ignored
 // (`default` null, the kind left out), as the other manifest problems are. Any error voids the whole
 // manifest: no workflows, so no default and no kinds either.
 // #568: an optional `triggers:` list, the platform events that start one of the manifest's workflows
@@ -159,10 +160,12 @@ function requiresProblem(appVersion, range) {
 }
 
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
-const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
+const { BUILTIN_WORKFLOWS, KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
+// #775: a workflow `default` and `kinds` may name: one the manifest lists, or one built into Craftorio (feature, fix…)
+const workflowNamed = (list, name) => list.some((w) => w.name === name) || BUILTIN_WORKFLOWS.includes(name);
 const { PROFILE } = require('@craftorio/shared/onboarding-model');
 const CLOSE_ISSUES_AT = ['merge', 'release'];
-const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], preferenceErrors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
+const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], preferenceErrors: [], problems: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
@@ -380,9 +383,9 @@ const otherFileError = (what, name, file) => `${MANIFEST_FILE}: ${what} names "$
 function parseDefault(doc, list, errors) {
   const name = str(doc.default);
   if (doc.default == null) return null;
-  if (name == null || !list.some((w) => w.name === name)) {
-    const names = list.map((w) => w.name).filter(Boolean);
-    const accepted = names.length ? names.join(', ') : 'a name declared in workflows';
+  if (name == null || !workflowNamed(list, name)) {
+    const names = [...new Set([...list.map((w) => w.name).filter(Boolean), ...BUILTIN_WORKFLOWS])];
+    const accepted = names.join(', ');
     errors.push(`${MANIFEST_FILE}: default "${String(doc.default)}" must be one of: ${accepted}.`);
     return null;
   }
@@ -409,8 +412,8 @@ function parseKinds(doc, list, errors, preferences) {
     if (v == null) continue;
     const given = typeof v === 'string' ? { name: v } : v;
     const name = given && typeof given === 'object' && !Array.isArray(given) ? str(given.name) : null;
-    if (!name) { errors.push(`${MANIFEST_FILE}: kinds.${kind} needs a name (one of the manifest's workflows).`); continue; }
-    if (!list.some((w) => w.name === name)) { errors.push(`${MANIFEST_FILE}: kinds.${kind} names "${name}", not one of the manifest's workflows.`); continue; }
+    if (!name) { errors.push(`${MANIFEST_FILE}: kinds.${kind} needs a name (one of the manifest's workflows or a built-in one).`); continue; }
+    if (!workflowNamed(list, name)) { errors.push(`${MANIFEST_FILE}: kinds.${kind} names "${name}", neither one of the manifest's workflows nor a built-in one.`); continue; }
     const file = otherFile(name, list);
     if (file) { errors.push(otherFileError(`kinds.${kind}`, name, file)); continue; }
     const { name: _n, ...inputs } = given;
@@ -469,12 +472,41 @@ function parseBranches(doc, errors) {
   return out.work || out.production ? { work: out.work || null, production: out.production || null } : null;
 }
 
+// #775: a value the manifest gives that Craftorio does not take, said field by field so the import names it in the
+// person's language: `<field> must be one of A, B`, `default "x" must be one of: A, B`, `kinds.<kind> names "x"…`
+const ONE_OF = /^[^:]+: ([\w.]+)(?: "[^"]*")? must be one of:? (.+)\.$/;
+const KIND_NAME = /^[^:]+: kinds\.(\w+) names "/;
+const valueAt = (doc, field) => field.split('.').reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), doc);
+/**
+ * #775: each problem of the manifest (`errors`, then `preferenceErrors`) → { text, field?, value?, allowed? }: field the
+ * key it is about (`mode`, `kinds.feature.mode`, `default`, `kinds.fix`), value what the manifest says, allowed what
+ * Craftorio takes there; a problem of another shape has its text only.
+ * @param {any} doc @param {string[]} texts @param {string[]} workflows the names the manifest lists
+ */
+function problemsOf(doc, texts, workflows) {
+  return texts.map((text) => {
+    const oneOf = ONE_OF.exec(text);
+    if (oneOf) return { text, field: oneOf[1], value: valueAt(doc, oneOf[1]) ?? null, allowed: oneOf[2].split(/,\s*/) };
+    const kind = KIND_NAME.exec(text)?.[1];
+    if (!kind) return { text };
+    const given = doc?.kinds?.[kind];
+    return { text, field: `kinds.${kind}`, value: typeof given === 'string' ? given : given?.name ?? null, allowed: [...new Set([...workflows, ...BUILTIN_WORKFLOWS])] };
+  });
+}
+
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
  * project runs on the workspace's workflows as without one. Invalid import preferences are reported separately.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], preferenceErrors: string[], products: object[], productErrors: string[], auto_merge: object, autoMergeDeclared?: boolean, mode?: string, importInputs?: { mode?: string, test_order?: string }, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], preferenceErrors: string[], problems: { text: string, field?: string, value?: any, allowed?: string[] }[], products: object[], productErrors: string[], auto_merge: object, autoMergeDeclared?: boolean, mode?: string, importInputs?: { mode?: string, test_order?: string }, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
-function parseManifest(text, { appVersion } = {}) {
+function parseManifest(text, opts = {}) {
+  const out = parseManifestText(text, opts);
+  // the problems found before the workflows were read (not YAML, not a mapping) are told by their text
+  const texts = [...out.errors, ...out.preferenceErrors];
+  return out.problems.length === texts.length ? out : { ...out, problems: texts.map((t) => out.problems.find((p) => p.text === t) || { text: t }) };
+}
+
+function parseManifestText(text, { appVersion } = {}) {
   const out = EMPTY();
   let doc;
   try { doc = yaml.load(String(text ?? '')); } catch (e) {
@@ -526,6 +558,7 @@ function parseManifest(text, { appVersion } = {}) {
   out.kinds = parseKinds(doc, list, out.errors, out.preferenceErrors);
   const inputs = importInputsOf(out.kinds);
   if (Object.keys(inputs).length) out.importInputs = inputs;
+  out.problems = problemsOf(doc, [...out.errors, ...out.preferenceErrors], list.map((w) => w.name).filter(Boolean));
   return out.errors.length ? { ...out, workflows: [], default: null, kinds: {} } : { ...out, workflows: list, ...parseTriggers(doc, list) };
 }
 
@@ -546,7 +579,7 @@ function readManifest(projectDir, opts = {}) {
   if (from === MANIFEST_FILE) return out;
   // T2c: the old folder's file, named as it is in the messages
   const named = (list) => (list || []).map((e) => (e.startsWith(MANIFEST_FILE) ? from + e.slice(MANIFEST_FILE.length) : e));
-  return { ...out, errors: named(out.errors), preferenceErrors: named(out.preferenceErrors), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
+  return { ...out, errors: named(out.errors), preferenceErrors: named(out.preferenceErrors), problems: out.problems.map((p) => ({ ...p, text: named([p.text])[0] })), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
 }
 
 /**

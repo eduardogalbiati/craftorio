@@ -123,9 +123,16 @@ function flagValue(args, flag) {
  * both extensions), else node's discovery.
  */
 function nodeInvocation(part) {
-  const targets = positionals(argsAfter(part, /^node(?:\.exe)?$/), NODE_VALUE_FLAG);
+  // #775: names compared in one Unicode form (a file committed on macOS is decomposed), a folder's trailing / dropped
+  const nfc = (s) => s.normalize('NFC');
+  const targets = positionals(argsAfter(part, /^node(?:\.exe)?$/), NODE_VALUE_FLAG).map((t) => nfc(t).replace(/\/+$/, '')).filter(Boolean);
   if (!targets.length) return (file) => NODE_TEST_FILE.test(file);
-  return (file) => targets.some((t) => t === file || path.posix.matchesGlob(file, t));
+  // #775: a folder named (`node --test test/`, `"testes unitários"`) runs node's test files under it
+  const inFolder = (file, t) => !/[*?[\]{}]/.test(t) && (t === '.' || file.startsWith(`${t}/`)) && NODE_TEST_FILE.test(t === '.' ? file : file.slice(t.length + 1));
+  return (name) => {
+    const file = nfc(name);
+    return targets.some((t) => t === file || path.posix.matchesGlob(file, t) || inFolder(file, t));
+  };
 }
 
 /**

@@ -15,7 +15,9 @@
 //   with no test the files show, the tests reading says unit, seen there), one ask_first per place not to touch, one
 //   ai_rule ({ value, where, against: the `changes` answers it goes against }) per rule against a choice, one
 //   order_found per text that tries to give orders (orders_left_out: how many past the module's cap); what the docs say
-//   (ai_tool, ai_must, ai_must_not, needs, change_process, base_branch); one contradiction ({ value, where, about, said,
+//   (ai_tool, ai_must, ai_must_not, needs, change_process, base_branch); #775 one manifest_problem ({ value: the
+//   problem's text, where: the manifest's file, field?, given?, allowed? }) per problem of .craftorio/project.yaml
+//   (project-manifest.js problems), told here and never later; one contradiction ({ value, where, about, said,
 //   kept: the files' answer, which wins }) or suggestion ({ value, where, about }: the files do not show it, to be
 //   asked) per thing said that the files do not confirm; docs_read (the files read, with the limit and the truncated
 //   ones) and docs_not_read (the Markdown files left, with their count); each list cut at MAX_LIST. A place not to
@@ -54,6 +56,7 @@ const {
 } = require('./git-history');
 const { languageDetails, listBranches } = require('./project-inputs');
 const { folderFiles, importCommandsOf, testsKindOf } = require('./project-run-defaults');
+const { readManifest } = require('./project-manifest');
 const { packageManagerOf } = require('../../engine/test-commands');
 const whatTheProjectSays = require('./what-the-project-says');
 
@@ -315,6 +318,17 @@ function readFacts(/** @type {any} */ says) {
 const saysOf = (/** @type {string} */ folder) => once('says', folder, () => whatTheProjectSays.read(folder));
 const at = (/** @type {{ file: string, line?: number | null }} */ x) => (x.line ? `${x.file}:${x.line}` : x.file);
 
+// #775: each problem of the repository's manifest (.craftorio/project.yaml) told in the reading, never later: the
+// import names it in the person's language from its field, the value given and what Craftorio takes there
+function manifestFacts(/** @type {string} */ folder) {
+  let manifest;
+  try { manifest = readManifest(folder); } catch { return []; }
+  return (manifest.problems || []).slice(0, MAX_LIST).map((/** @type {any} */ p) => ({
+    ...fact('manifest_problem', p.text, /^([^:]+):/.exec(p.text)?.[1] || '.craftorio/project.yaml'),
+    ...(p.field ? { field: p.field, given: p.value ?? null, allowed: p.allowed || [] } : {}),
+  }));
+}
+
 async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */ { ask } = {}) {
   const out = [];
   const readmes = (await fs.promises.readdir(folder, { withFileTypes: true })).filter((e) => e.isFile() && isReadme(e.name)).sort((a, b) => a.name.localeCompare(b.name));
@@ -326,6 +340,7 @@ async function readDocs(/** @type {string} */ folder, /** @type {ReadOptions} */
     const first = await firstLineOf(file).catch(() => ''); // unreadable
     out.push(fact(key, first.slice(0, FIRST_LINE) || 'found', rel));
   }
+  out.push(...manifestFacts(folder));
   // #582: the test command and what not to touch for the questions, the rules against a choice, the orders found
   const says = await saysOf(folder);
   if (!says) return out;
