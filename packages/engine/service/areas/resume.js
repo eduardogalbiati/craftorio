@@ -17,7 +17,10 @@ const sessionCache = require('@craftorio/shared/session-cache');
 const { issueKeyOf } = require('@craftorio/shared/roadmap-model');
 const { sameWork } = require('../../engine/work-item');
 const supervisor = require('../../domains/supervisor/supervisor');
-const { normalizeAdvice } = require('../../domains/oracle/oracle-advice');
+const {
+  normalizeAdvice,
+  simulatedBannerAdvice,
+} = require('../../domains/oracle/oracle-advice');
 const { gitOut } = require('../common');
 
 // #799: the inputs a resume may change, when the workflow declares them. No other: an input like
@@ -491,9 +494,10 @@ module.exports = (ctx) => {
     let stoppedAt = null;
     let failedStep = null;
     let bannerAdvice = null;
+    let failure = '';
     for (const ev of supervisor.readEvents(runDir)) {
       if (ev.type === 'step.started') { visits[ev.step_id] = (visits[ev.step_id] || 0) + 1; stoppedAt = ev.step_id; }
-      if (ev.type === 'step.finished' && ev.error) failedStep = ev.step_id;
+      if (ev.type === 'step.finished' && ev.error) { failedStep = ev.step_id; failure = String(ev.error); }
       // #729: the Oracle's latest advice about where to resume (the failure banner's)
       if (ev.type === 'oracle.advice' && ev.key === 'banner' && ev.oracleAdvice) bannerAdvice = ev.oracleAdvice;
     }
@@ -522,9 +526,12 @@ module.exports = (ctx) => {
     const suggested = [paused?.step, spec.stoppedAt, stoppedAt, failedStep, before].find(allowed) || steps.find((s) => !s.blockedBy)?.id || null;
     const wt = spec.worktree;
     const offered = offeredInputs(wf);
-    // #729: re-checked against the steps the selector allows now (a step a gate blocks is no option)
-    const oracleAdvice = bannerAdvice && status !== 'running'
-      ? normalizeAdvice(bannerAdvice, { options: steps.filter((s) => allowed(s.id)), level: bannerAdvice.level }) : null;
+    // #729: re-checked against the steps the selector allows now (a step a gate blocks is no option); a
+    // simulated run with no advice yet gets the simulated Oracle's (no model call)
+    const resumable = steps.filter((s) => allowed(s.id));
+    const oracleAdvice = status === 'running' ? null
+      : bannerAdvice ? normalizeAdvice(bannerAdvice, { options: resumable, level: bannerAdvice.level })
+        : spec.mock && failedStep ? simulatedBannerAdvice({ failedStep, stoppedAt, suggested, error: failure, options: resumable }) : null;
     return {
       runId: id, workflow: wf.metadata?.name || spec.file, file: spec.file, status, active: status === 'running', mock: spec.mock,
       steps, stoppedAt, failedStep, suggested, oracleAdvice, limit: status === 'running' ? null : limit, providerLimit: status !== 'running' && providerLimit,

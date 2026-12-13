@@ -165,9 +165,11 @@ function routineNotice(ev, kind, { nightWatch = false } = {}) {
  * `settings()` the workspace settings; `file()` the wake.json path; `projectOf(runId)` a live run's
  * project id; `projectRunning(projectId)` whether its roadmap still runs; `onWake({ lines, runIds,
  * kinds, notices, reviews })` the Oracle's turn (#560: `reviews` [{ runId, summary }], finished code runs) (a rejected or `{ deferred: true }` answer puts the batch back);
+ * #729: `bannerOf(runId)` a failed or stopped run's failure banner ({ runId, options, level, … }), sent as onWake's
+ * `banners` for the Oracle's advice on where to resume (no hook: no banner advice).
  * `onChange()` the watches or mutes changed; `nightWatch()` whether the Night watch is on (#244).
  */
-function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
+function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), bannerOf = /** @type {((runId: string) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
   let batch = [];
   let timer = null;
   const invalid = new Map(); // `${runId} ${step}` → invalid outputs seen
@@ -215,7 +217,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     if (!batch.length) return null;
     let taken = batch;
     batch = [];
-    const wakes = taken.filter((b) => !b.notice && !b.review && !b.gate);
+    const wakes = taken.filter((b) => !b.notice && !b.review && !b.gate && !b.banner);
     let res;
     try {
       const { gateEvidence } = require('./oracle-gate-brief');
@@ -238,11 +240,17 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
         }
       }));
       taken = taken.filter((item) => !failed.has(item));
+      // #729: a failed run's banner → { runId, options, level, … } (the resume selector's steps); a run that can
+      // no longer be read is left out
+      const banners = taken.filter((b) => b.banner).map((b) => {
+        try { return bannerOf(b.runId); } catch { return null; }
+      }).filter(Boolean);
       res = await onWake({
         lines: wakes.map((b) => b.line), runIds: [...new Set(wakes.map((b) => b.runId))], kinds: [...new Set(wakes.map((b) => b.kind))],
         notices: taken.filter((b) => b.notice).map((b) => b.notice),
         reviews: taken.filter((b) => b.review).map((b) => b.review),
         gates: gates.filter((gate) => gate?.brief),
+        ...(banners.length ? { banners } : {}),
       });
     } catch { res = { deferred: true }; }
     // the notices an answer already posted (`notices`) are not put back: only the lines and reviews wait
@@ -283,8 +291,12 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     if (ev.type === 'workflow.finished') releaseRun(ev.run_id, s);
     if (repeatsOpenGate(ev) || !kind) return false;
     const { wakeScope, wakeOn } = wakeSettings(settings());
-    if (!wakeOn.includes(kind)) return false;
     const inScope = wakeScope === 'all' && !s.muted.includes(ev.run_id);
+    // #729: the failure banner is a decision point: the Oracle advises where to resume, whatever wakeOn says
+    // (a run in the wake-ups' scope, or a watched one)
+    const stopped = ev.type === 'workflow.finished' && ['failed', 'stopped'].includes(ev.status) && bannerOf;
+    if (stopped && (inScope || watch)) { batch.push({ banner: true, runId: ev.run_id, kind }); arm(); }
+    if (!wakeOn.includes(kind)) return false;
     if (!inScope && !watch) return false;
     const approvalId = ev.approval_id || ev.kept_gate;
     if (kind === 'gate' && runFolder && approvalId) return queueGate(ev, approvalId);
@@ -309,7 +321,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
   return {
     take,
     flush,
-    pending: () => batch.map((b) => b.line),
+    pending: () => batch.filter((b) => !b.banner).map((b) => b.line),
     state: () => ({ ...read(), ...wakeSettings(settings()) }),
 
     /** Watches a run ({ runId }) or a project's roadmap ({ projectId }) until it ends; `on: false` stops. */

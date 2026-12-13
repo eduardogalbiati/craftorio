@@ -125,6 +125,23 @@ function adviceModel(settings, level, currentModel, defaults) {
   return n && n >= 3 && currentModel ? currentModel : cheap;
 }
 
+/**
+ * The simulated Oracle's advice on a failure banner (no model call): resume from the step that failed (else the
+ * one the run stopped at, else the selector's suggestion) when the selector offers it.
+ * @param {{ failedStep?: string | null, stoppedAt?: string | null, suggested?: string | null, error?: string, options?: any[], level?: number }} input
+ */
+function simulatedBannerAdvice({ failedStep, stoppedAt, suggested, error, options = [], level = 2 }) {
+  const ids = (Array.isArray(options) ? options : []).map(optionId);
+  const step = [failedStep, stoppedAt, suggested].find((s) => s && ids.includes(s));
+  if (!step) return normalizeAdvice({ state: 'none', confidence: 'medium', reason: 'Simulated Oracle: no step of the resume selector can be resumed.' }, { options, level });
+  const why = error ? short(error, 160) : 'it stopped there';
+  return normalizeAdvice({
+    state: 'ready', option: step, confidence: 'medium',
+    reason: `Simulated Oracle: ${step} stopped (${why}) and nothing after it ran, so resume from it.`,
+    evidence: [{ kind: 'log', label: `${step} is the last step that ran: ${why}` }],
+  }, { options, level });
+}
+
 /** The advice block of the model's text (a ```json block), or null. @param {unknown} text */
 function parseAdvice(text) {
   const { extractJson } = require('../../engine/run/outputs');
@@ -142,5 +159,6 @@ module.exports = {
   adviceModel,
   normalizeAdvice,
   parseAdvice,
+  simulatedBannerAdvice,
   waitAdvice,
 };

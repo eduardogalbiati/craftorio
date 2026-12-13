@@ -12,6 +12,15 @@
 
 const { render } = require('./templates');
 const { validateSchema } = require('./outputs');
+const { loopConfig, parseDuration } = require('./load');
+const { WAIT_ADVICE_KEYS } = require('../pr-watcher');
+const { waitAdvice } = require('../../domains/oracle/oracle-advice');
+
+// #729: what a person can do at a waiting state (keep waiting, or stop the run)
+const WAIT_OPTIONS = [
+  { id: 'wait', label: 'Keep waiting' },
+  { id: 'stop', label: 'Stop the run' },
+];
 
 // #397: the pr_checks states that hand a failure over to the agent (after them, only a change of the PR/MR calls it again)
 const CHECK_FAILURES = ['failed', 'runner_failed'];
@@ -99,6 +108,25 @@ const waitProbeMethods = {
     if (!handed && state !== 'none') st.blindSince = null;
     this.noteStuckQueue(step, wait, r, target, now);
     return { since: new Date(wait.since).toISOString() };
+  },
+
+  // #729: the Oracle's advice on a waiting state (pr-watcher.js WAIT_ADVICE_KEYS) → { oracleAdvice } for the step.probe
+  // event, {} otherwise. No model call: "nothing to decide yet" until the step's loop max_duration passes, then a real
+  // option (stop). One `oracle.advice` (key 'wait') is emitted when the advice's state changes, not on every poll.
+  noteWaitAdvice(step, st, r) {
+    if (!r.reason_key || !WAIT_ADVICE_KEYS.includes(r.reason_key)) {
+      st.waitAdviceState = null;
+      return {};
+    }
+    const limitMs = parseDuration(loopConfig(step).max_duration, null);
+    const since = st.checksWait?.since ?? Date.now();
+    const oracleAdvice = waitAdvice({ reason_key: r.reason_key, reason: r.reason || r.detail, waitedMs: Date.now() - since, limitMs: limitMs ?? undefined, options: WAIT_OPTIONS });
+    const mark = `${r.reason_key}:${oracleAdvice.state}`;
+    if (st.waitAdviceState !== mark) {
+      st.waitAdviceState = mark;
+      this.emitEvent('oracle.advice', { key: 'wait', step_id: step.id, reason_key: r.reason_key, oracleAdvice });
+    }
+    return { oracleAdvice };
   },
 
   noteStuckQueue(step, wait, r, target, now) {

@@ -65,7 +65,10 @@ const Language = require('@craftorio/shared/language');
 const I18n = require('@craftorio/shared/i18n');
 const knowledge = require('./oracle-knowledge');
 const reviewTurns = require('./oracle-review-turn');
-const { analyzeGates } = require('./oracle-gate-turn');
+const {
+  analyzeBanners,
+  analyzeGates,
+} = require('./oracle-gate-turn');
 const { DEFAULT_SETTINGS } = require('../workspace/settings');
 const { mockSteps, partialText } = require('../chat');
 const night = require('../night/night-watch');
@@ -798,13 +801,15 @@ ${partial}` : ''}`, error: true });
       }
     },
 
-    async wake({ lines, runIds = [], notices = [], reviews = [], gates = [], mock, findings = [] } = {}) {
+    async wake({ lines, runIds = [], notices = [], reviews = [], gates = [], banners = [], mock, findings = [] } = {}) {
       const found = (Array.isArray(findings) ? findings : []).map(String).filter(Boolean);
       const list = [...(Array.isArray(lines) ? lines : []).map(String).filter(Boolean), ...found];
       const news = (Array.isArray(notices) ? notices : []).filter((n) => n?.text);
       const asked = (Array.isArray(reviews) ? reviews : []).filter((r) => r?.runId && r.summary);
       const approvals = gates.filter((g) => g?.runId && g.approvalId && g.brief);
-      const hasTurns = list.length || asked.length || approvals.length;
+      // #729: failed runs' banners, each advised on where to resume in its own short session
+      const stops = (Array.isArray(banners) ? banners : []).filter((b) => b?.runId && Array.isArray(b.options));
+      const hasTurns = list.length || asked.length || approvals.length || stops.length;
       if (!hasTurns && !news.length) return { skipped: 'no-events' };
       try { claim(); } catch { return { skipped: 'another-process' }; }
       const posted = news.map((n) => post({ role: 'system', kind: 'notice', runId: String(n.runId || ''), status: String(n.status || ''), runCostUsd: Number(n.costUsd) || null, text: String(n.text), issueKey: n.issueKey ? String(n.issueKey) : null, issueTitle: n.issueTitle ? String(n.issueTitle) : null }));
@@ -818,8 +823,10 @@ ${partial}` : ''}`, error: true });
       }
       const end = begin('wake');
       try {
-        await analyzeGates(approvals, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
-          turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'gate', wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
+        const adviceHooks = { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage };
+        const shortTurn = (startReason) => (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, startReason, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge });
+        await analyzeGates(approvals, mock, { ...adviceHooks, turn: shortTurn('gate') });
+        await analyzeBanners(stops, mock, { ...adviceHooks, turn: shortTurn('banner') });
         const afterGates = refusal();
         if (afterGates && (asked.length || list.length)) {
           refuseWake(afterGates, [...asked.map(reviewTurns.reviewEvent), ...list], [...new Set([...runIds, ...asked.map((r) => String(r.runId))])]);

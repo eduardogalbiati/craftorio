@@ -204,7 +204,9 @@ async function loadActiveRuns() {
       hydrateRun(a.runId);
     }
     if (Array.isArray(a.gates)) {
-      v.approvals = new Map(a.gates.map((g) => [g.approval_id, { type: 'approval.requested', ...g, run_id: a.runId }]));
+      // #729: a gate keeps the Oracle's advice a push already brought when the engine's list has none yet
+      const advised = (g) => g.oracleAdvice || v.approvals?.get(g.approval_id)?.oracleAdvice;
+      v.approvals = new Map(a.gates.map((g) => [g.approval_id, { type: 'approval.requested', ...g, run_id: a.runId, ...(advised(g) ? { oracleAdvice: advised(g) } : {}) }]));
       // an answered card goes once the engine no longer lists its gate, its push lost or not (#603)
       for (const id of [...(v.answered?.keys() || [])]) if (!v.approvals.has(id)) v.answered.delete(id);
     }
@@ -567,6 +569,12 @@ const RUN_EVENT_REDUCERS = {
   'action.executed': (v, ev) => orch(ev, `$ ${ev.command} ${ev.skipped ? '(not executed — simulation)' : `→ exit ${ev.exit_code}`}`),
   'oracle.gate_analysis': (v, ev) => {
     (v.gateAnalyses ||= new Map()).set(ev.approvalId, ev);
+  },
+  // #729: the Oracle's latest advice: on its gate (approval_id), else the run's (the failure banner, a wait)
+  'oracle.advice': (v, ev) => {
+    const gate = ev.approval_id && v.approvals.get(ev.approval_id);
+    if (gate) v.approvals.set(ev.approval_id, { ...gate, oracleAdvice: ev.oracleAdvice });
+    else if (!ev.approval_id && v.run) v.run.oracleAdvice = ev.oracleAdvice;
   },
   'pr.monitor': (v, ev) => { v.prMonitor = ev; }, // #809: the PR monitor's last read (pr-monitor-card.js)
   'pr.merge': (v, ev) => { v.prMerge = ev; }, // #810: the last merge tried from the card (pr-monitor-card.js)

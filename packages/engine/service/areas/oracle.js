@@ -752,11 +752,21 @@ module.exports = (ctx) => {
       return Promise.all(issues.map((issue) => started?.issue_tasks?.[issueKey(issue)] || typeof issue.body === 'string'
         ? issue : reviewIssue(issue, started?.project_id, copies)));
     },
+    // #729: the failure banner's decision (the resume selector's allowed steps), advised by the Oracle; a
+    // simulated wake has none: resumeOptions gives a simulated run the simulated Oracle's advice itself
+    bannerOf: (runId) => {
+      if (simulatedWake(runMock(runId))) return null;
+      const o = ctx.resumeOptions({ runId });
+      if (o.active) return null;
+      const options = o.steps.filter((s) => !s.blockedBy || s.confirm?.ok).map((s) => ({ id: s.id, label: s.id }));
+      const finished = supervisor.readEvents(ctx.runFolder(runId)).findLast((e) => e.type === 'workflow.finished');
+      return { runId: o.runId, options, level: 2, stoppedAt: o.stoppedAt, failedStep: o.failedStep, suggested: o.suggested, error: finished?.error || '', mock: false };
+    },
     projectOf: (runId) => ctx.liveRun(runId)?.projectId || null,
     projectRunning: (projectId) => roadmaps.readRoadmap(ctx.ws.backlog, projectId).state === 'running',
     // #560: the reviews' runs count in whether the batch is simulated
-    onWake: ({ lines, runIds, notices, reviews = [], gates = [] }) => (ctx.ws ? get().wake({
-      lines, runIds, notices, reviews,
+    onWake: ({ lines, runIds, notices, reviews = [], gates = [], banners = [] }) => (ctx.ws ? get().wake({
+      lines, runIds, notices, reviews, banners,
       gates: gates.map((gate) => ({ ...gate, mock: simulatedWake(runMock(gate.runId)) })),
       mock: simulatedWake([...runIds, ...reviews.map((r) => r.runId)].every(runMock)),
     }) : { skipped: 'no-workspace' }),
