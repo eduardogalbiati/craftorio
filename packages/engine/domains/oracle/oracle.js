@@ -440,11 +440,8 @@ function createOracle(/** @type {Record<string, any>} */ {
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests
   // report a large context (compaction without a model).
   async function mockTurn({ prompt, sessionId, screen, mockContextTokens, fresh, attachments = [], about = null, wake = null, run = null }) {
-    // #782: a question about a run is answered from its record
-    if (wake || run) {
-      const text = wake
-        ? `Simulated Oracle: no model was called. Woken by ${wake.length} run event(s):\n\n${wake.map((l) => `- ${l}`).join('\n')}`
-        : `Simulated Oracle: no model was called.\n\n${RunContext.runAnswer(run)}`;
+    if (wake) {
+      const text = `Simulated Oracle: no model was called. Woken by ${wake.length} run event(s):\n\n${wake.map((l) => `- ${l}`).join('\n')}`;
       const prev = fresh ? 0 : Number(state().contextTokens) || 0;
       return { text, costUsd: 0, tokens: {}, sessionId: sessionId || `mock-${crypto.randomUUID()}`, simulated: true, contextTokens: prev + Math.ceil((prompt.length + text.length) / 4) };
     }
@@ -461,6 +458,8 @@ function createOracle(/** @type {Record<string, any>} */ {
     const mem = memory().text.split('\n').filter((l) => l.trim()).length;
     const text = [
       'Simulated Oracle: no model was called.',
+      // #782: a question about a run is answered from its record, still in the same session paragraphs
+      run ? RunContext.runAnswer(run) : '',
       screen ? `You are on: ${screen}.` : 'I was not told which screen you are on.',
       attachments.length ? `You pasted ${attachments.length} image(s): ${attachments.join(', ')}.` : '',
       about ? `You asked about: ${about.label}. The real Oracle reads that gate's diff and files with its tools; it never answers the gate.` : '',

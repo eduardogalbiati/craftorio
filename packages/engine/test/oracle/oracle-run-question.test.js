@@ -133,3 +133,14 @@ test('#782 the simulated answer about a budget-limited run leads with the step, 
   assert.match(text, /nothing (?:is )?needed from you/i, text);
   assert.doesNotMatch(text, /question[^.]*open on (?:the )?screen/i, text);
 });
+
+test('#782 the simulated answer about a run still says which session it is in (#183)', async (t) => {
+  const { runDir } = runFixture(t);
+  const oracle = makeOracle(t, runDir);
+  const first = await oracle.ask({ question: 'como está a run?', screen: `Workflows, run ${RUN_ID} (feature)`, mock: true });
+  assert.match(String(first.message?.text || ''), /^This question started a new session/m);
+  const second = await oracle.ask({ question: `how is run ${RUN_ID} going?`, screen: 'Home', mock: true });
+  const text = String(second.message?.text || '');
+  assert.match(text, /^This question continued the same session\./m, text);
+  assert.match(text, /\bdevelop\b/, 'the run\'s record is still in the answer');
+});
