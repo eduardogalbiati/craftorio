@@ -1,10 +1,9 @@
 # =============================================================================
 # Workflow: Write doc (#647, craftorio-docs intents/2026-10-31-write-doc/spec.md R5, R6, R10)
 # -----------------------------------------------------------------------------
-#   scope ──► evidence ──► (interview ⇄ interview_answers, an intent with the interview on) ──► draft ──► review ──► edit (you + the writer, with the notes) ──► accept (you)
-#                                      ▲                   │ review again                │ accept a plan
-#                                      └───────────────────┘                             ▼
-#                                                                                   file_issues
+#   scope ──► evidence ──► (interview ⇄ interview_answers, an intent with the interview on) ──► draft ──► review ──► edit (you + the writer, with the notes) ──► accept (you) ──► merge, end
+#                                      ▲                   │ review again
+#                                      └───────────────────┘
 #
 # One run per stage document of a work item (docs/work/<item>/intent.md, spec.md or plan.md, and the
 # translation next to it when the project keeps one: #580 `docs.translation` of its manifest, or the item has one). The `document` input picks the stage; the writer loads the
@@ -31,7 +30,12 @@
 #              again (the reviewer once more, back here) or the sign-off (Accept intent / Sign off spec /
 #              Accept plan on the Documents screen: the front matter, then the local merge).
 # 6. approval: kept for the runs started before #366 (their edit gate went to the review, then here).
-# 7. file_issues (#651, spec R16, a plan only): once the accepted plan is merged, the issue filer
+# #746 (the owner's decision, 2026-12-12): signing the Plan only saves it (merge, end), like an intent or a spec;
+#              its issues are a separate step of the Documents screen, a preview then "Create issues", one
+#              backlog:create-issue call per planned issue (the epic first, then each step with `parent` and `key`),
+#              no AI turn. No gate goes to file_issues any more: it stays only for the runs that were already in it
+#              (or at issues_blocked) before #746.
+# 7. file_issues (#651, spec R16, a plan only, before #746): once the accepted plan is merged, the issue filer
 #              files one issue per step of its Order of work (gh / glab, input git_platform); the
 #              Build workflows take those issues, the `issues` output hands them to a chain. #381 each
 #              issue carries `## Depends on` / `## Blocks` from the order of work's "after step n". #331 the
@@ -567,11 +571,7 @@ steps:
       - { id: review_again, label: "Review again", label_key: docs.review_again, help: "The reviewer reads the current text and anchors new notes to the sections.", help_key: engine.write_doc_edit_review_again_help }
       - { id: stop, label: "Stop without accepting", label_key: engine.write_doc_approval_stop, help: "Ends the run; its commits stay on the run's branch, not merged.", help_key: engine.write_doc_approval_stop_help }
     transitions:
-      # #651: an accepted plan goes on to file its steps as issues
-      - when: "choice == 'accept' and inputs.document == 'plan'"
-        merge: local
-        goto: file_issues
-        on_error: merge_blocked
+      # #746: an accepted plan only merges and ends (its issues are the Documents screen's separate step)
       - when: "choice == 'accept'"
         merge: local
         goto: end
@@ -598,11 +598,7 @@ steps:
       - { id: revise, label: "Back to the edit", label_key: engine.write_doc_approval_revise }
       - { id: stop,   label: "Stop without accepting", label_key: engine.write_doc_approval_stop, help: "Ends the run; its commits stay on the run's branch, not merged.", help_key: engine.write_doc_approval_stop_help }
     transitions:
-      # #651: an accepted plan goes on to file its steps as issues
-      - when: "choice == 'accept' and inputs.document == 'plan'"
-        merge: local
-        goto: file_issues
-        on_error: merge_blocked
+      # #746: an accepted plan only merges and ends (its issues are the Documents screen's separate step)
       - when: "choice == 'accept'"
         merge: local
         goto: end
@@ -621,10 +617,6 @@ steps:
       {% filter translated('engine.merge_blocked_local_failed', { base: inputs.base_branch }) %}The local merge into {{ inputs.base_branch }} failed:{% endfilter %} {{ action_error.message if action_error else 'unknown error' }}
       {% filter translated('engine.merge_blocked_local_choices', { base: inputs.base_branch }) %}Approve: try the merge again (after you resolved it, e.g. committed the changes in your checkout of {{ inputs.base_branch }}). Reject: stop the run as failed (the worktree and the branch are kept).{% endfilter %}
     transitions:
-      - when: "approved and inputs.document == 'plan'"
-        merge: local
-        goto: file_issues
-        on_error: merge_blocked
       - when: "approved"
         merge: local
         goto: end

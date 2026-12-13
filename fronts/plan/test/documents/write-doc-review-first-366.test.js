@@ -79,7 +79,8 @@ test('#366 write-doc: accept at the edit gate goes to the sign-off or the merge,
   assert.ok(choiceOf(wf, 'edit', 'accept'), `edit choices: ${(wf.steps.find((s) => s.id === 'edit')?.choices || []).map((c) => c.id).join(', ')}`);
   for (const document of DOCS) {
     const { to, t } = nextOf(wf, 'edit', scope(wf, { document, choice: 'accept' }));
-    const signOff = to === 'approval' || (['end', 'file_issues'].includes(to) && t?.merge === 'local');
+    // #746: a plan's accept no longer goes on to file_issues (its issues are the Documents screen's separate step)
+    const signOff = to === 'approval' || (to === 'end' && t?.merge === 'local');
     assert.equal(signOff, true, `${document}: edit accept goes to ${to} (merge: ${t?.merge})`);
   }
 });

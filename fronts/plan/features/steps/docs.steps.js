@@ -538,6 +538,8 @@ When('I reach the document\'s primary action with Tab and press Enter', async ({
   // next document's first draft after an approve
   if (await editor(page).getByTestId('signoff-preview').getByTestId('signoff-issue').count()) await recordSignoffCreating(page);
   await recordNextDraft(page);
+  // #746 the project's issues before the press: the plan's approve creates none, "Create issues" one per planned issue
+  e2e.backlogBefore = backlogIssues(e2e).length;
   await page.keyboard.press('Enter');
 });
 
@@ -2179,15 +2181,8 @@ Then('the sign-off shows in place of the document, under the heading {string}, i
   await expect(editor(page).getByTestId('signoff-score')).toHaveText(new RegExp(`^\\s*${escapeRe(band)}\\s*$`));
 });
 
-// one accept: the next step bar's, no second accept in the gate nor the #331 cards of the signed-off spec
-Then('the sign-off\'s accept is the gate\'s only accept, with no {string} nor {string}', async ({ e2e }, a, b) => {
-  const doc = editor(e2e.window);
-  await expect(primaryAction(e2e.window)).toBeEnabled({ timeout: RUN_TIMEOUT });
-  for (const name of [a, b]) await expect(doc.getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
-  await expect(doc.getByTestId('doc-gate-accept'), 'no second accept in the gate').toHaveCount(0);
-  // #566 one word per act: the accept is "Approve the plan and create N issues"
-  await expect(doc.getByRole('button', { name: /^\s*Approve\b/ }), 'one approve').toHaveCount(1);
-});
+// #746 "the sign-off's accept is the gate's only accept, with no ... nor ..." left: it looked for the approve on the
+// preview, which now comes after the approve (its "Create issues" is read by "the sign-off's accept reads ...")
 
 // The creating line, recorded as it changes from the accept's click on (a MutationObserver started by "I choose ...
 // at the approval gate" before an "N issues" accept): its text and its progress bar's aria-valuemax.
@@ -2243,7 +2238,15 @@ When('I choose {string} at the sign-off', async ({ e2e }, name) => {
   await expect(pressed(group, name)).toHaveCount(1);
 });
 
-Then('the sign-off shows the issues created, each with its number, and the link to their epic', async ({ e2e }) => {
+// #746 ', the project's backlog holding each one and their epic under the numbers shown': after "Create issues", the
+// backlog gained one issue per planned issue (each step's and the epic: backlog:create-issue once each), each under the
+// number the done state shows, with the title the preview listed
+Then(/^the sign-off shows the issues created, each with its number, and the link to their epic(, the project's backlog holding each one and their epic under the numbers shown)?$/, async ({ e2e }, inBacklog) => {
+  await showsIssuesCreated(e2e);
+  if (inBacklog) await backlogHoldsIssuesCreated(e2e);
+});
+
+async function showsIssuesCreated(e2e) {
   const done = signoffDone(e2e.window);
   await expect(done).toBeVisible({ timeout: RUN_TIMEOUT });
   const rows = done.getByTestId('signoff-issue');
@@ -2252,13 +2255,89 @@ Then('the sign-off shows the issues created, each with its number, and the link 
   expect(n, 'the done state lists the issues created').toBeGreaterThan(0);
   e2e.signoffNumbers = [];
   for (let k = 0; k < n; k += 1) {
-    await expect(rows.nth(k)).toContainText(/#\d+/, { timeout: RUN_TIMEOUT });
-    e2e.signoffNumbers.push(((await rows.nth(k).textContent()) || '').match(/#\d+/)[0]);
+    await expect(rows.nth(k)).toContainText(ISSUE_NUMBER, { timeout: RUN_TIMEOUT });
+    e2e.signoffNumbers.push(((await rows.nth(k).textContent()) || '').match(ISSUE_NUMBER)[0]);
   }
   const epic = done.getByTestId('signoff-epic').getByRole('link');
   await expect(epic).toBeVisible();
-  await expect(epic).toContainText(/#\d+/);
+  await expect(epic).toContainText(ISSUE_NUMBER);
+  e2e.signoffEpic = ((await epic.textContent()) || '').match(ISSUE_NUMBER)[0];
+}
+
+// ---- #746: approving the plan only saves it; its issues are created by a separate "Create issues" ------------------
+// The approve writes the plan (approved) in the project's repository and creates no issue. The screen then shows the
+// preview of the issues the plan would create (signoff-preview: one signoff-issue row per step of its Order of work, and
+// their epic in signoff-epic), and the next step bar's main button "Create issues" creates them, calling
+// backlog:create-issue once per planned issue (each step's issue and the epic): they land in the project's backlog (the
+// local one of a project with no remote too, numbered "L-<n>"), the done state showing each one's number.
+// #746 an issue's number as the screen shows it: "#12" (the platform's) or "L-3" (the local backlog's)
+const ISSUE_NUMBER = /#\d+|\bL-\d+\b/;
+const engineModule = (...p) => require(path.join(__dirname, '..', '..', '..', '..', 'packages', 'engine', ...p));
+// the project's issues as the app reads them (the synced ones and the local backlog's, backlog.js readBacklog)
+function backlogIssues(e2e) {
+  if (!e2e.project) return [];
+  const dir = path.join(e2e.scratch, 'workspace', 'backlog');
+  return engineModule('domains', 'backlog', 'backlog').readBacklog(dir, e2e.project.id)?.issues || [];
+}
+const issueNumbered = (issues, shown) => (shown.startsWith('L-')
+  ? issues.find((i) => i.local && Number(i.number) === Number(shown.slice(2)))
+  : issues.find((i) => !i.local && Number(i.number) === Number(shown.slice(1))));
+// the item's plan as the repository holds it (its last commit, else the file on disk)
+function savedPlan(e2e) {
+  const item = e2e.docItem;
+  expect(item, 'the item was seeded in the demo project\'s repository').toBeTruthy();
+  const rel = path.relative(demoFolder(e2e), path.join(item.dir, 'plan.md')).split(path.sep).join('/');
+  try { return git(e2e, demoFolder(e2e), ['show', `HEAD:${rel}`]); } catch { /* not committed: read the file */ }
+  const file = path.join(item.dir, 'plan.md');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+}
+// the steps of a plan's "## Order of work" (its top-level numbered or bulleted lines)
+const orderOfWork = (md) => {
+  const section = md.split(/^## /m).find((s) => /^Order of work\b/.test(s));
+  return section ? section.split('\n').filter((l) => /^(\d+\.|[-*])\s+\S/.test(l)).length : 0;
+};
+
+// the approve saved the plan and created no issue; the preview after it: one row per step of the saved plan's Order of
+// work, each with its title and labels, none created yet (no number); their count and titles are kept for "Create issues"
+Then('the plan is saved as approved with no issue created, and the sign-off previews one issue per step of its Order of work, none created yet', async ({ e2e }) => {
+  const page = e2e.window;
+  const plan = docSteps(page).filter({ hasText: 'Plan' }).first();
+  await expect(plan.getByTestId('doc-step-state'), 'the Plan step says it is approved').toHaveText(/approved/i, { timeout: TURN_TIMEOUT });
+  await expect.poll(() => /^status:\s*(accepted|approved)\b/m.test(savedPlan(e2e)),
+    { message: 'the plan is saved approved in the project\'s repository', timeout: TURN_TIMEOUT }).toBe(true);
+  e2e.planSteps = orderOfWork(savedPlan(e2e));
+  expect(e2e.planSteps, 'the saved plan has its Order of work').toBeGreaterThan(0);
+  await expect(editor(page).getByTestId('signoff-creating').filter({ visible: true }), 'no issue is being created').toHaveCount(0);
+  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
+  expect(e2e.backlogBefore, 'the project\'s issues were counted before the approve').toBeDefined();
+  expect(backlogIssues(e2e).length, 'the approve created no issue in the project\'s backlog').toBe(e2e.backlogBefore);
+  const rows = signoffPreview(page).getByTestId('signoff-issue');
+  await expect(rows).toHaveCount(e2e.planSteps, { timeout: RUN_TIMEOUT });
+  e2e.signoffTitles = [];
+  for (let k = 0; k < e2e.planSteps; k += 1) {
+    const title = rows.nth(k).getByTestId('signoff-issue-title');
+    await expect(title).toHaveText(/\S/);
+    e2e.signoffTitles.push(normalised(await title.textContent()));
+    expect(await rows.nth(k).getByTestId('signoff-issue-label').count(), `issue ${k + 1} shows its labels`).toBeGreaterThan(0);
+    await expect(rows.nth(k)).not.toContainText(ISSUE_NUMBER);
+  }
+  e2e.signoffIssues = e2e.planSteps;
+  expect(backlogIssues(e2e).length, 'the preview creates no issue').toBe(e2e.backlogBefore);
 });
+
+async function backlogHoldsIssuesCreated(e2e) {
+  const n = e2e.signoffIssues;
+  expect(n && e2e.signoffNumbers && e2e.signoffEpic, 'the done state showed the issues created and their epic').toBeTruthy();
+  await expect.poll(() => backlogIssues(e2e).length, { message: 'one new issue per step and one for the epic', timeout: RUN_TIMEOUT })
+    .toBe(e2e.backlogBefore + n + 1);
+  const issues = backlogIssues(e2e);
+  for (const [k, shown] of e2e.signoffNumbers.entries()) {
+    const issue = issueNumbered(issues, shown);
+    expect(issue, `the backlog holds the issue ${shown}`).toBeTruthy();
+    expect(normalised(issue.title), `the issue ${shown} is the preview's row ${k + 1}`).toContain(e2e.signoffTitles[k]);
+  }
+  expect(issueNumbered(issues, e2e.signoffEpic), `the backlog holds the epic ${e2e.signoffEpic}`).toBeTruthy();
+}
 
 // a done state's control named with "K": the stage's number when it is known, else any number (a pattern)
 const stageNamed = (name, k) => (!/\bK\b/.test(name) ? name

@@ -35,14 +35,16 @@ const EXECUTIONS = ['each', 'together']; // #376 one execution per issue, or one
 // The created issues as ONE roadmap item: the plan's steps ship together in one run and one pull request, as the
 // Backlog's "Uma execução para todas" does (an item with several issues runs them as a group, backlog.js groupTask);
 // #376 'each': one item per issue, so each step of the plan runs on its own.
+// #746 a local issue (created by the Documents screen in the local backlog) keeps `local: true` (shown "L-<n>")
+const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}) });
 function itemsOf(issues, workflow, execution = 'together') {
-  const refs = issues.map((i) => ({ number: i.number, title: i.title, url: i.url }));
+  const refs = issues.map(refOf);
   return execution === 'together' ? [{ workflow, issues: refs }] : refs.map((ref) => ({ workflow, issues: [ref] }));
 }
 
 // Puts the issues on the roadmap; returns the stage's { id, number }.
 function placeOnRoadmap({ roadmapDir, projectId, issues, stage, workflow, execution = 'together' }) {
-  const known = issues.map((i) => ({ number: i.number, title: i.title, url: i.url }));
+  const known = issues.map(refOf);
   const before = roadmaps.readRoadmap(roadmapDir, projectId);
   const at = stage === 'next' ? RoadmapModel.openStageAfterCurrent(before) : -1;
   if (at >= 0) {

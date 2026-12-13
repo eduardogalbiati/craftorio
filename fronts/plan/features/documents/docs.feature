@@ -324,8 +324,20 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # same K. Leaving it for later is leaving the screen: Home's "What needs you" brings me back to the Roadmap step with
   # the same button (the state is kept). Assumed English for "Colocar na etapa K do Roadmap": "Put in stage K of the
   # Roadmap". Replaced: "Put on the roadmap".
-  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-568
-  Scenario: A plan's approve lists the issues it creates and their epic before the click, then shows them created, and the Roadmap step puts them on the roadmap
+  # #746: approving the plan only saves it (the plan is written approved in the repository, no issue is created); the
+  # screen then previews the issues the plan would create (one per step of its Order of work, and their epic) and
+  # creates them only on a separate "Create issues", the next step bar's main button, which calls backlog:create-issue
+  # once per planned issue (each step's and the epic's); the done state shows their numbers ("#n", or "L-n" in the local
+  # backlog) and the project's backlog holds them. Assumed English texts: the approve "Approve the plan" (#566's "one
+  # word per act", "and create N issues" left), the preview's heading "These issues will be created", the done line
+  # "N issues created". Replaced: the preview before the approve, "Approve the plan and create N issues", the one-accept
+  # check (it looked for the approve on the preview), "Plan approved · N issues created".
+  # Budget (#746): none raised. Scenarios kept (this scenario extended); step definitions: +1 (the plan saved with no
+  # issue created and the preview of one issue per step: no existing phrase checks the saved plan), -1 (the one-accept
+  # check, used by this scenario only); the backlog holding the issues created is an optional ending of the existing
+  # "the sign-off shows the issues created ..." definition.
+  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-568 @issue-746
+  Scenario: A plan's approve only saves it, then a preview lists the issues it would create and their epic, "Create issues" creates them, and the Roadmap step puts them on the roadmap
     Given the app is open
     And the roadmap is running as a simulation
     And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
@@ -338,17 +350,18 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I choose "Apply" on the review note
     Then the review shows no open note
     And the changes by request show the change "Simulated note on the draft."
-    And the sign-off lists the issues the accept will create, each with its title and its labels
-    And the sign-off shows in place of the document, under the heading "When you approve, these issues will be created", its band reading "score 5.5 · Needs changes"
+    And the document's primary action reads "Approve the plan"
+    When I reach the document's primary action with Tab and press Enter
+    Then the plan is saved as approved with no issue created, and the sign-off previews one issue per step of its Order of work, none created yet
+    And the sign-off shows in place of the document, under the heading "These issues will be created", its band reading "score 5.5 · Needs changes"
     And the sign-off writes the issues in "English", offering the languages "Portuguese, English" in that order
     And the sign-off links the issues to "new epic: Export runs as CSV"
-    And the sign-off's accept reads "Approve the plan and create N issues"
-    And the sign-off's accept is the gate's only accept, with no "Create epic and phase issues" nor "Start the Build"
+    And the sign-off's accept reads "Create issues"
     When I reach the document's primary action with Tab and press Enter
     Then the sign-off says "Creating the issues…" with its progress until the issues are created
-    And the sign-off shows the issues created, each with its number, and the link to their epic
+    And the sign-off shows the issues created, each with its number, and the link to their epic, the project's backlog holding each one and their epic under the numbers shown
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
-    And the sign-off's done state says "Plan approved · N issues created" and offers "Put in stage K of the Roadmap"
+    And the sign-off's done state says "N issues created" and offers "Put in stage K of the Roadmap"
     And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
     When I open "Home" in the sidebar
     And I open the document "Export runs as CSV" waiting for me in "What needs you" on Home

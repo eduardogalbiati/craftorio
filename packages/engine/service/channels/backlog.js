@@ -60,6 +60,14 @@ module.exports = (ctx) => {
     fn(id);
     return current(id);
   };
+  // #746 a new local issue as one planned item at the end of the stage `stageId` (the project's default workflow), the
+  // stage's ids and run states kept (roadmap.saveStages, as the Plan sign-off's "next stage" does)
+  const placeOnStage = (id, roadmap, stageId, issue) => {
+    const ref = { number: issue.number, title: issue.title, url: null, local: true };
+    const workflow = projects.projectDefaultWorkflow(projectOf(id) || {});
+    const stages = roadmap.stages.map((s) => (s.id === stageId ? { ...s, items: [...s.items, { workflow, issues: [ref] }] } : s));
+    roadmaps.saveStages(ctx.ws.backlog, id, stages, { issues: [ref] });
+  };
   // #35: which of `numbers` are local issues (archived and restored in the workspace) and which are the platform's.
   // #207: by issue key ("L-<n>" a local issue; a bare number the platform's, else the local one, issueKeyOf)
   const splitLocal = (id, numbers) => {
@@ -321,14 +329,29 @@ module.exports = (ctx) => {
     },
     // #35: the local backlog of a project with no remote (packages/engine/domains/backlog/local-backlog.js): New issue,
     // edit and close write to the workspace (simulation-only too: nothing leaves the machine); each answers the Backlog
+    // #746 three optional params (the Documents screen creates a signed plan's issues with them, one call each):
+    // `parent` an epic's number (the epic itself: a call with the `epic` label and no parent), kept in the local issue
+    // as its sub-issue link; `stage` a Roadmap stage id, the new issue placed there as a planned item (the project's
+    // default workflow); `key` a stable key (`<item>/<plan step>`), a second call with it answers the issue already
+    // created and writes nothing. Without them, as before.
     {
       channel: 'backlog:create-issue',
       method: 'createBacklogIssue',
-      params: ['projectId', 'title', 'body', 'labels'],
-      schema: { params: args({ projectId: PROJECT_ID, title: STRING, body: nullable(STRING), labels: nullable(listOf(STRING)) }, ['projectId', 'title']), result: BACKLOG },
-      fn: ({ projectId, title, body, labels }) => localChange(projectId, (id) => {
+      params: ['projectId', 'title', 'body', 'labels', 'parent', 'stage', 'key'],
+      schema: {
+        params: args({
+          projectId: PROJECT_ID, title: STRING, body: nullable(STRING), labels: nullable(listOf(STRING)),
+          parent: nullable(ISSUE_NUMBER), stage: nullable(STRING), key: nullable(STRING),
+        }, ['projectId', 'title']),
+        result: BACKLOG,
+      },
+      fn: ({ projectId, title, body, labels, parent, stage, key }) => localChange(projectId, (id) => {
+        const before = stage ? roadmaps.readRoadmap(ctx.ws.backlog, id) : null;
+        if (stage && !before.stages.some((s) => s.id === stage)) throw clientError(`Roadmap stage not found: ${stage}`);
         const taken = (backlog.readBacklog(ctx.ws.backlog, id)?.issues || []).map((i) => i.number);
-        localBacklog.createLocalIssue(ctx.ws.backlog, id, { title, body: body || '', labels: labels || [], taken });
+        const known = key ? (localBacklog.readLocalIssues(ctx.ws.backlog, id) || []).some((i) => i.key === String(key)) : false;
+        const issue = localBacklog.createLocalIssue(ctx.ws.backlog, id, { title, body: body || '', labels: labels || [], taken, parent, key });
+        if (stage && !known) placeOnStage(id, before, stage, issue);
       }),
     },
     {

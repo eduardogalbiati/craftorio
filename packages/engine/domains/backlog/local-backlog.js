@@ -70,17 +70,23 @@ function localBacklog(projectId, issues = []) {
 /**
  * New issue: { number, ... } with the next free number (`taken`: numbers used elsewhere, e.g. the synced ones).
  * #38 `simulated`: filed by a simulated run, marked `simulated: true` (a regular issue has no such key).
+ * #746 `parent`: the epic's number, kept as `parent` (the local sub-issue link); `key`: a stable key kept as `key`, a
+ * second create with the same key answers the issue already there and writes nothing (a retry never duplicates).
  */
-function createLocalIssue(dir, projectId, { title, body = '', labels = [], taken = [], simulated = false }) {
+function createLocalIssue(dir, projectId, { title, body = '', labels = [], taken = [], simulated = false, parent = null, key = null }) {
   const name = String(title || '').trim();
   if (!name) throw new Error('An issue needs a title.');
   const issues = readLocalIssues(dir, projectId) || [];
+  const keyed = key ? issues.find((i) => i.key === String(key)) : null;
+  if (keyed) return keyed;
   const number = Math.max(lastLocalNumber(dir, projectId), ...issues.map((i) => i.number), ...taken.map(Number).filter(Number.isInteger)) + 1;
   const now = new Date().toISOString();
   const text = String(body || '');
   const issue = {
     number, title: name, state: 'open', labels: labelsOf(labels), url: null, local: true, author: null, assignees: [],
     body: text, createdAt: now, updatedAt: now, tasks: taskProgress(text), ...(simulated ? { simulated: true } : {}),
+    ...(parent != null && parent !== '' ? { parent: Number(String(parent).replace(/^L-/, '')) || String(parent) } : {}),
+    ...(key ? { key: String(key) } : {}),
   };
   writeLocalIssues(dir, projectId, [...issues, issue]);
   return issue;
