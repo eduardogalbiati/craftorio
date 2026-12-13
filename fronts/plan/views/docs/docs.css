@@ -986,3 +986,40 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reread .docs-change-text { font-size: 14px; max-height: none; }
 .docs-reread .docs-change-side { padding: 14px; }
 .docs-reading #docs-reading-tools:has(.docs-reread[open]) { margin: 0; }
+
+/* Review comments live beside the document. Reading and resolving a comment are independent. */
+.docs-review-links:empty { display: none; }
+.docs-review-links .docs-review-point { display: flex; align-items: center; gap: 4px; width: 100%; padding: 4px 6px 4px 30px; font: inherit; font-size: 12px; text-align: left; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); cursor: pointer; }
+.docs-review-links .docs-review-point:hover, .docs-review-links .docs-review-point[aria-current=true] { background: var(--panel-2); color: var(--accent); }
+.docs-reading .docs-review-point[data-required=true] { color: var(--yellow); }
+.docs-review-context { display: grid; grid-template-columns: minmax(0,1fr) minmax(300px,36%); gap: 32px; align-items: start; }
+.docs-review-toolbar, .docs-review-bubble > b, .docs-review-bubble label, .docs-review-buttons { display: flex; align-items: center; gap: 8px; }
+.docs-review-toolbar { color: var(--muted); font-size: 13px; gap: 4px; }
+.docs-review-toolbar span { margin-right: auto; }
+.docs-review-toolbar .btn { font-size: 18px; min-width: 32px; }
+.docs-review-document { white-space: pre-wrap; line-height: 1.7; }
+.docs-review-document mark { background: color-mix(in srgb,var(--accent) 18%,transparent); color: inherit; border-bottom: 1px solid var(--accent); }
+.docs-review-document blockquote { margin: 16px 0; padding-inline: 12px; border-left: 2px solid var(--border); color: var(--muted); }
+.docs-review-tabs { display: inline-flex; background: var(--panel); padding: 3px; border-radius: var(--radius); margin-bottom: 16px; }
+.docs-review-tabs button { color: var(--muted); border: 0; background: transparent; padding: 6px 10px; font: inherit; font-size: 13px; border-radius: var(--radius); cursor: pointer; }
+.docs-review-tabs button[aria-pressed=true] { color: var(--text); background: var(--panel-2); font-weight: 600; }
+.docs-review-version.before mark { background: color-mix(in srgb,var(--red) 15%,transparent); border-color: var(--red); }
+.docs-review-version.after mark { background: color-mix(in srgb,var(--green) 15%,transparent); border-color: var(--green); }
+.docs-review-version b { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.docs-review-version + .docs-review-version { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 18px; }
+.docs-review-bubble { position: sticky; top: 8px; margin-top: 44px; border-radius: 14px; padding: 18px; background: var(--panel); border: 1px solid var(--border); font-size: 14px; }
+.docs-review-bubble::before { content: ""; position: absolute; left: -8px; top: 30px; width: 14px; height: 14px; transform: rotate(-45deg); background: var(--panel); border-left: 1px solid var(--border); border-top: 1px solid var(--border); }
+.docs-review-bubble .docs-writer-face { width: 30px; height: 30px; margin: 0; }
+.docs-review-bubble p { margin: 10px 0 18px; }
+.docs-review-bubble label { justify-content: space-between; margin-bottom: 8px; font-weight: 600; font-size: 13px; }
+.docs-review-bubble small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.docs-review-bubble textarea { display: block; width: 100%; min-height: 120px; padding: 12px; resize: vertical; font: inherit; line-height: 1.5; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.docs-review-buttons { flex-wrap: wrap; justify-content: space-between; margin: 14px 0 0; }
+.docs-review-buttons + small { margin-top: 12px; }
+.docs-review-buttons .btn { white-space: normal; font-size: 13px; min-height: 36px; }
+@container (max-width: 920px) {
+  .docs-review-context { grid-template-columns: minmax(0,1fr); gap: 18px; }
+  .docs-review-bubble { position: relative; top: auto; margin: 0; }
+  .docs-review-bubble::before { top: -8px; left: 32px; transform: rotate(45deg); }
+  .docs-review-links .docs-review-point { width: max-content; padding-inline: 8px; }
+}

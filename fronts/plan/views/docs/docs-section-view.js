@@ -359,38 +359,70 @@
       return details;
     }
 
-    function reviewQuestion(o, item, entries, back) {
-        const n = item.note;
-        const choice = o.reviewChoice?.note === n ? o.reviewChoice.value : '';
-        const busy = DocsPrimary.isBusy(o) || !o.runId || !o.gate;
-        const option = (value, label) => DocsInterview.row('data-docs-read="pick-' + value + '"' + (busy && value !== 'dismiss' ? ' disabled' : ''), choice === value, t(label));
-        const text = { apply: 'docs.review_send', dismiss: 'docs.review_keep', edit: 'docs.review_edit' };
-        const dots = entries.map((e) => '<span class="docs-interview-dot" data-answered="' + (e.state === 'done') + '" aria-current="' + (e === item) + '"></span>').join(''); // i18n-ignore
-        const options = '<div class="docs-review-prompt">' + esc(t('docs.review_prompt')) + '</div><div class="docs-decision-options">' + option('apply', 'docs.review_request') + option('edit', 'docs.review_custom') + option('dismiss', 'docs.leave_as_is') + '</div>' // i18n-ignore
-          + '<div class="docs-interview-foot"><button type="button" class="btn primary docs-primary" data-docs-read="confirm-point"' + (!choice || (busy && choice !== 'dismiss') ? ' disabled' : '') + '>' + esc(t(text[choice] || 'docs.review_continue')) + '</button></div>'; // i18n-ignore
-        const done = item.state === 'done';
-        const result = done ? (n.answer === 'left' ? 'docs.note_left_as_is' : 'docs.answer_applied') : item.state === 'editing' ? 'docs.answer_editing' : 'docs.review_sending';
-        return '<div class="docs-pending-count">' + esc(t('docs.review_position', { num: item.index + 1, total: entries.length })) + ' · ' + esc(t(n.severity === 'major' ? 'docs.answer_important' : 'docs.answer_optional')) + '</div>' // i18n-ignore
-          + '<div class="docs-interview-dots">' + dots + '</div><h2>' + esc(item.place.title) + '</h2>' // i18n-ignore
-          + '<div class="docs-review-pair">' // i18n-ignore
-          + (item.passage ? '<div class="docs-review-source"><b>' + esc(t('docs.review_source')) + '</b><p>' + esc(item.passage) + '</p></div>' : '') // i18n-ignore
-          + '<div class="docs-review-proposal"><b>' + face('idle') + esc(t('docs.review_proposal')) + '</b><p>' + esc(n.text) + '</p></div></div>' // i18n-ignore
-          + (n.error ? '<p class="error">' + esc(n.error) + '</p>' : '') // i18n-ignore
-          + (item.state === 'open' ? options : reviewResult(item, result, entries, back));
+    function reviewSection(o, item, state) {
+      const source = DocsSections.split(o.data.source.markdown);
+      if (item.place.id === window.DocsReview.GENERAL) return null;
+      return state.list.find((s) => !s.pending && source[s.index]?.id === item.place.id);
     }
 
-    function reviewResult(item, result, entries, back) {
+    function reviewDocument(o, item, section) {
+      const review = window.DocsReview;
+      const body = (text) => text.replace(/^#{1,6} .*\n?/, '').trim();
+      if (!section) return { html: item.passage ? esc(item.passage) : esc(item.note.text) };
+      const text = body(section.text);
+      const commit = item.note.commit;
+      if (commit && section) {
+        loadDiff(o, item.note);
+        const diff = o.diffs[commit];
+        const md = o.lang === 'pt' ? diff?.translation : diff;
+        const find = (source) => DocsSections.split(source || '').find((part) => part.id === section.id);
+        const old = find(md?.before);
+        const latest = find(md?.after);
+        // Never let a historical snapshot acknowledge a newer version of the document.
+        if (old && latest?.text === section.text && old.text !== latest.text) {
+          const mode = o.reviewMode?.commit === commit ? o.reviewMode.value : 'after';
+          return { html: review.comparisonHtml(body(old.text), text, mode, DocsDiff), mode };
+        }
+        if (diff?.loading) return { html: '<span class="spinner" role="status" aria-label="' + esc(t('docs.read_saving')) + '"></span>' }; // i18n-ignore
+      }
+      const hint = commit ? '<p class="muted small">' + esc(t('docs.review_no_diff')) + '</p>' : ''; // i18n-ignore
+      return { html: hint + review.passageHtml(text, item.passage, DocsDiff) };
+    }
+
+    function reviewQuestion(o, item, entries, back, state) {
+      const n = item.note;
+      const review = window.DocsReview;
+      const section = reviewSection(o, item, state);
+      const doc = reviewDocument(o, item, section);
+      const prev = entries[item.index - 1];
+      const next = entries[item.index + 1];
+      const arrow = (e, label, icon) => '<button type="button" class="btn ghost sm" aria-label="' + esc(t(label)) + '" ' // i18n-ignore
+        + (e ? 'data-docs-read="point-' + e.index + '"' : 'disabled') + '>' + icon + '</button>';
+      const confirm = doc.mode && !state.read(section) && !(outcome(section) && choices(o).length);
+      const proposal = item.state === 'open' ? review.composeHtml(n, DocsPrimary.isBusy(o), !!o.runId && !!o.gate)
+        : reviewResult(item, entries, back, confirm, doc.mode);
+      return '<div class="docs-review-context fit-box"><div><div class="docs-review-toolbar"><span>' // i18n-ignore
+        + esc(t('docs.review_position', { num: item.index + 1, total: entries.length })) + ' · ' + esc(t(review.noteLabel(item))) + '</span>'
+        + arrow(prev, 'docs.review_previous_point', '‹') + arrow(next, 'docs.review_next_point', '›') + '</div>'
+        + '<h2>' + esc(item.place.title) + '</h2><div class="docs-review-document">' + doc.html + '</div></div>' // i18n-ignore
+        + '<aside class="docs-review-bubble"><b>' + face('idle') + esc(t('docs.review_writer_label')) + '</b>' // i18n-ignore
+        + (n.error ? '<p class="error">' + esc(n.error) + '</p>' : '') + proposal + '</aside></div>'; // i18n-ignore
+    }
+
+    function reviewResult(item, entries, back, confirm, mode) {
+      const n = item.note;
       const done = item.state === 'done';
+      const result = done ? (n.answer === 'left' ? 'docs.note_left_as_is' : 'docs.answer_applied') : item.state === 'editing' ? 'docs.answer_editing' : 'docs.review_sending';
       const icon = item.state === 'pending' ? '<span class="spinner" aria-hidden="true"></span>' : done ? '✓ ' : ''; // i18n-ignore
-      const status = '<p role="status" data-review-state="' + esc(item.state) + '">' + icon + esc(t(result)) + '</p>'; // i18n-ignore
+      const status = '<p role="status" data-review-state="' + esc(item.state) + '">' + icon + esc(t(result)) + '</p>' // i18n-ignore
+        + '<p>' + esc(n.reviewRequest || n.text) + '</p>'; // i18n-ignore
       if (!done) return status;
       const next = entries.find((e) => e.index > item.index && e.state === 'open') || entries.find((e) => e.state === 'open');
-      const go = next ? action('point-' + next.index, esc(t('docs.review_next_point')) + ' →', true) : '';
-      const read = item.note.answer !== 'left' && item.place.id !== window.DocsReview.GENERAL
-        ? action('read-change', esc(t('docs.review_read_change')), !next) : back;
-      return '<div class="docs-review-outcome">' + status // i18n-ignore
-        + '<button type="button" class="btn sm ghost" data-docs-answer-undo="note:' + item.index + '">' + esc(t('docs.change_undo')) + '</button></div>' // i18n-ignore
-        + '<div class="docs-review-next">' + go + read + '</div>'; // i18n-ignore
+      const go = next ? action('point-' + next.index, esc(t('docs.review_next_point')) + ' →', true) : back;
+      const check = '<button class="btn primary" type="button" data-docs-read="review-check"' + (mode === 'before' ? ' disabled' : '') + '>' + esc(t('docs.review_checked')) + ' ✓</button>'; // i18n-ignore
+      const read = n.commit && !mode && item.place.id !== window.DocsReview.GENERAL ? action('read-change', esc(t('docs.review_read_change')), true) : go;
+      return status + '<div class="docs-review-buttons"><button type="button" class="btn ghost" data-docs-answer-undo="note:' + item.index + '">' // i18n-ignore
+        + esc(t('docs.change_undo')) + '</button>' + (confirm ? check : read) + '</div>'; // i18n-ignore
     }
 
     function readingNext(o, { list, at, read, complete }, ready, enabled) {
@@ -422,10 +454,17 @@
       const clock = waiting && $('#docs-run-band [data-testid="docs-run-elapsed"]');
       const header = '<button type="button" data-docs-read="notes" class="docs-review-status"><b>' + esc(t('docs.read_review')) + '</b><span>' + esc(status) // i18n-ignore
         + (clock ? ' · <span data-testid="docs-run-elapsed">' + esc(clock.textContent) + '</span>' : '') + '</span></button>'; // i18n-ignore
-      const rows = waiting ? '' : entries.map((e) => {
-        const mark = e.state === 'done' ? '✓' : e.state === 'open' ? e.index + 1 : '…';
-        return '<button type="button" class="docs-review-point" data-docs-read="point-' + e.index + '" aria-current="' + (o.showNotes && active === e ? 'true' : 'false') + '" title="' + esc(e.note.text) + '"><span>' + mark + '</span>' + esc(e.place.title) + '</button>'; // i18n-ignore
-      }).join('');
+      const linked = new Set();
+      const src = DocsSections.split(o.data.source.markdown);
+      const link = (e, grouped) => window.DocsReview.noteLink(e, !!o.showNotes && active === e, grouped);
+      editor.querySelectorAll('.docs-section-item').forEach((button, i) => {
+        const box = button.parentElement?.querySelector?.('.docs-review-links');
+        if (!box) return;
+        const matches = waiting ? [] : entries.filter((e) => e.place.id !== window.DocsReview.GENERAL && !state.list[i]?.pending && e.place.id === src[state.list[i]?.index]?.id);
+        const html = matches.map((e) => { linked.add(e); return link(e, true); }).join('');
+        if (box.drawn !== html) { box.drawn = html; box.innerHTML = html; }
+      });
+      const rows = waiting ? '' : entries.filter((e) => !linked.has(e)).map((e) => link(e, false)).join('');
       if (side.drawn !== header + rows) { side.drawn = header + rows; side.innerHTML = side.drawn; }
       editor.classList.toggle('docs-in-review', !!o.showNotes);
       page.hidden = !o.showNotes;
@@ -436,38 +475,68 @@
       const back = state.complete ? action('finish', esc(t('docs.read_go_final'))) : action('revisit', esc(t('docs.read_again')));
       let html = '<h2>' + esc(status) + '</h2><p>' + (waiting ? esc(t('docs.review_locked')) : '') + '</p>' + back; // i18n-ignore
       if (item) {
-        html = reviewQuestion(o, item, entries, back);
+        html = reviewQuestion(o, item, entries, back, state);
       }
       if (!waiting && (hasScore || o.checks?.length)) html += reviewDetails(o, hasScore);
-      if (page.drawn !== html) { page.drawn = html; page.innerHTML = html; }
+      syncReviewPage(page, html, item);
+    }
+
+    function syncReviewPage(page, html, item) {
+      if (page.drawn !== html || page.note !== item?.note) {
+        page.drawn = html;
+        page.note = item?.note;
+        page.innerHTML = html;
+        const field = page.querySelector?.('#docs-review-request');
+        if (field && item) {
+          field.value = item.note.reviewDraft ?? item.note.text;
+          const button = page.querySelector('[data-docs-read="review-send"]');
+          const locked = button.disabled;
+          field.oninput = () => {
+            item.note.reviewDraft = field.value;
+            button.disabled = locked || !field.value.trim();
+          };
+          button.disabled = locked || !field.value.trim();
+        }
+      }
     }
 
     function reviewClick(o, id) {
       const entries = reviewList(o);
       const current = entries.find((e) => e.note === o.reviewPoint);
       if (id === 'read-change' && current) return chooseSection(current.place.id);
-      if (id === 'confirm-point') {
-        const pick = o.reviewChoice;
-        if (!current || current.state !== 'open' || pick?.note !== current.note) return;
-        if (pick.value !== 'dismiss' && (!o.runId || !o.gate || DocsPrimary.isBusy(o))) return;
-        o.reviewChoice = null;
-        if (pick.value === 'dismiss') o.reviewPoint = null;
-        return ctx.onReviewNote(pick.value, current.index);
+      if (id.startsWith('version-')) {
+        const value = id.slice(8);
+        if (!current?.note.commit || !['before', 'after', 'compare'].includes(value)) return;
+        o.reviewMode = { value, commit: current.note.commit };
+        ctx.renderReview();
+        return $('#docs-review-step [aria-pressed="true"]')?.focus({ preventScroll: true });
       }
-      if (id.startsWith('pick-')) {
-        if (!current || current.state !== 'open') return;
-        o.reviewChoice = { note: current.note, value: id.slice(5) };
-      } else {
-        o.reviewPoint = id === 'notes' ? null : entries[Number(id.slice(6))]?.note;
-        o.reviewChoice = null;
-        o.finishedReading = false;
-        o.showNotes = true;
-        o.showChanges = false;
-        setDrawer(false);
-        $('#docs-section-pane').scrollTop = 0;
+      if (id === 'review-check' && current?.note.commit) {
+        const state = receipts(o);
+        const section = reviewSection(o, current, state);
+        const { mode } = reviewDocument(o, current, section);
+        if (!section || !mode || mode === 'before' || (outcome(section) && choices(o).length)) return;
+        o.readMarks[section.id] = state.stamp(section);
+        o.readTexts?.set(section.id, section.text);
+        remember(o, section.id);
+        return ctx.renderReview();
       }
+      if (id === 'review-keep' || id === 'review-send') {
+        if (current?.state !== 'open') return;
+        if (id === 'review-keep') return ctx.onReviewNote('dismiss', current.index);
+        const request = $('#docs-review-request')?.value.trim();
+        if (!request || !o.runId || !o.gate || DocsPrimary.isBusy(o)) return;
+        current.note.reviewRequest = request;
+        return ctx.onReviewNote('apply', current.index);
+      }
+      o.reviewPoint = id === 'notes' ? null : entries.find((e) => e.index === Number(id.slice(6)))?.note;
+      o.reviewMode = null;
+      o.finishedReading = false;
+      o.showNotes = true;
+      o.showChanges = false;
+      setDrawer(false);
+      $('#docs-section-pane').scrollTop = 0;
       ctx.renderReview();
-      if (id.startsWith('pick-')) $('#docs-review-step [aria-pressed="true"]')?.focus({ preventScroll: true });
     }
 
     function signedPreview(o, ready) {
@@ -703,7 +772,7 @@
         $('#docs-chat textarea')?.focus({ preventScroll: true });
         return;
       }
-      if (id === 'read-change' || id === 'notes' || id.startsWith('point-') || id.startsWith('pick-') || id === 'confirm-point') return reviewClick(o, id);
+      if (id === 'read-change' || id === 'notes' || id.startsWith('point-') || id.startsWith('version-') || id.startsWith('review-')) return reviewClick(o, id);
       if (id === 'compare') o.showChanges = !o.showChanges;
       if ((id === 'finish' || (id === 'mark' && list[at]?.pending)) && pending(o).length) {
         return showPendingAnswer(o);

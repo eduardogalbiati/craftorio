@@ -218,7 +218,7 @@
     }
 
     // ---- the answers ---------------------------------------------------------------------------------
-    const request = (n) => `Apply the review note on #${ctx.noteKey(n.anchor)}: ${n.text}`;
+    const request = (n) => `Apply the review note on #${ctx.noteKey(n.anchor)}: ${n.reviewRequest || n.text}`;
     // the subject docs:apply-request gives that request's commit (one rule, DocModel.requestSubject)
     const subjectOf = (n) => root.DocModel.requestSubject(request(n));
     const isOpen = (n) => root.DocsReview.open([n]).length > 0;
@@ -241,7 +241,7 @@
       const n = (o.pendingNotes || [])[0];
       if (!n) return null;
       return async () => {
-        const res = await ctx.send(o, { text: request(n), said: n.text, selection: selection(o, n), reviewed: true });
+        const res = await ctx.send(o, { text: request(n), said: n.reviewRequest || n.text, selection: selection(o, n), reviewed: true });
         answered(o, n, res);
         if (res?.ok === false && docs.open === o) ctx.editorError(res.error);
       };
