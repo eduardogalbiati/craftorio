@@ -255,6 +255,10 @@ function childrenCostHtml(r) {
   return ` <span class="muted small" title="${t('run_list.what_its_child_runs_cost_their')}">${t('run_list.childrencostusd_child_runs', { childrenCostUsd: fmtUsd(r.childrenCostUsd, r.childrenCostApprox) })}</span>`;
 }
 
+function runListPrice(r) {
+  return r.tokens && showsTokens() ? runPriceHtml(r.costUsd, r.costApprox, r.costUnknown, r.costPartial) : '';
+}
+
 function runListRow(r, pv) {
   const open = pv.expanded.has(r.runId);
   const task = String(r.task || '').trim();
@@ -271,7 +275,7 @@ function runListRow(r, pv) {
         <span class="pr-meta"><label>${t('run_list.started')}</label>${r.startedAt ? `<span data-testid="run-list-started"${typeof TimeZone !== 'undefined' ? ` title="${esc(TimeZone.titleOf(r.startedAt, TimeZone.current()))}"` : ''}>${esc(dateOf(r.startedAt))}</span>` : '—'}</span>
         <span class="pr-meta"><label>${t('run_list.duration')}</label>${fmtDur(dur)}</span>
         <span class="pr-meta"><label>${t('run_list.tokens')}</label>${fmtTok(r.tokens?.total)}</span>
-        <span class="pr-meta"><label>${t('run_list.cost')}</label><span data-testid="run-list-cost">${runCostText({ usd: r.costUsd, approx: r.costApprox, unknown: r.costUnknown, partial: r.costPartial, runTokens: r.tokens }, fmtUsd)}</span>${r.childrenCostUsd ? childrenCostHtml(r) : ''}</span>
+        <span class="pr-meta"><label>${t('run_list.cost')}</label><span data-testid="run-list-cost">${runCostText({ usd: r.costUsd, approx: r.costApprox, unknown: r.costUnknown, partial: r.costPartial, runTokens: r.tokens }, fmtUsd)}</span>${runListPrice(r)}${r.childrenCostUsd ? childrenCostHtml(r) : ''}</span>
         <span class="pr-chev" aria-hidden="true">${open ? '▾' : '▸'}</span>
         ${runProgressStrip(r)}
       </div>

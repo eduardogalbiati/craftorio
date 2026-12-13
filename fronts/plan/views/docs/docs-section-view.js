@@ -206,21 +206,19 @@
       hint.scrollIntoView?.({ block: 'nearest' });
     }
 
-    // The Plan's last step depends on its workflow. Only promise issue creation when it is part of this run.
-    const planFiles = (o) => o.doc === 'plan' && !!o.gate && !o.noIssueStep && !o.nothingToFile;
     function finalMessage(o) {
       if (o.doc === 'plan' && o.nothingToFile) return t('docs.plan_complete_detail');
-      if (o.doc === 'plan') return t(planFiles(o) ? 'docs.plan_check_issues' : ctx.projectRepo?.() ? 'docs.plan_no_filing' : 'docs.plan_local_sign');
+      if (o.doc === 'plan') return t(ctx.projectRepo?.() ? 'docs.plan_no_filing' : 'docs.plan_local_sign');
       return t('docs.read_explain', { next: t(o.doc === 'intent' ? 'docs.read_spec' : 'docs.read_plan') });
     }
 
     async function confirmReading(o, only) {
       if (pending(o).length) return showPendingAnswer(o);
       const p = DocsPrimary.primaryAction(o, docs.items);
-      if ((planFiles(o) && !o.signoffAccept) || reviewing(o) || !approving(p) || p.disabled || !receipts(o).complete || o.confirming) return;
+      if (reviewing(o) || !approving(p) || p.disabled || !receipts(o).complete || o.confirming) return;
       const stage = ctx.stage(o.doc);
       const nextDoc = DocsPrimary.NEXT_DOC[o.doc];
-      const planAction = planFiles(o) ? p.label : t(o.nothingToFile ? 'docs.plan_sign' : 'docs.plan_sign_continue');
+      const planAction = t(o.nothingToFile ? 'docs.plan_sign' : 'docs.plan_sign_continue');
       const action = o.doc === 'plan' ? planAction : only ? t('docs.read_only_approve', { stage }) : t('docs.read_continue', { stage, next: ctx.stage(nextDoc) });
       const body = only ? t('docs.read_only_explain', { stage }) : finalMessage(o);
       const gate = o.gate;
@@ -310,7 +308,7 @@
     function readableTemplate(o) {
       if (o.doc === 'plan') {
         const sections = DocsSections.split(o.data.source.markdown);
-        return sections.some((s) => s.id === 'order-of-work') && sections.some((s) => s.id === 'proof');
+        return sections.some((s) => s.id === 'order-of-work') && (signedPlan(o) || sections.some((s) => s.id === 'proof'));
       }
       return !legacySpec(o);
     }
@@ -589,15 +587,14 @@
     }
 
     function drawFinish(o, primary, finish, count, approve, notes, r) {
-      const preparing = planFiles(o) && !o.signoffAccept;
-      const canApprove = !preparing && approving(primary) && !primary.disabled && !reviewing(o);
+      const canApprove = approving(primary) && !primary.disabled && !reviewing(o);
       const needsReview = primary?.action === 'apply_recommended' && notes;
       const message = reviewing(o) && primary?.action !== 'review_again' ? t('docs.review_locked') : canApprove ? finalMessage(o)
         : needsReview ? t('docs.review_points', { count: r.majors.length }) + ' · ' + t('docs.read_review_needed')
-        : preparing ? t('docs.plan_preview_wait') : primary?.why || primary?.status || t('docs.read_review_wait');
+        : primary?.why || primary?.status || t('docs.read_review_wait');
       const proceed = canApprove ? approve : needsReview ? action('notes', esc(t('docs.read_review')), true) : '';
       finish.innerHTML = face('done') + '<strong>✓ ' + esc(count) + '</strong><h2 tabindex="-1">' + esc(t('docs.read_done')) + '</h2><p>' // i18n-ignore
-        + esc(message) + '</p>' + (canApprove && planFiles(o) ? ctx.planPreview(o) : '') + proceed // i18n-ignore
+        + esc(message) + '</p>' + proceed // i18n-ignore
         + action('revisit', '← ' + esc(t('docs.read_again')));
     }
 

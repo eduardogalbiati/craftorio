@@ -1187,8 +1187,9 @@ When('I choose {string} on the gate card', async ({ e2e }, name) => {
   // the card is the one in front of the owner: when the next gate follows at once (#166: the "New
   // dependency" gate, then "Developer check"), the first card is a new one, so the choice that was
   // clicked is gone when the card's own text changed or its choices are hidden
+  await card.getByRole('radio', { name, exact: true }).click();
   const before = await card.innerText();
-  await card.getByTestId('run-gate-choice').and(e2e.window.getByRole('button', { name, exact: true })).click();
+  await card.getByTestId('gate-confirm').click();
   // an answer against the gate's recommendation asks once (#213, confirmGateAnswer): its button repeats the choice
   const confirm = e2e.window.getByTestId('confirm-modal').getByRole('button', { name, exact: true });
   await expect(async () => {

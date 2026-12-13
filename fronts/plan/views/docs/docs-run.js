@@ -249,13 +249,13 @@
     function html(o) {
       const next = o?.handoff || o?.writeNext;
       if (next && !o.gate && g.DocsInterview?.waitingHtml) return { band: g.DocsInterview.waitingHtml('', false, next), clock: '', hint: '' };
-      const closing = closingPlan(o);
-      if (closing) return { band: closing, clock: '', hint: '' };
       const m = momentOf(o);
       shownId = m ? m.id : null;
       const args = { moment: m, usualMs: m && o.pastRuns ? usual(o.pastRuns, m.id) : null, doc: o?.doc };
       const preparing = ['intent', 'spec', 'plan'].includes(o?.doc) && !o.gate && !o.interview;
       const clock = m ? momentHtml({ ...args, usualMs: args.usualMs ?? TYPICAL_MS[m.id] }) : '';
+      const closing = closingPlan(o, m?.id === 'merging' ? clock : '');
+      if (closing) return { band: closing, clock, hint: '' };
       let band = bandHtml(args);
       const interim = preparing && !m && betweenSteps(o);
       if (interim && g.DocsInterview?.waitingHtml) band = g.DocsInterview.waitingHtml('', interim.reading, o.doc);
@@ -263,12 +263,12 @@
       if (preparing && m?.id === 'first-draft' && g.DocsInterview?.writingHtml) band = g.DocsInterview.writingHtml(null, { doc: o.doc }, clock);
       return { band, clock, hint: hintText(args) };
     }
-    function closingPlan(o) {
+    function closingPlan(o, clock) {
       if (o?.doc !== 'plan' || !o.noIssueStep || o.gate || !g.DocsInterview?.planSavingHtml) return '';
       const end = o.events?.findLast((/** @type {any} */ ev) => ENDED.has(ev.type));
       if (end) return '';
       const decision = o.events?.findLast((/** @type {any} */ ev) => ev.type === 'approval.resolved');
-      return o.runId && decision && isAccept(decision) ? g.DocsInterview.planSavingHtml() : '';
+      return o.runId && decision && isAccept(decision) ? g.DocsInterview.planSavingHtml(clock) : '';
     }
     function betweenSteps(o) {
       if (!o.runId && !o.creating) return null;

@@ -216,6 +216,12 @@ module.exports = {
   // #650/#774: a fresh project has no docs/work yet, so no item has an intent (it only reads the folder)
   'docs:intents': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   'docs:location': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
+  // #746: a plan approved with no run keeps the issues "Create issues" made by item in the workspace (no git, no run)
+  'docs:signoff-created': {
+    setup: project,
+    arg: ({ projectId }) => ({ projectId, item: 'contract-plan', runId: null, created: [{ number: 1, title: 'A contract issue' }], epic: null }),
+    invalid: { arg: { projectId: 'p', item: 'contract-plan', created: 'not a list' } },
+  },
   'env:check': { arg: null },
   'env:details': { arg: null },
   'findings:list': { arg: null },

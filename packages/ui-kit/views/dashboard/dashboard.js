@@ -234,16 +234,16 @@ function homeLast24Html(d) {
   </section>`;
 }
 
-// A new workspace: the three steps; the idea step only where the Inbox is shipped.
-const homeEmptyHtml = () => `<div class="empty-state home-empty" data-testid="home-empty">
-    <b>${t('dashboard.welcome_three_steps_to_your_first')}</b>
+// A new workspace: the idea step only where the Inbox is shipped.
+const homeEmptyHtml = (inbox = viewAvailable('inbox')) => `<div class="empty-state home-empty" data-testid="home-empty">
+    <b>${t(inbox ? 'dashboard.welcome_three_steps_to_your_first' : 'dashboard.welcome_two_steps')}</b>
     <p class="muted">${t('dashboard.home_shows_the_flow_from_an')}</p>
     <div class="home-steps">
       <div class="home-step"><b>${t('dashboard.n1_create_a_project')}</b><span class="muted small">${t('dashboard.the_repository_or_folder_the_agents')}</span>
         <button type="button" class="btn primary" data-testid="home-empty-create-project" data-home-act="project">${t('dashboard.create_a_project')}</button></div>
-      ${viewAvailable('inbox') ? `<div class="home-step"><b>${t('dashboard.n2_capture_a_first_idea')}</b><span class="muted small">${t('dashboard.a_line_in_the_inbox_is')}</span>
+      ${inbox ? `<div class="home-step"><b>${t('dashboard.n2_capture_a_first_idea')}</b><span class="muted small">${t('dashboard.a_line_in_the_inbox_is')}</span>
         <button type="button" class="btn" data-testid="home-empty-capture-idea" data-home-act="idea">${t('dashboard.capture_an_idea')}</button></div>` : ''}
-      <div class="home-step"><b>${t('dashboard.n3_run_a_workflow')}</b><span class="muted small">${t('dashboard.pick_a_workflow_and_a_task')}</span>
+      <div class="home-step"><b>${t(inbox ? 'dashboard.n3_run_a_workflow' : 'dashboard.n2_run_a_workflow')}</b><span class="muted small">${t('dashboard.pick_a_workflow_and_a_task')}</span>
         <button type="button" class="btn" data-testid="home-empty-run-workflow" data-home-act="run">${t('dashboard.run_a_workflow')}</button></div>
     </div>
   </div>`;

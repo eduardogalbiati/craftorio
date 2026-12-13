@@ -26,8 +26,15 @@
 // draws the page again; cancel(o) after a failed accept gives the preview back; replaces(o) says when the sign-off takes
 // the document's place (the gate, the creating state, the done state of the open run; not the record's on reopen);
 // the #369 request carries the plan's execution mode. The score's rule and words are DocModel's (scoreQuality).
-// Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), feedback(o, choice), click(el), filed(o), nothingToFile(o),
-// render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), request(o), resume(o) (#569
+// #746 signing the Plan only saves it: the gate shows no preview and its accept ("Approve the plan") keeps the choices
+// (docs:signoff-choose, stage none) and creates nothing; the approved plan then shows the preview under "These issues
+// will be created", its main button "Create issues" (createIssues(o): backlog:create-issue once per issue, the epic
+// first, each step with `parent` and a stable `key`; "Creating the issues…" counts them), the done state naming each
+// issue ("#n", or "L-n" in the local backlog) and kept in the approve's record (docs:signoff-created; a plan approved
+// with no run: kept by its item, "Put in stage N" places them). issueBody(o): each issue's body in the chosen language
+// (the step's number and text, `## Depends on` its earlier steps' issues, #381).
+// Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), click(el), createIssues(o), creates(o), filed(o), nothingToFile(o),
+// render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
 // ctx: { docs, render, error, showView, refresh?, repo?, later? } (refresh: the list read again once the issues were filed;
 // repo: the project's repository URL; later: "Leave it for later" closes the editor).
@@ -59,13 +66,15 @@
 
   // the numbered steps (`1. …`, top level) of `## Order of work` (the rule of record-docs-step.js orderSteps)
   function orderSteps(text) {
-    const lines = String(text ?? '').split('\n');
+    const lines = String(text ?? '').split(/\r?\n/);
     const at = lines.findIndex((l) => ORDER.includes(l.trim()));
     if (at < 0) return [];
     const out = [];
     for (let i = at + 1; i < lines.length && !/^#{1,2}\s/.test(lines[i]); i += 1) {
       const m = /^(\d+)[.)]\s+(.+?)\s*$/.exec(lines[i]);
-      if (m) out.push(m[2].replace(/\.$/, ''));
+      // Keep the first line for identity and skip rules. Continuations belong only to the issue body.
+      if (m) out.push({ lead: m[2].replace(/\.$/, ''), body: m[2] });
+      else if (out.length) out[out.length - 1].body += '\n' + lines[i];
     }
     return out;
   }
@@ -96,16 +105,16 @@
   function steps({ source, translation, title }) {
     const en = orderSteps(source);
     const pt = orderSteps(translation);
-    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, labels: DEFAULT_LABELS }];
+    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, labels: DEFAULT_LABELS }];
     const done = doneSteps(source);
     const named = (s) => (title ? `${title}: ${stepName(s)}` : stepName(s)); // i18n-ignore
-    return en.map((s, k) => {
+    return en.map(({ lead: s, body }, k) => {
       const ref = /#\d+\b/.exec(s);
       const finished = done.some((d) => d.n === k + 1 || (d.name && [s.toLowerCase(), stepName(s).toLowerCase()].includes(d.name)));
       let skip = null;
       if (ref) skip = t('docs.signoff_already', { ref: ref[0] });
       else if (finished) skip = t('docs.signoff_step_done');
-      return { titles: { en: named(s), 'pt-BR': named(pt[k] || s) }, labels: DEFAULT_LABELS, ...(skip ? { skip } : {}) };
+      return { titles: { en: named(s), 'pt-BR': named(pt[k]?.lead || s) }, texts: { en: body.trim(), 'pt-BR': (pt[k]?.body || body).trim() }, labels: DEFAULT_LABELS, ...(skip ? { skip } : {}) };
     });
   }
 
@@ -114,11 +123,29 @@
     const ref = item?.issue ? g.DocModel.issueRef(item.issue) : null;
     const list = epics || [];
     const found = [ref?.epic?.number, ref?.number].map(Number).filter(Boolean).map((n) => list.find((e) => Number(e.number) === n)).find(Boolean);
-    if (found) return { isNew: false, id: found.id || `#${found.number}`, number: Number(found.number), title: found.title, url: found.url };
+    if (found) return { isNew: false, id: found.id || `#${found.number}`, number: Number(found.number), title: found.title, url: found.url, ...(found.local ? { local: true } : {}) };
     return { isNew: true, title: item?.title || item?.item || '' };
   }
 
-  const epicRef = (e) => `#${e.number} · ${e.title}`; // i18n-ignore
+  // #746 an issue's number as the screen shows it: "L-<n>" for the local backlog's, "#<n>" for the platform's (#207)
+  const issueRef = (i) => g.RoadmapModel.issueLabel(i);
+  const epicRef = (e) => `${issueRef(e)} · ${e.title}`; // i18n-ignore
+
+  // #746 a created issue's body, in the issues' language: the plan's step (its number and text) and where it comes
+  // from; `dependsOn` (the issues of the steps it comes after, IssueLinks.planIssueLinks) as the `## Depends on`
+  // section the Roadmap reads (#381). A plan with no numbered steps: `n` null, the plan named only
+  // (the issues' language, not the interface's: no catalog key)
+  const BODY = {
+    en: { step: (n, plan) => `Step ${n} of the plan \`${plan}\`.`, from: (plan) => `From the plan \`${plan}\`.`, epic: (plan) => `Epic of the plan \`${plan}\`.` }, // i18n-ignore
+    'pt-BR': { step: (n, plan) => `Passo ${n} do plano \`${plan}\`.`, from: (plan) => `Do plano \`${plan}\`.`, epic: (plan) => `Épico do plano \`${plan}\`.` }, // i18n-ignore
+  };
+  function issueBody({ text, n, plan, language, dependsOn = [] }) {
+    const w = BODY[language] || BODY.en;
+    const body = [String(text || '').trim(), n ? w.step(n, plan) : w.from(plan)].filter(Boolean).join('\n\n');
+    const links = g.IssueLinks;
+    return links && dependsOn.length ? links.withIssueLinks(body, { dependsOn }) : body;
+  }
+  const epicBody = (plan, language) => (BODY[language] || BODY.en).epic(plan);
 
   // the roadmap's stage options: a new stage, the next open stage after the current one (when there is one), none
   function stageOptions(roadmap, stage) {
@@ -133,10 +160,10 @@
     return opts.map((o) => ({ ...o, on: o.id === stage }));
   }
 
-  // #566 one verb: "Approve the plan and create N issues" (the Roadmap is the next step, from the done state)
+  // #746 the preview comes after the plan's approve: its one verb is "Create issues" (the Roadmap is the next step,
+  // from the done state); nothing to create keeps "Approve the plan" (nothingToFile hides it)
   function acceptText(count) {
-    if (!count) return t('docs.signoff_accept');
-    return t('docs.signoff_accept_create', { count });
+    return t(count ? 'docs.signoff_create' : 'docs.signoff_accept');
   }
 
   // #376 the repository the issues go to, as "owner/name" (the platform adapters' parseRepoUrl in the page)
@@ -177,7 +204,7 @@
   function done({ created, epic, stage }, next = null) {
     const put = next ? t('docs.put_in_stage', { n: next }) : t('docs.signoff_put_on_roadmap');
     return {
-      rows: (created || []).map((c) => ({ ref: `#${c.number}`, title: c.title || '', url: c.url || '' })),
+      rows: (created || []).map((c) => ({ ref: issueRef(c), title: c.title || '', url: c.url || '' })),
       epicLabel: epic ? epicRef(epic) : '',
       epicUrl: epic?.url || '',
       where: stage ? t('docs.signoff_where', { n: stage.number }) : null,
@@ -263,57 +290,9 @@
 
   // ---- page part ---------------------------------------------------------------------------------
 
-  const labelsHtml = (labels) => labels.map((l) => `<span class="badge" data-testid="signoff-issue-label">${esc(l)}</span>`).join(''); // i18n-ignore
-
-  // #376 C5b: the review's score band over the heading (none without a score)
-  const scoreHtml = (score) => {
-    const b = scoreBand(score);
-    return b ? `<p class="docs-plan-signoff-score" data-testid="signoff-score" data-quality="${esc(quality(score))}">${esc(b.label)}</p>` : ''; // i18n-ignore
-  };
   const repoHtml = (repo) => (repo ? `<span class="mono muted small docs-plan-signoff-repo" data-testid="signoff-row-repo" title="${esc(repo)}">${esc(repo)}</span>` : ''); // i18n-ignore
   const stateHtml = (r, extra = '') => `<span class="small docs-plan-signoff-state${r.skipped ? ' muted' : ''}${extra}" data-testid="signoff-row-state">${esc(r.status)}</span>`; // i18n-ignore
 
-
-  // Stable across language changes and retries, including a response lost after the local write.
-  const stepKey = (item, n) => '<!-- craftorio:plan:' + encodeURIComponent(item) + ':step:' + n + ' -->'; // i18n-ignore
-  const localMatch = (backlog, key) => backlog?.issues?.find((issue) => issue.local && issue.body?.endsWith(key));
-  const localOnly = (b, projectId) => (b?.local === true || b?.local?.noRemote === true) && b.projectId === projectId && !b.repo && Array.isArray(b.issues);
-
-  // Keep continuation paragraphs (including acceptance checks) with their numbered step.
-  function localTasks(o, language, rows) {
-    const pt = language === 'pt-BR';
-    const md = (pt ? o.data.translation : o.data.source)?.markdown || '';
-    const parts = md.replace(/\r/g, '').split(/(?=^## )/m).slice(1);
-    const order = parts.find((part) => ORDER.includes(part.split('\n')[0].trim()));
-    const tasks = order?.split(/^\d+[.)]\s+/m).slice(1) || [];
-    if (!tasks.length || tasks.length !== rows.length) return [];
-    const context = parts.filter((part) => part !== order && !/^## (Progress|Progresso)\s*$/m.test(part));
-    return rows.map((r, i) => {
-      const key = stepKey(o.item, i + 1);
-      const file = 'docs/work/' + o.item + (pt ? '/plan.pt-BR.md' : '/plan.md'); // i18n-ignore
-      const ref = 'Plan · ' + (pt ? 'Ordem do trabalho' : 'Order of work') + ' · ' + (i + 1) + ' · `' + file + '`'; // i18n-ignore
-      const body = [ref, tasks[i].trim(), ...context.map((part) => part.trim()), key].join('\n\n');
-      return { ...r, body, key };
-    });
-  }
-
-  function localPreview(o, st, v, title) {
-    const tasks = localTasks(o, st.language, v.rows);
-    const rows = v.rows.map((row, i) => {
-      const issue = localMatch(st.backlog, stepKey(o.item, i + 1));
-      return issue ? { ...row, title: issue.title, status: 'L-' + issue.number, created: true } : row; // i18n-ignore
-    });
-    const done = rows.every((r) => r.skipped || r.created);
-    const view = issueList({ ...v, rows }, title, true, o.data, st.spec);
-    const caption = done ? t('docs.plan_local_done') : t('docs.plan_local_intro');
-    const hint = '<p role="status">' + esc(caption) + '</p>'; // i18n-ignore
-    if (done) return hint + view + (rows.some((r) => r.created)
-      ? '<button type="button" class="btn docs-issue-po" disabled>' + esc(t('docs.plan_po_next')) + '<small>' + esc(t('docs.plan_soon')) + '</small></button>' : ''); // i18n-ignore
-    const error = !tasks.length ? t('docs.plan_local_missing') : st.localError;
-    const label = st.localBusy ? t('docs.signoff_creating') : t('docs.plan_local_create');
-    return hint + view + (error ? '<p role="alert">' + esc(error) + '</p>' : '') // i18n-ignore
-      + '<button type="button" class="btn primary" data-docs-signoff-action="file-local"' + (st.localBusy || !tasks.length ? ' disabled' : '') + '>' + esc(label) + '</button>'; // i18n-ignore
-  }
 
   function requirementTexts(spec) {
     const texts = new Map();
@@ -361,7 +340,7 @@
   }
 
   // Shorten only the display title. Creation still uses the complete title, body and labels.
-  function issueList(v, title, local, data, spec) {
+  function issueList(v, title, epic, data, spec) {
     const texts = requirementTexts(spec);
     const { total, tasks } = issueFacts(data);
     const split = tasks.some((task) => task.count);
@@ -383,29 +362,14 @@
         ${r.skipped ? stateHtml(r) : codes.length ? `<span class="docs-issue-refs">${codes.map((code) => requirementHtml(code, texts)).join(', ')}</span>` : ''}
       </li>`;
     });
-    const destination = local ? title : v.epicLabel;
-    return `<section class="docs-issue-list" data-testid="signoff-preview">
-      <div class="docs-issue-group"><span class="muted small">${esc(t('docs.plan_epic'))}</span><b>${esc(destination)}</b>${repoHtml(v.repo)}
+    const destination = epic?.isNew ? epic.title : v.epicLabel;
+    return `<section class="docs-issue-list" data-testid="signoff-preview" aria-label="${esc(t('docs.signoff_title'))}">
+      <div class="docs-issue-group"><span class="muted small">${esc(t('docs.plan_epic'))}</span><b data-testid="signoff-epic" title="${esc(v.epicLabel)}">${esc(destination)}</b>${repoHtml(v.repo)}
         ${files ? `<small class="docs-issue-detail">${esc(files)}${split ? '' : ' · ' + esc(t('docs.plan_no_split'))}</small>` : ''}</div>
       <ol>${rows.join('')}</ol>
     </section>`;
   }
 
-  function previewHtml(v, score) {
-    return `
-      <section class="docs-plan-signoff" data-testid="signoff-preview" aria-label="${esc(t('docs.signoff_title'))}">
-        ${scoreHtml(score)}
-        <div class="docs-plan-signoff-head"><h2 class="docs-plan-signoff-heading">${esc(v.heading)}</h2></div>
-        <div class="row docs-plan-signoff-line"><span class="muted small">${t('docs.signoff_epic')}</span><b data-testid="signoff-epic" title="${esc(v.epicLabel)}">${esc(v.epicLabel)}</b></div>
-        <ol class="docs-plan-signoff-rows">${v.rows.map((r, k) => `
-          <li class="docs-plan-signoff-row${r.skipped ? ' skipped' : ''}"${r.skipped ? '' : ' data-testid="signoff-issue"'}>
-            <span class="mono muted small">${k + 1}</span><span class="docs-plan-signoff-title" data-testid="signoff-issue-title" title="${esc(r.title)}">${esc(r.title)}</span>
-            ${r.skipped ? '' : labelsHtml(r.labels)}${repoHtml(v.repo)}${stateHtml(r)}
-          </li>`).join('')}</ol>
-      </section>`; // i18n-ignore
-  }
-
-  // #376 between the accept and the done state: "Creating the issues…", its progress bar and each row's state
   function creatingHtml(v, repo) {
     return `
       <section class="docs-plan-signoff" data-testid="signoff-creating" aria-label="${esc(t('docs.signoff_title'))}" aria-busy="true">
@@ -426,7 +390,9 @@
     const v = done(record.result, next);
     const off = busy ? ' disabled' : '';
     const button = (a, testid, cls = 'btn sm') => `<button type="button" class="${cls}"${testid ? ` data-testid="${testid}"` : ''} data-docs-signoff-action="${a.id}"${off}>${esc(a.label)}</button>`; // i18n-ignore
-    const epic = v.epicLabel ? `<span data-testid="signoff-epic"><a href="${esc(v.epicUrl || '#')}" target="_blank" rel="noreferrer">${esc(v.epicLabel)}</a></span>` : ''; // i18n-ignore
+    // #746 a local epic (L-n) has no page: its name, not a link to nowhere
+    const epicName = v.epicUrl ? `<a href="${esc(v.epicUrl)}" target="_blank" rel="noreferrer">${esc(v.epicLabel)}</a>` : esc(v.epicLabel); // i18n-ignore
+    const epic = v.epicLabel ? `<span data-testid="signoff-epic">${epicName}</span>` : ''; // i18n-ignore
     const place = v.action.id === 'put-on-roadmap'
       ? `${button({ id: 'later', label: t('docs.roadmap_later') }, 'docs-roadmap-later', 'btn ghost')}${button(v.action, 'docs-put-in-stage', 'btn primary')}`
       : button(v.action); // i18n-ignore
@@ -451,28 +417,24 @@
     // #376 Português for a pt-BR interface unless the settings name the issues' language;
     // #420 the repository's language (ctx.repoLanguage: the project's manifest.language) first
     const issuesLanguage = () => defaultLanguage(g.I18n?.getLanguage?.(), typeof state !== 'undefined' ? state.settings : null, ctx.repoLanguage?.()); // app.js's state
-    // #366 the edit gate signs off too (it opens after the review)
-    const isPlanGate = (o) => o?.doc === 'plan' && !!o.gate && !g.DocsPrimary.yesNoGate(o.gate);
     // #369 an accepted plan with no run on it whose issues are still to create (opened from its card): its sign-off
-    // in front, the issues, epic and stage it would file (the editor's primary action creates them)
+    // in front, the issues and epic it would create (the editor's primary action, "Create issues", creates them)
+    // #746 the only preview: the plan's gate no longer shows one (approving only saves the plan)
     function toCreate(o) {
       if (o?.doc !== 'plan' || o.gate || o.runId || o.starting || !g.DocModel.isAcceptedStatus('plan', o.data?.status)) return false;
       const it = docs.items.find((i) => i.item === o.item);
       return !!it && !(it.issues || []).length && !g.DocsPrimary.atLastStage(o, docs.items);
     }
-    // A local/custom workflow may end at sign-off. An older run without a step list keeps the standard preview.
-    function withoutFiling(o) {
-      const steps = o.events?.find((event) => event.type === 'workflow.started')?.steps;
-      return Array.isArray(steps) && steps.length > 0 && steps.every((step) => step.id && step.id !== 'file_issues');
-    }
-    const shown = (o) => !o.noIssueStep && (isPlanGate(o) || toCreate(o));
+    const shown = toCreate;
 
     // the latest sign-off of an accepted plan with no run on it (after a restart too): its done state
     // #568 and the Roadmap, whose stages name the one the issues would go to
+    // #746 a record with no result yet (the approve's choices): its run keeps the issues created here (recordPlanIssues)
     function readRecord(mine) {
       const roadmap = api.getRoadmap?.(docs.projectId).catch(() => null);
       api.planSignoff(docs.projectId, mine.item, null).then(async (rec) => {
-        if (s !== mine || !rec?.result) return;
+        if (s !== mine || !rec) return;
+        if (!rec.result) { mine.recordRun = rec.runId || null; return; }
         mine.record = rec;
         mine.runId = rec.runId || null;
         mine.roadmap = mine.roadmap || (await roadmap) || null;
@@ -488,13 +450,12 @@
     const titleOf = (o) => docs.items.find((i) => i.item === o.item)?.title || o.title || o.item;
 
     function load(o) {
-      s = { localView: !o.runId && !ctx.repo?.() ? docs.open : null, item: o.item, openRun: o.runId || null, runId: null, language: issuesLanguage(), stage: 'none' /* #566 the Roadmap is its own step, after the issues */, epic: null, epics: [], roadmap: null, record: null, ready: false, preview: true };
+      s = { item: o.item, openRun: o.runId || null, runId: null, language: issuesLanguage(), stage: 'none' /* #566 the Roadmap is its own step, after the issues */, epic: null, epics: [], roadmap: null, record: null, ready: false, preview: true };
       const mine = s;
-      const it = { item: o.item, title: titleOf(o) };
+      const it = { ...docs.items.find((i) => i.item === o.item), item: o.item, title: titleOf(o) };
       if (!o.runId) readRecord(mine); // #369 no run on it: a sign-off already done still shows its done state
       Promise.all([api.getBacklog(docs.projectId).catch(() => null), api.getRoadmap(docs.projectId).catch(() => null)]).then(([b, r]) => {
         if (s !== mine) return;
-        s.backlog = b;
         s.epics = b?.epics || [];
         s.roadmap = r || { state: 'planned', stages: [] };
         s.epic = suggestEpic({ item: it, epics: s.epics });
@@ -510,13 +471,14 @@
     // once the gate is answered (docs.js clears o.gate, so the preview's own rule no longer holds)
     // (review of #376) the poll gave up (the run ended without the issues, or 10 minutes passed): no longer creating
     // #569 the run waiting at issues_blocked (nothing could be created) is not creating: its gate says why
-    const creatingNow = (o) => !!(s?.runId && s.item === o?.item && !s.record?.result && !s.stopped && s.record?.live !== false && (!o.runId || s.runId === o.runId)
+    // #746 or "Create issues" on its way (s.making)
+    const creatingNow = (o) => !!(s?.making && s.item === o?.item) || !!(s?.runId && s.item === o?.item && !s.record?.result && !s.stopped && s.record?.live !== false && (!o.runId || s.runId === o.runId)
       && o?.gate?.step_id !== 'issues_blocked');
     function stateOf(o) {
       if (!o || o.doc !== 'plan') return null;
       const run = o.runId || null;
       // #369 the plan's data read since (its status): the preview of a plan to create replaces the record-only state
-      const kept = s?.item === o.item && (!s.localView || s.localView === docs.open) && (s.openRun === run || (!run && s.record)) && (s.preview === shown(o) || !!s.record?.result);
+      const kept = s?.item === o.item && (s.openRun === run || (!run && s.record)) && (s.preview === shown(o) || !!s.record?.result);
       if (!kept && !creatingNow(o)) {
         if (shown(o)) load(o);
         else if (!run) loadRecord(o);
@@ -536,7 +498,8 @@
       const st = stateOf(o);
       if (st?.record?.result) return doneHtml(st.record, st.busy, roadmapStage(o));
       if (st && creatingNow(o)) { // #376 accepted, the issues on their way: never an empty area
-        const v = creating({ issues: issuesOf(o), language: st.language, created: st.record?.filed?.length || 0 });
+        const made = st.making ? st.making.created : st.record?.filed?.length; // #746 created here, one call each
+        const v = creating({ issues: issuesOf(o), language: st.language, created: made || 0 });
         return creatingHtml(v, repoName(ctx.repo?.()));
       }
       if (o.showPlanIssues && st && !st.specRequested && api.readDoc) {
@@ -549,10 +512,13 @@
       }
       const v = current(o);
       if (!v) return '';
-      if (!o.showPlanIssues) return previewHtml(v, o.score);
-      if (!ctx.repo?.()) return localOnly(st.backlog, docs.projectId) ? localPreview(o, st, v, titleOf(o)) : '<p role="alert">' + esc(t('docs.plan_local_unknown')) + '</p>'; // i18n-ignore
-      return issueList({ ...v, epicLabel: st.epic?.isNew ? st.epic.title : v.epicLabel }, titleOf(o), false, o.data, st.spec)
-        + '<button type="button" class="btn primary" data-docs-primary="issues">' + esc(t('docs.plan_ask_po')) + '</button>'; // i18n-ignore
+      const failed = st.failed != null ? failedHtml(st.failed) : '';
+      const local = !ctx.repo?.() && !v.repo;
+      const destination = local ? '<p data-testid="signoff-local">' + esc(t('docs.plan_local_intro')) + '</p>' : ''; // i18n-ignore
+      const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec);
+      // The standard editor already has its own primary action in the next step bar.
+      if (!o.showPlanIssues) return failed + destination + preview;
+      return failed + destination + preview + (v.count ? '<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">' + esc(t('docs.signoff_create')) + '</button>' : ''); // i18n-ignore
     }
 
     // the record read again until file_issues filed the issues (or failed placing them); stops when the run
@@ -568,6 +534,9 @@
         try { mine.record = await api.planSignoff(docs.projectId, mine.item, mine.runId); } catch { /* read again */ }
         if (s !== mine) return;
         if (mine.record?.result) {
+          // #746 the Roadmap names the stage "Put in stage N" offers (a state followed from a gate never read it)
+          if (!mine.roadmap) mine.roadmap = (await Promise.resolve().then(() => api.getRoadmap?.(docs.projectId)).catch(() => null)) || null;
+          if (s !== mine) return;
           ctx.render();
           ctx.refresh?.(); // the list reads the filed issues (docs:list), the card stops offering to create them
         } else if (mine.record?.live !== false) poll(tries + 1);
@@ -575,23 +544,79 @@
       }, POLL_MS);
     }
 
-    // before the accept: the choices kept in the run's folder, the issues' language for the filer
+    // before the plan's accept: the choices kept in the run's folder (its record, which keeps the issues "Create issues"
+    // makes afterwards). #746 the accept only saves the plan: no preview, no poll, the Roadmap left for later
     async function choose(o) {
-      const st = stateOf(o);
-      if (!st?.ready || !o.runId) return null;
-      const epic = st.epic?.isNew === false ? { id: st.epic.id } : { title: st.epic?.title || titleOf(o) };
+      if (o?.doc !== 'plan' || !o.runId) return null;
+      const language = issuesLanguage();
       const execution = executionMode({ source: o.data?.source?.markdown, translation: o.data?.translation?.markdown }); // #376
-      const count = current(o)?.count || 0; // read before: the sign-off is the preview until the accept
-      await api.choosePlanSignoff(o.runId, { epic, stage: st.stage, language: st.language, execution });
-      st.runId = o.runId;
-      st.stopped = !count; // (review of #376) nothing to create: no "Creating the issues… 0 of 0"
-      if (count) poll();
-      return st.language;
+      await api.choosePlanSignoff(o.runId, { epic: { title: titleOf(o) }, stage: 'none', language, execution });
+      return language;
+    }
+
+    // #746 "Create issues": the preview's issues through backlog:create-issue, one call each: the epic first (the
+    // `epic` label, no parent) unless the item has one, then each step with the epic as `parent`; a stable `key` per
+    // call (`<item>/epic`, `<item>/<step>`) so a second try never duplicates. "Creating the issues…" counts them; the
+    // done state follows, off the Roadmap, kept in the approve's record (docs:signoff-created) when there is one
+    const keyOf = (o, part) => `${o.item}/${part}`; // i18n-ignore
+    // the issue the channel answers (`created`), else the one the answered Backlog holds with that key or title
+    const issueOf = (b, key, title) => b?.created || (b?.issues || []).find((i) => i.key === key) || (b?.issues || []).filter((i) => i.title === title).pop() || null;
+    const briefOf = (i) => (i ? { number: i.number, title: i.title, url: i.url || null, ...(i.local ? { local: true } : {}) } : null);
+    // the issues of the earlier steps step `k` comes after ("after step 1", IssueLinks.planIssueLinks; -1 stands for it)
+    const dependsOn = (texts, numbers, k) => {
+      const links = g.IssueLinks?.planIssueLinks?.(texts.slice(0, k + 1), [...numbers.slice(0, k), -1]);
+      return links?.[-1]?.dependsOn || [];
+    };
+    async function createIssues(o) {
+      const st = stateOf(o);
+      const v = current(o);
+      if (!st || st.making || st.record?.result || !v?.count) return;
+      const all = issuesOf(o);
+      const numbered = all.length > 1 || !!all[0]?.texts?.en; // a plan with no numbered steps files one issue named after it
+      const texts = all.map((x) => x.texts?.en || '');
+      const rows = v.rows.map((r, k) => ({ ...r, k, key: keyOf(o, k + 1), text: all[k]?.texts?.[st.language] || texts[k] })).filter((r) => !r.skipped);
+      const plan = o.data?.source?.file || `${o.item}/plan.md`; // i18n-ignore
+      st.making = { created: 0 };
+      st.failed = null;
+      ctx.render();
+      try {
+        let epic = st.epic?.isNew === false ? briefOf(st.epic) : null;
+        if (!epic) {
+          const title = st.epic?.title || titleOf(o);
+          const key = keyOf(o, 'epic');
+          epic = briefOf(issueOf(await api.createBacklogIssue(docs.projectId, title, epicBody(plan, st.language), ['epic'], null, null, key), key, title)); // i18n-ignore
+        }
+        const created = [];
+        const numbers = all.map(() => 0);
+        for (const r of rows) {
+          const body = issueBody({ text: r.text, n: numbered ? r.k + 1 : null, plan, language: st.language, dependsOn: dependsOn(texts, numbers, r.k) });
+          const b = await api.createBacklogIssue(docs.projectId, r.title, body, r.labels, epic?.number ?? null, null, r.key);
+          const made = briefOf(issueOf(b, r.key, r.title)) || { number: null, title: r.title };
+          created.push(made);
+          numbers[r.k] = Number(made.number) || 0;
+          if (s !== st) return;
+          st.making.created = created.length;
+          ctx.render();
+        }
+        const result = { created, epic, stage: null };
+        const runId = st.recordRun || null;
+        // kept in the approve's run record, else by item (a plan approved with no run): the card stops offering them
+        // a failed or missing record keeps the done state on screen (the list reads the backlog's issues anyway)
+        const kept = await Promise.resolve().then(() => api.recordPlanIssues(docs.projectId, o.item, runId, created, epic)).catch(() => null);
+        st.record = kept?.result ? kept : { runId, result };
+        st.runId = runId; // the Roadmap step's "Put in stage N" (docs:place-issues) places the record's issues
+      } catch (e) { st.failed = errMsg(e) || ''; } // shown by html (failedHtml); "Create issues" stays to try again
+      st.making = null;
+      ctx.render();
+      if (st.record?.result) ctx.refresh?.(); // Keep the retry action available after a partial failure.
     }
 
     // #569 "Try again" at issues_blocked: the issues are on their way again, the record read again
+    // #746 the accept no longer keeps the run (choose only saves): the gate's run is the one to follow
     function resume(o) {
-      if (!s || s.item !== o?.item || s.runId !== o?.runId || s.record?.result) return;
+      if (!s || s.item !== o?.item || !o?.runId || (s.runId && s.runId !== o.runId) || s.record?.result) return;
+      s.runId = o.runId;
+      s.openRun = o.runId; // stateOf keeps this state for the run's plan: its done state once the record has the issues
       s.stopped = false;
       poll();
     }
@@ -620,102 +645,37 @@
 
     // #376 frame C5b: the sign-off (preview, creating, done) into its box, the document's body hidden while it replaces it
     function render(o, textLeft, kept, inline = false) {
-      const out = inline || (o.noIssueStep && o.runId) ? '' : html(o);
+      const out = inline ? '' : html(o);
       const box = $('#docs-signoff-box');
       if (box) { box.innerHTML = out; box.hidden = !out; }
       const body = $('#docs-editor-body');
       if (body) body.hidden = !!out && replaces(o, textLeft, kept);
     }
 
-    // the accept's feedback to the run: the issues' language resolved for this project (write-doc's file_issues reads it)
-    const feedback = (o, choice) => (choice === 'accept' && s?.runId && s.runId === o?.runId ? `issues_language: ${s.language}` : ''); // i18n-ignore
-
     // Open the Roadmap; Put on the roadmap (issues left out); Try again (a failed placement); #568 Leave it for later
     // (ctx.later: the editor closes, nothing placed; the same button when the plan is opened again)
+    // #746 issues created with no run on the plan: docs:place-issues places the record kept by its item
     async function act(id) {
       if (id === 'open-roadmap') return ctx.showView('roadmap');
       if (id === 'later') return ctx.later?.();
       const mine = s;
-      if (!['put-on-roadmap', 'retry'].includes(id) || !mine?.runId || mine.busy) return undefined;
+      if (!['put-on-roadmap', 'retry'].includes(id) || !mine || (!mine.runId && id === 'retry') || mine.busy) return undefined;
       mine.busy = true;
       ctx.render();
       try {
-        mine.record = await api.placePlanOnRoadmap(docs.projectId, mine.runId);
+        // a run's record by its run; a plan approved with no run by its item
+        mine.record = mine.runId ? await api.placePlanOnRoadmap(docs.projectId, mine.runId) : await api.placePlanOnRoadmap(docs.projectId, null, mine.item);
         ctx.refresh?.(); // the card's Roadmap place
       } catch (e) { ctx.error(errMsg(e)); }
       mine.busy = false;
       return ctx.render();
     }
 
-    // #369 with no run to answer (an accepted plan opened from its card), the Product Owner's request that files what
-    // the preview shows: its issues, their language, their epic and the roadmap stage chosen there; '' when there is
-    // nothing to ask (every step already names an issue or is done, or another document opened meanwhile); null when
-    // the document is not such a plan. Clicked before the preview loaded (epics and roadmap unread), it asks nothing:
-    // the user files what the preview shows once it is there, never the spec's request nor an unseen epic
-    function request(o) {
-      if (!toCreate(o)) return null;
-      const st = stateOf(o);
-      const v = current(o);
-      if (!v?.count || st.record?.result) return '';
-      const file = o.data?.source?.file ? ` ${o.data.source.file}` : '';
-      const issues = v.rows.filter((r) => !r.skipped).map((r, k) => `${k + 1}. ${r.title} (labels: ${r.labels.join(', ')})`).join('\n');
-      const epic = st.epic?.isNew === false ? `the existing epic ${epicRef(st.epic)}` : `a new epic named "${st.epic?.title || titleOf(o)}"`;
-      const language = st.language === 'pt-BR' ? 'Portuguese (Brazil)' : 'English';
-      const where = { new: 'put them in a new stage at the end of the Roadmap', next: 'put them in the next open stage of the Roadmap', none: 'do not put them on the roadmap now' }[st.stage] || '';
-      // (review of #376) the execution mode the plan recommends, as the gate's accept sends it
-      const execution = executionMode({ source: o.data?.source?.markdown, translation: o.data?.translation?.markdown });
-      const how = execution === 'together' ? 'one roadmap item holding all the issues (one PR for all)' : 'one roadmap item per issue';
-      return [
-        `Create the issues of the accepted plan${file}, one per step still to do, under ${epic}:`,
-        issues,
-        `Write them in ${language} (issues_language: ${st.language}).`,
-        `Roadmap (stage: ${st.stage}): ${where}.`,
-        `Execution (execution: ${execution}): ${how}.`,
-      ].join('\n');
-    }
-
-
-    async function createLocal(o) {
-      const mine = s;
-      const id = docs.projectId;
-      if (!o?.showPlanIssues || !toCreate(o) || ctx.repo?.() || mine.localBusy) return;
-      const tasks = localTasks(o, mine.language, current(o)?.rows || []);
-      const valid = () => s === mine && docs.open === o && docs.projectId === id && toCreate(o) && !ctx.repo?.();
-      const write = async () => {
-        for (const task of tasks) {
-          if (task.skipped) continue;
-          const b = await api.getBacklog(id);
-          const project = (await api.listProjects()).find((p) => p.id === id);
-          if (!project || project.repo || !localOnly(b, id) || !valid()) throw Error();
-          mine.backlog = b;
-          if (localMatch(b, task.key)) continue;
-          mine.backlog = await api.createBacklogIssue(id, task.title, task.body, task.labels);
-          if (!localMatch(mine.backlog, task.key)) throw Error();
-          if (valid()) ctx.render();
-        }
-      };
-      mine.localBusy = true;
-      mine.localError = '';
-      ctx.render();
-      try {
-        const locks = g.navigator?.locks;
-        if (locks) await locks.request('plan-local:' + id + ':' + o.item, write);
-        else await write();
-      } catch {
-        mine.localError = t('docs.plan_local_retry');
-      } finally {
-        mine.localBusy = false;
-        if (s === mine) ctx.render();
-      }
-    }
-
-    // a click of the sign-off; true when it was one
     function click(el) {
       if (!s) return false;
       const action = el('[data-docs-signoff-action]');
       if (!action) return false;
-      if (action.dataset.docsSignoffAction === 'file-local') createLocal(docs.open);
-      else act(action.dataset.docsSignoffAction);
+      act(action.dataset.docsSignoffAction);
       return true;
     }
 
@@ -730,20 +690,19 @@
     const nothingToFile = (o) => { const v = current(o); return !!v && !v.count; };
 
     return {
-      withoutFiling,
       acceptLabel: (o) => current(o)?.acceptLabel || null,
       cancel,
       choose,
       click,
+      createIssues,
       creatingNow,
-      feedback,
+      creates: toCreate,
       filed,
       html,
       nothingToFile,
       offRoadmap,
       render,
       replaces,
-      request,
       resume,
     };
   }
@@ -755,6 +714,7 @@
     done,
     executionMode,
     failedHtml,
+    issueBody,
     preview,
     repoName,
     scoreBand,

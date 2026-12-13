@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
-const { LOAD_TIMEOUT: SCREEN_TIMEOUT, openStartPanel, runAction, runScreenStatus, runTab } = require('../../../../features/support/run-screen');
+const { LOAD_TIMEOUT: SCREEN_TIMEOUT, openRunPanel, openStartPanel, runAction, runScreenStatus, runTab } = require('../../../../features/support/run-screen');
 const { fileOf } = require('../../../../features/support/workflows');
 const { fitToBaseline } = require('../../../../features/support/baseline-size');
 
@@ -85,8 +85,12 @@ Then('the run slots show {int} working and {int} waiting', async ({ e2e }, worki
 
 Then('the gate card shows its summary and its buttons', async ({ e2e }) => {
   const card = e2e.window.getByTestId('run-gate').first();
-  await expect(card).toContainText('Approval required');
-  await expect(card).toContainText('step:');
+  await expect(card.getByText('Approval required', { exact: true })).toBeVisible();
+  await expect(card.getByTestId('gate-what')).toBeVisible();
+  await expect(card.getByTestId('gate-what')).toHaveText(/\S/);
+  await expect(card).toContainText(/step:\s*[\w.-]+/); // kept in the markup for the Oracle context
+  await expect(card.locator('.run-oracle-column')).toHaveCount(1);
+  await expect(card.locator('.run-oracle-mark')).toHaveCount(0);
   const buttons = card.getByTestId('run-gate-choice');
   await expect(buttons.first()).toBeEnabled();
   expect(await buttons.count()).toBeGreaterThanOrEqual(2);
@@ -163,7 +167,13 @@ Then('the gate card has one {string} button, its Details collapsed and no ✖ or
 Then('the gate card looks like the baseline {string}', async ({ e2e }, name) => {
   const card = shapedGate(e2e.window);
   await expect(card).toBeVisible({ timeout: GATE_TIMEOUT });
+  // Keep the app's width. Give the scrollable gate enough height for all its options,
+  // so a locator screenshot cannot include the run id and tabs below the clipped card.
+  const page = e2e.window;
+  const width = await page.evaluate(() => window.innerWidth);
+  await page.setViewportSize({ width, height: 1600 });
   await fitToBaseline(card, name);
+  await expect(card).toBeInViewport({ ratio: 0.99 });
   await expect(card).toHaveScreenshot(name);
 });
 
@@ -171,6 +181,7 @@ Then('the gate card looks like the baseline {string}', async ({ e2e }, name) => 
 // (data-testid run-inputs-more), opened here when the pill is not among the three
 Then('the run shows the pill {string}', async ({ e2e }, text) => {
   const page = e2e.window;
+  await openRunPanel(page, 'Summary');
   const pill = page.getByTestId('input-pill').filter({ hasText: text }).filter({ visible: true }).first();
   const more = page.getByTestId('run-inputs-more').filter({ visible: true }).first();
   await expect(pill.or(more).first()).toBeVisible({ timeout: 30000 });
@@ -234,11 +245,13 @@ When('I open the run from Analytics', async ({ e2e }) => {
 // #412: no cost KPI in the header any more: the Run screen marks the estimated part on the cost of
 // the session it belongs to (data-testid session-cost, the same "estimated" badge)
 Then('the run\'s total cost is marked as estimated', async ({ e2e }) => {
+  await openRunPanel(e2e.window, 'Summary');
   const costs = e2e.window.getByTestId('session-cost').filter({ visible: true });
   await expect(costs.filter({ hasText: /estimated/i }).first()).toBeVisible({ timeout: 30000 });
 });
 
 Then('the run\'s {string} session shows {string}', async ({ e2e }, agent, text) => {
+  await openRunPanel(e2e.window, 'Sessions');
   const card = e2e.window.getByTestId('run-session-card').filter({ hasText: new RegExp(agent, 'i') }).first();
   await expect(card).toContainText(text, { timeout: 30000 });
 });
@@ -692,6 +705,8 @@ When('I open the run {string} in Analytics from the list', async ({ e2e }, fragm
 
 // the Run screen's steps list: each step's lines (its readable name, then its agent or kind)
 const stepLines = async (page) => {
+  const steps = page.getByTestId('run-progress-row').getByRole('button', { name: 'Steps', exact: true });
+  if (await steps.getAttribute('aria-expanded') !== 'true') await steps.click();
   const box = visibleTestId(page, 'run-steps');
   await expect(box.getByRole('listitem').first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   return box.getByRole('listitem').filter({ visible: true }).evaluateAll((els) => els.map((el) => el.innerText.split('\n').map((l) => l.trim()).filter(Boolean)));
@@ -802,6 +817,7 @@ Given('the demo project has a finished AI Development run {string} that reached 
 });
 
 Then('the run shows a {string} pill', async ({ e2e }, text) => {
+  await openRunPanel(e2e.window, 'Summary');
   const pill = visibleTestId(e2e.window, 'run-tested-pill');
   await expect(pill).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(pill).toContainText(text);
@@ -810,6 +826,7 @@ Then('the run shows a {string} pill', async ({ e2e }, text) => {
 // checked once the Run screen has drawn the run's suite card (the run is loaded)
 Then('the run shows no {string} pill', async ({ e2e }, text) => {
   const page = e2e.window;
+  await openRunPanel(page, 'Summary');
   await expect(page.getByTestId('run-suite-card').filter({ visible: true }).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(page.getByTestId('run-tested-pill').filter({ visible: true })).toHaveCount(0);
   await expect(page.getByText(text, { exact: true }).filter({ visible: true })).toHaveCount(0);
@@ -940,6 +957,7 @@ Then('the terminal shows {string}', async ({ e2e }, text) => {
 });
 
 When('I select the run\'s {string} session', async ({ e2e }, agent) => {
+  await openRunPanel(e2e.window, /^(Sessions|Sessões)$/);
   const card = e2e.window.locator(`[data-testid="run-session-card"][data-agent="${agent}"]`).filter({ visible: true }).first();
   await expect(card).toBeVisible({ timeout: LOAD_TIMEOUT });
   await card.click();

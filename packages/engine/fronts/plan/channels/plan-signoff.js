@@ -18,6 +18,12 @@
 //   the issues: the screen reads why from that run's events), null when none;
 // - docs:place-issues { projectId, runId } → after a failure, the placement again ("Try again": the epic once, the
 //   chosen stage); else "Put on the roadmap" for issues left out: a new stage, the record kept.
+// - #746 signing the Plan only saves it (write-doc no longer reaches file_issues; the accept still keeps its choices
+//   here): the Documents screen creates the issues itself (backlog:create-issue, the epic then each step with
+//   `parent` and `key`) and docs:signoff-created { projectId, item, runId, created, epic } keeps them as the record's
+//   result, off the Roadmap (stage null; once only). The file_issues end above stays for the runs already past it.
+//   A plan approved with no run (runId null): the record is kept by item in the workspace (domains/plan-signoff.js
+//   writeKept) and docs:place-issues { projectId, runId: null, item } puts its issues in a new stage.
 // Simulation (CRAFTORIO_SIMULATION_ONLY or a mock run): no platform call; the mock filer's issue and the epic get
 // simulated numbers after the project's highest known one (Backlog and Roadmap), so the screens show them.
 const fs = require('fs');
@@ -35,14 +41,15 @@ const { clientError } = require('@craftorio/engine/service/common');
 const { repositoryLanguage } = require('@craftorio/engine/domains/project/project-manifest');
 const schemas = require('@craftorio/engine/service/schemas');
 
-const { args, nullable, OBJECT, PROJECT_ID, RUN_ID, shape, text } = schemas;
+const { args, listOf, nullable, OBJECT, PROJECT_ID, RUN_ID, shape, text } = schemas;
 
 const FILE = 'plan-signoff.json';
 const SIMULATED_REPO = 'https://github.com/simulated/repository';
 const CHOICES = shape({ epic: OBJECT, stage: text(10), language: nullable(text(20)), execution: nullable(text(10)) }, ['epic', 'stage']);
 const executionOf = (choices) => choices?.execution || 'together'; // #376 an older record has none: #331's one item for all
 
-const brief = (issues) => (issues || []).map(({ number, url, title }) => ({ number, url, title }));
+// #746 a local issue (L-<n>) keeps `local: true`: the done state and the roadmap name it "L-<n>" (the domain's refOf)
+const brief = (issues) => (issues || []).map(signoff.refOf);
 
 module.exports = (ctx) => {
   const runDir = (runId) => runFiles.runDir(ctx, runId);
@@ -62,7 +69,7 @@ module.exports = (ctx) => {
   // the item's latest placed record (run ids start with their time): the done state outlives the session; a newer
   // record with no result (chosen, never filed) is skipped, the screen shows nothing for it
   const latestOf = (projectId, item) => {
-    const found = (any) => signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: [item], any }).get(item) || null;
+    const found = (any) => signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: [item], any, keptDir: ctx.ws.backlog }).get(item) || null;
     const placed = found(false);
     if (placed) return placed;
     const unfiled = found(true);
@@ -166,13 +173,44 @@ module.exports = (ctx) => {
         return record && { ...record, live: !!ctx.active?.get?.(runId) };
       },
     },
+    // #746 the issues the Documents screen created after the sign-off (backlog:create-issue, one call each), kept in the
+    // run's record as a filed result off the Roadmap: its done state, the card's issues and docs:place-issues read it
+    {
+      channel: 'docs:signoff-created',
+      method: 'recordPlanIssues',
+      params: ['projectId', 'item', 'runId', 'created', 'epic'],
+      schema: {
+        params: args({ projectId: PROJECT_ID, item: text(100), runId: nullable(RUN_ID), created: listOf(OBJECT), epic: nullable(OBJECT) }, ['projectId', 'item', 'created']),
+        result: OBJECT,
+      },
+      fn: async ({ projectId, item, runId, created, epic }) => {
+        if (runId) await pending.get(runId);
+        const fresh = { projectId, item, runId: runId || null, choices: { epic: epic ? { title: epic.title } : {}, stage: 'none', language: null, execution: 'together' } };
+        // no run (a plan approved without one): the record kept by item in the workspace (domains/plan-signoff.js writeKept)
+        const record = (runId ? read(runId) : signoff.readKept(ctx.ws.backlog, projectId)[item]) || fresh;
+        if (record.projectId && record.projectId !== projectId) throw clientError('The run belongs to another project.');
+        if (record.result) return record; // created once: the screen's retry keeps what is there
+        const { error, ...kept } = record;
+        const filed = brief(created).filter((i) => Number(i.number));
+        const epicOf = epic && Number(epic.number) ? brief([epic])[0] : null;
+        const out = { ...kept, projectId, item, filed, result: { created: filed, epic: epicOf, stage: null } };
+        return runId ? write(runId, out) : signoff.writeKept(ctx.ws.backlog, projectId, out);
+      },
+    },
     // "Try again" after a failed placement; "Put on the roadmap": the issues left out at sign-off go into a new stage
     {
       channel: 'docs:place-issues',
       method: 'placePlanOnRoadmap',
-      params: ['projectId', 'runId'],
-      schema: { params: args({ projectId: PROJECT_ID, runId: RUN_ID }, ['projectId', 'runId']), result: OBJECT },
-      fn: async ({ projectId, runId }) => {
+      params: ['projectId', 'runId', 'item'],
+      schema: { params: args({ projectId: PROJECT_ID, runId: nullable(RUN_ID), item: nullable(text(100)) }, ['projectId']), result: OBJECT },
+      fn: async ({ projectId, runId, item }) => {
+        if (!runId) { // #746 a plan approved with no run: its kept record's issues go into a new stage
+          const record = item ? signoff.readKept(ctx.ws.backlog, projectId)[item] : null;
+          if (!record?.result) throw clientError('The plan\'s issues are not filed yet.');
+          if (record.result.stage) return record;
+          const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices) });
+          return signoff.writeKept(ctx.ws.backlog, projectId, { ...record, choices: { ...record.choices, stage: 'new' }, result: { ...record.result, stage } });
+        }
         await pending.get(runId);
         const record = read(runId);
         if (!record?.result) throw clientError('The plan\'s issues are not filed yet.');

@@ -96,7 +96,10 @@ test('#245 pin: with no run, the sidebar lists none and Home shows the first-run
   assert.equal(app.state().view, 'dashboard');
   assert.equal(app.el('#nav-runs').innerHTML, '');
   assert.equal(app.el('#nav-runs').classList.contains('hidden'), true);
-  assert.match(text(app.el('#home-body').innerHTML), /^Welcome: three steps to your first run/);
+  const welcome = text(app.el('#home-body').innerHTML);
+  assert.match(welcome, /^Welcome: two steps to your first run/);
+  assert.match(welcome, /2\. Run a workflow/);
+  assert.doesNotMatch(welcome, /3\. Run a workflow/);
   assert.equal(app.el('#btn-start').textContent, 'Start workflow');
 });
 

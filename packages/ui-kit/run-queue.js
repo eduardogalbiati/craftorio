@@ -54,12 +54,19 @@
   function drawPanel() {
     const box = panel();
     if (!box) return;
-    const entry = (cls, i, lead, title, sub, testid) => `<li class="rqp-item ${cls}" data-testid="${testid}">
-      <button type="button" class="rqp-link" data-rq="${i}">${lead}<span class="rqp-title text-cut" title="${escHtml(title)}">${escHtml(title)}</span></button>
-      <span class="rqp-sub muted text-cut">${escHtml(sub)}</span>
-    </li>`;
-    const queued = last.queued.map((e, i) => entry('', `q${i}`, `<span class="rqp-pos">${e.position}</span>`, e.title, `${e.issue ? `#${e.issue} · ` : ''}${reasonText(e)}`, 'run-queue-panel-item'));
-    const waiting = last.waiting.map((w, i) => entry('rqp-waiting', `w${i}`, '', w.title, `${w.issue ? `#${w.issue} · ` : ''}${waitsText(w)}`, 'run-queue-panel-waiting'));
+    const entry = (e, key, lead, sub, testid) => {
+      const ref = e.issue ? '#' + e.issue : '';
+      const title = ref && !String(e.title).startsWith(ref + ' ') && e.title !== ref ? ref + ' ' + e.title : e.title;
+      const current = e.runId && state.runId === e.runId && state.view === 'run';
+      const pr = state.runMeta?.get(e.runId)?.pr || (e.pr || e.prUrl ? { number: e.pr, url: e.prUrl } : null);
+      const badge = root.RunBadges.prBadgeHtml(pr, { compact: true });
+      return `<li class="rqp-item" data-testid="${testid}">
+        <button type="button" class="rqp-link" data-rq="${key}"${current ? ' aria-current="true"' : ''}>${lead}<span class="rqp-title text-cut" title="${escHtml(title)}">${escHtml(title)}</span></button>
+        <span class="rqp-sub muted">${badge}<span>${escHtml(sub)}</span></span>
+      </li>`;
+    };
+    const queued = last.queued.map((e, i) => entry(e, `q${i}`, `<span class="rqp-pos">${e.position}</span>`, reasonText({ reason: e.reason }), 'run-queue-panel-item'));
+    const waiting = last.waiting.map((w, i) => entry(w, `w${i}`, '', waitsText(w), 'run-queue-panel-waiting'));
     box.innerHTML = `<div class="rqp-head">${escHtml(t('run_queue.panel_title'))}</div>
       ${queued.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.title'))}</div><ol class="rqp-list">${queued.join('')}</ol>` : ''}
       ${waiting.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.waiting_title'))}</div><ul class="rqp-list">${waiting.join('')}</ul>` : ''}
@@ -115,7 +122,11 @@
     const btn = button();
     if (!btn || btn.dataset.wired) return;
     btn.dataset.wired = '1';
-    btn.addEventListener('click', () => (panel()?.classList.contains('hidden') ? open() : close()));
+    btn.addEventListener('click', (e) => {
+      // The sidebar delegates navigation to every .nav-item. This one only toggles the queue.
+      e.stopPropagation();
+      if (panel()?.classList.contains('hidden')) open(); else close();
+    });
     panel()?.addEventListener('click', (e) => {
       const link = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-rq]'));
       if (link) go(link.dataset.rq || '');
