@@ -47,15 +47,16 @@ test('Review links distinguish optional and required independently of section re
   assert.match(review.noteLink(entry, false, true), /docs.review_resolved_label/);
 });
 
-test('Edited review requests survive navigation and only the live answer clears the required note', () => {
+test('Edited review requests survive navigation and only the live answer clears the required note', async () => {
   const store = new Map();
-  global.localStorage = { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) };
+  global.localStorage = { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k), removeItem: (k) => store.delete(k) };
   global.DocModel = require('@craftorio/shared/doc-model');
   global.DocsReview = review;
+  global.DocsPrimary = { isBusy: () => false };
   require('../../views/docs/docs-notes.js');
   const docs = { projectId: 'project' };
   const create = () => global.DocsNotes.create({
-    docs, noteKey: (s) => s, changed() {}, liveChanges: (o) => o.changes.filter((c) => !c.undone),
+    docs, noteKey: (s) => s, changed() {}, undo: async () => true, wake() {}, questions: { undone() {} }, liveChanges: (o) => o.changes.filter((c) => !c.undone),
   });
   const original = { anchor: 'problem', text: 'Who uses it?', severity: 'major' };
   const change = { commit: 'a12', subject: 'Edited request' };
@@ -81,6 +82,10 @@ test('Edited review requests survive navigation and only the live answer clears 
   assert.equal(reopen({ changes: [{ ...change, undone: true }] }).answer, undefined);
   assert.equal(reopen({ reviewedChanges: ['a12'] }).answer, undefined);
   assert.equal(reopen({ runId: 'other' }).answer, undefined);
+  docs.open = current;
+  await notes.undo('note:0');
+  assert.equal(store.size, 0);
+  assert.equal(reopen().answer, undefined);
   docs.projectId = 'other';
   assert.equal(reopen().reviewDraft, undefined);
 });

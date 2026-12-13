@@ -253,7 +253,7 @@
     return { item, docsIntent, docsOpen, testid, action, top: document.querySelector('#view-docs').scrollTop };
   }
 
-  function restorePosition(pos) {
+  function restorePosition(pos, { reveal = false } = {}) {
     if (!pos) return;
     const list = document.querySelector(pos.docsIntent ? '#docs-intents' : '#docs-list');
     const buttons = [...list.querySelectorAll('button')].filter(({ dataset: d }) =>
@@ -266,7 +266,7 @@
     if (details) details.open = true;
     document.querySelector('#view-docs').scrollTop = pos.top;
     target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: 'nearest' });
+    if (reveal) target.scrollIntoView?.({ block: 'nearest' });
   }
 
   function renderHome(docs, project, notice) {

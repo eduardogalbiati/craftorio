@@ -295,7 +295,7 @@
     requests.leave(docs.open); docs.open = null; run.stop(); interview.clear(); DocsConflict.clear(); // #652 both versions stay until answered
     $('#docs-editor-area').classList.add('hidden');
     $('#docs-list-area').classList.remove('hidden');
-    DocsList.restorePosition(docs.listPosition);
+    DocsList.restorePosition(docs.listPosition, { reveal: true });
     refresh();
   }
 
@@ -404,7 +404,7 @@
   const { changeRanges, chooseSection, drawerOpen, loadDiff, renderSections, sectionAt, markdownAt, sectionsOf, setDrawer: showDrawer, tracksReading, receipts, syncReading, readingClick, clearPassage, confirmReading, onReaderSelect, sectionSelection } = DocsSectionView.create({
     docs, renderHead, projectRepo, canAsk: (o) => requests.canAsk(o), planPreview: (o) => signoff.html(o), reviewEntries: (o) => notes.entriesOf(o), saveReviewDraft: (o, n, value) => notes.saveDraft(o, n, value), onReviewNote: (kind, i) => notes.onNote(kind, i), shownMarkdown, liveChanges, stage: stepName, renderChip, editorError,
     accept: (o, only) => o.gate ? answerGate('accept', { next: !only }) : DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: only ? undefined : next(o) }),
-    kicker: (o) => o.doc === 'spec' ? t('docs.spec_sections') : o.doc === 'intent' || o.doc === 'plan' ? t('docs.read_sections', { stage: stepName(o.doc) }) : t('docs.sections'), renderDiff, renderReader, renderToolbar, // i18n-ignore
+    kicker: (o) => o.doc === 'spec' ? t('docs.spec_sections') : o.doc === 'intent' || o.doc === 'plan' ? t('docs.read_sections', { stage: stepName(o.doc) }) : t('docs.sections'), renderDiff, renderReader, renderToolbar,
     pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); renderGate(); } });
   const review = DocsChanges.create({ docs, liveChanges, shownMarkdown, sectionAt: markdownAt, renderChip, setDrawer, accept: (c) => markReviewed(c), reload: () => reload(), editorError: (m) => editorError(m), showTab: (tab) => showTab(tab) }); // #326 one change at a time
   const decisions = DocsDecisions.create({ docs, changed: () => changed(), wake: (o) => requests.wake(o), reload: () => reload(), editorError: (m) => editorError(m) }); // #327, #567 the writer's questions

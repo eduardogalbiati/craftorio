@@ -3461,7 +3461,6 @@
   "docs.section_adjusting": "Em ajuste",
   "docs.section_reread": "Reler",
   "docs.review_your_request": "Seu pedido ao Escritor",
-  "docs.review_points": {"one":"{count} sugestão","other":"{count} sugestões"},
   "docs.review_position": "Ponto {num} de {total}",
   "docs.review_request": "Pedir ao Escritor que faça esse ajuste",
   "docs.review_send": "Enviar ao Escritor",

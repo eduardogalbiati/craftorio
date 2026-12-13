@@ -63,6 +63,20 @@ async function ask(app, message) {
     if (all(app).includes(message) && input.value !== message) return;
   }
 }
+test('#760 activating a focused review point moves focus to its current replacement', async () => {
+  const app = await editor();
+  const doc = app.sandbox.document;
+  const point = app.el('#focused-note');
+  point.classList.add('docs-review-point');
+  doc.activeElement = point;
+  const current = app.el('#docs-section-items .docs-review-point[aria-current="true"]');
+  current.focus = (options) => { assert.equal(options.preventScroll, true); doc.activeElement = current; };
+  await app.click('#focused-note', { dataset: { docsRead: 'point-1' }, attrs: { 'data-docs-read': 'point-1' }, within: ['#docs-section-items', '#docs-editor'] });
+  await app.settle(10);
+  assert.match(app.el('.docs-review-slot').innerHTML, /data-docs-read="point-1" aria-current="true"/);
+  assert.equal(doc.activeElement === current, true);
+});
+
 const prompts = (app) => app.callsTo('requestEdit').map((a) => String(a[2]).split('\n')[0]);
 
 test('#567 read in PT, a note shows its passage from the translation, with a quote or without one', async () => {

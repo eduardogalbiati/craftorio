@@ -178,6 +178,8 @@ test('#758 Back restores the same title and scroll position even after refreshin
   const refreshed = title('#refreshed');
   const initial = app.callsTo('listDocItems').length;
   list.querySelectorAll = () => [app.callsTo('listDocItems').length > initial ? refreshed : original];
+  let reveals = 0;
+  original.scrollIntoView = refreshed.scrollIntoView = () => { reveals++; };
   original.focus();
   view.scrollTop = 1375;
   await app.click('#original', { within: ['#docs-list'] });
@@ -187,6 +189,11 @@ test('#758 Back restores the same title and scroll position even after refreshin
   await backToList(app);
   assert.equal(page.activeElement === refreshed, true);
   assert.equal(view.scrollTop, 1375);
+  assert.equal(reveals, 1, 'only Back should reveal the card');
+  view.scrollTop = 2120;
+  app.run("DocsList.renderHome({ items: [], intents: [] }, null, '')");
+  assert.equal(view.scrollTop, 2120);
+  assert.equal(reveals, 1, 'a background refresh should not reveal the focused card again');
 });
 
 // ---- the plan-ready card ----------------------------------------------------------------------------

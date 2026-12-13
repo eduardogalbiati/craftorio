@@ -48,6 +48,12 @@
       else edits.set(key, { value });
     }
 
+    function forgetEdit(o, n) {
+      const key = editKey(o, n);
+      edits.delete(key);
+      try { root.localStorage.removeItem(key); } catch { /* session only */ }
+    }
+
     function rememberApplied(o, n) {
       const key = editKey(o, n);
       edits.delete(key);
@@ -314,7 +320,7 @@
       o.noteMore = null;
       if (action === 'apply') return o.runId && o.gate ? give(o, [n]) : undefined;
       if (action === 'dismiss') {
-        edits.delete(editKey(o, n));
+        forgetEdit(o, n);
         n.answer = 'left';
         n.error = '';
         leftTexts.set(reviewOf(o), new Set([...(leftTexts.get(reviewOf(o)) || []), n.text]));
@@ -353,7 +359,13 @@
       const n = kind === 'note' ? o?.notes[Number(i)] : null;
       const commit = n ? n.commit : o?.answeredQuestions?.[Number(i)]?.commit;
       if (!o || (n ? !n.answer : !commit)) return;
-      const open = () => { if (n) { if (n.answer === 'left') leftTexts.get(reviewOf(o))?.delete(n.text); n.answer = null; n.commit = null; } else ctx.questions.undone(o, (c) => c === commit); };
+      const open = () => {
+        if (!n) return ctx.questions.undone(o, (c) => c === commit);
+        forgetEdit(o, n);
+        if (n.answer === 'left') leftTexts.get(reviewOf(o))?.delete(n.text);
+        n.answer = null;
+        n.commit = null;
+      };
       if (!commit) { open(); ctx.changed(); return; } // left as it was, or already covered: no change to take back
       if (root.DocsPrimary.isBusy(o)) return;
       o.answering = true; // nothing is sent nor approved while the text goes back
@@ -369,7 +381,7 @@
     // a change undone elsewhere (Compare versions): its answer is open again
     function takenBack(o) {
       const undone = (commit) => (o.changes || []).some((c) => c.commit === commit && c.undone);
-      for (const n of o.notes || []) if (n.commit && undone(n.commit)) { n.answer = null; n.commit = null; }
+      for (const n of o.notes || []) if (n.commit && undone(n.commit)) { forgetEdit(o, n); n.answer = null; n.commit = null; }
       ctx.questions.undone(o, undone);
     }
 

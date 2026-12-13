@@ -3461,7 +3461,6 @@
   "docs.section_adjusting": "Updating",
   "docs.section_reread": "Read again",
   "docs.review_your_request": "Your request to the Writer",
-  "docs.review_points": {"one":"{count} suggestion","other":"{count} suggestions"},
   "docs.review_position": "Point {num} of {total}",
   "docs.review_request": "Ask the Writer to make this change",
   "docs.review_send": "Send to Writer",

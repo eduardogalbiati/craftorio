@@ -108,6 +108,7 @@
     try { return new URL('docs-mock.html', document.currentScript.src).href; } catch { return null; }
   })();
   function mountMocks(box, markup) {
+    if (!markup) { box.innerHTML = ''; return; }
     const tpl = document.createElement('template');
     tpl.innerHTML = markup;
     if (MOCK_SHELL) {
