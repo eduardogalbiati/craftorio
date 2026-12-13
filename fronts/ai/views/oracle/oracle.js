@@ -661,6 +661,7 @@
     badge.classList.toggle('hidden', !v.unread);
     badge.title = t('oracle.new_answers_from_the_oracle', { count: v.unread });
     markRead();
+    window.dispatchEvent(new CustomEvent('nav-oracle-refresh', { detail: v.unread }));
     window.GateOracle?.paint?.();
     window.AgentsWindow?.changed?.();
   }
@@ -930,5 +931,21 @@
     },
   });
 
-  window.OracleChat = { ask, attach, open: () => openDrawer(), openWith, close: closeDrawer, reload: load, pendingRef: () => (or.pending ? or.pendingRef || '' : null) };
+  // The sidebar previews the same conversation as the drawer without opening it.
+  function sidebarAnswers(includeMessages = true, count) {
+    const unread = count ?? view().unread;
+    const messages = includeMessages ? or.messages.filter(m => m.role === 'oracle').reverse() : [];
+    return { messages, unread, unavailable: !or.loaded && !!or.error };
+  }
+
+  async function markAnswersRead(at) {
+    if (!at || (or.service?.readAt && or.service.readAt >= at)) return;
+    const { readAt } = await api.markOracleRead({ at });
+    if (readAt && (!or.service?.readAt || or.service.readAt < readAt)) {
+      or.service = { ...or.service, readAt };
+      render();
+    }
+  }
+
+  window.OracleChat = { sidebarAnswers, markAnswersRead, ask, attach, open: () => openDrawer(), openWith, close: closeDrawer, reload: load, pendingRef: () => (or.pending ? or.pendingRef || '' : null) };
 })();
