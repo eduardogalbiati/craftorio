@@ -396,13 +396,14 @@
       const doc = reviewDocument(o, item, section);
       const prev = entries[item.index - 1];
       const next = entries[item.index + 1];
+      const position = t('docs.review_position', { num: item.index + 1, total: entries.length });
       const arrow = (e, label, icon) => '<button type="button" class="btn ghost sm" aria-label="' + esc(t(label)) + '" ' // i18n-ignore
-        + (e ? 'data-docs-read="point-' + e.index + '"' : 'disabled') + '>' + icon + '</button>';
+        + (e ? 'data-docs-read="point-' + e.index + '"' : 'disabled aria-describedby="docs-review-position" title="' + esc(position) + '"') + '>' + icon + '</button>'; // i18n-ignore
       const confirm = doc.mode && !state.read(section) && !(outcome(section) && choices(o).length);
       const proposal = item.state === 'open' ? review.composeHtml(n, DocsPrimary.isBusy(o), !!o.runId && !!o.gate)
         : reviewResult(item, entries, back, confirm, doc.mode);
       return '<div class="docs-review-context fit-box"><div><div class="docs-review-toolbar"><span>' // i18n-ignore
-        + esc(t('docs.review_position', { num: item.index + 1, total: entries.length })) + ' · ' + esc(t(review.noteLabel(item))) + '</span>'
+        + '<span id="docs-review-position">' + esc(position) + '</span>' + ' · ' + esc(t(review.noteLabel(item))) + '</span>' // i18n-ignore
         + arrow(prev, 'docs.review_previous_point', '‹') + arrow(next, 'docs.review_next_point', '›') + '</div>'
         + '<h2>' + esc(item.place.title) + '</h2><div class="docs-review-document">' + doc.html + '</div></div>' // i18n-ignore
         + '<aside class="docs-review-bubble"><b>' + face('idle') + esc(t('docs.review_writer_label')) + '</b>' // i18n-ignore
@@ -419,10 +420,12 @@
       if (!done) return status;
       const next = entries.find((e) => e.index > item.index && e.state === 'open') || entries.find((e) => e.state === 'open');
       const go = next ? action('point-' + next.index, esc(t('docs.review_next_point')) + ' →', true) : back;
-      const check = '<button class="btn primary" type="button" data-docs-read="review-check"' + (mode === 'before' ? ' disabled' : '') + '>' + esc(t('docs.review_checked')) + ' ✓</button>'; // i18n-ignore
+      const why = mode === 'before' ? esc(t('docs.review_check_after')) : '';
+      const check = '<button class="btn primary" type="button" data-docs-read="review-check"' + (why ? ' disabled aria-describedby="docs-review-check-hint" title="' + why + '"' : '') + '>' + esc(t('docs.review_checked')) + ' ✓</button>'; // i18n-ignore
       const read = n.commit && !mode && item.place.id !== window.DocsReview.GENERAL ? action('read-change', esc(t('docs.review_read_change')), true) : go;
       return status + '<div class="docs-review-buttons"><button type="button" class="btn ghost" data-docs-answer-undo="note:' + item.index + '">' // i18n-ignore
-        + esc(t('docs.change_undo')) + '</button>' + (confirm ? check : read) + '</div>'; // i18n-ignore
+        + esc(t('docs.change_undo')) + '</button>' + (confirm ? check : read) + '</div>' // i18n-ignore
+        + (confirm && why ? '<p class="muted small" id="docs-review-check-hint">' + why + '</p>' : ''); // i18n-ignore
     }
 
     function readingNext(o, { list, at, read, complete }, ready, enabled) {
@@ -490,12 +493,26 @@
         if (field && item) {
           field.value = item.note.reviewDraft ?? item.note.text;
           const button = page.querySelector('[data-docs-read="review-send"]');
-          const locked = button.disabled;
+          const hint = page.querySelector('#docs-review-send-hint');
+          const lockedReason = button.title;
+          const syncSend = () => {
+            const reason = lockedReason || (!field.value.trim() ? t('docs.review_empty_request') : '');
+            button.disabled = !!reason;
+            hint.hidden = !reason;
+            hint.textContent = reason;
+            if (reason) {
+              button.title = reason;
+              button.setAttribute('aria-describedby', hint.id);
+            } else {
+              button.removeAttribute('title');
+              button.removeAttribute('aria-describedby');
+            }
+          };
           field.oninput = () => {
             item.note.reviewDraft = field.value;
-            button.disabled = locked || !field.value.trim();
+            syncSend();
           };
-          button.disabled = locked || !field.value.trim();
+          syncSend();
         }
       }
     }

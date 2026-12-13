@@ -32,6 +32,11 @@ test('Review links distinguish optional and required independently of section re
   assert.match(review.noteLink(entry, false, true), /docs.review_required_label/);
   assert.match(review.composeHtml(entry.note, false, false), /review-send" disabled/);
   assert.match(review.composeHtml(entry.note, true, true), /review-send" disabled/);
+  for (const [busy, session, reason] of [[true, true, 'docs.review_busy'], [false, false, 'docs.review_unavailable_send']]) {
+    const form = review.composeHtml(entry.note, busy, session);
+    assert.ok(form.includes('aria-describedby="docs-review-send-hint" title="' + reason + '"'));
+    assert.ok(form.includes('id="docs-review-send-hint" role="status">' + reason + '</p>'));
+  }
   assert.match(review.composeHtml(entry.note, false, true), /review-send">/);
   entry.state = 'done';
   assert.match(review.noteLink(entry, false, true), /docs.review_resolved_label/);

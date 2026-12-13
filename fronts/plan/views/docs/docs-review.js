@@ -181,12 +181,13 @@
   }
 
   function composeHtml(note, busy, session) {
+    const reason = !session ? t('docs.review_unavailable_send') : busy ? t('docs.review_busy') : '';
     return '<p>' + esc(t('docs.review_speech')) + '</p>' // i18n-ignore
       + '<label for="docs-review-request">' + esc(t('docs.review_proposal')) + '<small>' + esc(t('docs.review_editable')) + '</small></label>' // i18n-ignore
       + '<textarea id="docs-review-request" rows="5"></textarea><div class="docs-review-buttons">' // i18n-ignore
       + '<button class="btn ghost" type="button" data-docs-read="review-keep">' + esc(t('docs.review_keep_text')) + '</button>' // i18n-ignore
-      + '<button class="btn primary" type="button" data-docs-read="review-send"' + (busy || !session ? ' disabled' : '') + '>' + esc(t('docs.review_send_request')) + ' ↑</button></div>' // i18n-ignore
-      + (!session ? '<p class="muted">' + esc(t('docs.review_unavailable_send')) + '</p>' : '') // i18n-ignore
+      + '<button class="btn primary" type="button" data-docs-read="review-send"' + (reason ? ' disabled aria-describedby="docs-review-send-hint" title="' + esc(reason) + '"' : '') + '>' + esc(t('docs.review_send_request')) + ' ↑</button></div>' // i18n-ignore
+      + '<p class="muted small" id="docs-review-send-hint" role="status"' + (reason ? '' : ' hidden') + '>' + esc(reason) + '</p>' // i18n-ignore
       + '<small>' + esc(t(note.severity === 'major' ? 'docs.review_required_help' : 'docs.review_optional_help')) + '</small>'; // i18n-ignore
   }
 

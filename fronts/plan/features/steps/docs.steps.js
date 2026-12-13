@@ -2060,9 +2060,16 @@ Then('every disabled control of the editor says what it waits for, in its toolti
   const page = e2e.window;
   const main = page.getByRole('main');
   await expect(editor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
+  const request = main.locator('#docs-review-request');
+  const send = guidedAction(page, 'review-send');
+  const draft = await request.inputValue();
+  await expect(send).toBeEnabled();
+  await request.fill(' ');
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveAccessibleDescription('Write a request to send to the Writer.');
   const controls = main.locator('button:disabled:visible, input:disabled:visible, select:disabled:visible, textarea:disabled:visible, [aria-disabled="true"]:visible');
   const all = await controls.all();
-  await expect(guidedAction(page, 'confirm-point')).toBeDisabled();
+  await expect(controls).toHaveCount(3); // first and last point, plus the empty request
   expect(all.length, 'disabled controls on the screen').toBeGreaterThan(0);
   for (const control of all) {
     const name = ((await control.getAttribute('aria-label')) || (await control.textContent()) || (await control.getAttribute('data-testid')) || '').trim();
@@ -2070,6 +2077,9 @@ Then('every disabled control of the editor says what it waits for, in its toolti
     expect(reason, `the tooltip of the disabled control "${name}"`).not.toBe('');
     await expect(main.getByText(reason, { exact: true }).filter({ visible: true }).first(), `the visible reason of "${name}"`).toBeVisible();
   }
+  await request.fill(draft);
+  await expect(send).toBeEnabled();
+  await expect(send).not.toHaveAttribute('aria-describedby');
   const next = primaryAction(page);
   if (await next.count() && await next.isDisabled()) {
     const status = nextStepBar(page).getByTestId('docs-next-step-status');
