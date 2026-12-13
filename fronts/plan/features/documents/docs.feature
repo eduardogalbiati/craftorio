@@ -686,8 +686,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # developer (its plan is approved already: only the issues are left to create)
   # #568: the card leads to the same place as the editor, at the same step: the plan opens on its approve with the
   # editor's main button. #746: the plan is approved already, so its main button is the preview's "Create issues" (the
-  # act that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words; the
-  # issues are created last, since created issues are kept and the plan no longer previews them.
+  # act that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words.
   @issue-12 @issue-369 @issue-376 @issue-566 @issue-568
   Scenario: An item whose plan is accepted with no issue opens the plan on its approve from its card, and no card creates issues itself
     Given the app is open
@@ -704,6 +703,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the sign-off lists the issues the accept will create, each with its title and its labels
     And the sign-off links the issues to "new epic: Export runs as CSV"
     And the sign-off's accept reads "Create issues"
+    When I reach the document's primary action with Tab and press Enter
+    Then the sign-off shows the issues created, each with its number, and the link to their epic
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open
@@ -717,8 +718,6 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the sign-off's row 1 says "não será criada: já feito", naming the repository "demo-app"
     And the sign-off's row 2 says "será criada", naming the repository "demo-app"
     And the Documents screen shows none of the words "Approve, Create, Write, Apply, Leave as it is, Ask for a change, Pause, Details, Try again, Put in stage, Ready for the Roadmap"
-    When I reach the document's primary action with Tab and press Enter
-    Then the sign-off shows the issues created, each with its number, and the link to their epic
 
   # #319: the stages are the card's five-stage track (Intent, Spec, Plan, Build, Shipped), no longer the SDLC chain
   @issue-12 @issue-319
