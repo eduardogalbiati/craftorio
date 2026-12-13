@@ -364,7 +364,7 @@ function layoutOf(sheet) {
       }
       const d = cs(node).display;
       if (d === 'none' || outOfFlow(node)) return;
-      if (isBlockLevel(d)) { brk(); return; }
+      if (node.tag === 'br' || isBlockLevel(d)) { brk(); return; } // explicit breaks also end nowrap lines
       if (isAtomic(d) || node.tag === 'svg' || node.tag === 'img') {
         const w = node.tag === 'svg' || node.tag === 'img' ? Number(node.attrs.width) || 12 : atomWidth(node, avail);
         // #562: on a nowrap line an atomic inline (a button, an inline-flex group) is no break opportunity

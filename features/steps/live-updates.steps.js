@@ -109,15 +109,17 @@ When('the browser\'s live connection to the engine comes back', async ({ e2e }) 
   relay.hold = false;
 });
 
-// clicks the choice without waiting for the card to change: the Then steps check what the window shows
+// confirms the choice without waiting for the card to change: the Then steps check what the window shows
 When('I answer the gate card with its first choice', async ({ e2e }) => {
   const page = e2e.window;
   const { approval } = await theGate(e2e);
   await expect(gatesBadge(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   e2e.gatesBefore = await badgeCount(page);
-  const choice = gateCard(page, approval).getByTestId('run-gate-choice').first();
+  const card = gateCard(page, approval);
+  const choice = card.getByRole('radio').first();
   await expect(choice).toBeEnabled({ timeout: LOAD_TIMEOUT });
   await choice.click();
+  await card.getByTestId('gate-confirm').click();
 });
 
 Then('the gate card shows the gate answered', async ({ e2e }) => {

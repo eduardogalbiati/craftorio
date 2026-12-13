@@ -1,23 +1,8 @@
 /* global api */
-// Run details: title, Stop, actions, progress, tabs and notices. See run-header.js
-// (renderRunProgressRow), then the run's failure banner (where it stopped, Resume from step…), its chain banner below the row
-// (#134: renderChainBanner, only when there is a chain, its editor or linked runs), the gates it waits at
-// (gate cards: renderRunGates, onRunGateClick; what a gate offers is gate-panel.js), its summary
-// (inputs, supervisor, watch, resume, the run that resumed it: #384, Save to issue, Review changes: the diff viewer, #118,
-// a shipped release run's "Show on the map": #376, views/project/project-city-release.js), its
-// steps by group, its sessions and the Artifacts / Sessions / Events panels (a run opens on Artifacts, #410; Summary
-// widens the side column; Events is a table with type chips, a search and "showing N of M", each row's JSON on demand:
-// run-events.js, #407). No sidebar entry of its own (the breadcrumb leads back to Runs): the Run item and the runs menu
-// belong to the shell (app.js), which also keeps the run state it draws (state.runs, onEvent,
-// hydrateRun) and calls renderRunScreen() from render() while it shows. Registers itself with
-// registerView (view-registry.js); uses app.js globals ($, esc, state, api, selectedView…).
+// The shell owns state.runs and calls renderRunScreen while this view is active.
+// See run-header.js for progress, gate-panel.js for choices and run-events.js for the event table.
 
-// The gates waiting in the run the Run screen shows, asked inline above its steps (never in a
-// dialog over the app): which run and step they belong to, the message, the choices and the
-// optional feedback field. Rebuilt only when the gates change, so a feedback being typed stays.
-// A gate with `local_preview: true` (developer_check, human_review, approve_merge) has two columns
-// (#108): the message, Run App and the choices on the left, the run's Artifacts panel on the right
-// (stacked below on a narrow window, style.css).
+// Gates stay inline above the steps. Local preview puts artifacts next to the choices (#108).
 function renderRunGates() {
   const v = selectedView();
   const box = $('#run-gates');
@@ -26,8 +11,19 @@ function renderRunGates() {
   const answered = [...(v.answered?.values() || [])];
   box.classList.toggle('hidden', !gates.length && !answered.length);
   // the interface language too (#30: translated choices and causes redraw on a language change)
-  const key = `${gates.map((g) => `${g.run_id}:${g.approval_id}`).join('|')}:${answered.map((a) => `${a.gate.approval_id}:${a.note}`).join('|')}:${runLabel(v.run)}:${window.I18n?.getLanguage?.() || ''}`;
-  if (box.dataset.key === key) return;
+  const key = JSON.stringify([state.runId, gates.map((g) => [g.run_id, g.approval_id, g.step_id, g.choices, g.approve, g.reject]),
+    answered.map((a) => [a.gate.approval_id, a.note]), window.I18n?.getLanguage?.()]);
+  // A run's title can arrive between selecting a choice and confirming it. Refresh only
+  // the heading so the choice, draft and focus stay with the same approval.
+  const label = v.run ? runLabel(v.run) + ' · ' : '';
+  if (box.dataset.key === key) {
+    if (box.dataset.runLabel !== label) {
+      box.querySelectorAll('[data-gate-run-label]').forEach((node) => { node.textContent = label; });
+      box.dataset.runLabel = label;
+    }
+    return;
+  }
+  box.dataset.runLabel = label;
   box.dataset.key = key;
   box.innerHTML = gates.map((g) => {
     // #438: the options as a choice list in the gate's order (Approve first, Stop / Reject last), the recommended one
@@ -44,7 +40,7 @@ function renderRunGates() {
     const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
     // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
     const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g);
-    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono">${esc(`${v.run ? `${runLabel(v.run)} · ` : ''}step: ${g.step_id}`)}</span></div>
+    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
       ${card}${gateToolsHtml(g)}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message })}`;
     const side = gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
     return `<div class="run-gate ${gateStatusClass(g)}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
