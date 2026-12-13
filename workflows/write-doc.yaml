@@ -256,7 +256,7 @@ agents:
       project itself is {{ inputs.project_path }}. Both are{% else %}the project,{% endif %} read-only for you: the
       Documents service writes your answers into the files and commits them. Follow your skill's
       sections and rubric. Nobody answers questions during a turn: state an assumption, and give
-      every open decision its **Recommended:** line.
+      every open decision its {% if language == 'Português (Brasil)' %}**Recomendado:** line (the decision labels in {{ language }}: **Recomendado:**, **Escolhido:**){% else %}**Recommended:** line{% endif %}.
       Keep the section headings the document already has (a new one: your skill's).
       Write for a person reading on a screen{% if translation %}, in both files{% endif %}: follow the human-writing skill (#385,
       #432; its document rules too). Aim for a section you can read in under 30 seconds.
@@ -321,8 +321,9 @@ agents:
     working_dir: "{{ worktree_dir }}"
     read_dirs: *product_dir
     system_prompt: |
-      You review the {{ inputs.document }} of the work item `{{ inputs.item }}` against your
-      skill's rubric. Anchor every note to the section it is about; never rewrite the document.
+      {% set language = (inputs.project_path or worktree_dir) | declared_language %}You review the {{ inputs.document }} of the work item `{{ inputs.item }}` against your
+      skill's rubric. Anchor every note to the section it is about; never rewrite the document.{% if language %}
+      The document is written in {{ language }} (the project's language): never note its language.{% endif %}
 
   # #651: an accepted plan's steps become the issues the Code & Build workflows take
   issue_filer:
@@ -490,7 +491,8 @@ steps:
       then one line `- Alternatives: <option>; <option>` (the other options, separated by `; `).{% endif %}
       {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% set translation = inputs | doc_translation(worktree_dir) %}Answer with `source_text` (the whole document{% if language %} in {{ language }}{% endif %}, with its front matter: item, stage,
       status: draft, date{% if translation %}, translation: {{ inputs.document }}.pt-BR.md{% endif %}){% if translation %}, `translation_text` (the same document in {{ translation }},
-      the same headings order and the same **R1.** / **D1.** labels){% endif %} and `reply` (one sentence to the owner).
+      the same headings order and the same **R1.** / **D1.** labels){% endif %} and `reply` (one sentence to the owner).{% if language == 'Português (Brasil)' %}
+      The decision labels are in {{ language }} too: `**Recomendado:**`, never `**Recommended:**`.{% endif %}
     # #580 translation_text only in a project that keeps a translation of its documents
     output_schema:
       type: object
@@ -512,7 +514,8 @@ steps:
       (and its translation){% endif %}. Score it from 0 to 10 on your skill's rubric; each note names the
       `anchor` of its section (e.g. {{ inputs.document }}-r2, {{ inputs.document }}-problem) and
       what must change, "major" blocks the sign-off, "minor" does not.
-      {% if steps.review.visits > 1 %}Check whether your previous notes were addressed.{% endif %}
+      {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% if language %}The document is written in {{ language }} (the project's language): never note its language.
+      {% endif %}{% if steps.review.visits > 1 %}Check whether your previous notes were addressed.{% endif %}
     output_schema:
       type: object
       required: [score, summary, notes]
@@ -551,7 +554,7 @@ steps:
       {% for d in decisions %}
       - {{ d.id }}. {{ d.question }}: {{ d.choice }}{% if d.other %} (the owner's own answer, not one of the listed options){% endif %}
       {% endfor %}
-      For each decision, replace its Recommended and Alternatives lines with one `**Chosen:**` line holding
+      {% set language = (inputs.project_path or worktree_dir) | declared_language %}For each decision, replace its Recommended and Alternatives lines with one {% if language == 'Português (Brasil)' %}`**Escolhido:**`{% else %}`**Chosen:**`{% endif %} line holding
       the chosen option{% if inputs | doc_translation(worktree_dir) %} (`**Escolhido:**` in the translation){% endif %}, keep its label and question, and change
       nothing else in the section.
     # #580 translation_text only for a document with a translation
