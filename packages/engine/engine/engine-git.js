@@ -6,7 +6,8 @@
 // engine made>` (safeGitArgs: the command line wins over the repository's config), and gets the allowlisted
 // environment (engineGitEnv: child-env.js, plus what git's own transport and signing need: the platform
 // tokens for the credential helper, the SSH agent, the proxies, GnuPG), never the app's other keys.
-// The engine's `--no-verify` on its commits and pushes stays as it was.
+// The engine's `--no-verify` on its commits and pushes stays as it was. #721: that folder is removed when the process
+// exits, and the next engine removes those a killed one left (sweepNoHooks).
 // gitLogSync(dir, args) (#580): a short synchronous `git log` read with both, '' when git cannot read it.
 
 'use strict';
@@ -19,12 +20,46 @@ const path = require('path');
 /** @type {string[]} */
 const GIT_TRANSPORT = ['ALL_PROXY', 'GNUPGHOME', 'GPG_AGENT_INFO', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSH_AGENT_PID', 'SSH_AUTH_SOCK'];
 
+const PREFIX = 'craftorio-no-hooks-';
 let hooksDir = null;
+let cleaning = false;
 
-/** An empty folder of the engine's (made once per process, made again if anything was written into it). */
+// whether the process `pid` still runs (EPERM: it runs as another user)
+function alive(/** @type {number} */ pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e instanceof Error && 'code' in e && e.code === 'EPERM'; }
+}
+
+/**
+ * #721: the folders earlier engines left in `tmp`: one whose process is gone (its pid is in its name), and an empty one
+ * of a version before (no pid: one of a running old version is made again by it). Never one of a live process.
+ */
+function sweepNoHooks(tmp = os.tmpdir()) {
+  let names = [];
+  try { names = fs.readdirSync(tmp); } catch { return; }
+  for (const name of names) {
+    if (!name.startsWith(PREFIX)) continue;
+    const pid = /^craftorio-no-hooks-(\d+)-/.exec(name)?.[1];
+    const full = path.join(tmp, name);
+    try {
+      if (!pid) fs.rmdirSync(full); // empty only
+      else if (Number(pid) !== process.pid && !alive(Number(pid))) fs.rmSync(full, { recursive: true, force: true });
+    } catch { /* not empty, or another process's: left */ }
+  }
+}
+
+/**
+ * An empty folder of the engine's (made once per process, made again if anything was written into it). #721: named
+ * with the process's pid, removed when the process exits; the first one also removes what earlier engines left
+ * (a process killed never runs its exit), so starting the engine again and again leaves at most one.
+ */
 function noHooksDir() {
   try { if (hooksDir && fs.readdirSync(hooksDir).length === 0) return hooksDir; } catch { /* gone: made again */ }
-  hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), 'craftorio-no-hooks-'));
+  if (!cleaning) {
+    cleaning = true;
+    sweepNoHooks();
+    process.once('exit', () => { try { if (hooksDir) fs.rmSync(hooksDir, { recursive: true, force: true }); } catch { /* the exit goes on */ } });
+  }
+  hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), `${PREFIX}${process.pid}-`));
   return hooksDir;
 }
 
@@ -85,5 +120,6 @@ module.exports = {
   gitSync,
   noHooksDir,
   safeGitArgs,
+  sweepNoHooks,
   withSafeGit,
 };

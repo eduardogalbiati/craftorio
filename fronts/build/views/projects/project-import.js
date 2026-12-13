@@ -1,4 +1,4 @@
-/* global api, errMsg, loadCliStatus, showToast, state, t */
+/* global api, errMsg, esc, loadCliStatus, showToast, state, t */
 // @ts-check
 // #606, #607: the project import (craftorio-docs assets/issues/project-import/: mockup.html, layout.md), the one way a
 // project enters Craftorio: choosing it, the reading while the person waits (the Oracle along, #599's facts as they are
@@ -22,6 +22,9 @@
 // - An event of the engine never redraws a question or the end: what the person marked or typed stays.
 // - Leaving and coming back: the screen and the picks (picks(): answers, corrections, commands, docs, kind, types, the
 //   questions seen…) are saved with the project at each change (api.saveOnboardingWizard, once the project exists);
+//   #721: a save that does not reach the engine shows import-save-lost (not saved, import-save-again; sent again at the
+//   next change and when the engine is back, api.onReconnect), and Activate without the engine says so
+//   (project_import.activate_lost): never "your answers are saved", never a raw "Failed to fetch";
 //   open({ projectId }) reads api.onboardingStatus(projectId).wizard and goes on from there (OnboardingModel.IMPORT_STEPS; a
 //   question opened from the end is saved as the end). An import left half done in the dialog before this one (its steps repository
 //   with picks | analysis | review) goes on at "What I understood", with the picks it had; 'repository' with no picks is
@@ -89,8 +92,10 @@
       filter: '', url: '', submitted: '', model: { name: '', source: 'import', repository: '' }, nameTyped: false,
       projectId: null, onboarding: null, error: null, exists: null, busy: false, loading: false, folderPath: '', folderState: null,
       corrections: {}, correcting: null, repoWorkflows: undefined, takenRepos: new Set(), taken: [], terminalOpen: false, noAgent: false,
-      // the questions and the end (#607, #720)
-      activateError: null, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, estimate: undefined, filling: false,
+      // #721: saveLost, the picks a save could not send (the engine was not reached): import-save-lost says so
+      saveLost: null,
+      // the questions and the end (#607, #720); #721: activateLost, Activate did not reach the engine
+      activateError: null, activateLost: false, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, estimate: undefined, filling: false,
       hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
       reads: null, readsDone: false, returnTo: null, seen: new Set(), today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
     };
@@ -150,7 +155,7 @@
     if (!asking && !oracle) questions.unmount();
     root.setAttribute('data-screen', cur.screen);
     const body = asking ? screens.question(ready) : last ? summary.html() : screens[cur.screen]();
-    root.innerHTML = `${screens.header()}<div class="pi-body${asking || last ? ' pi-asking' : ''}">${body}</div>`;
+    root.innerHTML = `${screens.header()}${lostBlock()}<div class="pi-body${asking || last ? ' pi-asking' : ''}">${body}</div>`;
     paintSlots();
     if (asking && ready) questions.mount(document.getElementById('import-question'), cur.screen, { keep: !moved });
     if (last) {
@@ -214,15 +219,48 @@
   const snapshot = () => ({ step: cur.returnTo || cur.screen, picks: picks() });
   const markSaved = () => sent.set(cur.projectId, JSON.stringify(snapshot()));
 
+  // #721: whether an error is the engine not reached (the connection lost, a fetch that never got an answer), not a refusal
+  let engineUp = true;
+  window.api?.onConnectionChange?.((/** @type {any} */ up) => { engineUp = up !== false; });
+  const engineLost = (/** @type {any} */ e) => !engineUp || /failed to fetch|networkerror|load failed|network request failed/i.test(String(e?.message || e));
+  // an error as the import says it: the engine not reached in the interface language, never a raw "Failed to fetch"
+  const reasonOf = (/** @type {any} */ e) => (engineLost(e) ? t('project_import.engine_lost_reason') : errMsg(e));
+
+  // #721: true while the import draws that a save was lost: that redraw does not send it again (it would loop while
+  // the engine is down); the next change, an engine event, Save again or the engine back do
+  let sayingLost = false;
   function save() {
-    if (!cur?.projectId || cur.loading || !saved().includes(cur.returnTo || cur.screen)) return;
+    if (sayingLost || !cur?.projectId || cur.loading || !saved().includes(cur.returnTo || cur.screen)) return;
     const snap = snapshot();
     const key = JSON.stringify(snap);
     if (sent.get(cur.projectId) === key) return;
     sent.set(cur.projectId, key);
     const projectId = cur.projectId;
-    // a failed save never stops the import: the next change sends it again
-    Promise.resolve().then(() => api.saveOnboardingWizard({ projectId, ...snap })).catch(() => { if (sent.get(projectId) === key) sent.delete(projectId); });
+    const mine = cur;
+    // a failed save never stops the import: the next change sends it again; #721: and the import says it was not saved
+    Promise.resolve().then(() => api.saveOnboardingWizard({ projectId, ...snap })).then(() => {
+      if (cur !== mine || !mine.saveLost) return;
+      mine.saveLost = null;
+      render();
+    }, () => {
+      if (sent.get(projectId) === key) sent.delete(projectId);
+      if (cur !== mine) return;
+      const shown = !!mine.saveLost;
+      mine.saveLost = key;
+      if (shown) return; // already said
+      sayingLost = true;
+      try { render(); } finally { sayingLost = false; }
+    });
+  }
+
+  // #721: import-save-lost: the last change did not reach the engine, so it is not saved (never "your answers are saved")
+  function lostBlock() {
+    if (!cur?.saveLost) return '';
+    return `<div class="pi-note error pi-save-lost" data-testid="import-save-lost" role="alert">
+        <strong>${esc(t('project_import.save_lost'))}</strong>
+        <p>${esc(t('project_import.save_lost_line'))}</p>
+        <div class="pi-actions-row"><button type="button" class="btn" data-act="save-again" data-testid="import-save-again">${esc(t('project_import.save_again'))}</button></div>
+      </div>`;
   }
 
   /** the saved screen and picks onto the import @param {any} wizard */
@@ -255,7 +293,7 @@
     let status = null;
     try {
       status = today ? await api.saveOnboardingWizard({ projectId, step: 'changes', picks: { today: true } }) : await api.onboardingStatus(projectId);
-    } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); }
+    } catch (e) { showToast(t('onboarding.action_failed'), reasonOf(e)); }
     if (cur !== mine) return;
     if (today && !status) { close(); return; } // nothing was started: the project stays as it is
     cur.loading = false;
@@ -296,7 +334,7 @@
   async function call(/** @type {() => any} */ fn) {
     cur.busy = true;
     render();
-    try { remember(await fn()); } catch (e) { showToast(t('onboarding.action_failed'), errMsg(e)); } finally { if (cur) { cur.busy = false; render(); } }
+    try { remember(await fn()); } catch (e) { showToast(t('onboarding.action_failed'), reasonOf(e)); } finally { if (cur) { cur.busy = false; render(); } }
   }
 
   // gh / glab's sign-in, then each signed-in account's repositories 
@@ -409,7 +447,7 @@
     cur.model = { ...cur.model, name, repository: repo };
     render();
     let answer;
-    try { answer = await api.startOnboarding({ name, repo }); } catch (e) { answer = { status: 'failed', code: 'failed', reason: errMsg(e) }; }
+    try { answer = await api.startOnboarding({ name, repo }); } catch (e) { answer = { status: 'failed', code: 'failed', reason: reasonOf(e) }; }
     if (cur !== mine) return;
     cur.busy = false;
     started(answer, name);
@@ -429,7 +467,7 @@
     } catch (e) {
       if (cur !== mine) return;
       cur.busy = false;
-      if (!parts.newFolder.refused(errMsg(e))) cur.error = { code: 'failed', reason: errMsg(e) };
+      if (!parts.newFolder.refused(errMsg(e))) cur.error = { code: 'failed', reason: reasonOf(e) };
       render();
       focus('import-name');
     }
@@ -504,13 +542,15 @@
   async function activate() {
     if (!cur.projectId || cur.busy) return;
     const mine = cur;
-    Object.assign(cur, { activateError: null, busy: true });
+    Object.assign(cur, { activateError: null, activateLost: false, busy: true });
     render();
     try {
       await parts.summary.activate();
     } catch (e) {
-      if (cur !== mine) { showToast(t('project_import.activate_failed'), errMsg(e)); return; }
-      Object.assign(cur, { activateError: errMsg(e), busy: false });
+      // #721: the engine not reached: nothing was activated and the answers may not be saved, said so (no raw error)
+      const lost = engineLost(e) || !!mine.saveLost;
+      if (cur !== mine) { showToast(t(lost ? 'project_import.activate_lost' : 'project_import.activate_failed'), reasonOf(e)); return; }
+      Object.assign(cur, { activateError: reasonOf(e), activateLost: lost, busy: false });
       render();
       /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="import-activate"]'))?.focus?.();
       return;
@@ -542,6 +582,7 @@
     confirm: () => confirm(),
     activate: () => activate(),
     'sum-change': (btn) => { cur.returnTo = 'summary'; go(btn.dataset.key || ''); },
+    'save-again': () => save(), // #721
   };
 
   async function onClick(e) {
@@ -645,6 +686,8 @@
   }
 
   if (typeof window.api?.onOnboardingChanged === 'function') window.api.onOnboardingChanged(remember);
+  // #721: the engine back: what a save lost is sent again
+  window.api?.onReconnect?.(() => { if (cur?.saveLost) save(); });
   window.I18n?.onChange?.(() => render()); // a live language switch draws the open screen again
 
   window.ProjectImport = {

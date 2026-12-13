@@ -11,7 +11,8 @@
 //   waiting while what it needs is still being read;
 // - choose(): the GitHub / GitLab pills (import-provider-<id>, the picked one aria-pressed; GitHub first: the registry's
 //   order), #import-repo-filter over the slot #import-repo-slot (repoList()), #import-url + import-url-continue (any
-//   git address), import-error (the refusal in the interface language, git's own line under it), the notice of a
+//   git address), import-error (the refusal in the interface language, git's own line under it; #721: a folder's under
+//   a folder's title, import-error-nested naming the repositories a folder holds), the notice of a
 //   project that exists already, import-use-folder and import-new-empty. A new project (cur().mode 'new') shows its
 //   name #import-name, the slot #import-name-note (nameNote(): the folder and import-name-taken) and #import-actions;
 // - repoList(): import-repo-list, one import-repo button per repository of the picked provider whose owner/name holds
@@ -42,6 +43,7 @@
   /** @type {Record<string, string>} */
   const ERRORS = {
     'folder-too-large': 'project_import.error_folder_too_large',
+    'nested-repository': 'project_import.error_nested_repository',
     'not-a-git-repo': 'project_import.error_not_a_git_repo',
     'repo-no-access': 'project_import.error_repo_no_access',
     'repo-not-found': 'project_import.error_repo_not_found',
@@ -297,13 +299,19 @@
 
     // ---- choose ----------------------------------------------------------------------------------------------------
 
-    /** a refused import (no project made), in the interface language, git's own line under it */
+    /** a refused import (no project made), in the interface language, git's own line under it; #721: a folder's refusal
+     * under a title that fits a folder, and the folder holding other repositories said whole in the interface language
+     * (the engine's English sentence left out) */
     function errorBlock() {
       const e = cur().error;
       if (!e) return '';
+      const folder = /^file:\/\//i.test(String(cur().model?.repository || ''));
+      const key = ERRORS[e.code] || (folder ? 'project_import.error_failed_folder' : 'project_import.error_failed');
+      const nested = e.code === 'nested-repository' && Array.isArray(e.nested) && e.nested.length
+        ? `<p data-testid="import-error-nested">${esc(t('project_import.error_nested_repository_line', { folders: e.nested.join(', ') }))}</p>` : '';
       return `<div class="pi-note error" data-testid="import-error" role="alert">
-          <strong>${esc(t(ERRORS[e.code] || 'project_import.error_failed'))}</strong>
-          ${e.reason ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : ''}
+          <strong>${esc(t(key))}</strong>
+          ${nested || (e.reason && e.code !== 'nested-repository' ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : '')}
         </div>`;
     }
 

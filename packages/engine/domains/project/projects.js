@@ -26,6 +26,7 @@
 // true once finished, without an onboarding and with `keptActive` (keepProjectsActive: the projects that existed when
 // this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js);
 // #600: `deepAnalysis`, the deep analysis after "Activate" (service/project-onboarding-deep-analysis.js).
+// #721: `importAnalysis: { status: analyzing | analyzed }`, the import's paid analysis asked for (a cut one is resumed).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readRepoInfo).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
@@ -593,6 +594,11 @@ function patchOnboarding(next, patch) {
   }
   if (patch.importReadings !== undefined) next.importReadings = cleanImportReadings(patch.importReadings);
   if (patch.deepAnalysis !== undefined) next.deepAnalysis = cleanDeepAnalysis(patch.deepAnalysis);
+  // #721: the import's paid analysis asked for, { status: analyzing | analyzed }: one cut by a restart goes on
+  if (patch.importAnalysis !== undefined) {
+    if (['analyzing', 'analyzed'].includes(patch.importAnalysis?.status)) next.importAnalysis = { status: patch.importAnalysis.status };
+    else delete next.importAnalysis;
+  }
 }
 
 const DEEP_STATUSES = ['waiting', 'running', 'ready', 'failed'];

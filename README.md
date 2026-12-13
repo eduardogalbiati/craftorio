@@ -2787,7 +2787,9 @@ then the part after the last line.
 
 **A budget that pauses before overspending** (Settings › General › Budget: `budget.dailyUsd` per
 local day, `budget.nightlyUsd` per Night watch night, from its start; empty = no cap). Spending is
-what real runs recorded (their sessions' `cost_usd`, live runs included). The cap stops starts,
+what real runs recorded (their sessions' `cost_usd`, live runs included), plus the real turns of
+the agents that work outside a run: the Oracle (a project import's analyses among them), the
+Product Owner and the Supervisor chat, each counted at the time of its turn (#721). The cap stops starts,
 never runs mid-way or gates. Before a roadmap starts a real item, if what is spent plus the item's
 estimate would pass a cap, the roadmap pauses before it. You get a notification: "Budget reached:
 $X of $Y today; next stage ≈ $Z". The roadmap bar then offers two buttons:

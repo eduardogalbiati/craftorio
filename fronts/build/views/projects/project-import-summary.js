@@ -6,7 +6,8 @@
 //   questions not seen yet (cur().seen, saved with the picks; a reading that came late, one an answer made appear), one import-unanswered each that opens
 //   it and comes back here; #582: one import-project-rule-conflict per rule of the project's AI instructions against the
 //   answer about how changes land, with its file:line; what the analyses may cost (project-import-costs.js) and
-//   import-activate, the refusal of a project that could not be activated above it (import-activate-error, role=alert);
+//   import-activate, the refusal of a project that could not be activated above it (import-activate-error, role=alert;
+//   #721: data-lost="true" when the engine was not reached, said as such, no raw error);
 // - pending(): whether questions are left unanswered (the Oracle beside the end then says so, never "every question is answered");
 // - onClick(act, btn) / onInput(e) / onKey(e): the end's own fields (the default workflow of an invalid manifest):
 //   'draw' (the screen drawn again), true (handled, nothing to draw) or false;
@@ -83,7 +84,10 @@
       const items = left.map((id) => `<li><button type="button" class="pi-unanswered" data-act="sum-change" data-key="${esc(id)}" data-testid="import-unanswered">
             <span class="text-cut">${esc(nameOf(id, r))}</span>${icon('chevron-right')}</button></li>`).join('');
       const list = left.length ? `<p class="pi-sum-filled" id="import-unanswered-title">${esc(t(`${K}end_unanswered`))}</p><ul class="pi-sums" aria-labelledby="import-unanswered-title">${items}</ul>` : '';
-      const error = c.activateError ? `<div class="pi-note error" data-testid="import-activate-error" role="alert"><strong>${esc(t(`${K}activate_failed`))}</strong><p class="mono small">${esc(c.activateError)}</p></div>` : '';
+      // #721: Activate without the engine: it says the engine was not reached, not that the answers are saved
+      const error = !c.activateError ? '' : c.activateLost
+        ? `<div class="pi-note error" data-testid="import-activate-error" data-lost="true" role="alert"><strong>${esc(t(`${K}activate_lost`))}</strong><p>${esc(t(`${K}activate_lost_line`))}</p></div>`
+        : `<div class="pi-note error" data-testid="import-activate-error" role="alert"><strong>${esc(t(`${K}activate_failed`))}</strong><p class="mono small">${esc(c.activateError)}</p></div>`;
       return `<div class="pi-summary">
           <div class="pi-sum-head">${title(t(`${K}${left.length ? 'end_title_unanswered' : 'end_title'}`))}</div>
           <div class="pi-sum-body">

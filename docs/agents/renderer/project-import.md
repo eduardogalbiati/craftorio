@@ -61,6 +61,21 @@ from every door; there is no switch any more.
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
   in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
   rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
+- #721, a restart: the project's record keeps that the analysis was asked for (`importAnalysis: analyzing`). An
+  analysis queued or running when the engine stops is resumed when the workspace opens again: the free part first (a
+  profile the Oracle already answered is not paid twice, a saved project map is done), then the paid part. The engine
+  log says `onboarding <id>: the analysis cut by a restart goes on`, then that it ended or failed. A job that fails says
+  why, with Retry. The tray reads each import it shows as analysing again when the engine is back (`api.onReconnect`).
+  The deep analysis's map waits for the project map, and fails when it failed, so its notice never says "Finished
+  reading" over a lost analysis. With nothing found, the notice says "Nothing needs you".
+- #721, the cost: the analyses are the Oracle's turns, so their cost is in its `usage.jsonl`, which the top bar's
+  "today" counts (`docs/features/cost-budget.md`). Once they end, the tray and the "imported" toast say what they cost
+  (the jobs' `costUsd`). Before Activate, `import-summary-cost` estimates them from earlier analyses, in the cost unit
+  of Settings › Show costs in.
+- #721, the engine not reached: a save that fails shows `import-save-lost` (not saved, `import-save-again`), sent again
+  at the next change and when the engine is back. Activate without the engine says the project was not activated
+  (`data-lost="true"`), never that the answers are kept, and no raw "Failed to fetch" reaches the screen. A folder
+  holding other git repositories is refused under a folder's title, naming them in the interface language.
 - The import marks valid manifest declarations for `auto_merge.enabled` and the `kinds.feature` or `kinds.fix`
   inputs `mode` and `test_order` with the manifest as the reason. Errors in other fields leave these answers usable.
   An `upstream` remote or the hosting platform's repository metadata identifies an existing fork and its original.

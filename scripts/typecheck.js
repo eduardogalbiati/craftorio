@@ -349,6 +349,8 @@ const CHECKED = [
   'packages/engine/service/project-onboarding-log.js',
   'packages/engine/service/project-onboarding-push.js',
   'packages/engine/service/project-onboarding-readings.js',
+  'packages/engine/service/project-onboarding-refusal.js',
+  'packages/engine/service/project-onboarding-restart.js',
   'packages/engine/service/project-onboarding-simulated-repos.js',
   'packages/engine/service/project-platform-inputs.js',
   'packages/engine/service/roadmap-files.js',

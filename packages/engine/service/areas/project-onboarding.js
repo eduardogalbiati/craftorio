@@ -8,7 +8,7 @@
 // The free part (facts and what git tells of the profile, spec R5) runs once the clone is ready; the paid part (the
 // project map and, #74, the Oracle's turn on the profile fields git leaves open) only after onboardingAnalyze
 // ("analyze later" never calls it, nor does a restart): until then such a profile job is `waiting` with git's
-// profile. A done analysis says what it cost, costUsd, when its record does; after a restart too (savedMap: the
+// profile. #721: a paid part a restart cut is resumed (service/project-onboarding-restart.js). A done analysis says what it cost, costUsd, when its record does; after a restart too (savedMap: the
 // project's real report is its map, done and not paid twice). The project map takes the
 // machine-wide slot SLOT (packages/engine/engine/machine-slot.js), so it waits for
 // other heavy work on the machine. The state of each project is kept in memory:
@@ -75,6 +75,8 @@ const projects = require('../../domains/project/projects');
 const { createOnboardingLog } = require('../project-onboarding-log');
 const onboardingReadings = require('../project-onboarding-readings'); // #599: the state's `readings` and `questions`
 const deepAnalysis = require('../project-onboarding-deep-analysis'); // #600: the state's `deep`
+const onboardingRestart = require('../project-onboarding-restart'); // #721: the paid part a restart cut
+const refusal = require('../project-onboarding-refusal'); // #107: an import refused before anything is created
 const {
   e2eAnalyzeRefuse,
   e2eCityPlan,
@@ -113,32 +115,8 @@ const SLOT = slots.ANALYSIS_SLOT;
 const JOBS = ['clone', 'facts', 'profile', 'projectMap'];
 const PAID = ['projectMap'];
 
-// the reason of an access check that did not reach the repository: git's own last fatal: / remote: / ERROR: line
-// (not the hint lines "Please make sure…" / "and the repository exists." under it), else its last line; no-git and no-network
-// (no message of their own in the wizard) lead with a sentence. #107: the three causes (repo-not-found |
-// repo-no-access | not-a-git-repo) are worded by the wizard in the interface language, git's line is the detail
-const ACCESS_LEADS = {
-  'no-git': 'Git is not installed, so the repository cannot be cloned. Install git and retry.',
-  'no-network': 'The repository could not be reached: check the network connection and retry.',
-};
-function accessReason(access) {
-  const lines = String(access.message || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const detail = lines.filter((l) => /^(fatal|remote|error):/i.test(l)).slice(-1)[0] || lines.slice(-1)[0] || '';
-  const lead = ACCESS_LEADS[access.status];
-  if (!lead) return detail || undefined;
-  return detail ? `${lead} (${detail})` : lead;
-}
-
-// #107: the answer to an import refused before anything is created (no project, no folder in repos/): no
-// projectId, its cause as the code (repo-not-found | repo-no-access | not-a-git-repo | no-network | no-git), and
-// `cli` the check of gh / glab for the URL's provider (the wizard's warning shows next to the error)
-const refusedImport = (/** @type {any} */ access, /** @type {object | null} */ cli = null) => ({
-  status: 'failed',
-  code: access.cause || access.status,
-  reason: accessReason(access),
-  jobs: { ...Object.fromEntries(JOBS.map((j) => [j, { status: 'waiting' }])), clone: { status: 'skipped' } },
-  cli,
-});
+// #107: an import refused before anything is created, and its reason (project-onboarding-refusal.js)
+const refusedImport = (/** @type {any} */ access, /** @type {object | null} */ cli = null) => refusal.refusedImport(access, cli, JOBS);
 
 // #725: a failed job's { code, reason, cli? } from its error: the known failures (refactor-priority.js's CLI
 // missing, invalid ranking and no folder, a profile job without a profile, a refused job, providers.js's
@@ -267,16 +245,18 @@ const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
  * #600: analyses { security, quality, map } → { attention } (default: none, no deep analysis), notify(notice, { projectId }),
  * deepRuns: the deep analyses running, shared by the onboardings of one service (default: its own); isOpen: whether
  * this onboarding's workspace is still the open one (default: always), else its deep analysis stops until it is again.
+ * #721: log(line), the engine log's line when a restart cut the paid part (default: console.log).
  * @param {{ projectsDir: string, reposDir: string, git?: typeof execGit, cli?: typeof machineCli, jobs: any, slotsDir?: string,
  *   emit?: (event: string, state: any) => void, pollMs?: number, remote?: (provider: string, spec: { name: string, folder: string }) => Promise<RemoteAnswer>,
  *   platformCli?: typeof machinePlatformCli, install?: typeof depsCache.runCommand, savedMap?: (project: any) => any,
  *   pushCheck?: typeof onboardingPush.machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>>,
- *   analyses?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> | null, notify?: (notice: any, extra: { projectId: string }) => void, deepRuns?: Map<string, Set<Function>>, isOpen?: () => boolean }} options
+ *   analyses?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> | null, notify?: (notice: any, extra: { projectId: string }) => void, deepRuns?: Map<string, Set<Function>>, isOpen?: () => boolean,
+ *   log?: (line: string) => void }} options
  */
-function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = onboardingPush.machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true }) {
+function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = onboardingPush.machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true, log = (line) => console.log(line) }) {
   const states = new Map();
   // per project: { wanted (analyze was asked during the clone), asked (the paid part was started), facts (the
-  // facts job's promise), free, paid (the running parts), cli }
+  // facts job's promise), free, paid (the running parts), resuming (#721: the paid part a restart cut, until it starts again), cli }
   const work = new Map();
   const workOf = (id) => { if (!work.has(id)) work.set(id, {}); return work.get(id); };
   const snapshot = (s) => JSON.parse(JSON.stringify(s));
@@ -309,7 +289,10 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     return p?.status === 'ready' && p.exists ? { folder: p.folder, repo: p.repo, platform: p.platform } : null;
   };
   const { askDocs, readingsOf, startReadings } = onboardingReadings.createReadings({ projectsDir, projects, readings, states, change, projectOf });
-  const deep = analyses ? deepAnalysis.createDeep({ projectsDir, projects, analyses, states, change, projectOf, notify, live: deepRuns, isOpen }) : null;
+  // #721: what a restart does to the paid part (project-onboarding-restart.js); the deep analysis's map waits for it
+  const restart = onboardingRestart.createRestart({ projectsDir, projects, states, work, workOf, change, startFree, startPaid, startReadings, skipPaid, paid: PAID, log });
+  const deepAnalyses = analyses?.map ? { ...analyses, map: restart.afterPaid(analyses.map) } : analyses;
+  const deep = deepAnalyses ? deepAnalysis.createDeep({ projectsDir, projects, analyses: deepAnalyses, states, change, projectOf, notify, live: deepRuns, isOpen }) : null;
 
   // an error outside the jobs (the project read, the clone's wait): the state is dropped when the project
   // was removed, else it ends failed with the error as its reason
@@ -400,6 +383,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const done = (job) => s0?.jobs?.[job]?.status === 'done';
     const todo = Object.fromEntries(PAID.filter((job) => !done(job)).map((job) => [job, { status: 'waiting' }]));
     change(id, { status: 'analyzing', wanted: undefined }, todo);
+    restart.keep(id, 'analyzing'); // #721: a restart from here on resumes it
     askDocs(id); // #582 + #74: the docs reading's AI turn, only now that the analysis is asked for
     w.paid = (async () => {
       const facts = await w.facts;
@@ -410,7 +394,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
       await profile;
       await w.free; // a profile retried meanwhile
       if (states.get(id)) change(id, { status: 'analyzed' });
-    })().catch((e) => stopped(id, e)).finally(() => { w.paid = null; });
+    })().catch((e) => stopped(id, e)).finally(() => { w.paid = null; restart.ended(id, w); });
   }
 
   // gh / glab for the repository's provider (none for another host)
@@ -671,8 +655,9 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const access = typeof p.pushAccess === 'boolean' ? { push: p.pushAccess } : null;
     const fork = !p.fork && p.onboarding.forkChoice === 'declined' ? { status: 'declined' } : onboardingPush.importForkOffer(p);
     states.set(p.id, { projectId: p.id, name: p.name, status: ready ? 'ready' : 'failed', jobs: { ...waiting, ...(map ? { projectMap: { status: 'done', ...costPart(map) } } : {}), clone: { status: ready ? 'done' : 'failed' } }, readings: readingsOf(p), cli: null, logPath: logPathOf(p.id), ...(deps ? { deps } : {}), ...(transport ? { transport } : {}), ...(access ? { access } : {}), ...(fork ? { fork } : {}), ...(deep && p.deepAnalysis ? { deep: deep.deepOf(p) } : {}), ...(ready ? {} :{ code: 'clone-failed', reason: `The clone failed: ${p.cloneError || 'no reason was given.'}` }) });
-    // #599: a finished project reads by code what it has not read yet (no question waits for nothing)
-    if (ready) { checkPush(p.id).catch(() => {}); if (p.onboarding.finished) startReadings(p.id, { quiet: true }); else startFree(p.id); }
+    // #599: a finished project reads by code what it has not read yet (no question waits for nothing); #721: the paid
+    // part a restart cut goes on (restart.goOn)
+    if (ready) { checkPush(p.id).catch(() => {}); restart.goOn(p); }
     if (ready && deep) deep.resumeDeep(p); // #600: a deep analysis cut by the restart goes on, an ended one does not
   }
 
@@ -728,8 +713,13 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     return status(projectId);
   }
 
-  // #600: at the workspace's opening, the deep analyses a restart cut go on, and the projects that changed a lot run again
-  const wakeDeep = async () => deep?.wake(projects.listProjects(projectsDir), status);
+  // #600: at the workspace's opening, the deep analyses a restart cut go on, and the projects that changed a lot run again;
+  // #721: so does the import's paid part a restart cut (restored, which resumes it), without waiting to be asked
+  async function wakeDeep() {
+    const list = projects.listProjects(projectsDir);
+    restart.wakeCut(list, status);
+    return deep?.wake(list, status);
+  }
 
   /** Asks for the paid part: runs it now on a ready project, else once the clone is ready. */
   async function analyze(projectId) {
@@ -987,7 +977,7 @@ module.exports = (ctx) => {
   };
 };
 
-module.exports.accessReason = accessReason;
+module.exports.accessReason = refusal.accessReason;
 module.exports.CHANGED_A_LOT = deepAnalysis.CHANGED_A_LOT;
 module.exports.cliAccounts = cliAccounts;
 module.exports.createOnboarding = createOnboarding;
