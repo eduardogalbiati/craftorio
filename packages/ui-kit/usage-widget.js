@@ -25,6 +25,16 @@ const fmtTokCost = (n, approx = false) => I18n.formatTokenCost(n, undefined, app
 // #143: a usage total's token figure (SessionCost.tokenFigure: input + output, the cache left out) and its cost as the setting says
 const ioTok = (tk) => SessionCost.tokenFigure(tk).total;
 const fmtCostOf = (tokens, usd, approx = false) => (costInTokens() ? fmtTokCost(tokens) : fmtUsd(usd, approx));
+// Separate a known price from the preferred token figure. An unpriced session is not free.
+function runPriceHtml(usd, approx, unknown, partial) {
+  if (!costInTokens() || unknown || !(usd > 0)) return '';
+  const suffix = partial ? ' (' + t('run_list.cost_partial') + ')' : '';
+  return `<br><span class="muted small" data-testid="run-price">${fmtUsd(usd, approx || partial)}${suffix}</span>`;
+}
+function usageRunPrice(row) {
+  if (row.costApprox && !row.costUsd) return t('run_list.cost_unknown');
+  return fmtUsd(row.costUsd, row.costApprox);
+}
 // Parses "12.5", "12,5", "$50", "1.5M", "200k" (empty -> null, invalid -> NaN).
 function parseAmount(v) {
   const t = String(v ?? '').trim().replace(/[\s$_]/g, '');
@@ -134,8 +144,7 @@ function renderUsageWidget() {
   const m = u.totals?.month || {};
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
-  $('#usage-widget-text').textContent = costInTokens() ? t('usage_widget.tok_figure', { figure: I18n.formatTokens(ioTok(m.tokens)) })
-    : t('usage_widget.total_tok_costusd', { total: fmtTok(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox) });
+  $('#usage-widget-text').textContent = fmtCostOf(ioTok(m.tokens), m.costUsd, m.costApprox);
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
   const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };
@@ -156,7 +165,11 @@ function renderSpending(sp) {
   el.classList.toggle('hidden', !show);
   if (!show) return;
   const pct = capShare(p);
-  el.textContent = sp.text;
+  const tokensOnly = p.limitTokens && !p.limitUsd;
+  const spent = tokensOnly ? fmtTokCost(p.spentTokens) : fmtUsd(p.spentUsd, p.estimated);
+  const limit = tokensOnly ? fmtTokCost(p.limitTokens) : p.limitUsd ? fmtUsd(p.limitUsd) : '';
+  const amount = limit ? spent + ' / ' + limit : spent;
+  el.textContent = t(p === sp.night ? 'usage_widget.amount_tonight' : 'usage_widget.amount_today', { amount });
   el.className = `u-today mono${pct >= 1 ? ' st-over' : pct >= 0.8 ? ' st-warn' : ''}`;
   const night = p === sp.night;
   const raised = p.raised ? t('usage_widget.raised_for_this_period') : '';
@@ -240,9 +253,9 @@ function runsTableHtml(u) {
       <td>${esc(r.workflow || '—')}</td>
       <td>${r.status ? StatusPill.statusPill(r.status) : '<span class="pill pill-idle">—</span>'}</td>
       <td class="num mono">${fmtTok(r.tokens)}</td>
-      <td class="num mono" data-testid="usage-run-cost"${r.costApprox && !costInTokens() ? approxTitle() : ''}>${fmtCostOf(r.figure, r.costUsd, r.costApprox)}</td>
+      <td class="num mono"><span data-testid="usage-run-cost"${r.costApprox && !costInTokens() ? approxTitle() : ''}>${costInTokens() ? fmtTokCost(r.figure) : usageRunPrice(r)}</span>${runPriceHtml(r.costUsd, r.costApprox)}</td>
       <td><div class="u-split">${Object.entries(r.byProvider || {}).map(([id, v]) =>
-        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.tokens)} · ${fmtUsd(v.costUsd, v.costApprox)}`}</span>`).join('')}</div></td>
+        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.tokens)} · ${usageRunPrice(v)}`}</span>`).join('')}</div></td>
     </tr>`).join('')}</tbody>
   </table>`;
 }

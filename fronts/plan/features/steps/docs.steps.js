@@ -409,15 +409,9 @@ When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and 
   await expect(primaryAction(page)).toBeEnabled({ timeout: TURN_TIMEOUT });
 });
 
-// #331 "N" in a plan's accept ("Accept the plan and create N issues") is the number of issues its sign-off lists
-// (withCount: one listed reads "1 issue", the catalog's "one" form of docs.signoff_accept_create).
-// #329 the big sign-off panel over the document is gone: the accept is the next step bar's filled button (the gate's
-// doc-gate-accept is still found when there is no bar's button, e.g. inside a plan's sign-off preview).
-// #328 "Back to editing" is the gate's secondary answer (doc-gate-revise), once the reviewer has read
-const withCount = (label, n) => label.replace(/\bN issues\b/g, n === 1 ? '1 issue' : `${n} issues`).replace(/\bN\b/g, String(n));
+// #746 signing Plan only saves it. Issue creation is tested separately at Roadmap.
 When('I choose {string} at the approval gate', async ({ e2e }, label) => {
-  if (await guidedEditor(e2e.window).isVisible() && /^Approve the (intention|spec|plan) and /.test(label)) {
-    if (label.includes('plan and create')) await recordSignoffCreating(e2e.window);
+  if (await guidedEditor(e2e.window).isVisible() && (label === 'Sign Plan' || /^Approve the (intention|spec) and /.test(label))) {
     await finishReading(e2e.window);
     await recordNextDraft(e2e.window);
     await guidedAction(e2e.window, 'approve').click();
@@ -426,11 +420,8 @@ When('I choose {string} at the approval gate', async ({ e2e }, label) => {
   const bar = primaryAction(e2e.window);
   const gate = label === 'Back to editing' ? editor(e2e.window).getByTestId('doc-gate-revise')
     : (await bar.count()) ? bar : editor(e2e.window).getByTestId('doc-gate-accept');
-  const listed = /\bN\b/.test(label) ? await editor(e2e.window).getByTestId('signoff-preview').getByTestId('signoff-issue').count() : 0;
-  const action = listed ? withCount(label, listed) : label;
   await expect(gate).toBeEnabled({ timeout: TURN_TIMEOUT });
-  await expect(gate).toHaveAccessibleName(action, { timeout: TURN_TIMEOUT });
-  if (listed) await recordSignoffCreating(e2e.window); // #376 the creating line is read from the click on
+  await expect(gate).toHaveAccessibleName(label, { timeout: TURN_TIMEOUT });
   await recordNextDraft(e2e.window);
   await gate.click();
 });
@@ -485,10 +476,10 @@ Then(/^the document's primary action reads "([^"]*)"(?:, disabled with the reaso
       await expect(review.locator('[data-docs-read=pick-apply], [data-docs-read=review-send]')).toBeEnabled({ timeout: RUN_TIMEOUT });
       return;
     }
-    if (/^Approve the (intention|spec) and write/.test(label)) {
+    if (label === 'Sign Plan' || /^Approve the (intention|spec) and write/.test(label)) {
       await finishReading(page);
       const approve = guidedAction(page, 'approve');
-      await expect(approve).toHaveAccessibleName(label.includes('intention') ? 'Approve Intent' : 'Approve Spec', { timeout: RUN_TIMEOUT });
+      await expect(approve).toHaveAccessibleName(label === 'Sign Plan' ? label : label.includes('intention') ? 'Approve Intent' : 'Approve Spec', { timeout: RUN_TIMEOUT });
       await expect(approve).toBeEnabled();
       return;
     }
@@ -591,7 +582,7 @@ When('I reach the document\'s primary action with Tab and press Enter', async ({
   const guided = await guidedAction(page, 'approve').isVisible();
   const review = await guidedAction(page, 'pick-apply').isVisible() || await guidedAction(page, 'review-send').isVisible();
   if (review && await guidedAction(page, 'pick-apply').isVisible()) await guidedAction(page, 'pick-apply').click();
-  const primary = guided ? guidedAction(page, 'approve') : review ? page.locator('#docs-review-step :is([data-docs-read=confirm-point],[data-docs-read=review-send])') : primaryAction(page);
+  const primary = await createIssues(page).isVisible() ? createIssues(page) : guided ? guidedAction(page, 'approve') : review ? page.locator('#docs-review-step :is([data-docs-read=confirm-point],[data-docs-read=review-send])') : primaryAction(page);
   await expect(primary).toBeEnabled({ timeout: TURN_TIMEOUT });
   await page.evaluate(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); });
   const focused = () => primary.evaluate((el) => el === document.activeElement);
@@ -610,6 +601,8 @@ When('I reach the document\'s primary action with Tab and press Enter', async ({
   // next document's first draft after an approve
   if (await editor(page).getByTestId('signoff-preview').getByTestId('signoff-issue').count()) await recordSignoffCreating(page);
   await recordNextDraft(page);
+  // #746 the project's issues before the press: the plan's approve creates none, "Create issues" one per planned issue
+  e2e.backlogBefore = backlogIssues(e2e).length;
   await page.keyboard.press('Enter');
   if (guided) await confirmGuidedApproval(page);
 });
@@ -665,32 +658,6 @@ When('I open the document {string} waiting for me in "What needs you" on Home', 
 // agent-providers.steps.js passes mockSequences to window.api.startRun. No other way reaches a failed review today.
 Given('the simulated reviewer fails the next document\'s review', async ({ e2e }) => {
   await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { review: 2 } }; });
-});
-
-// #568 the plan's issues that cannot be created, in simulation: through the same seam, write-doc's file_issues answers
-// its first turn as the issue filer does when gh is signed out (no issue filed, none already there, gh's words as the
-// reason: workflows/write-doc.yaml, #569), then its usual simulated answer (the "Try again"). Assumes the developer adds
-// mockSequences.answers: { <step>: [<answer>, ...] } to the simulated provider (providers.js / mock-plan.js): the n-th
-// turn of that step answers the n-th answer given, the usual mock answer past the end.
-const GH_SIGNED_OUT = 'gh issue create failed: To get started with GitHub CLI, please run:  gh auth login';
-Given('the GitHub CLI is signed out the first time the next plan\'s issues are created', async ({ e2e }) => {
-  await e2e.window.evaluate((reason) => {
-    window.e2eDocsMockSequences = { answers: { file_issues: [{ filed: [], existing: [], reason, summary: 'No issue was created (simulated).' }] } };
-  }, GH_SIGNED_OUT);
-});
-
-// #568 the issues not created: the plan's screen says why in plain words and what to do (data-testid="signoff-failed",
-// role alert, inside the editor), never gh's raw message on the screen, and shows no done state; the main button is
-// read by "the document's primary action reads "Try again""
-Then('the sign-off says why no issue was created, {string}, and what to do, {string}', async ({ e2e }, why, todo) => {
-  const page = e2e.window;
-  const failed = editor(page).getByTestId('signoff-failed');
-  await expect(failed).toBeVisible({ timeout: TURN_TIMEOUT });
-  await expect(failed).toHaveAttribute('role', 'alert');
-  await expect(failed).toContainText(why, { ignoreCase: true });
-  await expect(failed).toContainText(todo, { ignoreCase: true });
-  await expect(editor(page).getByText('To get started with GitHub CLI').filter({ visible: true }), 'gh\'s raw words are not on the screen').toHaveCount(0);
-  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
 });
 
 // #264 the editor's head names the folder the document really is in (the project's documents folder,
@@ -936,11 +903,7 @@ async function confirmGuidedApproval(page) {
   const stage = await editor(page).getAttribute('data-stage');
   if (stage === 'intent') await expect(button).toHaveAccessibleName('Approve Intent and go to Spec');
   if (stage === 'spec') await expect(button).toHaveAccessibleName('Approve Spec and go to Plan');
-  if (stage === 'plan') {
-    const count = await signoffPreview(page).getByTestId('signoff-issue').count();
-    expect(count).toBeGreaterThan(0);
-    await expect(button).toHaveAccessibleName(withCount('Approve the plan and create N issues', count));
-  }
+  if (stage === 'plan') await expect(button).toHaveAccessibleName('Sign Plan and go to Roadmap');
   await expect(button).toHaveClass(/\bprimary\b/);
   await button.click();
 }
@@ -2299,46 +2262,32 @@ When(/^I answer "([^"]*)" to the change under review(, and the focus moves to th
 });
 
 // ---- #331: a plan's sign-off previews the issues, links the epic and puts them on the roadmap ---------
-// Frozen design frame craftorio-docs assets/issues/editor-redesign/C5b.dc.html. Assumes these data-testids (the
-// developer adds them, fronts/plan/views/docs/docs-signoff.js), inside doc-editor:
-//   signoff-preview        at a plan's approval gate, the issues the accept will create
-//   signoff-issue          one row per issue (one per step of the plan's Order of work); inside it
-//                          signoff-issue-title (its title) and signoff-issue-label (one per label); once created
-//                          the row's text holds the issue's number ("#12")
-//   signoff-epic           the epic: "new epic: <title>" before the accept (an existing epic of the intent first);
-//                          once created, a link to the epic ("#9 · <title>")
-//   signoff-stage          the group choosing the roadmap stage: buttons (aria-pressed) or radios (aria-checked)
-//                          whose names hold "new" ("Stage 6 · new"), "next open" ("Stage 3 · next open") and
-//                          "Don't put on the roadmap now"; signoff-stage-note its line (with the roadmap running:
-//                          the issues enter after the current stage, nothing starts by itself)
-//   signoff-done           the done state after the accept: the created issues (signoff-issue rows), the epic's link
-//                          (signoff-epic), its line ("In stage K of the Roadmap" / "out of the roadmap for now") and
-//                          its buttons by name ("Open the Roadmap", "Put on the roadmap")
-// The accept is the next step bar's docs-next-step only (#329: no sign-off panel repeats it), with the label that
-// names the count and the stage. "N" in a phrase stands for the number of issues listed, "K" for the
-// roadmap stage's number (read from the done state, then looked for on the Roadmap).
-
+// #746: the preview and its action appear only after signing. Labels are checked on created issues.
+async function previewTitle(row) {
+  const title = row.getByTestId('signoff-issue-title');
+  await expect(title).toHaveText(/\S/);
+  await expect(title).toHaveAttribute('title', /\S/);
+  return normalised(await title.getAttribute('title'));
+}
+const createIssues = (page) => editor(page).locator('[data-docs-primary=issues]:visible');
 const signoffPreview = (page) => editor(page).getByTestId('signoff-preview');
 const signoffDone = (page) => editor(page).getByTestId('signoff-done');
 const pressed = (group, name) => group.getByRole('button', { name, pressed: true }).or(group.getByRole('radio', { name, checked: true }));
 const choice = (group, name) => group.getByRole('button', { name }).or(group.getByRole('radio', { name }));
 const roadmapStage = (page, n) => page.getByTestId('roadmap-stage').filter({ hasText: new RegExp(`\\bStage ${n}\\b`) }).first();
 
-Then('the sign-off lists the issues the accept will create, each with its title and its labels', async ({ e2e }) => {
-  if (await guidedEditor(e2e.window).isVisible() && !await signoffPreview(e2e.window).isVisible()) await finishReading(e2e.window);
+Then('the sign-off lists the issues to create with their titles and no label chips', async ({ e2e }) => {
   const rows = signoffPreview(e2e.window).getByTestId('signoff-issue');
   await expect(rows.first()).toBeVisible({ timeout: RUN_TIMEOUT });
-  const n = await rows.count();
-  for (let k = 0; k < n; k += 1) {
-    await expect(rows.nth(k).getByTestId('signoff-issue-title')).toHaveText(/\S/);
-    expect(await rows.nth(k).getByTestId('signoff-issue-label').count(), `issue ${k + 1} shows its labels`).toBeGreaterThan(0);
-    await expect(rows.nth(k)).not.toContainText(/#\d+/);
+  e2e.signoffIssues = await rows.count();
+  e2e.signoffTitles = [];
+  for (let k = 0; k < e2e.signoffIssues; k += 1) {
+    e2e.signoffTitles.push(await previewTitle(rows.nth(k)));
   }
-  e2e.signoffIssues = n;
+  await expect(signoffPreview(e2e.window).getByTestId('signoff-issue-label')).toHaveCount(0);
 });
 
-// #376 the languages in their order (the frame's "Português" first, then "Inglês"), one chosen, the others offered
-// #566 the language may sit in the editor's ⋯ › "Details" (docs-more-details): opened when it is not on the screen
+// The project determines the issue language, even when the interface is changed to Portuguese.
 Then('the sign-off uses the project language without asking for it', async ({ e2e }) => {
   const preview = signoffPreview(e2e.window);
   await expect(preview).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -2347,64 +2296,34 @@ Then('the sign-off uses the project language without asking for it', async ({ e2
 });
 
 Then('the sign-off links the issues to {string}', async ({ e2e }, epic) => {
-  await expect(signoffPreview(e2e.window).getByTestId('signoff-epic')).toContainText(epic);
+  await expect(signoffPreview(e2e.window).getByTestId('signoff-epic')).toHaveAttribute('title', epic);
 });
 
 // #566 the roadmap stage is no longer chosen before the approve (the Roadmap step on top comes after it, its done
 // state's "Put on the roadmap"): "the sign-off puts the issues in the roadmap stage …" and "the sign-off's roadmap stage
 // says …" left
 
-// "N" in the label is the number of issues the sign-off lists
-Then('the sign-off\'s accept reads {string}', async ({ e2e }, label) => {
+Then('the sign-off\'s accept reads {string}', async ({ e2e }, name) => {
   const n = await signoffPreview(e2e.window).getByTestId('signoff-issue').count();
   expect(n, 'the sign-off lists issues').toBeGreaterThan(0);
-  const name = withCount(label, n);
-  if (await guidedAction(e2e.window, 'approve').isVisible()) {
-    const button = guidedAction(e2e.window, 'approve');
-    await expect(button).toHaveAccessibleName('Sign Plan');
-    await button.click();
-    await expect(e2e.window.locator('#btn-confirm-yes')).toHaveAccessibleName(name);
-    await e2e.window.locator('#btn-confirm-no').click();
-    await expect(button).toBeEnabled();
-    return;
-  }
+  await expect(createIssues(e2e.window)).toBeEnabled();
+  await expect(editor(e2e.window).getByRole('button', { name: /^(Sign Plan|Approve|Create epic and phase issues|Start the Build)$/ })).toHaveCount(0);
   // #329 the sign-off is the bar's one filled button, never repeated (no doc-gate-accept in a panel over the document)
-  await expect(primaryAction(e2e.window)).toHaveAccessibleName(name);
+  await expect(createIssues(e2e.window)).toHaveAccessibleName(name);
   await expect(editor(e2e.window).getByRole('button', { name, exact: true }), `"${name}" is offered once`).toHaveCount(1);
 });
 
-// ---- #376: the sign-off follows frame C5b (craftorio-docs assets/issues/editor-redesign/C5b.dc.html) ---------------
-// Assumes these data-testids (the developer adds them, fronts/plan/views/docs/docs-signoff.js), inside doc-editor:
-//   signoff-preview        (#331) now in the document's place: docs-section-pane is not shown while it is; its heading
-//                          (a role heading) "Ao aceitar, estas issues serão criadas" / "When you accept, these issues
-//                          will be created"
-//   signoff-score          the band's line: the review's score and verdict, "nota 9,7 · Pronto para aceitar" /
-//                          "score 5.5 · Needs changes"
-//   signoff-row-state      in each row of the preview (an <li>, created or not): "será criada" / "will be created", or
-//                          "não será criada: <why>" / "will not be created: <why>"; signoff-row-repo in the same row,
-//                          the repository the issue is created in (its name, "demo-app")
-//   signoff-creating       between the accept's click and the done state: the line "Criando as issues…" / "Creating the
-//                          issues…" with its progress, a role progressbar whose aria-valuemax is the number of issues
-const signoffRows = (page) => signoffPreview(page).locator('li').filter({ has: page.getByTestId('signoff-row-state') });
+// Include skipped steps without relying on a redundant status label on the active ones.
+const signoffRows = (page) => signoffPreview(page).locator('li').filter({ has: page.getByTestId('signoff-issue-title') });
 
-Then('the completion page shows the preview {string} and explains {string}', async ({ e2e }, title, message) => {
+Then('the completion page shows the preview {string} and names the repository {string}', async ({ e2e }, title, repo) => {
   const page = e2e.window;
   const preview = signoffPreview(page);
   await expect(preview).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(preview).toHaveAccessibleName(title);
-  await expect(page.locator('#docs-read-finish > p')).toHaveText(message);
+  await expect(preview.getByTestId('signoff-row-repo')).toHaveText(repo);
   await expect(page.getByTestId('docs-section-pane'), 'the document is not shown under the sign-off').toBeHidden();
-  await expect(guidedAction(page, 'approve')).toHaveAccessibleName('Sign Plan');
-});
-
-// one accept: the next step bar's, no second accept in the gate nor the #331 cards of the signed-off spec
-Then('the sign-off\'s accept is the gate\'s only accept, with no {string} nor {string}', async ({ e2e }, a, b) => {
-  const doc = editor(e2e.window);
-  await expect(primaryAction(e2e.window)).toBeEnabled({ timeout: RUN_TIMEOUT });
-  for (const name of [a, b]) await expect(doc.getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
-  await expect(doc.getByTestId('doc-gate-accept'), 'no second accept in the gate').toHaveCount(0);
-  // #566 one word per act: the accept is "Approve the plan and create N issues"
-  await expect(doc.getByRole('button', { name: /^\s*(Approve\b|Sign Plan$)/ }), 'one approve').toHaveCount(1);
+  await expect(guidedAction(page, 'approve')).toBeHidden();
 });
 
 // The creating line, recorded as it changes from the accept's click on (a MutationObserver started by "I choose ...
@@ -2437,12 +2356,14 @@ Then('the sign-off says {string} with its progress until the issues are created'
   await expect(editor(page).getByTestId('signoff-creating'), 'the creating line ends with the done state').toBeHidden();
 });
 
-// a row of the preview by its position (1 is the first), created or not: its state and its repository
-Then('the sign-off\'s row {int} says {string}, naming the repository {string}', async ({ e2e }, k, state, repo) => {
-  const row = signoffRows(e2e.window).nth(k - 1);
-  await expect(row).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(row.getByTestId('signoff-row-state')).toHaveText(new RegExp(`^\\s*${escapeRe(state)}\\s*$`));
-  await expect(row.getByTestId('signoff-row-repo')).toContainText(repo);
+// a row of the preview by its position (1 is the first), created or not: its state and the complete title of the issue to create
+Then('the sign-off skips row {int} as {string} and will create row {int}', async ({ e2e }, skipped, state, active) => {
+  const rows = signoffRows(e2e.window);
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(skipped - 1).getByTestId('signoff-row-state')).toHaveText(state);
+  await expect(rows.nth(skipped - 1)).not.toHaveAttribute('data-testid', 'signoff-issue');
+  await expect(rows.nth(active - 1)).toHaveAttribute('data-testid', 'signoff-issue');
+  await expect(rows.nth(active - 1).getByTestId('signoff-issue-title')).toHaveAttribute('title', e2e.signoffTitles[0]);
 });
 
 // a choice of the sign-off: a roadmap stage before the accept (then it is the chosen one), or a button of the done
@@ -2461,7 +2382,15 @@ When('I choose {string} at the sign-off', async ({ e2e }, name) => {
   await expect(pressed(group, name)).toHaveCount(1);
 });
 
-Then('the sign-off shows the issues created, each with its number, and the link to their epic', async ({ e2e }) => {
+// #746 ', the project's backlog holding each one and their epic under the numbers shown': after "Create issues", the
+// backlog gained one issue per planned issue (each step's and the epic: backlog:create-issue once each), each under the
+// number the done state shows, with the title the preview listed
+Then(/^the sign-off shows the issues created, each with its number, and the link to their epic(, the project's backlog holding each one and their epic under the numbers shown)?$/, async ({ e2e }, inBacklog) => {
+  await showsIssuesCreated(e2e);
+  if (inBacklog) await backlogHoldsIssuesCreated(e2e);
+});
+
+async function showsIssuesCreated(e2e) {
   const done = signoffDone(e2e.window);
   await expect(done).toBeVisible({ timeout: RUN_TIMEOUT });
   const rows = done.getByTestId('signoff-issue');
@@ -2470,13 +2399,97 @@ Then('the sign-off shows the issues created, each with its number, and the link 
   expect(n, 'the done state lists the issues created').toBeGreaterThan(0);
   e2e.signoffNumbers = [];
   for (let k = 0; k < n; k += 1) {
-    await expect(rows.nth(k)).toContainText(/#\d+/, { timeout: RUN_TIMEOUT });
-    e2e.signoffNumbers.push(((await rows.nth(k).textContent()) || '').match(/#\d+/)[0]);
+    await expect(rows.nth(k)).toContainText(ISSUE_NUMBER, { timeout: RUN_TIMEOUT });
+    e2e.signoffNumbers.push(((await rows.nth(k).textContent()) || '').match(ISSUE_NUMBER)[0]);
   }
-  const epic = done.getByTestId('signoff-epic').getByRole('link');
+  // #746 a platform epic is a link to its page; a local one (L-n, no URL) is its number as text, never a link to "#"
+  const epic = done.getByTestId('signoff-epic');
   await expect(epic).toBeVisible();
-  await expect(epic).toContainText(/#\d+/);
+  await expect(epic).toContainText(ISSUE_NUMBER);
+  const shown = ((await epic.textContent()) || '').match(ISSUE_NUMBER)[0];
+  const links = epic.getByRole('link');
+  if (shown.startsWith('L-')) {
+    for (let k = 0; k < await links.count(); k += 1) expect((await links.nth(k).getAttribute('href')) || '','a local epic links nowhere empty').not.toMatch(/^#?$/);
+  } else {
+    await expect(links.first(), 'a platform epic links to its page').toBeVisible();
+  }
+  e2e.signoffEpic = shown;
+}
+
+// ---- #746: approving the plan only saves it; its issues are created by a separate "Create issues" ------------------
+// The approve writes the plan (approved) in the project's repository and creates no issue. The screen then shows the
+// preview of the issues the plan would create (signoff-preview: one signoff-issue row per step of its Order of work, and
+// their epic in signoff-epic), and the next step bar's main button "Create issues" creates them, calling
+// backlog:create-issue once per planned issue (each step's issue and the epic): they land in the project's backlog (the
+// local one of a project with no remote too, numbered "L-<n>"), the done state showing each one's number.
+// #746 an issue's number as the screen shows it: "#12" (the platform's) or "L-3" (the local backlog's)
+const ISSUE_NUMBER = /#\d+|\bL-\d+\b/;
+const engineModule = (...p) => require(path.join(__dirname, '..', '..', '..', '..', 'packages', 'engine', ...p));
+// the project's issues as the app reads them (the synced ones and the local backlog's, backlog.js readBacklog)
+function backlogIssues(e2e) {
+  if (!e2e.project) return [];
+  const dir = path.join(e2e.scratch, 'workspace', 'backlog');
+  return engineModule('domains', 'backlog', 'backlog').readBacklog(dir, e2e.project.id)?.issues || [];
+}
+const issueNumbered = (issues, shown) => (shown.startsWith('L-')
+  ? issues.find((i) => i.local && Number(i.number) === Number(shown.slice(2)))
+  : issues.find((i) => !i.local && Number(i.number) === Number(shown.slice(1))));
+// the item's plan as the repository holds it (its last commit, else the file on disk)
+function savedPlan(e2e) {
+  const item = e2e.docItem;
+  expect(item, 'the item was seeded in the demo project\'s repository').toBeTruthy();
+  const rel = path.relative(demoFolder(e2e), path.join(item.dir, 'plan.md')).split(path.sep).join('/');
+  try { return git(e2e, demoFolder(e2e), ['show', `HEAD:${rel}`]); } catch { /* not committed: read the file */ }
+  const file = path.join(item.dir, 'plan.md');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+}
+// the steps of a plan's "## Order of work" (its top-level numbered or bulleted lines)
+const orderOfWork = (md) => {
+  const section = md.split(/^## /m).find((s) => /^Order of work\b/.test(s));
+  return section ? section.split('\n').filter((l) => /^(\d+\.|[-*])\s+\S/.test(l)).length : 0;
+};
+
+// the approve saved the plan and created no issue; the preview after it: one row per step of the saved plan's Order of
+// work, each with its title and labels, none created yet (no number); their count and titles are kept for "Create issues"
+Then('the plan is saved as approved with no issue created, and the sign-off previews one issue per step of its Order of work, none created yet', async ({ e2e }) => {
+  const page = e2e.window;
+  const plan = docSteps(page).filter({ hasText: 'Plan' }).first();
+  await expect(plan.getByTestId('doc-step-state'), 'the Plan step says it is approved').toHaveText(/approved/i, { timeout: TURN_TIMEOUT });
+  await expect.poll(() => /^status:\s*(accepted|approved)\b/m.test(savedPlan(e2e)),
+    { message: 'the plan is saved approved in the project\'s repository', timeout: TURN_TIMEOUT }).toBe(true);
+  e2e.planSteps = orderOfWork(savedPlan(e2e));
+  expect(e2e.planSteps, 'the saved plan has its Order of work').toBeGreaterThan(0);
+  await expect(editor(page).getByTestId('signoff-creating').filter({ visible: true }), 'no issue is being created').toHaveCount(0);
+  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
+  expect(e2e.backlogBefore, 'the project\'s issues were counted before the approve').toBeDefined();
+  expect(backlogIssues(e2e).length, 'the approve created no issue in the project\'s backlog').toBe(e2e.backlogBefore);
+  const rows = signoffPreview(page).getByTestId('signoff-issue');
+  await expect(rows).toHaveCount(e2e.planSteps, { timeout: RUN_TIMEOUT });
+  e2e.signoffTitles = [];
+  for (let k = 0; k < e2e.planSteps; k += 1) {
+    e2e.signoffTitles.push(await previewTitle(rows.nth(k)));
+    await expect(rows.nth(k)).not.toContainText(ISSUE_NUMBER);
+  }
+  e2e.signoffIssues = e2e.planSteps;
+  expect(backlogIssues(e2e).length, 'the preview creates no issue').toBe(e2e.backlogBefore);
 });
+
+async function backlogHoldsIssuesCreated(e2e) {
+  const n = e2e.signoffIssues;
+  expect(n && e2e.signoffNumbers && e2e.signoffEpic, 'the done state showed the issues created and their epic').toBeTruthy();
+  await expect.poll(() => backlogIssues(e2e).length, { message: 'one new issue per step and one for the epic', timeout: RUN_TIMEOUT })
+    .toBe(e2e.backlogBefore + n + 1);
+  const issues = backlogIssues(e2e);
+  for (const [k, shown] of e2e.signoffNumbers.entries()) {
+    const issue = issueNumbered(issues, shown);
+    expect(issue, `the backlog holds the issue ${shown}`).toBeTruthy();
+    expect(issue.labels.map((l) => l.name || l)).toContain('enhancement');
+    expect(normalised(issue.title), `the issue ${shown} is the preview's row ${k + 1}`).toContain(e2e.signoffTitles[k]);
+  }
+  const epic = issueNumbered(issues, e2e.signoffEpic);
+  expect(epic, `the backlog holds the epic ${e2e.signoffEpic}`).toBeTruthy();
+  expect(epic.labels.map((l) => l.name || l)).toContain('epic');
+}
 
 // a done state's control named with "K": the stage's number when it is known, else any number (a pattern)
 const stageNamed = (name, k) => (!/\bK\b/.test(name) ? name

@@ -410,6 +410,7 @@
     "docs:read-at",
     "docs:resolve-conflict",
     "docs:signoff-choose",
+    "docs:signoff-created",
     "docs:sync",
     "docs:undo",
     "mockups:attach",

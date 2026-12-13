@@ -90,8 +90,8 @@ const PV_NEXT_STEPS = [
   ['install-deps', 'onboarding.deps_title', 'onboarding.deps_missing', 'onboarding.deps_install', null],
   ['refactors', 'onboarding.next_steps_refactors', null, 'onboarding.next_steps_file_add', null],
   ['idea', 'onboarding.next_steps_idea', 'onboarding.next_steps_idea_text', 'onboarding.open_inbox', null],
-  ['cadence', 'onboarding.next_steps_cadence', 'onboarding.next_steps_cadence_text', 'onboarding.turn_on', null],
-  ['release-ci', 'onboarding.next_steps_release_ci', 'onboarding.next_steps_release_ci_text', 'onboarding.add_to_roadmap', 'onboarding.next_steps_release_ci_reason'],
+  ['cadence', 'onboarding.next_steps_schedule_refactors', 'onboarding.next_steps_cadence_text', 'onboarding.turn_on', null],
+  ['release-ci', 'onboarding.next_steps_release_ci', 'onboarding.next_steps_release_checks', 'onboarding.add_to_roadmap', 'onboarding.next_steps_release_ci_reason_ready'],
   ['screenshots', 'onboarding.next_steps_screenshots', 'onboarding.next_steps_screenshots_text', 'onboarding.add_spike', 'onboarding.next_steps_screenshots_reason'],
 ];
 // #744: the issue the PO filed from the card's "Open the PO", per project: { <projectId>: { issue, url } }
@@ -264,9 +264,9 @@ function nextStepsMarkup(pv) {
     return `<button type="button" class="btn sm" data-next-step="${step}"${testid}${later ? ` disabled aria-disabled="true" title="${reason}"` : ''}>${esc(step === 'refactors' ? fileAndAddLabel(pv) : t(action))}</button>
       ${later ? `<span class="muted small" data-testid="next-step-reason">${reason}</span>` : ''}`;
   };
-  // #850: the release CI step of a project that has a release workflow does not say it needs one (still a later version)
-  const hasRelease = (window.DefaultWorkflow?.chosenWorkflows(pv.project) || pv.project?.workflows || []).some((w) => w?.name === 'release');
-  const reasonOf = (step, later) => (step === 'release-ci' && hasRelease ? 'onboarding.next_steps_release_ci_reason_ready' : later);
+  // Imports include a bundled release workflow even when the project does not publish versions.
+  const release = (window.DefaultWorkflow?.chosenWorkflows(pv.project) || pv.project?.workflows || []).find((w) => w?.name === 'release');
+  const offerRelease = pv.project?.repo && release && release.origin !== 'bundled' && !['release', 'pr+release'].includes(release.ci);
   // #30: the install entry names the exact command (npm ci, --ignore-scripts per the project) and why a try failed
   const depsLine = () => {
     const deps = pv.nextStepDeps || {};
@@ -277,12 +277,14 @@ function nextStepsMarkup(pv) {
   const entry = ([step, title, line, action, later]) => `<li class="pr-next-step" data-testid="next-step-${step}">
       <strong>${esc(t(title))}</strong>
       ${step === 'install-deps' ? depsLine() : line ? `<span class="muted small">${esc(t(line, { name: pv.project?.name || '' }))}</span>` : proposals()}
-      ${button(step, action, reasonOf(step, later))}
+      ${button(step, action, later)}
     </li>`;
   // #744: no refactors step once the proposals are read and there are none (never "File and add 0")
   // #22, #75: no screenshots spike for a project without a user interface (picked or detected)
   // #35: the PO's entry stays first with or without a repository (a project with none has a local backlog)
   const shown = PV_NEXT_STEPS.filter(([step]) => (step !== 'refactors' || !Array.isArray(pv.nextStepProposals) || pv.nextStepProposals.length)
+    && (step !== 'cadence' || pv.nextStepProposals?.length)
+    && (step !== 'release-ci' || offerRelease)
     && (step !== 'screenshots' || hasInterface(pv))
     && (step !== 'accept-workflows' || pv.nextStepAwaiting?.length)
     && (step !== 'install-deps' || ['missing', 'installing', 'failed'].includes(pv.nextStepDeps?.status)));

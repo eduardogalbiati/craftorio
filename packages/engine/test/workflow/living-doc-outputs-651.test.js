@@ -95,10 +95,20 @@ const nextStep = (stepId, inputs, answer) => {
   return tr ? { goto: tr.goto, merge: tr.merge || null } : null;
 };
 
-test('#651 write-doc: accepting a plan merges it and goes on to file_issues, then the run ends', () => {
-  assert.deepEqual(nextStep('approval', { document: 'plan' }, { choice: 'accept' }), { goto: 'file_issues', merge: 'local' });
-  // #569 once it filed them (nothing filed: workflow-issues-blocked-569.test.js)
-  assert.deepEqual(nextStep('file_issues', { document: 'plan' }, { output: { filed: [{ action: 'created', number: 7, url: 'u', title: 't' }] } }), { goto: 'end', merge: null });
+// #746 (replaces #651's "goes on to file_issues"): signing the Plan only saves it; its issues are a separate step
+// of the Documents screen (backlog:create-issue), never the run's
+test('#746 write-doc: accepting a plan (the edit gate or the approval) merges it and ends, filing no issue', () => {
+  assert.deepEqual(nextStep('edit', { document: 'plan' }, { choice: 'accept' }), { goto: 'end', merge: 'local' });
+  assert.deepEqual(nextStep('approval', { document: 'plan' }, { choice: 'accept' }), { goto: 'end', merge: 'local' });
+});
+
+// #746 "also when the run is resumed": whatever a sign-off gate is answered, for any document, no transition of
+// edit, approval or merge_blocked goes to file_issues (the step may stay in the file or go)
+test('#746 write-doc: no transition of the sign-off gates (edit, approval, merge_blocked) goes to file_issues', () => {
+  const wf = loadWorkflow(path.join(WORKFLOWS, 'write-doc.yaml'));
+  const toFiling = wf.steps.filter((s) => ['edit', 'approval', 'merge_blocked'].includes(s.id))
+    .flatMap((s) => (s.transitions || []).filter((x) => x.goto === 'file_issues').map((x) => `${s.id}: ${x.when}`));
+  assert.deepEqual(toFiling, []);
 });
 
 test('#651 write-doc: accepting an intent or a spec merges it and ends (no issue is filed)', () => {
@@ -107,8 +117,9 @@ test('#651 write-doc: accepting an intent or a spec merges it and ends (no issue
   }
 });
 
-test('#651 write-doc: a plan whose merge was blocked, approved again, still files its issues', () => {
-  assert.deepEqual(nextStep('merge_blocked', { document: 'plan' }, { approved: true, rejected: false }), { goto: 'file_issues', merge: 'local' });
+// #746 (replaces #651's "still files its issues"): the retried merge of a plan ends as an intent's or a spec's
+test('#746 write-doc: a plan whose merge was blocked, approved again, merges and ends without filing issues', () => {
+  assert.deepEqual(nextStep('merge_blocked', { document: 'plan' }, { approved: true, rejected: false }), { goto: 'end', merge: 'local' });
   assert.deepEqual(nextStep('merge_blocked', { document: 'spec' }, { approved: true, rejected: false }), { goto: 'end', merge: 'local' });
 });
 

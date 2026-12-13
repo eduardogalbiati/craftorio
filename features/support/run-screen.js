@@ -10,8 +10,7 @@
 //   role=tabpanel; the 3D tab keeps data-testid="run-3d"), the breadcrumb (data-testid="run-breadcrumb",
 //   "Runs › <run>", its "Runs" opens Workflows › Runs), the run's actions
 //   on the right (Ask the supervisor, Watch, Review changes, Open in Analytics, "+ When it finishes…"
-//   for a live run without a chain) and, for a live run, "Pause after current step"
-//   (data-testid="run-pause") and "Stop" (data-testid="run-stop") at its right end.
+//   for a live run without a chain) and, for a live run, "Stop" (data-testid="run-stop") at its right end.
 // - data-testid="run-screen-status": the run's status pill on that row, data-status = the status id
 //   (running, paused, cancelled…), its text the readable label ("Running", "Paused", "Cancelled").
 //   Since the redesign of 2026-11-28 at most two of the run's actions are buttons of the row; the others are
@@ -32,6 +31,14 @@ const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true 
 const runTabRow = (page) => visibleTestId(page, 'run-tab-row');
 const runTabs = (page) => page.getByRole('tablist', { name: 'Run view', exact: true }).filter({ visible: true }).first();
 const runTab = (page, name) => runTabs(page).getByRole('tab', { name: new RegExp(`^${escapeRe(name)}\\b`) });
+// The default Artifacts panel no longer keeps Summary or Sessions open beside it.
+async function openRunPanel(page, name) {
+  const tab = runTabRow(page).getByRole('tab', { name, exact: true });
+  await expect(tab).toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
 const runScreenStatus = (page) => visibleTestId(page, 'run-screen-status');
 const runScreenId = (page) => visibleTestId(page, 'run-screen-id');
 
@@ -82,6 +89,7 @@ module.exports = {
   runTabRow,
   runTabs,
   runTab,
+  openRunPanel,
   runScreenStatus,
   runScreenId,
   runAction,

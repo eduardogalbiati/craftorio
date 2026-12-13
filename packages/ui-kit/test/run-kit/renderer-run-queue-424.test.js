@@ -127,6 +127,27 @@ test('#424 the sidebar indicator reads the queue with no argument, shows "2 queu
   assert.deepEqual([Array.from(app.run('window.__shown')), panel.classList.contains('hidden')], [['r1'], true]);
 });
 
+test('the queue keeps the issue in the title and uses the shared badge for the run PR', async () => {
+  const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [
+    { ...QUEUE.waiting[0], title: '#33 Run waiting for merge' },
+    { runId: 'r4', issue: 42, title: 'Review', waits: 'gate' },
+  ] }) } });
+  await app.boot();
+  await app.settle(10);
+  app.run("state.runId = 'r3'; state.view = 'run'; state.runMeta.set('r3', { pr: { number: 7, state: 'conflict' } })");
+  app.el('#run-queue-panel').classList.add('hidden');
+  await app.click('#nav-run-queue');
+  const html = String(app.el('#run-queue-panel').innerHTML);
+  assert.match(html, /aria-current="true"/);
+  assert.match(html, />#33 Run waiting for merge</);
+  assert.match(html, />#42 Review</);
+  assert.doesNotMatch(html, /#(33|42) ·/);
+  assert.equal(html.match(/class="run-pr /g)?.length, 1);
+  assert.match(html, /run-pr-conflict/);
+  assert.match(html, /run-pr-warn/);
+  assert.match(html, />#7</);
+});
+
 test('#424 the sidebar indicator stays hidden when nothing is queued nor waiting', async () => {
   const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [] }) } });
   await app.boot();

@@ -814,11 +814,12 @@
     </article>`; // i18n-ignore
   }
 
-  function planSavingHtml() {
+  function planSavingHtml(clock = '') {
     return `<div role="status" class="docs-intent-wait">
       ${writerFace('thinking')}
       <h2>${esc(t('docs.plan_approving'))}</h2>
       <span class="docs-intent-wave" aria-hidden="true"></span>
+      <div class="docs-intent-clock" aria-live="off">${clock}</div>
     </div>`;
   }
 

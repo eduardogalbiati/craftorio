@@ -256,6 +256,14 @@ function withSyncedText(copy, synced) {
   return { ...copy, url: synced.url || copy.url, title: synced.title, body: synced.body || '', labels: synced.labels || [], updatedAt: synced.updatedAt || null, ...trustFields(synced), ...(synced.links ? { links: synced.links } : {}) };
 }
 
+/** What an issue-create command answered: { url, number } (the number in the platform's URL, or the local backlog's). */
+function filedIssue(out, command = {}) {
+  const text = String(out || '');
+  const url = text.match(/https?:\/\/\S+/)?.[0] || null;
+  const number = Number(url?.match(/\/(\d+)\/?$/)?.[1]) || (command.local && Number(text)) || null;
+  return { url, number };
+}
+
 module.exports = {
   adapterOf,
   ARCHIVED_COLOR,
@@ -267,6 +275,7 @@ module.exports = {
   execCli,
   fetchIssue,
   fetchIssues,
+  filedIssue,
   isPrivateSecurityIssue,
   issueCreateCommand,
   issueFields,

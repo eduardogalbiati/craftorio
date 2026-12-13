@@ -13,7 +13,7 @@
 //   Workflow panel (#run-summary).
 // - A live run without a chain: "+ When it finishes…" ([data-chain="edit"]) is in the row, and no
 //   chain banner shows. With a chain, the banner (Edit / Cancel chain) shows after the row.
-// - #412: a live run of this window has "Pause after current step" and "Stop" buttons in that row;
+// - #412: a live run of this window has only "Stop" buttons in that row;
 //   a past / finished run has neither.
 // - The details panel's tabs read Artifacts | Session | Events, and a run opens on Artifacts
 //   (app.js state.tab defaults to 'artifacts').
@@ -178,12 +178,12 @@ test('#410 a failed run: the tab row shows above the fail banner', async () => {
 
 // ---- the chain ---------------------------------------------------------------------------------
 
-test('#410 a live run without a chain: "+ When it finishes…" is on the tab row, and no chain banner shows', async () => {
+test('#410 a live run without a chain: the chain button is named "+ When it finishes…", and no chain banner shows', async () => {
   const { html } = await runScreen({ status: 'running' });
   const row = tabRow(html);
   const link = H.findEl(row.outer, (e) => e.attrs['data-chain'] === 'edit');
   assert.ok(link, '[data-chain="edit"] is on the tab row');
-  assert.match(H.visibleText(link.inner), /When it finishes/);
+  assert.equal(link.attrs['aria-label'], '+ When it finishes…');
   assert.equal(hasIn(html, (e) => cls(e).includes('chain-banner-title')), false, 'no chain banner (no "Chain" title)');
 });
 
@@ -200,15 +200,14 @@ test('#410 a live run with a chain: the chain banner shows below the tab row wit
   assert.equal(hasIn(box.outer, (e) => e.attrs['data-chain'] === 'clear'), true, 'Cancel chain in the banner');
 });
 
-// ---- #412 Stop and Pause on the tab row ---------------------------------------------------------
+// ---- #412 Stop on the tab row ---------------------------------------------------------
 
-test('#412 a live run of this window: "Pause after current step" and "Stop" are on the tab row', async () => {
+test('#412 a live run of this window: only "Stop" is on the tab row', async () => {
   const { html } = await runScreen({ status: 'running' });
   const row = tabRow(html);
   assert.equal(hasIn(row.outer, buttonText('Stop')), true, 'Stop on the tab row');
-  assert.equal(hasIn(row.outer, buttonText('Pause after current step')), true, 'Pause after current step on the tab row');
+  assert.equal(hasIn(row.outer, buttonText('Pause after current step')), false, 'no deferred pause on the tab row');
   assert.equal(H.findEl(row.outer, buttonText('Stop'))?.attrs['data-testid'], 'run-stop');
-  assert.equal(H.findEl(row.outer, buttonText('Pause after current step'))?.attrs['data-testid'], 'run-pause');
 });
 
 test('#412 a past (finished) run: no Stop and no Pause on the tab row', async () => {

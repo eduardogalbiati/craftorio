@@ -144,8 +144,9 @@ test('#369 an accepted plan\'s card has one filled button and it opens the plan 
   assert.equal(card.text.includes('Criar épico e issues das fases'), false, `card text: ${card.text}`);
   assert.equal(card.buttons.length, 1, `buttons: ${card.buttons.map((b) => b.label).join(' | ')}`);
   assert.equal(card.primary?.label || '', card.buttons[0]?.label || '', 'the only button is not the filled one');
-  assert.match(card.primary?.label || '', /^Abrir\b/, `primary label: ${card.primary?.label}`);
-  assert.match(card.primary?.label || '', /plano/i, `primary label: ${card.primary?.label}`);
+  assert.equal(card.primary?.label, 'Abrir');
+  assert.equal(card.primary?.attrs.title, 'Abrir o plano');
+  assert.equal(card.primary?.attrs['aria-label'], 'Abrir o plano · Offline mode');
 });
 
 test('#369 an accepted plan\'s card in English: its one button reads Open…, no Create epic and phase issues', async () => {
@@ -153,7 +154,9 @@ test('#369 an accepted plan\'s card in English: its one button reads Open…, no
   const card = cardOf(app, PLANNED);
   assert.equal(card.text.includes('Create epic and phase issues'), false, `card text: ${card.text}`);
   assert.equal(card.buttons.length, 1, `buttons: ${card.buttons.map((b) => b.label).join(' | ')}`);
-  assert.match(card.primary?.label || '', /^Open\b/, `primary label: ${card.primary?.label}`);
+  assert.equal(card.primary?.label, 'Open');
+  assert.equal(card.primary?.attrs.title, 'Open the plan');
+  assert.equal(card.primary?.attrs['aria-label'], 'Open the plan · Offline mode');
 });
 
 test('#369 the accepted plan\'s card opens the plan in the editor and starts nothing (no PO request, no run)', async () => {
@@ -252,9 +255,12 @@ test('#369 Create the issues on an accepted plan with no run uses the sign-off\'
   assert.equal(signoff.includes('data-docs-signoff-stage='), false, 'a roadmap stage choice in the sign-off'); // #566: no stage choice, the stage is 'none' by default
   const sent = await createIssues(app);
   assert.notEqual(sent, '', 'Create the issues sent nothing');
-  assert.match(sent, /"en"|issues_language: en|\bEnglish\b/, `the language chosen (en) is not in the request: ${sent}`);
-  assert.match(sent, /"none"|stage: none|not? (put )?on the roadmap/i, `the stage chosen (none: off the roadmap) is not in the request: ${sent}`);
-  assert.match(sent, /Offline mode/, `the epic (new epic: Offline mode) is not in the request: ${sent}`);
+  // #746 "Create issues" calls backlog:create-issue once per issue: the English titles (the language chosen), the
+  // new epic first (its `epic` label), and no `stage` (off the Roadmap: its own step after)
+  const calls = sent.split('\n').filter((l) => l.startsWith('createBacklogIssue ')).map((l) => JSON.parse(l.slice('createBacklogIssue '.length)));
+  assert.deepEqual(calls.map((c) => c[1]), ['Offline mode', 'Offline mode: Sync engine', 'Offline mode: Conflict screen'], `the calls: ${sent}`);
+  assert.deepEqual(calls[0][3], ['epic'], `the epic's call: ${sent}`);
+  assert.equal(calls.every((c) => c[5] == null), true, `a call asks for a roadmap stage: ${sent}`);
 });
 
 // clicks the editor's primary action (Create the issues) and returns what it sent: the non-read api calls and the
@@ -285,9 +291,11 @@ test('#369 Create the issues with no run and a running Roadmap leaves them off t
   const signoff = fragment(pageHtml(app), 'data-testid="signoff-preview"');
   assert.equal(signoff.includes('data-docs-signoff-stage="next"'), false, `a "next open stage" choice: ${text(signoff)}`); // #566: the roadmap stage choice left the sign-off
   const sent = await createIssues(app);
-  assert.match(sent, /stage: none/, `the request does not leave the issues off the Roadmap: ${sent}`); // #566: the stage defaults to 'none'
-  assert.equal(/stage: (new|next)\b/.test(sent), false, `the request still asks for a stage: ${sent}`); // #566: no stage chosen at sign-off
-  assert.match(sent, /Sync engine/, `the plan's issues are not in the request: ${sent}`);
+  // #746 one backlog:create-issue call per issue, none with a roadmap stage (its 6th argument)
+  const calls = sent.split('\n').filter((l) => l.startsWith('createBacklogIssue ')).map((l) => JSON.parse(l.slice('createBacklogIssue '.length)));
+  assert.equal(calls.length, 3, `the calls: ${sent}`);
+  assert.equal(calls.every((c) => c[5] == null), true, `a call asks for a roadmap stage: ${sent}`);
+  assert.match(sent, /Sync engine/, `the plan's issues are not created: ${sent}`);
 });
 
 // review of #369: a plan whose every step already names an issue files none; the Product Owner never gets a request

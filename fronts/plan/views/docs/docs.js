@@ -130,8 +130,12 @@
     await window.BacklogPO?.ask(request || `Create the epic and one issue per phase from the signed-off spec ${itemFolder(docs.items.find((i) => i.item === item), item, docs.open?.item === item ? docs.open.data?.source?.file : null)}spec.md: every screen task names and embeds its mockup.`);
   }
 
-  // the editor's Create the issues: an accepted plan with no run files its sign-off's request ('' asks nothing), any other document the spec's
-  function fileIssues(o) { const request = signoff.request(o); return request === '' ? undefined : proposeIssues(o.item, request); }
+  // the editor's Create the issues: #746 an accepted plan with no run creates its sign-off's preview (backlog:create-issue,
+  // docs-signoff.js createIssues), any other document asks the Product Owner for the spec's
+  function fileIssues(o) {
+    if (o?.doc !== 'plan') return proposeIssues(o.item);
+    return signoff.creates(o) ? signoff.createIssues(o) : undefined;
+  }
 
   function renderList() {
     const project = (state.projects || []).find((p) => p.id === docs.projectId) || null; // #12 the issue links' page
@@ -271,9 +275,9 @@
 
   // the sign-off's state the header follows, before the gate's box is drawn
   function syncSignoff(o) {
-    if (o.doc === 'plan') o.noIssueStep = !!o.runId && signoff.withoutFiling(o);
-    o.signoffAccept = o.noIssueStep ? t('docs.signoff_accept') : signoff.acceptLabel(o); // #331 a plan's accept names its issues and the roadmap stage
-    if (o.issuesFailed != null && !o.runId && issuesFiledSince(o)) { o.issuesFailed = null; renderHead(); } // #568 filed since: no failure, no Try again
+    if (o.doc === 'plan') o.noIssueStep = !!o.runId; // #746 signing saves the Plan. Issue creation is a separate action.
+    o.signoffAccept = signoff.acceptLabel(o);
+    if (o.doc !== 'plan') return;
     const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
     if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
     const nothing = signoff.nothingToFile(o); // #568 nothing left to create: no dead "Approve the plan" main button
@@ -576,6 +580,14 @@
         <button type="button" class="btn" data-testid="doc-gate-retry" data-docs-gate="yes"${wait}>${t('docs.retry_the_merge')}</button>${stop}`;
   }
 
+  function renderGateFooter(o, box, { primary, html, note, moment }) {
+    // The signed Plan owns its Create issues action in the preview, never in the hidden footer.
+    const footerAction = primary?.action === 'issues' && guided(o) && o.tab === 'edit' && !o.source ? null : primary;
+    const inline = o.interview && $('#docs-interview-box .docs-question-next');
+    if (inline) box.innerHTML = '';
+    (inline || box).innerHTML = interview.bar(o, `<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(footerAction, note, review.remaining(), '', moment)}`); // i18n-ignore; #333 the interview's bar while it asks
+  }
+
   function renderGate() {
     const o = docs.open;
     const box = $('#docs-gate');
@@ -613,9 +625,7 @@
     let primary = DocsPrimary.primaryAction(o, docs.items);
     if (readOnly) { primary = primary && { ...primary, disabled: true, why: readOnly, secondary: null }; html = ''; note = readOnly; }
     renderSignoff(o);
-    const inline = o.interview && $('#docs-interview-box .docs-question-next');
-    if (inline) box.innerHTML = '';
-    (inline || box).innerHTML = interview.bar(o, `<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(primary, note, review.remaining(), '', readOnly ? '' : moment)}`); // i18n-ignore; #333 the interview's bar while it asks
+    renderGateFooter(o, box, { primary, html, note, moment: readOnly ? '' : moment });
     language.lockToggle(o, $('#docs-writer-toggle'));
     renderToolbar();
     renderChip();
@@ -638,7 +648,7 @@
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
       if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
-      await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, signoff.feedback(o, choice), o.runId);
+      await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, '', o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
       await reload();

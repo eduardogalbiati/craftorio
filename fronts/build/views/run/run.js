@@ -1,27 +1,8 @@
 /* global api */
-// Run screen (Run Details): its first row is the tab row (#410; #407: one tablist, Summary · Artifacts · Sessions ·
-// Events · Chat · 3D, each tab's aria-controls naming its tabpanel; the breadcrumb "Runs › title" back to the Runs list,
-// the run's title, workflow and status, its actions on the right with "+ When it finishes…", then Pause and Stop, #412:
-// renderRunTabRow, renderRunTitle, renderRunSummary; the redesign of 2026-11-28: at most two actions as buttons,
-// runActionPlan, the rest in the row's ⋮ menu), under it the run's stations, time, cost and id
-// (renderRunProgressRow), then the run's failure banner (where it stopped, Resume from step…), its chain banner below the row
-// (#134: renderChainBanner, only when there is a chain, its editor or linked runs), the gates it waits at
-// (gate cards: renderRunGates, onRunGateClick; what a gate offers is gate-panel.js), its summary
-// (inputs, supervisor, watch, resume, the run that resumed it: #384, Save to issue, Review changes: the diff viewer, #118,
-// a shipped release run's "Show on the map": #376, views/project/project-city-release.js), its
-// steps by group, its sessions and the Artifacts / Sessions / Events panels (a run opens on Artifacts, #410; Summary
-// widens the side column; Events is a table with type chips, a search and "showing N of M", each row's JSON on demand:
-// run-events.js, #407). No sidebar entry of its own (the breadcrumb leads back to Runs): the Run item and the runs menu
-// belong to the shell (app.js), which also keeps the run state it draws (state.runs, onEvent,
-// hydrateRun) and calls renderRunScreen() from render() while it shows. Registers itself with
-// registerView (view-registry.js); uses app.js globals ($, esc, state, api, selectedView…).
+// The shell owns state.runs and calls renderRunScreen while this view is active.
+// See run-header.js for progress, gate-panel.js for choices and run-events.js for the event table.
 
-// The gates waiting in the run the Run screen shows, asked inline above its steps (never in a
-// dialog over the app): which run and step they belong to, the message, the choices and the
-// optional feedback field. Rebuilt only when the gates change, so a feedback being typed stays.
-// A gate with `local_preview: true` (developer_check, human_review, approve_merge) has two columns
-// (#108): the message, Run App and the choices on the left, the run's Artifacts panel on the right
-// (stacked below on a narrow window, style.css).
+// Gates stay inline above the steps. Local preview puts artifacts next to the choices (#108).
 function renderRunGates() {
   const v = selectedView();
   const box = $('#run-gates');
@@ -31,8 +12,20 @@ function renderRunGates() {
   const answered = [...(v.answered?.values() || [])];
   box.classList.toggle('hidden', !gates.length && !answered.length);
   // the interface language too (#30: translated choices and causes redraw on a language change)
-  const key = `${gates.map((g) => `${g.run_id}:${g.approval_id}`).join('|')}:${answered.map((a) => `${a.gate.approval_id}:${a.note}`).join('|')}:${runLabel(v.run)}:${window.I18n?.getLanguage?.() || ''}`;
-  if (box.dataset.key === key) { paint(); return; }
+  const key = JSON.stringify([state.runId, gates.map((g) => [g.run_id, g.approval_id, g.step_id, g.choices, g.approve, g.reject]),
+    answered.map((a) => [a.gate.approval_id, a.note]), window.I18n?.getLanguage?.()]);
+  // A run's title can arrive between selecting a choice and confirming it. Refresh only
+  // the heading so the choice, draft and focus stay with the same approval.
+  const label = v.run ? runLabel(v.run) + ' · ' : '';
+  if (box.dataset.key === key) {
+    if (box.dataset.runLabel !== label) {
+      box.querySelectorAll('[data-gate-run-label]').forEach((node) => { node.textContent = label; });
+      box.dataset.runLabel = label;
+    }
+    paint();
+    return;
+  }
+  box.dataset.runLabel = label;
   box.dataset.key = key;
   box.innerHTML = gates.map((g) => {
     // #438: the options as a choice list in the gate's order (Approve first, Stop / Reject last), the recommended one
@@ -50,7 +43,7 @@ function renderRunGates() {
     // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
     const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g);
     const analysis = `<div class="small hidden" data-gate-analysis="${esc(g.approval_id)}"><b>${t('run.oracle_gate_analysis')}</b><p class="gate-card-what" data-testid="gate-oracle-analysis"></p></div>`;
-    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono">${esc(`${v.run ? `${runLabel(v.run)} · ` : ''}step: ${g.step_id}`)}</span></div>
+    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
       ${card}${analysis}${gateToolsHtml(g)}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message })}`;
     const side = gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
     return `<div class="run-gate ${gateStatusClass(g)}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
@@ -130,6 +123,7 @@ function switchTab(tab) {
   $('#tab-detail').classList.toggle('hidden', tab !== 'detail');
   $('#tab-events').classList.toggle('hidden', tab !== 'events');
   $('#tab-artifacts').classList.toggle('hidden', tab !== 'artifacts');
+  $('#run-layout').classList.toggle('run-layout-detail', tab === 'detail');
   $('#run-layout').classList.toggle('run-layout-summary', tab === 'summary');
   $('#run-layout').classList.toggle('run-layout-events', tab === 'events'); // the table takes the steps' room
   scheduleRender();
@@ -300,6 +294,7 @@ function renderRunSummary() {
     ${r.project ? `<div class="small">${t('run.project')} <b>${esc(r.project)}</b></div>` : ''}
     ${(r.issueSaves || []).map((s) => `<div class="small" title="${t('run.the_accepted_document_was_saved_to')}">${t('run.saved_to_issue')} <a href="${esc(s.commentUrl || s.url)}" target="_blank" rel="noopener">#${esc(s.number)}</a> · ${s.mode === 'comment' ? t('run.as_a_comment') : t('run.description_replaced')} · ${esc(dateOf(s.at))}</div>`).join('')}
     ${r.gateWaitMs ? `<div class="small" title="${t('run.time_the_run_waited_for_your')}">${t('run.waiting_for_you_at_gates')} <b>${esc(fmtDur(r.gateWaitMs))}</b></div>` : ''}
+    ${testedPillHtml(r)}
     ${testsPlanHtml(r.testsPlan)}
     ${suiteCardsHtml(r.id, window.runStepNames?.(r) ?? r.stepNames)}
     ${typeof securityNotesHtml === 'function' ? securityNotesHtml(r.id) : ''}${[window.flakyTestsHtml?.(r.id)].join('')}
@@ -309,14 +304,18 @@ function renderRunSummary() {
     ${pills ? `<div class="run-input-pills">${pills}</div>` : ''}
     <dl class="kv run-inputs">${inputs.map(([k, v]) => `<dt title="${esc(k)}">${esc(k)}</dt>${inputValueCell(v)}`).join('')}</dl></details>` : ''}
     ${inputImagesHtml()}
-    ${window.gateScenariosHtml ? window.gateScenariosHtml(r.id) : ''}`;
+    ${window.gateScenariosHtml ? window.gateScenariosHtml(r.id) : ''}`.trim();
   // the tab row's actions (run-header.js runActionsHtml: at most two buttons, the rest in its ⋮ menu)
   const actionsHtml = runActionsHtml(r, saveIssue);
   // rendered on every event: rebuilt only when it changes, so a hover popover over an input stays open
   const box = $('#run-summary');
   const row = $('#run-actions');
   // keyed on the run too: its handlers hold that run
-  if (row._html !== `${r.id}\n${actionsHtml}`) { row._html = `${r.id}\n${actionsHtml}`; row.innerHTML = actionsHtml; mountRunActions(); }
+  if (row._html !== `${r.id}\n${actionsHtml}`) {
+    row._html = `${r.id}\n${actionsHtml}`;
+    setRunActions(row, actionsHtml);
+    mountRunActions();
+  }
   if (box._html === html || box.querySelector('.run-title-input') === document.activeElement) return;
   box._html = html;
   box.innerHTML = html;
@@ -533,7 +532,7 @@ function renderChainBanner() {
   const pipe = c ? ChainModel.pipelineOf(c, r.id) : null;
   const pipeRun = pipe?.id ? pipelineRunOf(r, pipe) : null;
   const saved = chainUi.savedPipe?.runId === r.id ? chainUi.savedPipe : null;
-  const key = JSON.stringify([r.id, r.status, c, editing, savingPipe, saved, pipeRun, chainUi.busy, chainUi.error, r.parentRun, r.childRuns]);
+  const key = JSON.stringify([r.id, r.status, c, editing, savingPipe, saved, pipeRun, window.I18n?.getLanguage?.(), chainUi.busy, chainUi.error, r.parentRun, r.childRuns]);
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   const then = c?.then || null;
@@ -544,15 +543,15 @@ function renderChainBanner() {
   let actions = '';
   let text = '';
   if (editing) {
-    actions = `${btn('cancel-edit', 'Cancel')}${btn('save', 'Save', 'primary')}`;
+    actions = `${btn('cancel-edit', t('common.cancel'))}${btn('save', t('common.save'), 'primary')}`;
   } else if (savingPipe) {
-    actions = `${btn('cancel-pipe', 'Cancel')}${btn('save-pipe', 'Save pipeline', 'primary')}`;
+    actions = `${btn('cancel-pipe', t('common.cancel'))}${btn('save-pipe', t('run.chain_save_pipeline'), 'primary')}`;
   } else if (running) {
-    actions = then ? `${btn('edit', 'Edit')}${btn('clear', 'Cancel chain')}` : '';
-    if (then) text = 'Starts only if this run succeeds. Its gates still wait for you.';
+    actions = then ? `${btn('edit', t('run.chain_edit'))}${btn('clear', t('run.chain_cancel'))}` : '';
+    if (then) text = t('run.chain_condition');
   } else if (then && c.state === 'paused') {
-    actions = `${btn('drop', 'Drop chain')}${btn('edit', 'Edit')}${btn('resume', 'Resume chain', 'primary')}`;
-    text = c.reason || 'The chain paused.';
+    actions = `${btn('drop', t('run.chain_drop'))}${btn('edit', t('run.chain_edit'))}${btn('resume', t('run.chain_resume'), 'primary')}`;
+    text = c.reason || t('run.chain_paused');
   } else if (then) {
     text = c.reason || '';
     if (c.nextRunId) actions = `<button type="button" class="link-btn small" data-run-link="${esc(c.nextRunId)}">${t('run.open_the_next_run')}</button>`;
@@ -569,7 +568,7 @@ function renderChainBanner() {
       <div class="field pipe-save-desc"><label for="pipe-save-description">${t('run.description')}</label><input type="text" id="pipe-save-description" value="${esc(draft.description)}" placeholder="${t('run.what_the_pipeline_does_shown_when')}" /></div>
       <p class="muted small">${t('run.saved_in_the_workspace_s_pipelines')}</p>
     </div>` : '';
-  if (saved) text = `Saved as the pipeline "${saved.name}" (${saved.file}).`;
+  if (saved) text = t('run.chain_saved', { name: saved.name, file: saved.file });
   box.innerHTML = `<div class="chain-banner-head">
       <span class="chain-banner-title">${then || editing ? t('run.when_it_finishes_2') : !c?.from && family && !running ? t('run.linked_runs') : t('run.chain')}</span>${badges}
       ${text ? `<span class="muted small chain-banner-text" title="${esc(text)}">${esc(text)}</span>` : ''}
@@ -790,7 +789,7 @@ function renderSessions() {
         ${isOrch ? `
         <div class="metric"><label>${I18n.t('run.steps')}</label><b>${[...state.steps.values()].reduce((a, x) => a + x.visits, 0)}</b></div>
         <div class="metric"><label>${I18n.t('run.child_sessions')}</label><b>${list.length - 1}</b></div>
-        <div class="metric"><label>${I18n.t('run.total_cost')}</label><b data-testid="run-total-cost"${sum.approx && !costInTokens() ? approxTitle() : ''}>${runCostText({ usd: sum.cost, approx: sum.approx, unknown: sum.unknown, partial: sum.partial, tokens: sum.figure }, fmtCost)}${costInTokens() ? '' : marks(estimated, notRecorded(list))}</b>${runCostDetail(sum)}</div>${state.run?.childRuns?.length && !costInTokens() ? `
+        <div class="metric"><label>${I18n.t('run.total_cost')}</label><b data-testid="run-total-cost"${sum.approx && !costInTokens() ? approxTitle() : ''}>${runCostText({ usd: sum.cost, approx: sum.approx, unknown: sum.unknown, partial: sum.partial, tokens: sum.figure }, fmtCost)}${costInTokens() ? '' : marks(estimated, notRecorded(list))}</b>${runPriceHtml(sum.cost, sum.approx, sum.unknown, sum.partial)}${runCostDetail(sum)}</div>${state.run?.childRuns?.length && !costInTokens() ? `
         <div class="metric" title="${I18n.t('run.what_its_child_runs_cost_their')}"><label>${I18n.t('run.child_runs_cost')}</label><b>${childRunsCostText(state.run)}</b></div>` : ''}` : `
         <div class="metric"><label>${I18n.t('run.active')}</label><b>${fmtDur(s.active_ms)}</b></div>
         <div class="metric"><label>${I18n.t('run.in_out')}</label><b>${fmtNum((t.input || 0) + (t.cache_read || 0))} / ${fmtNum(t.output)}</b></div>
@@ -931,16 +930,16 @@ registerView({
           </div>
           <div id="run-screen-title" class="run-screen-title" data-testid="run-screen-title"></div>
           <span id="run-screen-status" class="pill pill-idle" data-testid="run-screen-status" data-status="idle">${t('run.idle')}</span>
-          <div id="run-actions" class="run-actions"></div>
-          <!-- #368: the run ends paused once its agents finish their current turn (run-controls.js pauseRun); #391 the owner's words: "step" -->
-          <button id="btn-pause" class="btn ghost sm hidden" type="button" data-testid="run-pause" title="${t('run.the_agents_finish_their_current_turn')}">${t('run.pause_after_current_step')}</button>
           <button id="btn-stop" class="btn danger sm hidden" type="button" data-testid="run-stop">${t('run.stop')}</button>
+          <div id="run-actions" class="run-actions"></div>
         </div>
         <!-- redesign 2026-11-28: the run's stations (the Roadmap lane's) and its time and cost -->
         <div id="run-progress-row" class="run-progress-row hidden" data-testid="run-progress-row">
           <ol id="run-stations" class="run-stations" aria-label="${t('run.workflow_stations')}"></ol>
-          <span id="run-stats" class="run-stats mono small" data-testid="run-stats" title="${t('run.time_and_cost_so_far')}"></span>
-          <span id="run-screen-id" class="muted mono small run-screen-id" data-testid="run-screen-id"></span>
+          <div class="run-progress-info">
+            <span id="run-stats" class="run-stats mono small" data-testid="run-stats" title="${t('run.time_and_cost_so_far')}"></span>
+            <span id="run-screen-id" class="muted mono small run-screen-id" data-testid="run-screen-id"></span>
+          </div>
         </div>
         <div id="run-fail-banner" class="fail-banner hidden"></div>
         <div id="run-pause-banner" class="run-pause-banner hidden" aria-live="polite"></div>
@@ -980,11 +979,10 @@ registerView({
     $('#run-gates').onclick = onRunGateClick;
     $('#run-pause-banner').onclick = onPauseBannerClick;
     $('#run-chain').onclick = onChainBannerClick;
-    // #410: the tab row's "+ When it finishes…" opens the same chain editor; #412 Stop and Pause
+    // #410: the tab row's "+ When it finishes…" opens the same chain editor; #412 Stop
     $('#run-actions').onclick = onChainBannerClick;
     $('#run-actions').addEventListener('click', onRunActionsMoreClick); // the ⋮ menu (redesign 2026-11-28)
     $('#btn-stop').onclick = stopRun;
-    $('#btn-pause').onclick = pauseRun;
     $('#view-run').querySelectorAll('.tab[data-tab]').forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
     mountRunEvents(); // #407: the Events table (run-events.js)
     $('#tab-detail').addEventListener('toggle', (e) => {

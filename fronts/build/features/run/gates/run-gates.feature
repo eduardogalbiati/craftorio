@@ -41,7 +41,7 @@ Feature: Runs and gates
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
     And the gate card shows its summary and its buttons
-    When I switch the run to its details
+    When I open the run's "Artifacts" tab
     Then the gate card says "The developer finished" as its title, then offers these options in this order:
       | Approve         |
       | Ask for changes |
@@ -119,6 +119,7 @@ Feature: Runs and gates
     When I open "Runs" in the sidebar
     And I search the runs for "sui00304"
     And I view the run "sui00304" from the list
+    And I open the run's "Summary" tab
     Then the "Suite" step card shows that the affected tests ran
     And the "Suite" step card explains the selection with "imports packages/engine/domains/roadmap/roadmap.js"
     And the "Suite" step card links the log of the whole suite's run
@@ -138,32 +139,6 @@ Feature: Runs and gates
   # written relative to now. A seeded run's gate is not live (the app reads it as interrupted, with no
   # gate card), so its agents table is checked in Workflows › Runs; the gate card's Continue line is
   # checked on a live simulated run, whose turns have just ended (no session can be cold yet).
-
-  @issue-368
-  Scenario: Pausing a run after the current turn lets the agent finish, then the run stops as Paused and offers Resume
-    Given the app is open with slow simulated turns
-    When I start a simulated run with the task "Add a /health endpoint"
-    And an agent's turn of the run is under way
-    And I click "Pause after current step" on the run
-    Then the run says it is pausing, waiting for the working agent to finish its turn, with a "Cancel pause" button
-    And the run shows where it paused and the next agent's turn
-    And the run's status is "Paused" with the id "paused"
-    And the run offers Resume
-    When I open "Runs" in the sidebar
-    And I search the runs for this run
-    Then this run's row shows the status "Paused" with the id "paused"
-
-  @issue-368
-  Scenario: Cancelling a pause keeps the run going after the current turn
-    Given the app is open with slow simulated turns
-    When I start a simulated run with the task "Add a /health endpoint"
-    And an agent's turn of the run is under way
-    And I click "Pause after current step" on the run
-    Then the run says it is pausing, waiting for the working agent to finish its turn, with a "Cancel pause" button
-    When I click "Cancel pause" on the run
-    Then the run no longer says it is pausing
-    And the run offers "Pause after current step" again
-    And the run goes on past the current turn without pausing
 
   # ---- #396: a suite red only outside the change ----------------------------------------------------
   # A new owner policy input of Feature (once AI Development, local hero), "Suite red outside the change" (Ask |
