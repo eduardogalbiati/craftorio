@@ -71,7 +71,8 @@ test('#143 Usage: by default the month cost of each CLI and the run\'s row read 
   assert.match(x.claude, /900k\s*tokens/);
   assert.match(x.codex, /300k\s*tokens/);
   assert.match(x.runRow, FIGURE);
-  for (const key of ['claude', 'codex', 'runRow']) assert.doesNotMatch(x[key], /\$/, key);
+  assert.match(x.runRow, /tokens\s*≈ \$0\.93/);
+  for (const key of ['claude', 'codex']) assert.doesNotMatch(x[key], /\$/, key);
 });
 
 test('#143 header: by default the usage counter reads in tokens', async (t) => {
