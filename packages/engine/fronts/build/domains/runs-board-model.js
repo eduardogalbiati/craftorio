@@ -11,6 +11,7 @@
 //   roadmapOf(runId) → { stage (1-based), name } of the roadmap item the run belongs to, or null.
 // - query: { status: all|running|waiting|success|failed, workflow (file)|all, origin:
 //   all|manual|roadmap|pipeline|child, period: 24h|7d|30d|all, q, showSim, days: [day keys to list in full] }.
+//   #741: 'all' leaves out the document runs (write-doc); their entry of `workflows` carries document: true.
 // - a run may carry project ({ id, name }, the search matches its name) and retryOf (the roadmap item's run before it):
 //   the rows show the run lists' title, badges and project (run-list.js), so the old list's tests and links keep working.
 // Every station comes from RunProgress.pipeline, the Roadmap's own columns: one per group of the
@@ -20,6 +21,7 @@
 
 /** @typedef {{ runs?: any[], now?: number, tz?: string | null, query?: any, workflowOf?: (r: any) => any, roadmapOf?: (id: string) => any }} BoardOpts */
 
+const DocModel = require('@craftorio/shared/doc-model');
 const RunProgress = require('@craftorio/shared/run-progress-model');
 const TimeZone = require('@craftorio/shared/time-zone');
 
@@ -49,6 +51,9 @@ function gatesOf(r) {
 const keyOf = (r) => r.file || r.workflow || '';
 // a workflow's name as the run lists show it: its file without .yaml (the hero variants share metadata.name)
 const nameOf = (r) => String(r.file || r.workflow || '').replace(/\.ya?ml$/i, '');
+// #741: a document run (the Documents screen's write-doc, of an item), listed apart from the code runs; a write-doc
+// run without an item (a docs issue from the Backlog) is listed like any run
+const isDocRun = (r) => DocModel.isDocItemRun(r);
 const usdOf = (r) => r.usd ?? r.costUsd ?? 0;
 // #117: no session has a cost (a Codex run on a ChatGPT account): never a $0.00
 const unknownCost = (r) => !!r.costUnknown && !usdOf(r);
@@ -258,7 +263,8 @@ function runView(c, id) {
 
 function matches(c, row, { status = true } = {}) {
   const { q } = c;
-  if (q.workflow !== 'all' && keyOf(row.r) !== q.workflow) return false;
+  // #741: document runs (write-doc) only under their own "Documents" option, never mixed into "all"
+  if (q.workflow === 'all' ? isDocRun(row.r) : keyOf(row.r) !== q.workflow) return false;
   if (q.origin !== 'all' && row.origin.kind !== q.origin) return false;
   if (status && q.status !== 'all' && row.chip !== q.status) return false;
   return matchesText(row.r, c.text);
@@ -320,13 +326,15 @@ function daysOf(c) {
     return { key: g.key, day: g.day, totals: dayTotals(c, g.ids), collapsed: !open, runs: open ? g.ids.map((id) => runView(c, id)) : [] };
   });
 }
-const endedBetween = (c, a, b) => c.visible.filter((r) => !isLive(r) && endMs(r) >= a && endMs(r) < b);
+// #741: what the summary and Needs you read: under "all" never the document runs (the list leaves them out too)
+const shownRuns = (c) => (c.q.workflow === 'all' ? c.visible.filter((r) => !isDocRun(r)) : c.visible);
+const endedBetween = (c, a, b) => shownRuns(c).filter((r) => !isLive(r) && endMs(r) >= a && endMs(r) < b);
 function rateOf(list) {
   const n = list.filter(ended).length;
   return n ? Math.round((100 * list.filter((r) => r.status === 'success').length) / n) : null;
 }
 function waitingOf(c) {
-  const waiting = c.visible.filter(isWaiting);
+  const waiting = shownRuns(c).filter(isWaiting);
   const oldest = waiting.flatMap((r) => gatesOf(r).map((g) => ({ r, g, at: ms(g.requested_at) ?? c.now }))).sort((a, b) => a.at - b.at)[0];
   return { count: waiting.length, sinceMinutes: oldest ? Math.max(0, Math.round((c.now - oldest.at) / 60000)) : null, step: oldest?.g.step_id || null, runId: oldest?.r.runId || null };
 }
@@ -337,9 +345,9 @@ function spentOf(c) {
 }
 /** The summary strip: what runs now, what waits, the last 24 h against the 24 h before, today's spend, the period's averages. */
 function summaryOf(c) {
-  const live = c.visible.filter(isLive);
+  const live = shownRuns(c).filter(isLive);
   const last = endedBetween(c, c.now - DAY_MS, c.now + 1);
-  const done = c.visible.filter((r) => !isLive(r) && c.inPeriod(r) && ended(r));
+  const done = shownRuns(c).filter((r) => !isLive(r) && c.inPeriod(r) && ended(r));
   const rounds = done.map((r) => c.rows.get(r.runId)).filter(Boolean).map((x) => roundsOf(x.stations)).filter((n) => n > 0);
   const working = live.filter((r) => !isWaiting(r));
   const agentsAt = (r) => c.rows.get(r.runId)?.stations.find((st) => st.state === 'running')?.agents.filter((a) => !a.human).length || 0;
@@ -357,8 +365,8 @@ const ATTENTION_MAX = 6;
 /** Needs you: the open gates and paused runs, oldest first, then the failures of the last 24 h nobody resumed
  * (whenever they started; a child run only shows through its parent). → { items (ATTENTION_MAX at most), total } */
 function attentionOf(c) {
-  const paused = c.visible.filter((r) => r.status === 'paused').map((r) => ({ runId: r.runId, title: r.title || r.workflow, reason: 'paused', step: r.paused?.step || null, sinceMinutes: sinceMinutes(r.paused?.at || r.finishedAt, c.now) }));
-  const gates = c.visible.filter(isWaiting).flatMap((r) => gatesOf(r).map((g) => ({ runId: r.runId, title: r.title || r.workflow, reason: 'review', step: g.step_id || null, sinceMinutes: sinceMinutes(g.requested_at, c.now) })));
+  const paused = shownRuns(c).filter((r) => r.status === 'paused').map((r) => ({ runId: r.runId, title: r.title || r.workflow, reason: 'paused', step: r.paused?.step || null, sinceMinutes: sinceMinutes(r.paused?.at || r.finishedAt, c.now) }));
+  const gates = shownRuns(c).filter(isWaiting).flatMap((r) => gatesOf(r).map((g) => ({ runId: r.runId, title: r.title || r.workflow, reason: 'review', step: g.step_id || null, sinceMinutes: sinceMinutes(g.requested_at, c.now) })));
   const failures = endedBetween(c, c.now - DAY_MS, c.now + 1)
     .filter((r) => FAILED.has(r.status) && r.status !== 'cancelled' && !r.resumedBy?.runId && !(r.parentRun?.run_id && c.visibleIds.has(r.parentRun.run_id)))
     .sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)))
@@ -370,7 +378,7 @@ function attentionOf(c) {
 function workflowsOf(c) {
   const names = new Map();
   for (const r of c.visible.filter((x) => keyOf(x))) {
-    const cur = names.get(keyOf(r)) || { id: keyOf(r), name: nameOf(r), count: 0 };
+    const cur = names.get(keyOf(r)) || { id: keyOf(r), name: nameOf(r), count: 0, ...(isDocRun(r) ? { document: true } : {}) };
     cur.count += 1;
     names.set(keyOf(r), cur);
   }

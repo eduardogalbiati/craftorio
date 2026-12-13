@@ -54,6 +54,10 @@
 .rq-list summary > svg, .rq-list .rq-entry > svg { width: 16px; height: 16px; color: inherit; }
 .rq-list .rq-entry > svg { color: var(--rq-dim); }
 .rq-list .rq-entry { padding: 7px 16px; gap: 12px; border-color: var(--rq-line); }
+.rq-list .rq-waiting { color: #c6cfdf; }
+.rq-list .rq-decision[data-document] { background: #29231e; box-shadow: inset 2px 0 var(--rq-tone); }
+.rq-list .rq-decision[data-document] b { color: var(--rq-tone); }
+.rq-list .rq-external b { color: #bec8d9; }
 .rq-list .rq-entry:hover, .rq-head button:hover { background: #232b3c; }
 .rq-list .rq-entry > span:first-child svg { width: 17px; height: 17px; }
 .rq-list .rq-live { --rq-tone: #9bb9ff; }

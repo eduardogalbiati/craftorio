@@ -4,7 +4,10 @@
 // (ctx.questions, docs-decisions.js). create(ctx) → { answered, applyAll, bySection, handBack, markReader, next, onNote,
 // recall, render, reopen, restore, stopEditing, undo }. A note stays in o.notes once answered: `answer` 'applied' (with
 // the `commit` of its change) | 'left'; on its way to the writer it is `queued` (o.pendingNotes, the next jobs of
-// DocsRequests, one at a time; at the approval gate the run goes back to editing first).
+// DocsRequests, one at a time; at the approval gate the run goes back to editing first). #808 applied only when its
+// text changed: a writer's answer that left it as it was, or a change in which none of the other sections the note
+// names (by title) changed, leaves it open, `unchanged` with the reason in `error` ("Send again" / "Leave as it is");
+// a note that names other sections asks for the whole sections from its own to them (selection `sections`).
 // - render: the score's line (#docs-verdict), the list and the rubric checks (folded); nothing drawn again when nothing
 //   changed, the keyboard's focus kept (DocsAnswers.keepFocus);
 // - onNote(action, i): apply, dismiss ("Leave as it is": nothing is sent), more (its ⋯), edit (its text in the writer's
@@ -265,17 +268,64 @@
     // the subject docs:apply-request gives that request's commit (one rule, DocModel.requestSubject)
     const subjectOf = (n) => root.DocModel.requestSubject(request(n));
     const isOpen = (n) => root.DocsReview.open([n]).length > 0;
+    // #808 the commits that did not do what their note asked (the note stays open; recall never marks it applied)
+    const missed = new Set();
+    const escRe = (s) => String(s).replace(/[.*+?^$()|[\]{}\\]/g, '\\$&');
 
-    // a note's request answered by the writer; a failed one is open again, saying why
+    // #808 the other sections a note names by their title (as written: "Move P1 to Risks"), in the source or its
+    // translation; a section's own title, or one shorter than 4 letters, is no request about it
+    const named = (o, n, markdown = o?.data?.source?.markdown || '') => {
+      const src = root.DocsSections.split(markdown);
+      const tr = o?.data?.translation ? root.DocsSections.split(o.data.translation.markdown) : [];
+      const pinned = root.DocsReview.placeOf(n, src, o?.doc);
+      const words = `${n.text}\n${n.reviewRequest || ''}`;
+      const says = (title) => title.length >= 4 && new RegExp(`(^|[^\\p{L}\\p{N}])${escRe(title)}($|[^\\p{L}\\p{N}])`, 'u').test(words);
+      return src.filter((s, k) => !s.intro && s.id !== pinned && [s.title, tr[k]?.title].some((x) => x && says(x)));
+    };
+
+    // the selection a note's request goes with: its passage, or (#808) the whole sections from its own to the ones it names
+    function requestSelection(o, n) {
+      const sel = selection(o, n);
+      const others = named(o, n);
+      if (!sel || !others.length) return sel;
+      const src = sourceSections(o);
+      const pinned = src.find((s) => s.id === root.DocsReview.placeOf(n, src, o.doc));
+      const ids = [...(pinned ? [pinned.id] : []), ...others.map((s) => s.id)];
+      const at = ids.map((id) => src.findIndex((s) => s.id === id));
+      const first = src[Math.min(...at)];
+      const last = src[Math.max(...at)];
+      const text = o.data.source.markdown.split('\n').slice(first.start - 1, last.end).join('\n');
+      return { ...sel, src: `${first.start}-${last.end}`, text, sections: ids };
+    }
+
+    // #808 a change in which none of the sections the note names changed did not do what the note asked
+    function untouched(o, n, res) {
+      if (!res?.commit || typeof res.before !== 'string' || typeof res.after !== 'string') return [];
+      const others = named(o, n, res.before);
+      const now = root.DocsSections.split(res.after);
+      if (!others.length || others.some((s) => now.find((x) => x.id === s.id)?.text !== s.text)) return [];
+      const shown = ctx.sectionsOf(o);
+      return others.map((s) => shown.find((x) => x.index === s.index)?.title || s.title);
+    }
+
+    // a note's request answered by the writer; a failed one is open again, saying why; #808 one the writer left as it
+    // was, or whose change missed the sections it names, is open again with the reason, never applied by itself
     function answered(o, n, res) {
       n.queued = false;
       o.pendingNotes = (o.pendingNotes || []).filter((x) => x !== n);
       if (o.editing?.note === n) o.editing = null;
       n.error = res?.ok === false ? res.error || '' : '';
-      if (res?.ok !== false) { n.answer = 'applied'; n.commit = res?.commit || null; rememberApplied(o, n); }
+      n.unchanged = false;
+      const missing = res?.ok === false ? [] : untouched(o, n, res);
+      if (res?.unchanged) {
+        n.unchanged = true;
+        n.error = res.reply ? t('docs.note_unchanged', { reply: res.reply }) : t('docs.request_unchanged');
+      } else if (missing.length) {
+        missed.add(res.commit);
+        n.unchanged = true;
+        n.error = t('docs.note_sections_unchanged', { sections: missing.map((x) => `"${x}"`).join(', ') });
+      } else if (res?.ok !== false) { n.answer = 'applied'; n.commit = res?.commit || null; rememberApplied(o, n); }
       if (docs.open !== o) return;
-      // #569 a change that left the text as it was closes the note as already covered, and the person is told
-      if (res?.covered) showToast(t('docs.note_already_covered'), n.text);
       ctx.changed();
     }
 
@@ -284,7 +334,7 @@
       const n = (o.pendingNotes || [])[0];
       if (!n) return null;
       return async () => {
-        const res = await ctx.send(o, { text: request(n), said: n.reviewRequest || n.text, selection: selection(o, n), reviewed: true });
+        const res = await ctx.send(o, { text: request(n), said: n.reviewRequest || n.text, selection: requestSelection(o, n), reviewed: true });
         answered(o, n, res);
         if (res?.ok === false && docs.open === o) ctx.editorError(res.error);
       };
@@ -330,7 +380,7 @@
       // edit: its text in the writer's drawer, on its passage
       stopEditing();
       n.queued = true;
-      o.selection = selection(o, n);
+      o.selection = requestSelection(o, n);
       const section = sourceSections(o).find((s) => s.start <= Number(o.selection?.src.split('-')[0]) && s.end >= Number(o.selection?.src.split('-')[0]));
       const shown = section && ctx.sectionsOf(o).find((s) => s.index === section.index);
       if (o.lang === 'pt' && shown && o.selection) o.selection.title = shown.title;
@@ -388,7 +438,7 @@
 
     // this review's notes answered before: applied since it (the change's subject names the note), or left as they were
     function recall(o) {
-      const since = ctx.liveChanges(o).filter((c) => !(o.reviewedChanges || []).includes(c.commit));
+      const since = ctx.liveChanges(o).filter((c) => !(o.reviewedChanges || []).includes(c.commit) && !missed.has(c.commit));
       const texts = leftTexts.get(reviewOf(o));
       for (const n of o.notes) {
         if (!isOpen(n)) continue;

@@ -11,6 +11,8 @@
 //   po       the Backlog's Product Owner answered a question (#149); target = { view: 'backlog', projectId, openPO: true }
 //   oracle   the Oracle acted on its own under the owner's Night watch (#123); target = { openOracle: true };
 //            or a Night watch ended (its morning summary, #172); target = { view: 'nightwatch' }
+//   run      #741 event `answers`: the person left a document whose writer waits for the interview's answers
+//            (docAnswersNotice); target = { view: 'docs', item, document, runId }: it opens the document
 //   project  #600: the deep analysis after "Activate" ended (events analysis-ready | analysis-failed);
 //            target = { view: 'projects', projectId, keepUntilSeen: true, ready, retry?, text } (deepAnalysisNotice); no
 //            setting silences it, and the notification center keeps it until it is read (store.js pruneNotifications);
@@ -283,8 +285,9 @@ function deepAnalysisNotice({ project = {}, analyses = {} } = {}) {
   };
 }
 
-// What the window shows, as reported by the UI: { focused, runId, terminalId, poProjectId } (poProjectId:
-// the project whose Product Owner drawer is open on the Backlog).
+// What the window shows, as reported by the UI: { focused, runId, terminalId, poProjectId, docRunId } (poProjectId:
+// the project whose Product Owner drawer is open on the Backlog; #741 docRunId: the write-doc run whose document the
+// Documents screen shows).
 function normalizeContext(ctx) {
   const id = (v) => (typeof v === 'string' && v ? v : null);
   return {
@@ -292,6 +295,7 @@ function normalizeContext(ctx) {
     runId: id(ctx?.runId),
     terminalId: id(ctx?.terminalId),
     poProjectId: id(ctx?.poProjectId),
+    docRunId: id(ctx?.docRunId),
   };
 }
 
@@ -302,7 +306,18 @@ function shouldNotify(notice, { settings = {}, context } = {}) {
   if (!ctx.focused) return true;
   const t = notice.target || {};
   if (t.openPO) return !(t.projectId && t.projectId === ctx.poProjectId);
-  return !((t.runId && t.runId === ctx.runId) || (t.terminalId && t.terminalId === ctx.terminalId));
+  return !((t.runId && (t.runId === ctx.runId || t.runId === ctx.docRunId)) || (t.terminalId && t.terminalId === ctx.terminalId));
+}
+
+// #741 the person left a document whose writer waits for the interview's answers: one nudge that opens the
+// document on the Documents screen (never the run), in its own project. `doc`: { runId, projectId, item, document, title }
+function docAnswersNotice({ runId, projectId, item, document, title } = {}) {
+  return {
+    kind: 'run', event: 'answers',
+    title: t('notify.doc_answers_title'),
+    body: t('notify.doc_answers_body', { title: clip(title || item || '', 120) }),
+    target: { view: 'docs', item: item || null, document: document || null, runId: runId || null, projectId: projectId || null },
+  };
 }
 
 // ---- CLIs waiting in a terminal ---------------------------------------------------------------
@@ -426,6 +441,7 @@ module.exports = {
   chainNotice,
   DEEP_ANALYSES,
   deepAnalysisNotice,
+  docAnswersNotice,
   findingsWaitingNotice,
   interruptedNotice,
   isRunLifecycle,

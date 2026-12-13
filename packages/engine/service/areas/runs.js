@@ -54,6 +54,7 @@ const { buildFixRequest } = require('../../engine/run/pr-fix');
 const notifier = require('../../domains/workspace/notifications');
 const nightLimits = require('../../domains/night/night-limits');
 const machineProfile = require('../../domains/machine/machine-profile');
+const DocModel = require('@craftorio/shared/doc-model');
 const { createRunQueue, givesSlotBack } = require('../run-queue');
 const { createRunsOverview } = require('../runs-overview');
 const { prActions, prCardChanged, prMonitorProbe } = require('../run-pr-actions');
@@ -251,10 +252,12 @@ module.exports = (ctx) => {
   function concurrency() {
     const settings = workspace.readSettings(ctx.ws);
     const c = { ...workspace.DEFAULT_SETTINGS.concurrentRuns, ...(settings.concurrentRuns || {}) };
-    if (!c.enabled) return { enabled: false, max: 1, perProject: null, countSimulations: true };
+    // #741: the document runs' own limit, apart from the code runs' slots (also with Concurrent runs off)
+    const documents = Math.max(1, Math.floor(num(c.documents) || workspace.DEFAULT_SETTINGS.concurrentRuns.documents));
+    if (!c.enabled) return { enabled: false, max: 1, perProject: null, countSimulations: true, documents };
     const max = machineProfile.resolveLimits(settings, machineProfile.readMachine()).concurrentRuns;
     return {
-      enabled: true, max: Math.max(1, Math.floor(num(max) || 1)),
+      documents, enabled: true, max: Math.max(1, Math.floor(num(max) || 1)),
       perProject: num(c.perProject) ? Math.max(1, Math.floor(/** @type {number} */ (num(c.perProject)))) : null, countSimulations: !!c.countSimulations,
     };
   }
@@ -265,11 +268,18 @@ module.exports = (ctx) => {
   // children holds the slot (a limit of 1 runs the children one at a time instead of never).
   const parentOf = (r) => r?.parent?.run_id || r?.parentRunId || null;
 
+  // #741: a document run (the write-doc workflow behind the Documents screen), told from its workflow: a live run's
+  // loaded workflow, a reservation's (a run still starting) workflow file; never from the run's name (DocModel's rule)
+  const isDocumentRun = (r) => DocModel.isWriteDocRun(r);
+  // #741: one of a Documents screen item (inputs.item): on hold in the queue, no badge; without an item a common run
+  const isDocumentOnHold = (r) => DocModel.isDocItemRun(r);
+
   // The runs of `all` that hold a slot. A parent lends its slot to its children (#175) and to the
   // asking run when it is one of its `ancestors`; slotProblem and the suite workers' share (#272) count them.
-  function slotHolders(all, { ancestors = new Set(), countSimulations = false } = {}) {
+  // #741: the code runs' slots by default; `documents` gives the document runs holding one of their own limit's
+  function slotHolders(all, { ancestors = new Set(), countSimulations = false, documents = false } = {}) {
     const lends = (r) => !!r.runId && (ancestors.has(r.runId) || all.some((x) => parentOf(x) === r.runId));
-    return all.filter((r) => (countSimulations || !r.mock) && !lends(r) && !onlyWaits(r));
+    return all.filter((r) => isDocumentRun(r) === documents && (countSimulations || !r.mock) && !lends(r) && !onlyWaits(r));
   }
 
   // #423: a live run that only waits holds no slot: in its PR monitor (#809, may wait days for a merge), at an open
@@ -288,17 +298,18 @@ module.exports = (ctx) => {
     return {
       used: slotHolders(live, { countSimulations: c.countSimulations }).filter(mine).length,
       max: projectId && c.perProject ? c.perProject : c.max,
-      waiting: live.filter((r) => mine(r) && onlyWaits(r)).length,
+      waiting: live.filter((r) => mine(r) && onlyWaits(r) && !isDocumentOnHold(r)).length, // #741: on hold apart
       onCi: /* #614 "· 2 on their pull request" */ live.filter((r) => mine(r) && !!r.ciWait && !r.slotQueued).length,
     };
   }
 
-  const { addWaiter, childEntry, dropWaiter, runQueue } = createRunQueue({ active, onlyWaits, runLabel, ctx }); // #424
+  const { addWaiter, childEntry, dropWaiter, runQueue } = createRunQueue({ active, onlyWaits, runLabel, isDocumentRun: isDocumentOnHold, ctx }); // #424, #741
 
   // #423: a run that only waited has work again (a human gate's answer, a PR monitor's fix round): it waits for a
   // free slot like any run (not counted meanwhile), then counts again in the tick its reservation goes
+  // (#741: a document run, for a document slot: the slot carries its workflow)
   async function slotAgain(run) {
-    const slot = { mock: !!run.mock, projectId: run.projectId || null, parentRunId: parentOf(run) };
+    const slot = { mock: !!run.mock, projectId: run.projectId || null, parentRunId: parentOf(run), file: run.file, wf: run.wf };
     const signal = run.abort?.signal || null;
     Object.assign(run, { slotQueued: true, slotQueuedAt: Date.now() }); // #424: the run queue's "since"
     try {
@@ -312,12 +323,20 @@ module.exports = (ctx) => {
     }
   }
 
-  function slotProblem({ mock, projectId, parentRunId = null }, /** @type {object | null} */ self = null) {
+  // #741: `file` / `wf` (the asking run's workflow) tell a document run, bounded by its own limit only
+  /** @param {{ mock: any, projectId: any, parentRunId?: any, file?: string | null, wf?: any }} ask */
+  function slotProblem({ mock, projectId, parentRunId = null, file = null, wf = null }, /** @type {object | null} */ self = null) {
     const c = concurrency();
     if (mock && !c.countSimulations) return '';
     const all = [...active.values(), ...[...reserved].filter((x) => x !== self)];
     const ancestors = new Set();
     for (let id = parentRunId; id && !ancestors.has(id); id = parentOf(active.get(id))) ancestors.add(id);
+    if (isDocumentRun({ file, wf })) {
+      const docs = slotHolders(all, { ancestors, countSimulations: c.countSimulations, documents: true });
+      return docs.length >= c.documents
+        ? `${docs.length} of ${c.documents} document runs in progress (${runLabels(docs)}): wait for one to finish, or raise the document runs limit in Settings › Execution.`
+        : '';
+    }
     const taken = slotHolders(all, { ancestors, countSimulations: c.countSimulations });
     // #356: the refusal names the runs in the way and the setting that lets one more start
     if (taken.length >= c.max) {
@@ -402,8 +421,11 @@ module.exports = (ctx) => {
   // Backlog and a reloaded window all read them here, never only from the events they saw live.
   // With the index open the gates come from its table (written as the engine emits them).
   function activeRuns() {
-    // #423: which runs hold a slot (the others only wait: "waiting · out of the queue")
-    const holders = new Set(slotHolders([...active.values()], { countSimulations: concurrency().countSimulations }));
+    // #423: which runs hold a code slot (the others only wait: "waiting · out of the queue"). #741: a document run
+    // never holds one, so with concurrent runs off it never blocks a code run's Start (start-drawer.js oneRunAtATime)
+    const live = [...active.values()];
+    const { countSimulations } = concurrency();
+    const holders = new Set(slotHolders(live, { countSimulations }));
     return [...active.values()].map((r) => {
       let gates = openGates(r);
       // #729: each gate with the Oracle's latest advice (it only recommends; the owner answers)
@@ -419,6 +441,8 @@ module.exports = (ctx) => {
         projectId: r.projectId, issues: r.issues?.map(({ body, ...issue }) => issue) ?? null,
         startedAt: r.startedAt ? new Date(r.startedAt).toISOString() : null,
         status: r.status, waiting: gates.length, gates, holdsSlot: holders.has(r), inputs: r.inputs, agent_names: r.agentNames(), display: r.displayNames(),
+        document: isDocumentOnHold(r), // #741: a document run waits on hold, no attention badge
+
         // #368: pausing after the current turn ({ state: 'pausing', step, agents?, command?, at }), else null
         pause: r.pauseState(),
         // #729: the Oracle's latest advice of a waiting state (key wait), null when none
@@ -573,7 +597,7 @@ module.exports = (ctx) => {
     }
     // #809: a run recovered in its PR monitor (areas/recover.js) needs no slot: it never waits for one; #423: nor
     // does one recovered at an open human gate (it waits for a slot again after the answer, slotAgain)
-    const slot = { mock: !!mock, projectId: forcedProject, parentRunId: parent?.run_id || null, waits: recoveredWaiting(recover) };
+    const slot = { mock: !!mock, projectId: forcedProject, parentRunId: parent?.run_id || null, waits: recoveredWaiting(recover), file }; // #741: file, a document slot or a code one
     const queued = childEntry(parent, file, inputs, issues);
     // a child waits for its slot (waitForSlot reserves it); any other run fails when none is free
     if (parent) await waitForSlot(slot, signal, onSlotWait, queued);
@@ -730,7 +754,9 @@ module.exports = (ctx) => {
       // a gate's notice carries its phone page link while Phone gates is on (#226)
       // #417: its issues keyed as the Backlog shows them (L-1 for a local issue; an older run's marked first, #207)
       const issues = ctx.withLocalRunIssues && Array.isArray(run.issues) ? ctx.withLocalRunIssues({ issues: run.issues }, run.projectId).issues : run.issues;
-      ctx.notify(notifier.runNotice(ev, runInfo, { gateLink: ctx.phoneGateLink() }), { projectId: run.projectId, issue: issues?.map(issueLabel).join(', ') || null });
+      // #741: a document run's interview gate sends the document's one nudge (notifications area), never the run's notice
+      if (ev.type === 'approval.requested' && ev.step_id === 'interview_answers' && isDocumentOnHold(run) && ctx.documentWaits) ctx.documentWaits(run, ev);
+      else ctx.notify(notifier.runNotice(ev, runInfo, { gateLink: ctx.phoneGateLink() }), { projectId: run.projectId, issue: issues?.map(issueLabel).join(', ') || null });
       if (ev.type === 'workflow.finished') afterRunFinished(run, ev);
       // #423: a run that starts only waiting (run-queue.js givesSlotBack) gives its slot back: the roadmaps' next
       // items may start in its place, as after a run's end

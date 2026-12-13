@@ -61,6 +61,7 @@
 //   (the editor's verdict and the plan's sign-off band read them from here).
 // - #566 isWriteDocRun(run): a run row of the write-doc workflow (the Home's way back to the document, docs-run.js's
 //   past runs).
+// - #741 isDocItemRun(run): a write-doc run of a Documents screen item (inputs.item), on hold in the run queue.
 // - #797 the plan's parts an issue made from a step carries (docs-signoff.js issueBody): planFiles(markdown) → the
 //   paths of `## Files that change` / `## Arquivos que mudam` ([] without it); planProof(markdown) → the parts of
 //   `## Proof` / `## Prova` (its list items, else its paragraphs); stepFiles(files, step) → the files the step names
@@ -667,9 +668,18 @@
   }
   const VERDICT_KEYS = Object.freeze({ good: 'docs.verdict_good', acceptable: 'docs.verdict_acceptable', weak: 'docs.verdict_weak' });
 
-  // #566 a run of the write-doc workflow (its row's `file` or `workflow`: `write-doc`, `write-doc.yaml`)
+  // #566 a run of the write-doc workflow (its row's `file` or `workflow`: `write-doc`, `write-doc.yaml`, a path to it).
+  // #741 a live engine run (it has `wf`) by its workflow's name, never by its file nor its title
   function isWriteDocRun(run) {
-    return [run?.file, run?.workflow].some((v) => /^write-doc(\.ya?ml)?$/.test(String(v || '')));
+    if (run?.wf) return run.wf.metadata?.name === 'write-doc';
+    return [run?.file, run?.workflow].some((v) => /(^|[\\/])write-doc(\.ya?ml)?$/.test(String(v || '')));
+  }
+
+  // #741 a write-doc run of a Documents screen item (`inputs.item`): on hold in the run queue, no attention badge, it
+  // opens its document. A write-doc run without an item (a docs issue started from the Backlog or the Roadmap) stays a
+  // common run (card, badge, gate on the run screen); its slot is still a document slot (isWriteDocRun).
+  function isDocItemRun(run) {
+    return isWriteDocRun(run) && typeof run?.inputs?.item === 'string' && !!run.inputs.item;
   }
 
   // #567 the commit subject of a document request (docs:apply-request writes it; the editor finds an applied
@@ -689,6 +699,7 @@
     frontMatter,
     isChosenLine,
     isDecisionRow,
+    isDocItemRun,
     isItemName,
     issueRef,
     isWriteDocRun,

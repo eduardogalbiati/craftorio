@@ -100,11 +100,16 @@ function editRunTitle(btn) {
 // The runs the sidebar lists under Run: in progress, or failed/interrupted/paused (they need attention:
 // resume, supervisor, and are otherwise unreachable here), or waiting at a gate. A run that
 // finished leaves the list, even when it is the one shown in the top bar.
-const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size));
+// #741: a document run (write-doc of a Documents item: runs:active `document`, else DocModel's rule) is never a card
+// here while it works or waits: the queue uses the engine's document records for items that need you.
+// Failed, interrupted and paused document runs still show. A write-doc run without an item is a common run.
+const navRunIsDoc = (v) => !!v?.run && (v.run.document === true || (typeof DocModel === 'object' && !!DocModel?.isDocItemRun?.(v.run)));
+const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size) && !(navRunIsDoc(v) && (v.run.status === 'running' || v.approvals.size)));
 // The Run item's dot (#142): what is in progress across runs, not the run shown in the top bar.
 // A gate wins (it needs the owner), then a running run, then a failed/interrupted one still listed.
+// #741: document decisions are supplied separately by the queue, so the active list does not count a second card.
 function navRunState(list) {
-  const waiting = list.filter((v) => v.approvals.size).length;
+  const waiting = list.filter((v) => v.approvals.size && !navRunIsDoc(v)).length;
   const running = list.filter((v) => v.run.status === 'running').length;
   const failed = list.length - list.filter((v) => v.approvals.size || v.run.status === 'running').length;
   if (waiting) return { status: 'waiting', title: t('app.runs_waiting_for_you', { count: waiting }) };

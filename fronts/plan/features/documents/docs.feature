@@ -736,7 +736,9 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the items are listed in the order "Modular monolith, Archive old runs, Export runs as CSV"
     And the item "Modular monolith" shows the date "11/29/2026"
 
-  @issue-182 @issue-319 @issue-364 @issue-333 @issue-568
+  # #741: when the interview needs me, the document counts under Needs you. The queue panel shows it
+  # under Waiting with what it waits for. Its row reopens the document in the editor.
+  @issue-182 @issue-319 @issue-364 @issue-333 @issue-568 @issue-741
   Scenario: New document starts an Intent interview with an editable title and a dated folder
     Given the app is open
     When I open "Documents" in the sidebar
@@ -745,6 +747,12 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I type the idea "Keyboard shortcuts" in the New item composer
     Then the New item composer suggests the title "Keyboard shortcuts"
     When I start the new item from the composer
+    Then the interview restates my idea and asks whether it understood it right, with no question yet
+    When I open the run queue from the sidebar's indicator
+    Then the run queue panel holds "Keyboard shortcuts" under Waiting, counted under Needs you and waiting for the interview
+    When I open "Documents" in the sidebar
+    And I open the run queue from the sidebar's indicator
+    And I click "Keyboard shortcuts" in the run queue panel
     Then the interview restates my idea and asks whether it understood it right, with no question yet
     When I confirm the understanding in the interview
     And I tell the writer to write now in the interview

@@ -1,18 +1,32 @@
 /* global api, state */
-// Sidebar summary and grouped queue. Active attempts come from run-meta, queued and waiting entries from runs:queue.
+// Sidebar summary and grouped queue. Active attempts come from run-meta, the rest from runs:queue.
+// #741: only documents awaiting an answer appear under Needs you. They open directly in Documents.
 (function (root) {
   const t = (...a) => (typeof module === 'object' && module.exports ? require('@craftorio/shared/i18n') : root.I18n)?.t(...a) ?? a[0];
   const REFRESH_MS = 5000;
   const SOON_MS = 1000;
 
-  /** "1 queued · 2 waiting" (a part at zero left out); '' when nothing is queued nor waiting. */
+  /**
+   * "1 queued · 2 waiting · 3 documents" (a part at zero left out); '' when nothing is queued, waiting nor on hold.
+   * #741: the documents on hold are their own part, never counted among the waiting runs.
+   */
   function indicatorText(q) {
     const queued = q?.queued?.length || 0;
     const waiting = q?.waiting?.length || 0;
+    const documents = q?.documents?.length || 0;
     return [
       queued ? t('run_queue.indicator_queued', { count: queued }) : '',
       waiting ? t('run_queue.indicator_waiting', { count: waiting }) : '',
+      documents ? t('run_queue.indicator_documents', { count: documents }) : '',
     ].filter(Boolean).join(' · ');
+  }
+  /** #741 where a document on hold stopped: "3 interview questions", "review to read", "ready to sign", "Create issues". */
+  function docWaitsText(d) {
+    if (d?.waitsFor === 'interview') return Number(d.questions) > 0 ? t('run_queue.doc_waits_interview', { count: Number(d.questions) }) : t('run_queue.doc_waits_interview_open');
+    if (d?.waitsFor === 'review') return t('run_queue.doc_waits_review');
+    if (d?.waitsFor === 'sign') return t('run_queue.doc_waits_sign');
+    if (d?.waitsFor === 'issues') return t('run_queue.doc_waits_issues');
+    return t('run_queue.doc_waits_you');
   }
   /** Why a queued entry waits: a returning run (going back to fix its PR, or to work) or a new one waiting for a slot. */
   function reasonText(e) {
@@ -22,35 +36,42 @@
   /** What a waiting run waits for: a person's merge or a person's answer at a gate. */
   const waitsText = (w) => t(w?.waits === 'merge' ? 'run_queue.waits_merge' : 'run_queue.waits_gate');
 
-  const api$ = { indicatorText, reasonText, waitsText };
+  const api$ = {
+    docWaitsText,
+    indicatorText,
+    reasonText,
+    waitsText,
+  };
   if (typeof module === 'object' && module.exports) { module.exports = api$; return; }
   root.RunQueue = api$;
 
   const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c);
   let timer = null;
   let pending = null;
-  let last = { queued: [], waiting: [] };
+  let last = { queued: [], waiting: [], documents: [] };
   const button = () => document.getElementById('nav-run-queue');
   const panel = () => document.getElementById('run-queue-panel');
 
   const icon = name => root.Icons.icon(name);
-  const kinds = ['failure', 'decision', 'live', 'external', 'slot', 'hold'];
+  const actionKinds = ['failure', 'decision', 'documents'];
+  const kinds = [...actionKinds, 'live', 'external', 'slot', 'hold'];
   const mini = () => document.getElementById('nav-runs');
   const previewLimit = 3;
   let active = [];
   let rows = new Map();
   let origin;
   const waitingKinds = ['external', 'slot', 'hold'];
-  const scopes = { waiting: waitingKinds, actions: ['failure', 'decision'], all: kinds };
+  const panelKinds = ['failure', 'decision', 'waiting', 'live', 'slot', 'hold'];
+  const scopes = { waiting: waitingKinds, actions: actionKinds, all: kinds };
   const kindLabels = () => ({
     failure: t('run_queue.sidebar_failure'),
     decision: t('run_queue.sidebar_decision'),
     live: t('run_queue.sidebar_live'),
+    waiting: t('run_queue.sidebar_waiting'),
     external: t('run_queue.sidebar_external'),
     slot: t('run_queue.sidebar_slot'),
     hold: t('run_queue.sidebar_hold'),
   });
-  const isDoc = r => /(^|\/)write-doc(?:\.ya?ml)?$/.test(r?.workflow || r?.file || '') && r.inputs?.item && r.inputs.document;
 
   function classify(v, entry, step) {
     if (v?.approvals?.size || entry.waits === 'gate') return 'decision';
@@ -79,8 +100,7 @@
     const stepId = gate?.step_id || failedStep?.step_id || step?.id || key;
     const phase = stepId && agentLabel(stepId, root.runStepNames?.(r) ?? r?.stepNames);
     const status = {
-      decision: isDoc(r) ? t('run_queue.sidebar_document')
-        : phase ? t('app.waiting_for_you_at', { step: phase }) : t('run_queue.sidebar_answer'),
+      decision: phase ? t('app.waiting_for_you_at', { step: phase }) : t('run_queue.sidebar_answer'),
       failure: phase ? t('run.stopped_at_step', { step: phase }) : t('run_queue.sidebar_error'),
       external: step?.id === 'ci' ? t('run.timeline_ci_wait') : t('app.run_waiting_for_merge'),
       slot: reasonText(entry), hold: t('run_queue.sidebar_hold'), live: phase || t('app.run_starting'),
@@ -88,28 +108,30 @@
     return { id, kind, title, v, entry, subtitle: [refs, status].filter(Boolean).join(' · ') };
   }
 
-  function pendingWaiting() {
-    return last.waiting.filter(entry => {
-      if (entry.waits !== 'gate' || !entry.gate) return true;
-      const view = state.runs.get(entry.runId);
-      // An accepted answer takes effect while the next queue poll is still pending.
-      return !view?.answered?.has(entry.gate) && !view?.events?.some(event =>
-        event.type === 'approval.resolved' && event.approval_id === entry.gate);
-    });
+  // An accepted answer takes effect while the next queue poll is still pending.
+  function pendingGate(entry) {
+    if (!entry.gate) return true;
+    const view = state.runs.get(entry.runId);
+    return !view?.answered?.has(entry.gate) && !view?.events?.some(event =>
+      event.type === 'approval.resolved' && event.approval_id === entry.gate);
   }
 
-  function collect(waiting) {
+  function collect({ waiting, queued, documents }) {
     const map = new Map();
     const add = (e, index) => {
       const key = e.runId || 'queue-' + index;
       map.set(key, row(state.runs.get(e.runId), e, key));
     };
     waiting.forEach(add);
-    last.queued.forEach((e,i) => add({ ...e, queued: true }, i));
+    queued.forEach((e,i) => add({ ...e, queued: true }, i));
     for (const { v, attempt, earlier } of active) {
       const id = v.run.id;
       const item = map.get(id) || row(v, { runId: id }, id);
       map.set(id, { ...item, attempt, earlier });
+    }
+    // Prefer the document title and destination over a run from an earlier poll.
+    for (const entry of documents) {
+      map.set(entry.runId, { id: entry.runId, kind: 'decision', title: entry.title, entry, subtitle: docWaitsText(entry) });
     }
     return map;
   }
@@ -142,16 +164,17 @@
     const caption = round > 1 ? subtitle + ' · ' + t('run_queue.sidebar_round', { n: round }) : subtitle;
     const phase = v?.trail?.steps?.at(-1)?.step;
     const liveIcon = /review|revis/i.test(phase) ? 'eye' : /develop|desenvolv|build|compil/i.test(phase) ? 'code' : 'flow';
-    const glyph = { failure: 'circle-alert', decision: isDoc(v?.run) ? 'document' : 'user',
+    const glyph = { failure: 'circle-alert', decision: entry.document ? 'document' : 'user',
       live: liveIcon, external: 'git-merge', slot: 'clock', hold: 'clock' }[kind];
     const testid = compact ? 'run-queue-sidebar-item' : 'run-queue-panel-item';
     const current = entry.runId && state.runId === entry.runId && state.view === 'run';
-    const badge = compact ? '' : prBadge(entry);
+    const badge = compact || entry.document ? '' : prBadge(entry);
+    const doc = entry.document ? ` data-document="${escHtml(entry.document)}"` : '';
     const workflow = v?.run.workflow?.replace(/\.ya?ml$/i, '');
     const hint = [title, workflow && !title.startsWith(workflow) && workflow, subtitle].filter(Boolean).join(' · ');
     const attempt = item.attempt > 1 ? `<span class="nav-run-attempt-chip" data-testid="nav-run-attempt">
       ${escHtml(t('backlog_roadmap.attempt_n', { n: item.attempt }))}</span>` : '';
-    const card = `<button type="button" class="rq-entry rq-${kind}" data-rq="${escHtml(id)}" data-kind="${kind}"
+    const card = `<button type="button" class="rq-entry rq-${kind}" data-rq="${escHtml(id)}" data-kind="${kind}"${doc}
       data-testid="${testid}" title="${escHtml(hint)}"${current ? ' aria-current="true"' : ''}>
       <span title="${escHtml(subtitle)}">${icon(glyph)}</span>
       <span class="rq-copy"><b>${escHtml(title)}</b><small>${escHtml(caption)}</small>${bar}</span>
@@ -187,12 +210,12 @@
     }
   }
 
-  function drawIndicator(btn, { failure, decision, live }, labels, waiting) {
-    const actions = failure.length + decision.length;
+  function drawIndicator(btn, { failure, decision, documents, live }, labels, queue) {
+    const actions = failure.length + decision.length + documents.length;
     const count = actions || live.length || rows.size;
-    const name = actions ? decision.length ? t('run_queue.sidebar_needs') : labels.failure
+    const name = actions ? decision.length || documents.length ? t('run_queue.sidebar_needs') : labels.failure
       : live.length ? labels.live : rows.size ? t('run_queue.sidebar_waiting') : t('run_queue.sidebar_runs');
-    const summary = indicatorText({ queued: last.queued, waiting });
+    const summary = indicatorText(queue);
     btn.dataset.panel = actions ? 'actions' : 'all';
     btn.title = summary || name;
     btn.setAttribute('aria-label', summary ? `${name} · ${summary}` : name);
@@ -213,9 +236,11 @@
   }
 
   function summaryHtml(buckets, labels) {
-    const { failure, decision, live } = buckets;
-    const actions = failure.length + decision.length;
-    const priority = [failure[0], decision[0], ...failure.slice(1), ...decision.slice(1)].filter(Boolean);
+    const { live } = buckets;
+    // Show one of each action first, then fill unused slots in the same order.
+    const groups = actionKinds.map(k => buckets[k]).filter(group => group.length);
+    const priority = [...groups.map(group => group[0]), ...groups.flatMap(group => group.slice(1))];
+    const actions = priority.length;
     const visible = (actions ? priority : live).slice(0, previewLimit);
     const remaining = actions ? actions - visible.length : 0;
     const waits = waitingKinds.filter(k => buckets[k].length).map(k => `${buckets[k].length} ${labels[k].toLowerCase()}`).join(' · ');
@@ -227,12 +252,18 @@
   function draw() {
     const box = mini(), btn = button(), queuePanel = panel();
     if (!box || !btn || !queuePanel) return;
-    const waiting = pendingWaiting();
-    rows = collect(waiting);
+    const documents = last.documents.filter(pendingGate);
+    const docIds = new Set(last.documents.map(d => d.runId));
+    const queue = {
+      documents,
+      waiting: last.waiting.filter(e => !docIds.has(e.runId) && pendingGate(e)),
+      queued: last.queued.filter(e => !docIds.has(e.runId)),
+    };
+    rows = collect(queue);
     const buckets = Object.fromEntries(kinds.map(k => [k, []]));
-    for (const item of rows.values()) buckets[item.kind].push(item);
+    for (const item of rows.values()) buckets[item.entry.document ? 'documents' : item.kind].push(item);
     const labels = kindLabels();
-    drawIndicator(btn, buckets, labels, waiting);
+    drawIndicator(btn, buckets, labels, queue);
     const html = summaryHtml(buckets, labels);
     box.parentElement?.classList.toggle('rq-moving', buckets.live.length > 0);
     updateQueueRows(box, html);
@@ -240,9 +271,13 @@
   }
 
   function drawPanel(box, buckets, labels) {
-    const html = kinds.filter(k => buckets[k].length).map(k =>
-      `<details open data-kind="${k}"><summary class="rq-${k}">${escHtml(labels[k])} · ${buckets[k].length}
-        ${icon('chevron-down')}</summary>${buckets[k].map(item => itemHtml(item)).join('')}</details>`).join('');
+    // Only the panel groups human and external waits together. The sidebar counts them separately.
+    const groups = { ...buckets, waiting: [...buckets.documents, ...buckets.external] };
+    const html = panelKinds.filter(k => groups[k].length).map(k => {
+      const attrs = k === 'waiting' ? ' data-testid="run-queue-panel-waiting"' : '';
+      return `<details open data-kind="${k}"${attrs}><summary class="rq-${k}">${escHtml(labels[k])} · ${groups[k].length}
+        ${icon('chevron-down')}</summary>${groups[k].map(item => itemHtml(item)).join('')}</details>`;
+    }).join('');
     const list = box.querySelector('.rq-list');
     const content = html || `<p>${escHtml(t('run_queue.sidebar_panel_empty'))}</p>`;
     if (!list || list._html === content) return;
@@ -252,7 +287,11 @@
     const scope = scopes[box.dataset.scope] || kinds;
     updateQueueRows(list, content);
     for (const d of list.querySelectorAll('details[data-kind]')) {
-      d.open = expanded.get(d.dataset.kind) ?? scope.includes(d.dataset.kind);
+      const kind = d.dataset.kind;
+      const inScope = kind === 'waiting'
+        ? ['documents', 'external'].some(k => scope.includes(k) && buckets[k].length)
+        : scope.includes(kind);
+      d.open = expanded.get(kind) ?? inScope;
       if (focus?.tagName === 'SUMMARY' && focus.parentElement?.dataset.kind === d.dataset.kind) d.firstElementChild?.focus({ preventScroll: true });
     }
     if (focus?.dataset.rq) [...list.querySelectorAll('[data-rq]')].find(b => b.dataset.rq === focus.dataset.rq)?.focus({ preventScroll: true });
@@ -296,11 +335,12 @@
     try {
       // runs:queue takes a positional projectId (none: every project), never an options object
       const q = await api.runQueue();
-      last = { queued: Array.isArray(q?.queued) ? q.queued : [], waiting: Array.isArray(q?.waiting) ? q.waiting : [] };
+      const list = (v) => (Array.isArray(v) ? v : []);
+      last = { queued: list(q?.queued), waiting: list(q?.waiting), documents: list(q?.documents) };
     } catch (err) {
       // no workspace yet: read again at the next tick
       console.warn('run queue: read failed', err);
-      last = { queued: [], waiting: [] };
+      last = { queued: [], waiting: [], documents: [] };
     }
     draw();
   }
@@ -325,10 +365,9 @@
     if (link.dataset.rqEarlier) return openEntry({ runId: link.dataset.rqEarlier });
     const item = rows.get(link.dataset.rq);
     if (!item) return;
-    const r = item.v?.run;
-    if (item.kind === 'decision' && isDoc(r) && root.DocsActions?.openDoc) {
-      const projectId = r.projectId || r.project_id || state.projects?.find(p => p.folder === r.inputs.project_path)?.id;
-      return root.DocsActions.openDoc(r.inputs.item, r.inputs.document, { runId: r.id, projectId });
+    if (item.entry.document) {
+      const { item: key, document: doc, runId, projectId } = item.entry;
+      return root.DocsActions?.openDoc(key, doc, { runId, projectId: projectId || null });
     }
     return openEntry(item.kind === 'decision' ? { ...item.entry, waits: 'gate' } : item.entry);
   }

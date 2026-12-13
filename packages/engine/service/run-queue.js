@@ -7,12 +7,18 @@
 // a gate's answer (first, also in a PR monitor) or a person's merge (PR monitor). "Since": a run going back, when
 // slotAgain queued it (`slotQueuedAt`); a merge, when its PR monitor step began (`prMonitorSince`); the first time
 // the queue saw it (`seen`, in memory) only when neither is set.
+// #741 `documents`: the document runs (write-doc of a Documents item, DocModel.isDocItemRun) waiting for the person, on hold like a pull request
+// and never among `waiting`: { runId, projectId, title (the document's), item, document, waitsFor, questions?, gate,
+// since }. waitsFor (DocModel.gateStop): 'interview' (its interview_answers gate, `questions` asked), 'review' (edit),
+// 'sign' (approval), 'issues' (issues_blocked), else 'gate'. A failed document run is in neither list: it shows as failed.
+
+const DocModel = require('@craftorio/shared/doc-model');
 
 /**
  * @typedef {{ file: string, title: string, issue: number | null }} QueueEntry
- * @param {{ active: Map<string, any>, onlyWaits: (r: any) => boolean, runLabel: (r: any) => string, ctx: any }} deps
+ * @param {{ active: Map<string, any>, onlyWaits: (r: any) => boolean, runLabel: (r: any) => string, isDocumentRun?: (r: any) => boolean, ctx: any }} deps
  */
-function createRunQueue({ active, onlyWaits, runLabel, ctx }) {
+function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => false, ctx }) {
   /** @type {Map<any, QueueEntry & { since: number }>} slot → the child run waiting for it */
   const slotWaiters = new Map();
   /** @type {Map<string, number>} "<returning|merge>:<runId>" → when the queue first saw it */
@@ -76,9 +82,23 @@ function createRunQueue({ active, onlyWaits, runLabel, ctx }) {
     let items = [];
     try { items = ctx.queuedRoadmapItems?.(projectId) || []; } catch (e) { console.error('run queue: roadmap items:', /** @type {Error} */ (e).message); }
     const queued = [...returning, ...children, ...items].map((x, i) => ({ position: i + 1, ...x }));
-    const waiting = live.filter((r) => onlyWaits(r) && !r.slotQueued).map(waitingOf);
+    const waiting = live.filter((r) => onlyWaits(r) && !r.slotQueued && !isDocumentRun(r)).map(waitingOf);
+    const documents = live.filter((r) => isDocumentRun(r) && r.status !== 'failed' && r.pendingGates?.()?.length).map(documentOf);
     for (const k of [...seen.keys()]) if (!stillSeen(k)) seen.delete(k);
-    return { queued, waiting };
+    return { queued, waiting, documents };
+  }
+
+  // #741 a document run waiting for the person: the document's title and where it stopped
+  function documentOf(/** @type {any} */ r) {
+    const gate = r.pendingGates()[0];
+    const waitsFor = DocModel.gateStop(gate.step_id);
+    const asked = r.ctx?.steps?.interview?.output?.questions;
+    const title = typeof r.inputs?.title === 'string' && r.inputs.title.trim() ? r.inputs.title.trim() : titleOf(r);
+    return {
+      runId: r.runId, projectId: r.projectId || null, title, item: r.inputs?.item || null, document: r.inputs?.document || null, waitsFor,
+      ...(waitsFor === 'interview' && Array.isArray(asked) ? { questions: asked.length } : {}),
+      gate: gate.approval_id || null, since: gate.requested_at || iso(r.startedAt),
+    };
   }
 
   return {

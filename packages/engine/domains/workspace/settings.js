@@ -47,7 +47,8 @@ const DEFAULT_SETTINGS = {
   // new workspace (the spec is written while the mockup is made), up to the machine profile's maximum; a
   // workspace saved before keeps its setting, off when it saved none (readSettings).
   // perProject: null = no limit per project; simulations count toward the limits only if countSimulations.
-  concurrentRuns: { enabled: true, max: 2, perProject: null, countSimulations: false },
+  // #741 documents: the document runs' own limit (write-doc), apart from max / perProject, also when disabled
+  concurrentRuns: { enabled: true, max: 2, perProject: null, countSimulations: false, documents: 20 },
   // Machine profile (#367, packages/engine/domains/machine/machine-profile.js): 'auto' sizes the concurrent runs' maximum and the
   // test workers per run from this machine; 'manual' keeps { concurrentRuns, testWorkers } as set
   machineProfile: { mode: 'auto' },

@@ -13,6 +13,7 @@
 //   waitsForOwner: the next step is the owner's (filter `you`); filter: you | running | done | stopped | null;
 //   actions: the state's action ids, the primary first (the renderer names them, docs.action_<id>); #369 a card whose
 //   next step is a document's (a draft at its edit gate, a signed-off spec, an accepted plan) only opens it.
+// - gateStop(stepId) → interview | review | sign | issues | gate: where a write-doc run stopped, by its gate (#741).
 // - filterCounts(items) → { all, you, running, done, stopped } (an item of unknown state counts in `all` only).
 // - isAcceptedStatus(doc, status), epicClosed(item), isDone(item): the one rule of "past its gate" and "done" (#12,
 //   #263), read by the cards' Done badge and order and the editor's primary action (docs-list.js, docs-primary.js).
@@ -105,6 +106,11 @@
     return result('awaiting-accept', track(it, at, stage('waiting', 'awaiting_accept')), 'you', ['accept', 'back-to-edit']);
   }
 
+  // #741 where a write-doc run stopped, by the gate it waits at (the gates fromRun reads, plus the plan's issues):
+  // interview | review | sign | issues, else 'gate'. Read by the sidebar's run queue (engine/service/run-queue.js).
+  const GATE_STOPS = Object.freeze({ interview_answers: 'interview', edit: 'review', approval: 'sign', issues_blocked: 'issues' });
+  const gateStop = (stepId) => (Object.prototype.hasOwnProperty.call(GATE_STOPS, stepId) ? GATE_STOPS[stepId] : 'gate');
+
   // documents only (no run, or a run whose status is not given): what the front matter says
   function fromDocs(it) {
     const [intent, spec, plan] = DOCS.map((d) => docOf(it, d));
@@ -161,6 +167,7 @@
     return {
       epicClosed,
       filterCounts,
+      gateStop,
       isAcceptedStatus,
       isDone,
       itemState,

@@ -144,6 +144,23 @@ Then('the run queue panel lists {string}', async ({ e2e }, title) => {
   await expect(queuePanelItem(e2e.window, title).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
+// #741: a document waiting for the person counts in Needs you and opens directly in its editor.
+// The queue panel shows that document and its reason in the Waiting group.
+Then('the run queue panel holds {string} under Waiting, counted under Needs you and waiting for the interview', async ({ e2e }, title) => {
+  const page = e2e.window;
+  const group = queuePanel(page).getByTestId('run-queue-panel-waiting');
+  await expect(group).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(group).toContainText(/Waiting · \d+/, { timeout: LOAD_TIMEOUT });
+  const row = group.getByTestId('run-queue-panel-item').filter({ hasText: title }).first();
+  await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(row).toHaveAttribute('data-document', 'intent');
+  await expect(row).toContainText(/interview/i);
+  await expect(row).not.toContainText('write-doc');
+  await expect(queueIndicator(page)).toHaveAccessibleName(/^Needs you\b/);
+  await expect(queueIndicator(page)).toContainText('1');
+  await expect(group).toHaveAttribute('open', '');
+});
+
 // the entry is the link itself, or holds it (a button or an <a> named with the title)
 When('I click {string} in the run queue panel', async ({ e2e }, title) => {
   const item = queuePanelItem(e2e.window, title).first();

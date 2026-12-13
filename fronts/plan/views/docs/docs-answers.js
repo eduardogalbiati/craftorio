@@ -11,7 +11,7 @@
 // then the answered ones; the given order kept inside each. `locked` (#332) why nothing can be answered (the read-only
 // original); `why` why a note cannot be applied (no run); `busy` why Undo of an applied one waits. Test ids:
 // docs-review-notes, docs-answers-left, docs-review-note (docs-note-text, docs-note-apply, docs-note-discard,
-// docs-note-more), docs-answer-pending, docs-answer-done (data-answer applied | left, docs-answer-undo).
+// docs-note-more; #808 docs-note-send-again in place of Apply on a note the writer left as it was), docs-answer-pending, docs-answer-done (data-answer applied | left, docs-answer-undo).
 // keepFocus(box, draw): draws the list again with the keyboard's focus on the same control, or on the next one to answer.
 // Uses app.js globals (esc, t), Icons, Menu. Browser: window.DocsAnswers; Node: module.exports (ordered).
 (function (root) {
@@ -67,13 +67,17 @@
     const { note, index: i } = e;
     const imp = important(e);
     const hint = imp ? `${g.DocsDecisions.recommendedHtml()} ${t('docs.recommended_apply')}` : t('docs.optional_stays');
+    // #808 a note the writer left as it was: "Send again" puts its text in the writer's drawer, to say it otherwise
+    const send = note.unchanged
+      ? `<button type="button" class="btn sm${imp ? ' docs-answer-rec' : ' ghost'}" data-testid="docs-note-send-again" data-docs-note-edit="${i}"${off(locked || why)}>${t('docs.send_again')}</button>`
+      : `<button type="button" class="btn sm${imp ? ' docs-answer-rec' : ' ghost'}" data-testid="docs-note-apply" data-docs-note-apply="${i}"${off(locked || why)}>${t('docs.apply')}</button>`; // i18n-ignore
     return `
         <li class="docs-answer docs-review-note" data-testid="docs-review-note" data-docs-notes-group="${esc(e.place.id)}" data-docs-section="${esc(e.place.id)}">${metaHtml(e)}
           ${e.passage ? `<blockquote class="docs-note-quote" title="${esc(e.passage)}">“${esc(e.passage)}”</blockquote>` : ''}
           <p class="docs-note-text" data-testid="docs-note-text">${esc(note.text)}</p>
           ${note.error ? `<p class="error small" data-testid="docs-note-error" role="alert">${esc(note.error)}</p>` : ''}
           <div class="row docs-note-actions">
-            <button type="button" class="btn sm${imp ? ' docs-answer-rec' : ' ghost'}" data-testid="docs-note-apply" data-docs-note-apply="${i}"${off(locked || why)}>${t('docs.apply')}</button>
+            ${send}
             <button type="button" class="btn sm ghost" data-testid="docs-note-discard" data-docs-note-dismiss="${i}"${off(locked)}>${t('docs.leave_as_is')}</button>${noteMenu(i, moreOpen === i, locked)}
           </div>
           <p class="muted small docs-answer-hint">${hint}</p>

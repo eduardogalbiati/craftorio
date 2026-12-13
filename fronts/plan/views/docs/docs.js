@@ -228,7 +228,7 @@
     notes.restore(docs.open); requests.restore(docs.open); // #329, #567 the notes and requests not sent when this document was left
     $('#docs-list-area').classList.add('hidden');
     const opening = docs.open, area = $('#docs-editor-area'); if (!creating || !area.querySelector?.('.docs-run-band .docs-interview-writing')) area.setAttribute('aria-busy', 'true'); area.classList.remove('hidden');
-    setDrawer(false); interview.clear(); // #333 never the last document's interview on this one
+    setDrawer(false); interview.clear(runId || null); // #333 never the last document's interview on this one (#741 same run: no nudge)
     $('#docs-editor').dataset.stage = doc;
     renderHead();
     editorError('');

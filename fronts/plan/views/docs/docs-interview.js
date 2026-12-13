@@ -16,6 +16,7 @@
 // gate answers; bar: the next step bar's status line while it asks). Only "Adjust" (choice adjust, the correction) and
 // "Done, go ahead and write" (choice write, feedback) answer the gate; confirming, answering, skipping and going back
 // stay on the screen (controller(ctx)). Uses app.js globals (esc, t, api) and DocsPanels.nextStepBar.
+// #741: shownRunId() is the run whose interview is on screen; a change reports it (reportNotifyContext, docRunId).
 // Browser: window.DocsInterview; Node: module.exports (HOW, howDefault, nextStep, create, confirm, adjust, rewritten,
 // answer, skip, back, finish, resume, draftLines, progress, feedback).
 (function (root) {
@@ -389,6 +390,9 @@
     };
   }
 
+  /** @type {string | null} */
+  let shown = null; // #741 the run whose document's interview is on screen (DocsInterview.shownRunId)
+
   // The controller: ctx { docs, renderGate, error, reload, moment }. Its state on the open document: o.interview { s,
   // gate, ui, pending, after, more }, kept by run id while the run lasts (the document left and opened again finds it;
   // another document's editor never shows it)
@@ -483,7 +487,7 @@
 
     // the box and the editor's class follow the document shown: its interview, or none (another document, the list)
     /** @param {any} o */
-    function render(o, answered = false) {
+    function render(o, answered = false, keepShown = false) {
       const box = /** @type {HTMLElement | null} */ ($('#docs-interview-box'));
       if (!box || (o && !mine(o))) return;
       if (o && !o.interview && o.runId && kept.has(o.runId)) o.interview = kept.get(o.runId);
@@ -498,10 +502,18 @@
       if (!box.dataset.wired) { box.dataset.wired = '1'; box.addEventListener('click', onClick); box.addEventListener('input', onInput); }
       if (o) ctx.renderGate();
       if (previous) slideQuestion(box, previous, answered);
+      // #741 the engine learns which document's run is on screen: no nudge while it is, one when it is left
+      // (`keepShown`: the same run's document opened again, its interview drawn back once read: no "left" in between)
+      const id = (iv && o?.runId) || (keepShown ? shown : null);
+      if (id !== shown) { shown = id; g.reportNotifyContext?.(); }
     }
     // the document left (the list, another document): docs.js drops its run's events from now on, so every kept
-    // interview is caught up from the run's log when its document is open again
-    const clear = () => { for (const iv of kept.values()) iv.left = true; render(null); };
+    // interview is caught up from the run's log when its document is open again. `nextRunId`: the run of the document
+    // opened next; the same run as the one shown (its document reopened from the run queue) is not a leave (#741)
+    const clear = (/** @type {string | null} */ nextRunId = null) => {
+      for (const iv of kept.values()) iv.left = true;
+      render(null, false, !!nextRunId && nextRunId === shown);
+    };
 
     /** @param {any} o */
     function open(o) {
@@ -823,5 +835,6 @@
     </div>`;
   }
 
-  g.DocsInterview = { ...pure, planSavingHtml, row, pendingHtml, boxHtml, controller, draftHtml, hint, waitingHtml, writingHtml };
+  const shownRunId = () => shown;
+  g.DocsInterview = { ...pure, planSavingHtml, row, pendingHtml, boxHtml, controller, draftHtml, hint, shownRunId, waitingHtml, writingHtml };
 })(typeof window !== 'undefined' ? window : globalThis);

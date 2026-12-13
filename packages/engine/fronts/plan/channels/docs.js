@@ -100,7 +100,7 @@ module.exports = (ctx) => {
   };
   const runDir = (runId) => runFiles.runDir(ctx, runId);
   const liveRun = (runId) => (runId && ctx.active?.get?.(runId)) || null;
-  const isDocRun = (r) => r?.wf?.metadata?.name === WORKFLOW;
+  const isDocRun = (r) => DocModel.isWriteDocRun(r); // #741: the engine's one rule (runs.js isDocumentRun)
   // a run's worktree, else the documents' repository folder
   const dirOf = (projectId, runId) => liveRun(runId)?.worktree?.workDir || repo(projectId);
   // #652 the act lands in a run's worktree (published when the run ends), not in the documents' repository
