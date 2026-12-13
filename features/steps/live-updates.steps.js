@@ -28,7 +28,7 @@ const LOAD_TIMEOUT = 30000;
 const WS_URL = /\/ws(\?.*)?$/;
 
 const visibleGate = (page) => page.getByTestId('run-gate').filter({ visible: true }).first();
-const gateCard = (page, approval) => page.locator(`[data-testid="run-gate"][data-approval="${approval}"]`).filter({ visible: true }).first();
+const gateCard = (page, { run, approval }) => page.locator(`[data-testid="run-gate"][data-run="${run}"][data-approval="${approval}"]`).filter({ visible: true }).first();
 const gatesBadge = (page) => page.getByTestId('nav-run-gates');
 const runRow = (page, runId) => page.getByTestId('sidebar-footer').locator(`[data-run="${runId}"]`);
 const connectionStatus = (page) => page.getByTestId('connection-status');
@@ -112,20 +112,44 @@ When('the browser\'s live connection to the engine comes back', async ({ e2e }) 
 // confirms the choice without waiting for the card to change: the Then steps check what the window shows
 When('I answer the gate card with its first choice', async ({ e2e }) => {
   const page = e2e.window;
-  const { approval } = await theGate(e2e);
+  const gate = await theGate(e2e);
   await expect(gatesBadge(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   e2e.gatesBefore = await badgeCount(page);
-  const card = gateCard(page, approval);
+  const card = gateCard(page, gate);
   const choice = card.getByRole('radio').first();
   await expect(choice).toBeEnabled({ timeout: LOAD_TIMEOUT });
   await choice.click();
+  // A runs:active refresh can remove the answered card before Playwright polls again.
+  // Watch the same approval across redraws and retain only its visible acknowledgement.
+  e2e.answerWatch = await card.evaluateHandle((current) => {
+    const { run, approval } = current.dataset;
+    const result = { text: '', stop: () => observer.disconnect() };
+    const observer = new MutationObserver(() => {
+      const cards = document.querySelectorAll('[data-testid="run-gate"]');
+      for (const node of cards) {
+        if (node.dataset.run !== run || node.dataset.approval !== approval || !node.checkVisibility({ visibilityProperty: true })) continue;
+        if (!/\banswered\b/i.test(node.innerText)) continue;
+        result.text = node.innerText;
+        observer.disconnect();
+        break;
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return result;
+  });
   await card.getByTestId('gate-confirm').click();
 });
 
 Then('the gate card shows the gate answered', async ({ e2e }) => {
   const page = e2e.window;
-  const card = gateCard(page, (await theGate(e2e)).approval);
-  await expect(card).toContainText(/answered/i, { timeout: LOAD_TIMEOUT });
+  const card = gateCard(page, await theGate(e2e));
+  const watch = e2e.answerWatch;
+  try {
+    await expect.poll(() => watch.evaluate((result) => result.text), { timeout: LOAD_TIMEOUT }).toMatch(/\banswered\b/i);
+  } finally {
+    await watch.evaluate((result) => result.stop());
+    await watch.dispose();
+  }
   await expect(card.getByTestId('run-gate-choice').filter({ visible: true }).and(page.locator(':enabled'))).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
