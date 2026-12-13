@@ -109,7 +109,7 @@
     folder: ['with-remote', 'local-only'],
     history: ['empty'],
     landing: ['direct', 'reviewed', 'fork'],
-    mergeHistory: ['maintainer'],
+    mergeHistory: ['maintainer', 'bot'],
     mergePolicy: ['maintainer'],
     online: [false],
     previews: ['yes'],
@@ -149,7 +149,7 @@
 
     /** @param {any} f @param {boolean} publishesNothing */
     function shownFact(f, publishesNothing) {
-      if (f.key === 'mergeHistory') return t('project_import.ai_merge_why_merge_history');
+      if (f.key === 'mergeHistory') return t(f.value === 'bot' ? 'project_import.ai_merge_why_merge_bot' : 'project_import.ai_merge_why_merge_history');
       if (f.key === 'mergePolicy') return f.excerpt || t('project_import.ai_merge_why_merge_policy');
       if (f.key === 'previews') return t('project_import.test_environment_preview_now');
       if (f.key === 'mainPublishes' && f.evidence) {

@@ -182,8 +182,10 @@ const DISAGREE = [
   'UC-30 decide: regras.json mostra, the use case — (with no push and no fork nothing is asked: open question)',
   'UC-32 como: regras.json sozinho, the use case time (another git server → alone, the Bitbucket contradiction: open)',
   'UC-32 envio: regras.json remoto, the use case — (follows como)',
-  'UC-37 decide: regras.json duvida, the use case mostra (the suite already red is not read, #578: proposed)',
 ];
+// #772 (owner, 2026-12-13): tests and CI with no sign of who merges no longer recommend "duvida": the use cases that
+// expected it (written before) now get "mostra" with the reason that nobody is seen merging (UC-37 agrees since)
+const NO_MERGER_SEEN = I18n.t('project_import.ai_merge_why_merger_unknown', {}, LANG);
 
 test('#595 the use cases that disagree with regras.json are the known four, and regras.json is followed', () => {
   const found = [];
@@ -208,6 +210,7 @@ test('#595 the use cases that disagree with regras.json are the known four, and 
     for (const k of Object.keys(expected)) {
       const field = k.replace(/^pre\./, '');
       if ((c.naoRecomendado || []).includes(field) || expected[k] === ours[k]) continue;
+      if (k === 'decide' && expected[k] === 'duvida' && ours[k] === 'mostra' && recs.ai_merge.reason === NO_MERGER_SEEN) continue;
       found.push(`${c.id} ${field}: regras.json ${ours[k] ?? '—'}, the use case ${expected[k] ?? '—'}`);
     }
   }

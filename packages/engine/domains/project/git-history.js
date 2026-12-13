@@ -174,6 +174,16 @@ function singleMerger(/** @type {string | null} */ shortlog) {
   return mergers.reduce((n, m) => n + m.n, 0) >= 2 && peopleOf(mergers.map((m) => m.identity)).count === 1;
 }
 
+// #772: a merge bot (Mergify, bors, Kodiak, a CI app) lands most of the merges: the project already lets automation
+// merge once the checks pass. The platform's own committer of a web merge is not one: its author is the person.
+const MERGE_BOT = /\[bot\]|(^|[\s._-])bot\b|^(bors|github-actions|kodiak|marge|mergify)\b/i;
+function botMerger(/** @type {string | null} */ shortlog) {
+  const all = shortlogOf(shortlog).filter((m) => !AI.test(m.identity));
+  const total = all.reduce((n, m) => n + m.n, 0);
+  const bots = all.filter((m) => MERGE_BOT.test(m.identity)).reduce((n, m) => n + m.n, 0);
+  return bots >= 2 && bots * 2 >= total;
+}
+
 // A remote can contain credentials. Keep its address for the reading without credentials or URL parameters.
 function upstreamAddress(/** @type {string} */ remote) {
   try {
@@ -184,6 +194,7 @@ function upstreamAddress(/** @type {string} */ remote) {
 }
 
 module.exports = {
+  botMerger,
   firstParentOf,
   git,
   historyAnswersOf,

@@ -47,7 +47,8 @@ test('#595 example "a team with stage to test and main in production"', () => {
   assert.equal(r.promote, 'direct');
   assert.equal(r.publisher, 'automation');
   assert.equal(r.ask_first, 'marked');
-  assert.equal(r.ai_merge, 'ask_when_unsure');
+  // #772: tests and CI alone do not say who merges
+  assert.equal(r.ai_merge, 'see_first');
   assert.match(recs.changes.reason, /4 people/);
 });
 
@@ -82,7 +83,7 @@ test('#595 a hidden question ignores the person\'s answer and keeps its recommen
 });
 
 test('#595 what changed says once which earlier answer changed a recommendation, in the screen\'s words', () => {
-  const facts = { remote: 'platform', canPush: 'yes', people: 'many', landing: 'reviewed', tests: 'unit', ci: 'pr+release' };
+  const facts = { remote: 'platform', canPush: 'yes', people: 'many', landing: 'reviewed', tests: 'unit', ci: 'pr+release', mergeHistory: 'bot' };
   const changes = rules.whatChanged(facts, {}, { changes: 'local' }, 'pt-BR');
   const merge = changes.find((c) => c.question === 'ai_merge');
   assert.deepEqual({ ...merge }, {
@@ -137,7 +138,7 @@ test('#717 an explicit auto-merge setting round-trips, while orders cannot becom
   const answers = rules.fromSettings({ auto_merge: { enabled: false } });
   assert.equal(answers.ai_merge, 'see_first');
   assert.deepEqual(rules.toSettings(answers, TESTED_TEAM).auto_merge, { enabled: false });
-  assert.equal(rules.recommend({ ...TESTED_TEAM, order_found: 'AI: never merge.' }, {}, 'en').ai_merge.option, 'ask_when_unsure');
+  assert.equal(rules.recommend({ ...TESTED_TEAM, mergeHistory: 'bot', order_found: 'AI: never merge.' }, {}, 'en').ai_merge.option, 'ask_when_unsure');
 });
 
 test('#718 unknown publishing plans are asked and the local readings still recommend their pace', () => {

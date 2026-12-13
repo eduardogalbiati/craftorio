@@ -55,7 +55,7 @@
     landing: { values: ['direct', 'reviewed', 'fork'] },
     mainPublishes: { values: ['nothing', 'test', 'customers'] },
     manifestMode: { values: ['local', 'remote', 'fork'] },
-    mergeHistory: { values: ['maintainer', 'none'] },
+    mergeHistory: { values: ['maintainer', 'bot', 'none'] },
     mergePolicy: { values: ['maintainer', 'none'] },
     online: { values: [false, true] },
     people: { values: ['one', 'many'] },
@@ -553,7 +553,10 @@
         { when: { tests: ['none'] }, option: 'see_first', reason: `${K}ai_merge_why_no_tests` },
         { when: { '@test_environment': ['none'], mainPublishes: ['customers'] }, option: 'see_first', reason: `${K}ai_merge_why_customers` },
         { when: { tests: ['few'] }, option: 'see_first', reason: `${K}ai_merge_why_few` },
-        { when: { '@changes': ['remote'], ci: ['pr+release'], tests: TESTS }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_team_ci` },
+        // #772: "Yes" needs positive evidence (robots merge in the history; a manifest's auto_merge is decided before the
+        // rules); tests and CI with no sign of who merges is the safe default, a person looks first
+        { when: { '@changes': ['remote'], ci: ['pr+release'], tests: TESTS, mergeHistory: ['bot'] }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_merge_bot` },
+        { when: { '@changes': ['remote'], ci: ['pr+release'], tests: TESTS }, option: 'see_first', reason: `${K}ai_merge_why_merger_unknown` },
         { when: { '@changes': DIRECT, '@test_environment': ['branch', 'local'], testBranch: ['yes'], tests: TESTS }, option: 'ask_when_unsure', reason: `${K}ai_merge_why_test_branch` },
         { option: 'see_first', reason: `${K}ai_merge_why_start` },
       ],

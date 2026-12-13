@@ -45,6 +45,7 @@ const {
   deployBranches,
 } = require('../releases');
 const {
+  botMerger,
   git,
   historyAnswersOf,
   singleMerger,
@@ -171,7 +172,9 @@ async function readHistory(/** @type {string} */ folder, /** @type {ReadOptions}
     ...(team.count ? [{ ...fact('people', team.count > 1 ? 'many' : 'one', GIT_LOG), count: team.count }] : []),
     ...fork,
     ...(!fork.length && landing.mode ? [fact('landing', direct ? 'direct' : 'reviewed', GIT_LOG)] : []),
-    ...(team.count > 1 && singleMerger(history.mergeCommitters) ? [fact('mergeHistory', 'maintainer', GIT_LOG)] : []),
+    ...(team.count > 1 && singleMerger(history.mergeCommitters) ? [fact('mergeHistory', 'maintainer', GIT_LOG)]
+      // #772: a bot lands the merges: positive evidence that automation may merge
+      : botMerger(history.mergers) ? [fact('mergeHistory', 'bot', GIT_LOG)] : []),
     ...(usesAi ? [fact('uses_ai', 'yes', GIT_LOG)] : []),
   ];
 }
