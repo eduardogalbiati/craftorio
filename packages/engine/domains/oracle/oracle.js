@@ -53,6 +53,8 @@
 // #560: wake({ reviews }) reviews each finished code run against its issue's task list, one short turn
 // per run in the daily budget (packages/engine/domains/oracle/oracle-review-turn.js).
 // #602: questionTurn runs in the budget with no tools by default. #722: import questions get a scoped bridge.
+// #782: a question that names a run (its screen or its text) carries that run's record (`runFolder(runId)`,
+// packages/engine/domains/oracle/oracle-run-context.js); the simulated Oracle answers from it.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -65,6 +67,7 @@ const Language = require('@craftorio/shared/language');
 const I18n = require('@craftorio/shared/i18n');
 const knowledge = require('./oracle-knowledge');
 const reviewTurns = require('./oracle-review-turn');
+const RunContext = require('./oracle-run-context');
 const {
   analyzeDecisionPoints,
   refuseDecisionPoints,
@@ -229,11 +232,12 @@ function monthlyBlock(budget) {
  * `onNightEnd({ startedAt, until, by })` a Night watch ended (#172: its morning summary).
  * #560: `reviewFacts(runId, summary)` → { issues: [{ number, title, state, body }], commits: [{ sha,
  * subject }], changedFiles } the facts of a finished run's review, gathered by the service (gh/glab, git).
+ * #782: `runFolder(runId)` → the run's folder (null or a throw: not a run of the workspace).
  */
 function createOracle(/** @type {Record<string, any>} */ {
   dir, tools, bridge, mcpCommand, skillsDirs, resolveCommand, refuseReal, agent, settings, budget = () => null,
   perform = null, restore = null, notify = () => {}, onChange = () => {}, onNightEnd = () => {},
-  reviewFacts = async () => ({}),
+  reviewFacts = async () => ({}), runFolder = null,
   gateTurn = null, gateChecker = null, gateOpen = null, gateBridge = null, appendRunEvent = null, createQuestionBridge,
 }) {
   let busy = null; // the turn in progress: 'ask', 'wake' or 'reset'
@@ -435,9 +439,12 @@ function createOracle(/** @type {Record<string, any>} */ {
 
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests
   // report a large context (compaction without a model).
-  async function mockTurn({ prompt, sessionId, screen, mockContextTokens, fresh, attachments = [], about = null, wake = null }) {
-    if (wake) {
-      const text = `Simulated Oracle: no model was called. Woken by ${wake.length} run event(s):\n\n${wake.map((l) => `- ${l}`).join('\n')}`;
+  async function mockTurn({ prompt, sessionId, screen, mockContextTokens, fresh, attachments = [], about = null, wake = null, run = null }) {
+    // #782: a question about a run is answered from its record
+    if (wake || run) {
+      const text = wake
+        ? `Simulated Oracle: no model was called. Woken by ${wake.length} run event(s):\n\n${wake.map((l) => `- ${l}`).join('\n')}`
+        : `Simulated Oracle: no model was called.\n\n${RunContext.runAnswer(run)}`;
       const prev = fresh ? 0 : Number(state().contextTokens) || 0;
       return { text, costUsd: 0, tokens: {}, sessionId: sessionId || `mock-${crypto.randomUUID()}`, simulated: true, contextTokens: prev + Math.ceil((prompt.length + text.length) / 4) };
     }
@@ -556,7 +563,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   // One turn of the conversation (a question or a wake-up): rotates the session first when due, then
   // answers and rewrites state.md. → the Oracle's message. `extra`: fields recorded on that message
   // (e.g. { wake: true }).
-  async function exchange({ text, heading, mock, mockContextTokens, screen = null, attachments = [], about = null, wake = null, extra = {}, onItem = null, signal = null, timeoutMs = TIMEOUT_MS }) {
+  async function exchange({ text, heading, mock, mockContextTokens, screen = null, attachments = [], about = null, wake = null, run = null, extra = {}, onItem = null, signal = null, timeoutMs = TIMEOUT_MS }) {
     const a = agent();
     const model = String(a.model || DEFAULT_MODEL);
     let st = state();
@@ -588,7 +595,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     const timed = `[Time] ${TimeZone.nowLine(timeZone())}\n${Language.languageLine(settings())}\n\n${text}`;
     const prompt = fresh ? openingPrompt(timed, heading) : timed;
     const res = mock
-      ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake })
+      ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake, run })
       : await realTurn({ prompt, sessionId: st.sessionId, model, effort: a.effort, onItem, signal, timeoutMs, startReason, wake: !!wake });
     // Stream simulated progress here. Show the answer once, when it is posted to the conversation.
     if (mock && onItem) await mockSteps(onItem, { steps: MOCK_STEPS, signal });
@@ -741,7 +748,8 @@ function createOracle(/** @type {Record<string, any>} */ {
         const written = [];
         const seen = onItem && ((it) => { if (it?.kind === 'text') written.push(String(it.text || '')); onItem(it); });
         try {
-          message = await exchange({ text: questionText(q, where, attachments, about && context), mock, mockContextTokens, screen: where, attachments, about, onItem: seen, signal });
+          const run = await RunContext.namedRun(runFolder, q, where); // #782
+          message = await exchange({ text: questionText(q, where, attachments, about && context, run.text), mock, mockContextTokens, screen: where, attachments, about, run: run.facts, onItem: seen, signal });
         } catch (e) {
           const partial = partialText(written);
           message = signal?.aborted

@@ -115,6 +115,7 @@ const CHECKED = [
   'packages/engine/domains/oracle/oracle-question.js',
   'packages/engine/domains/oracle/oracle-read.js',
   'packages/engine/domains/oracle/oracle-review-turn.js',
+  'packages/engine/domains/oracle/oracle-run-context.js',
   'packages/engine/domains/oracle/oracle-run-review.js',
   'packages/engine/domains/platform/index.js',
   'packages/engine/domains/po/po-issue-type.js',

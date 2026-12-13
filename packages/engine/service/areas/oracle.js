@@ -725,6 +725,8 @@ module.exports = (ctx) => {
         onNightEnd: (w) => ctx.events.emit('nightwatch:ended', w),
         reviewFacts,
         appendRunEvent, gateBridge, gateChecker: checkGateBase, gateOpen,
+        // #782: a question that names a run reads its record
+        runFolder: (runId) => ctx.runFolder(runId),
       }));
     }
     return oracles.get(root);
