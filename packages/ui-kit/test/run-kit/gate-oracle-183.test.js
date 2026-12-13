@@ -217,7 +217,7 @@ test('#183 Run screen (renderRunGates): the gate card has the Interact with Orac
   assertOracleNextToChoices(box.innerHTML, /data-testid="run-gate-choice"/g);
 });
 
-test('#183 Activity takes the reader to the shared gate with Oracle beside its choices', () => {
+test('#183 Activity opens the compact developer gate and Oracle remains accessible in Diagnostics', () => {
   const fn = /function renderRunGates\(\) \{[\s\S]*?\n\}/.exec(runSrc)[0];
   const { createDom } = require('../mini-dom');
   const { document } = createDom();
@@ -230,7 +230,21 @@ test('#183 Activity takes the reader to the shared gate with Oracle beside its c
   vm.runInContext(fn, sandbox);
   sandbox.RunActivity.render(view, { gate: sandbox.renderRunGates });
   $('[data-activity-gate]').click();
-  assertOracleNextToChoices($('#run-gates').innerHTML, /data-testid="run-gate-choice"/g);
+  const html = $('#run-gates').innerHTML;
+  assert.ok((html.match(/data-testid="run-gate-choice"/g) || []).length >= 2);
+  assert.doesNotMatch(html, /data-testid="gate-oracle"/);
+  const input = document.createElement('input');
+  let focused = false;
+  input.focus = () => { focused = true; };
+  sandbox.state.view = 'run';
+  sandbox.state.runId = RUN_ID;
+  sandbox.switchTab = tab => { sandbox.state.tab = tab; };
+  sandbox.requestAnimationFrame = cb => cb();
+  sandbox.$ = selector => selector === '#run-diagnostics .run-oracle-chat .question-ask-input' ? input : null;
+  const open = /function openRunOracle\(\) \{[\s\S]*?\n\}/.exec(screen('views/run/run-header.js'))[0];
+  vm.runInContext(open + '\nopenRunOracle();', sandbox);
+  assert.equal(sandbox.state.tab, 'events');
+  assert.equal(focused, true);
   assert.match(screen('views/run/run-session-dialog.js'), /gate: focusRunGate/);
 });
 

@@ -9761,6 +9761,7 @@
   "run_list.tokens_2": "Tokens",
   "run_list.total": "Total",
   "run_list.turns": "Turns",
+  "run_list.view_run": "View run",
   "run_list.waiting_running": " · {waiting} running",
   "run_list.what_its_child_runs_cost_their": "What its child runs cost (their own children included), not in its cost",
   "run_list.why_add_a_price_for_model": "{why} Add a price for {model} in Usage › Prices.",

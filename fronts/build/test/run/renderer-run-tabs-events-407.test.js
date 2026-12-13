@@ -422,7 +422,10 @@ test('Merged PR fills one shared receipt with its recorded details and opens Del
   const monitor = page.$('#run-pr-monitor');
   assert.match(flat(monitor), /#734/);
   assert.match(flat(monitor), /ab3456789/);
-  assert.equal(monitor.querySelector('[data-pr-open]'), null);
+  const links = monitor.querySelectorAll('[data-pr-open]');
+  assert.equal(links.length, 1);
+  assert.match(flat(links[0]), /#734/);
+  assert.equal(links[0].dataset.prOpen, 'https://github.com/acme/app/pull/734');
   monitor.querySelector('.rb-trigger').click();
   assert.equal(monitor.querySelector('.rb-expanded').hidden, false);
   assert.ok(monitor.querySelector('.pr-open-link'));

@@ -46,19 +46,23 @@ function setRunView(view) {
 // own chat screens), or its Run screen; a past run this window does not follow is loaded from disk
 // into the Run screen (openPastRun). `running`: a run just started (resumed) whose first event may
 // not be here yet.
-function showRun(runId, { workflow, running } = {}) {
+function showRun(runId, { workflow, running, overview } = {}) {
   const v = state.runs.get(runId);
-  if (v && runId !== state.runId) state.tab = 'summary';
+  if (overview || (v && runId !== state.runId)) state.tab = 'summary';
   if (v) state.runId = runId;
   const live = running ?? isRunLive(runId);
   const name = workflow || v?.run?.workflow;
   // Arena and Write & Review have dedicated readers, independent of the generic Run tab.
   const dedicated = name === 'ai-arena' ? window.openArenaRun : name === 'writer-reviewer' ? window.openDuoRun : null;
-  if (dedicated) {
+  if (!overview && dedicated) {
     dedicated(runId, { running: live });
-  } else if (state.runView === 'chat' && window.openRunChat) {
+  } else if (!overview && state.runView === 'chat' && window.openRunChat) {
     window.openRunChat({ runId, workflow: name, running: live });
   } else if (v || live) {
+    if (!v && overview) {
+      followRunActivity(runId, name);
+      state.runId = runId;
+    }
     showView('run');
   } else {
     openPastRun(runId);

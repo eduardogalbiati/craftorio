@@ -460,7 +460,7 @@ function loadMountGateSides() {
     errMsg: (e) => String(e?.message || e),
     // mountGateSides checks window.ArtifactsPanel, but calls the bare global ArtifactsPanel.mount
     ArtifactsPanel: artifactsPanel,
-    window: { ArtifactsPanel: artifactsPanel },
+    window: { ArtifactsPanel: artifactsPanel, DiffViewerModel: require('@craftorio/ui-kit/diff-viewer-model') },
     DiffViewer: { open: (opts) => diffViewerCalls.push(opts) },
   };
   vm.createContext(withI18n(sandbox));
@@ -477,7 +477,10 @@ test('mountGateSides: a simulated run (run.mock) never calls gate:changes, even 
   const { mountGateSides, sandbox, mounted } = loadMountGateSides();
   sandbox.state.runs.set('r1', {
     run: { mock: true },
-    events: [{ type: 'step.finished', output: { files_changed: [{ file: 'src/a.js' }, 'src/b.js'] } }],
+    events: [
+      { type: 'step.finished', output: { files_changed: ['obsolete.js'] } },
+      { type: 'step.finished', output: { files_changed: [{ file: 'src/a.js' }, { path: 'src/b.js' }] } },
+    ],
   });
   const root = { querySelectorAll: () => [fakeSide({ run: 'r1' })] };
   mountGateSides(root);

@@ -69,12 +69,17 @@ test('A late diff from the previous run cannot replace reported files or invent 
   render();
   view.run = { id: 'two', mock: true, status: 'running' };
   panel.runId = 'two';
-  view.events.push(finish('develop', { files_changed: ['folder/latest.md'] }));
+  view.events.push(
+    finish('develop', { files_changed: ['old-report.md'] }),
+    finish('develop', { files_changed: ['folder/latest.md', { path: 'folder/path.md' }, { file: 'folder/file.md' }] }),
+    finish('suite', { status: 'pass' }),
+  );
   render();
   await settle();
   release({ files: [{ file: 'obsolete.md', added: 2, deleted: 0 }] });
   await settle();
-  assert.ok($('[data-rd-file="folder/latest.md"]'));
+  for (const file of ['latest.md', 'path.md', 'file.md']) assert.ok($('[data-rd-file="folder/' + file + '"]'));
+  assert.equal($('[data-rd-file="old-report.md"]'), null);
   assert.equal($('[data-rd-file="obsolete.md"]'), null);
   assert.equal($('.rd-count'), null);
 });

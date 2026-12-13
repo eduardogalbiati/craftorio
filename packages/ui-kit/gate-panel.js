@@ -59,8 +59,7 @@ function mountGateSides(root) {
     if (diff) {
       // the files the developer reported: a simulated run's only changes (#115), whatever git says
       // of its folder, and a real run's fallback when its worktree cannot be listed
-      const reported = (lastOutput(runId, (o) => Array.isArray(o.files_changed))?.files_changed || [])
-        .map((f) => String(typeof f === 'object' && f ? f.file || f.path || '' : f)).filter(Boolean);
+      const reported = window.DiffViewerModel.reportedFiles(state.runs.get(runId)?.events);
       const simulated = !!state.runs.get(runId)?.run?.mock;
       const showReported = () => panel.setExtras({ ...panel.extras, changes: reported.map((file) => ({ file, added: null, deleted: null })), changesReported: simulated ? 'simulated' : 'reported' });
       if (simulated) showReported(); // even empty: git's diff of the folder is not the simulation's

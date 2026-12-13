@@ -23,7 +23,7 @@ function loadHelpers({ runs = new Map(), runView = 'details' } = {}) {
   const selectRun = /function selectRun\(runId, \{ open = true \} = \{\}\) \{[\s\S]*?\n\}/.exec(src)[0];
   const openGateOf = /function openGateOf\(runId\) \{[\s\S]*?\n\}/.exec(src)[0];
   const setRunView = /function setRunView\(view\) \{[\s\S]*?\n\}/.exec(src)[0];
-  const showRun = /function showRun\(runId, \{ workflow, running \} = \{\}\) \{[\s\S]*?\n\}/.exec(src)[0];
+  const showRun = /function showRun\(runId, \{ workflow, running, overview = false \} = \{\}\) \{[\s\S]*?\n\}/.exec(src)[0];
   for (const [name, code] of Object.entries({ runViewKey, needsRestart, missingChannel, errMsg, isRunLive, selectRun, setRunView, showRun })) {
     assert.ok(code, `${name} not found in app.js: the source moved`);
   }

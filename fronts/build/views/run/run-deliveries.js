@@ -11,7 +11,8 @@ window.RunDeliveries = (() => {
     let summary = '', pr = '';
     const checks = new Map();
     const tests = new Set();
-    let reported = [], version = 0, commit = view.run.mergedCommit;
+    const reported = window.DiffViewerModel.reportedFiles(view.events);
+    let version = 0, commit = view.run.mergedCommit;
     for (const event of view.events || []) {
       if (event.type === 'worktree.merged' && event.commit) commit = event.commit;
       if (event.type !== 'step.finished') continue;
@@ -20,14 +21,13 @@ window.RunDeliveries = (() => {
       if (event.step_id === 'develop' && typeof out.summary === 'string') summary = out.summary.trim();
       if (event.step_id === 'ci' && out.pr_url) pr = out.pr_url;
       if (event.step_id === 'pr_monitor' && out.commit) commit = out.commit;
-      if (Array.isArray(out.files_changed)) reported = out.files_changed.map(item => typeof item === 'string' ? item : item?.file || item?.path);
       for (const file of [...filesOf(out.tests_added), ...filesOf(out.e2e_files)]) tests.add(file);
       if (['suite', 'e2e', 'red_check', 'whole_suite', 'ci'].includes(event.step_id) || out.kind === 'suite' || out.ci_status) {
         checks.set(event.step_id, event);
       }
     }
     const issues = view.run.issues?.length ? view.run.issues : view.run.issue ? [view.run.issue] : [];
-    return { issues, checks: [...checks.values()], tests: [...tests], reported: filesOf(reported), commit, version, summary, pr };
+    return { issues, checks: [...checks.values()], tests: [...tests], reported, commit, version, summary, pr };
   }
 
   function checkState(event) {

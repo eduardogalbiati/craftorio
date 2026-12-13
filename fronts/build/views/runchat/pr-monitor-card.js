@@ -416,9 +416,8 @@
     const copy = b.commit ? ` · <button type="button" class="rb-copy" data-testid="pr-copy-commit" data-sha="${esc(b.commit)}" aria-label="${esc(label('copy'))}" title="${esc(label('copy'))}">${esc(b.commit.slice(0, 7))} ${icon('copy')}</button>` : '';
     const command = 'git pull';
     const pull = b.tone === 'green' ? `${copy} · ${esc(label('pull'))} <code>${command}</code>` : '';
-    // A fix round still links back to the PR discussion. Reuse its number
-    // rather than duplicating the review button or adding another action.
-    const number = card.fixes?.length && !b.draft && !root.PrCard.ended(card.state) &&
+    // The number opens the PR discussion unless the primary action already opens it.
+    const number = card.url &&
       (!b.action || b.merge || b.detailsAction || b.gate)
       ? `<button type="button" class="rb-number" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}" title="${esc(t('pr_card.open_in_pulls'))}">${esc(n)}</button>`
       : `<span class="rb-number">${esc(n)}</span>`;
