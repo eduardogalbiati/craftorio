@@ -962,6 +962,7 @@
         "createOnboarding",
         "finishOnboarding",
         "inspectOnboardingFolder",
+        "installOnboardingDeps",
         "listProjects",
         "listWorkflows",
         "onOnboardingChanged",

@@ -217,6 +217,7 @@ const CHECKED = [
   'packages/engine/engine/ci-triggers.js',
   'packages/engine/engine/closing-trailer.js',
   'packages/engine/engine/conventional-commits.js',
+  'packages/engine/engine/deps-install.js',
   'packages/engine/engine/docs-publish.js',
   'packages/engine/engine/docs-push.js',
   'packages/engine/engine/e2e-wide.js',

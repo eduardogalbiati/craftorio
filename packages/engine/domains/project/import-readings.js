@@ -29,6 +29,9 @@
 //   failed }) a question of QUESTIONS still waits for: the facts its rules and texts read (import-rules.js readsOf),
 //   and those of the earlier answers it reads (`@x`, fromAnswer); a failed reading waits for nothing (its facts stay
 //   unknown, the rules go on);
+// - missingTools(project, readings, { installed }) → the tools the test and check commands need and the machine lacks
+//   (#719), each with where to run what makes it there (#773: the dependency install of the copy's folder, the
+//   language runtime and the project's setup command);
 // - branchRolesOf(folder) → the branch roles (domains/releases/branch-roles.js) of a clone, with its defaultBranch;
 //   shared with the Ways of working analysis (service/areas/workflow-interview.js).
 
@@ -38,7 +41,11 @@ const { QUESTIONS } = require('@craftorio/shared/import-rules-data');
 const { readsOf } = require('@craftorio/shared/import-rules');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const { ciFiles, ciKindOf } = require('../../engine/ci-triggers');
+const { installHint, lockfileOf } = require('@craftorio/shared/project-toolchains.cjs');
 const { missingCommandTools } = require('../../engine/check-tools');
+const { programOnPath } = require('../../engine/command-missing');
+const { dependencyInstallCommand } = require('../../engine/deps-install');
+const { projectSetupOf } = require('../machine/install-commands');
 const { isDocFile } = require('../../engine/e2e-wide');
 const { npmTestCommand } = require('../../engine/test-commands');
 const {
@@ -118,16 +125,62 @@ function nearEmpty(/** @type {string} */ folder, files = folderFiles(folder)) {
   return files.every((file) => isDocFile(path.posix.basename(file)) || isReadme(path.posix.basename(file)));
 }
 
-/** Inspect the commands the import offers or the owner chose, without running them. */
+/**
+ * #773: the lockfile of the folder a command runs in, else of the nearest parent up to the project's root (`root`):
+ * a pnpm or yarn monorepo's `cd web && pnpm test` installs at its root → { lockfile, manager, folder }, else null.
+ * @param {string} from @param {string} root
+ */
+function lockfileAbove(from, root) {
+  const top = path.resolve(root || from);
+  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+    const lock = lockfileOf((/** @type {string} */ file) => fs.existsSync(path.join(dir, file)));
+    if (lock) return { ...lock, folder: dir };
+    const rel = path.relative(top, dir);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  }
+}
+
+/**
+ * #773: what makes a missing tool (check-tools.js missingCommandTools' { tool, install, folder, manager? }) there, in
+ * the folder of the project's copy its command runs in (`folder`): a Node package script's tool (or one of
+ * node_modules/) comes with the dependency install (`dependencies: true`, `install` its exact command) of the folder
+ * holding the lockfile (lockfileAbove: that folder, else a parent up to the project's root), else of `folder`; a
+ * language runtime (go), or an executable of the dependencies' folder (vendor/bin/phpunit), names each runtime missing
+ * (`runtime`: PHP, `tool` its command, `install` where to get it) with the project's own setup command (`setup`:
+ * composer install), else, every runtime there, the setup itself; any other tool keeps its install hint.
+ */
+function whatMakes(/** @type {any} */ missing, /** @type {any} */ project, /** @type {(tool: string) => boolean} */ installed) {
+  const folder = missing.folder || project.folder;
+  const has = (/** @type {string} */ file) => fs.existsSync(path.join(folder, file));
+  const tool = String(missing.tool).replace(/\\/g, '/');
+  if (missing.manager || tool.startsWith('node_modules/')) {
+    const lock = lockfileAbove(folder, project.folder);
+    const manager = lock?.manager || missing.manager || 'npm';
+    const install = dependencyInstallCommand(manager, { lockfile: lock?.lockfile, ignoreScripts: project.ignoreInstallScripts !== false });
+    return [{ tool: missing.tool, install, folder: lock?.folder || folder, dependencies: true }];
+  }
+  const setup = projectSetupOf(has);
+  const name = path.posix.basename(tool).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
+  const ofSetup = setup && (setup.runtimes.some((r) => r.tools.includes(name)) || (setup.deps && tool.startsWith(`${setup.deps}/`)));
+  if (!setup || !ofSetup) return [{ ...missing, folder }];
+  const absent = setup.runtimes.filter((r) => !r.tools.some((t) => installed(t)));
+  if (!absent.length) return [{ tool: missing.tool, install: setup.command, folder, dependencies: true }];
+  return absent.map((r) => ({ tool: r.tools[0], runtime: r.name, install: installHint(r.tools[0]), setup: setup.command, folder }));
+}
+
+/** Inspect the commands the import offers or the owner chose, without running them (#773: whatMakes each missing tool). */
 function missingTools(/** @type {any} */ project, /** @type {any} */ readings, /** @type {{ installed?: (tool: string) => boolean }} */ options = {}) {
   const { folder, runDefaults } = project;
   const commands = importCommandsOf(folder);
   const docs = readings?.docs?.facts || [];
+  const installed = options.installed || ((/** @type {string} */ tool) => programOnPath(tool));
   const byTool = new Map();
   for (const key of ['test_command', 'check_command']) {
     const command = runDefaults?.[key] ?? (commands[key] || docs.find((/** @type {any} */ f) => f.key === key)?.value);
     if (key === 'check_command' && checksOff(command)) continue;
-    for (const missing of missingCommandTools(folder, command, options)) byTool.set(missing.tool, missing);
+    for (const missing of missingCommandTools(folder, command, options)) {
+      for (const made of whatMakes(missing, project, installed)) if (!byTool.has(made.tool)) byTool.set(made.tool, made);
+    }
   }
   return [...byTool.values()];
 }

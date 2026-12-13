@@ -50,9 +50,14 @@ const skippedReadings = () => Object.fromEntries(READINGS.map((r) => [r, { statu
 const missingTools = (/** @type {any} */ project, /** @type {any} */ readings) => importReadings.missingTools(project, readings, {
   installed: (tool) => e2eToolInstalled(tool) ?? programOnPath(tool),
 });
-/** What keeps an import inactive (one line per missing tool, with how to install it), else ''. */
-const missingToolsError = (/** @type {any} */ project, /** @type {any} */ readings) => missingTools(project, readings)
-  .map(({ tool, install }) => `${tool}: ${install || 'install it and add it to PATH'}`).join('\n');
+/** #773: one missing tool's line: what is missing, the exact command and the folder of the project's copy to run it in. */
+function toolLine(/** @type {any} */ { tool, install, folder, runtime, setup, dependencies }) {
+  if (runtime) return `${runtime} is missing (${tool}): install it${install ? ` (${install})` : ''}, then run \`${setup}\` in ${folder}`;
+  if (dependencies) return `${tool}: run \`${install}\` in ${folder}`;
+  return `${tool}: ${install || 'install it and add it to PATH'}${folder ? ` (needed in ${folder})` : ''}`;
+}
+/** What keeps an import inactive (one line per missing tool, with how to install it and where), else ''. */
+const missingToolsError = (/** @type {any} */ project, /** @type {any} */ readings) => missingTools(project, readings).map(toolLine).join('\n');
 // Base the decision on an imported checkout that is present, including a Git worktree.
 function skipPaid(/** @type {any} */ project) {
   if (!project?.folder || (!project.source && !project.repo)) return false;

@@ -113,5 +113,5 @@ test('#773 N41 O5: a PHP project on a machine without PHP names the runtime and 
   const tools = (end.missingTools || []).map(({ tool }) => tool);
   assert.ok(tools.includes('php'), `the PHP runtime is not named: ${JSON.stringify(end.missingTools)}`);
   assert.ok(!tools.some((tool) => /vendor[\\/]bin/.test(tool)), `a binary inside vendor/ is named: ${JSON.stringify(end.missingTools)}`);
-  assert.ok((end.missingTools || []).some(({ install }) => /composer install/.test(install || '')), `no composer install: ${JSON.stringify(end.missingTools)}`);
+  assert.ok((end.missingTools || []).some(({ install, setup }) => /composer install/.test(`${install || ''} ${setup || ''}`)), `no composer install: ${JSON.stringify(end.missingTools)}`);
 });

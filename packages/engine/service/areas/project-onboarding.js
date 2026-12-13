@@ -37,10 +37,12 @@
 // (saveWizard on every change of the wizard, finish on Finish; status() answers it as `wizard`), so it outlives
 // the process; start() with the repository of an existing project resumes its unfinished onboarding (no second
 // project) or answers { exists, finished, projectId } for a finished one.
-// #30: a clone with an npm lockfile and no node_modules gets `deps: { status: missing | installing | installed |
-// failed, lockfile, command, reason? }` (depsOf, in the change that makes it ready, and on restore): the machine
-// checks (rule_check) need them. installDeps runs `npm ci` (with --ignore-scripts under the project's setting,
-// #472) in the clone through `install` (default: deps-cache.js runCommand).
+// #30: a clone with a package.json and no node_modules gets `deps: { status: missing | installing | installed |
+// failed, manager, lockfile, folder, command, reason? }` (depsOf, in the change that makes it ready, and on restore):
+// the machine checks (rule_check) need them. installDeps runs the command (#773: deps-cache.js dependencyInstallCommand,
+// npm ci with an npm lockfile, npm install without one, pnpm / yarn / bun install by theirs; with --ignore-scripts
+// under the project's setting, #472)
+// in the clone, the project's copy (`folder`), through `install` (default: deps-cache.js runCommand).
 // #105: a folder imported by its file:// URL (the project's `source`): gh / glab follow its real remote (`repo`),
 // no push permission or push check is read (its runs push to the folder), and with no remote the profile is local.
 // #98: a plain file:// folder (or a repository without a commit) imports as a copy of its files with one first commit
@@ -440,13 +442,15 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     }
   }
 
-  // #30: { status: 'missing', lockfile, command } for a clone with an npm lockfile and no installed
-  // dependencies (depsCache.missingDeps, the same rule as rule_check's), else undefined (no lockfile,
-  // another manager, installed); the command follows the project's setting (#472)
+  // #30: { status: 'missing', manager, lockfile, folder, command } for a clone with a package.json and no installed
+  // dependencies (#773: npm with or without a lockfile, pnpm, yarn and bun by theirs: depsCache.missingPackageDeps),
+  // else undefined (not a Node project, installed); `folder` the project's copy the install runs in; the command
+  // follows the project's setting (#472)
   function depsOf(p) {
-    const d = p?.folder ? depsCache.missingDeps(p.folder) : null;
-    if (d?.manager !== 'npm') return undefined;
-    return { status: 'missing', lockfile: d.lockfile, command: p.ignoreInstallScripts !== false ? 'npm ci --ignore-scripts' : 'npm ci' };
+    const d = p?.folder ? depsCache.missingPackageDeps(p.folder) : null;
+    if (!d) return undefined;
+    const command = depsCache.dependencyInstallCommand(d.manager, { lockfile: d.lockfile, ignoreScripts: p.ignoreInstallScripts !== false });
+    return { status: 'missing', manager: d.manager, lockfile: d.lockfile, folder: p.folder, command };
   }
 
   // #30: runs the offered install in the clone → the state; never rejects (a failed install is deps.status failed)

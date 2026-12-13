@@ -115,14 +115,21 @@ Given('the app is open with {string} missing from the import machine', async ({ 
   await e2e.open({ env: { CRAFTORIO_E2E_ONBOARDING_MISSING_TOOLS: tool } });
 });
 
+const missingTool = (page, tool) => visible(page.getByTestId('import-missing-tools')).getByTestId('import-missing-tool').and(page.locator(`[data-tool="${tool}"]`));
+
+// #773: with the folder of the project's copy to run it in
 Then('the import says how to install the missing tool {string} from {string}', async ({ e2e }, tool, site) => {
-  const warning = visible(e2e.window.getByTestId('import-missing-tools'));
-  await expect(warning).toContainText(`${tool} is missing.`);
-  await expect(warning).toContainText(site);
+  const item = missingTool(e2e.window, tool);
+  await expect(item).toContainText(site);
+  await expect(item.getByTestId('import-tool-folder')).not.toBeEmpty();
 });
 
+// #773: Activate is not offered as a retry while the tool is still missing
 Then('the import keeps {string} inactive because {string} is missing', async ({ e2e }, project, tool) => {
-  await expect(visible(e2e.window.getByTestId('import-activate-error'))).toContainText(tool);
+  const root = screen(e2e.window);
+  await expect(missingTool(e2e.window, tool)).toBeVisible();
+  await expect(root.getByTestId('import-activate')).toBeDisabled();
+  await expect(root.getByTestId('import-activate-blocked')).toBeVisible();
   expect((await savedProject(e2e.window, project))?.onboarding?.finished).toBe(false);
 });
 

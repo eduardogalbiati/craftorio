@@ -3,7 +3,8 @@
 // #606, #607: the project import (craftorio-docs assets/issues/project-import/: mockup.html, layout.md), the one way a
 // project enters Craftorio: choosing it, the reading while the person waits (the Oracle along, #599's facts as they are
 // read), "What I understood", every question (#720), the end and the project active. window.ProjectImport = { close(), isOpen(),
-// open({ projectId?, questions? }), projectId() }; the action openProjectWizard (actions.js) opens it for the kit (the header's project
+// open({ projectId?, questions?, tools? }), projectId() } (#773 tools: at the list of what is missing, the end when the
+// saved screen has none; import-install-deps and import-recheck-tools act there); the action openProjectWizard (actions.js) opens it for the kit (the header's project
 // menu, Home, the Start panel, the Setup's last step); projects.js for New project, a card's Continue and its questions.
 // - #project-import (data-testid="project-import"): a <section> named by its one h1 (#project-import-title) that takes
 //   the whole window under the title bar, not a dialog (no role="dialog", no aria-modal); data-screen = choose | folder
@@ -282,8 +283,21 @@
     else sent.delete(cur.projectId);
   }
 
-  /** @param {string} projectId @param {boolean} today a project from before the import's questions */
-  async function resume(projectId, today) {
+  // #773: the screens that show what is missing (screens.notReady)
+  const LISTS_TOOLS = ['reading', 'understood', 'summary'];
+  // #773: opened from the tray's "Tools missing": a screen with the list of what is missing, scrolled to it
+  function showTools() {
+    if (cur.onboarding?.status !== 'blocked') return;
+    if (!LISTS_TOOLS.includes(cur.screen)) go('summary');
+    root.querySelector('[data-testid="import-missing-tools"]')?.scrollIntoView?.({ block: 'center' });
+  }
+
+  /**
+   * @param {string} projectId
+   * @param {boolean} today a project from before the import's questions
+   * @param {boolean} [tools] opened from the tray's "Tools missing" (issue 773): shows the list of what is missing
+   */
+  async function resume(projectId, today, tools = false) {
     const mine = cur;
     cur.projectId = projectId;
     cur.loading = true;
@@ -306,6 +320,7 @@
     const fill = cur.today && !Object.keys(cur.answers).length;
     cur.filling = fill;
     afterScreen();
+    if (tools) showTools();
     if (!fill) return;
     // a project of today: the questions filled in with what it has
     await loadReads();
@@ -583,6 +598,9 @@
     activate: () => activate(),
     'sum-change': (btn) => { cur.returnTo = 'summary'; go(btn.dataset.key || ''); },
     'save-again': () => save(), // #721
+    // #773: the dependencies installed in the project's copy; the machine read again (a tool installed outside the app)
+    'install-deps': async () => { if (cur.projectId) await call(() => api.installOnboardingDeps(cur.projectId)); },
+    'recheck-tools': async () => { if (cur.projectId) await call(() => api.onboardingStatus(cur.projectId)); },
   };
 
   async function onClick(e) {
@@ -641,8 +659,11 @@
 
   // ---- opening and closing --------------------------------------------------------------------------------------------
 
-  /** @param {{ projectId?: string | null, questions?: boolean }} [opts] questions: a project of today's, its first question */
-  function open({ projectId = null, questions = false } = {}) {
+  /**
+   * @param {{ projectId?: string | null, questions?: boolean, tools?: boolean }} [opts] questions: a project of today's, its
+   * first question; tools (#773, the tray's "Tools missing"): at the list of what is missing
+   */
+  function open({ projectId = null, questions = false, tools = false } = {}) {
     setup();
     opener = document.activeElement || null;
     if (!root) {
@@ -669,7 +690,7 @@
     loadAccounts();
     loadAgents();
     loadProjects();
-    if (projectId) resume(projectId, questions);
+    if (projectId) resume(projectId, questions, tools);
     else focus('import-repo-filter');
   }
 

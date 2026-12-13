@@ -183,7 +183,11 @@ function foundChecks(dir, { env = process.env, platform = process.platform } = {
 const BUILTIN = /^(?:call|cd|echo|exit|export|printf|rem|set|test|true|false)$/i;
 const EXECUTABLE = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s]+)\s+)*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([\w./\\:-]+))(?=[\s<>]|$)/;
 
-/** The missing executables of detected commands. Inspect the command and its package script without running either. */
+/**
+ * The missing executables of detected commands: [{ tool, install, folder (where the command runs), manager? (a
+ * package script's tool: the package manager running it) }]. Inspect the command and its package script without
+ * running either.
+ */
 function missingCommandTools(dir, command, { env = process.env, platform = process.platform, installed = (tool) => programOnPath(tool, { env, platform }) } = {}) {
   if (!dir || !command) return [];
   const missing = [];
@@ -203,7 +207,8 @@ function missingCommandTools(dir, command, { env = process.env, platform = proce
       if (!local && !installed(tool)) {
         const name = path.posix.basename(tool.replace(/\\/g, '/')).replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
         const install = installHint(name) || (manager ? `${manager} install` : null);
-        missing.push({ tool, install });
+        // #773: the folder the command runs in, and the package manager of a package script's tool
+        missing.push({ tool, install, folder: cwd, ...(manager ? { manager } : {}) });
         continue;
       }
       const script = tool === 'bun' && /^bun\s+test\b/.test(part) ? null : scriptBody(part, cwd);

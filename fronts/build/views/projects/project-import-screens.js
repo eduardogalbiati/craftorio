@@ -34,6 +34,10 @@
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
+// - notReady() (on the reading, "What I understood" and the end): #719 import-missing-tools, one import-missing-tool per
+//   tool the machine lacks (data-tool); #773: with the folder of the project's copy (import-tool-folder), a language
+//   runtime named with the project's setup command, the dependencies' install (import-install-deps, its command
+//   import-deps-command, import-deps-failed) and import-recheck-tools.
 // Uses app.js globals (esc, t), window.OnboardingModel, window.Platforms, window.Robots and window.Icons.
 
 (function () {
@@ -530,11 +534,37 @@
       return shownFact(f, publishesNothing);
     }
 
+    // #773: one missing tool: a language runtime named with the project's setup command, a dependency's tool with the
+    // exact install, else its hint; each with the folder of the project's copy to run it in
+    /** @param {{ tool: string, install?: string, folder?: string, runtime?: string, setup?: string, dependencies?: boolean }} m */
+    function toolItem({ tool, install, folder, runtime, setup, dependencies }) {
+      const where = folder ? ` <span class="muted small">${esc(t('project_import.tool_where'))} <code data-testid="import-tool-folder">${esc(folder)}</code></span>` : '';
+      const text = runtime ? `${esc(t('project_import.runtime_missing', { runtime }))}${install ? ` ${esc(t('project_import.tool_install', { install }))}` : ''} ${esc(t('project_import.runtime_setup'))} <code>${esc(setup || '')}</code>`
+        : dependencies ? `${esc(t('project_import.tool_missing', { tool }))} ${esc(t('project_import.tool_dependencies'))} <code>${esc(install || '')}</code>`
+          : `${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}`;
+      return `<li data-testid="import-missing-tool" data-tool="${esc(tool)}">${text}${where}</li>`;
+    }
+
+    // #773: the dependencies' install in the project's copy (api.installOnboardingDeps): its command and folder, while it
+    // runs a spinner, a failed one's reason
+    /** @param {any} deps */
+    function depsOffer(deps) {
+      if (!deps || !['missing', 'installing', 'failed'].includes(deps.status)) return '';
+      const running = deps.status === 'installing';
+      const failed = deps.status === 'failed' ? `<p class="small warn-text" data-testid="import-deps-failed">${esc(t('onboarding.deps_failed', { reason: deps.reason || '' }))}</p>` : '';
+      return `<p class="small">${esc(t('project_import.deps_where'))} <code>${esc(deps.folder || '')}</code> <code data-testid="import-deps-command">${esc(deps.command || '')}</code></p>${failed}
+          <button type="button" class="btn sm" data-act="install-deps" data-testid="import-install-deps"${running ? ' disabled' : ''}>${running ? SPINNER : ''}${esc(t(running ? 'onboarding.deps_installing' : 'project_import.deps_install'))}</button>`;
+    }
+
+    // #719: what keeps the project inactive; #773: where to run what makes each tool there, the dependencies' install,
+    // and Check again (the engine reads the machine again: a tool installed outside the app)
     function notReady() {
-      const tools = cur().onboarding?.missingTools || [];
+      const o = cur().onboarding;
+      const tools = o?.missingTools || [];
       if (!tools.length) return '';
-      const items = tools.map((/** @type {any} */ { tool, install }) => `<li>${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}</li>`).join('');
-      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong><ul>${items}</ul></div>`;
+      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong>
+          <ul>${tools.map(toolItem).join('')}</ul>${depsOffer(o.deps)}
+          <button type="button" class="btn ghost sm" data-act="recheck-tools" data-testid="import-recheck-tools"${cur().busy ? ' disabled' : ''}>${esc(t('project_import.tools_recheck'))}</button></div>`;
     }
 
     // #775: a manifest problem in the person's language: the field, the value given and what Craftorio takes there;
