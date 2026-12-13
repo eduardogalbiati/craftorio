@@ -150,7 +150,7 @@ const EDIT_GATE = {
 
 // #362 `looked`: the person already answered "Looks good" to the change the reviewer did not read (docs:changes: none
 // unreviewed, its recorded review having read none of the changes), so none is left to review
-async function editorAtEditGate({ changed = false, lang = 'en', notes = [], looked = false } = {}) {
+async function editorAtEditGate({ changed = false, lang = 'en', notes = [], looked = false, manualReview = false } = {}) {
   const changes = changed ? [{ commit: 'c1', subject: 'Shorten the problem to one sentence' }] : [];
   const recorded = looked ? { review: { visit: 1, output: reviewDone(notes).output, reviewed: [] } } : {};
   const state = { unreviewed: looked ? [] : changes.map((c) => c.commit) };
@@ -166,6 +166,7 @@ async function editorAtEditGate({ changed = false, lang = 'en', notes = [], look
       resolveApproval: async () => ({}),
     },
   });
+  if (manualReview) app.sandbox.DocsPrimary.MANUAL_REVIEW = true;
   await app.boot();
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
   app.run("showView('docs')");
@@ -209,7 +210,7 @@ test('#366 at the edit gate right after the review (no change since), the primar
 });
 
 test('#366 the reviewer\'s verdict is shown at the edit gate (its score), with no Send to review click', async () => {
-  const app = await editorAtEditGate({ changed: false });
+  const app = await editorAtEditGate({ changed: false, manualReview: true });
   const verdict = String(app.el('#docs-verdict').innerHTML || '');
   assert.match(verdict, /data-testid="docs-review-verdict"/);
   assert.match(text(verdict), /(^|[^\d.])8(\.0)? of 10/);
@@ -242,7 +243,7 @@ test('#366 the sign-off at the edit gate answers the edit gate with accept', asy
 // #362 rebased: while the person has the writer's change left to review, its review is the one filled step and
 // "Review again" waits beside it, saying why; once it is answered, the sign-off is primary with Review again beside it
 test('#366 after a change since the review: the approve stays primary, "Review again" a quiet enabled link beside the verdict', async () => {
-  const app = await editorAtEditGate({ changed: true });
+  const app = await editorAtEditGate({ changed: true, manualReview: true });
   assert.deepEqual(primaries(app).map((p) => p.label), ['Approve the intention and write the spec']); // #566: changes no longer hold the approve, no "Review the next change"/"Looks good"
   const again = reviewAgain(app);
   assert.deepEqual(again.map((b) => [b.label, b.attrs['data-testid']]), [['Review again', 'docs-review-again']]);
@@ -251,7 +252,7 @@ test('#366 after a change since the review: the approve stays primary, "Review a
 });
 
 test('#366 after a change since the review, once it is looked at: the sign-off stays primary and "Review again" is the secondary', async () => {
-  const app = await editorAtEditGate({ changed: true, looked: true });
+  const app = await editorAtEditGate({ changed: true, looked: true, manualReview: true });
   assert.deepEqual(primaries(app).map((p) => p.label), ['Approve the intention and write the spec']); // #566: new label
   const again = reviewAgain(app);
   assert.deepEqual(again.map((b) => [b.label, b.attrs['data-testid']]), [['Review again', 'docs-review-again']]);
@@ -260,7 +261,7 @@ test('#366 after a change since the review, once it is looked at: the sign-off s
 });
 
 test('#366 after a change since the review the verdict is marked as given before your changes', async () => {
-  const app = await editorAtEditGate({ changed: true });
+  const app = await editorAtEditGate({ changed: true, manualReview: true });
   const marker = app.sandbox.I18n.t('docs.review_before_changes');
   assert.notEqual(marker, 'docs.review_before_changes', 'the key docs.review_before_changes is missing');
   assert.equal(markup(app).includes(marker), true, `"${marker}" not shown`);
@@ -274,6 +275,6 @@ test('#366 with no change since the review the verdict is not marked as before y
 });
 
 test('#366 in pt-BR the secondary after a change reads "Revisar de novo"', async () => {
-  const app = await editorAtEditGate({ changed: true, lang: 'pt-BR' });
+  const app = await editorAtEditGate({ changed: true, lang: 'pt-BR', manualReview: true });
   assert.deepEqual(reviewAgain(app).map((b) => b.label), ['Revisar de novo']);
 });
