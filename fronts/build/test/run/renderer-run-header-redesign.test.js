@@ -33,7 +33,7 @@ async function runScreen({ status = 'running', past = false, events = [], gate =
 const html = (e) => String(e?.innerHTML || '');
 const plan = (app, r, ids, opts) => JSON.parse(app.run(`JSON.stringify(runActionPlan(${JSON.stringify(r)}, ${JSON.stringify(ids)}, ${JSON.stringify(opts || {})}))`));
 
-test('runActionPlan: a live run shows no action button (Pause and Stop are the row\'s own), all go to ⋮', async () => {
+test('runActionPlan: a live run shows no action button (Stop belongs to the row), all go to ⋮', async () => {
   const { app } = await runScreen();
   const p = plan(app, { status: 'running' }, ['btn-run-sup', 'btn-run-watch', 'btn-run-diff', 'btn-run-analytics']);
   assert.deepEqual(p.buttons, []);
@@ -71,7 +71,7 @@ test('live controls retain their names, the chain shortcut and the supervisor me
   assert.match(actions, /data-chain="edit"[^>]*><svg class="ui-icon"/);
   assert.match(actions, /data-chain="edit"[^>]*aria-label="\+ When it finishes…"/);
   for (const id of ['btn-run-sup', 'btn-run-watch', 'btn-run-analytics']) assert.ok(actions.includes(`id="${id}"`));
-  assert.match(html(el('btn-pause')), /class="sr-only">Pause after current step</);
+  assert.doesNotMatch(actions, /run-pause/);
   assert.match(html(el('btn-stop')), /class="sr-only">Stop</);
 });
 

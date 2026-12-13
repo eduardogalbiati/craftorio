@@ -249,7 +249,7 @@ Then('the {string} station of the roadmap item {string} says {string} and not {s
 When('I open the run from the {string} station of the roadmap item {string}', async ({ e2e }, name, title) => {
   const station = await visibleStation(e2e.window, title, name);
   await station.getByRole('button', { name: new RegExp(`\\b${escapeRe(name)}\\b`) }).click();
-  await expect(e2e.window.getByTestId('run-side-column').filter({ visible: true }).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(e2e.window.getByTestId('run-progress-row').filter({ visible: true }).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
 // the Run screen's progress row (fronts/build/views/run/run-header.js runStationsHtml): a station

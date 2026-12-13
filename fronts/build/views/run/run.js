@@ -1,9 +1,5 @@
 /* global api */
-// Run screen (Run Details): its first row is the tab row (#410; #407: one tablist, Summary · Artifacts · Sessions ·
-// Events · Chat · 3D, each tab's aria-controls naming its tabpanel; the breadcrumb "Runs › title" back to the Runs list,
-// the run's title, workflow and status, its actions on the right with "+ When it finishes…", then Pause and Stop, #412:
-// renderRunTabRow, renderRunTitle, renderRunSummary; the redesign of 2026-11-28: at most two actions as buttons,
-// runActionPlan, the rest in the row's ⋮ menu), under it the run's stations, time, cost and id
+// Run details: title, Stop, actions, progress, tabs and notices. See run-header.js
 // (renderRunProgressRow), then the run's failure banner (where it stopped, Resume from step…), its chain banner below the row
 // (#134: renderChainBanner, only when there is a chain, its editor or linked runs), the gates it waits at
 // (gate cards: renderRunGates, onRunGateClick; what a gate offers is gate-panel.js), its summary
@@ -298,6 +294,7 @@ function renderRunSummary() {
     ${r.project ? `<div class="small">${t('run.project')} <b>${esc(r.project)}</b></div>` : ''}
     ${(r.issueSaves || []).map((s) => `<div class="small" title="${t('run.the_accepted_document_was_saved_to')}">${t('run.saved_to_issue')} <a href="${esc(s.commentUrl || s.url)}" target="_blank" rel="noopener">#${esc(s.number)}</a> · ${s.mode === 'comment' ? t('run.as_a_comment') : t('run.description_replaced')} · ${esc(dateOf(s.at))}</div>`).join('')}
     ${r.gateWaitMs ? `<div class="small" title="${t('run.time_the_run_waited_for_your')}">${t('run.waiting_for_you_at_gates')} <b>${esc(fmtDur(r.gateWaitMs))}</b></div>` : ''}
+    ${testedPillHtml(r)}
     ${testsPlanHtml(r.testsPlan)}
     ${suiteCardsHtml(r.id, window.runStepNames?.(r) ?? r.stepNames)}
     ${typeof securityNotesHtml === 'function' ? securityNotesHtml(r.id) : ''}${[window.flakyTestsHtml?.(r.id)].join('')}
@@ -314,7 +311,11 @@ function renderRunSummary() {
   const box = $('#run-summary');
   const row = $('#run-actions');
   // keyed on the run too: its handlers hold that run
-  if (row._html !== `${r.id}\n${actionsHtml}`) { row._html = `${r.id}\n${actionsHtml}`; row.innerHTML = actionsHtml; mountRunActions(); }
+  if (row._html !== `${r.id}\n${actionsHtml}`) {
+    row._html = `${r.id}\n${actionsHtml}`;
+    setRunActions(row, actionsHtml);
+    mountRunActions();
+  }
   if (box._html === html || box.querySelector('.run-title-input') === document.activeElement) return;
   box._html = html;
   box.innerHTML = html;
@@ -788,7 +789,7 @@ function renderSessions() {
         ${isOrch ? `
         <div class="metric"><label>${I18n.t('run.steps')}</label><b>${[...state.steps.values()].reduce((a, x) => a + x.visits, 0)}</b></div>
         <div class="metric"><label>${I18n.t('run.child_sessions')}</label><b>${list.length - 1}</b></div>
-        <div class="metric"><label>${I18n.t('run.total_cost')}</label><b data-testid="run-total-cost"${sum.approx && !costInTokens() ? approxTitle() : ''}>${runCostText({ usd: sum.cost, approx: sum.approx, unknown: sum.unknown, partial: sum.partial, tokens: sum.figure }, fmtCost)}${costInTokens() ? '' : marks(estimated, notRecorded(list))}</b>${runCostDetail(sum)}</div>${state.run?.childRuns?.length && !costInTokens() ? `
+        <div class="metric"><label>${I18n.t('run.total_cost')}</label><b data-testid="run-total-cost"${sum.approx && !costInTokens() ? approxTitle() : ''}>${runCostText({ usd: sum.cost, approx: sum.approx, unknown: sum.unknown, partial: sum.partial, tokens: sum.figure }, fmtCost)}${costInTokens() ? '' : marks(estimated, notRecorded(list))}</b>${runPriceHtml(sum.cost, sum.approx, sum.unknown, sum.partial)}${runCostDetail(sum)}</div>${state.run?.childRuns?.length && !costInTokens() ? `
         <div class="metric" title="${I18n.t('run.what_its_child_runs_cost_their')}"><label>${I18n.t('run.child_runs_cost')}</label><b>${childRunsCostText(state.run)}</b></div>` : ''}` : `
         <div class="metric"><label>${I18n.t('run.active')}</label><b>${fmtDur(s.active_ms)}</b></div>
         <div class="metric"><label>${I18n.t('run.in_out')}</label><b>${fmtNum((t.input || 0) + (t.cache_read || 0))} / ${fmtNum(t.output)}</b></div>
@@ -929,10 +930,8 @@ registerView({
           </div>
           <div id="run-screen-title" class="run-screen-title" data-testid="run-screen-title"></div>
           <span id="run-screen-status" class="pill pill-idle" data-testid="run-screen-status" data-status="idle">${t('run.idle')}</span>
-          <div id="run-actions" class="run-actions"></div>
-          <!-- #368: the run ends paused once its agents finish their current turn (run-controls.js pauseRun); #391 the owner's words: "step" -->
-          <button id="btn-pause" class="btn ghost sm hidden" type="button" data-testid="run-pause" title="${t('run.the_agents_finish_their_current_turn')}">${t('run.pause_after_current_step')}</button>
           <button id="btn-stop" class="btn danger sm hidden" type="button" data-testid="run-stop">${t('run.stop')}</button>
+          <div id="run-actions" class="run-actions"></div>
         </div>
         <!-- redesign 2026-11-28: the run's stations (the Roadmap lane's) and its time and cost -->
         <div id="run-progress-row" class="run-progress-row hidden" data-testid="run-progress-row">
@@ -980,11 +979,10 @@ registerView({
     $('#run-gates').onclick = onRunGateClick;
     $('#run-pause-banner').onclick = onPauseBannerClick;
     $('#run-chain').onclick = onChainBannerClick;
-    // #410: the tab row's "+ When it finishes…" opens the same chain editor; #412 Stop and Pause
+    // #410: the tab row's "+ When it finishes…" opens the same chain editor; #412 Stop
     $('#run-actions').onclick = onChainBannerClick;
     $('#run-actions').addEventListener('click', onRunActionsMoreClick); // the ⋮ menu (redesign 2026-11-28)
     $('#btn-stop').onclick = stopRun;
-    $('#btn-pause').onclick = pauseRun;
     $('#view-run').querySelectorAll('.tab[data-tab]').forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
     mountRunEvents(); // #407: the Events table (run-events.js)
     $('#tab-detail').addEventListener('toggle', (e) => {

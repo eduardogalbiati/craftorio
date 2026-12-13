@@ -224,7 +224,7 @@
 .run-gates .run-gate-actions .gate-option-list { flex: 1 1 320px; }
 /* Identity and actions, interactive progress, then the tab list. */
 #view-run .run-tab-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; grid-template-rows: minmax(46px, auto) auto auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-rows: minmax(46px, auto) auto auto;
   gap: 0; align-items: center; reading-flow: grid-rows;
 }
 #view-run .run-tab-row > .tabs { grid-column: 1 / -1; grid-row: -2 / -1; justify-self: start; max-width: 100%; flex-wrap: wrap; }
@@ -232,9 +232,8 @@
   grid-column: 1; grid-row: 1; min-width: 0; display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap;
 }
 #view-run .run-actions { grid-column: 2; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; margin-left: 8px; }
-#view-run #btn-pause { grid-column: 3; margin-left: 6px; }
-#view-run #btn-stop { grid-column: 4; margin-left: 6px; }
-#view-run :is(.run-actions-toggle, .run-actions > [data-chain="edit"], #btn-pause, #btn-stop) {
+#view-run #btn-stop { grid-column: 3; margin-left: 6px; }
+#view-run :is(.run-actions-toggle, .run-actions > [data-chain="edit"], #btn-stop) {
   display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 7px;
 }
 #view-run #btn-stop { background: transparent; }
@@ -246,10 +245,10 @@
 #view-run [data-tone="success"] { --run-tone: var(--green); }
 #view-run .run-tab-row:has(#btn-stop:not(.hidden)) .run-actions { display: contents; }
 #view-run .run-actions > [data-chain="edit"] { grid-column: 2; margin-left: 8px; }
-#view-run .run-actions-more { grid-column: 5; }
-#view-run .run-tab-row:has(#btn-stop:not(.hidden)) :is(.run-actions > *, #btn-pause, #btn-stop) { grid-row: 1; }
+#view-run .run-actions-more { grid-column: 4; }
+#view-run .run-tab-row:has(#btn-stop:not(.hidden)) :is(.run-actions > *, #btn-stop) { grid-row: 1; }
 @container run-view (width < 376px) {
-  #view-run .run-tab-row:has(#btn-stop:not(.hidden)) :is(.run-actions > *, #btn-pause, #btn-stop) { grid-row: 2; margin-block: 6px; }
+  #view-run .run-tab-row:has(#btn-stop:not(.hidden)) :is(.run-actions > *, #btn-stop) { grid-row: 2; margin-block: 6px; }
 }
 #view-run .run-tab-row:has(#btn-stop:not(.hidden)) .run-actions-more { margin-left: 6px; }
 @container run-view (376px <= width <= 650px) {
@@ -275,7 +274,7 @@
   #view-run .run-actions > .btn { white-space: normal; }
 }
 @media (pointer: coarse) {
-  #view-run :is(.run-actions-toggle, .run-actions > [data-chain="edit"], #btn-pause, #btn-stop) { width: 44px; height: 44px; }
+  #view-run :is(.run-actions-toggle, .run-actions > [data-chain="edit"], #btn-stop) { width: 44px; height: 44px; }
 }
 /* A single overflow menu always fits beside the title. */
 @container run-view (max-width: 650px) {
@@ -286,7 +285,7 @@
 @container run-view (376px <= width <= 650px) {
   #view-run .run-tab-row:has(#btn-stop:not(.hidden)) > .run-screen-title { grid-column: 1; padding: 10px 0 6px; row-gap: 4px; }
   #view-run .run-tab-row:has(#btn-stop:not(.hidden)) > .run-actions { grid-column: 2; margin: 0 0 0 8px; flex-wrap: nowrap; }
-  #view-run .run-tab-row:has(#btn-stop:not(.hidden)) > :is(.run-actions, #btn-pause, #btn-stop) { grid-row: 1; align-self: start; margin-top: 10px; }
+  #view-run .run-tab-row:has(#btn-stop:not(.hidden)) > :is(.run-actions, #btn-stop) { grid-row: 1; align-self: start; margin-top: 10px; }
   .run-screen-title .run-breadcrumb { flex-basis: 100%; flex-wrap: wrap; row-gap: 3px; }
   .run-screen-title .run-breadcrumb > .run-screen-name { flex-basis: 100%; }
 }

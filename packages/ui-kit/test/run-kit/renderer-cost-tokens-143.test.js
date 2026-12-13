@@ -82,6 +82,7 @@ test('#143 run list: by default a run\'s cost reads in tokens, input + output, c
   const cost = partText(html, 'run-list-cost');
   assert.match(cost, FIGURE);
   assert.doesNotMatch(cost, /\$/);
+  assert.match(partText(html, 'run-price'), /\$0\.93/, 'known US$ sits separately from the token figure');
   assert.doesNotMatch(cost, WITH_CACHE);
   assert.match(partText(html, 'run-total-cost'), FIGURE, 'the sessions\' total too');
 });

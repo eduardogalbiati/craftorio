@@ -23,6 +23,7 @@ Feature: The run screens of a run on Codex
     Then the cost of the run's "developer" session shows "unknown"
     And the cost of the run's "developer" session does not show "$0.00"
     When I view the run "cdx00117" from the list
+    And I open the run's "Sessions" tab
     Then the cost of the run's "developer" session shows "unknown"
     And the cost of the run's "developer" session does not show "$0.00"
     And the run's total cost in "the Run screen" says it is partial

@@ -39,13 +39,10 @@ function renderRunTabRow() {
   pill.title = pill.textContent;
   $('#run-screen-id').textContent = r?.id || '';
   renderRunControls(r);
-  // Preserve the existing buttons, their translated names and their handlers across renders.
-  for (const [id, glyph, label] of [['btn-pause', 'pause', 'run.pause_after_current_step'], ['btn-stop', 'stop', 'run.stop']]) {
-    const button = $('#' + id);
-    if (!button.dataset.glyph) {
-      button.innerHTML = runControlIcon(glyph, t(label));
-      button.dataset.glyph = glyph;
-    }
+  const button = $('#btn-stop');
+  if (!button.dataset.glyph) {
+    button.innerHTML = runControlIcon('stop', t('run.stop'));
+    button.dataset.glyph = 'stop';
   }
   renderRunProgressRow(v);
   // Gate cards and the failure notice render synchronously after this header.
@@ -350,7 +347,7 @@ function renderRunTitle(r) {
   const sep = '<span class="run-breadcrumb-sep" aria-hidden="true">›</span>';
   const crumb = `<nav class="run-breadcrumb" data-testid="run-breadcrumb" aria-label="${t('run.breadcrumb')}"><button type="button" class="link-btn" data-crumb-runs>${t('workflows.runs')}</button>${sep}`
     + `<span class="muted run-screen-wf" title="${esc(`${r.workflow || ''}${r.version ? ` v${r.version}` : ''} · ${r.id}`)}">${esc(r.workflow || '')} · <span class="mono">${esc(runCrumbRef(r))}</span></span>${sep}<b class="run-screen-name">${runTitleHtml(r)}</b></nav>`;
-  const html = `${crumb}${StatusPill.resumedLink(resumedOfRun.get(r.id)?.by)} ${prBadge(r)}${testedPillHtml(r)}`
+  const html = `${crumb}${StatusPill.resumedLink(resumedOfRun.get(r.id)?.by)} ${prBadge(r)}`
     + `${r.mock ? ` <span class="badge p-mock">${t('run.simulated')}</span>` : ''}`
     // #288: a breaking run (its input or a breaking issue): migration notes and a human gate before it lands
     + `${r.breaking ? ` <span class="badge p-breaking" data-testid="run-breaking-badge" title="${esc(t('issue_types.breaking_meaning'))}">${esc(t('issue_types.breaking'))}</span>` : ''}`
@@ -539,6 +536,15 @@ function runActionPlan(r, ids, { past = false, failBanner = false } = {}) {
   else if (has('btn-run-resume')) buttons = ['btn-run-resume', 'btn-run-sup'];
   buttons = buttons.filter(has);
   return { buttons, primary: buttons.length > 0, menu: ids.filter((id) => !buttons.includes(id)) };
+}
+
+// Keep the Stop listener and the same visual and keyboard order when the actions change.
+function setRunActions(row, html) {
+  const stop = $('#btn-stop');
+  row.innerHTML = html;
+  const menu = row.querySelector('.run-actions-more');
+  if (menu && !stop.classList.contains('hidden')) menu.before(stop);
+  else row.before?.(stop);
 }
 
 // The kit's SVG is decorative. The label remains the button's accessible name.

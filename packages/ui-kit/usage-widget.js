@@ -25,6 +25,16 @@ const fmtTokCost = (n, approx = false) => I18n.formatTokenCost(n, undefined, app
 // #143: a usage total's token figure (SessionCost.tokenFigure: input + output, the cache left out) and its cost as the setting says
 const ioTok = (tk) => SessionCost.tokenFigure(tk).total;
 const fmtCostOf = (tokens, usd, approx = false) => (costInTokens() ? fmtTokCost(tokens) : fmtUsd(usd, approx));
+// Separate a known price from the preferred token figure. An unpriced session is not free.
+function runPriceHtml(usd, approx, unknown, partial) {
+  if (!costInTokens() || unknown || !(usd > 0)) return '';
+  const suffix = partial ? ' (' + t('run_list.cost_partial') + ')' : '';
+  return `<br><span class="muted small" data-testid="run-price">${fmtUsd(usd, approx || partial)}${suffix}</span>`;
+}
+function usageRunPrice(row) {
+  if (row.costApprox && !row.costUsd) return t('run_list.cost_unknown');
+  return fmtUsd(row.costUsd, row.costApprox);
+}
 // Parses "12.5", "12,5", "$50", "1.5M", "200k" (empty -> null, invalid -> NaN).
 function parseAmount(v) {
   const t = String(v ?? '').trim().replace(/[\s$_]/g, '');
@@ -243,9 +253,9 @@ function runsTableHtml(u) {
       <td>${esc(r.workflow || '—')}</td>
       <td>${r.status ? StatusPill.statusPill(r.status) : '<span class="pill pill-idle">—</span>'}</td>
       <td class="num mono">${fmtTok(r.tokens)}</td>
-      <td class="num mono" data-testid="usage-run-cost"${r.costApprox && !costInTokens() ? approxTitle() : ''}>${fmtCostOf(r.figure, r.costUsd, r.costApprox)}</td>
+      <td class="num mono"><span data-testid="usage-run-cost"${r.costApprox && !costInTokens() ? approxTitle() : ''}>${costInTokens() ? fmtTokCost(r.figure) : usageRunPrice(r)}</span>${runPriceHtml(r.costUsd, r.costApprox)}</td>
       <td><div class="u-split">${Object.entries(r.byProvider || {}).map(([id, v]) =>
-        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.tokens)} · ${fmtUsd(v.costUsd, v.costApprox)}`}</span>`).join('')}</div></td>
+        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.tokens)} · ${usageRunPrice(v)}`}</span>`).join('')}</div></td>
     </tr>`).join('')}</tbody>
   </table>`;
 }
