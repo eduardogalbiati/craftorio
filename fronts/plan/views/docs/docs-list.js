@@ -294,7 +294,7 @@
     if (!items.length) return `<div class="empty-state" data-testid="docs-empty"><b>${t('docs.no_item_yet')}</b><p class="muted">${t('docs.home_first')}</p></div>`;
     const sorted = [...items].sort(sort === 'title' ? (a, b) => (a.title || itemLabel(a.item)).localeCompare(b.title || itemLabel(b.item), uiLocale())
       : sort === 'date' ? byDate : (a, b) => Number(isDone(a)) - Number(isDone(b)) || byDate(b, a));
-    const ordered = sort === 'date' ? sorted.sort((a, b) => Number(b.item === pinned) - Number(a.item === pinned)) : sorted;
+    const ordered = sort === 'date' ? sorted.sort((a, b) => Number(b.item === pinned) - Number(a.item === pinned) || Number(isDone(a)) - Number(isDone(b))) : sorted;
     const shown = filter === 'all' ? ordered : ordered.filter((it) => window.DocModel.itemState(it).filter === filter);
     if (!shown.length) return `<div class="empty-state" data-testid="docs-filter-empty"><b>${t('docs.filter_empty')}</b><p class="muted">${t('docs.filter_empty_help')}</p></div>`;
     return '<div class="docs-row-head" aria-hidden="true"><span>' + esc(t('docs.home_doc')) + '</span><span>' + esc(t('docs.home_type_head')) // i18n-ignore

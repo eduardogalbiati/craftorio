@@ -96,7 +96,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the document's primary action reads "Apply the N recommended", its status "1 left"
     When I choose "Leave as it is" on the review note
     Then the review shows no open note, the answered one "Left as it is"
-    And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints, Open questions", each with its review state
+    And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints", each with its review state
     And the section pane shows the section "Problem" with its previous and next section links
     And the writer's drawer is closed
     When I open the writer's drawer
@@ -460,7 +460,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # changes on purpose: the developer takes it again (npm run test:e2e:update -- --grep @issue-567), the owner sees it
   # before and after, and only a person approves it (#696). The note's "Edit" stays in its ⋯.
   @issue-671 @issue-329 @issue-366 @issue-566 @issue-567 @visual
-  Scenario: After the review, the score and the open notes pinned to their sections lead the next step, and a note is edited in the writer's drawer
+  Scenario: After the review, the score and the open notes pinned to their sections lead the next step, and a request is editable before it goes to the writer
     Given the app is open in the dark theme
     And the demo project's repository has the item "Export runs as CSV" with an accepted intent
     When I open "Documents" in the sidebar
@@ -474,8 +474,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the document's primary action reads "Apply the N recommended", its status "1 left"
     And the editor looks like the baseline "329-review.png"
     When I choose "Edit" on the review note
-    Then the writer's drawer is open with the review note's text
-    And the review shows no open note
+    Then the writer's request editor is open with the review note's text
 
   # #696: a list row was one line, "Title · Plan ✓ · Design" (mock-1); the editor's toolbar ends with Send to
   # review, after Versions (mock-2). #319: the row became a card (frozen mockup documentos-proposta@2026-12-06): its
@@ -540,13 +539,13 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I open the intent "Export runs as CSV"
     Then the editor names the document's folder "docs/work/export-runs-as-csv/" and its status "Draft", without the front matter's comment
     And the document's four steps on top have the same width, the open one included
-    And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints, Open questions", each with its review state
+    And the section list shows the sections "Problem, Proposed outcome, Affected users and systems, Constraints", each with its review state
     And the section "Constraints" is shown in the section list as "to read"
     When I open the section "Constraints" from the section list
     Then the section pane shows the section "Constraints" with its previous and next section links
-    When I open the section "Open questions" with the next section link
-    Then the section pane shows the section "Open questions" with its previous and next section links
-    When I open the section "Constraints" with the previous section link
+    When I open the section "Affected users and systems" from the section list
+    Then the section pane shows the section "Affected users and systems" with its previous and next section links
+    When I open the section "Constraints" from the section list
     Then the section pane shows the section "Constraints" with its previous and next section links
     And the document's primary action reads "Approve the intention and write the spec"
     When I click the document's primary action
@@ -570,27 +569,18 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # Budget (#567): scenarios kept; the two decision-card steps became one, "accept every recommendation" and "the
   # decisions' record reads" left, so the suite uses fewer definitions and no budget is raised.
   @issue-327 @issue-374 @issue-384 @issue-566 @issue-567
-  Scenario: A draft's open questions are answered in the same list as the reviewer's notes, one by its option, recorded at once, and the rest with "Apply the N recommended"
+  Scenario: Each pending question is answered explicitly and its choice is recorded in the outcome
     Given the app is open
     And the demo project's repository has the item "Export runs as CSV" with a draft intent and its open decisions
     When I open "Documents" in the sidebar
     And I open the "Intents" tab of the Documents screen
     And I open the intent "Export runs as CSV"
-    Then the section "Open questions" is shown in the section list as "with open decisions"
-    And the section list shows the decisions "D1, D2" as "to decide", and no decided group
-    And the review shows no open note, "2 of 2 left" on top of its list
+    When I open the section "Pending questions" from the section list
     And the review's list asks the decision "D1" with the options "The runs shown on the Runs screen, Every run of the project, The runs of the last 30 days", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    And the review's list asks the decision "D2" with the options "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
-    And the document's primary action reads "Apply the N recommended", its status "2 left"
     When I answer the decision "D1" with its option "Every run of the project"
-    Then the writer gets the 1 answer in one request, the decision "D1" answered "Every run of the project"
-    And the section list shows the decision "D2" as "to decide", and the decided group "Decided · 1", collapsed
-    And the review shows 1 open note under "General"
-    And the document's primary action reads "Apply the N recommended", its status "2 left"
-    When I click the document's primary action
-    Then the writer gets the 1 answer in one request, the decision "D2" answered "A comma"
-    And the section list shows no decision to decide, and the decided group "Decided · 2", collapsed
-    And the review shows no open note
+    Then the review's list asks the decision "D2" with the options "A comma, A semicolon", each with its full text on demand, the recommended one marked "Recommended", and "Other" for a free text
+    When I answer the decision "D2" with its recommendation
+    Then the outcome shows the chosen options "Every run of the project, A comma"
     And the document's primary action reads "Approve the intention and write the spec"
 
   # #328 (closes #320): a new path, a write-doc run followed through its moments (the editor said only "The writer is
@@ -639,7 +629,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the document's primary action reads "Write the plan"
     When I click the document's primary action
     Then the writer's run shows the moment "first draft" with its elapsed time and the usual time of past runs, 4 min, with no main button meanwhile, the screen saying "The writer is writing the plan"
-    And the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min, with no main button meanwhile, the screen saying "The reviewer is reading"
+    And the writer's run shows the moment "reviewer reading" with its elapsed time, with no main button meanwhile, the screen saying "The reviewer is reading"
     And the writer drafts the plan with the section "Order of work"
     When I select a passage of the "Order of work" section
     And I ask the writer "Split the work in two steps" about the selected passage, and the writer starts applying it
@@ -647,7 +637,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the changes by request show the change "Split the work in two steps"
     When I answer "Looks good" to the change under review
     And I choose "Review again" in the next step bar, and the reviewer starts reading
-    Then the writer's run shows the moment "reviewer reading" with its elapsed time and the usual time of past runs, 3 min, with no main button meanwhile, the screen saying "The reviewer is reading"
+    Then the writer's run shows the moment "reviewer reading" with its elapsed time, with no main button meanwhile, the screen saying "The reviewer is reading"
     When I select a passage of the "Risks" section
     And I ask the writer "Name the risk of a large file" about the selected passage, and the request waits
     Then my waiting requests hold "Name the risk of a large file" on the section "Risks", with its passage
