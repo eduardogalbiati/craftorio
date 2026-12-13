@@ -55,9 +55,9 @@ test('#566 no pt-BR docs.* string says "Aceitar todas as recomendações" (aplic
   assert.deepEqual(found, []);
 });
 
-test('#566 no pt-BR docs.* string names the approval "aceito", "aceite", "aceitação" or "assinada"', () => {
+test('#566 only the signed Plan uses "assinado" in pt-BR, with no "aceito", "aceite" or "aceitação"', () => {
   const found = offending('pt-BR', [/\baceit[oe]s?\b/i, /\baceitaç/i, /\bassinad[oa]s?\b/i]);
-  assert.deepEqual(found, []);
+  assert.deepEqual(found, ['docs.plan_complete: Plan assinado']);
 });
 
 test('#566 no pt-BR docs.* string says sign-off, fila, veredito, Aceitar intenção or Assinar spec, nor queue, verdict or Details', () => {

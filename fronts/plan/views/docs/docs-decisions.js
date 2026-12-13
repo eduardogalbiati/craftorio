@@ -91,22 +91,42 @@
     return out.map((s, i) => (out.indexOf(s) !== out.lastIndexOf(s) ? capital(cutAt(String(options[i]?.text || ''), LABEL_MAX)) : s));
   }
 
+  const choiceOf = (/** @type {string} */ line) => plain(line.split(CHOSEN).pop() || '');
+
+  // Older Intents put the alternatives in the numbered question itself.
+  /** @param {string} row */
+  function questionRow(row) {
+    const standard = DECISION.exec(row);
+    if (standard) return { id: standard[1], question: plain(standard[2] || standard[3]), extra: standard[3], options: [] };
+    const numbered = /^\s*(\d+)[.)]\s+([^~].*\?)\s*$/.exec(row);
+    if (!numbered) return null;
+    const question = plain(numbered[2]);
+    const tail = /^[^:]+:\s+([^:;()?]+)\?$/.exec(question)?.[1];
+    const parts = tail && /\s+(?:or|ou)\s+/i.test(tail) ? tail.split(/,\s+(?:or\s+|ou\s+)?|\s+(?:or|ou)\s+/i) : [];
+    return { id: 'N' + numbered[1], question, extra: '', options: parts.map((text) => optionOf(text, false)) };
+  }
+
   // the decisions of the open-questions sections: the open ones and (#374) the recorded ones ({ id, section })
-  /** @param {string | undefined | null} markdown @returns {{ open: Decision[], decided: Array<{ id: string, section: string }> }} */
+  /** @param {string | undefined | null} markdown @returns {{ open: Decision[], history: Array<Decision & { choice: string }>, decided: Array<{ id: string, section: string }> }} */
   function scan(markdown) {
     const rows = String(markdown || '').split('\n').map((r) => r.replace(/\r$/, ''));
     /** @type {Decision[]} */
     const out = [];
     /** @type {Array<{ id: string, section: string }>} */
     const decided = [];
+    /** @type {Array<Decision & { choice: string }>} */
+    const history = [];
     for (const s of sections().split(markdown || '')) {
       if (!OPEN_SECTION.test(s.id)) continue;
       let fenced = false;
-      /** @type {(Decision & { chosen?: boolean }) | null} */
+      /** @type {(Decision & { chosen?: string }) | null} */
       let cur = null;
       let inAlts = false;
       const close = () => {
-        if (cur?.chosen) decided.push({ id: cur.id, section: cur.section });
+        if (cur?.chosen) {
+          decided.push({ id: cur.id, section: cur.section });
+          history.push({ ...cur, choice: cur.chosen });
+        }
         else if (cur) { delete cur.chosen; out.push(cur); }
         cur = null;
       };
@@ -115,18 +135,18 @@
         const fence = FENCE.test(row);
         if (fence) fenced = !fenced;
         if (fence || fenced) continue;
-        const d = DECISION.exec(row);
+        const d = questionRow(row);
         if (d) {
           close();
-          cur = { id: d[1], question: plain(d[2]), section: s.id, line: n, options: [] };
+          cur = { id: d.id, question: d.question, section: s.id, line: n, options: d.options };
           inAlts = false;
-          const rec = RECOMMENDED.exec(d[3]);
+          const rec = RECOMMENDED.exec(d.extra);
           if (rec && plain(rec[2])) cur.options.push(optionOf(rec[2], true));
-          if (CHOSEN.test(d[3])) cur.chosen = true;
+          if (CHOSEN.test(d.extra)) cur.chosen = choiceOf(d.extra);
           continue;
         }
         if (!cur) continue;
-        if (CHOSEN.test(row)) { cur.chosen = true; continue; }
+        if (CHOSEN.test(row)) { cur.chosen = choiceOf(row); continue; }
         const rec = RECOMMENDED.exec(row);
         if (rec) { inAlts = false; if (plain(rec[2])) cur.options.push(optionOf(rec[2], true)); continue; }
         const alt = ALTERNATIVE.exec(row);
@@ -140,7 +160,7 @@
       }
       close();
     }
-    return { open: out, decided };
+    return { open: out, decided, history };
   }
 
   /** @param {string | undefined | null} markdown @returns {Decision[]} */
@@ -236,6 +256,7 @@
     batch,
     decided,
     keepDecisions,
+    history: (/** @type {string} */ md) => scan(md).history,
     label,
     labels,
     openBySection,
@@ -326,6 +347,11 @@
     function give(o, answers) {
       o.answers = { ...(o.answers || {}), ...answers };
       o.drafts = Object.fromEntries(Object.entries(o.drafts || {}).filter(([id]) => !o.answers[id]));
+      if ((o.doc === 'intent' || (['spec', 'plan'].includes(o.doc) && o.pendingPick)) && !o.runId) {
+        if (o.requesting || o.starting || o.answering) { o.answers = {}; return; }
+        void send(o);
+        return;
+      }
       ctx.changed();
       ctx.wake(o);
     }
@@ -354,12 +380,38 @@
       send.title = send.disabled ? t('docs.decision_write_answer') : '';
     }
 
+    /** @param {any} o @param {(sel: string) => any} el */
+    function pickAnswer(o, el) {
+      const pick = el('[data-docs-pick]')?.dataset?.docsPick;
+      const save = el('[data-docs-save-pick]')?.dataset?.docsSavePick;
+      if (!pick && !save) return false;
+      const id = el('[data-question]')?.dataset?.question;
+      const d = all(o).find((q) => !id || q.id === id);
+      if (!d || !['intent', 'spec', 'plan'].includes(o.doc) || valid(d, o.answers || {})) return true;
+      const key = JSON.stringify(d);
+      if (pick) {
+        o.pendingPick = { key, pick, text: o.pendingPick?.key === key ? o.pendingPick.text : '' };
+        ctx.changed();
+        const block = $('#docs-intent-decisions');
+        if (pick === 'other') block?.querySelector?.('textarea')?.focus?.();
+        else block?.querySelector?.('[aria-pressed=true]')?.focus?.({ preventScroll: true });
+        return true;
+      }
+      const draft = o.pendingPick;
+      if (save !== d.id || draft?.key !== key) return true;
+      const answer = draft.pick === 'unknown' ? { other: t('docs.read_unknown') }
+        : draft.pick === 'other' ? { other: draft.text.trim() } : { option: Number(draft.pick) };
+      if (valid(d, { [d.id]: answer })) give(o, { [d.id]: answer });
+      return true;
+    }
+
     // a click in the editor (`el`: closest(selector) of the click's target): an option (the answer), "Other", its
     // Answer, or a question's row in the section list (its card focused); true when it was one of them
     /** @param {(sel: string) => any} el */
     function click(el) {
       const o = docs.open;
       if (!o) return false;
+      if (pickAnswer(o, el)) return true;
       const row = el('[data-docs-decision-row]')?.dataset?.docsDecisionRow;
       if (row) {
         const card = $(`#docs-notes [data-testid="docs-decision-card"][data-docs-decision="${row}"]`);
@@ -381,6 +433,42 @@
       ctx.changed();
       $(`#docs-notes textarea[data-docs-decision="${id}"]`)?.focus?.();
       return true;
+    }
+
+    // A choice in an Intent is a receipt. Keep the original alternatives verbatim
+    // even when the writer summarises them in its reply.
+    /** @param {string} markdown @param {{start:number,end:number}} range @param {Array<{id:string,choice:string}>} answers @param {boolean} translated */
+    function recordChoices(markdown, range, answers, translated) {
+      const rows = markdown.split('\n').slice(range.start - 1, range.end);
+      const list = parse(markdown);
+      for (const d of list.slice().reverse()) {
+        const answer = answers.find((a) => a.id === d.id);
+        if (!answer || d.line < range.start || d.line > range.end) continue;
+        const at = d.line - range.start;
+        let end = at + 1;
+        while (end < rows.length && !questionRow(rows[end]) && rows[end].trim() && !/^## /.test(rows[end])) end++;
+        rows.splice(end, 0, (translated ? '**Escolhido:** ' : '**Chosen:** ') + answer.choice.replace(/\s+/g, ' '));
+      }
+      return rows.join('\n');
+    }
+
+    // Guided choices are already explicit. No writer run or generated replacement is needed.
+    /** @param {any} o @param {any} lines @param {any} b @param {any} list @param {any} answers */
+    async function saveChoice(o, lines, b, list, answers) {
+      const current = await api.readDoc(docs.projectId, o.item, o.doc, o.runId);
+      const md = o.data.source.markdown;
+      const pt = o.data.translation?.markdown;
+      if (current.source.markdown !== md || current.translation?.markdown !== pt || docs.open !== o) throw new Error(t('docs.read_changed'));
+      const tr = translationLines(o, lines);
+      if (pt && list.some((d) => d.id.startsWith('N'))) {
+        const first = parse(pt).find((d) => d.id === list.find((/** @type {Decision} */ q) => q.line === lines.start)?.id);
+        if (!first || !tr) throw new Error(t('docs.read_changed'));
+        tr.start = first.line;
+      }
+      const translated = batch(readable({ ...o, lang: 'pt' }, list), answers);
+      const text = recordChoices(md, lines, b, false);
+      return api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, subject(list, answers), { lines, text },
+        tr ? { lines: tr, text: recordChoices(pt, tr, translated, true) } : null, o.runId);
     }
 
     // the ONE writer turn of the answers given: the lines from the first decision to the end of its section replaced,
@@ -409,11 +497,20 @@
       const message = { role: 'user', text: items.map((x) => `${x.id}: ${x.choice}`).join('\n'), ts: new Date().toISOString() };
       const gone = () => { o.answers = Object.fromEntries(Object.entries(o.answers || {}).filter(([id]) => !ids.has(id))); }; // one given meanwhile stays
       const say = () => { if (docs.open === o) docs.chat?.setMessages?.(o.messages); };
-      o.messages = [...o.messages, message];
+      const direct = (o.doc === 'intent' && !o.runId) || (['intent', 'spec', 'plan'].includes(o.doc) && chosen.some((d) => o.pendingPick?.key === JSON.stringify(d)));
+      if (!direct) o.messages = [...o.messages, message];
       o.requesting = true;
       say();
       ctx.changed();
       try {
+        if (direct) {
+          const done = await saveChoice(o, lines, b, list, answers);
+          g.DocsActions?.published?.(done?.publish);
+          gone();
+          o.pendingPick = null;
+          if (docs.open === o) await ctx.reload();
+          return;
+        }
         const turn = await api.requestEdit(o.runId, o.gate.approval_id, prompt, undefined, b);
         const out = turn?.output || {};
         if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));
@@ -438,6 +535,7 @@
         if (docs.open === o) ctx.editorError(errMsg(e));
       } finally {
         o.requesting = false;
+        if (docs.open === o && direct) ctx.changed();
       }
     }
 

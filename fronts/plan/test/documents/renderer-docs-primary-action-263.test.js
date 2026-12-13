@@ -1,3 +1,4 @@
+const { readSections } = require('./reading-steps.js');
 // #263 the Documents editor (fronts/plan/views/docs/docs.js, docs-panels.js) has ONE highlighted primary
 // action that moves the document on, by its state: a draft/proposed document without a run is accepted
 // (#384 Go to the Spec / Go to the Plan / Accept plan, after a confirmation, docs:accept without a runId, then
@@ -114,6 +115,10 @@ const enabledPrimaries = (app) => primaries(app).filter((p) => !p.disabled);
 let clicks = 0;
 async function clickPrimary(app) {
   const [p] = primaries(app);
+  if (p && app.el('#docs-section-nav').innerHTML.includes('data-docs-read="mark"') && /^Approve/.test(p.label)) {
+    await readSections(app);
+    return require('./reading-steps.js').pressReading(app, 'approve');
+  }
   assert.equal(!!p, true, 'no primary button (data-docs-primary) to click');
   clicks += 1;
   const dataset = {};
@@ -145,11 +150,11 @@ for (const doc of DOCS) {
   });
 }
 
-test('#263 the primary approve of the intent asks no confirmation and calls docs:accept for the document without a runId', async () => {
+test('#263 the primary approve of the intent asks for confirmation and calls docs:accept for the document without a runId', async () => {
   const app = await editorApp({ statuses: { intent: 'proposed' } });
   await open(app, 'intent');
   await clickPrimary(app);
-  assert.equal(confirmsAsked(app), 0, 'a confirmation was asked'); // #566: no confirmation, the button says what it does
+  assert.equal(confirmsAsked(app), 1);
   const calls = app.callsTo('acceptDoc');
   assert.equal(calls.length, 1, `acceptDoc calls: ${calls.length}`);
   assert.equal(calls[0][0], 'p1');
@@ -159,14 +164,13 @@ test('#263 the primary approve of the intent asks no confirmation and calls docs
   assert.equal(app.callsTo('resolveApproval').length, 0, 'no gate to answer without a run');
 });
 
-// #566: no confirmation to cancel; a "no" answer stubbed is never asked and the approve goes through
-test('#263 the approve of the intent asks nothing to cancel: it accepts at once', async () => {
+test('#263 canceling the approval leaves the Intent unapproved', async () => {
   const app = await editorApp({ statuses: { intent: 'proposed' } });
   await open(app, 'intent');
   stubConfirm(app, false);
   await clickPrimary(app);
-  assert.equal(confirmsAsked(app), 0, 'a confirmation was asked'); // #566: no confirmation
-  assert.equal(app.callsTo('acceptDoc').length, 1); // #566: accepted without a confirmation
+  assert.equal(confirmsAsked(app), 1);
+  assert.equal(app.callsTo('acceptDoc').length, 0);
 });
 
 test('#263 after an accept without a run the list of items is read again', async () => {

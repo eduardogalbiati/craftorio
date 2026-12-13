@@ -1,3 +1,4 @@
+const { readSections } = require('./reading-steps.js');
 // #366 Write doc: the draft comes out already reviewed (owner's decision). workflows/write-doc.yaml goes
 // draft (one writer, or the Arena mode's compete then draft) → review (the reviewer, at once) → edit (the
 // human_edit gate, opened with the verdict and the notes pinned to the sections). At the edit gate the
@@ -242,6 +243,7 @@ test('#366 the sign-off at the edit gate answers the edit gate with accept', asy
   assert.ok(p, 'no primary button (data-docs-primary)');
   const dataset = {};
   for (const [k, v] of Object.entries(p.attrs)) if (k.startsWith('data-')) dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  await readSections(app);
   await app.click('#t-primary-366', { dataset, attrs: p.attrs, within: ['#docs-toolbar-box', '#docs-gate', '#docs-editor'] });
   await app.settle(30);
   assert.deepEqual(app.callsTo('resolveApproval').map((a) => [a[0], a[1]]), [['a3', 'accept']]);

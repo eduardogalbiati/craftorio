@@ -194,6 +194,7 @@
   // the next document; `render` redraws the bar, `error` shows a failure
   async function acceptWithoutRun(o, projectId, { refresh, reload, render, error, next }) {
     if (!o || o.gate || o.runId || o.starting || o.answering) return;
+    if (['intent', 'spec'].includes(o.doc) && window.DocsDecisions?.parse(o.data?.source?.markdown).length) return error(t(o.doc === 'spec' ? 'docs.spec_answer_first' : 'docs.read_answer_first'));
     o.answering = true;
     render();
     try {
@@ -242,7 +243,7 @@
   // next document's once this one is approved and the next is not written nor on its way (its main button writes it);
   // else the open document's. A step chosen on top stays (o.stepChosen)
   function shownStep(o, it) {
-    if (o.atRoadmap) return 'roadmap';
+    if (o.atRoadmap || o.showPlanIssues) return 'roadmap';
     if (o.stepChosen) return o.doc;
     if (o.doc === 'plan' && o.signoffFiled) return 'roadmap';
     const next = NEXT_DOC[o.doc];

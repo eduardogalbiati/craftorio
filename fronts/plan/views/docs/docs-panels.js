@@ -119,7 +119,7 @@
           </div>` : '';
     return `
         <div class="docs-more">
-          <button type="button" class="btn sm ghost" data-testid="docs-more-menu" data-docs-more aria-haspopup="menu" aria-expanded="${!!moreOpen}"><span aria-hidden="true">⋯</span> ${t('docs.more')}</button>${items}
+          <button type="button" class="btn sm ghost btn-icon" data-testid="docs-more-menu" aria-label="${esc(t('docs.more'))}" title="${esc(t('docs.more'))}" data-docs-more aria-haspopup="menu" aria-expanded="${!!moreOpen}">${window.Icons?.icon?.('more') || '⋯'}<span class="docs-more-label">${t('docs.more')}</span></button>${items}
         </div>`; // i18n-ignore
   }
   function toolbar({ tab: current, source, more = null, original = false, lag = false }) {
@@ -136,12 +136,15 @@
         <button type="button" class="btn sm ghost"${off(t('docs.translation_lag_retry_help'))}>${t('docs.try_again')}</button>
       </p>` : '';
     return `
-      <div class="docs-toolbar" data-testid="doc-toolbar">
+      <details class="docs-display-options">
+        <summary class="btn sm ghost">${t('docs.read_options')} ▾</summary>
+        <div class="docs-toolbar" data-testid="doc-toolbar">
         <div class="seg sm" role="tablist" aria-label="${t('docs.view')}">${tab('edit', t('docs.view_one_at_a_time'))}${tab('preview', t('docs.view_whole_document'))}${tab('diff', t('docs.compare_versions'), versions)}</div>
         <div class="docs-toolbar-end">
           <button type="button" class="btn sm ghost${source ? ' active' : ''}" data-testid="doc-source" data-docs-toc="source" aria-pressed="${!!source}">${t('docs.markdown_source')}</button>
         </div>
-      </div>${banner}${lagLine}`; // i18n-ignore
+        </div>
+      </details>${banner}${lagLine}`; // i18n-ignore
   }
 
   // #325 the review state of a section in words (DocsSections.states' values)
@@ -179,12 +182,17 @@
     const note = k > 0 ? ` <span class="badge docs-section-notes" data-testid="docs-section-notes" title="${esc(notesText(k))}" aria-label="${esc(notesText(k))}">${k}</span>` : '';
     return `${state}${pend}${note}`;
   }
-  function sectionList({ sections, states, current, pending = {}, notes = {}, decisions = {}, questions = {} }) {
+  function sectionList({ sections, states, current, guided = false, pending = {}, notes = {}, decisions = {}, questions = {} }) {
     const item = (s, i) => {
       const st = states[s.id] || null;
+      if (guided && s.decisionId) {
+        const group = sections[i - 1]?.decisionId ? '' : '<li class="docs-spec-questions">' + esc(t('docs.spec_questions')) + '</li>'; // i18n-ignore
+        return group + '<li><button type="button" class="docs-section-item docs-spec-question" data-docs-section="' + esc(s.id) + '"' + (i === current ? ' aria-current="true"' : '') + ' title="' + esc(questions[s.decisionId] || s.title) + '"><span class="docs-section-dot" aria-hidden="true"></span>' + esc(s.title) + '</button></li>'; // i18n-ignore
+      }
       return `<li><button type="button" class="docs-section-item" data-testid="docs-section-item" data-docs-section="${esc(s.id)}"${st ? ` data-state="${st}"` : ''}${i === current ? ' aria-current="true"' : ''} title="${esc(sectionTitle(s))}"><span class="docs-section-dot" aria-hidden="true"></span><span class="docs-section-name">${esc(sectionTitle(s))}</span>${sectionTags(st, Number(pending[s.id] || 0), Number(notes[s.id] || 0))}</button></li>${decisionRows(decisions[i], questions)}`;
     };
-    return `<ol class="docs-section-items">${sections.map(item).join('')}</ol>`; // i18n-ignore
+    const last = guided ? '<li class="docs-review-slot"></li><li class="docs-final-slot" hidden></li>' : ''; // i18n-ignore
+    return `<ol class="docs-section-items">${sections.map(item).join('')}${last}</ol>`; // i18n-ignore
   }
 
   // #325 the previous / next section links under the section ({ prev, next }: sections or null, absent at an edge)
@@ -217,10 +225,14 @@
           <nav id="docs-section-list" class="docs-section-list" data-testid="docs-section-list" aria-label="${t('docs.sections')}">
             <div id="docs-section-items"></div>
           </nav>
+          <div id="docs-read-finish" hidden></div>
           <section id="docs-section-pane" class="docs-section-pane" data-testid="docs-section-pane" aria-label="${t('docs.the_document')}">
             <div id="docs-toolbar-box" class="docs-toolbar-box"></div>
+            <div id="docs-reading-tools"></div>
             <div id="docs-change-box" class="docs-change-box"></div>
             <iframe id="docs-reader" class="docs-reader" sandbox="allow-same-origin" title="${t('docs.the_document')}"></iframe>
+            <article id="docs-review-step" class="docs-intent-question" hidden></article>
+            <div id="docs-intent-decisions" hidden></div>
             <section id="docs-changes" class="docs-changes" data-testid="doc-changes"></section>
             <section id="docs-diff" class="docs-diff" data-testid="doc-diff" aria-label="${t('docs.diff')}"></section>
             <section id="docs-mocks" class="docs-mocks hidden" data-testid="doc-mocks" aria-label="${t('docs.mocks')}"></section>
@@ -228,6 +240,7 @@
           </section>
         </div>
         <div id="docs-signoff-box" class="docs-signoff-box" hidden></div>
+        <div id="docs-review-panel"></div>
         <aside id="docs-notes" class="docs-notes hidden" aria-label="${t('docs.answers_title')}"></aside>
         </div>
         <section id="docs-writer-drawer" class="docs-writer-drawer" data-testid="docs-writer-drawer" aria-label="${t('docs.writer')}" hidden>
@@ -244,7 +257,7 @@
     </div>`;
 
   // the list's button that opens each document (#633: plan.md, written from the signed-off spec)
-  const OPEN_LABEL = { intent: 'docs.open_intent', spec: 'docs.open_spec', plan: 'docs.open_plan' };
+  const OPEN_LABEL = { intent: 'docs.read_open_intent', spec: 'docs.open_spec', plan: 'docs.open_plan' };
   const openLabel = (doc) => t(OPEN_LABEL[doc] || OPEN_LABEL.intent);
 
   // #566 the editor's steps on top: Intention, Spec, Plan, Roadmap (build, shipped and maintain stay on the item's card,
@@ -263,7 +276,7 @@
   // { current: the open step's id, state: its state, has(doc), approved(doc), roadmapDone } → the <li>s. #376 an earlier
   // step the item never had is skipped, not done. A step with its document (or the Roadmap once the issues are created)
   // other than the open one is a button that only shows it (data-docs-step-open).
-  function stepper({ current, state, has, approved, roadmapDone = false }) {
+  function stepper({ current, state, has, approved, preview = false, roadmapDone = false }) {
     const STEPS = editorSteps();
     const at = STEPS.findIndex((s) => s.id === current);
     const stateAt = (s, i) => {
@@ -278,7 +291,7 @@
       const st = stateAt(s, i);
       const words = `<span class="muted small docs-step-state" data-testid="doc-step-state">${esc(t(STEP_WORDS[st] || STEP_WORDS.draft))}</span>`;
       const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
-      const open = !cur && (s.id === 'roadmap' ? roadmapDone : has(s.id));
+      const open = !cur && (s.id === 'roadmap' ? roadmapDone || preview : has(s.id));
       const inner = open ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.id}" title="${esc(s.file || s.name())}">${name}</button>` : name;
       const doneClass = ['done', 'roadmap-done'].includes(st) ? ' done' : '';
       const skippedClass = st === 'skipped' ? ' skipped' : '';
@@ -297,7 +310,19 @@
       </div>`).join(''); // i18n-ignore
   }
 
+  function passageChip(s, box) {
+    const open = box.querySelector?.('details[open]')?.getAttribute('title') === s.text;
+    return `<div class="docs-chip">
+      <details data-testid="doc-selection-chip" title="${esc(s.text)}"${open ? ' open' : ''}>
+        <summary>${esc(t('docs.review_passage'))} · ${esc(s.title || t('docs.selection'))}</summary>
+        <div class="docs-chip-text">${esc(s.text)}</div>
+      </details>
+      <button type="button" class="docs-chip-x" data-docs-unselect aria-label="${esc(t('docs.clear_the_selection'))}">${window.Icons.icon('close')}</button>
+    </div>`;
+  }
+
   window.DocsPanels = {
+    passageChip,
     NEXT_STAGE,
     editorHtml,
     gateDetails,

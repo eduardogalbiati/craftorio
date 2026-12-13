@@ -243,15 +243,13 @@ test('#369 an accepted intent: its one button opens the intent and starts no run
 // the Product Owner's request), never a request that ignores them
 const READS = /^(list|get|read|planSignoff|projectInputHints|on[A-Z])/;
 test('#369 Create the issues on an accepted plan with no run uses the sign-off\'s language, epic and roadmap stage', async () => {
-  const app = await documents();
+  const app = await documents('pt-BR', { listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo', manifest: { language: 'en' } }] });
   await press(app, cardOf(app, PLANNED).primary);
   await app.settle(20);
   const signoff = fragment(pageHtml(app), 'data-testid="signoff-preview"');
   assert.notEqual(signoff, '', 'no plan sign-off (signoff-preview) in the editor');
-  assert.equal(signoff.includes('data-docs-signoff-lang="en"'), true, 'no English choice in the sign-off');
+  assert.doesNotMatch(signoff, /data-docs-signoff-lang/);
   assert.equal(signoff.includes('data-docs-signoff-stage='), false, 'a roadmap stage choice in the sign-off'); // #566: no stage choice, the stage is 'none' by default
-  await app.click('#docs-editor', { dataset: { docsSignoffLang: 'en' } });
-  await app.settle(10);
   const sent = await createIssues(app);
   assert.notEqual(sent, '', 'Create the issues sent nothing');
   assert.match(sent, /"en"|issues_language: en|\bEnglish\b/, `the language chosen (en) is not in the request: ${sent}`);

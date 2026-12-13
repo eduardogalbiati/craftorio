@@ -38,7 +38,7 @@
       const src = sourceSections(o);
       const counts = root.DocsReview.counts(root.DocsReview.group(openNotes(o), src, o.doc));
       const out = {};
-      list.forEach((s, k) => { if (counts[src[k]?.id]) out[s.id] = counts[src[k].id]; });
+      list.forEach((s) => { if (counts[src[s.index]?.id]) out[s.id] = counts[src[s.index].id]; });
       return out;
     }
 
@@ -63,7 +63,7 @@
       const shown = ctx.sectionsOf(o);
       const place = (id) => {
         const k = src.findIndex((s) => s.id === id);
-        return k < 0 ? { id: root.DocsReview.GENERAL, title: t('docs.notes_general') } : { id, title: shown[k]?.title || src[k].title || t('docs.section_intro') };
+        return k < 0 ? { id: root.DocsReview.GENERAL, title: t('docs.notes_general') } : { id, title: shown.find((s) => s.index === k)?.title || src[k].title || t('docs.section_intro') };
       };
       const mine = (o.notes || []).map((note, index) => {
         const at = place(root.DocsReview.placeOf(note, src, o.doc));
@@ -133,7 +133,8 @@
     function shownNotes(o) {
       if (o.source || o.tab === 'diff') return [];
       if (o.tab === 'preview') return openNotes(o);
-      const i = ctx.sectionAt(o, ctx.sectionsOf(o));
+      const shown = ctx.sectionsOf(o);
+      const i = shown[ctx.sectionAt(o, shown)]?.index;
       const src = sourceSections(o);
       return src[i] ? root.DocsReview.group(openNotes(o), src, o.doc)[src[i].id] || [] : [];
     }
@@ -286,6 +287,9 @@
       stopEditing();
       n.queued = true;
       o.selection = selection(o, n);
+      const section = sourceSections(o).find((s) => s.start <= Number(o.selection?.src.split('-')[0]) && s.end >= Number(o.selection?.src.split('-')[0]));
+      const shown = section && ctx.sectionsOf(o).find((s) => s.index === section.index);
+      if (o.lang === 'pt' && shown && o.selection) o.selection.title = shown.title;
       o.editing = { note: n, selection: o.selection };
       ctx.setDrawer(true); // #325 the text box is in the drawer, closed by default
       if (docs.chat?.input) { docs.chat.input.value = n.text; docs.chat.input.focus?.(); }
@@ -372,6 +376,7 @@
     return {
       answered,
       applyAll,
+      entriesOf,
       bySection,
       handBack,
       markReader,

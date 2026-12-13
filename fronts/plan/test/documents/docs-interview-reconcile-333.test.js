@@ -14,10 +14,10 @@ const QUESTIONS = [
   { id: 'where', q: 'Onde?', options: [{ id: 'a', label: 'Aqui', recommended: true }, { id: 'b', label: 'Ali' }] },
 ];
 
-function page(api) {
+function page(api, localStorage) {
   const box = { hidden: true, innerHTML: '', dataset: {}, addEventListener() {}, classList: { toggle() {} } };
   const sandbox = {
-    structuredClone, console,
+    structuredClone, console, localStorage,
     esc: (s) => String(s),
     t: (k, p) => (p ? `${k} ${JSON.stringify(p)}` : k),
     api,
@@ -87,6 +87,31 @@ test('#333 reopened after the correction was rewritten while left: the new under
   await tick();
   assert.equal(again.interview.s.phase, 'understanding');
   assert.equal(again.interview.s.understanding, 'U2');
+  const m = page({});
+  const card = m.boxHtml(again.interview.s);
+  assert.match(card, /docs-interview-confirm/);
+  assert.match(card, /docs-interview-adjust/);
+  assert.match(card, /docs.intent_up_next .*"count":2/);
+  assert.doesNotMatch(card, /docs-interview-draft/);
+  assert.match(m.boxHtml(null), /docs.intent_preparing/);
+  assert.doesNotMatch(m.boxHtml(null), /docs-interview-draft/);
+  const first = m.confirm(again.interview.s);
+  const firstHtml = m.boxHtml(first);
+  assert.match(firstHtml, /docs-interview-option/);
+  assert.match(firstHtml, /data-recommended="true"/);
+  assert.doesNotMatch(firstHtml, /docs-interview-draft-line/);
+  const second = m.proceed(m.answer(first, 'a'));
+  const secondHtml = m.boxHtml(second);
+  assert.match(secondHtml, /docs-intent-question/);
+  assert.match(secondHtml, /docs.intent_question_number .*"num":2/);
+  assert.doesNotMatch(secondHtml, /docs-interview-draft/);
+  assert.match(secondHtml, /data-answered="true"/);
+  const writing = m.boxHtml(m.finish(second));
+  assert.match(writing, /docs.intent_writing/);
+  assert.doesNotMatch(writing, /docs-interview-draft|docs.interview_stop_and_back|docs-interview-idea/);
+  const ready = m.boxHtml(m.ready(m.finish(second)));
+  assert.match(ready, /<details class="docs-question-idea">/);
+  assert.match(ready, /data-tag="answered"/);
 });
 
 test('#333 reopened after the run ended while left: the interview is gone', async () => {
@@ -117,6 +142,34 @@ test('#333 reopened with new answers waiting and the edit gate waiting: they are
   assert.equal(again.problems.length, 1);
   assert.deepEqual(Array.from(again.messages, (x) => `${x.role}:${x.text}`),['user:1. A', 'agent:Feito.']);
   assert.equal(again.interview.s.phase, 'ready');
+});
+
+test('#333 a reload restores answers and position only for the same pending interview', async () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => store.get(k),
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  async function loadGate(id) {
+    const o = doc();
+    const m = page({ runEvents: async () => [
+      { type: 'step.finished', step_id: 'interview', output: { understanding: 'U1', questions: QUESTIONS } },
+    ] }, storage);
+    const c = m.controller({ docs: { open: o, projectId: 'p' }, renderGate() {}, error() {} });
+    c.event(o, { type: 'approval.requested', step_id: 'interview_answers', approval_id: id });
+    await tick();
+    return { o, m, c };
+  }
+  const { o, m, c } = await loadGate('a1');
+  o.interview.s = m.answer(m.confirm(o.interview.s), 'a');
+  c.click(() => ({ dataset: { docsInterviewNext: 'answer-next' } }));
+  const restored = await loadGate('a1');
+  assert.equal(restored.o.interview.s.index, 1);
+  assert.equal(restored.o.interview.s.answers.pain, 'a');
+  assert.equal((await loadGate('a2')).o.interview.s.phase, 'understanding');
+  c.event(o, { type: 'approval.resolved', approval_id: 'a1' });
+  assert.equal(store.size, 0);
 });
 
 test('#333 the document never left: the run log is not read again', async () => {

@@ -51,7 +51,18 @@
     const kept = new Map();
     const keyOf = (/** @type {any} */ o) => `${o.item}/${o.doc}/${o.runId || ''}`;
     const textOf = (/** @type {any} */ o, /** @type {any} */ sel) => String((sel?.file === o.data?.translation?.file ? o.data?.translation : o.data?.source)?.markdown || '');
-    const payloadOf = (/** @type {any} */ o, /** @type {any} */ selection) => g.DocModel.selectionPayload({ selection, source: o.data.source, translation: o.data.translation });
+    /** @param {any} o @param {any} selection */
+    function payloadOf(o, selection) {
+      const { source, translation } = o.data;
+      const payload = g.DocModel.selectionPayload({ selection, source, translation });
+      if (!selection.entire) return payload;
+      // Never silently rebase an entire section onto a different heading.
+      const shown = translation && selection.file === translation.file ? translation : source;
+      const section = g.DocsSections.split(shown.markdown).find((s) => s.id === selection.entire);
+      const target = section && g.DocsSections.split(source.markdown)[section.index];
+      if (!target || section.text !== selection.text || target.start !== payload.lines.start) throw new Error(t('docs.read_changed'));
+      return { ...payload, lines: { start: target.start, end: target.end }, passage: target.text, context: { before: '', after: '' } };
+    }
 
     // the writer waits for a request: its edit gate, no turn in flight, nobody reading; not on the read-only original (#332)
     /** @param {any} o */
@@ -73,6 +84,16 @@
     /** @param {any} o @param {string} [error] */
     const showMessages = (o, error = '') => { if (shown(o)) docs.chat?.update?.({ messages: o.messages, error }); };
 
+    // Clarification never applies a patch, even if the writer returns replacement text.
+    /** @param {any} o @param {any} turn */
+    function explain(o, turn) {
+      const reply = turn?.output?.reply || turn?.text;
+      if (!reply) throw new Error(t('docs.the_writer_gave_no_text'));
+      o.messages = [...o.messages, { role: 'agent', text: reply, ts: new Date().toISOString() }];
+      showMessages(o);
+      return { messages: o.messages };
+    }
+
     /** @param {any} o @param {{ text: string, said?: string, selection: any, attachments?: any[], reviewed?: boolean }} req @returns {Promise<Sent>} */
     async function send(o, { text, said = text, selection, attachments = [], reviewed = false }) {
       if (!o?.gate?.edit || !o.runId) return refused(t('docs.the_writer_is_not_waiting'));
@@ -80,7 +101,11 @@
       const message = { role: 'user', text: said, ts: new Date().toISOString() };
       try {
         const payload = payloadOf(o, selection);
-        const prompt = [
+        const prompt = selection.help ? [
+          'Explain the decision and its options in the language of the user. Do not choose, edit, or apply anything. Put your answer only in reply. Leave the source and translation unchanged.',
+          JSON.stringify(selection.help),
+          text,
+        ].join('\n') : [
           `Request: ${text}`,
           `Selection (${payload.anchor}, lines ${payload.lines.start}-${payload.lines.end} of ${payload.file}):`,
           JSON.stringify(payload),
@@ -93,10 +118,11 @@
         const images = await savedImages(attachments);
         const turn = await api.requestEdit(o.runId, o.gate.approval_id, prompt, images.length ? images : undefined);
         const out = turn?.output || {};
+        if (selection.help) return explain(o, turn);
         if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));
-        const tr = o.data.translation ? g.DocModel.alignedLines(o.data.source.markdown, o.data.translation.markdown, payload.lines) : null;
+        const tr = selection.entire && o.data.translation ? g.DocsSections.split(o.data.translation.markdown)[g.DocsSections.split(o.data.source.markdown).findIndex((s) => s.start === payload.lines.start)] : o.data.translation ? g.DocModel.alignedLines(o.data.source.markdown, o.data.translation.markdown, payload.lines) : null;
         const done = await api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: payload.lines, text: out.source_text },
-          tr && typeof out.translation_text === 'string' ? { lines: tr, text: out.translation_text } : null, o.runId);
+          tr && typeof out.translation_text === 'string' ? { lines: { start: tr.start, end: tr.end }, text: out.translation_text } : null, o.runId);
         g.DocsActions?.published?.(done?.publish); // #652 the request published: what arrived, a conflict
         // a failed mark only leaves the change to review, as any other
         if (reviewed && done.commit) await Promise.resolve(api.markDocReviewed(o.runId, done.commit)).catch(() => {});
@@ -212,6 +238,7 @@
       const o = docs.open;
       if (!canAsk(o)) return refused(t('docs.the_writer_is_not_waiting'));
       const { selection } = o;
+      if (selection?.help && !o.runId) { o.selection = null; return refused(t('docs.the_writer_is_not_waiting')); }
       if (!selection) return refused(t('docs.select_a_passage_first'));
       if (!String(text || '').trim()) return refused(t('docs.queue_needs_text')); // the chat keeps the images
       const editing = o.editing?.selection === selection ? o.editing : null;

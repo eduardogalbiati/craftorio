@@ -1,3 +1,4 @@
+const { readSections } = require('./reading-steps.js');
 // #568 Documents: approving starts the next document, and the plan goes to the Roadmap in one step
 // (fronts/plan/views/docs/docs.js, docs-primary.js, docs-signoff.js, docs-new-item.js, docs-list.js; proposal
 // craftorio-docs assets/issues/documents-simple-flow/proposta.md and its mockup.html; #566 and #567 built the one main
@@ -18,7 +19,7 @@
 // 7. Home (a write-doc run's row) and the item cards open the editor at the same step, with the same main button;
 // 8. no coloured border on one side of notes, cards or messages (here: a stripe drawn as a narrow ::before/::after bar;
 //    border-left and one-sided shadows are already refused by docs-words-566 and renderer-docs-note-answers-567);
-// 9. both languages: the new labels in pt-BR, with no English word left ("Escrever a intenção", not "o intent").
+// 9. both languages: the new labels in pt-BR, with the stage name in English.
 // Acceptance tests written before the code: the real page in the renderer harness
 // (packages/ui-kit/test/renderer-app-harness.js) with a fake window.api, read through the editor's markup only
 // (the helpers as renderer-docs-simple-flow-566.test.js). A "main button" is a <button> of the editor whose class has
@@ -198,7 +199,10 @@ const approveOnly = (app, re = APPROVE_ONLY_EN) => buttons(app).find((b) => re.t
 async function clickMain(app, label) {
   const main = buttons(app).filter((b) => b.primary);
   assert.deepEqual(main.map((b) => b.text), [label]);
-  await clickButton(app, main[0]);
+  if (/^Approve the (intention|spec) and write/.test(label)) {
+    await readSections(app);
+    await require('./reading-steps.js').pressReading(app, 'approve');
+  } else await clickButton(app, main[0]);
 }
 
 // ---- 1. approve and go on ------------------------------------------------------------------------------------
@@ -228,6 +232,11 @@ test('#568 "Approve the intention and write the spec" on an intent no run is wri
 test('#568 the editor\'s ⋯ menu offers "Approve the intention without writing the spec now" on a ready intention', async () => {
   const app = await editorApp();
   await open(app, 'intent', [review([]), EDIT_GATE]);
+  await readSections(app);
+  await require('./reading-steps.js').pressReading(app, 'revisit');
+  await require('./reading-steps.js').pressReading(app, 'finish');
+  assert.match(app.el('#docs-read-finish').innerHTML, /data-docs-read="approve"/);
+  assert.equal(app.callsTo('acceptDoc').length, 0);
   await openMore(app);
   const offered = approveOnly(app);
   assert.deepEqual(offered ? { text: offered.text, primary: offered.primary } : `missing: ${quietButtons(app).join(' | ')}`,
@@ -238,6 +247,7 @@ test('#568 "Approve … without writing … now" approves the intention (docs:ac
   const app = await editorApp();
   await open(app, 'intent', [review([]), EDIT_GATE]);
   stubConfirm(app, true);
+  await readSections(app);
   await openMore(app);
   await clickButton(app, approveOnly(app));
   await follow(app, [runEnded('success')]);
@@ -252,6 +262,7 @@ test('#568 "Approve … without writing … now" on a spec no run is writing app
   const app = await editorApp({ doc: 'spec' });
   await open(app, 'spec');
   stubConfirm(app, true);
+  await readSections(app);
   await openMore(app);
   await clickButton(app, approveOnly(app));
   assert.deepEqual({ accepted: app.callsTo('acceptDoc').map(([, item, d]) => `${item}/${d}`), started: app.callsTo('startRun').length }, { accepted: [`${ITEM}/spec`], started: 0 });
@@ -416,33 +427,13 @@ test('#568 the New item composer starts with the interview by default: the write
   assert.equal(req.inputs?.interview, true, `the writer's inputs: ${JSON.stringify(req.inputs)}`);
 });
 
-test('#568 the New item composer shows "Start with an interview" (chosen) and "Write directly" open, no "More options"', async () => {
-  const app = await composer();
-  const html = composerHtml(app);
-  assert.deepEqual({
-    choices: howChoices(html),
-    interviewShown: !concealed(html, 'data-testid="docs-new-how-interview"'),
-    directShown: !concealed(html, 'data-testid="docs-new-how-direct"'),
-    more: /\bMore options\b/.test(text(html)),
-  }, { choices: [['interview', 'true'], ['direct', 'false']], interviewShown: true, directShown: true, more: false }, `the composer: ${text(html).slice(0, 400)}`);
-});
-
-test('#568 "Write directly" picked in the composer: the writer is asked for no interview', async () => {
-  const app = await composer();
-  await type(app, 'docs-new-idea', IDEA);
-  await press(app, '[data-docs-how="direct"]', { dataset: { docsHow: 'direct' } });
-  await press(app, '#docs-new-start', { dataset: { testid: 'docs-new-start' } });
-  const [req] = app.callsTo('startRun').map(([r]) => r);
-  assert.notEqual(req, undefined, 'the composer started no writer');
-  assert.equal(req.inputs?.interview === true, false, `the writer was asked for an interview: ${JSON.stringify(req.inputs)}`);
-});
-
-test('#568 in pt-BR the composer\'s main action is "Escrever a intenção", its choices open with no "Mais opções"', async () => {
-  const app = await composer('pt-BR');
-  const go = String(app.el('#docs-new-start').textContent || '').trim() || text(fragment(composerHtml(app), 'data-testid="docs-new-start"'));
-  const shown = text(composerHtml(app));
-  assert.deepEqual({ go, interview: shown.includes('Começar com entrevista'), more: /\bMais opções\b/.test(shown) }, { go: 'Escrever a intenção', interview: true, more: false });
-});
+for (const [locale, label] of [['en', 'Start interview'], ['pt-BR', 'Começar entrevista']]) {
+  test('#568 only an interview is offered in ' + locale, async () => {
+    const html = composerHtml(await composer(locale));
+    assert.deepEqual(howChoices(html), []);
+    assert.ok(text(html).includes(label));
+  });
+}
 
 // ---- 5. coming back: the same state, the same main button -----------------------------------------------------
 // the intention waiting at its run's edit gate, reviewed with `notes`: the run, its gate and the recorded verdict as
@@ -795,6 +786,7 @@ test('#568 no note, card or message of the docs styles draws a coloured bar on i
 test('#568 in pt-BR the ⋯ menu\'s approve without writing reads "Aprovar a intenção sem escrever a spec agora"', async () => {
   const app = await editorApp({ lang: 'pt-BR' });
   await open(app, 'intent', [review([]), EDIT_GATE]);
+  await readSections(app);
   await openMore(app);
   const offered = approveOnly(app, APPROVE_ONLY_PT);
   assert.equal(offered?.text || `missing: ${quietButtons(app).join(' | ')}`, 'Aprovar a intenção sem escrever a spec agora');

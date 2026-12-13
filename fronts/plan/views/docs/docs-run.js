@@ -247,10 +247,39 @@
     // the band's markup and the bar's hint of the moment now ('' / '' without one)
     /** @param {any} o */
     function html(o) {
+      const next = o?.handoff || o?.writeNext;
+      if (next && !o.gate && g.DocsInterview?.waitingHtml) return { band: g.DocsInterview.waitingHtml('', false, next), clock: '', hint: '' };
+      const closing = closingPlan(o);
+      if (closing) return { band: closing, clock: '', hint: '' };
       const m = momentOf(o);
       shownId = m ? m.id : null;
       const args = { moment: m, usualMs: m && o.pastRuns ? usual(o.pastRuns, m.id) : null, doc: o?.doc };
-      return { band: bandHtml(args), hint: hintText(args) };
+      const preparing = ['intent', 'spec', 'plan'].includes(o?.doc) && !o.gate && !o.interview;
+      const clock = m ? momentHtml({ ...args, usualMs: args.usualMs ?? TYPICAL_MS[m.id] }) : '';
+      let band = bandHtml(args);
+      const interim = preparing && !m && betweenSteps(o);
+      if (interim && g.DocsInterview?.waitingHtml) band = g.DocsInterview.waitingHtml('', interim.reading, o.doc);
+      if (preparing && m?.id === 'reading' && g.DocsInterview?.waitingHtml) band = g.DocsInterview.waitingHtml(clock, true, o.doc);
+      if (preparing && m?.id === 'first-draft' && g.DocsInterview?.writingHtml) band = g.DocsInterview.writingHtml(null, { doc: o.doc }, clock);
+      return { band, clock, hint: hintText(args) };
+    }
+    function closingPlan(o) {
+      if (o?.doc !== 'plan' || !o.noIssueStep || o.gate || !g.DocsInterview?.planSavingHtml) return '';
+      const end = o.events?.findLast((/** @type {any} */ ev) => ENDED.has(ev.type));
+      if (end) return '';
+      const decision = o.events?.findLast((/** @type {any} */ ev) => ev.type === 'approval.resolved');
+      return o.runId && decision && isAccept(decision) ? g.DocsInterview.planSavingHtml() : '';
+    }
+    function betweenSteps(o) {
+      if (!o.runId && !o.creating) return null;
+      const last = o.events?.findLast((/** @type {any} */ ev) => ev.type?.startsWith('step.') || ev.type?.startsWith('approval.') || ENDED.has(ev.type));
+      if (o.doc !== 'intent' && (o.creating || o.awaitingDraft) && !o.events?.some((/** @type {any} */ e) =>
+        ENDED.has(e.type) || e.type === 'approval.requested' || e.type === 'step.failed' || e.error ||
+        e.step_id === 'review' || (e.step_id === 'draft' && e.type === 'step.finished'))) return { reading: true };
+      if ((!last && (o.creating || o.awaitingDraft)) || (last?.type === 'step.finished' && !last.error && STEP_MOMENTS[last.step_id] === 'reading')) {
+        return { reading: !!last || o.doc === 'intent' };
+      }
+      return null;
     }
     function stop() { if (timer) clearInterval(timer); timer = null; }
     // after an event or a load: a new moment redraws the bar, the clock runs while there is one
@@ -278,6 +307,11 @@
         const recorded = (await api.runEvents?.(o.runId).catch(() => [])) || [];
         const seen = new Set(recorded.map((/** @type {any} */ e) => e.seq).filter((/** @type {any} */ s) => s != null));
         o.events = [...recorded, ...(o.events || []).filter((/** @type {any} */ e) => e.seq == null || !seen.has(e.seq))];
+        // Reopening mid-interview can miss its start before there is a gate to restore.
+        if (ctx.docs.open === o && o.doc === 'intent' && !o.interview && !o.gate && ctx.onPreparing) {
+          const last = [...o.events].reverse().find((e) => RUN_ENDED.includes(e.type) || e.type?.startsWith('step.'));
+          if (last?.type === 'step.started' && last.step_id === 'interview') ctx.onPreparing(o, last);
+        }
       }
       if (!o.pastRuns) {
         /** @type {any[][]} */
@@ -296,7 +330,25 @@
       }
       if (ctx.docs.open === o) { shownId = '?'; sync(); } // drawn again with the usual durations
     }
-    return { html, load, moment: momentOf, push, stop, sync };
+    // Keep the avatar and progress animation mounted across successive writer events.
+    function paint(el, band) {
+      el.hidden = !band;
+      const current = el.querySelector?.('.docs-interview-writing');
+      if (!current || !band.includes('docs-interview-writing') || !el.ownerDocument) {
+        el.innerHTML = band;
+        return;
+      }
+      const next = el.ownerDocument.createElement('template');
+      next.innerHTML = band;
+      for (const selector of ['h2', 'p', '.docs-intent-clock']) {
+        const field = current.querySelector(selector);
+        const value = next.content.querySelector(selector);
+        if (!field || !value || field.innerHTML === value.innerHTML) continue;
+        if (selector === '.docs-intent-clock' && !value.innerHTML) continue;
+        field.innerHTML = value.innerHTML;
+      }
+    }
+    return { html, load, moment: momentOf, paint, push, stop, sync };
   }
 
   g.DocsRun = { ...pure, bandHtml, create, hintText, momentHtml };

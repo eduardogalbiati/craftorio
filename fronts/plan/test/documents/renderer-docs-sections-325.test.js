@@ -304,6 +304,12 @@ test('#325 the section list has one item per ## section, in order, each with a r
   assert.deepEqual(list.map((i) => i.id), SECTIONS);
   for (const i of list) assert.equal(i.state === '' || STATES.includes(i.state), true, `${i.id} has the state "${i.state}"`);
   assert.equal(list.find((i) => i.id === 'open-questions')?.state, 'decisions');
+  for (const [body, count] of [['Não há decisões em aberto.', 2], ['No open questions.', 2], ['Who owns the task?', 3]]) {
+    const markdown = SPEC_MD.split('## Open questions')[0] + '## Open questions\n\n' + body;
+    const draft = await editorApp({ api: { readDoc: async () => ({ item: ITEM, doc: 'spec', status: 'draft', source: { file: 'spec.md', markdown } }) } });
+    await openSpec(draft);
+    assert.equal(items(draft).length, count, body);
+  }
   assert.deepEqual(list.map((i) => i.text.includes({ requirements: 'Requirements', design: 'Design', 'open-questions': 'Open questions' }[i.id])), [true, true, true]);
 });
 
@@ -335,16 +341,22 @@ test('#325 a click on a section item shows that section in the pane and marks it
   assert.deepEqual(shown(app), ['open-questions']);
 });
 
-test('#325 previous / next links walk the sections; none before the first, none after the last', async () => {
-  const app = await editorApp();
+test('#325 marking a section advances, the section list returns, and sidebar jumps never count as read', async () => {
+  const markdown = SPEC_MD.split('## Open questions')[0] + '## Areas of concern\n\nWatch storage.\n\n## Open questions\n\nA entrevista resolveu todas as perguntas em aberto.';
+  const app = await editorApp({ api: { readDoc: async () => ({ item: ITEM, doc: 'spec', status: 'draft', source: { file: 'spec.md', markdown } }) } });
   await openSpec(app);
-  assert.deepEqual([linkTarget(app, 'prev'), linkTarget(app, 'next')], [null, 'design']);
-  await clickSection(app, linkTarget(app, 'next'), 'docs-section-next', ['#docs-section-pane', '#docs-editor']);
+  const { pressReading } = require('./reading-steps.js');
+  app.run('window.matchMedia = () => ({ matches: true })');
+  assert.equal(app.el('#docs-section-nav').innerHTML.includes('data-docs-read="previous"'), false);
+  await pressReading(app, 'mark');
   assert.deepEqual([currentIds(app), shown(app)], [['design'], ['design']]);
-  await clickSection(app, 'open-questions', 'docs-section-next', ['#docs-section-pane', '#docs-editor']);
-  assert.deepEqual([linkTarget(app, 'prev'), linkTarget(app, 'next')], ['design', null]);
-  await clickSection(app, linkTarget(app, 'prev'), 'docs-section-prev', ['#docs-section-pane', '#docs-editor']);
+  assert.doesNotMatch(app.el('#docs-section-nav').innerHTML, /data-docs-read="previous"/);
+  await clickSection(app, 'requirements', 'docs-section-item', ['#docs-section-list', '#docs-editor']);
+  assert.deepEqual(currentIds(app), ['requirements']);
+  await clickSection(app, 'areas-of-concern', 'docs-section-item', ['#docs-section-list', '#docs-editor']);
+  await pressReading(app, 'mark');
   assert.deepEqual(currentIds(app), ['design']);
+  assert.equal(app.callsTo('acceptDoc').length, 0);
 });
 
 // ---- one next step ----------------------------------------------------------------------------------

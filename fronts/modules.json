@@ -1429,6 +1429,7 @@
         "applyDocRequest",
         "choosePlanSignoff",
         "clipboardSaveImage",
+        "createBacklogIssue",
         "createProject",
         "getBacklog",
         "getRoadmap",

@@ -1,3 +1,4 @@
+const { readSections } = require('./reading-steps.js');
 // #329 the reviewer's verdict and its notes in the Documents editor (Plan & Design › Documents,
 // fronts/plan/views/docs/docs.js with docs-review.js, DocsReview): the review score as its own element coloured by
 // quality (never amber) with a verdict in words; the open notes listed apart, pinned to the sections, each with
@@ -359,9 +360,11 @@ test('#329 at the approval gate with no open note the main button only applies t
 
 test('#329 the sign-off off while its answer is on its way has a title saying why', async () => {
   let release = () => {};
-  const app = await editorApp({ api: { acceptDoc: () => new Promise((resolve) => { release = resolve; }) } });
+  const app = await editorApp({ api: { readDoc: async () => ({ item: ITEM, doc: 'spec', status: 'draft', source: { file: 'spec.md', markdown: '## Design\nReady.' } }), acceptDoc: () => new Promise((resolve) => { release = resolve; }) } });
   await openSpec(app, [review(9.5, []), APPROVAL]);
-  const clicked = app.click('#docs-editor', { dataset: { docsGate: 'accept' } });
+  app.run('confirmDialog = async () => true');
+  await readSections(app);
+  const clicked = app.click('#docs-editor', { dataset: { docsRead: 'approve' } });
   await app.settle(10);
   const step = nextStep(app);
   release({});

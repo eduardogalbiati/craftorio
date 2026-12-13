@@ -225,11 +225,11 @@ test('#328 in the page the module is window.DocsWriter with the pure functions a
   assert.deepEqual(names.filter((k) => typeof api[k] !== 'function'), []);
 });
 
-test('#328 headerHtml: "Pedir uma mudança" · the selection · Fila · the close × last, with the tooltip "Fechar (Esc)"', () => {
+test('#328 headerHtml: "Escritor" · the selection · Fila · the close × last, with the tooltip "Fechar (Esc)"', () => {
   const { api } = page('pt-BR');
   const html = String(api.headerHtml({ request: { section: 'Requisitos', passage: 'A tela lista os itens' }, queueCount: 2, queueOpen: false }));
   const text = textOf(html);
-  const order = ['Pedir uma mudança', 'Requisitos', 'A tela lista os itens'].map((w) => text.indexOf(w));
+  const order = ['Escritor', 'Requisitos', 'A tela lista os itens'].map((w) => text.indexOf(w));
   assert.deepEqual(order.map((i) => i >= 0), [true, true, true], text);
   assert.deepEqual([...order].sort((a, b) => a - b), order, `title, then the section, then the passage: ${text}`);
   const list = buttons(html);
