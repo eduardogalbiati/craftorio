@@ -19,7 +19,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Artifacts screen): its Produced / Show all switch, its chips, its categories and its items
 const artifacts = (page) => page.getByTestId('artifact-list').filter({ visible: true }).first();
 // one screenshot of the listing (a pair or a single image), by its caption
-const shot = (page, caption) => artifacts(page).getByTestId('artifact-shot').filter({ hasText: caption }).first();
+const shot = (page, caption) => page.locator('#run-delivery-gallery').getByTestId('artifact-shot').filter({ hasText: caption }).first();
 // a shot's thumbnails: each opens the image viewer (ImageViewer.THUMB: role button)
 const thumbs = (page, caption) => shot(page, caption).getByRole('button');
 const viewer = (page) => page.getByTestId('image-viewer');
@@ -105,7 +105,9 @@ Then('the artifacts do not list {string}', async ({ e2e }, name) => {
 const chip = (page, name) => artifacts(page).getByRole('group', { name: /^Filter by (category|kind)$/ }).getByRole('button', { name, exact: true });
 
 When('I filter the artifacts by {string}', async ({ e2e }, name) => {
-  await chip(e2e.window, name).click();
+  const deliveryFilter = e2e.window.locator('#tab-artifacts .rd-tools select');
+  if (await deliveryFilter.isVisible()) await deliveryFilter.selectOption({ label: name });
+  else await chip(e2e.window, name).click();
 });
 
 Then('the artifact filter {string} is on', async ({ e2e }, name) => {

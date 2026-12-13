@@ -968,7 +968,7 @@ registerView({
           <section class="panel detail-panel">
             <div id="run-activity" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-activity" data-testid="run-activity"></div>
             ${runEventsMarkup()}
-            <div id="tab-artifacts" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-artifacts"><div id="run-deliveries"></div><div id="run-artifact-files"></div></div>
+            <div id="tab-artifacts" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-artifacts"><div id="run-deliveries"></div><div id="run-delivery-gallery"></div><div id="run-artifact-files"></div></div>
           </section>
         </div>
         ${runSessionDialog()}

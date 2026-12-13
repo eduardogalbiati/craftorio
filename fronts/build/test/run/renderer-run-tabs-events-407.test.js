@@ -1,8 +1,8 @@
 // #407 acceptance tests (written before the code): the Run screen (fronts/build/views/run/run.js,
 // run-header.js) with ONE tab row, a way back to the Runs list, the Events as a table, and the
 // "Saved to issue" date in the interface language.
-// - One tab row: a single role="tablist" on the Run screen whose tabs read Overview, Activity, Artifacts,
-//   Events, 3D; every role="tab" has aria-controls naming an element with
+// - One tab row: a single role="tablist" on the Run screen whose tabs read Overview, Activity, Deliveries and comparison,
+//   Diagnostics, 3D; every role="tab" has aria-controls naming an element with
 //   role="tabpanel"; a run still opens on Overview (the only selected tab, its panel shown).
 // - Way back: a breadcrumb "Runs › …" in the header; its "Runs" opens the Runs list
 //   (Workflows › Runs: state.view 'workflows', state.workflowsTab 'runs').
@@ -21,7 +21,7 @@
 //   [data-testid="run-events-chip"]  each type filter chip (a button), text "Steps" / "Sessions" / "Logs" / "Actions" (a count may follow)
 //   [data-testid="run-events-search"] the events' search box (an <input>; filters on `input`)
 //   [data-testid="run-events-count"] the "showing N of M" text
-// The events' panel is the element the Events tab's aria-controls names. Assumptions: "Saved to
+// The events' panel is the element the Diagnostics tab's aria-controls names. Assumptions: "Saved to
 // issue" reads run.issueSaves (as engine runs:readRun returns it), seeded here on the opened run;
 // a row's "View JSON" button reads "View JSON" in English. pt-BR is applied the way Settings does
 // (InterfaceLanguage.apply) once the run is open.
@@ -96,16 +96,16 @@ function isHidden(el) {
   return false;
 }
 
-/** Clicks the Events tab and returns the panel its aria-controls names. */
+/** Clicks the Diagnostics tab and returns the panel its aria-controls names. */
 async function openEvents(page) {
-  const tab = tabNamed(page, /^events\b/i);
-  assert.equal(tab === null, false, 'the Run screen has an Events tab');
+  const tab = tabNamed(page, /^diagnostics\b/i);
+  assert.equal(tab === null, false, 'the Run screen has an Diagnostics tab');
   tab.click();
   await settle(10);
   const id = tab.getAttribute('aria-controls');
-  assert.equal(typeof id === 'string' && id.length > 0, true, 'the Events tab has aria-controls');
+  assert.equal(typeof id === 'string' && id.length > 0, true, 'the Diagnostics tab has aria-controls');
   const panel = page.document.getElementById(id);
-  assert.equal(panel === null, false, `#${id} (the Events tab's panel) exists`);
+  assert.equal(panel === null, false, `#${id} (the Diagnostics tab's panel) exists`);
   return panel;
 }
 
@@ -116,11 +116,11 @@ const countText = (panel) => flat(panel.querySelector('[data-testid="run-events-
 
 // ---- one tab row ------------------------------------------------------------------------------------
 
-test('#407 one tab row: the Run screen has exactly one role="tablist", with Overview, Activity, Artifacts, Events and 3D', { timeout: 60000 }, async () => {
+test('#407 one tab row: the Run screen has exactly one role="tablist", with Overview, Activity, Deliveries and comparison, Events and 3D', { timeout: 60000 }, async () => {
   const page = await openRun('en');
   assert.equal(tablists(page).length, 1, 'one tablist on the Run screen');
   const names = tablists(page)[0].querySelectorAll('[role="tab"]').map((t) => flat(t).toLowerCase());
-  for (const want of ['overview', 'activity', 'artifacts', 'events', '3d']) {
+  for (const want of ['overview', 'activity', 'deliveries and comparison', 'diagnostics', '3d']) {
     assert.equal(names.some((n) => n === want || n.startsWith(`${want} `)), true, `a tab reads "${want}" (tabs: ${names.join(' | ')})`);
   }
 });
@@ -244,23 +244,23 @@ test('#407 pt-BR: the "Saved to issue" date follows the interface language (dd/m
   assert.doesNotMatch(text, /\b3\/4\/2026\b|\b[AP]M\b/, text);
 });
 
-test('#407 pt-BR: the single tab row has five tabs, none of them in English (Overview, Activity, Artifacts, Events)', { timeout: 60000 }, async () => {
+test('#407 pt-BR: the single tab row has five tabs, none of them in English (Overview, Activity, Deliveries and comparison, Events)', { timeout: 60000 }, async () => {
   const page = await openRun('pt-BR');
   assert.equal(tablists(page).length, 1, 'one tablist on the Run screen');
   const names = tablists(page)[0].querySelectorAll('[role="tab"]').map((t) => flat(t).replace(/\s*\d+$/, ''));
   assert.equal(names.length, 5, names.join(' | '));
   assert.equal(names[1], 'Atividade');
-  assert.deepEqual(names.filter((n) => /^(overview|activity|artifacts|sessions|events)$/i.test(n)), []);
+  assert.deepEqual(names.filter((n) => /^(overview|activity|deliveries and comparison|diagnostics|artifacts|sessions|events)$/i.test(n)), []);
 });
 
 test('#407 pt-BR: the events\' chips are translated (not Steps, Sessions, Actions)', { timeout: 60000 }, async () => {
   const page = await openRun('pt-BR');
-  const tab = tabs(page).find((t) => /^eventos\b/i.test(flat(t))) || null;
-  assert.equal(tab === null, false, `an "Eventos" tab (tabs: ${tabs(page).map((t) => flat(t)).join(' | ')})`);
+  const tab = tabs(page).find((t) => /^diagnóstico\b/i.test(flat(t))) || null;
+  assert.equal(tab === null, false, `an "Diagnóstico" tab (tabs: ${tabs(page).map((t) => flat(t)).join(' | ')})`);
   tab.click();
   await settle(10);
   const panel = panelOf(page, tab);
-  assert.equal(panel === null, false, 'the Eventos tab names its panel (aria-controls)');
+  assert.equal(panel === null, false, 'the Diagnóstico tab names its panel (aria-controls)');
   const chips = panel.querySelectorAll('[data-testid="run-events-chip"]').map((c) => flat(c).replace(/\s*\d+$/, ''));
   assert.equal(chips.length >= 4, true, `four chips or more (found: ${chips.join(' | ')})`);
   assert.deepEqual(chips.filter((c) => /^(steps|sessions|actions)$/i.test(c)), []);
@@ -280,7 +280,7 @@ async function openOther(page, id) {
   assert.equal(page.run('state.view'), 'run', 'the Run screen shows the other run');
 }
 
-test('#407 events: two runs with the same number of events, the Events tab shows the rows of the run on screen', { timeout: 60000 }, async () => {
+test('#407 events: two runs with the same number of events, the Diagnostics tab shows the rows of the run on screen', { timeout: 60000 }, async () => {
   const page = await openRun('en', { [OTHER_ID]: OTHER_EVENTS });
   let panel = await openEvents(page);
   assert.equal(rowsOf(panel).some((r) => /deps-407 installed/.test(flat(r))), true, 'the first run\'s log row');
@@ -330,8 +330,8 @@ test('#407 pt-BR: session.opened, session.closed, session.message_sent and sessi
   const enLabels = typeLabels(await openEvents(en));
   const pt = await openRun('pt-BR', { [OTHER_ID]: SESSION_EVENTS });
   await openOther(pt, OTHER_ID);
-  const tab = tabs(pt).find((t) => /^eventos\b/i.test(flat(t))) || null;
-  assert.equal(tab === null, false, 'an "Eventos" tab');
+  const tab = tabs(pt).find((t) => /^diagnóstico\b/i.test(flat(t))) || null;
+  assert.equal(tab === null, false, 'an "Diagnóstico" tab');
   tab.click();
   await settle(10);
   const ptLabels = typeLabels(panelOf(pt, tab));
@@ -345,7 +345,7 @@ test('#407 pt-BR: session.opened, session.closed, session.message_sent and sessi
 
 test('#407 the archived conversation and its sibling tabs stay on the same run', { timeout: 60000 }, async () => {
   const page = await openRun('en');
-  for (const name of ['activity', 'artifacts', 'events', 'activity', 'overview']) {
+  for (const name of ['activity', 'deliveries and comparison', 'diagnostics', 'activity', 'overview']) {
     const tab = tabNamed(page, new RegExp(`^${name}\\b`, 'i'));
     tab.click();
     await settle(20);
@@ -408,4 +408,23 @@ test('Overview maps machine outcomes like the run chat without interpreting agen
   visits.forEach(([step], i) => {
     assert.match(flat(panel.querySelector('[data-overview="' + i + '"]')), step === 'agent' ? /Succeeded/ : /Failed/, step);
   });
+});
+
+test('Merged PR fills one Overview receipt with its recorded details and opens Deliveries', { timeout: 60000 }, async () => {
+  const page = await openRun('en', { [RUN_ID]: [
+    EVENTS[0],
+    ev(2, 'step.finished', { step_id: 'develop', output: { files_changed: ['a.js', 'b.js'] } }),
+    ev(3, 'pr.monitor', { state: 'merged', number: 734, url: 'https://github.com/acme/app/pull/734' }),
+    ev(4, 'step.finished', { step_id: 'pr_monitor', output: { commit: 'ab34567890123456' } }),
+    ev(5, 'workflow.finished', { status: 'success' }),
+  ] });
+  const monitor = page.$('#run-pr-monitor');
+  assert.match(flat(monitor), /#734/);
+  assert.match(flat(monitor), /ab3456789/);
+  assert.ok(monitor.querySelector('[data-pr-open]'));
+  assert.ok(monitor.querySelector('.pr-open-link'));
+  assert.equal(flat(page.$('#run-overview .ro-result')), '');
+  monitor.querySelector('[data-overview="artifacts"]').click();
+  await settle(20);
+  assert.equal(page.run('state.tab'), 'artifacts');
 });

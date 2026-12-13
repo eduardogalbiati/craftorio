@@ -13,6 +13,7 @@ function deliveries(runDiff) {
   document.body.innerHTML = '<div id="run-deliveries"></div><div id="run-artifact-files"></div>';
   const opened = [], requests = [], selected = [];
   const panel = { files: [], runId: 'one', root: $('#run-artifact-files'), select: item => selected.push(item.path) };
+  window.PrCard = require('@craftorio/shared/pr-card');
   window.DiffViewerModel = require('@craftorio/ui-kit/diff-viewer-model');
   window.DiffViewer = { open: item => opened.push(item) };
   window.RunChatModel = require('../../views/runchat/run-chat-model');
@@ -96,4 +97,40 @@ test('Artifact search also finds late arrivals, opens a real path, and resets on
   render();
   await settle();
   assert.equal($('.rd-search input').value, '');
+});
+
+test('The delivery receipt uses the last developer summary and the recorded PR, issue and merged revision', async () => {
+  const { $, view, render } = deliveries(() => ({ files: [] }));
+  view.run.issues = [{ number: 17, url: 'https://example.org/a/b/issues/17' }, { number: 18, url: 'javascript:alert(0)' }];
+  view.events.push(finish('develop', { summary: 'Previous summary' }),
+    finish('develop', { summary: 'Changed <img>' }), finish('ci', { pr_url: 'https://example.org/a/b/pull/5' }),
+    finish('pr_monitor', { commit: '123456789abcdef' }));
+  render();
+  await settle();
+  const text = textOf($('.rd-heading'));
+  for (const value of ['123456789', 'PR #5', 'Issue #17', 'Issue #18', 'Changed']) assert.ok(text.includes(value), text);
+  assert.doesNotMatch(text, /Previous summary/);
+  assert.equal($('.rd-heading img'), null);
+  assert.equal($('.rd-heading').querySelectorAll('a').length, 2);
+  view.prMonitor = { url: 'https://example.org/a/b/pull/5' };
+  render();
+  assert.doesNotMatch(textOf($('.rd-heading')), /PR #5/);
+});
+
+test('Areas combine nested folders, preserve paths with the same basename and retain unknown files', async () => {
+  const paths = ['packages/engine/core/main.js', 'packages/engine/service/main.js', 'fronts/build/views/main.js',
+    'packages/ui-kit/main.js', 'scripts/main.js', 'other/main.js', 'README.md'];
+  const { $, render, opened } = deliveries(() => ({ files: paths.map(file => ({ file, added: 2, deleted: 1 })) }));
+  render();
+  await settle();
+  const details = $('.rd-files').querySelectorAll('details');
+  assert.equal(details.length, 5);
+  assert.match(textOf(details[0]), /Engine/);
+  assert.match(textOf(details[0].querySelector('.rd-count')), /\+4\s*−2/);
+  for (const path of paths) {
+    const button = $('[data-rd-file="' + path + '"]');
+    assert.ok(textOf(button).includes(path));
+    button.click();
+    assert.equal(opened.at(-1).file, path);
+  }
 });

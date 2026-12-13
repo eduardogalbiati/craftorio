@@ -32,8 +32,8 @@
     const open = card.url ? `<button type="button" class="btn sm ghost pr-open-pulls" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}">${esc(openLabel)}</button>` : '';
     const title = root.PrCard.title(card.state, { release: !!card.release });
     return `<div class="pr-monitor" data-testid="pr-monitor-card"${v.ended && v.title === title ? ' data-final-result' : ''}${item ? ` data-item="${esc(item)}"` : ''}>
-      <div class="pr-monitor-head"><b>${esc(title)}</b>${link}<span class="pr-monitor-at muted small" data-testid="pr-monitor-read-at">${esc(at)}</span>${open}</div>
-      ${body}${error}${actions}${fixHtml(card, { runId })}</div>`;
+      <div class="pr-monitor-head"><b>${esc(title)}</b>${link}${card.overview ? '<span class="ro-refs"></span>' : ''}<span class="pr-monitor-at muted small" data-testid="pr-monitor-read-at">${esc(at)}</span>${open}</div>
+      ${body}${card.overview ? '<div class="ro-receipt"></div>' : ''}${error}${actions}${fixHtml(card, { runId })}</div>`;
   }
 
   // #811: what the owner picked and wrote for the next fix, per run: the card redraws on every read, the
@@ -120,7 +120,7 @@
     const merge = v?.prMerge || null;
     box.classList.toggle('hidden', !ev);
     const fixEvents = v?.prFixes || [];
-    const key = ev ? `${ev.seq || ''}:${ev.ts || ''}:${ev.checked_at || ''}:${ev.error || ''}:${merge?.ts || ''}:${v?.run?.status || ''}:${fixEvents.length}` : '';
+    const key = ev ? [v.run?.id, ev.seq, ev.ts, ev.checked_at, ev.error, merge?.ts, v.run?.status, fixEvents.length].join(':') : '';
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     const merged = !!merge?.merged;
@@ -130,6 +130,7 @@
     const requests = root.PrCard.requests(ev?.requests);
     const fixes = fixEvents.reduce((list, f) => root.PrCard.foldFix(list, f), []);
     box.innerHTML = ev ? html({
+      overview: state === 'merged' && v.run?.status === 'success',
       url: ev.url, number: ev.number, state, release: !!ev.release, pr: ev, fork: !!ev.fork, lines: root.PrCard.lines(ev, { fork: !!ev.fork }), checkedAt: ev.checked_at, error: ev.error,
       requests, fixes, fixLimit: root.PrCard.fixLimit(fixes),
       buttons: root.PrCard.buttons(ev.merge_options, { fork: !!ev.fork, state, requests, fixes }), blocked: merged ? '' : root.PrCard.blocked(ev),

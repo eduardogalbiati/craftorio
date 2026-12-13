@@ -29,6 +29,7 @@ test('Activity retains expanded answers while live turns arrive, and inspects on
     id: 'turn:one:1', sessionId: 'one', kind: 'agent', agent: 'writer', step: 'draft', start: 10, turn: 1,
     text: '<img src=x>' + ' reply'.repeat(90), model: 'custom', handoff: 'continue here', receivedHandoff: 'start here',
     input: 0, output: 17, cacheRead: 3, cacheWrite: null, costUsd: null, status: 'done',
+    unlinkedFailures: [{ at: 13, after: 2 }],
     calls: [{ at: 11, name: '<script>', status: 'unknown' }, { at: 12, name: 'Read', status: 'failed' }],
   };
   const view = { run: { id: 'r1' }, rows: [row] };
@@ -46,6 +47,8 @@ test('Activity retains expanded answers while live turns arrive, and inspects on
   assert.match(textOf($('.ra-human')), /Continue/);
   open.click();
   assert.match(textOf($('.ra-sheet')), /No result recorded/);
+  assert.match(textOf($('.ra-sheet')), /Tool failure without a matching call/);
+  assert.match(textOf($('.ra-message')), /Tool failure without a matching call/);
   assert.match(textOf($('.ra-sheet')), /continue here/);
   assert.equal($('img'), null);
   assert.equal($('script'), null);

@@ -172,3 +172,25 @@ test('A suite waiting on memory returns to running without a second turn', () =>
   assert.equal(result[0].status, 'running');
   assert.equal(result[0].timeoutMin, 30);
 });
+
+test('A compact replay retains unlinked tool failures on their turn without guessing or exposing output', () => {
+  const [a,b] = activity([...start,
+    stream({ kind: 'tool_call', name: 'Read' }), stream({ kind: 'tool_call', name: 'Write' }),
+    stream({ kind: 'tool_result', is_error: true, output: 'private' }), answer,
+    message('message_sent', { turn: 2, ts: 2000 }), { ...stream({ kind: 'tool_call', name: 'Read' }), turn: 2 },
+  ], { past: true });
+  assert.deepEqual(a.calls.map(c => c.status), ['unknown','unknown']);
+  assert.deepEqual(a.unlinkedFailures, [{ at: 1234, after: 2 }]);
+  assert.deepEqual(b.unlinkedFailures, []);
+  assert.doesNotMatch(JSON.stringify(a), /private/);
+});
+
+test('Activity uses the shared supervisor route and delegation metadata', () => {
+  const [turn, supervisor] = activity([...start,
+    stream({ kind: 'tool_call', name: 'Agent', input: { description: 'x'.repeat(205) } }), answer,
+    { type: 'supervisor.decision', kind: 'escalation', action: 'route', route: 'accept', step_id: 'gate', ts: 2000 },
+  ]);
+  assert.deepEqual(turn.calls[0].subagent, { type: 'general-purpose', description: 'x'.repeat(200) + '…' });
+  assert.equal(supervisor.answeredGate, true);
+  assert.match(supervisor.decision, /accept/);
+});

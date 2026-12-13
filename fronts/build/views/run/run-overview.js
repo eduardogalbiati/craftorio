@@ -72,6 +72,27 @@ window.RunOverview = (() => {
       <p class="text-prose">${esc([run.workflow, when, run.id].filter(Boolean).join(' · '))}</p></details>`;
   }
 
+  // The monitor keeps the PR actions, read errors and fix history. Complete its
+  // merged receipt in place instead of showing a second success message.
+  function mergedReceipt(view, run, go) {
+    const receipt = $('#run-pr-monitor .ro-receipt');
+    if (!receipt || run.status !== 'success') return false;
+    const { issues, commit, reported } = window.RunDeliveries.facts(view);
+    const refs = issues.filter(issue => issue?.number != null).map(issue =>
+      window.RunDeliveries.ref(issue.url, t('run.delivery_issue', { number: issue.number })));
+    if (commit) refs.unshift(`<code title="${esc(String(commit))}">${esc(String(commit).slice(0, 9))}</code>`);
+    const target = $('#run-pr-monitor .ro-refs');
+    const refsHtml = refs.join(' · ');
+    if (target._html !== refsHtml) target.innerHTML = target._html = refsHtml;
+    const files = reported.length ? esc(t('run.delivery_reported')) + ' · ' + new Set(reported).size : '';
+    const details = `<span class="small muted">${files}</span>${quality(run)}${link('artifacts', t('run.overview_deliveries'))}`;
+    if (receipt._html !== details) {
+      receipt.innerHTML = receipt._html = details;
+      receipt.querySelector('button').onclick = () => go('artifacts');
+    }
+    return true;
+  }
+
   function render(view) {
     const box = $('#run-overview');
     const r = view?.run;
@@ -105,14 +126,14 @@ window.RunOverview = (() => {
       }
       return true;
     }
+    const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
     const merged = run.mergedCommit ? t('run.overview_commit', { sha: String(run.mergedCommit).slice(0, 9) }) : '';
-    update('.ro-result', run.status === 'success' ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
+    update('.ro-result', run.status === 'success' && !mergedReceipt(view, run, go) ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
     update('.ro-stats', RunMetrics.summary(run));
     if (update('.ro-time', RunTimeline.render(run))) RunTimeline.bind(box, run, { openStep });
     update('.ro-grid > div:first-child', recent(run));
     update('.ro-grid > div:last-child', RunMetrics.agents(run));
     update('.ro-more', info(run));
-    const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
     RunMetrics.bind(box, run, { openSteps: () => openSteps(), openActivity: () => go('activity') });
     box.onclick = (event) => {
       const action = event.target.closest('[data-overview]')?.dataset.overview;

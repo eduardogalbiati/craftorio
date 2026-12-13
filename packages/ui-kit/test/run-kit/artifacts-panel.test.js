@@ -416,3 +416,29 @@ test('onContextMenu: right-click outside any file or image opens nothing', async
   listeners.contextmenu({ target: { closest: () => null } });
   assert.deepEqual(calls.artifactMenuOpen, []);
 });
+
+test('Deliveries keeps final pairs and previous versions in a separate gallery across file filters', async () => {
+  const ev = developerRoundsFixture();
+  const files = ev.images.map(x => fileEntry(x.file));
+  const { ArtifactsPanel, calls } = loadPanel({ listArtifacts: async () => [{ artifacts: files }], runEvidence: async () => ev });
+  const { root } = fakeRoot();
+  const gallery = fakeRoot();
+  const p = ArtifactsPanel.mount(root, { galleryRoot: gallery.root, runId: 'r1' });
+  await waitTick();
+  assert.doesNotMatch(root.innerHTML, /data-ap-shot|artifact-shot|data-ap-hist/);
+  assert.match(gallery.root.innerHTML, />Before<[^]*>After</);
+  assert.match(gallery.root.innerHTML, /<details class="ap-history"><summary>Previous versions/);
+  assert.equal((gallery.root.innerHTML.match(/data-ap-hist=/g) || []).length, 1);
+  p.filter.kind = 'log';
+  p.render();
+  assert.equal((gallery.root.innerHTML.match(/<figure>/g) || []).length, 2);
+  const hist = { dataset: { apHist: ev.images[0].file } };
+  gallery.listeners.click({ target: { closest: s => s === '[data-ap-hist]' ? hist : null } });
+  const pair = calls.imageViewerOpen[0].items[0].images;
+  assert.equal(pair.length, 2);
+  assert.equal(pair[0].file, ev.images[1].file);
+  assert.equal(pair[1].file, ev.images[0].file);
+  p.setRun(null);
+  assert.equal(gallery.root.innerHTML, '');
+  assert.equal(gallery.root.hidden, true);
+});

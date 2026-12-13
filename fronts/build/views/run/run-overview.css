@@ -61,3 +61,21 @@
   #run-summary .gate-scenario > summary { flex-wrap:wrap; gap:8px; }
   #run-summary .gate-scenario-name { flex-basis:100%; }
 }
+
+/* Merged PR on Overview: a single receipt, with the monitor's own actions. */
+.ro-refs, .ro-receipt { display:none; }
+#view-run:has(#run-tab-summary.active) #run-pr-monitor .pr-monitor:has(.ro-receipt) {
+  max-width:none; flex-flow:row wrap; align-items:center; gap:4px 8px;
+  padding:0; background:transparent; border:0;
+}
+#view-run:has(#run-tab-summary.active) .pr-monitor:has(.ro-receipt) .pr-monitor-head {
+  flex:1 1 auto; align-items:center; min-width:0;
+}
+#view-run:has(#run-tab-summary.active) .pr-monitor:has(.ro-receipt) .pr-monitor-head b { color:var(--green); }
+#view-run:has(#run-tab-summary.active) .pr-monitor:has(.ro-receipt) .pr-verdict { display:contents; }
+#view-run:has(#run-tab-summary.active) .pr-monitor:has(.ro-receipt) .pr-verdict-text { display:none; }
+#view-run:has(#run-tab-summary.active) .pr-monitor:has(.ro-receipt) .pr-verdict > .ui-icon { order:-1; color:var(--green); }
+#view-run:has(#run-tab-summary.active) .ro-refs { display:inline; overflow-wrap:anywhere; }
+#view-run:has(#run-tab-summary.active) .ro-receipt { display:flex; align-items:center; flex-wrap:wrap; gap:4px 16px; width:100%; }
+.ro-receipt .ro-link { margin-left:auto; }
+.ro-receipt .ro-quality { margin:0; padding:0; border:0; }

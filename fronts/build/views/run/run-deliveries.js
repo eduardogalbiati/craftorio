@@ -8,6 +8,7 @@ window.RunDeliveries = (() => {
   let current;
 
   function facts(view) {
+    let summary = '', pr = '';
     const checks = new Map();
     const tests = new Set();
     let reported = [], version = 0, commit = view.run.mergedCommit;
@@ -16,13 +17,17 @@ window.RunDeliveries = (() => {
       if (event.type !== 'step.finished') continue;
       version++;
       const out = event.output || {};
+      if (event.step_id === 'develop' && typeof out.summary === 'string') summary = out.summary.trim();
+      if (event.step_id === 'ci' && out.pr_url) pr = out.pr_url;
+      if (event.step_id === 'pr_monitor' && out.commit) commit = out.commit;
       if (Array.isArray(out.files_changed)) reported = out.files_changed.map(item => typeof item === 'string' ? item : item?.file || item?.path);
       for (const file of [...filesOf(out.tests_added), ...filesOf(out.e2e_files)]) tests.add(file);
       if (['suite', 'e2e', 'red_check', 'whole_suite', 'ci'].includes(event.step_id) || out.kind === 'suite' || out.ci_status) {
         checks.set(event.step_id, event);
       }
     }
-    return { checks: [...checks.values()], tests: [...tests], reported: filesOf(reported), commit, version };
+    const issues = view.run.issues?.length ? view.run.issues : view.run.issue ? [view.run.issue] : [];
+    return { issues, checks: [...checks.values()], tests: [...tests], reported: filesOf(reported), commit, version, summary, pr };
   }
 
   function checkState(event) {
@@ -56,16 +61,52 @@ window.RunDeliveries = (() => {
     return `<span class="rd-count"><span>+${total('added')}</span><span>−${total('deleted')}</span></span>`;
   }
 
+  const ref = (url, label) => typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url)
+      ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : `<span>${esc(label)}</span>`;
+
+  function receipt(view, data) {
+    const parts = [];
+    if (data.commit) parts.push(`<span class="rd-merged" title="${esc(String(data.commit))}">${esc(t('run.overview_commit', { sha: String(data.commit).slice(0, 9) }))}</span>`);
+    // The live PR monitor above the tab already links to the request.
+    if (data.pr && !view.prMonitor?.url) {
+      const number = String(data.pr).match(/\/(?:pull|merge_requests)\/(\d+)(?:[/?#]|$)/)?.[1];
+      const kind = window.PrCard.kindOf(data.pr);
+      parts.push(ref(data.pr, number ? kind + ' #' + number : kind));
+    }
+    const { issues } = data;
+    for (const issue of issues) {
+      if (issue?.number != null) parts.push(ref(issue.url, t('run.delivery_issue', { number: issue.number })));
+    }
+    const summary = data.summary || issues.find(issue => issue?.title)?.title;
+    if (summary) parts.push(`<p class="text-prose">${esc(summary)}</p>`);
+    return parts.join('');
+  }
+
+  function byArea(files) {
+    const areas = new Map();
+    for (const { folder, files: items } of window.DiffViewerModel.groupByFolder(files)) {
+      const [root, sub] = folder.split('/');
+      const key = root === 'packages'
+        ? ({ engine: 'engine', shared: 'shared', 'ui-kit': 'kit' })[sub]
+        : ({ apps: 'apps', fronts: 'views', test: 'test', tests: 'test', scripts: 'scripts' })[root];
+      const area = typeof key === 'string' ? key : 'other';
+      if (!areas.has(area)) areas.set(area, []);
+      areas.get(area).push(...items);
+    }
+    return [...areas].map(([area, files]) => ({ area, files })).sort((a, b) =>
+      b.files.length - a.files.length || a.area.localeCompare(b.area));
+  }
+
   function changes(data, entry) {
     const diff = entry.diff;
     const fallback = !diff || diff.unavailable || diff.simulated;
     const files = diff?.files?.length || !fallback ? diff.files : data.reported.map(file => ({ file }));
     const title = fallback && files.length ? t('run.delivery_reported') : t('run.delivery_changed');
-    const groups = window.DiffViewerModel.groupByFolder(files);
+    const groups = byArea(files);
     const rows = groups.map(group => {
       const lines = group.files.map(item => `<button type="button" data-rd-file="${esc(item.file)}" title="${esc(item.file)}">
-        <span class="text-prose">${esc(item.file.split('/').pop())}</span>${counts([item])}</button>`);
-      return `<details><summary><span class="text-prose">${esc(group.folder || t('run.delivery_root'))}</span> <small>${lines.length}</small>${counts(group.files)}</summary>${lines.join('')}</details>`;
+        <span class="text-prose">${esc(item.file)}</span>${counts([item])}</button>`);
+      return `<details><summary><span class="text-prose">${esc(t(`run.delivery_area_${group.area}`))}</span> <small>${lines.length}</small>${counts(group.files)}</summary>${lines.join('')}</details>`;
     });
     const info = entry.loading ? note(t('run.delivery_loading')) : entry.error || diff?.unavailable
       ? note(t('run.delivery_unavailable')) + `<button type="button" data-rd-retry class="btn sm ghost">${t('run.delivery_retry')}</button>`
@@ -108,6 +149,17 @@ window.RunDeliveries = (() => {
     updateFiles(entry);
   }
 
+  function typeOptions() {
+    const types = window.ArtifactsPanel;
+    const options = (group, entries) => entries.map(([id, label]) =>
+      `<option value="${group}:${id}">${esc(label)}</option>`).join('');
+    return `<select aria-label="${esc(t('artifacts_panel.filter_by_kind'))}">
+      <option value="">${t('run.delivery_all_types')}</option>
+      <optgroup label="${esc(t('artifacts_panel.filter_by_kind'))}">${options('kind', [...(types?.KINDS || []), ['other', t('run.delivery_other')]])}</optgroup>
+      <optgroup label="${esc(t('artifacts_panel.filter_by_category'))}">${options('category', (types?.CATEGORIES || []).filter(([id]) => id !== 'process'))}</optgroup>
+    </select>`;
+  }
+
   function refreshSearch() {
     if (!current) return;
     const { box, panel, run } = current;
@@ -117,7 +169,10 @@ window.RunDeliveries = (() => {
     const list = box.querySelector('.rd-matches');
     list.hidden = !term;
     if (!term) return;
-    const matches = panel.files?.filter(f => normalize([f.name, f.rel, f.path].join(' ')).includes(term));
+    const matches = panel.files?.filter(f => f.category !== 'internal' &&
+      (!panel.filter?.kind || window.ArtifactsPanel.chipKindOf(f) === panel.filter.kind) &&
+      (!panel.filter?.category || window.ArtifactsPanel.categoryOf(f) === panel.filter.category) &&
+      normalize([f.name, f.rel, f.path].join(' ')).includes(term));
     if (!matches) { list.innerHTML = note(t('run.delivery_waiting')); return; }
     list.innerHTML = matches.map(f => `<button type="button" data-rd-art="${esc(f.path)}" class="text-prose">${esc(f.rel || f.name || f.path)}</button>`).join('')
       || note(t('run.delivery_no_matches'));
@@ -126,9 +181,19 @@ window.RunDeliveries = (() => {
   function mount(box, panel, run) {
     box.innerHTML = `<div class="rd-heading"></div><div class="rd-checks"></div><section class="rd-files"></section>
       <section class="rd-search"><h3>${t('run.artifacts')} <small class="rd-total"></small></h3>
-        <input type="search" aria-label="${esc(t('run.delivery_search'))}" placeholder="${esc(t('run.delivery_search'))}">
+        <div class="rd-tools"><input type="search" aria-label="${esc(t('run.delivery_search'))}" placeholder="${esc(t('run.delivery_search'))}">${typeOptions()}</div>
         <div class="rd-matches" hidden></div></section>`;
     const input = box.querySelector('input');
+    const select = box.querySelector('select');
+    select.onchange = () => {
+      if (!panel || panel.runId !== run.id) return;
+      const [group, id] = select.value.split(':');
+      panel.filter.kind = group === 'kind' ? id : null;
+      panel.filter.category = group === 'category' ? id : null;
+      panel.sel = null;
+      panel.render();
+      refreshSearch();
+    };
     input.oninput = refreshSearch;
     input.onkeydown = e => {
       if (e.key !== 'Escape' || !input.value) return;
@@ -164,7 +229,7 @@ window.RunDeliveries = (() => {
     const version = [data.version, run.status, data.commit].join(':');
     if (version !== current.version) load(current, version);
     const heading = box.querySelector('.rd-heading');
-    const html = data.commit ? esc(t('run.overview_commit', { sha: String(data.commit).slice(0, 9) })) : '';
+    const html = receipt(view, data);
     if (heading._markup !== html) { heading._markup = html; heading.innerHTML = html; }
     const checks = box.querySelector('.rd-checks');
     const body = validation(data, run);
@@ -176,6 +241,7 @@ window.RunDeliveries = (() => {
   function filesFor(runId) {
     if (!files && window.ArtifactsPanel) {
       files = window.ArtifactsPanel.mount($('#run-artifact-files'), {
+        galleryRoot: $('#run-delivery-gallery'),
         onCount(n) {
           const badge = $('#tab-artifacts-count');
           badge.textContent = String(n);
@@ -187,5 +253,5 @@ window.RunDeliveries = (() => {
     files?.setRun(runId);
     return files;
   }
-  return { render, refreshSearch, filesFor };
+  return { render, refreshSearch, filesFor, facts, ref };
 })();

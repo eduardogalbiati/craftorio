@@ -16,7 +16,7 @@ window.RunActivityModel = (() => {
     return {
       kind, id, step: step || '', visit: visit ?? null, start, end: null, status: 'running',
       stepName: '', failed: false, sessionId: '', turn: null, agent: '', provider: '', model: '', text: '', decision: '',
-      calls: [], handoff: '', receivedHandoff: '', input: null, output: null,
+      calls: [], unlinkedFailures: [], handoff: '', receivedHandoff: '', input: null, output: null,
       cacheRead: null, cacheWrite: null, tokens: null, costUsd: null, costApprox: false,
     };
   }
@@ -26,19 +26,19 @@ window.RunActivityModel = (() => {
     const item = event.item;
     if (item?.kind === 'tool_call') {
       const call = { at: time(event.ts), name: text(item.name), status: 'unknown' };
-      if (['Task', 'Agent'].includes(item.name) && item.input && typeof item.input === 'object') {
-        Object.assign(call, { subagent: {
-          type: text(item.input.subagent_type).slice(0, 90) || 'general-purpose',
-          description: text(item.input.description).slice(0, 200),
-        } });
-      }
+      const subagent = window.RunChatModel.subagentOf(item.name, item.input);
+      if (subagent) Object.assign(call, { subagent });
       turn.row.calls.push(call);
-      if (item.id != null) turn.open.set(item.id, call);
+      if (item.id != null && item.id !== '') turn.open.set(item.id, call);
     } else if (item?.kind === 'tool_result') {
       const call = turn.open.get(item.id);
       if (call && typeof item.is_error === 'boolean') {
         call.status = item.is_error ? 'failed' : 'done';
         turn.open.delete(item.id);
+      } else if (item.is_error === true) {
+        // A compact replay omits IDs and successful results. Order cannot identify
+        // which tool failed, even for sequential calls. Keep the failure on the turn.
+        turn.row.unlinkedFailures.push({ at: time(event.ts), after: turn.row.calls.length });
       }
     }
   }
@@ -193,9 +193,10 @@ window.RunActivityModel = (() => {
     item.end = time(event.ts);
     item.status = 'done';
     item.text = [text(event.explanation || event.record), text(event.user_action)].filter(Boolean).join('\n');
-    item.answeredGate = event.kind === 'escalation' && event.action === 'route' && event.route != null;
+    const answer = window.RunChatModel.supervisorAnswer(event);
+    item.answeredGate = answer !== null;
     item.decision = item.answeredGate
-      ? t('runchat.supervisor_answered_gate', { answer: String(event.route) })
+      ? t('runchat.supervisor_answered_gate', { answer })
       : [event.action, event.goto].filter(Boolean).join(' → ');
     data.supervisors.delete(step);
   }
@@ -223,14 +224,15 @@ window.RunActivityModel = (() => {
   }
 
   function fallback(data, event) {
-    const step = text(event.step_id).split(':')[0];
-    const item = row('agent', 'fallback:' + data.items.length, step, data.chat.visits[step], time(event.ts));
-    item.agent = event.agent || '';
-    item.accountSwitch = event.type === 'agent.account_switch';
+    const change = window.RunChatModel.fallbackOf(event, data.chat.visits);
+    const step = change.stepId;
+    const item = row('agent', 'fallback:' + data.items.length, step, change.visit, time(change.ts));
+    item.agent = change.agent;
+    item.accountSwitch = change.variant === 'account';
     item.fallback = !item.accountSwitch;
-    const from = text(event.from).replace(':', ' · ');
-    const to = text(event.to).replace(':', ' · ');
-    const reason = text(event.reason).match(/usage limit|rate limit|out of credits/i)?.[0];
+    const from = change.from.replace(':', ' · ');
+    const to = change.to.replace(':', ' · ');
+    const reason = change.reason.match(/usage limit|rate limit|out of credits/i)?.[0];
     item.text = item.accountSwitch ? t('runchat.account_switch', { from, to })
       : [t('runchat.fell_back_in_stepid', { stepId: data.chat.stepName(step) }), from, '→', to, reason].filter(Boolean).join(' ');
     item.status = 'done';

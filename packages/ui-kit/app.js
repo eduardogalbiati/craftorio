@@ -371,14 +371,10 @@ function openNextGate() {
 }
 window.openNextGate = openNextGate;
 
-// Opens a run's gate inside the run, in the remembered run view: its chat asks the question inline
-// (answered with the run's id, so it works after a reload); Details (or no chat screen), the Run
-// screen's gate card.
+// A gate always lives above the tabs, including when the previous visit opened Activity.
 function openGateOf(runId) {
-  const v = state.runs.get(runId);
-  if (!v) return;
+  if (!state.runs.has(runId)) return;
   selectRun(runId, { open: false });
-  if (state.runView === 'chat' && window.openRunChat) { window.openRunChat({ runId, workflow: v.run?.workflow, running: isRunLive(runId) }); return; }
   showView('run');
   window.focusRunGate?.();
 }

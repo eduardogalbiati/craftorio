@@ -151,6 +151,16 @@
   const subagentOf = (name, input) => (['Agent', 'Task'].includes(name) && input && typeof input === 'object'
     ? { type: String(input.subagent_type || 'general-purpose'), description: clip(String(input.description || ''), 200) } : null);
 
+  const supervisorAnswer = ev => ev.kind === 'escalation' && ev.action === 'route' ? String(ev.route ?? '') : null;
+  function fallbackOf(ev, visits) {
+    const stepId = baseStep(ev.step_id);
+    const account = ev.type === 'agent.account_switch' ? { variant: 'account', until: ev.until || null } : {};
+    return {
+      kind: 'fallback', ...account, ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: visits[stepId] || 1,
+      from: String(ev.from || ''), to: String(ev.to || ''), reason: String(ev.reason || ''),
+    };
+  }
+
   class RunChatModel {
     /** `prices`: the user's prices (settings.prices), which price a turn with no recorded cost (#117). */
     constructor({ prices } = {}) {
@@ -481,7 +491,7 @@
         explanation: `${ev.record || ev.explanation || ''}${ev.user_action ? `\nAction only you can take: ${ev.user_action}` : ''}`,
         instruction: String(ev.instruction || ''), causeClass: ev.cause_class || null,
         // #71: the answer the supervisor on call gave a gate nobody was asked at
-        answered: ev.kind === 'escalation' && ev.action === 'route' ? String(ev.route ?? '') : null,
+        answered: supervisorAnswer(ev),
       });
     },
 
@@ -587,15 +597,13 @@
 
     // #262: an agent's provider was out of credits: its turn moved on to the next provider · model
     'agent.fallback'(ev) {
-      const stepId = baseStep(ev.step_id);
-      this.add({ kind: 'fallback', ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: this.visits[stepId] || 1, from: String(ev.from || ''), to: String(ev.to || ''), reason: String(ev.reason || '') });
+      this.add(fallbackOf(ev, this.visits));
     },
 
     // #312: an account hit its usage limit: the turn moved to the provider's next account (a
     // 'fallback' item with variant 'account'), or no account was left and the run waits for credits
     'agent.account_switch'(ev) {
-      const stepId = baseStep(ev.step_id);
-      this.add({ kind: 'fallback', variant: 'account', ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: this.visits[stepId] || 1, from: String(ev.from || ''), to: String(ev.to || ''), reason: String(ev.reason || ''), until: ev.until || null });
+      this.add(fallbackOf(ev, this.visits));
     },
     'run.waiting_credits'(ev) {
       const stepId = baseStep(ev.step_id);
@@ -628,7 +636,7 @@
     },
   };
 
-  const api = { RunChatModel, splitAnswer, providerType, isMachineStep, machineOutcome };
+  const api = { RunChatModel, splitAnswer, providerType, isMachineStep, machineOutcome, subagentOf, supervisorAnswer, fallbackOf };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.RunChatModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

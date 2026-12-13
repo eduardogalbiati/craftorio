@@ -17,7 +17,8 @@ Feature: Artifacts
     And I open the run's artifact list in Deliveries and comparison
     Then the artifacts show "Produced"
     And the first artifact is "result.md"
-    And the artifact categories are "Result, Screenshots & images, Tests, Reports"
+    And the screenshot "Dashboard after the change" shows only its modified image
+    And the artifact categories are "Result, Tests, Reports"
     And the artifacts do not list "developer-1.md"
     And the artifacts do not list "develop-1.log"
     And the artifacts do not list "SKILL.md"

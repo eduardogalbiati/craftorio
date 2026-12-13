@@ -1168,6 +1168,7 @@
       "tests": "fronts/build/test/run",
       "namespaces": [
         "agents",
+        "artifacts_panel",
         "gate_panel",
         "phone_page",
         "pr_card",

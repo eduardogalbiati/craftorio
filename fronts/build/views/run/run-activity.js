@@ -69,7 +69,8 @@ window.RunActivity = (() => {
     const step = stepName(m, run);
     const visit = m.visit > 1 ? t('runchat.visit_visit', { visit: m.visit }) : '';
     const tag = step ? `<span data-testid="run-chat-step" title="${esc(m.step)}">${esc(step)}${visit}</span>` : '';
-    return [tag, m.calls.length && calls(m), m.handoff && t('runchat.handoff_note')].filter(Boolean).join(' · ') || t('run.metrics_details');
+    const problem = m.unlinkedFailures?.length ? `<span class="ra-error">${t('run.activity_unlinked_failure')}</span>` : '';
+    return [tag, m.calls.length && calls(m), problem, m.handoff && t('runchat.handoff_note')].filter(Boolean).join(' · ') || t('run.metrics_details');
   }
 
   function machineTimes(m) {
@@ -139,7 +140,14 @@ window.RunActivity = (() => {
   function timeline(m) {
     const batches = [];
     const agents = m.calls.filter(c => c.subagent).length;
-    for (const c of m.calls) {
+    const failures = m.unlinkedFailures || [];
+    let next = 0;
+    for (let i = 0; i <= m.calls.length; i++) {
+      while (failures[next]?.after === i) {
+        batches.push([{ at: failures[next++].at, name: t('run.activity_unlinked_failure'), status: 'failed' }]);
+      }
+      const c = m.calls[i];
+      if (!c) break;
       const last = batches.at(-1);
       if (last && !c.subagent && !last[0].subagent && last[0].name === c.name && last[0].status === c.status) last.push(c);
       else batches.push([c]);
@@ -256,7 +264,7 @@ window.RunActivity = (() => {
     // A changed tool result only affects the detail view. Avoid redrawing the
     // conversation and losing a selection or an expanded passage on each tick.
     const stamp = JSON.stringify([right, I18n.getLanguage(), m.kind, author(m, run), stepName(m, run),
-      m.counts, m.round, m.stallMin, m.timeoutMin, m.testCommand, m.start, m.end, m.status, m.text, m.decision, m.model, m.simulates, m.provider, m.failed, m.error, m.calls.length, !!m.handoff]);
+      m.counts, m.round, m.stallMin, m.timeoutMin, m.testCommand, m.start, m.end, m.status, m.text, m.decision, m.model, m.simulates, m.provider, m.failed, m.error, m.calls.length, m.unlinkedFailures?.length, !!m.handoff]);
     node._turn = m;
     if (node._stamp === stamp) return;
     const focused = node.contains(document.activeElement) ? document.activeElement : null;

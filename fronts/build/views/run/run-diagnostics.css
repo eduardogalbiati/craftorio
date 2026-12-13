@@ -23,7 +23,7 @@
 .rd-oracle { position: sticky; top: 0; display: flex; flex-direction: column; --rd-height: min(60dvh, 680px); max-height: var(--rd-height); }
 .rd-oracle h3, .rd-stream header { display: flex; align-items: center; gap: 8px; }
 .rd-oracle h3 svg { width: 36px; height: 36px; }
-.rd-stream { overflow-y: auto; padding-right: 8px; min-height: 0; scrollbar-width: thin; }
+.rd-stream { overflow-y: auto; padding-right: 8px; min-height: 0; }
 .rd-stream article { border-radius: 4px var(--radius) var(--radius); background: var(--panel); padding: 12px; line-height: 1.5; margin-bottom: 12px; }
 .rd-stream .rd-human { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); margin-left: 12px; border-radius: var(--radius) 4px var(--radius) var(--radius); }
 .rd-stream header { color: var(--accent); justify-content: space-between; margin-bottom: 4px; }
@@ -36,7 +36,6 @@
 .rd-oracle .run-oracle-chat .question-oracle-col > .question-talk { grid-column: 1 / -1; }
 .rd-oracle .run-oracle-chat .question-oracle-col > .question-balloons {
   grid-column: 1 / -1; max-height: calc(var(--rd-height) - 112px); padding: 4px 8px 4px 0; margin: 0;
-  scrollbar-width: thin;
 }
 .rd-oracle .question-balloons .rd-stream { overflow: visible; padding: 0; }
 .rd-oracle .run-oracle-chat .question-oracle { display: none; }
