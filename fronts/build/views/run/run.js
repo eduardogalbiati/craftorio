@@ -27,13 +27,9 @@ function renderRunGates() {
   }
   box.dataset.runLabel = label;
   box.dataset.key = key;
-  function choiceRows(g) {
-    if (g.choices) return gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label }));
-    return [
-      { c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') },
-      { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') },
-    ];
-  }
+  // #438: the options in the gate's order (Approve first, Stop / Reject last)
+  const choiceRows = (g) => (g.choices ? gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label }))
+    : [{ c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') }, { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') }]);
   box.innerHTML = gates.map((g) => {
     const validation = g.step_id === 'developer_check';
     const rows = choiceRows(g);
