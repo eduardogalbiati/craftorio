@@ -62,8 +62,8 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   const field = parent.querySelector('.run-gate-feedback');
   const feedback = parent.querySelector('[data-gate-feedback]');
   const confirm = parent.querySelector('[data-gate-confirm]');
-  if (!recommended || !confirm) return () => {};
-  const radio = recommended.closest('.gate-option')?.querySelector('.gate-option-radio');
+  if (!confirm) return () => {};
+  const radio = recommended?.closest('.gate-option')?.querySelector('.gate-option-radio');
   if (!field) {
     if (radio && !radio.disabled && !gatePickedButton(parent)) {
       radio.checked = true;
@@ -133,6 +133,21 @@ function runBannerAdvice(run, last) {
   return null;
 }
 
+function mountGateColumn(parent, box, hasAdvice) {
+  // Keep the same decision column whether advice is ready, pending or unavailable.
+  const side = parent.nextElementSibling?.matches('.run-gate-side') ? parent.nextElementSibling : null;
+  const actions = parent.querySelector('.run-gate-actions');
+  const launcher = actions?.querySelector('[data-gate-oracle]');
+  if (launcher && !hasAdvice) box.append(launcher);
+  if (side) box.append(side);
+  parent.classList.toggle('run-workflow', !hasAdvice);
+  return () => {
+    if (side) parent.after(side);
+    if (launcher && !hasAdvice) actions.append(launcher);
+    parent.classList.remove('run-workflow');
+  };
+}
+
 function renderRunOracle() {
   /** @typedef {Element & { _oracle?: { destroy(): void } }} AdvisedPanel */
   const notice = /** @type {Element & { _advised?: Set<AdvisedPanel> }} */ (document.querySelector('#view-run .run-notice'));
@@ -143,7 +158,9 @@ function renderRunOracle() {
   const enabled = run && !view.past;
   const targets = new Set();
   function mount(parent, gate, advice, shape) {
-    if (!parent || !advice) return;
+    if (!parent || (!gate && !advice)) return;
+    const hasAdvice = !!advice;
+    advice ||= {};
     const level = gate?.level ?? advice.level;
     const id = gate?.approval_id || run.id;
     const key = JSON.stringify([run.id, id, level, advice.option, advice.reason, advice.draft, advice.evidence, window.I18n.getLanguage()]);
@@ -172,7 +189,7 @@ function renderRunOracle() {
       added.push(label);
     }
     let recommended;
-    if (gate) {
+    if (gate && hasAdvice) {
       const choice = options.find((o) => o.key === advice.option || o.id === advice.option);
       const button = [...parent.querySelectorAll('.gate-option .gate-choice')].find((b) =>
         b.dataset.choice !== undefined ? b.dataset.choice === choice.key : b.dataset.answer === String(choice.id));
@@ -191,7 +208,7 @@ function renderRunOracle() {
       const picked = parent.querySelector('.gate-option-radio:checked')?.getAttribute('aria-label');
       if (!confirm || !picked || confirm.disabled) return;
       confirm.textContent = picked;
-      confirm.setAttribute('aria-label', picked);
+      confirm.setAttribute('aria-label', originalLabel || picked);
     }
     function onPick(event) {
       if (event.target.matches('.gate-option-radio')) queueMicrotask(syncAction);
@@ -217,12 +234,13 @@ function renderRunOracle() {
     box.style.setProperty('--oracle-rows', String(Math.max(1, parent.childElementCount)));
     box.append(chat);
     parent.append(box);
+    const restoreColumn = mountGateColumn(parent, box, hasAdvice);
     const clearDraft = bindRunOracleDraft(parent, box, advice, recommended);
     syncAction();
     const evidence = Array.isArray(advice.evidence) ? advice.evidence.map((item) => item?.label)
       .filter((label) => typeof label === 'string' && label.trim() && !advice.reason.includes(label)) : [];
     const reason = [advice.reason, ...evidence].join('\n');
-    const instance = window.Question.mount(chat, { recommended: { reason }, keepHistory: true, askLabel: t('run.oracle_ask'), ask });
+    const instance = window.Question.mount(chat, { recommended: hasAdvice ? { reason } : undefined, keepHistory: true, askLabel: t('run.oracle_ask'), ask });
     parent._oracle = { key, destroy() {
       clearDraft();
       parent.removeEventListener('click', pickChoice);
@@ -233,6 +251,7 @@ function renderRunOracle() {
         confirm.textContent = picked ? originalLabel + ': ' + picked : originalLabel;
       }
       instance.destroy();
+      restoreColumn();
       box.remove();
       for (const el of added) el.remove();
       parent.classList.remove('run-advised');
@@ -242,7 +261,7 @@ function renderRunOracle() {
   if (enabled && gates.length) {
     for (const card of notice.querySelectorAll('.run-gate[data-approval]')) {
       const gate = gates.find((g) => g.approval_id === card.getAttribute('data-approval'));
-      if (!gate?.oracleAdvice) continue;
+      if (!gate) continue;
       const shape = gateShapeOf(gate);
       mount(card.querySelector('.run-gate-main') || card, gate, runOracleAdvice(gate.oracleAdvice, shape.options), shape);
     }

@@ -89,6 +89,8 @@ Then('the gate card shows its summary and its buttons', async ({ e2e }) => {
   await expect(card.getByTestId('gate-what')).toBeVisible();
   await expect(card.getByTestId('gate-what')).toHaveText(/\S/);
   await expect(card).toContainText(/step:\s*[\w.-]+/); // kept in the markup for the Oracle context
+  await expect(card.locator('.run-oracle-column')).toHaveCount(1);
+  await expect(card.locator('.run-oracle-mark')).toHaveCount(0);
   const buttons = card.getByTestId('run-gate-choice');
   await expect(buttons.first()).toBeEnabled();
   expect(await buttons.count()).toBeGreaterThanOrEqual(2);
