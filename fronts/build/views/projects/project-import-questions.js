@@ -11,7 +11,8 @@
 //   onChoose keeps the answer (answers.answer) and calls goOn(id); mounted() the id on screen, unmount() leaves it;
 // - what the Oracle says: the reason of the recommended option; for another one, what it changes (<question>_<option>_says)
 //   or the one sentence against it (recommend, never lock); its ready questions (OracleReadyAnswers) and a typed one
-//   (api.askOracleQuestion), this last only with an AI CLI on this computer;
+//   (api.askOracleQuestion), this last only with an AI CLI on this computer; #778: what an answer cost is added to the
+//   import's spending (cur().spentUsd) and the header reads the usage again;
 // - the branch of the test environment is picked in its card ({pick}), from the project's branches
 //   (cur().hints.branchList); one that looks wrong is warned about in the card and allowed; production_branch and
 //   work_branch are one card each, the branch by its name picked in it, the branch read suggested (answers.suggested) and
@@ -37,7 +38,7 @@
 
   /**
    * internalFacts: the platform's own facts (project-import-screens.js), proved by what main publishes (its deployments)
-   * @param {{ answers: any, cur: () => any, goOn: (id: string) => void, internalFacts: Set<string>, redraw: () => void, repos: any, said: (key: string, facts?: Record<string, any>) => { text: string, where: string } | null }} deps
+   * @param {{ answers: any, cur: () => any, goOn: (id: string) => void, internalFacts: Set<string>, redraw: () => void, repos: any, said: (key: string, facts?: Record<string, any>) => { text: string, where: string, place: string } | null }} deps
    */
   window.ProjectImportQuestions = function ({ answers, cur, goOn, internalFacts, redraw, repos, said }) {
     /** @type {{ id: string, question: any } | null} */
@@ -134,15 +135,16 @@
       });
     }
 
-    function testsWhereSpec() {
+    // #776: in the platform's words (answers.text: GitLab's merge requests)
+    function testsWhereSpec(/** @type {any} */ r) {
       const option = (/** @type {string} */ id, /** @type {string} */ icon) => ({
-        icon, id, label: t(`project_import.tests_where_${id}_title`), line: t(`project_import.tests_where_${id}_line`),
-        ...(id === 'ci' ? { oracleSays: t('project_import.tests_where_ci_says') } : {}),
+        icon, id, label: answers.text(`tests_where_${id}_title`, r), line: answers.text(`tests_where_${id}_line`, r),
+        ...(id === 'ci' ? { oracleSays: answers.text('tests_where_ci_says', r) } : {}),
       });
       return {
         options: [option('local', 'desktop'), option('ci', 'pull-request')],
-        recommended: { id: 'local', reason: t('project_import.tests_where_why') },
-        title: t('project_import.tests_where_title'),
+        recommended: { id: 'local', reason: answers.text('tests_where_why', r) },
+        title: answers.text('tests_where_title', r),
       };
     }
 
@@ -165,7 +167,9 @@
       const keys = [...new Set((rec.proof || []).map((/** @type {string} */ k) => (internalFacts.has(k) ? 'mainPublishes' : k)))];
       // the facts worked out besides the readings (remote, canPush, folder) are said from the import's own facts
       const seen = keys.filter((k) => !changed.includes(k)).map((k) => said(k, r.facts)).filter(Boolean);
-      const text = seen.map((/** @type {any} */ s) => (s.where ? t('project_import.proof_where', { said: s.text, where: s.where }) : s.text)).join(' ');
+      // #776: a place in words (the project's folder) as a sentence of its own, a file or a command as code
+      const placed = (/** @type {any} */ s) => (s.place ? `${s.text} ${s.place.charAt(0).toUpperCase()}${s.place.slice(1)}.` : s.text);
+      const text = seen.map((/** @type {any} */ s) => (s.where ? t('project_import.proof_where', { said: s.text, where: s.where }) : placed(s))).join(' ');
       return { from: 'reading', text: text || t('project_import.proof_none') };
     }
 
@@ -181,6 +185,12 @@
           answers: r.given, facts, lang: window.I18n.getLanguage(), options: options.map(({ id, label }) => ({ id, label })),
           question, screen, subject: { id: cur()?.projectId || '', kind: 'import' }, title,
         });
+        // #778: what the answer cost counts in this import's spending and in the header's day total
+        const cost = Number(answer?.costUsd);
+        if (cost > 0) {
+          cur().spentUsd = (Number(cur().spentUsd) || 0) + cost;
+          window.Actions?.call?.('loadUsageThrottled');
+        }
         return { offer: answer?.offer ?? null, text: answer?.text || window.OracleReadyAnswers.plainAnswer('failed') };
       };
     }
@@ -189,7 +199,7 @@
     /** @param {string} id @param {any} marked the option marked on screen, when the same question is drawn again */
     function specOf(id, marked) {
       const r = answers.read();
-      const q = id === TESTS_WHERE ? testsWhereSpec() : { ...r.view[id], options: optionsOf(id, r) };
+      const q = id === TESTS_WHERE ? testsWhereSpec(r) : { ...r.view[id], options: optionsOf(id, r) };
       // #720: a branch the person picked is said as their own choice, never as what the analysis found
       const ownBranch = answers.branches.includes(id) && answers.own(id, r);
       if (ownBranch) q.recommended = { id: answers.value(id, r), reason: t('project_import.branch_own_why', { branch: answers.value(id, r), read: answers.suggested(id).option }) };

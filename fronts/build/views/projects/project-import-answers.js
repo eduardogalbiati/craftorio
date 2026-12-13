@@ -8,7 +8,7 @@
 //     `branches`), then the corrections of "What I understood" (correctedValue), then the branches the person picked
 //     (answers.work_branch, answers.production_branch); canPush from the state's access.push, remote and the names the
 //     texts show (repo, platform, ciName, file…) from the project's address. A project with no address has no `remote`:
-//     nothing is locked, it may be put online later;
+//     nothing is locked, it may be put online later; its platform's name is the platforms in general (#776);
 //   - given: the decided answers (decided()) under the person's own; recs / view: ImportRules.recommend / view with them,
 //     a decided answer being the recommended one, with its own reason;
 // - decided(): what is settled before the person answers: the fork offer's "Work locally" (local), else what the
@@ -22,6 +22,7 @@
 // - pickBranch(name, marked): the work branch, `marked` (the option of test_environment marked now) kept as the answer;
 // - fromProject(record, hints) → a project of today's settings as answers (ImportRules.fromSettings);
 //   fromClassic(picks) → the answers of an import left half done in the dialog before this one;
+// - platformName(): that platform's name, for the texts said outside the rules (the readings' sentences, #776);
 // - testsWhere(read?) → 'local' | 'ci' | null: null when it does not exist (no pull request, or no CI on them);
 // - text(key, read, extra?) a catalog text with the names filled, one person or a team; warning(read) the line about a work
 //   branch that looks wrong (idle for IDLE_DAYS, or production's), '' else.
@@ -97,6 +98,9 @@
       return out;
     }
 
+    /** the platform's name the texts show: its label, else its address's host, else the platforms in general (#776) @param {any} [at] */
+    const platformName = (at = repoUrl() ? window.Platforms?.parseRepoUrl?.(repoUrl()) : null) => platform()?.label || at?.host || t(`${K}platform_general`);
+
     /** the names the texts show, from the project's address and where the facts were seen @param {any[]} list */
     function shownNames(list) {
       const where = (/** @type {string} */ key) => String(list.find((f) => f.key === key)?.where || '');
@@ -107,8 +111,11 @@
       const names = {
         ciName: ci || t(`${K}ci_general`),
         next: !versions || versions === 'none' ? '1.0.0' : 'x.y.z', // i18n-ignore
-        platform: platform()?.label || at?.host,
+        // #776: a project with no address names no platform of its own, never a raw {platform}
+        platform: platformName(at),
         repo: at?.path,
+        // the address the platform's words are found by when its name is only a host (ImportRules.platformWords)
+        repoUrl: repoUrl() || undefined,
       };
       if (isFile(where('mainPublishes'))) names.file = where('mainPublishes').replace(/:\d+$/, '');
       if (isFile(where('testBranchPublishes'))) names.testFile = where('testBranchPublishes');
@@ -299,6 +306,6 @@
     const sensitivePaths = () => [...new Set((cur().onboarding?.readings?.sensitive?.facts || [])
       .filter((/** @type {any} */ f) => f.key === 'sensitive' && f.value === 'found').map((/** @type {any} */ f) => f.path || f.where))];
 
-    return { answer, asked, branches: BRANCHES, fromClassic, fromProject, own, pickBranch, read, sensitivePaths, suggested, testOrder: TEST_ORDER, testsWhere, text, value, warning };
+    return { answer, asked, branches: BRANCHES, fromClassic, fromProject, own, pickBranch, platformName: () => platformName(), read, sensitivePaths, suggested, testOrder: TEST_ORDER, testsWhere, text, value, warning };
   };
 })();

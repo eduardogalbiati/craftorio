@@ -3,7 +3,8 @@
 // loadUsageThrottled while a run streams results), this orchestrator's or the whole machine's
 // (setUsageScope). Also the helpers the Usage and Workflows screens and the run list share: fmtTok,
 // fmtUsd, costInTokens / fmtTokCost / ioTok / fmtCostOf (#143), parseAmount, meterHtml, the budget status and runsTableHtml. initUsageWidget() wires it
-// from app.js's init().
+// from app.js's init(). #778: an import's job or reading turn that ended (api.onOnboardingChanged) reads the usage again,
+// and money spent with no token count is said in dollars, never "0 tokens".
 
 // Usage (tokens / cost / budgets per CLI)
 function fmtTok(n) {
@@ -144,7 +145,9 @@ function renderUsageWidget() {
   const m = u.totals?.month || {};
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
-  $('#usage-widget-text').textContent = fmtCostOf(ioTok(m.tokens), m.costUsd, m.costApprox);
+  const tokens = ioTok(m.tokens);
+  // #778: money spent with no token count known (an agent's turn that told only its cost) is said in dollars, never "0 tokens"
+  $('#usage-widget-text').textContent = costInTokens() && !(tokens > 0) && m.costUsd > 0 ? fmtUsd(m.costUsd, m.costApprox) : fmtCostOf(tokens, m.costUsd, m.costApprox);
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
   const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };
@@ -271,6 +274,25 @@ function initUsageWidget() {
   // #24 a language change repaints index.html's placeholder title (data-i18n-title): the widget's
   // own title, with the month and the brand, comes back in the new language
   globalThis.I18n?.onChange?.(() => { if (state.usage) renderUsageAll(); });
+  // #778: an import spends outside any run (its readings' AI turn, its paid analyses): a job or a turn that ended reads
+  // the usage again, so the header's day total counts it while the import goes on
+  if (typeof globalThis.api?.onOnboardingChanged === 'function') globalThis.api.onOnboardingChanged(onImportSpent);
+}
+
+// #778: what an import has spent so far, as a mark that changes when a job or the docs reading's turn ends (its cost)
+const importSpendMarks = new Map();
+function importSpendMark(s) {
+  const jobs = Object.entries(s?.jobs || {}).map(([id, j]) => `${id}:${j?.status}:${j?.costUsd ?? ''}`);
+  const turn = s?.readings?.docs?.turn;
+  return [...jobs, turn ? `docs:${turn.status}:${turn.costUsd ?? ''}` : ''].join('|');
+}
+function onImportSpent(s) {
+  if (!s?.projectId) return;
+  const mark = importSpendMark(s);
+  if (importSpendMarks.get(s.projectId) === mark) return;
+  const first = !importSpendMarks.has(s.projectId);
+  importSpendMarks.set(s.projectId, mark);
+  if (!first || /:(done|failed):/.test(mark)) loadUsageThrottled();
 }
 
 // #245: the frame starts the widget through the registries (page-boot.js PageBoot, actions.js): wired

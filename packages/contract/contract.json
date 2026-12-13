@@ -1,5 +1,5 @@
 {
- "hash": "046aeb9d2a46",
+ "hash": "a9ab3314ddcb",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -10604,6 +10604,9 @@
      "properties": {
       "state": {
        "type": "string"
+      },
+      "folder": {
+       "type": "string"
       }
      },
      "required": [
@@ -10611,7 +10614,7 @@
      ]
     }
    },
-   "hash": "23fd1c4df302d911"
+   "hash": "79d6298247801359"
   },
   {
    "channel": "onboarding:install-deps",

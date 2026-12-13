@@ -39,7 +39,10 @@
 // - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead;
 // - matches(when, facts, answers), namesOf(facts), normalize(facts), say(key, names, team, lang) and known(value): a
 //   `when` holds, the names a text shows, the facts as the rules read them, a text in its plural form, a value given
-//   (#602, the Oracle's ready answers, oracle-ready-answers.js).
+//   (#602, the Oracle's ready answers, oracle-ready-answers.js);
+// - platformWords(text, platform, repo): #776, a text in the platform's own words (the registry's request.noun, GitLab:
+//   merge request), the platform found by id or label, else by the repository's address; say() applies it with
+//   names.platform and names.repoUrl.
 // Browser: window.ImportRules; Node: module.exports.
 (function (root) {
   'use strict';
@@ -51,6 +54,8 @@
   const onboarding = () => (node ? require('./onboarding-model') : root.OnboardingModel);
   /** @returns {any} */
   const i18n = () => (node ? require('./i18n') : root.I18n);
+  /** @returns {any} the platform registry (#351): each platform's own words */
+  const platforms = () => (node ? require('./platforms') : root.Platforms);
 
   /** @param {string} name @returns {any[]} a named list of onboarding-model.js */
   function listOf(name) {
@@ -123,9 +128,25 @@
     return names;
   }
 
-  /** A catalog text, its {name}s filled and its plural form for one person or a team. */
+  /**
+   * #776: a text in the words of the project's platform, the adapter the registry gives for `platform` (its id or label)
+   * or else for the repository's address `repo`: the texts say the default platform's request noun (pull request), a
+   * platform with another noun (GitLab: merge request) reads its own; an unknown platform's text stays as it is.
+   * @param {string} text @param {any} platform @param {any} [repo]
+   */
+  function platformWords(text, platform, repo = undefined) {
+    const P = platforms();
+    const own = P.findPlatform(platform) || (repo ? P.projectPlatform({ repo }) : null);
+    const said = P.platformOrDefault().request.noun;
+    const noun = own?.request?.noun;
+    if (!noun || noun === said) return String(text);
+    const term = new RegExp(`\\b(${said[0]})(${said.slice(1)})(s?)\\b`, 'gi');
+    return String(text).replace(term, (_m, first, _rest, plural) => `${first === first.toUpperCase() ? noun[0].toUpperCase() : noun[0]}${noun.slice(1)}${plural}`);
+  }
+
+  /** A catalog text, its {name}s filled and its plural form for one person or a team, in the platform's words (#776). */
   function say(/** @type {string} */ key, /** @type {Record<string, any>} */ names, /** @type {boolean} */ team, /** @type {string | undefined} */ lang = undefined) {
-    return i18n().t(key, { ...names, count: team ? 2 : 1 }, lang);
+    return platformWords(i18n().t(key, { ...names, count: team ? 2 : 1 }, lang), names?.platform, names?.repoUrl);
   }
 
   /** A rule's reason, or its `general` text when the reason names a name the facts did not give. */
@@ -528,6 +549,7 @@
     namesOf,
     normalize,
     nothingGoesToProduction,
+    platformWords,
     readsOf,
     recommend,
     say,

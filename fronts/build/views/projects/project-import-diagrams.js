@@ -5,10 +5,12 @@
 // above them do not show, so each is decoration for a screen reader (aria-hidden).
 // window.ProjectImportDiagrams = { draw(key, read) }: `key` is <question>_<option>, `read` project-import-answers.js's
 // read() (the branches' names, the next version); '' for an option with no drawing. Colours: project-import.css (.pi-mini).
-// Uses app.js globals (esc, t).
+// Uses app.js globals (esc, t) and window.ImportRules (platformWords: the platform's own words, #776).
 
 (function () {
-  const say = (/** @type {string} */ name, /** @type {Record<string, any>} */ params = {}) => esc(t(`project_import.diagram_${name}`, params));
+  // #776: the platform of the drawing being made (draw's read.names.platform): GitLab's merge requests
+  let platform = '';
+  const say = (/** @type {string} */ name, /** @type {Record<string, any>} */ params = {}) => esc(window.ImportRules.platformWords(t(`project_import.diagram_${name}`, params), platform));
   const label = (/** @type {number} */ x, /** @type {number} */ y, /** @type {string} */ text, cls = '') => `<text x="${x}" y="${y}"${cls ? ` class="${cls}"` : ''}>${text}</text>`;
   const branch = (/** @type {number} */ y, /** @type {string} */ name) => `<path d="M84 ${y}H512" class="line"/>${label(0, y + 4, name)}`;
   const dot = (/** @type {number} */ x, /** @type {number} */ y, on = false) => `<circle cx="${x}" cy="${y}" r="3.5"${on ? ' class="on"' : ''}/>`;
@@ -55,6 +57,7 @@
   /** @param {string} key @param {any} read */
   function draw(key, read) {
     const { main, next, test } = read.names;
+    platform = read.names.platform || '';
     return DRAWINGS[key]?.({ lands: short(read.recs.work_branch.option), main: short(main), next: short(next), test: short(test) }, read) || '';
   }
 

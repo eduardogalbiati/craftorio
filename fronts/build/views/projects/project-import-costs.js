@@ -8,7 +8,8 @@
 // - html(): import-summary-cost: the total (OnboardingModel.costSummary) and each analysis's part; an estimate nobody has
 //   is said as not known, never as $0; no analysis that calls a model: said as free. #582: the README's short AI turn
 //   (an AI connected, a README read) is a part said as not known, left out of the total. #143: with Show costs in › Tokens,
-//   the estimated tokens (input + output).
+//   the estimated tokens (input + output); #778: with their dollars next to them, and import-summary-spent says what the
+//   import spent so far (the Oracle's answers, the README's turn, the analyses that told their cost).
 // Uses app.js globals (api, esc, t), usage-widget.js's costInTokens and fmtTokCost, window.I18n and window.OnboardingModel.
 
 (function () {
@@ -35,8 +36,22 @@
       return docs.facts.some((/** @type {any} */ fact) => fact.key === 'readme') || (Array.isArray(read?.value) && read.value.some((/** @type {any} */ name) => /(^|\/)readme[^/]*$/i.test(String(name))));
     }
 
+    // #778: what this import spent so far: the Oracle's answers (cur().spentUsd), the README's turn and the analyses
+    // that told their cost; null while nothing told one
+    function spentUsd() {
+      const c = cur();
+      const costs = [c.spentUsd, c.onboarding?.readings?.docs?.turn?.costUsd, ...Object.values(c.onboarding?.jobs || {}).map((/** @type {any} */ j) => j?.costUsd)]
+        .map((n) => (n == null ? NaN : Number(n))).filter((n) => Number.isFinite(n) && n > 0);
+      return costs.length ? costs.reduce((s, n) => s + n, 0) : null;
+    }
+    // said only once something was spent
+    const spentLine = () => {
+      const usd = spentUsd();
+      return usd == null ? '' : `<p class="muted small" data-testid="import-summary-spent">${esc(t('project_import.cost_spent', { amount: window.I18n.formatCost(usd) }))}</p>`;
+    };
+
     function html() {
-      const note = (text, parts = '') => `<div class="pi-note pi-cost" data-testid="import-summary-cost" role="status"><p>${esc(text)}</p>${parts ? `<p class="muted small">${esc(parts)}</p>` : ''}</div>`;
+      const note = (text, parts = '') => `<div class="pi-note pi-cost" data-testid="import-summary-cost" role="status"><p>${esc(text)}</p>${parts ? `<p class="muted small">${esc(parts)}</p>` : ''}${spentLine()}</div>`;
       if (nearEmpty()) return note(t('project_import.near_empty_missing'));
       if (isNew()) return note(t('project_import.cost_free'));
       if (loading()) return note(t('project_import.cost_reading'));
@@ -44,12 +59,17 @@
       const readme = readmeTurn() ? t('project_import.cost_part', { amount: t('onboarding.cost_not_known'), name: t('project_import.cost_readme') }) : '';
       if (!ids.length) return readme ? note(t('project_import.cost_unknown'), readme) : note(t('project_import.cost_free'));
       const inTokens = costInTokens() && ids.some((id) => tokensOf(id) != null);
-      const amountOf = inTokens ? tokensOf : usdOf;
-      const said = (n) => (n == null ? t('onboarding.cost_not_known') : inTokens ? fmtTokCost(n) : window.I18n.formatCost(n));
-      const { total } = window.OnboardingModel.costSummary(ids.map((id) => ({ checked: true, estimate: amountOf(id), id })));
-      const parts = [...ids.map((id) => t('project_import.cost_part', { amount: said(amountOf(id)), name: t(`onboarding.job_${id}`) })), readme].filter(Boolean).join(' · ');
+      const sum = (/** @type {(id: string) => any} */ of) => window.OnboardingModel.costSummary(ids.map((id) => ({ checked: true, estimate: of(id), id }))).total;
+      // #778: tokens with their dollars next to them (when known), never tokens alone
+      const said = (/** @type {any} */ tokens, /** @type {any} */ usd) => {
+        if (!inTokens) return usd == null ? t('onboarding.cost_not_known') : window.I18n.formatCost(usd);
+        if (tokens == null) return usd == null ? t('onboarding.cost_not_known') : window.I18n.formatCost(usd);
+        return usd == null ? fmtTokCost(tokens) : t('project_import.cost_with_usd', { tokens: fmtTokCost(tokens), usd: window.I18n.formatCost(usd) });
+      };
+      const total = inTokens ? sum(tokensOf) : sum(usdOf);
+      const parts = [...ids.map((id) => t('project_import.cost_part', { amount: said(tokensOf(id), usdOf(id)), name: t(`onboarding.job_${id}`) })), readme].filter(Boolean).join(' · ');
       if (total == null) return note(t('project_import.cost_unknown'), parts);
-      return note(`${t('project_import.cost_line', { total: said(total) })}${readme ? ` ${t('onboarding.cost_partial')}` : ''}`, parts);
+      return note(`${t('project_import.cost_line', { total: said(inTokens ? total : null, sum(usdOf)) })}${readme ? ` ${t('onboarding.cost_partial')}` : ''}`, parts);
     }
 
     function readEstimates() {
