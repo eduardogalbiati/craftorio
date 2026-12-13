@@ -21,7 +21,7 @@
   /* #622 the bar of areas, its buttons and the area's menu beside it */
   --rail-width: 72px;
   --rail-button: 40px;
-  --area-menu-width: clamp(208px, calc(100vw - 840px), 262px);
+  --area-menu-width: 262px;
   --mono: "Cascadia Code", Consolas, "SF Mono", monospace;
   /* focus ring shared by buttons, switches, checkboxes and radios */
   --focus-ring: 2px solid var(--accent);
@@ -187,7 +187,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 .nav-rail {
   width: var(--rail-width); flex: none; display: flex; flex-direction: column; align-items: center;
   padding: 8px 0; gap: 12px; background: var(--panel); border-right: 1px solid var(--border);
-  overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
+  overflow-y: auto; overflow-x: hidden;
 }
 .nav-rail-areas, .nav-rail-foot, .nav-rail-foot > span { width: 100%; }
 .nav-rail-areas, .nav-rail-foot {
@@ -230,6 +230,10 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 }
 .rail-count:empty { display: none; }
 .rail-count.warn { background: var(--orange); color: #1a1a1a; } /* #794 workflows waiting for acceptance */
+/* At the 1100px minimum, reserve 820px for the view after both navigation columns. */
+@media (max-width: 1439px) {
+  :root { --area-menu-width: 208px; }
+}
 /* The area's menu beside the bar. */
 .area-menu-head { flex: none; padding: 16px 16px 12px; }
 .area-menu-title {

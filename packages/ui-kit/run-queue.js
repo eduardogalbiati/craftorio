@@ -73,7 +73,10 @@
     const shown = new Set(title.match(/(?:#|\bL-)\d+\b/g));
     const refs = r ? issueRefs(r).split(', ').filter(issue => !shown.has(issue)).join(', ') : '';
     const gate = v?.approvals?.values().next().value;
-    const stepId = gate?.step_id || step?.id || key;
+    // Finished steps are marked done, including failed steps replayed from history.
+    const failedStep = kind === 'failure' && v?.events?.findLast(event =>
+      event.type === 'step.finished' && (event.error || event.status === 'failed'));
+    const stepId = gate?.step_id || failedStep?.step_id || step?.id || key;
     const phase = stepId && agentLabel(stepId, root.runStepNames?.(r) ?? r?.stepNames);
     const status = {
       decision: isDoc(r) ? t('run_queue.sidebar_document')

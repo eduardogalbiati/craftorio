@@ -58,8 +58,10 @@ async function openEvents(lang = 'pt-BR') {
 function measured(page) {
   const doc = parseHtml(`<div class="app"><main class="main">${page.$('#view-run').outerHTML}</main></div>`);
   const all = elements(doc);
-  const sheet = styleSheet(SHEETS, { viewport: WINDOW, container: mainWidth(styleSheet(['style.css'], { viewport: WINDOW })) });
-  return { all, sheet, L: layoutOf(sheet) };
+  const shell = styleSheet(['style.css'], { viewport: WINDOW });
+  const width = mainWidth(shell, WINDOW);
+  const sheet = styleSheet(SHEETS, { viewport: WINDOW, container: width });
+  return { all, sheet, width, L: layoutOf(sheet) };
 }
 
 function px(v) {
@@ -89,10 +91,10 @@ const shellWidth = (sheet, cls) => {
   const { width } = sheet.computed(el);
   const token = /^var\((--[\w-]+)\)$/.exec(width);
   const w = px(token ? declared(sheet, ':root', token[1]) : width);
-  assert.ok(w, `style.css .${cls} has a px width`);
+  assert.ok(w > 0, `style.css .${cls} width should resolve to pixels at this viewport: ${width}`);
   return w;
 };
-const mainWidth = (sheet) => WINDOW - shellWidth(sheet, 'nav-rail') - shellWidth(sheet, 'sidebar');
+const mainWidth = (sheet, viewport) => viewport - shellWidth(sheet, 'nav-rail') - shellWidth(sheet, 'sidebar');
 
 // grid-template-columns resolved for `width` px: px tracks, fr tracks and minmax(<px>, <fr>) tracks
 function gridColumns(template, width, gap) {
@@ -128,9 +130,9 @@ function gridColumns(template, width, gap) {
   return out;
 }
 
-function panelColumns(all, sheet) {
+function panelColumns(all, sheet, width) {
   const layout = all.find((e) => e.attrs.id === 'run-layout');
-  return { layout, cols: gridColumns(sheet.computed(layout).gridTemplateColumns, mainWidth(sheet), 1) };
+  return { layout, cols: gridColumns(sheet.computed(layout).gridTemplateColumns, width, 1) };
 }
 
 test('#513 at 1366 px the Events, Sessions and Summary panels fit their columns (pt-BR)', async () => {
@@ -150,8 +152,8 @@ test('#513 at 1366 px the Events, Sessions and Summary panels fit their columns 
       }
       page.$('#run-session-close').click();
     }
-    const { all, sheet, L } = measured(page);
-    const { layout, cols } = panelColumns(all, sheet);
+    const { all, sheet, width, L } = measured(page);
+    const { layout, cols } = panelColumns(all, sheet, width);
     const panels = shown(sheet, layout);
     assert.equal(cols.length, 1, tab + ' grid tracks');
     assert.equal(panels.length, names.length, tab + ' visible panels');
@@ -167,8 +169,8 @@ test('#513 at 1366 px the Events, Sessions and Summary panels fit their columns 
 for (const [lang, button] of [['pt-BR', 'Ver JSON'], ['en', 'View JSON']]) {
   test(`#513 the Events table shows a row's whole time and its whole "${button}" button at 1366 px (${lang})`, async () => {
     const page = await openEvents(lang);
-    const { all, sheet, L } = measured(page);
-    const { cols } = panelColumns(all, sheet);
+    const { all, sheet, width, L } = measured(page);
+    const { cols } = panelColumns(all, sheet, width);
     const table = all.find((e) => e.tag === 'table' && e.classes.has('run-events-table'));
     assert.ok(table, 'the Events table');
     assert.equal(cols.length, 1, 'the table takes the whole row');
@@ -227,7 +229,7 @@ function maxContent(sheet, el) {
 
 test(`#513 at 1366 px the tab row leaves the run's name at least ${NAME_MIN_CHARS} characters (pt-BR, Events tab)`, async () => {
   const page = await openEvents();
-  const { all, sheet, L } = measured(page);
+  const { all, sheet, width, L } = measured(page);
   const row = all.find((e) => e.classes.has('run-tab-row'));
   const title = all.find((e) => e.attrs.id === 'run-screen-title');
   const crumb = all.find((e) => e.classes.has('run-breadcrumb'));
@@ -239,7 +241,7 @@ test(`#513 at 1366 px the tab row leaves the run's name at least ${NAME_MIN_CHAR
   assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-column'), '1 / -1');
   assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-row'), '-2 / -1');
   const rowItems = shown(sheet, row).filter((item) => !item.classes.has('run-tabs-line'));
-  const rowContent = mainWidth(sheet) - (px(sheet.computed(row).padL) || 0) - (px(sheet.computed(row).padR) || 0);
+  const rowContent = width - (px(sheet.computed(row).padL) || 0) - (px(sheet.computed(row).padR) || 0);
   const others = rowItems.filter((c) => c !== title).reduce((a, c) => a + maxContent(sheet, c), 0);
   const titleBox = Math.max(rowContent - others - columnGap(sheet, '#view-run .run-tab-row') * (rowItems.length - 1), px(sheet.computed(title).minWidth) || 0);
   // the title: the breadcrumb, then its badges and marks

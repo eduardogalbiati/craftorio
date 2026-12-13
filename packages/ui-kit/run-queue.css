@@ -48,7 +48,7 @@
 .rq-head { display: flex; align-items: center; gap: 9px; padding: 15px 17px 16px; font-size: 15px; }
 .rq-head button { width: auto; font-size: 13px; gap: 5px; padding: 5px 6px; color: #94b5ff; }
 .rq-head button:last-child { color: var(--rq-dim); margin-left: auto; min-width: 32px; justify-content: center; }
-.rq-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #4b576c transparent; }
+.rq-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .rq-list summary { padding: 9px 15px; line-height: 17px; list-style: none; font-weight: 600; color: var(--rq-tone,var(--rq-dim)); background: #111620; }
 .rq-list details[open] summary svg { transform: rotate(180deg); }
 .rq-list summary > svg, .rq-list .rq-entry > svg { width: 16px; height: 16px; color: inherit; }

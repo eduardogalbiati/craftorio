@@ -155,6 +155,19 @@ test('renderNavRuns: one running run renders one row with its title, issues, wor
   assert.match(elements.item.innerHTML, /^Running<span>1<\/span>/);
 });
 
+test('renderNavRuns: a failed run replayed from history names the step that failed', () => {
+  const { renderNavRuns, state, elements } = load();
+  const view = runView(makeRun({ status: 'failed' }), { steps: new Map([['test', { id: 'test', status: 'done' }]]) });
+  view.events = [
+    { type: 'step.finished', step_id: 'develop' },
+    { type: 'step.finished', step_id: 'test', error: 'a failed check' },
+    { type: 'workflow.finished', status: 'failed' },
+  ];
+  state.runs.set('r1', view);
+  renderNavRuns();
+  assert.match(elements.box.innerHTML, /Stopped at test/);
+});
+
 test('renderNavRuns: a running run with no step marked running yet shows "starting"', () => {
   const { renderNavRuns, state, elements } = load();
   state.runs.set('r1', runView(makeRun({ id: 'r1', status: 'running' })));
