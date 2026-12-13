@@ -693,6 +693,10 @@ function createOracle(/** @type {Record<string, any>} */ {
     return realTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'question', bare: !questionBridge, turnBridge: questionBridge || bridge })
       .finally(() => questionBridge?.close());
   };
+  // #729: a wake that cannot start a session (budget refused, another process owns the Oracle): each gate and
+  // banner that got thinking ends in failed with the reason
+  /** @param {{ gates: any[], banners: any[] }} points @param {string} reason */
+  const failDecisionPoints = (points, reason) => refuseDecisionPoints(points, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, gateOpen, appendRunEvent }, reason);
   const api = {
     history,
     memory,
@@ -781,7 +785,10 @@ ${partial}` : ''}`, error: true });
       const approvals = gates.filter((g) => g?.runId && g.approvalId && g.brief);
       const hasTurns = list.length || asked.length || approvals.length || (Array.isArray(banners) && banners.length); // #729
       if (!hasTurns && !news.length) return { skipped: 'no-events' };
-      try { claim(); } catch { return { skipped: 'another-process' }; }
+      try { claim(); } catch (e) {
+        await failDecisionPoints({ gates: approvals, banners }, /** @type {Error} */ (e).message);
+        return { skipped: 'another-process' };
+      }
       const posted = news.map((n) => post({ role: 'system', kind: 'notice', runId: String(n.runId || ''), status: String(n.status || ''), runCostUsd: Number(n.costUsd) || null, text: String(n.text), issueKey: n.issueKey ? String(n.issueKey) : null, issueTitle: n.issueTitle ? String(n.issueTitle) : null }));
       if (busy && hasTurns) return { deferred: true, notices: posted };
       if (!hasTurns) return { message: null, notices: posted };
@@ -790,7 +797,7 @@ ${partial}` : ''}`, error: true });
       if (refused) {
         refuseWake(refused, [...list, ...asked.map(reviewTurns.reviewEvent), ...approvals.map((g) => `${g.runId}: gate ${g.approvalId}`)], [...new Set([...runIds, ...asked.map((r) => String(r.runId)), ...approvals.map((g) => g.runId)])]);
         // #729: no session starts, yet every gate and banner of the wake gets its failed advice with the reason
-        await refuseDecisionPoints({ gates: approvals, banners }, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, gateOpen, appendRunEvent }, refused.text);
+        await failDecisionPoints({ gates: approvals, banners }, refused.text);
         return { refused, notices: posted };
       }
       const end = begin('wake');

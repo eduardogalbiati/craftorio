@@ -48,6 +48,7 @@ const sessionCache = require('../../domains/session/session-cache');
 const actionsUsage = require('../../domains/usage/actions-usage');
 const runs = require('../../domains/run/runs');
 const runOwner = require('../../domains/run/run-owner');
+const { readEvents } = require('../../domains/supervisor/supervisor');
 const { prOfOutput, useRunComposition } = require('../../domains/run');
 const { buildFixRequest } = require('../../engine/run/pr-fix');
 const notifier = require('../../domains/workspace/notifications');
@@ -77,6 +78,24 @@ module.exports = (ctx) => {
   // #729: each active run's latest Oracle advice per gate (approval_id) and for the run (banner / wait)
   /** @type {WeakMap<object, Map<string, any>>} */
   const oracleAdviceOf = new WeakMap();
+  // the latest advice per gate (approval_id) and for the run (banner / wait), for activeRuns (a wait that ended
+  // sends `cleared`: its advice goes)
+  /** @param {object} run @param {any} ev */
+  function noteAdvice(run, ev) {
+    if (ev?.type !== 'oracle.advice') return;
+    if (ev.cleared) oracleAdviceOf.get(run)?.delete(ev.key || 'run');
+    else if (ev.oracleAdvice) {
+      if (!oracleAdviceOf.has(run)) oracleAdviceOf.set(run, new Map());
+      oracleAdviceOf.get(run)?.set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
+    }
+  }
+  // a recovered run keeps the advice its kept gates already have (events.jsonl); a wait's or the banner's is not
+  // carried: the watcher and the banner emit theirs again
+  /** @param {any} run @param {any} recover */
+  function seedAdvice(run, recover) {
+    if (!recover) return;
+    for (const ev of readEvents(run.runDir)) if (ev.approval_id) noteAdvice(run, ev);
+  }
   // Budget baseline time of each active run, and real runs that finished while others were running:
   // their usage is not in the baseline of those runs, so the per-turn budget check adds it.
   const budgetAt = new Map();
@@ -672,6 +691,7 @@ module.exports = (ctx) => {
     // (a recovered run, its own)
     const prOf = recover?.runId || resume?.runId;
     run.pr = prOf ? runs.runPr(ws.runs, prOf) : null;
+    seedAdvice(run, recover);
     run.on('event', (ev) => {
       try { recorder.write(ev); } catch (e) { console.error('recorder:', e); }
       ctx.indexEvent(run, ev);
@@ -691,13 +711,7 @@ module.exports = (ctx) => {
         if (ev.type === 'worktree.merged') ctx.afterBaseMerge(run, ev);
       } catch (e) { console.error('base health:', e.message); }
       if (ev.type === 'workflow.started' || ev.type === 'run.then') ctx.recordChain?.(run, ev);
-      // #729: the Oracle's latest advice per gate (approval_id) and for the run (banner / wait), for activeRuns
-      // (a wait that ended sends `cleared`: its advice goes)
-      if (ev.type === 'oracle.advice' && ev.cleared) oracleAdviceOf.get(run)?.delete(ev.key || 'run');
-      else if (ev.type === 'oracle.advice' && ev.oracleAdvice) {
-        if (!oracleAdviceOf.has(run)) oracleAdviceOf.set(run, new Map());
-        oracleAdviceOf.get(run)?.set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
-      }
+      noteAdvice(run, ev);
       events.emit('run:event', ev);
       prCardChanged(ctx, run, ev);
       replyPrFix(run, ev); // #811: a fixed round answers its threads

@@ -127,11 +127,17 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
 }
 
 // #729: the banner's advice (key banner) and the wait's (key wait) are kept apart: a run that waited for checks
-// and then failed never shows the wait's "nothing to decide yet" on its failure banner
+// and then failed never shows the wait's "nothing to decide yet" on its failure banner. Checks still running is
+// the normal wait (#739: no banner): its advice shows only once the wait passed its limit and names an option.
 function runBannerAdvice(run, last) {
   if (run.status === 'failed') return run.bannerAdvice || run.oracleAdvice;
   if (run.status === 'paused') return run.pause?.oracleAdvice || run.oracleAdvice;
-  if (run.status === 'running' && last?.wait === 'run.watcher_failed_log') return last.oracleAdvice || run.waitAdvice || run.oracleAdvice;
+  if (run.status !== 'running') return null;
+  if (last?.wait === 'run.watcher_failed_log') return last.oracleAdvice || run.waitAdvice || run.oracleAdvice;
+  if (last?.wait === 'run.watcher_checks_running') {
+    const advice = last.oracleAdvice || run.waitAdvice;
+    return advice?.state === 'ready' && advice.option ? advice : null;
+  }
   return null;
 }
 
@@ -227,19 +233,26 @@ function runAdviceColumnBlock({ view, run, gate, advice, raw, level, recommended
 // #729: a failed run's advice from the resume selector (a run opened from the list, or one that ended before the
 // advice event reached the screen). An ended run's advice comes later (the Oracle's batch, then its session) and
 // reaches only events.jsonl, so the read repeats while the advice is missing or thinking and the run is on screen.
+// The reads stop after a fixed count: a run that never gets an advice (before #729, muted, outside the wake-ups'
+// scope) is read 8 times (2 minutes), one whose advice stays thinking 40 times (10 minutes).
 const RUN_ADVICE_REREAD_MS = 15000;
+const RUN_ADVICE_READS = { none: 8, thinking: 40 };
 const runFetchedAdvice = new Map();
 function runAdviceSettled(advice) {
   return !!advice && advice.state !== 'thinking';
 }
+function runAdviceRereads(entry) {
+  return !runAdviceSettled(entry.advice) && entry.reads < RUN_ADVICE_READS[entry.advice ? 'thinking' : 'none'];
+}
 function readRunFailedAdvice(runId) {
   const entry = runFetchedAdvice.get(runId);
   entry.timer = 'reading';
+  entry.reads += 1;
   Promise.resolve(api.resumeOptions(runId)).then((o) => {
     if (o?.oracleAdvice) entry.advice = o.oracleAdvice;
     const onScreen = selectedView()?.run?.id === runId;
     if (o?.oracleAdvice && onScreen) renderRunOracle();
-    if (!runAdviceSettled(entry.advice) && onScreen) entry.timer = setTimeout(() => readRunFailedAdvice(runId), RUN_ADVICE_REREAD_MS);
+    if (runAdviceRereads(entry) && onScreen) entry.timer = setTimeout(() => readRunFailedAdvice(runId), RUN_ADVICE_REREAD_MS);
     else entry.timer = null;
   }).catch(() => { entry.timer = null; /* the banner keeps its own Resume and Supervisor */ });
 }
@@ -247,9 +260,9 @@ function runFailedAdvice(run) {
   if (!run?.id || run.status !== 'failed') return null;
   let entry = runFetchedAdvice.get(run.id);
   if (!entry && typeof api?.resumeOptions === 'function') {
-    runFetchedAdvice.set(run.id, entry = { advice: null, timer: null });
+    runFetchedAdvice.set(run.id, entry = { advice: null, timer: null, reads: 0 });
     readRunFailedAdvice(run.id);
-  } else if (entry && !entry.timer && !runAdviceSettled(entry.advice) && typeof api?.resumeOptions === 'function') {
+  } else if (entry && !entry.timer && runAdviceRereads(entry) && typeof api?.resumeOptions === 'function') {
     // back on a run whose re-read stopped when it left the screen
     entry.timer = setTimeout(() => readRunFailedAdvice(run.id), RUN_ADVICE_REREAD_MS);
   }
@@ -459,7 +472,9 @@ function renderRunOracle() {
     }
   } else if (enabled) {
     const last = view.trail?.steps?.at(-1);
-    const advice = runBannerAdvice(run, last) || runFailedAdvice(run);
+    // a failed run's own advice still thinking (hydrated from events.jsonl) gives way to the resume selector's read
+    const own = runBannerAdvice(run, last);
+    const advice = run.status === 'failed' && !runAdviceSettled(own) ? runFailedAdvice(run) || own : own || runFailedAdvice(run);
     mount(run.status === 'failed' ? $('#run-fail-banner') : notice, null, runOracleAdvice(advice, null), null, advice);
   }
   for (const old of notice._advised || []) if (!targets.has(old)) old._oracle?.destroy();

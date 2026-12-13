@@ -3174,6 +3174,7 @@ steps:
   - id: verify_failed
     type: human_approval
     kind: escalation   # the supervisor on call tries first
+    lands_red: approve   # #729: Merge anyway lands unverified code; the Oracle names it only when the red is on the base
     # the verifier's verdict per issue (verify_change.output.issues), else its claim and evidence
     summary: |
       {% filter translated('engine.feature_verify_failed_what') %}Verification failed after 2 rounds of fixes: the change does not do everything the task asked.{% endfilter %}

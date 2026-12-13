@@ -263,13 +263,17 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
 
   // #729: a gate's advice the wake-ups write themselves (onAdvice): thinking when it opens, none when the Oracle
   // does not follow the run, failed when its evidence cannot be read; the model's answer comes from the Oracle
+  // The advice waits for a microtask: take() runs inside the run:event dispatch of approval.requested, and the
+  // listeners after the wake-ups (the screen's broadcast) must get the gate before its advice (seq order)
   /** @param {string} runId @param {string} approvalId @param {any} advice @param {any} [level] */
   function adviseGate(runId, approvalId, advice, level) {
     if (!onAdvice) return;
     const { normalizeAdvice } = require('./oracle-advice');
-    try {
-      Promise.resolve(onAdvice(runId, approvalId, normalizeAdvice(advice, { options: [], level: level ?? null }))).catch(() => {});
-    } catch { /* the gate keeps its own recommendation */ }
+    queueMicrotask(() => {
+      try {
+        Promise.resolve(onAdvice(runId, approvalId, normalizeAdvice(advice, { options: [], level: level ?? null }))).catch(() => {});
+      } catch { /* the gate keeps its own recommendation */ }
+    });
   }
 
   function queueGate(ev, approvalId) {
@@ -277,8 +281,11 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     if (ids.has(approvalId)) return false;
     ids.add(approvalId);
     queuedGates.set(ev.run_id, ids);
-    adviseGate(ev.run_id, approvalId, { state: 'thinking', confidence: 'medium' }, ev.level);
-    batch.push({ gate: { runId: ev.run_id, approvalId, restored: ev.type === 'run.recovered', ...(onAdvice ? { thinkingSent: true } : {}) }, runId: ev.run_id, kind: 'gate' });
+    // a gate kept across a restart may already have its final advice (events.jsonl): no thinking here; the gate
+    // turn emits it only when the gate still needs an analysis (gateEvidence gives no brief for an analysed one)
+    const restored = ev.type === 'run.recovered';
+    if (!restored) adviseGate(ev.run_id, approvalId, { state: 'thinking', confidence: 'medium' }, ev.level);
+    batch.push({ gate: { runId: ev.run_id, approvalId, restored, ...(onAdvice && !restored ? { thinkingSent: true } : {}) }, runId: ev.run_id, kind: 'gate' });
     arm();
     return true;
   }
@@ -290,6 +297,8 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     if (ids.has(approvalId)) return;
     ids.add(approvalId);
     queuedGates.set(ev.run_id, ids);
+    // a gate kept across a restart keeps the advice it already has in events.jsonl
+    if (ev.type === 'run.recovered') return;
     adviseGate(ev.run_id, approvalId, { state: 'none', confidence: 'high', reason: 'The Oracle does not follow this run (muted, or outside its wake-up scope); watch the run to get its advice.' }, ev.level);
   }
 
