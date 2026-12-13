@@ -17,8 +17,10 @@
   // [{ op: '=' | '+' | '-', text }]: the words (and the spaces between them) of a and b, longest
   // common subsequence, neighbouring parts of the same op joined
   function words(a, b) {
-    const x = String(a || '').split(/(\s+)/).filter(Boolean);
-    const y = String(b || '').split(/(\s+)/).filter(Boolean);
+    // Keep punctuation separate so adding a period does not mark the entire word.
+    const tokens = /[\p{L}\p{M}\p{N}_]+|\s+|[^\s\p{L}\p{M}\p{N}_]/gu;
+    const x = String(a || '').match(tokens) || [];
+    const y = String(b || '').match(tokens) || [];
     const out = [];
     const push = (op, text) => {
       const last = out[out.length - 1];

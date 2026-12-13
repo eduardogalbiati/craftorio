@@ -227,8 +227,10 @@ When(/^I choose "([^"]*)" (on|in the document of) the item "([^"]*)"$/, async ({
   await expect(row).toBeVisible({ timeout: RUN_TIMEOUT });
   await expandDocument(row);
   const primary = row.getByTestId('docs-row-open');
-  if ((await primary.innerText()).trim() === action) await primary.click();
-  else await row.getByRole('button', { name: action, exact: true }).click();
+  if (await primary.getAttribute('title') === action) {
+    await expect(primary).toHaveText(action.startsWith('Abrir ') ? 'Abrir' : 'Open');
+    await primary.click();
+  } else await row.getByRole('button', { name: action, exact: true }).click();
 });
 
 // ---- the editor and the writer ------------------------------------------------------------------------
@@ -304,13 +306,13 @@ When(/^I ask the writer "([^"]*)" about the selected passage(?:(, and the writer
 // it: the check opens Compare versions the way a person has in every state, the editor's ⋯ › "Compare versions"
 // (docs-more-versions), which brings the document back on that view while it is open
 async function inGitView(page, check) {
-  const tabs = editor(page).getByTestId('doc-toolbar').getByRole('tab');
+  const tabs = editor(page).getByTestId('doc-toolbar').getByRole('tab', { includeHidden: true });
   const versions = editor(page).getByTestId('doc-versions');
   const menu = editor(page).getByTestId('docs-more-menu');
   await expect(menu).toBeVisible({ timeout: RUN_TIMEOUT });
   const was = tabs.and(page.locator('[aria-selected="true"]'));
   // the tab to go back to: the one open, none when Compare versions already was, One at a time under the sign-off
-  const shown = await was.isVisible();
+  const shown = await was.count() > 0;
   const back = !shown ? 'edit' : (await was.getAttribute('data-testid')) === 'doc-versions' ? null : await was.getAttribute('data-docs-tab');
   if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
   await page.getByTestId('docs-more-items').getByRole('menuitem', { name: 'Compare versions', exact: true }).click();
@@ -357,7 +359,7 @@ const barButton = (page, name) => (BAR_SECONDARY[name]
 When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and the reviewer starts reading)?$/, async ({ e2e }, name, where, reading) => {
   const page = e2e.window;
   if (where !== 'in the next step bar') {
-    const only = /^Approve .* without writing/.test(name) && await guidedEditor(page).isVisible();
+    const only = /^Approve .* without writing/.test(name);
     if (only) await finishReading(page);
     const menu = editor(page).getByTestId('docs-more-menu');
     await expect(menu).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -414,7 +416,8 @@ When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and 
 // #328 "Back to editing" is the gate's secondary answer (doc-gate-revise), once the reviewer has read
 const withCount = (label, n) => label.replace(/\bN issues\b/g, n === 1 ? '1 issue' : `${n} issues`).replace(/\bN\b/g, String(n));
 When('I choose {string} at the approval gate', async ({ e2e }, label) => {
-  if (await guidedEditor(e2e.window).isVisible() && /^Approve the (intention|spec) and write/.test(label)) {
+  if (await guidedEditor(e2e.window).isVisible() && /^Approve the (intention|spec|plan) and /.test(label)) {
+    if (label.includes('plan and create')) await recordSignoffCreating(e2e.window);
     await finishReading(e2e.window);
     await recordNextDraft(e2e.window);
     await guidedAction(e2e.window, 'approve').click();
@@ -546,6 +549,7 @@ Then(/^the document's primary action reads "([^"]*)"(?:, disabled with the reaso
 // N recommended")
 When(/^I click the document's primary action( and confirm)?$/, async ({ e2e }, confirmed) => {
   const page = e2e.window;
+  if (await guidedAction(page, 'pick-apply').isVisible() || await guidedAction(page, 'review-send').isVisible()) return chooseGuidedNote(e2e, 'Apply');
   const guided = await guidedAction(page, 'approve').isVisible();
   const primary = guided ? guidedAction(page, 'approve') : primaryAction(page);
   await expect(primary).toBeEnabled({ timeout: RUN_TIMEOUT });
@@ -723,7 +727,7 @@ Then('the document\'s four steps on top have the same width, the open one includ
 // #376: the signed-off spec no longer offers the old cards (the plan's sign-off is the one accept that files issues)
 Then('the document offers neither {string} nor {string}', async ({ e2e }, first, second) => {
   const doc = editor(e2e.window);
-  await expect(primaryAction(e2e.window)).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(primaryAction(e2e.window).filter({ visible: true }).or(guidedAction(e2e.window, 'mark')).first()).toBeVisible({ timeout: RUN_TIMEOUT });
   for (const name of [first, second]) {
     await expect(doc.getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
     await expect(doc.getByText(name, { exact: true }), `no "${name}"`).toHaveCount(0);
@@ -790,6 +794,7 @@ async function requireDisplayTabs(page) {
   const ed = editor(page);
   const toolbar = ed.getByTestId('doc-toolbar');
   const options = ed.locator('.docs-display-options > summary');
+  if (await ed.locator('#docs-review-step:visible, #docs-read-finish:visible').count()) await ed.getByTestId('docs-section-item').first().click();
   await expect(async () => {
     if (!await toolbar.isVisible()) await options.click({ timeout: 1200 });
     await expect(toolbar).toBeVisible({ timeout: 1200 });
@@ -898,10 +903,10 @@ async function finishReading(page) {
   const pending = sectionItem(page, 'Pending questions');
   if (await pending.isVisible()) {
     await pending.click();
-    const total = await ed.locator('.docs-intent-question .docs-interview-dot[data-answered=false]').count();
+    const total = await ed.locator('.docs-intent-question[data-question] .docs-interview-dot[data-answered=false]').count();
     expect(total).toBeGreaterThan(0);
     for (let i = 0; i < total; i++) {
-      const question = ed.locator('.docs-intent-question');
+      const question = ed.locator('.docs-intent-question[data-question]:visible');
       const id = await question.getAttribute('data-question');
       const save = question.locator('[data-docs-save-pick]');
       await expect(save).toBeDisabled();
@@ -931,6 +936,11 @@ async function confirmGuidedApproval(page) {
   const stage = await editor(page).getAttribute('data-stage');
   if (stage === 'intent') await expect(button).toHaveAccessibleName('Approve Intent and go to Spec');
   if (stage === 'spec') await expect(button).toHaveAccessibleName('Approve Spec and go to Plan');
+  if (stage === 'plan') {
+    const count = await signoffPreview(page).getByTestId('signoff-issue').count();
+    expect(count).toBeGreaterThan(0);
+    await expect(button).toHaveAccessibleName(withCount('Approve the plan and create N issues', count));
+  }
   await expect(button).toHaveClass(/\bprimary\b/);
   await button.click();
 }
@@ -1077,18 +1087,13 @@ Then(/^the review shows (no|\d+) open notes?(?: under "([^"]*)")?(?:, "([^"]*)" 
 Then('a review note offers {string} and {string}', async ({ e2e }, a, b) => {
   if (await guidedEditor(e2e.window).isVisible()) {
     const review = await showGuidedReview(e2e.window);
-    await expect(review.locator('[data-docs-read=pick-apply], [data-docs-read=review-send]')).toBeEnabled();
-    await expect(review.locator('[data-docs-read=pick-dismiss], [data-docs-read=review-keep]')).toBeEnabled();
-    return;
-  }
-  if (await guidedEditor(e2e.window).isVisible()) {
-    const review = await showGuidedReview(e2e.window);
     const inline = await review.locator('#docs-review-request').isVisible();
-    const choices = inline ? ['review-send', 'review-keep'] : ['pick-apply', 'pick-dismiss'];
-    for (const id of choices) {
+    const choices = inline ? [['review-send', /^Send request/], ['review-keep', 'Keep text']]
+      : [['pick-apply', 'Ask the Writer to make this change'], ['pick-dismiss', b]];
+    for (const [id, label] of choices) {
       const button = guidedAction(e2e.window, id);
       await expect(button).toBeEnabled({ timeout: RUN_TIMEOUT });
-      await expect(button).toHaveAccessibleName(/\S/);
+      await expect(button).toHaveAccessibleName(label);
     }
     await expect(review.getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
     return;
@@ -1317,7 +1322,9 @@ Then('the item {string} has one button, {string}, filled, and its line says {str
   const actions = row.locator('button[data-action]');
   await expect(actions, 'the card has one action').toHaveCount(1);
   const button = row.getByTestId('docs-row-open');
-  await expect(button).toContainText(label);
+  await expect(button).toHaveText('Open');
+  await expect(button).toHaveAttribute('title', label);
+  await expect(button).toHaveAccessibleName(label + ' · ' + title);
   await expect(button).toBeEnabled();
   await expect(button).toHaveClass(/\bprimary\b/);
   await expect(row.getByTestId('docs-item-detail')).toContainText(line);
@@ -1576,6 +1583,8 @@ const chosenIn = (md, id) => {
 // name, "N minutes ago" dating the commit (the conflict screen says how long ago it was published)
 When(/^"([^"]*)" (?:publishes|published) (?:the item "([^"]*)" with a draft intent|the answer "([^"]*)" to the decision "([^"]*)" of the item "([^"]*)") in "([^"]*)"(?: (\d+) minutes ago)?$/, async ({ e2e }, who, newItem, answer, decision, answered, name, minutes) => {
   const remote = docsRemoteOf(e2e, name);
+  // The local draft must be loaded before the competing change reaches the remote.
+  if (decision) await openQuestion(e2e.window, decision);
   const date = new Date(Date.now() - (Number(minutes) || 0) * 60000).toISOString();
   const title = newItem || answered;
   const slug = slugOf(title);
@@ -1854,14 +1863,11 @@ Then('the section pane shows the section {string} with its previous and next sec
   await expect(sectionItem(page, section)).toHaveAttribute('aria-current', 'true', { timeout: RUN_TIMEOUT });
   await expect(heading(page, section)).toBeVisible({ timeout: RUN_TIMEOUT });
   const items = sectionList(page).getByTestId('docs-section-item');
-  if (await guidedEditor(page).isVisible()) {
-    await expect(guidedAction(page, 'mark')).toBeEnabled();
-    return;
-  }
   const current = await items.evaluateAll((els) => els.findIndex((el) => el.getAttribute('aria-current') === 'true'));
   const last = (await items.count()) - 1;
   if (await guidedEditor(page).isVisible()) {
-    await expect(guidedAction(page, 'mark')).toBeEnabled();
+    const allRead = await items.and(page.locator('.docs-read-checked')).count() === last + 1;
+    await expect(guidedAction(page, allRead ? 'finish' : 'mark')).toBeEnabled();
     if (current > 0) await expect(items.nth(current - 1)).toBeEnabled();
     if (current < last) await expect(items.nth(current + 1)).toBeEnabled();
     return;
@@ -1883,7 +1889,8 @@ Then('the section pane shows the section {string} with its previous and next sec
 // in one request")
 When(/^I (?:open the section "([^"]*)" (from the section list|with the next section link|with the previous section link)|answer the decision "([^"]*)" with its (?:recommendation|option "([^"]*)"))$/, async ({ e2e }, section, how, decision, label) => {
   const page = e2e.window;
-  if (decision && await guidedEditor(page).isVisible()) {
+  if (decision) {
+    await expect(guidedEditor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
     const q = await openQuestion(page, decision);
     const pick = label ? q.locator('[data-docs-pick]').filter({ hasText: label }) : q.locator('[data-docs-pick]:has(.docs-decision-rec)');
     await expect(q.locator('[data-docs-save-pick]')).toBeDisabled();
@@ -1891,18 +1898,6 @@ When(/^I (?:open the section "([^"]*)" (from the section list|with the next sect
     await expect(pick).toHaveAttribute('aria-pressed', 'true');
     await q.locator('[data-docs-save-pick]').click();
     await expect(q).toBeHidden({ timeout: RUN_TIMEOUT });
-    return;
-  }
-  if (decision) {
-    await showNotes(page);
-    const card = decisionCard(page, decision);
-    const options = card.getByTestId('docs-decision-option');
-    const option = label ? options.filter({ hasText: label }) : options.and(page.locator('[data-recommended="true"]'));
-    await expect(option).toHaveCount(1, { timeout: RUN_TIMEOUT });
-    await expect(option).toBeEnabled({ timeout: RUN_TIMEOUT });
-    await countChat(e2e);
-    await option.click();
-    await expect(decisionCard(page, decision)).toHaveCount(0, { timeout: RUN_TIMEOUT });
     return;
   }
   const target = /list/.test(how) || await guidedEditor(page).isVisible() ? sectionItem(page, section)
@@ -1999,8 +1994,15 @@ Then(/^the writer's (?:drawer|request editor) is (open|closed)(?:( with the pass
   const pane = await boxOf(page.getByTestId('docs-section-pane'), 'the section pane');
   expect(box.y + box.height, 'the drawer sits in the window').toBeLessThanOrEqual(view.height + 1);
   if (await guidedEditor(page).isVisible()) {
-    expect(box.x, 'the writer is beside the document').toBeGreaterThan(pane.x);
-    expect(box.width, 'the writer fits its side panel').toBeLessThanOrEqual(380);
+    const frame = await boxOf(guidedEditor(page), 'the guided editor');
+    expect(box.x + box.width, 'the writer fits inside the editor').toBeLessThanOrEqual(frame.x + frame.width + 1);
+    if (frame.width > 1000) {
+      expect(box.x, 'the writer is beside the document').toBeGreaterThanOrEqual(pane.x + pane.width - 1);
+      expect(box.width, 'the writer fits its side panel').toBeLessThanOrEqual(420);
+    } else {
+      expect(box.y, 'the writer sits below the active section').toBeGreaterThan(pane.y);
+      expect(box.height, 'the compact writer leaves the section visible').toBeLessThanOrEqual(view.height / 2);
+    }
     return;
   }
   expect(box.y, 'the drawer is at the bottom, below the section pane\'s top').toBeGreaterThan(pane.y);
@@ -2060,6 +2062,7 @@ Then('every disabled control of the editor says what it waits for, in its toolti
   await expect(editor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
   const controls = main.locator('button:disabled:visible, input:disabled:visible, select:disabled:visible, textarea:disabled:visible, [aria-disabled="true"]:visible');
   const all = await controls.all();
+  await expect(guidedAction(page, 'confirm-point')).toBeDisabled();
   expect(all.length, 'disabled controls on the screen').toBeGreaterThan(0);
   for (const control of all) {
     const name = ((await control.getAttribute('aria-label')) || (await control.textContent()) || (await control.getAttribute('data-testid')) || '').trim();
@@ -2235,6 +2238,7 @@ Then('the section pane shows the change {int} of {int}, named in plain words aft
 // words both sides share stay outside the marks
 Then('the change shows its passage before and after as text, only the changed words marked', async ({ e2e }) => {
   const panel = changeReview(e2e.window);
+  await showChange(e2e.window);
   const before = panel.getByTestId('docs-change-before');
   const after = panel.getByTestId('docs-change-after');
   await expect(before).toHaveText(/\S/, { timeout: RUN_TIMEOUT });
@@ -2311,6 +2315,7 @@ const choice = (group, name) => group.getByRole('button', { name }).or(group.get
 const roadmapStage = (page, n) => page.getByTestId('roadmap-stage').filter({ hasText: new RegExp(`\\bStage ${n}\\b`) }).first();
 
 Then('the sign-off lists the issues the accept will create, each with its title and its labels', async ({ e2e }) => {
+  if (await guidedEditor(e2e.window).isVisible() && !await signoffPreview(e2e.window).isVisible()) await finishReading(e2e.window);
   const rows = signoffPreview(e2e.window).getByTestId('signoff-issue');
   await expect(rows.first()).toBeVisible({ timeout: RUN_TIMEOUT });
   const n = await rows.count();
@@ -2344,6 +2349,15 @@ Then('the sign-off\'s accept reads {string}', async ({ e2e }, label) => {
   const n = await signoffPreview(e2e.window).getByTestId('signoff-issue').count();
   expect(n, 'the sign-off lists issues').toBeGreaterThan(0);
   const name = withCount(label, n);
+  if (await guidedAction(e2e.window, 'approve').isVisible()) {
+    const button = guidedAction(e2e.window, 'approve');
+    await expect(button).toHaveAccessibleName('Sign Plan');
+    await button.click();
+    await expect(e2e.window.locator('#btn-confirm-yes')).toHaveAccessibleName(name);
+    await e2e.window.locator('#btn-confirm-no').click();
+    await expect(button).toBeEnabled();
+    return;
+  }
   // #329 the sign-off is the bar's one filled button, never repeated (no doc-gate-accept in a panel over the document)
   await expect(primaryAction(e2e.window)).toHaveAccessibleName(name);
   await expect(editor(e2e.window).getByRole('button', { name, exact: true }), `"${name}" is offered once`).toHaveCount(1);
@@ -2363,13 +2377,14 @@ Then('the sign-off\'s accept reads {string}', async ({ e2e }, label) => {
 //                          issues…" with its progress, a role progressbar whose aria-valuemax is the number of issues
 const signoffRows = (page) => signoffPreview(page).locator('li').filter({ has: page.getByTestId('signoff-row-state') });
 
-Then('the sign-off shows in place of the document, under the heading {string}, its band reading {string}', async ({ e2e }, title, band) => {
+Then('the completion page shows the preview {string} and explains {string}', async ({ e2e }, title, message) => {
   const page = e2e.window;
   const preview = signoffPreview(page);
   await expect(preview).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(preview.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(preview).toHaveAccessibleName(title);
+  await expect(page.locator('#docs-read-finish > p')).toHaveText(message);
   await expect(page.getByTestId('docs-section-pane'), 'the document is not shown under the sign-off').toBeHidden();
-  await expect(editor(page).getByTestId('signoff-score')).toHaveText(new RegExp(`^\\s*${escapeRe(band)}\\s*$`));
+  await expect(guidedAction(page, 'approve')).toHaveAccessibleName('Sign Plan');
 });
 
 // one accept: the next step bar's, no second accept in the gate nor the #331 cards of the signed-off spec
@@ -2379,7 +2394,7 @@ Then('the sign-off\'s accept is the gate\'s only accept, with no {string} nor {s
   for (const name of [a, b]) await expect(doc.getByRole('button', { name, exact: true }), `no "${name}"`).toHaveCount(0);
   await expect(doc.getByTestId('doc-gate-accept'), 'no second accept in the gate').toHaveCount(0);
   // #566 one word per act: the accept is "Approve the plan and create N issues"
-  await expect(doc.getByRole('button', { name: /^\s*Approve\b/ }), 'one approve').toHaveCount(1);
+  await expect(doc.getByRole('button', { name: /^\s*(Approve\b|Sign Plan$)/ }), 'one approve').toHaveCount(1);
 });
 
 // The creating line, recorded as it changes from the accept's click on (a MutationObserver started by "I choose ...
@@ -2516,7 +2531,7 @@ Then('the {string} section reads again as it did before the change', async ({ e2
 // its answer; the writer's turn ends with its reply (data-role="agent").
 
 async function openQuestion(page, label) {
-  const question = page.locator(label ? '[data-question="' + label + '"]' : '.docs-intent-question');
+  const question = page.locator(label ? '[data-question="' + label + '"]' : '.docs-intent-question[data-question]:visible');
   if (!await question.isVisible()) await sectionItem(page, 'Pending questions').click();
   await expect(question).toBeVisible();
   return question;
