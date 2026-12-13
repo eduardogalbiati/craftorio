@@ -173,6 +173,9 @@ test('#331 itemState: an accepted plan never offers create-issues from the card,
   const none = plain(DocModel.itemState({ item: '2026-12-06-exportar-para-csv', docs }));
   assert.equal(none.state, 'plan-ready');
   assert.deepEqual(none.actions, ['open-plan']);
+  const origin = plain(DocModel.itemState({ docs, issue: '#1', issueState: 'open' }));
+  assert.equal(origin.state, 'plan-ready', '#755 an origin is not a delivery');
+  assert.deepEqual(origin.actions, ['open-plan']);
   for (const roadmap of [true, false, undefined]) {
     const s = plain(DocModel.itemState({ item: '2026-12-06-exportar-para-csv', docs, issues: [{ number: 19 }], ...(roadmap === undefined ? {} : { roadmap }) }));
     assert.equal(s.actions.includes('create-issues'), false, `roadmap ${roadmap}: ${s.state} offers create-issues`);

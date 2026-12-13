@@ -157,30 +157,23 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 .docs-editor-head { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .docs-titlebar { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .docs-titlebar-text { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-/* #261 the current document's status, out of the steps: pushed right with the version, a long one cut (full on hover) */
-.docs-head-status { margin-left: auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
-.docs-version { white-space: nowrap; }
-.docs-more-box { flex-shrink: 0; } /* #566 the ⋯ at the title bar's right end */
-/* #518 the item's name and its steps share the line while both fit whole; a long name takes the first line and
-   the steps the next one (~640 px for the four of #566; the 860 px of the former six wrapped them beside #622's wider
-   menu at 1400 px, and the open writer's drawer then covered the document). A short
-   name keeps its 240 px column (#671), so the steps start where they did (the editor's visual baselines) */
-.docs-itemhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
-.docs-itemhead-name { display: flex; flex-direction: column; gap: 2px; min-width: min(240px, 100%); max-width: 100%; flex: 0 1 auto; }
-.docs-itemhead-name b, .docs-itemhead-name span { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-itemhead-name span { font-size: 12px; }
-.docs-stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; flex: 1 1 640px; min-width: 0; overflow-x: auto; }
-/* #261 the six steps share one width (they shrink equally on a narrow window): the current one is marked by its border and colour, never by growing */
-.docs-step { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--muted); font-size: 12px; white-space: nowrap; flex: 1 1 0; min-width: 0; overflow: hidden; }
-.docs-step.done { color: var(--green); }
-.docs-step.current { border-color: var(--accent); color: var(--text); background: var(--panel); }
-.docs-step-arrow { color: var(--muted); font-size: 12px; }
-.docs-step-num { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 999px; border: 1px solid currentColor; font-size: 11px; flex-shrink: 0; }
-.docs-step-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; overflow: hidden; }
-.docs-step-text b, .docs-step-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* #566 the whole step is the control: the button fills its step (the step's padding moved into it), so a click on the
-   step's card anywhere opens it, not only on its words */
-.docs-step-open { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; align-self: stretch; min-width: 0; margin: -4px -8px; padding: 4px 8px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* Keep document metadata and step states available to assistive technology. */
+.docs-head-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-more-box { flex-shrink: 0; }
+.docs-stepper {
+  --docs-step-size: 20px;
+  list-style: none; margin: 0; display: flex; align-items: center; justify-content: safe center;
+  padding: 6px 12px 14px; min-width: 0; overflow-x: auto; gap: 12px; border-bottom: 1px solid var(--border);
+}
+.docs-step { display: flex; align-items: center; gap: 6px; flex-basis: max-content; min-width: 0; overflow: hidden; color: var(--muted); font-size: 13px; }
+.docs-step:not(.current) b { font-weight: 400; }
+.docs-step.current { color: var(--accent); }
+.docs-step-arrow { font-size: 0; height: 1px; flex: 1; max-width: 110px; background: var(--border); }
+.docs-step-num { display: inline-grid; place-items: center; width: var(--docs-step-size); height: var(--docs-step-size); border-radius: 50%; border: 1px solid var(--border); font-size: 11px; flex-shrink: 0; }
+.docs-step-text { display: flex; min-width: 0; line-height: 1.2; }
+.docs-step-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-step-open { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; min-height: 24px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.docs-step-open:hover { color: var(--text); }
 .docs-step-open:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 
 /* #325 the editor fills the view (C2, 1440×900): the page never scrolls, each panel scrolls inside */
@@ -204,15 +197,21 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 .docs-next-step-bar .btn { flex-shrink: 0; white-space: nowrap; }
 #docs-gate button:focus-visible, .docs-editor-foot button:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom: 96px; }
+/* #753 Keep the live approval notice clear of the writer, including its bottom sheet. */
+body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-drawer:not([hidden])) .toast {
+  left: 12px; right: auto; max-width: calc(var(--rail-width) + var(--area-menu-width) - 24px);
+  top: 50dvh; bottom: auto; max-height: min(25dvh, 128px);
+  overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain;
+}
 
 /* #325 section list | section pane (toolbar, the section, its mocks, previous / next); in Diff the changes take the reader's place */
 /* #567 the document (or the plan's issues to create) with the one list to answer beside it */
 .docs-editor-main { flex: 1; min-height: 0; display: flex; gap: 16px; }
-.docs-editor-body { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; }
+.docs-editor-body { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .docs-section-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 8px; }
 .docs-section-pane { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; position: relative; }
 .docs-toolbar-box { min-width: 0; }
-.docs-reader { flex: 1 0 auto; width: 100%; min-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.docs-reader { width: 100%; border: 0; background: transparent; }
 .docs-diff { display: none; flex-direction: column; gap: 8px; min-width: 0; }
 .docs-mode-diff .docs-reader, .docs-mode-diff .docs-section-nav { display: none; }
 .docs-mode-diff .docs-diff { display: flex; }
@@ -227,11 +226,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 /* #567 a message is told by who says it, no stripe on one side (the shared chat's) */
 .docs-chat .sup-wmsg { border: 0; }
 .docs-chat .sup-wmsg.user { background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
-/* #366 with #362 and #331: at the edit gate (after the review, its verdict on top) the drawer is lower while a change
-   is under review (C1: its answers in view) or a plan's issues are shown, and the plan's issues wait while it is open */
-/* #566 Compare versions too: at 1366×768 a 50vh drawer left the git view and its tabs no room */
-.docs-editor:has(.docs-change-review, .docs-plan-signoff, .docs-mode-diff) .docs-writer-drawer { max-height: 30vh; }
-.docs-editor:has(.docs-writer-drawer:not([hidden])) .docs-plan-signoff { display: none; }
 /* #326 Send waiting for a request is not filled: the next step bar's button stays the screen's only filled one */
 .docs-writer-drawer .agent-chat-send:disabled { background: var(--panel-2); border-color: var(--border); color: var(--muted); opacity: 1; }
 /* #328 frame C3: the header row "Ask for a change" · the selection · Queue · ×, the × at its top right */
@@ -408,7 +402,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-new-how .docs-new-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .docs-new-how .docs-decision-rec { font-size: 11px; }
 .docs-editor-body.docs-interviewing { display: flex; }
-.docs-editor-main:has(.docs-interviewing) > .docs-notes { display: none; }
 .docs-editor-body.docs-interviewing > .docs-section-list, .docs-editor-body.docs-interviewing > .docs-section-pane { display: none; }
 .docs-interview-box { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .docs-interview { display: flex; gap: 20px; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
@@ -496,33 +489,20 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 
 .docs-gate-fm-line { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .docs-fm-new { color: var(--green); }
-/* #331 a plan's sign-off (design C5b): the issues it creates, their epic and roadmap stage, then the issues created */
-.docs-plan-signoff { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-.docs-plan-signoff-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.docs-plan-signoff-head b { font-size: 15px; }
-.docs-plan-signoff-line { gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-.docs-plan-signoff p { margin: 0; }
-.docs-plan-signoff-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.docs-plan-signoff-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+/* The Plan's preview, progress and result share the same reading column. */
+.docs-plan-signoff { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 12px; text-align: left; overflow-wrap: anywhere; }
+.docs-plan-signoff-head, .docs-plan-signoff-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.docs-plan-signoff-rows { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
+.docs-plan-signoff-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; padding: 16px 2px; border-top: 1px solid var(--border); }
 .docs-plan-signoff-row.skipped .docs-plan-signoff-title { color: var(--muted); text-decoration: line-through; }
-.docs-plan-signoff-title { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* #376 frame C5b: the sign-off takes the document's area (the body hidden), its score band, heading, rows' state and repo */
-.docs-editor-body[hidden] { display: none; }
-.docs-signoff-box { flex: 1; min-height: 0; overflow: auto; }
-.docs-signoff-box[hidden] { display: none; }
-.docs-signoff-box .docs-plan-signoff { margin-bottom: 0; }
-.docs-plan-signoff-score { align-self: flex-start; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
-.docs-plan-signoff-score[data-quality="good"] { color: var(--green); border-color: var(--green); }
-.docs-plan-signoff-score[data-quality="acceptable"] { color: var(--yellow); border-color: var(--yellow); }
-.docs-plan-signoff-score[data-quality="weak"] { color: var(--red); border-color: var(--red); }
-.docs-plan-signoff-heading { margin: 0; font-size: 15px; font-weight: 600; }
+.docs-plan-signoff-title { flex: 1 1 65%; min-width: 0; font-size: 14px; line-height: 1.5; }
 .docs-plan-signoff-repo { flex-shrink: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.docs-plan-signoff-state { flex-shrink: 0; color: var(--green); white-space: nowrap; }
+.docs-plan-signoff-state { color: var(--green); }
 .docs-plan-signoff-state.muted { color: var(--muted); }
 .docs-plan-signoff-bar { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
 .docs-plan-signoff-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 @media (prefers-reduced-motion: reduce) { .docs-plan-signoff-bar > span { transition: none; } }
-.docs-step.skipped { color: var(--muted); border-style: dashed; }
+.docs-step.skipped .docs-step-num { border-style: dashed; }
 /* #652 what arrived from the remote (one line each), an act not published yet, the same section changed on both sides */
 .docs-remote-news, .docs-remote-box { display: flex; flex-direction: column; gap: 2px; }
 .docs-remote-news[hidden], .docs-remote-box:empty { display: none; }
@@ -540,48 +520,13 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-conflict-join textarea { width: 100%; font-size: 13px; }
 .docs-conflict-actions { gap: 8px; justify-content: flex-end; }
 @media (max-width: 900px) { .docs-conflict-versions { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 1100px) {
-  .docs-editor-body { grid-template-columns: 240px minmax(0, 1fr); }
-  .docs-verdict { flex-wrap: wrap; }
-  .docs-verdict > .docs-verdict-missing { max-width: 40ch; }
-}
-/* #567 the list beside the document: the section list gives it the room, then becomes a strip over the document */
-.docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
-@media (max-width: 1280px) {
-  .docs-notes { flex-basis: 320px; }
-  .docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
-  .docs-editor-main:has(> .docs-notes:not(.hidden)) .docs-section-list { max-height: 120px; }
-}
-/* #325 a narrow window: the section list collapses to a short strip above the pane */
 @media (max-width: 900px) {
-  .docs-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .docs-section-list { max-height: 120px; }
   .docs-interview { flex-direction: column; align-items: stretch; }
   .docs-interview-draft { flex: none; }
 }
 
-/* The first intent has no draft to review yet. Keep the editor and its run alive. */
-.docs-editor:is([data-stage="intent"],[data-stage="spec"],[data-stage="plan"]):has(.docs-intent-wait, .docs-intent-confirm) {
-  container-type: inline-size;
-  --intent-quiet: color-mix(in srgb, var(--text) 24%, var(--muted));
-}
-.docs-editor:is([data-stage="intent"],[data-stage="spec"],[data-stage="plan"]):has(.docs-intent-wait, .docs-intent-confirm) :is(.docs-head-status, .docs-version, .docs-itemhead-name, .docs-step-state, .docs-editor-foot, .docs-verdict-box) { display: none; }
-.docs-editor:is([data-stage="intent"],[data-stage="spec"],[data-stage="plan"]):has(.docs-intent-wait, .docs-intent-confirm) .docs-more-box { margin-left: auto; }
-.docs-reading .docs-stepper, .docs-editor:is([data-stage="intent"],[data-stage="spec"],[data-stage="plan"]):has(.docs-intent-wait, .docs-intent-confirm) .docs-stepper {
-  justify-content: center;
-  padding: 6px 0 18px;
-  gap: 12px;
-  border-bottom: 1px solid var(--border);
-}
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step {
-  flex: none; background: none; border: none; padding: 0; color: var(--intent-quiet); font-size: 13px;
-}
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step-open { margin: 0; padding: 0; }
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step:not(.current) b { font-weight: 400; }
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step.current { color: var(--accent); }
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step-num { min-width: 20px; height: 20px; border-color: var(--border); }
-.docs-editor:has(.docs-intent-wait, .docs-intent-confirm) .current .docs-step-num { background: var(--accent); color: var(--bg); }
-:is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step-arrow { font-size: 0; height: 1px; flex: 1; max-width: 110px; background: var(--border); }
+/* Keep the interview and the first draft inside the same reader. */
+.docs-editor:has(.docs-intent-wait, .docs-intent-confirm) .docs-editor-foot { display: none; }
 .docs-editor:has(.docs-run-band .docs-intent-wait) .docs-editor-main { display: none; }
 .docs-run-band:has(.docs-intent-wait) { flex: 1; overflow: auto; padding: 0; background: none; border: 0; }
 .docs-interview:has(.docs-intent-wait, .docs-intent-confirm) { max-width: 660px; min-height: 100%; align-items: center; padding: 32px 0 max(40px, 9vh); box-sizing: border-box; }
@@ -612,9 +557,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-intent-confirm .docs-interview-note { margin-top: 15px; font-size: 13px; color: var(--intent-quiet); }
 .docs-intent-confirm .docs-decision-other-field { margin-top: 16px; }
 @container (max-width: 560px) {
-  .docs-editor:is([data-stage="intent"],[data-stage="spec"],[data-stage="plan"]):has(.docs-intent-wait, .docs-intent-confirm) .docs-stepper { gap: 4px; }
-  .docs-editor:has(.docs-intent-wait, .docs-intent-confirm) :is(.docs-step, .docs-step-open) { flex-direction: column; gap: 4px; }
-  :is(.docs-editor:has(.docs-intent-wait, .docs-intent-confirm), .docs-reading) .docs-step-arrow { margin-top: -22px; }
   .docs-interview:has(.docs-intent-wait, .docs-intent-confirm) { padding-bottom: 18vh; }
   .docs-intent-confirm .docs-interview-understanding { font-size: 15px; }
 }
@@ -688,8 +630,8 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 
 /* Guided reading shares the interview header. Only the visible version is checked. */
 .docs-reading { container-type: size; position: relative; --intent-quiet: var(--muted); }
-.docs-reading :is(.docs-itemhead-name,.docs-version,.docs-head-status,.docs-step-state,.docs-writer-toggle,.docs-section-state,.docs-section-pending,.docs-section-notes,.docs-writer-sel,.docs-chip-label,.docs-change-review-ask),
-.docs-reading:not(.docs-review-visible) :is(.docs-notes,.docs-verdict-box),
+.docs-reading :is(.docs-section-state,.docs-section-pending,.docs-section-notes,.docs-writer-sel,.docs-chip-label,.docs-change-review-ask),
+.docs-reading .docs-writer-toggle[hidden],
 .docs-reading:not(.docs-compare-visible) #docs-change-box,
 .docs-reading.docs-read-accept .docs-editor-foot,
 .docs-reading .docs-primary[hidden], .docs-read-complete :is(.docs-section-pane,.docs-writer-drawer,.docs-verdict-box,#docs-review-panel),
@@ -710,7 +652,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading .docs-section-list .docs-read-checked .docs-section-dot { background: var(--green); color: var(--bg); border: 0; }
 .docs-reading .docs-section-pane { padding: 0 max(18px, (100% - 730px) / 2) 0 max(0px, (100% - 730px) / 2); scrollbar-gutter: stable; }
 .docs-reading .docs-section-pane > * { flex: none; }
-.docs-reading .docs-reader { border: 0; background: transparent; min-height: 0; border-radius: 0; }
 .docs-reading #docs-reading-tools:not(:empty) { display: flex; flex-wrap: wrap; gap: 12px; }
 .docs-reading #docs-reading-tools button { padding: 2px 0; border: none; min-height: 28px; font-size: 13px; color: var(--accent); }
 .docs-reading .docs-section-nav { gap: 8px; justify-content: start; flex-wrap: wrap; align-items: center; }
@@ -749,7 +690,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading .docs-verdict { flex-wrap: wrap; border: none; padding: 0; }
 .docs-reading .docs-verdict > .docs-verdict-missing { white-space: normal; flex-basis: 100%; }
 .docs-reading .docs-notes { overflow: visible; }
-.docs-reading .docs-answers-left, .docs-reading .docs-answers-bar { display: none; }
 .docs-reading .docs-review-note { border: 0; background: transparent; }
 .docs-reading .docs-final-link { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; width: 100%; padding: 6px 7px; border-radius: var(--radius); white-space: nowrap; }
 .docs-reading .docs-final-link span { width: 19px; text-align: center; }
@@ -758,11 +698,11 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading.docs-read-complete .docs-editor-main #docs-review-panel { display: none; }
 #docs-read-finish:not([hidden]) { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; flex-direction: column; text-align: center; padding: 24px 0; gap: 12px; }
 #docs-read-finish .docs-writer-face { width: 86px; height: 86px; flex: none; margin: auto 0 6px; }
-#docs-read-finish:has(.docs-issue-list) { padding-inline: 16px; scrollbar-gutter: stable both-edges; box-sizing: border-box; }
+#docs-read-finish:has(.docs-issue-list,.docs-plan-signoff) { padding-inline: 16px; scrollbar-gutter: stable both-edges; box-sizing: border-box; }
 .docs-issue-list { width: 100%; max-width: 640px; text-align: left; margin-bottom: 12px; overflow-wrap: anywhere; container-type: inline-size; }
 .docs-issue-group { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; font-size: 14px; }
 .docs-issue-list ol { padding: 0; margin: 0; list-style: none; border-bottom: 1px solid var(--border); }
-.docs-issue-line { display: grid; grid-template-columns: minmax(30px, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 15px 2px; border-top: 1px solid var(--border); }
+.docs-issue-line { display: grid; grid-template-columns: minmax(30px, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 16px 2px; border-top: 1px solid var(--border); }
 .docs-issue-number, .docs-issue-refs { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .docs-issue-number.saved { color: var(--green); }
 .docs-issue-detail { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; color: var(--muted); }
@@ -775,25 +715,21 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
   .docs-issue-line { grid-template-columns: auto minmax(0, 1fr); }
   .docs-issue-line > :nth-child(3) { grid-column: 2; }
 }
-#docs-read-finish .docs-plan-signoff { width: 100%; box-sizing: border-box; text-align: left; padding: 0; border: 0; background: none; }
-#docs-read-finish .docs-plan-signoff :is(.docs-plan-signoff-score, .docs-plan-signoff-heading) { display: none; }
-#docs-read-finish .docs-plan-signoff-row { flex-wrap: wrap; gap: 6px 10px; }
-#docs-read-finish .docs-plan-signoff-title { white-space: normal; overflow-wrap: anywhere; flex-basis: 65%; }
-#docs-read-finish .docs-plan-signoff-state { white-space: normal; }
 #docs-read-finish strong { color: var(--green); }
 #docs-read-finish h2 { margin: 0; font-size: clamp(24px,3cqw,30px); line-height: 1.25; letter-spacing: -.03em; color: var(--text); text-transform: none; }
 #docs-read-finish p { margin: 0 0 16px; font-size: 16px; color: var(--muted); }
-#docs-read-finish button:last-child { margin-bottom: auto; }
+#docs-read-finish > button:last-child { margin-bottom: auto; }
 @media (prefers-reduced-motion: no-preference) {
   #docs-read-finish .docs-writer-face { animation: docs-congrats .55s ease-out; }
   @keyframes docs-congrats { 0% { transform: translateY(8px) scale(.93); } 55% { transform: translateY(-6px) rotate(-4deg); } }
 }
 @container (min-width: 1001px) {
-  .docs-reading .docs-editor-main { --docs-panel-width: clamp(320px,31cqw,420px); padding-right: var(--docs-panel-width); }
+  .docs-reading .docs-editor-main { --docs-panel-width: clamp(320px,31cqw,420px); }
+  .docs-reading:is(.docs-tracking,.docs-review-visible,:has(.docs-writer-drawer:not([hidden]))) .docs-editor-main { padding-right: var(--docs-panel-width); }
   .docs-reading .docs-writer-drawer:not([hidden]) { width: var(--docs-panel-width); }
 }
 @container (max-width: 1000px) {
-  .docs-reading .docs-editor-main > .docs-editor-body, .docs-reading .docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); padding-top: 0; gap: 6px; }
+  .docs-reading .docs-editor-main > .docs-editor-body { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); padding-top: 0; gap: 6px; }
   .docs-reading .docs-section-list { max-height: 122px; }
   .docs-reading .docs-section-items { display: flex; overflow-x: auto; gap: 6px; }
   .docs-reading .docs-section-item { width: max-content; max-width: 200px; }
@@ -810,10 +746,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading .docs-chat-form [data-docs-attach]:hover { color: var(--text); background: var(--panel-2); }
 .docs-reading .docs-chat-form [data-docs-attach] svg { display: block; width: 18px; height: 18px; }
 .docs-reading .docs-writer-title { color: var(--text); }
-.docs-reading .docs-editor-main:has(> .docs-notes.hidden) > .docs-editor-body, .docs-reading:not(.docs-review-visible) .docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: clamp(204px,19cqw,240px) minmax(0,1fr); }
-@container (max-width: 1000px) {
-  .docs-reading .docs-editor-main:has(> .docs-notes.hidden) > .docs-editor-body, .docs-reading:not(.docs-review-visible) .docs-editor-main:has(> .docs-notes:not(.hidden)) > .docs-editor-body { grid-template-columns: minmax(0,1fr); }
-}
 @media (max-width: 760px) {
   #view-docs:not(.hidden):has(#docs-editor-area:not(.hidden) .docs-reading) { position: fixed; inset: 0; z-index: 10; background: var(--bg); width: 100vw; height: 100dvh; padding: 12px; box-sizing: border-box; }
 }
@@ -821,9 +753,9 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading .docs-read-forward { background: var(--accent); border-color: transparent; color: var(--bg); font-weight: 600; }
 .docs-reading:has(.docs-step[data-state="review-failed"]) .docs-read-forward { color: var(--accent); background: transparent; border-color: var(--border); }
 .docs-reading .docs-read-forward:hover { filter: brightness(1.08); }
-.docs-reading .docs-step-arrow { font-size: 0; }
 @container (max-width: 620px) {
   .docs-reading .docs-stepper { gap: 5px; padding-bottom: 8px; }
+  .docs-reading .docs-step-arrow { align-self: flex-start; margin-block-start: calc(var(--docs-step-size) / 2); }
   .docs-reading .docs-step, .docs-reading .docs-step-open { flex-direction: column; gap: 3px; }
   .docs-reading .docs-section-list { max-height: 100px; }
   .docs-reading .docs-section-items { flex-direction: row; flex-wrap: nowrap; }
@@ -838,7 +770,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-display-options .docs-toolbar button:is(.active,:hover) { color: var(--accent); background: color-mix(in srgb,var(--accent) 10%,transparent); }
 .docs-reading #docs-reading-tools:not(:empty) { margin: -38px 0 0 100px; min-height: 28px; }
 .docs-reading .docs-toolbar-box:has(.docs-translation-lag) + #docs-reading-tools { margin: 0; }
-.docs-reading .docs-stepper .docs-step-arrow { font-size: 0; }
 
 .docs-reading.docs-question-active #docs-reader { display: none; }
 #docs-intent-decisions { overflow-wrap: anywhere; font-size: 15px; line-height: 1.55; }
@@ -865,7 +796,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-reading .docs-more > button:is(:hover,[aria-expanded=true]) { color: var(--text); background: var(--panel); }
 .docs-reading .docs-more-pop { width: min(300px, 100cqw - 24px); }
 @container (max-width: 740px) { .docs-reading .docs-more-box { margin-left: auto; } }
-@container (min-width: 741px) { .docs-reading .docs-titlebar-text { max-width: calc(100cqw - 490px); } .docs-reading .docs-more-pop { left: 0; right: auto; } }
+@container (min-width: 741px) { .docs-reading .docs-more-pop { left: 0; right: auto; } }
 .docs-reading .docs-more > button:hover { background: var(--panel); }
 
 .docs-reading .docs-pending-count { color: var(--text); font-weight: 600; font-size: 15px; }
@@ -878,10 +809,11 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 
 /* Keep the last document and the unfinished list out of the first paint. */
 #docs-list-area[aria-busy=true] .docs-list-main > :not(.page-head),
-#docs-editor-area[aria-busy=true] > .docs-editor { visibility: hidden; }
+#docs-editor-area[aria-busy=true] .docs-editor > :not(.docs-editor-head),
+#docs-editor-area[aria-busy=true] .docs-more-box { visibility: hidden; }
 #docs-list-area[aria-busy=true], #docs-editor-area[aria-busy=true] { position: relative; }
 #view-docs :is(#docs-list-area,#docs-editor-area)[aria-busy=true]::after {
-  content: ""; position: absolute; top: 84px; left: calc(50% - 9px); width: 18px; height: 18px;
+  content: ""; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px;
   border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -889,15 +821,14 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
   @keyframes docs-load-delay { from { opacity: 0; } to { opacity: 1; } }
 }
 .docs-back-label { display: none; }
-.docs-editor:is(.docs-reading,:has(.docs-intent-wait,.docs-intent-confirm)) .docs-back {
+.docs-editor .docs-back {
   display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--muted);
   font-size: 13px; font-weight: 400; padding: 5px 0; border: 0; background: transparent;
 }
-.docs-editor:is(.docs-reading,:has(.docs-intent-wait,.docs-intent-confirm)) .docs-back:hover { color: var(--text); }
-.docs-editor:is(.docs-reading,:has(.docs-intent-wait,.docs-intent-confirm)) .docs-title-prefix { display: none; }
+.docs-editor .docs-back:hover { color: var(--text); }
 @media (min-width: 481px) {
-  .docs-editor:is(.docs-reading,:has(.docs-intent-wait,.docs-intent-confirm)) .docs-back-label { display: inline; }
-  .docs-editor:is(.docs-reading,:has(.docs-intent-wait,.docs-intent-confirm)) .docs-titlebar-text::before { content: "/"; margin-right: 10px; font-weight: 400; color: var(--muted); }
+  .docs-editor .docs-back-label { display: inline; }
+  .docs-editor .docs-titlebar-text::before { content: "/"; margin-right: 10px; font-weight: 400; color: var(--muted); }
 }
 
 .docs-reading.docs-review-actions:not(.docs-review-visible) .docs-editor-foot { display: none; }
@@ -911,10 +842,13 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 #view-docs:not(.hidden):has(#docs-editor-area:not(.hidden) .docs-reading) { padding: 12px 0 0; scrollbar-gutter: auto; }
 .docs-reading { --docs-inset: clamp(16px, 2.25cqw, 28px); }
 .docs-reading .docs-titlebar, .docs-reading .docs-editor-foot { padding-inline: var(--docs-inset); }
+.docs-reading .docs-editor-foot { padding-block: 10px; border: 0; flex-wrap: wrap; }
+.docs-reading .docs-gate { flex-basis: 300px; }
+.docs-reading .docs-next-step-bar { flex-wrap: wrap; }
+.docs-reading .docs-next-step-bar .btn { max-width: 100%; white-space: normal; }
+.docs-reading .docs-editor-foot:has(.docs-writer-toggle[hidden]):has(.docs-gate-panel:empty):not(:has(.docs-next-step-status:not(:empty),.docs-changes-remaining,#docs-gate button:not([hidden]))) { display: none; }
 .docs-reading .docs-editor-body { padding-left: var(--docs-inset); }
-.docs-reading .docs-stepper { padding-inline: 12px; padding-bottom: 14px; }
-.docs-reading .docs-step.done .docs-step-num::before { content: "✓"; font-size: 12px; }
-.docs-reading .docs-step.done .docs-step-num { font-size: 0; color: var(--bg); background: var(--green); border-color: var(--green); font-weight: 700; }
+.docs-reading .docs-step.done .docs-step-num { font-size: 12px; color: var(--bg); background: var(--green); border-color: var(--green); font-weight: 700; }
 .docs-reading .docs-step.current .docs-step-num { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
 .docs-reading .docs-section-pane { padding-bottom: 16px; }
 @container (max-width: 1000px) {

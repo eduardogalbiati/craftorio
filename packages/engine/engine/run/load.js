@@ -145,6 +145,12 @@ function baseWorktreeNeedsWorktree(s, ctx) {
 function saveToIssueChoice(s, ctx) {
   if (s.save_to_issue !== undefined && !(s.choices || []).some((c) => c.id === s.save_to_issue)) fail(ctx, messageOf('steps[].save_to_issue'));
 }
+// #729: lands_red names one of the gate's answers (a choice, else approve)
+function landsRedAnswer(s, ctx) {
+  if (s.lands_red === undefined) return;
+  const ids = s.choices ? s.choices.map((c) => c.id) : ['approve'];
+  if (!ids.includes(s.lands_red)) fail(ctx, messageOf('steps[].lands_red'));
+}
 function feedbackField(s, ctx) {
   if ((s.choices || []).some((c) => c.feedback_required) && !s.feedback) fail(ctx, 'a choice with feedback_required needs the step\'s feedback field.');
 }
@@ -392,7 +398,7 @@ const STEP_CHECKS = resolveChecks('steps[].', [
   'goal.until', 'wait', waitOnLoop, 'wait.probe', 'wait.target', 'wait.output', outputNeedsProbe('output'),
   'wait.infra_output', outputNeedsProbe('infra_output'), 'wait.no_trigger_output', outputNeedsProbe('no_trigger_output'), 'wait.grace', 'wait.parent',
   'choices', 'full_suite', 'keep_merges', 'commit_tests', commitTestsSingleAgent, 'human_text', 'squash_history', 'wip_guard', 'base_worktree', baseWorktreeNeedsWorktree,
-  'local_preview', 'diff_base', 'ship_target', 'goes_up', 'remote_moved', 'ci_run', 'save_to_issue', saveToIssueChoice, 'environment', 'dependencies', feedbackField,
+  'local_preview', 'diff_base', 'ship_target', 'goes_up', 'remote_moved', 'ci_run', 'save_to_issue', saveToIssueChoice, 'lands_red', landsRedAnswer, 'environment', 'dependencies', feedbackField,
   'summary', 'recommend', 'approve_label', notWithChoices('approve_label'), 'reject_label', notWithChoices('reject_label'),
   'approve_help', notWithChoices('approve_help'), 'reject_help', notWithChoices('reject_help'), choiceHelp, choiceThen,
   'kind', escalationWithCheck, escalationOnEdit, 'check', checkProbe, checkOnFail, checkRecover,

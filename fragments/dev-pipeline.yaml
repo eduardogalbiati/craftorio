@@ -136,6 +136,7 @@ steps:
   verify_failed:
     type: human_approval
     kind: escalation   # the supervisor on call tries first
+    lands_red: approve   # #729: the Oracle names it only when the red is on the base
     display: Verification failed
     # #71: a suite that could not run, or had nothing to run, is not a failed round of fixes. A run
     # resumed at this gate has no previous_step: the steps with rounds of their own are the ones named,

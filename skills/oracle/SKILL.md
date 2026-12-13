@@ -107,6 +107,21 @@ details on demand. Use the checker evidence when present and distinguish a repro
 from an inconclusive check, including a command that ran no tests. Publish the diagnosis for the owner.
 Only the owner answers the gate.
 
+End the analysis with your advice (#729): what you would do in the owner's place, as one ```json fence:
+
+```json
+{ "state": "ready", "option": "<one of the gate's option ids>", "reason": "One sentence.",
+  "evidence": [{ "kind": "test", "label": "auth.test.js fails on main too", "ref": "runs/<id>/logs/base-check.txt" }],
+  "confidence": "high" }
+```
+
+- `option` is one of the ids the brief lists, never another; with no fitting option use `"state": "none"`
+  and say why in `reason`.
+- An option that lands a red suite only when the base check proved the red is on the base.
+- `confidence: "low"`: leave `option` out and say in `reason` what is missing; the owner is asked.
+- A level 5 decision point gets your reason and evidence, never an option to act on.
+- The advice only recommends: never answer the gate, resume the run or write to the repository.
+
 ## Delegate the heavy work
 
 Use `delegate` instead of reading everything yourself; only the answer and its cost come back:

@@ -144,6 +144,9 @@ function sensitiveApprovalIn(/** @type {any[]} */ events, /** @type {string[]} *
 }
 
 const ownerGateFields = (step) => step.owner_only ? { owner_only: true, sensitive_paths: step.sensitive_paths } : {};
+// lands_red: <answer> (#729): the answer that goes on with a red suite; the Oracle never recommends it
+// without the engine's proof that the red is on the base (oracle-gate-brief.js gateOptions)
+const landsRedField = (step) => step.lands_red ? { lands_red: String(step.lands_red) } : {};
 
 const methods = {
   seedSensitivePaths(/** @type {string[] | undefined} */ paths, /** @type {any} */ recover) {
@@ -368,6 +371,7 @@ const methods = {
       // save_to_issue: <choice> (#125): a run about an issue also offers "<choice> and save to issue #n";
       // the answer is that choice (transitions unchanged) with intent save_to_issue
       ...(step.save_to_issue && this.issues?.[0] ? { save_to_issue: { choice: step.save_to_issue, issue: this.issues[0] } } : {}),
+      ...landsRedField(step),
       // #567: an agent's own question (agentQuestion): who asks, and a decision only the owner takes
       // and its default, the choice --auto-approve answers
       // #647: a human_edit gate also takes the person's edit requests (requestEdit), for this agent

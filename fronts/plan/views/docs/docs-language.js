@@ -97,7 +97,7 @@
     /** @param {any} box @param {any} o @param {{ pause: boolean, details: boolean, approveOnly?: string | null }} quiet */
     function renderMore(box, o, quiet) {
       if (!box) return;
-      box.innerHTML = g.DocsPanels.moreMenu({ more: more(o), moreOpen: o.moreOpen, versions: o.doc !== 'maintain', ...quiet });
+      box.innerHTML = g.DocsPanels.moreMenu({ more: more(o), moreOpen: o.moreOpen, metadata: o.metadata, versions: o.doc !== 'maintain', ...quiet });
       bindMore(box, o);
     }
 

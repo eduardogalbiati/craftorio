@@ -759,18 +759,18 @@ const AFTER_CLONE = 'The repository could not be read without credentials: its w
  * project exists: from a local folder, or from a remote repository through its provider's contents
  * API (gh api / glab api), else an unauthenticated raw read for a public one. Never clones.
  * @param {{ url?: string, folder?: string }} target
- * @returns {Promise<{ workflows: object[], default: string|null, kinds: object, docs?: { repo: string|null, folder: string }, errors?: string[], preferenceErrors?: string[], pending?: true, message?: string, mode?: string, auto_merge?: object, importInputs?: object, branches?: object }|null>}
+ * @returns {Promise<{ workflows: object[], default: string|null, kinds: object, docs?: { repo: string|null, folder: string }, errors?: string[], preferenceErrors?: string[], problems?: object[], pending?: true, message?: string, mode?: string, auto_merge?: object, importInputs?: object, branches?: object }|null>}
  *   null: no manifest; errors: the manifest's own (invalid YAML, an unknown category), shown by the block;
  *   #790 / #791: `default` and `kinds` as the manifest declares them (what the wizard and the project page read)
  */
 async function projectManifest(target, { exec, fetch = globalThis.fetch } = {}) {
   const { LEGACY_MANIFEST_FILE, MANIFEST_FILE, parseManifest } = require('./project-manifest');
   const entries = (text) => {
-    const { workflows, default: def, kinds, errors, preferenceErrors, release_flow: releaseFlow, docs, mode, auto_merge, autoMergeDeclared, importInputs, branches } = parseManifest(text);
+    const { workflows, default: def, kinds, errors, preferenceErrors, problems, release_flow: releaseFlow, docs, mode, auto_merge, autoMergeDeclared, importInputs, branches } = parseManifest(text);
     // #475 and its `docs` when it declares one: the wizard's unanswered documents question then leaves it to the manifest
     return { workflows, default: def, kinds, ...(releaseFlow ? { release_flow: releaseFlow } : {}), ...(docs ? { docs } : {}), ...(mode ? { mode } : {}),
       ...(autoMergeDeclared ? { auto_merge } : {}), ...(importInputs ? { importInputs } : {}), ...(branches ? { branches } : {}),
-      ...(errors.length ? { errors } : {}), ...(preferenceErrors.length ? { preferenceErrors } : {}) };
+      ...(errors.length ? { errors } : {}), ...(preferenceErrors.length ? { preferenceErrors } : {}), ...(problems.length ? { problems } : {}) };
   };
   if (target?.folder) {
     const file = [MANIFEST_FILE, LEGACY_MANIFEST_FILE].map((f) => path.join(String(target.folder), ...f.split('/'))).find((f) => fs.existsSync(f));

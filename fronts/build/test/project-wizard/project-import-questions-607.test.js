@@ -26,6 +26,7 @@ const { ALONE, DEVELOP, STAGE, TEAM } = P;
 // what the project's record gets when the person agrees with everything (values by hand, import-rules-examples-595.test.js)
 // #720: every question of the rules is asked (the branches, the releases, the order of the tests, the push too), and
 // where the tests run follows ai_merge when the pull requests have a CI
+// #772: a team with tests and CI but no sign of who merges agrees to "No, we look first" (aiMerges false)
 const BRANCHES = ['production_branch', 'work_branch'];
 const EXAMPLES = [
   {
@@ -41,22 +42,22 @@ const EXAMPLES = [
   {
     name: 'a team on main', facts: TEAM,
     asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release_candidate', 'release', 'publisher', 'test_order', 'ai_merge', 'tests_where'],
-    saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: true, push: null },
+    saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: false, push: null },
   },
   {
     name: 'a team with a preview per pull request', facts: { ...TEAM, previews: 'yes', mainPublishes: 'customers', versions: 'per-merge', tagPublishes: 'no' },
     asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'release', 'test_order', 'ai_merge', 'tests_where'],
-    saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: true, push: null },
+    saved: { mode: 'remote', base: 'main', production: 'main', aiMerges: false, push: null },
   },
   {
     name: 'a team whose stage branch updates a test environment', facts: STAGE,
     asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order', 'ask_first', 'ai_merge', 'tests_where'],
-    saved: { mode: 'remote', base: 'stage', production: 'main', aiMerges: true, push: null },
+    saved: { mode: 'remote', base: 'stage', production: 'main', aiMerges: false, push: null },
   },
   {
     name: 'a team on Git Flow', facts: { ...TEAM, testBranch: 'yes', baseBranch: 'develop', releaseBranches: 'yes', mainPublishes: 'customers', rc: 'yes' },
     asked: ['changes', 'test_environment', ...BRANCHES, 'when_release', 'promote', 'release_candidate', 'release', 'publisher', 'test_order', 'ai_merge', 'tests_where'],
-    saved: { mode: 'remote', base: 'develop', production: 'main', aiMerges: true, push: null },
+    saved: { mode: 'remote', base: 'develop', production: 'main', aiMerges: false, push: null },
   },
   {
     name: 'a project of someone else, through a fork', facts: { ...TEAM, tests: 'unit+e2e', versions: 'milestone', rc: 'yes' }, access: { push: false },

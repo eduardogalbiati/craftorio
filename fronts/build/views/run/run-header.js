@@ -166,18 +166,147 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   };
 }
 
+// #729: the banner's advice (key banner) and the wait's (key wait) are kept apart: a run that waited for checks
+// and then failed never shows the wait's "nothing to decide yet" on its failure banner. Checks still running is
+// the normal wait (#739: no banner): its advice shows only once the wait passed its limit and names an option.
 function runBannerAdvice(run, last) {
-  if (run.status === 'failed') return run.oracleAdvice;
+  if (run.status === 'failed') return run.bannerAdvice || run.oracleAdvice;
   if (run.status === 'paused') return run.pause?.oracleAdvice || run.oracleAdvice;
-  if (run.status === 'running' && last?.wait === 'run.watcher_failed_log') return last.oracleAdvice || run.oracleAdvice;
+  if (run.status !== 'running') return null;
+  if (last?.wait === 'run.watcher_failed_log') return last.oracleAdvice || run.waitAdvice || run.oracleAdvice;
+  if (last?.wait === 'run.watcher_checks_running') {
+    const advice = last.oracleAdvice || run.waitAdvice;
+    return advice?.state === 'ready' && advice.option ? advice : null;
+  }
   return null;
 }
 
 
+// #729: the banner's advice names the step to resume from by its id (the resume selector's), `resume_<step>` before
+function runRecoveryStep(option, steps) {
+  if (typeof option !== 'string' || !option) return null;
+  return steps?.find(({ step }) => step && (option === step || option === 'resume_' + step))?.step || null;
+}
+
 function runRecoveryOptions(status, option, steps) {
   if (status === 'paused' && ['resume', 'stay_paused'].includes(option)) return ['resume', 'stay_paused'];
-  if (status === 'failed' && steps?.some(({ step }) => step && option === 'resume_' + step)) return [option, 'other'];
+  if (status === 'failed' && runRecoveryStep(option, steps)) return [option, 'other'];
   return [];
+}
+
+// #729: the advice's reason in the interface language when the engine wrote it with a catalog key (a waiting
+// state's "nothing to decide yet: …"); the model's own words otherwise
+function runAdviceReason(advice) {
+  const raw = typeof advice?.reason === 'string' ? advice.reason.replace(/\s+/g, ' ').trim() : '';
+  const key = advice?.reason_key;
+  if (typeof key !== 'string' || !key.startsWith('run.oracle_advice_wait_')) return raw;
+  const params = advice.reason_params || {};
+  const whatKey = typeof params.what_key === 'string' && params.what_key ? params.what_key : '';
+  const what = whatKey && t(whatKey) !== whatKey ? t(whatKey) : raw.replace(/^nothing to decide yet: /, '');
+  const said = key === 'run.oracle_advice_wait_limit' ? t('run.oracle_advice_wait_limit', { minutes: params.minutes ?? '', what }) : t('run.oracle_advice_wait_none', { what });
+  return said && said !== key ? said : raw;
+}
+
+// #729: the Oracle's advice at a decision point, whatever its state (thinking, ready, none, failed): what it
+// recommends leads (the option as the screen names it), then its one-sentence reason and what it checked.
+// optionLabel: the recommended option's label, only when it is a real option the screen offers.
+function runOracleAdviceBlock(advice, level, optionLabel) {
+  const states = window.OracleAdviceContract?.STATES || [];
+  const state = states.includes(advice?.state) ? advice.state : 'none';
+  const box = document.createElement('section');
+  box.className = 'run-oracle-advice';
+  box.setAttribute('data-testid', 'oracle-advice');
+  box.dataset.state = state;
+  box.dataset.option = optionLabel && state === 'ready' ? String(advice.option) : '';
+  box.dataset.confidence = advice?.confidence || '';
+  box.dataset.level = Number.isInteger(level) ? String(level) : '';
+  box.setAttribute('aria-label', t('run.oracle_advice_recommends'));
+  const head = document.createElement('b');
+  head.className = 'run-oracle-advice-head';
+  head.textContent = t(state === 'ready' && optionLabel ? 'run.oracle_advice_recommends' : `run.oracle_advice_${state === 'ready' ? 'none' : state}`);
+  box.append(head);
+  if (state === 'ready' && optionLabel) {
+    const option = document.createElement('span');
+    option.className = 'run-oracle-advice-option';
+    option.setAttribute('data-testid', 'oracle-advice-option');
+    option.textContent = optionLabel;
+    head.append(' ', option);
+  }
+  const reason = runAdviceReason(advice);
+  if (reason) {
+    const p = document.createElement('p');
+    p.className = 'run-oracle-advice-reason';
+    p.setAttribute('data-testid', 'oracle-advice-reason');
+    p.textContent = reason;
+    p.title = reason;
+    box.append(p);
+  }
+  const evidence = (Array.isArray(advice?.evidence) ? advice.evidence : []).filter((e) => typeof e?.label === 'string' && e.label.trim());
+  if (evidence.length) {
+    const list = document.createElement('ul');
+    list.className = 'run-oracle-advice-evidence';
+    for (const item of evidence) {
+      const li = document.createElement('li');
+      li.setAttribute('data-testid', 'oracle-advice-evidence');
+      li.textContent = item.label.trim();
+      if (item.ref) li.title = String(item.ref);
+      list.append(li);
+    }
+    box.append(list);
+  }
+  return box;
+}
+
+// #729: the advice block of a decision point's column: the ready advice (naming a real option) with the option's
+// label as the screen shows it (the gate's radio, else the step to resume from), else the latest raw advice
+function runAdviceColumnBlock({ view, run, gate, advice, raw, level, recommended }) {
+  if (!advice) return raw ? runOracleAdviceBlock(raw, level, '') : null;
+  let optionLabel = '';
+  if (gate) optionLabel = recommended?.closest('.gate-option')?.querySelector('.gate-option-radio')?.getAttribute('aria-label') || '';
+  else {
+    const step = runRecoveryStep(advice.option, view.trail?.steps) || String(advice.option || '').replace(/^resume_/, '');
+    optionLabel = step ? agentLabel(step, window.runStepNames?.(run) ?? run.stepNames) : '';
+  }
+  return runOracleAdviceBlock(advice, level, optionLabel);
+}
+
+// #729: a failed run's advice from the resume selector (a run opened from the list, or one that ended before the
+// advice event reached the screen). An ended run's advice comes later (the Oracle's batch, then its session) and
+// reaches only events.jsonl, so the read repeats while the advice is missing or thinking and the run is on screen.
+// The reads stop after a fixed count: a run that never gets an advice (before #729, muted, outside the wake-ups'
+// scope) is read 8 times (2 minutes), one whose advice stays thinking 40 times (10 minutes).
+const RUN_ADVICE_REREAD_MS = 15000;
+const RUN_ADVICE_READS = { none: 8, thinking: 40 };
+const runFetchedAdvice = new Map();
+function runAdviceSettled(advice) {
+  return !!advice && advice.state !== 'thinking';
+}
+function runAdviceRereads(entry) {
+  return !runAdviceSettled(entry.advice) && entry.reads < RUN_ADVICE_READS[entry.advice ? 'thinking' : 'none'];
+}
+function readRunFailedAdvice(runId) {
+  const entry = runFetchedAdvice.get(runId);
+  entry.timer = 'reading';
+  entry.reads += 1;
+  Promise.resolve(api.resumeOptions(runId)).then((o) => {
+    if (o?.oracleAdvice) entry.advice = o.oracleAdvice;
+    const onScreen = selectedView()?.run?.id === runId;
+    if (o?.oracleAdvice && onScreen) renderRunOracle();
+    if (runAdviceRereads(entry) && onScreen) entry.timer = setTimeout(() => readRunFailedAdvice(runId), RUN_ADVICE_REREAD_MS);
+    else entry.timer = null;
+  }).catch(() => { entry.timer = null; /* the banner keeps its own Resume and Supervisor */ });
+}
+function runFailedAdvice(run) {
+  if (!run?.id || run.status !== 'failed') return null;
+  let entry = runFetchedAdvice.get(run.id);
+  if (!entry && typeof api?.resumeOptions === 'function') {
+    runFetchedAdvice.set(run.id, entry = { advice: null, timer: null, reads: 0 });
+    readRunFailedAdvice(run.id);
+  } else if (entry && !entry.timer && runAdviceRereads(entry) && typeof api?.resumeOptions === 'function') {
+    // back on a run whose re-read stopped when it left the screen
+    entry.timer = setTimeout(() => readRunFailedAdvice(run.id), RUN_ADVICE_REREAD_MS);
+  }
+  return entry?.advice || null;
 }
 
 // Keep the original resume controls and their confirmation dialogs as the execution path.
@@ -194,7 +323,7 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
   const confirm = document.createElement('button');
   confirm.type = 'button';
   confirm.className = 'btn primary';
-  const step = paused ? '' : advice.option.slice('resume_'.length);
+  const step = paused ? '' : runRecoveryStep(advice.option, steps);
   const labels = paused ? [t('run.resume'), t('run.stay_paused')]
     : [t('resume_dialog.resume_from_step') + ' · ' + agentLabel(step, window.runStepNames?.(run) ?? run.stepNames), t('run.other_step')];
   for (const [i, value] of choices.entries()) {
@@ -205,7 +334,8 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
     radio.value = value;
     radio.checked = value === advice.option;
     const select = () => {
-      confirm.textContent = paused ? labels[i] : i ? labels[i] : t('resume_dialog.resume_from_step');
+      // the banner's own button keeps its name (Resume from step…): it opens the dialog on the advised step
+      confirm.textContent = paused ? labels[i] : i ? labels[i] : t('run.resume_from_step');
       confirm.onclick = () => {
         if (action.disabled) return;
         if (value === 'stay_paused') {
@@ -232,14 +362,15 @@ function mountGateColumn(parent, box, hasAdvice, ask) {
   // Keep the same decision column whether advice is ready, pending or unavailable.
   const side = parent.nextElementSibling?.matches('.run-gate-side') ? parent.nextElementSibling : null;
   const actions = parent.querySelector('.run-gate-actions');
+  // #729: the chat with the Oracle is secondary, its launcher always sits under the advice
   const launcher = actions?.querySelector('[data-gate-oracle]');
-  if (launcher && !hasAdvice) box.append(launcher);
+  if (launcher) box.append(launcher);
   if (side) box.append(side);
   parent.classList.toggle('run-workflow', !hasAdvice);
   parent.classList.toggle('run-validation-solo', parent.classList.contains('run-validation') && !ask && !hasAdvice);
   return () => {
     if (side) parent.after(side);
-    if (launcher && !hasAdvice) actions.append(launcher);
+    if (launcher) actions.append(launcher);
     parent.classList.remove('run-workflow');
   };
 }
@@ -259,6 +390,61 @@ function runQuestionHandler(parent, gate, advice, shape, run, id, view) {
   } : undefined;
 }
 
+// #729: the decision point's level (1-5) next to the gate's head or the failure banner's text
+function mountOracleLevel(parent, chat, level, added) {
+  if (!Number.isInteger(level) || level < 1 || level > 5) return;
+  const label = document.createElement('span');
+  label.className = 'run-oracle-level';
+  label.textContent = t('run.oracle_level', { level });
+  const head = parent.querySelector('.run-gate-head, .fail-banner-text') || chat;
+  // next to the title, before the run/step line: the step id stays the head's last text
+  const meta = head.querySelector(':scope > .mono');
+  if (meta) meta.before(label); else head.append(label);
+  added.push(label);
+}
+
+// An advised gate is a radio group: only its explicit confirmation sends the answer, labelled with the pick.
+function bindGateConfirm(parent) {
+  const confirm = parent.querySelector('[data-gate-confirm]');
+  const originalLabel = confirm?.getAttribute('aria-label');
+  function sync() {
+    const picked = parent.querySelector('.gate-option-radio:checked')?.getAttribute('aria-label');
+    if (!confirm || !picked || confirm.disabled) return;
+    confirm.textContent = picked;
+    confirm.setAttribute('aria-label', originalLabel || picked);
+  }
+  function onPick(event) {
+    if (!event.target.matches('.gate-option-radio')) return;
+    parent._manualPick = true;
+    queueMicrotask(sync);
+  }
+  function pickChoice(event) {
+    const choice = event.target.closest('.gate-option .gate-choice');
+    if (!choice || choice.disabled || !confirm) return;
+    const radio = choice.closest('.gate-option').querySelector('.gate-option-radio');
+    if (!radio || radio.disabled) return;
+    event.stopPropagation();
+    radio.click();
+    sync();
+  }
+  if (confirm) {
+    parent.addEventListener('click', pickChoice);
+    sync();
+    parent.addEventListener('change', onPick);
+  }
+  return {
+    sync,
+    release() {
+      parent.removeEventListener('click', pickChoice);
+      parent.removeEventListener('change', onPick);
+      if (!confirm || !originalLabel) return;
+      const picked = parent.querySelector('.gate-option-radio:checked')?.getAttribute('aria-label');
+      confirm.setAttribute('aria-label', originalLabel);
+      confirm.textContent = picked ? originalLabel + ': ' + picked : originalLabel;
+    },
+  };
+}
+
 function renderRunOracle() {
   /** @typedef {Element & { _oracle?: { destroy(): void } }} AdvisedPanel */
   const notice = /** @type {Element & { _advised?: Set<AdvisedPanel> }} */ (document.querySelector('#view-run .run-notice'));
@@ -266,15 +452,17 @@ function renderRunOracle() {
   const view = selectedView();
   const run = view?.run;
   const gates = [...(view?.approvals?.values() || [])];
-  const enabled = run && !view.past;
+  // #729: a failed run opened from the list still shows where the Oracle would resume (its gates are closed)
+  const enabled = run && (!view.past || run.status === 'failed');
   const targets = new Set();
-  function mount(parent, gate, advice, shape) {
-    if (!parent || (!gate && !advice)) return;
+  // advice: the ready advice naming a real option (pre-selected); raw: the latest advice, whatever its state
+  function mount(parent, gate, advice, shape, raw) {
+    if (!parent || (!gate && !advice && !raw)) return;
     const hasAdvice = !!advice;
     advice ||= {};
-    const level = gate?.level ?? advice.level;
+    const level = gate?.level ?? advice.level ?? raw?.level;
     const id = gate?.approval_id || run.id;
-    const key = JSON.stringify([run.id, id, level, advice.option, advice.reason, advice.draft, advice.evidence, window.I18n.getLanguage()]);
+    const key = JSON.stringify([run.id, id, level, raw?.state, raw?.reason, advice.option, advice.reason, advice.draft, advice.evidence, window.I18n.getLanguage()]);
     targets.add(parent);
     if (parent._oracle?.key === key && parent.querySelector('.run-oracle-column') && parent._oracle.intact()) return;
     parent._oracle?.destroy();
@@ -282,13 +470,7 @@ function renderRunOracle() {
     chat.className = 'run-oracle-chat';
     const ask = runQuestionHandler(parent, gate, advice, shape, run, id, view);
     const added = [];
-    if (Number.isInteger(level) && level >= 1 && level <= 5) {
-      const label = document.createElement('span');
-      label.className = 'run-oracle-level';
-      label.textContent = t('run.oracle_level', { level });
-      (parent.querySelector('.run-gate-head, .fail-banner-text') || chat).append(label);
-      added.push(label);
-    }
+    mountOracleLevel(parent, chat, level, added);
     const badge = document.createElement('span');
     badge.className = 'run-oracle-mark';
     badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
@@ -299,58 +481,23 @@ function renderRunOracle() {
     } else if (!gate) {
       mountRecoveryChoices(parent, run, advice, view.trail?.steps, badge, added);
     }
-    const confirm = parent.querySelector('[data-gate-confirm]');
-    const originalLabel = confirm?.getAttribute('aria-label');
-    function syncAction() {
-      const picked = parent.querySelector('.gate-option-radio:checked')?.getAttribute('aria-label');
-      if (!confirm || !picked || confirm.disabled) return;
-      confirm.textContent = picked;
-      confirm.setAttribute('aria-label', originalLabel || picked);
-    }
-    function onPick(event) {
-      if (!event.target.matches('.gate-option-radio')) return;
-      parent._manualPick = true;
-      queueMicrotask(syncAction);
-    }
-    // An advised gate is a radio group. Only its explicit confirmation sends the answer.
-    function pickChoice(event) {
-      const choice = event.target.closest('.gate-option .gate-choice');
-      if (!choice || choice.disabled || !confirm) return;
-      const radio = choice.closest('.gate-option').querySelector('.gate-option-radio');
-      if (!radio || radio.disabled) return;
-      event.stopPropagation();
-      radio.click();
-      syncAction();
-    }
-    if (confirm) {
-      parent.addEventListener('click', onPick);
-      parent.addEventListener('click', pickChoice);
-      syncAction();
-      parent.addEventListener('change', onPick);
-    }
+    const confirmation = bindGateConfirm(parent);
     parent.classList.add('run-advised');
     const box = document.createElement('div');
     box.className = 'run-oracle-column';
     box.style.setProperty('--oracle-rows', String(Math.max(1, parent.childElementCount)));
+    // #729: the advice leads the column (the option as the screen names it), the chat comes under it
+    const adviceBlock = runAdviceColumnBlock({ view, run, gate, advice: hasAdvice ? advice : null, raw, level, recommended });
+    if (adviceBlock) box.append(adviceBlock);
     box.append(chat);
     parent.append(box);
     const restoreColumn = mountGateColumn(parent, box, hasAdvice, ask);
     const clearDraft = bindRunOracleDraft(parent, box, advice, recommended);
-    syncAction();
-    const evidence = Array.isArray(advice.evidence) ? advice.evidence.map((item) => item?.label)
-      .filter((label) => typeof label === 'string' && label.trim() && !advice.reason.includes(label)) : [];
-    const reason = [advice.reason, ...evidence].join('\n');
-    const instance = window.Question.mount(chat, { recommended: hasAdvice ? { reason } : undefined, keepHistory: true, askLabel: t('run.oracle_ask'), ask });
+    confirmation.sync();
+    const instance = window.Question.mount(chat, { keepHistory: true, askLabel: t('run.oracle_ask'), ask });
     parent._oracle = { key, intact: () => added.every((el) => parent.contains(el)), destroy() {
       clearDraft();
-      parent.removeEventListener('click', onPick);
-      parent.removeEventListener('click', pickChoice);
-      parent.removeEventListener('change', onPick);
-      if (confirm && originalLabel) {
-        const picked = parent.querySelector('.gate-option-radio:checked')?.getAttribute('aria-label');
-        confirm.setAttribute('aria-label', originalLabel);
-        confirm.textContent = picked ? originalLabel + ': ' + picked : originalLabel;
-      }
+      confirmation.release();
       instance.destroy();
       restoreColumn();
       box.remove();
@@ -359,17 +506,19 @@ function renderRunOracle() {
       delete parent._oracle;
     } };
   }
-  if (enabled && gates.length) {
+  if (enabled && gates.length && !view.past) {
     for (const card of notice.querySelectorAll('.run-gate[data-approval]')) {
       const gate = gates.find((g) => g.approval_id === card.getAttribute('data-approval'));
       if (!gate) continue;
       const shape = gateShapeOf(gate);
-      mount(card.querySelector('.run-gate-main') || card, gate, runOracleAdvice(gate.oracleAdvice, shape.options), shape);
+      mount(card.querySelector('.run-gate-main') || card, gate, runOracleAdvice(gate.oracleAdvice, shape.options), shape, gate.oracleAdvice);
     }
   } else if (enabled) {
     const last = view.trail?.steps?.at(-1);
-    const advice = runBannerAdvice(run, last);
-    mount(run.status === 'failed' ? $('#run-fail-banner') : notice, null, runOracleAdvice(advice, null), null);
+    // a failed run's own advice still thinking (hydrated from events.jsonl) gives way to the resume selector's read
+    const own = runBannerAdvice(run, last);
+    const advice = run.status === 'failed' && !runAdviceSettled(own) ? runFailedAdvice(run) || own : own || runFailedAdvice(run);
+    mount(run.status === 'failed' ? $('#run-fail-banner') : notice, null, runOracleAdvice(advice, null), null, advice);
   }
   for (const old of notice._advised || []) if (!targets.has(old)) old._oracle?.destroy();
   notice._advised = targets;

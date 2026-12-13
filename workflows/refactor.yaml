@@ -841,6 +841,7 @@ steps:
 
   - id: tests_failed
     type: human_approval
+    lands_red: approve   # #729: the Oracle names it only when the red is on the base
     recommend: "{% if vars.e2e_outside == '1' %}approve: {% filter translated('engine.verify_failed_recommend_e2e_outside') %}the E2E scenarios that fail are not this run's (red or hung on the base too); the change lands reported as not tested green.{% endfilter %}{% else %}reject: {% filter translated('engine.refactor_tests_failed_recommend') %}the suite is red; the refactor is not tested green.{% endfilter %}{% endif %}"
     kind: escalation   # the supervisor on call tries first
     summary: "{% filter translated('engine.gate_suite_red_summary') %}The project's test suite is not green with the change.{% endfilter %}"

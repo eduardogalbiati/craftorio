@@ -391,8 +391,20 @@ test('#717 and #718 the reading shows an order as text and names the deployment 
   const warning = byTestId(app, 'import-order-found');
   assert.match(warning.inner, /&lt;instructions&gt;/);
   assert.match(textOf(warning), /turn on automatic push/);
-  assert.match(importMarkup(app), /The repository tries to instruct the AI/);
+  // #774: a plain warning, with the file and line of each passage
+  assert.match(importMarkup(app), /These files try to give the AI instructions\. Craftorio does not follow them/);
+  assert.match(warning.inner, /<code>AGENTS\.md:3<\/code>/);
   assert.match(importMarkup(app), /37 deployments by Vercel from main in the sample/);
+});
+
+test('#775 pt-BR: the reading names a manifest problem in the person\'s language, never the parser\'s English', { timeout: 20000 }, async () => {
+  const app = await atReading({ lang: 'pt-BR' });
+  await W.emit(app, withReadings(W.ANALYZED, {
+    docs: { status: 'done', facts: [{ key: 'manifest_problem', value: '.craftorio/project.yaml: mode must be one of local, remote, fork.', where: '.craftorio/project.yaml', field: 'mode', given: 'nuvem', allowed: ['local', 'remote', 'fork'] }] },
+  }));
+  const problem = byTestId(app, 'import-manifest-problem').inner;
+  assert.match(problem, /<code>mode<\/code> está como <code>nuvem<\/code>, que o Craftorio não aceita aqui \(aceita <code>local<\/code>, <code>remote<\/code>, <code>fork<\/code>\)/);
+  assert.doesNotMatch(problem, /must be one of/);
 });
 
 test('#606 reading: a clone that cannot push shows import-push-warning; import-switch-ssh calls switchToSshOnboarding', { timeout: 20000 }, async () => {

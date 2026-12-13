@@ -30,6 +30,7 @@ async function documents() {
         return { runId };
       },
       stopRun: async () => ({}),
+      clipboardDiscardImage: async () => true,
     },
   });
   await app.boot();
@@ -75,4 +76,41 @@ test('#364 reference images accompany the idea in the interview', async () => {
   await type(app, 'docs-new-idea', IDEAS[0]);
   await startIt(app);
   assert.equal(app.callsTo('startRun')[0][0].attachments.prompt[0].name, 'idea.png');
+  assert.equal(app.callsTo('clipboardDiscardImage').length, 0);
+});
+
+for (const via of ['cancel', 'escape']) test('#759 ' + via + ' discards the image, title and idea before the next interview', async () => {
+  const app = await documents();
+  const form = app.el('#docs-new-item');
+  const idea = app.el('#docs-new-idea');
+  const image = { name: 'first.png', path: 'scratch/first.png' };
+  const images = [];
+  app.sandbox.PasteImage = {
+    attach() {},
+    add: (_, files) => images.push(...files),
+    attachments: () => images.slice(),
+    collect: async () => images.slice(),
+    clear: () => { images.length = 0; },
+  };
+  await app.click('#docs-new-trigger');
+  await type(app, 'docs-new-idea', IDEAS[0]);
+  await type(app, 'docs-new-title', 'Private title');
+  const file = app.el('#docs-new-files');
+  file.files = [image];
+  for (const listener of form.listeners.change) listener({ target: file });
+  assert.equal(images.length, 1);
+  if (via === 'cancel') await press(app, '#cancel', { attrs: { 'data-new-cancel': '' }, dataset: { newCancel: '' } });
+  else for (const listener of form.listeners.cancel) listener({ preventDefault() {} });
+  await app.click('#docs-new-trigger');
+  assert.equal(idea.value, '');
+  assert.equal(app.el('#docs-new-title').value, '');
+  assert.equal(app.el('#docs-new-start').disabled, true);
+  assert.equal(images.length, 0);
+  assert.deepEqual(app.callsTo('clipboardDiscardImage').map(([path]) => path), [image.path]);
+  await type(app, 'docs-new-idea', 'Export reports');
+  await startIt(app);
+  const [[req]] = app.callsTo('startRun');
+  assert.equal(req.inputs.title, 'Export reports');
+  assert.equal(req.inputs.prompt, 'Export reports');
+  assert.equal('attachments' in req, false);
 });

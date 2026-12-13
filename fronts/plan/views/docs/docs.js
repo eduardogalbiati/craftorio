@@ -10,14 +10,13 @@
 // images too), and each request is a writer turn of the run's human_edit gate (run:request-edit)
 // whose answer the service swaps into the source and its translation, one commit per request
 // (docs:apply-request). The changes by request list those commits with their unreviewed queue (Mark
-// reviewed, Undo this change); #366 the edit gate opens after the review (verdict "before your changes" once the text changed, Review again beside the sign-off), whose Accept intent / Sign off spec commits the front matter (docs:accept) before it answers the gate. #376 frame C5b: a plan's
-// sign-off (DocsSignoff: preview, creating, done) takes the document's place (renderSignoff) and the next step bar
-// holds its one accept; nothing is filed before that click. A Discovery card's Write a document (#649) and a Backlog issue's Enrich (#648) start their writer here too (writeDocForCard).
+// reviewed, Undo this change); #366 the edit gate opens after the review (verdict "before your changes" once the text changed, Review again beside the sign-off), whose Accept intent / Sign off spec commits the front matter (docs:accept) before it answers the gate.
+// The Plan's last page owns its preview, creation progress and result. A Discovery card's Write a document (#649) and a Backlog issue's Enrich (#648) start their writer here too (writeDocForCard).
 // #182 a new item (New item, writeDocForCard) is docs/work/<today>-<name>/ (DocModel.datedItem); docs-sort orders the list.
 // #671 the screens follow the spec's mockups (craftorio-docs intents/2026-10-31-write-doc/images/): the list rows show their
 // SDLC stage chain (#319: one centred column, the New item composer on top, docs-new-item.js (DocsNewItem), and the
 // items as cards with their five-stage track, state badge, actions (docs-card-actions.js) and filters, DocModel.itemState); the
-// editor has the item's six SDLC steps, the contents with each requirement, the toolbar (Edit / Diff /
+// editor has the item's four steps, the contents with each requirement, the toolbar (Edit / Diff /
 // Preview, Versions; #332 no EN / PT switch: the document shows in Settings' documents language, the other following
 // unseen, the English original read-only behind the toolbar's More menu, a lag line when the translation is behind: docs-language.js, DocsLanguage) and the writer panel (Apply now or Queue, Attach image)
 // (living-doc, mock-2); each change by request is a versioned card whose detail holds Undo this change
@@ -148,7 +147,7 @@
     if (DocsAddRepo.click(e, refresh)) return undefined;
     // #319 a card's action: docs-card-actions.js (DocsCardActions)
     const action = e.target.closest('[data-action]');
-    if (action && !action.disabled) return DocsCardActions.run(action.dataset.action, docs.items.find((i) => i.item === action.dataset.item), { openDoc, openStep: (id, o) => DocsPrimary.openStep(id, o, { docs, openDoc, renderHead }) });
+    if (action && !action.disabled) return DocsCardActions.run(action.dataset.action, docs.items.find((i) => i.item === action.dataset.item), { openDoc, openStep: (id, o) => DocsPrimary.openStep(id, o, { docs, openDoc }) });
     const open = e.target.closest('[data-docs-open]');
     if (open) return openDoc(open.dataset.item, open.dataset.docsOpen, open.dataset.run || null);
     return undefined;
@@ -210,7 +209,8 @@
 
   // ---- the editor ---------------------------------------------------------------------------------
   // runId: the write-doc run in progress on this document (the list's), its waiting gate found again
-  async function openDoc(item, doc, runId, { creating = false, projectId = null, title = '' } = {}) {
+  async function openDoc(item, doc, runId, { creating = false, projectId = null, title = '', step = null } = {}) {
+    if (!docs.open) docs.listPosition = DocsList.listPosition();
     docs.projectId = projectId || (await currentProjectId()) || docs.projectId;
     await sync(); // #652 the remote's newest before the document is read
     // opened before the list was read (DocsActions); the writer panel drawn in the saved language
@@ -218,6 +218,7 @@
     if (!docs.chat) mountChat();
     requests.leave(docs.open);
     docs.open = {
+      stepChosen: step === doc, atRoadmap: step === 'roadmap',
       item, doc, data: null, runId: runId || null, creating, base: null, gate: null, changes: [], unreviewed: [], notes: [], checks: [], messages: [], selection: null, problems: [],
       tab: doc === 'maintain' ? 'preview' : 'edit', /* #650 maintain.md: no writer, opens whole */ lang: language.preferred(), original: false, moreOpen: false, source: false, queue: [], pendingNotes: [], changeOpen: null,
       section: 0, reviewed: [], answers: {}, drafts: {}, answeredQuestions: [], editing: null, drawer: { panel: 'closed', back: null }, queueEditing: null, events: [], pastRuns: null,
@@ -229,6 +230,7 @@
     const opening = docs.open, area = $('#docs-editor-area'); if (!creating || !area.querySelector?.('.docs-run-band .docs-interview-writing')) area.setAttribute('aria-busy', 'true'); area.classList.remove('hidden');
     setDrawer(false); interview.clear(); // #333 never the last document's interview on this one
     $('#docs-editor').dataset.stage = doc;
+    renderHead();
     editorError('');
     docs.chat?.setMessages([]);
     try { if (runId) await restoreGate(opening);
@@ -279,16 +281,25 @@
     o.signoffAccept = signoff.acceptLabel(o);
     if (o.doc !== 'plan') return;
     const filed = signoff.filed(o); // #331 its issues filed at sign-off: the last stage, no "Create the issues"
-    if (filed !== !!o.signoffFiled) { o.signoffFiled = filed; renderHead(); } // #568 the step on top follows (DocsPrimary.shownStep)
+    const offRoadmap = signoff.offRoadmap(o);
+    if (filed !== !!o.signoffFiled || offRoadmap !== !!o.offRoadmap) {
+      o.signoffFiled = filed; o.offRoadmap = offRoadmap; renderHead();
+    } // #568 the step on top follows (DocsPrimary.shownStep)
     const nothing = signoff.nothingToFile(o); // #568 nothing left to create: no dead "Approve the plan" main button
-    if (nothing !== !!o.nothingToFile) { o.nothingToFile = nothing; renderHead(); }
-    if (DocsPrimary.followRoadmap(o, signoff.creatingNow(o))) renderHead(); // #566 the issues just created: the Roadmap step opens
+    if (nothing !== !!o.nothingToFile) {
+      o.nothingToFile = nothing;
+      if (nothing) o.showPlanIssues = undefined; // The pending preview had selected Roadmap before the steps were read.
+      renderHead();
+    }
+    o.creatingIssues = signoff.creatingNow(o);
+    if (DocsPrimary.followRoadmap(o, o.creatingIssues)) { o.showPlanIssues = true; renderHead(); } // #566 the issues just created: the Roadmap step opens
   }
 
   function closeDoc() {
     requests.leave(docs.open); docs.open = null; run.stop(); interview.clear(); DocsConflict.clear(); // #652 both versions stay until answered
     $('#docs-editor-area').classList.add('hidden');
     $('#docs-list-area').classList.remove('hidden');
+    DocsList.restorePosition(docs.listPosition, { reveal: true });
     refresh();
   }
 
@@ -327,7 +338,7 @@
     const o = docs.open;
     if (!o) return;
     renderHead();
-    if (guided(o)) receipts(o);
+    if (tracksReading(o)) receipts(o);
     renderSections();
     renderToolbar();
     renderReader();
@@ -339,42 +350,44 @@
 
   // #671 the title bar (mock-2) and the item's SDLC steps (living-doc.jpg)
   function sectionsStep(id, o) {
-    if (o.showPlanIssues && id === 'plan') return readingClick(o, 'revisit');
-    if (o.showPlanIssues === false && id === 'roadmap' && guided(o)) return readingClick(o, 'plan-issues');
-    return DocsPrimary.openStep(id, o, { docs, openDoc, renderHead });
+    if (o.tab === 'edit' && !o.source && !o.original && o.showPlanIssues && id === 'plan') return readingClick(o, 'revisit');
+    if (o.tab === 'edit' && !o.source && !o.original && o.showPlanIssues === false && id === 'roadmap' && o.doc === 'plan') return readingClick(o, 'plan-issues');
+    return DocsPrimary.openStep(id, o, { docs, openDoc });
   }
   function renderHead() {
     const o = docs.open;
     if (!o) return;
-    const status = o.data?.status || 'draft';
     const it = docs.items.find((i) => i.item === o.item);
     const title = it?.title || o.title || window.DocModel.itemLabel(o.item);
     const docOf = (doc) => (it?.docs || []).find((d) => d.doc === doc);
-    const roadmapDone = (o.doc === 'plan' && !!o.signoffFiled) || DocsPrimary.hasIssues(it);
-    // #566 Intention, Spec, Plan, Roadmap, each with its state (the open one's: DocsPrimary.stepState); #376 skipped ones
-        const current = DocsPrimary.shownStep(o, it);
+    const status = o.data?.status || docOf(o.doc)?.status || 'draft';
+    const roadmapDone = o.signoffFiled ? !o.offRoadmap : window.DocModel.onRoadmap(it);
+    const current = DocsPrimary.shownStep(o, it);
+    $('#docs-editor-head').dataset.currentStep = current;
     const state = { [o.doc]: () => DocsPrimary.stepState(o, run.moment(o)), roadmap: () => roadmapDone ? 'roadmap-done' : 'pending' }[current]?.() || 'pending';
-    const steps = DocsPanels.stepper({ current, state, preview: o.showPlanIssues === false && !o.nothingToFile && o.doc === 'plan' && DocsPrimary.isAccepted(o), has: (doc) => !!docOf(doc) || doc === o.doc, approved: (doc) => DocsList.isAcceptedStatus(doc, docOf(doc)?.status), roadmapDone });
+    const steps = DocsPanels.stepper({
+      current, state, roadmapDone,
+      preview: o.showPlanIssues === false && !o.nothingToFile && o.doc === 'plan' && (o.signoffFiled || DocsPrimary.isAccepted(o)),
+      has: (doc) => !!docOf(doc) || doc === o.doc,
+      approved: (doc) => DocsList.isAcceptedStatus(doc, (doc === o.doc && o.data?.status) || docOf(doc)?.status),
+    });
     const version = `${esc(docFile(o.doc))} · v${versionOf(o)}${o.gate?.edit ? ` · ${t('docs.pill_editing')}` : ''}`; // i18n-ignore
     const folder = itemFolder(it, o.item, o.data?.source?.file); // #264 the documents' real folder
     $('#docs-editor-head').innerHTML = `
       <div class="docs-titlebar" data-testid="doc-titlebar">
         <button type="button" class="btn sm ghost docs-back" data-docs-back aria-label="${t('docs.back_to_the_list')}" title="${t('docs.back_to_the_list')}">${window.Icons.icon('arrow-left')}<span class="docs-back-label">${t('docs.documents')}</span></button>
-        <span class="docs-titlebar-text" title="${esc(title)}"><span class="docs-title-prefix">${t('docs.documents')} · </span>${esc(title)}</span>
-        ${statusBadge(status, 'doc-status', 'docs-head-status')}
-        <span class="mono muted small docs-version" data-testid="doc-version" title="${esc(o.data?.source?.file || '')}">${version}</span>
+        <span class="docs-titlebar-text" title="${esc(title)}">${esc(title)}</span>
+        <span class="sr-only">
+          <span data-testid="doc-folder" title="${esc(folder)}">${esc(folder)}</span>
+          ${statusBadge(status, 'doc-status', 'docs-head-status')}
+          <span class="mono muted small docs-version" data-testid="doc-version" title="${esc(o.data?.source?.file || '')}">${version}</span>
+        </span>
         <span id="docs-more-box" class="docs-more-box"></span>
       </div>
-      <div class="docs-itemhead">
-        <div class="docs-itemhead-name">
-          <b title="${esc(title)}">${esc(title)}</b>
-          <span class="mono muted small" data-testid="doc-folder" title="${esc(folder)}">${esc(folder)}</span>
-        </div>
-        <ol class="docs-stepper" data-testid="doc-stepper">${steps}</ol>
-      </div>`; // i18n-ignore
+      <ol class="docs-stepper" data-testid="doc-stepper">${steps}</ol>`; // i18n-ignore
+    o.metadata = `${statusLabel(status)} · ${version}<br>${esc(folder)}`; // i18n-ignore
     renderMore();
   }
-
   // the markdown shown in the reader and the contents: the source or, in PT, its translation
   const shownMarkdown = (o) => (o.lang === 'pt' && o.data?.translation ? o.data.translation.markdown : o.data?.source?.markdown) || '';
   // the sections of the document with their anchors (docs-page.js)
@@ -388,12 +401,14 @@
   };
 
   // ---- #325 the sections and the writer's drawer (docs-section-view.js) ----------------------------
-  function setDrawer(open) { showDrawer(open); if (!open) notes.stopEditing(); // #567 a note being reworded and not asked is open again
-    if (docs.open) renderSignoff(docs.open); } // #376 the plan's sign-off gives the document back (or takes its place again)
-  const { changeRanges, chooseSection, drawerOpen, loadDiff, renderSections, sectionAt, markdownAt, sectionsOf, setDrawer: showDrawer, guided, receipts, syncReading, readingClick, clearPassage, confirmReading, onReaderSelect, sectionSelection } = DocsSectionView.create({
-    docs, renderHead, projectRepo, planPreview: (o) => signoff.html(o), reviewEntries: (o) => notes.entriesOf(o), onReviewNote: (kind, i) => notes.onNote(kind, i), shownMarkdown, liveChanges, stage: stepName, renderChip, editorError,
-    accept: (o, only) => o.gate ? answerGate('accept', { next: !only }) : DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: only ? undefined : next(o) }),
-    kicker: (o) => `${stepName(o.doc)} · ${docFile(o.doc)}`, renderDiff, renderReader, renderToolbar, // i18n-ignore
+  function setDrawer(open) {
+    showDrawer(open);
+    if (!open) notes.stopEditing(); // #567 a note being reworded and not asked is open again
+  }
+  const { changeRanges, chooseSection, drawerOpen, loadDiff, renderSections, sectionAt, markdownAt, sectionsOf, setDrawer: showDrawer, tracksReading, receipts, syncReading, readingClick, clearPassage, confirmReading, onReaderSelect, sectionSelection } = DocsSectionView.create({
+    docs, renderHead, projectRepo, canAsk: (o) => requests.canAsk(o), planPreview: (o) => signoff.html(o), reviewEntries: (o) => notes.entriesOf(o), saveReviewDraft: (o, n, value) => notes.saveDraft(o, n, value), onReviewNote: (kind, i) => notes.onNote(kind, i), shownMarkdown, liveChanges, stage: stepName, renderChip, editorError,
+    accept: (o, only) => o.gate ? answerGate('accept', { next: !only }) : DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError, next: only ? undefined : next(o) }),
+    kicker: (o) => o.doc === 'spec' ? t('docs.spec_sections') : o.doc === 'intent' || o.doc === 'plan' ? t('docs.read_sections', { stage: stepName(o.doc) }) : t('docs.sections'), renderDiff, renderReader, renderToolbar,
     pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); renderGate(); } });
   const review = DocsChanges.create({ docs, liveChanges, shownMarkdown, sectionAt: markdownAt, renderChip, setDrawer, accept: (c) => markReviewed(c), reload: () => reload(), editorError: (m) => editorError(m), showTab: (tab) => showTab(tab) }); // #326 one change at a time
   const decisions = DocsDecisions.create({ docs, changed: () => changed(), wake: (o) => requests.wake(o), reload: () => reload(), editorError: (m) => editorError(m) }); // #327, #567 the writer's questions
@@ -407,7 +422,7 @@
   function changed() { renderSections(); renderGate(); }
   const run = DocsRun.create({
     docs,
-    render: () => { if (guided(docs.open) && !$('#docs-editor').classList.contains('docs-reading')) return renderEditor(); renderHead(); renderGate(); },
+    render: () => { if (docs.open && tracksReading(docs.open) !== docs.open.tracking) return renderEditor(); renderHead(); renderGate(); },
     onPreparing: (/** @type {any} */ o, /** @type {any} */ ev) => interview.event(o, ev),
   }); // #328 the run's moments; #566 the step's state on top
   const language = DocsLanguage.create({ docs, liveChanges, renderToolbar, settings: () => (typeof state !== 'undefined' ? state.settings : null), // #332
@@ -426,7 +441,7 @@
     renderMore();
   }
   // #568 and "Approve … without writing … now" while the main button approves an intent or a spec
-  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate), approveOnly: guided(docs.open) && !receipts(docs.open).complete ? null : DocsPrimary.approveOnlyLabel(docs.open, docs.items) });
+  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate), approveOnly: tracksReading(docs.open) && !receipts(docs.open).complete ? null : DocsPrimary.approveOnlyLabel(docs.open, docs.items) });
 
   // the reader's page (docs-page.js), in a sandboxed iframe without scripts: #325 the chosen section only (the
   // whole file in Markdown source), the blocks changes still to review touched marked
@@ -439,7 +454,7 @@
     const changed = changeRanges(o) || [];
     o.drawnChanges = JSON.stringify(changed);
     // #362 Whole document (the preview tab, frame C1): the whole text with the changes marked
-    frame.srcdoc = DocsPage.html(shownMarkdown(o), { doc: o.doc, kicker: `${stepName(o.doc)} · ${docFile(o.doc)} · v${versionOf(o)}`, reading: guided(o) && o.tab === 'edit' && !o.source, source: o.source, range: o.tab === 'preview' ? null : sec, changed }); // i18n-ignore
+    frame.srcdoc = DocsPage.html(shownMarkdown(o), { doc: o.doc, kicker: `${stepName(o.doc)} · ${docFile(o.doc)} · v${versionOf(o)}`, reading: true, highlightChanges: o.tab === 'preview', source: o.source, range: o.tab === 'preview' ? null : sec, changed }); // i18n-ignore
     renderMocks();
   }
 
@@ -512,7 +527,7 @@
     const o = docs.open;
     o.source = false;
     o.tab = tab; o.selection = tab === 'edit' ? o.selection : null;
-    renderToolbar(); renderReader(); review.render(); renderGate(); renderChanges(); renderChip();
+    renderSections(); renderToolbar(); renderReader(); review.render(); renderGate(); renderChanges(); renderChip();
     docs.chat?.refresh?.();
   }
 
@@ -560,15 +575,6 @@
     return hint;
   }
 
-  // #376 frame C5b: a plan's sign-off takes the document's place (DocsSignoff.render); the writer's drawer and the read-only original (#332) always
-  // keep the document in view (kept), and at a gate an important note or a question with no answer, or a request in flight
-  // (textLeft); #566 a writer's change still to review no longer holds the approve (the approve marks it reviewed), so
-  // the sign-off takes the document's place at once, the list to answer beside it (#567); Compare versions (the ⋯ menu's) brings the document back while open
-  const kept = (o) => drawerOpen() || !!language.readOnly(o);
-  const textLeft = (o) => kept(o) || !!o.requesting || !!o.sending || o.tab === 'diff' || DocsDecisions.parse(o.data?.source?.markdown || '').length > 0
-    || DocsPrimary.primaryAction(o, docs.items)?.action !== 'accept';
-  const renderSignoff = (o) => signoff.render(o, textLeft, kept, o.doc === 'plan' && guided(o) && !o.answering);
-
   // merge_blocked: the local merge failed, a yes/no gate (try again, stop as failed); #322 the bar says why they are off;
   // #569 issues_blocked: the plan's issues could not be created, the reason and the next step in its message;
   // #568 said in plain words (DocsSignoff.failedHtml), "Try again" the bar's main button (DocsPrimary.primaryAction)
@@ -582,7 +588,7 @@
 
   function renderGateFooter(o, box, { primary, html, note, moment }) {
     // The signed Plan owns its Create issues action in the preview, never in the hidden footer.
-    const footerAction = primary?.action === 'issues' && guided(o) && o.tab === 'edit' && !o.source ? null : primary;
+    const footerAction = primary?.action === 'issues' && !o.original ? null : primary;
     const inline = o.interview && $('#docs-interview-box .docs-question-next');
     if (inline) box.innerHTML = '';
     (inline || box).innerHTML = interview.bar(o, `<div class="row docs-gate-panel">${html}</div>${DocsPanels.nextStepBar(footerAction, note, review.remaining(), '', moment)}`); // i18n-ignore; #333 the interview's bar while it asks
@@ -624,7 +630,6 @@
     const readOnly = language.readOnly(o);
     let primary = DocsPrimary.primaryAction(o, docs.items);
     if (readOnly) { primary = primary && { ...primary, disabled: true, why: readOnly, secondary: null }; html = ''; note = readOnly; }
-    renderSignoff(o);
     renderGateFooter(o, box, { primary, html, note, moment: readOnly ? '' : moment });
     language.lockToggle(o, $('#docs-writer-toggle'));
     renderToolbar();
@@ -647,7 +652,7 @@
     try {
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
-      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
+      if (choice === 'accept' && !yesNo) { const accepted = notes.onAccepted(o); for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); accepted(); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
       await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, '', o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
@@ -667,7 +672,7 @@
   // #568 Try again after a run that ended failed while filing the plan's issues: filed again without a run (fileIssues)
   const retryIssues = (o) => { o.issuesFailed = null; return fileIssues(o); };
   const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), retryIssues: () => retryIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
-    applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
+    applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
   // #671 ⋯ › Pause this document: the run stops after a confirmation (nothing is approved); #566 one word: pause
   async function stopRun() {
@@ -700,9 +705,9 @@
     if (!act) return false;
     o.moreOpen = false;
     if (act === 'approve-only') {
-      if (guided(o)) { confirmReading(o, true); return true; }
+      if (tracksReading(o)) { confirmReading(o, true); return true; }
       if (o.gate) answerGate('accept', { next: false });
-      else DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError });
+      else DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError });
     } else if (act === 'versions') showTab('diff');
     else if (act === 'stop') { renderToolbar(); stopRun(); } else { o.detailsOpen = !o.detailsOpen; renderGate(); }
     return true;
@@ -739,7 +744,7 @@
 
   function onEditorAction(el, o) {
     const primary = el('[data-docs-gate], [data-docs-primary]');
-    if (primary && guided(o) && (primary.dataset.docsGate === 'accept' || primary.dataset.docsPrimary === 'accept_without_run')) return confirmReading(o, false);
+    if (primary && tracksReading(o) && (primary.dataset.docsGate === 'accept' || primary.dataset.docsPrimary === 'accept_without_run')) return confirmReading(o, false);
     if (primary) return DocsPrimary.click(primary, primaryHandlers(o));
     if (menuClick(el, o)) return undefined; // #566 the ⋯ menu's items
     if (signoff.click(el)) return undefined; // #331 the issues' language, the roadmap stage, the done state's buttons
@@ -752,7 +757,7 @@
     if (step) return sectionsStep(step.dataset.docsStepOpen, o);
     if (onWriterClick(el, o)) return undefined;
     const change = el('[data-docs-change]');
-    if (change) { o.changeOpen = change.dataset.docsChange; o.tab = 'diff'; o.selection = null; renderToolbar(); review.render(); renderGate(); renderChip(); return renderChanges(); }
+    if (change) { o.changeOpen = change.dataset.docsChange; return showTab('diff'); }
     return undefined;
   }
 
@@ -801,7 +806,8 @@
 
   async function onApprovalRequested(o, ev) {
     o.gate = ev;
-    if (guided(o)) { receipts(o); renderSections(); renderReader(); }
+    if (tracksReading(o)) receipts(o);
+    renderSections(); renderReader();
     if (!ev.edit) writer.closeDrawer(o); // #567 a queue edit ends too; #325 the sign-off's answers and the next step lead, the chat waits
     renderGate();
     renderHead();
@@ -967,7 +973,7 @@
         const frame = $('#docs-reader');
         frame.readObserver?.disconnect();
         frame.style.height = '';
-        if (doc?.body && guided(docs.open) && docs.open.tab === 'edit' && !docs.open.source && window.ResizeObserver) {
+        if (doc?.body && window.ResizeObserver) {
           frame.readObserver = new ResizeObserver(() => {
             if (frame.contentDocument === doc && doc.body.offsetHeight) frame.style.height = Math.ceil(doc.body.getBoundingClientRect().height + 16) + 'px';
           });

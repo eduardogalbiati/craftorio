@@ -135,6 +135,67 @@ const reads = (app) => app.callsTo('readDoc').map(([, item, d]) => `${item}/${d}
 // every element's markup the page holds now (the editor's gate box, its head, the list)
 const pageHtml = (app) => [...app.elements.values(), ...app.created].map((e) => String(e.innerHTML || '')).join('\n');
 
+async function backToList(app) {
+  await app.click('#back', { attrs: { 'data-docs-back': '' }, dataset: { docsBack: '' }, within: ['#docs-editor'] });
+  await app.settle(20);
+}
+
+for (const [lang, badge] of [['en', 'Interview in progress'], ['pt-BR', 'Entrevista em andamento']]) {
+  test('#757 the card reopens the pending interview before the first draft in ' + lang, async () => {
+    const gate = { approval_id: 'a1', step_id: 'interview_answers' };
+    const app = await documents(lang, {
+      listDocItems: async () => [{ ...ITEMS.find((it) => it.item === DRAFT), runStep: gate.step_id, gate: { step: gate.step_id } }],
+      listActiveRuns: async () => [{ runId: 'r2', gates: [gate] }],
+      runEvents: async () => [{ type: 'step.finished', step_id: 'interview', output: { understanding: 'Use a dark theme', questions: [] } }],
+    });
+    await press(app, cardOf(app, DRAFT).primary);
+    assert.match(app.el('#docs-interview-box').innerHTML, /docs-interview-confirm/);
+    await backToList(app);
+    const card = cardOf(app, DRAFT);
+    assert.ok(card.text.includes(badge), card.text);
+    assert.doesNotMatch(card.text, /Draft ready|Rascunho pronto/i);
+    assert.equal(card.primary.attrs['data-action'], 'open-intent');
+    await press(app, card.primary);
+    assert.match(app.el('#docs-interview-box').innerHTML, /docs-interview-confirm/);
+    assert.equal(app.callsTo('resolveApproval').length, 0);
+    assert.equal(app.callsTo('startRun').length, 0);
+  });
+}
+
+test('#758 Back restores the same title and scroll position even after refreshing the list', async () => {
+  const app = await documents();
+  const view = app.el('#view-docs');
+  const list = app.el('#docs-list');
+  const page = app.sandbox.document;
+  const title = (selector) => {
+    const button = app.el(selector);
+    Object.assign(button.dataset, { item: SIGNED, docsOpen: 'spec', testid: 'docs-open-name' });
+    button.closest = (sel) => sel === '#docs-list-area' ? list : sel === '[data-docs-open]' ? button : null;
+    button.focus = () => { page.activeElement = button; };
+    return button;
+  };
+  const original = title('#original');
+  const refreshed = title('#refreshed');
+  const initial = app.callsTo('listDocItems').length;
+  list.querySelectorAll = () => [app.callsTo('listDocItems').length > initial ? refreshed : original];
+  let reveals = 0;
+  original.scrollIntoView = refreshed.scrollIntoView = () => { reveals++; };
+  original.focus();
+  view.scrollTop = 1375;
+  await app.click('#original', { within: ['#docs-list'] });
+  assert.equal(app.el('#docs-editor').dataset.stage, 'spec');
+  view.scrollTop = 0;
+  page.activeElement = null;
+  await backToList(app);
+  assert.equal(page.activeElement === refreshed, true);
+  assert.equal(view.scrollTop, 1375);
+  assert.equal(reveals, 1, 'only Back should reveal the card');
+  view.scrollTop = 2120;
+  app.run("DocsList.renderHome({ items: [], intents: [] }, null, '')");
+  assert.equal(view.scrollTop, 2120);
+  assert.equal(reveals, 1, 'a background refresh should not reveal the focused card again');
+});
+
 // ---- the plan-ready card ----------------------------------------------------------------------------
 test('#369 an accepted plan\'s card has one filled button and it opens the plan ("Abrir…"), no create-issues', async () => {
   const app = await documents();

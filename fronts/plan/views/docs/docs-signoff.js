@@ -23,8 +23,7 @@
 // its progress and each row's state (creating({ issues, language, created })); the accept sends the execution mode
 // the plan recommends (executionMode({ source, translation }) → 'together' by default, 'each' when it asks for separate PRs).
 // Review of #376: a plan with nothing to create never shows the creating state; the poll stopping without the issues
-// draws the page again; cancel(o) after a failed accept gives the preview back; replaces(o) says when the sign-off takes
-// the document's place (the gate, the creating state, the done state of the open run; not the record's on reopen);
+// draws the page again; cancel(o) after a failed accept gives the preview back.
 // the #369 request carries the plan's execution mode. The score's rule and words are DocModel's (scoreQuality).
 // #746 signing the Plan only saves it: the gate shows no preview and its accept ("Approve the plan") keeps the choices
 // (docs:signoff-choose, stage none) and creates nothing; the approved plan then shows the preview under "These issues
@@ -34,7 +33,7 @@
 // with no run: kept by its item, "Put in stage N" places them). issueBody(o): each issue's body in the chosen language
 // (the step's number and text, `## Depends on` its earlier steps' issues, #381).
 // Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), click(el), createIssues(o), creates(o), filed(o), nothingToFile(o),
-// render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), resume(o) (#569
+// resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
 // ctx: { docs, render, error, showView, refresh?, repo?, later? } (refresh: the list read again once the issues were filed;
 // repo: the project's repository URL; later: "Leave it for later" closes the editor).
@@ -401,7 +400,7 @@
       : `<span class="muted small">· ${esc(v.where || t('docs.signoff_out'))}</span>${place}`; // i18n-ignore
     return `
       <section class="docs-plan-signoff" data-testid="signoff-done" aria-label="${esc(t('docs.signoff_title'))}">
-        <div class="docs-plan-signoff-head"><b>${t('docs.signoff_done_title', { count: v.rows.length })}</b></div>
+        <h2 role="status">${t('docs.signoff_done_title', { count: v.rows.length })}</h2>
         <ol class="docs-plan-signoff-rows">${v.rows.map((r) => `
           <li class="docs-plan-signoff-row" data-testid="signoff-issue"><span class="docs-plan-signoff-title" title="${esc(r.title)}">${esc(r.title)}</span>
             ${r.url ? `<a class="mono" href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.ref)}</a>` : `<span class="mono">${esc(r.ref)}</span>`}</li>`).join('')}</ol>
@@ -516,8 +515,6 @@
       const local = !ctx.repo?.() && !v.repo;
       const destination = local ? '<p data-testid="signoff-local">' + esc(t('docs.plan_local_intro')) + '</p>' : ''; // i18n-ignore
       const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec);
-      // The standard editor already has its own primary action in the next step bar.
-      if (!o.showPlanIssues) return failed + destination + preview;
       return failed + destination + preview + (v.count ? '<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">' + esc(t('docs.signoff_create')) + '</button>' : ''); // i18n-ignore
     }
 
@@ -630,28 +627,6 @@
       s.stopped = false;
     }
 
-    // #376 the sign-off takes the document's place at the plan's gate, while its issues are created and once they are
-    // on the run still open; the done state read from the record on reopen leaves the accepted plan readable. At an
-    // open gate (approval or edit, not the merge's yes/no) only once nothing is left on the text: textLeft(o) (docs.js)
-    function replaces(o, textLeft, kept) {
-      const st = stateOf(o);
-      if (!st || kept?.(o)) return false; // (review of #376) the writer's drawer or the read-only original (#332) keep the document
-      if (st.record?.result) return !!o?.runId;
-      if (!creatingNow(o) && !current(o)) return false;
-      const gate = o.gate;
-      if (!gate || !textLeft || o.answering || g.DocsPrimary?.yesNoGate(gate)) return true; // the accept on its way: creating
-      return !textLeft(o);
-    }
-
-    // #376 frame C5b: the sign-off (preview, creating, done) into its box, the document's body hidden while it replaces it
-    function render(o, textLeft, kept, inline = false) {
-      const out = inline ? '' : html(o);
-      const box = $('#docs-signoff-box');
-      if (box) { box.innerHTML = out; box.hidden = !out; }
-      const body = $('#docs-editor-body');
-      if (body) body.hidden = !!out && replaces(o, textLeft, kept);
-    }
-
     // Open the Roadmap; Put on the roadmap (issues left out); Try again (a failed placement); #568 Leave it for later
     // (ctx.later: the editor closes, nothing placed; the same button when the plan is opened again)
     // #746 issues created with no run on the plan: docs:place-issues places the record kept by its item
@@ -701,8 +676,6 @@
       html,
       nothingToFile,
       offRoadmap,
-      render,
-      replaces,
       resume,
     };
   }

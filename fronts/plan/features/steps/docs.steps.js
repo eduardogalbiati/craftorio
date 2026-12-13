@@ -248,7 +248,7 @@ Then('the writer drafts the {word} with the section {string}', async ({ e2e }, s
   }
   await expect(heading(page, section)).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(firstBlock(page, section)).not.toHaveText('');
-  // Guided reading opens the writer on demand. The classic editor already has its input.
+  // Open the writer on demand unless the drawer is already open.
   const ask = editor(page).locator('[data-docs-read=writer]:visible');
   await expect(ask.or(chat(page).locator('[data-testid=agent-chat-input]:visible')).first()).toBeEnabled({ timeout: RUN_TIMEOUT });
 });
@@ -376,7 +376,7 @@ When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and 
     await expect(menu).toHaveAttribute('aria-expanded', 'false', { timeout: RUN_TIMEOUT });
     return;
   }
-  const guided = name === 'Review again' && await guidedEditor(page).isVisible();
+  const guided = name === 'Review again' && await trackedReading(page).isVisible();
   let button = barButton(page, name);
   if (guided) {
     const review = await showGuidedReview(page);
@@ -411,7 +411,7 @@ When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and 
 
 // #746 signing Plan only saves it. Issue creation is tested separately at Roadmap.
 When('I choose {string} at the approval gate', async ({ e2e }, label) => {
-  if (await guidedEditor(e2e.window).isVisible() && (label === 'Sign Plan' || /^Approve the (intention|spec) and /.test(label))) {
+  if (await trackedReading(e2e.window).isVisible() && (label === 'Sign Plan' || /^Approve the (intention|spec) and /.test(label))) {
     await finishReading(e2e.window);
     await recordNextDraft(e2e.window);
     await guidedAction(e2e.window, 'approve').click();
@@ -469,7 +469,7 @@ async function countChat(e2e) {
 // window, where "Approval waiting" covered the bar)
 Then(/^the document's primary action reads "([^"]*)"(?:, disabled with the reason "([^"]*)")?(?:, with (no )?"([^"]*)"(?: (?:or|and) "([^"]*)")? beside it(?: and no "([^"]*)")?|, "([^"]*)" waiting with the reason "([^"]*)")?(?:, its status "([^"]*)")?(, no toast over it)?$/, async ({ e2e }, label, reason, none, first, second, absent, waiting, waitWhy, status, noToast) => {
   const page = e2e.window;
-  if (await guidedEditor(page).isVisible()) {
+  if (await trackedReading(page).isVisible()) {
     if (label === 'Apply the N recommended') {
       await expect(guidedAction(page, 'notes')).toContainText(/1 (decision|optional)/, { timeout: RUN_TIMEOUT });
       const review = await showGuidedReview(page);
@@ -574,6 +574,8 @@ Then('the document offers no main button, the screen saying {string}', async ({ 
   const page = e2e.window;
   await expect(editor(page)).toContainText(said, { ignoreCase: true, timeout: RUN_TIMEOUT });
   await expect(primaryAction(page).filter({ visible: true }), 'no main button').toHaveCount(0);
+  await expect(guidedAction(page, 'approve')).toBeHidden();
+  await expect(guidedEditor(page).getByTestId('docs-section-pane')).toBeVisible();
 });
 
 // the whole path by keyboard: Tab (from no focus) reaches the main button, its focus visible, and Enter presses it
@@ -683,9 +685,7 @@ Then('the document\'s four steps on top have the same width, the open one includ
   await expect(stepper.getByTestId('doc-status')).toHaveCount(0);
   const boxes = [];
   for (let i = 0; i < 4; i++) boxes.push(await steps.nth(i).boundingBox());
-  const widths = await guidedEditor(e2e.window).isVisible()
-    ? await steps.locator('.docs-step-num').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
-    : boxes.map((b) => Math.round(b.width));
+  const widths = await steps.locator('.docs-step-num').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
   expect(widths).toHaveLength(4);
   expect(Math.max(...widths) - Math.min(...widths), `step widths: ${widths.join(', ')}`).toBeLessThanOrEqual(1);
   for (let i = 1; i < 4; i++) expect(boxes[i].x, `step ${i + 1} overlaps step ${i}`).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
@@ -722,7 +722,7 @@ Then('the Documents screen looks like the baseline {string}', async ({ e2e }, na
 
 // #566 ", each with its state": each step on top shows its state in words (doc-step-state, e.g. "Writing", "Being
 // reviewed", "4 left", "Ready to approve", "Approved", "Review failed") and carries it in data-state
-const docSteps = (page) => editor(page).getByTestId('doc-stepper').getByTestId('doc-step');
+const docSteps = (page) => guidedEditor(page).getByTestId('doc-stepper').getByTestId('doc-step');
 Then(/^the document's stages are "([^"]*)" with "([^"]*)" open(, each with its state)?$/, async ({ e2e }, names, open, withState) => {
   const steps = docSteps(e2e.window);
   const expected = listOf(names);
@@ -848,6 +848,8 @@ const openNotes = (page) => answersList(page).getByTestId('docs-review-note');
 //                          ("Applied", "Left as it is"); docs-answer-undo inside it opens it again
 // showNotes: the list in view (its fold opened first when it has one), as a person reads it → the list
 const guidedEditor = (page) => page.locator('#docs-editor.docs-reading');
+// Drafts track reading progress. Approved sections use free navigation in the same reader.
+const trackedReading = (page) => guidedEditor(page).and(page.locator('.docs-tracking'));
 const guidedPoint = (page) => guidedEditor(page).locator('.docs-review-point').first();
 const guidedAction = (page, id) => guidedEditor(page).locator('[data-docs-read="' + id + '"]:visible').first();
 
@@ -968,7 +970,7 @@ const huesOf = (el) => {
 // (one definition with the score's, rebased on #328: the documents suite's step budget)
 // #567 ', saying it does not block the approval': the score's line says so in words
 Then(/^the review verdict (?:reads "([^"]*)" out of 10 and "([^"]*)", coloured as "([^"]*)"(, saying it does not block the approval)?|is marked "([^"]*)"|is on the current text)$/, async ({ e2e }, score, words, quality, noBlock, stale) => {
-  if (await guidedEditor(e2e.window).isVisible()) {
+  if (await trackedReading(e2e.window).isVisible()) {
     const review = await showGuidedReview(e2e.window);
     const details = review.locator('.docs-review-details');
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
@@ -1010,7 +1012,7 @@ Then(/^the review verdict (?:reads "([^"]*)" out of 10 and "([^"]*)", coloured a
 Then(/^the review shows (no|\d+) open notes?(?: under "([^"]*)")?(?:, "([^"]*)" on top of its list)?(?:, the answered one "(Applied|Left as it is)")?$/, async ({ e2e }, count, section, left, answer) => {
   const page = e2e.window;
   const n = count === 'no' ? 0 : Number(count);
-  if (await guidedEditor(page).isVisible()) {
+  if (await trackedReading(page).isVisible()) {
     const points = guidedEditor(page).locator('.docs-review-point');
     const open = points.filter({ hasNotText: /✓|…/ });
     await expect(open).toHaveCount(n, { timeout: RUN_TIMEOUT });
@@ -1048,7 +1050,7 @@ Then(/^the review shows (no|\d+) open notes?(?: under "([^"]*)")?(?:, "([^"]*)" 
 
 // #566 the note's two answers, named by the one word of their act; no "Discard" any more
 Then('a review note offers {string} and {string}', async ({ e2e }, a, b) => {
-  if (await guidedEditor(e2e.window).isVisible()) {
+  if (await trackedReading(e2e.window).isVisible()) {
     const review = await showGuidedReview(e2e.window);
     const inline = await review.locator('#docs-review-request').isVisible();
     const choices = inline ? [['review-send', /^Send request/], ['review-keep', 'Keep text']]
@@ -1082,7 +1084,7 @@ Then('the section {string} shows {int} open note(s) in the section list', async 
 // (#566 "Edit" from the note's ⋯ when it is not shown on the note)
 // #567 "Undo": the note answered last, opened again from its answered line
 When('I choose {string} on the review note', async ({ e2e }, action) => {
-  if (await guidedEditor(e2e.window).isVisible()) return chooseGuidedNote(e2e, action);
+  if (await trackedReading(e2e.window).isVisible()) return chooseGuidedNote(e2e, action);
   await showNotes(e2e.window);
   if (action === 'Undo') {
     expect(e2e.docNoteText, 'a review note was answered before').toBeTruthy();
@@ -1802,7 +1804,7 @@ const drawer = (page) => page.getByTestId('docs-writer-drawer');
 Then('the section list shows the sections {string}, each with its review state', async ({ e2e }, names) => {
   const page = e2e.window;
   const items = sectionList(page).getByTestId('docs-section-item');
-  if (await guidedEditor(page).isVisible() && !await items.and(page.locator('[aria-current=true]')).count()) await items.first().click();
+  if (await trackedReading(page).isVisible() && !await items.and(page.locator('[aria-current=true]')).count()) await items.first().click();
   const expected = listOf(names);
   await expect(sectionList(page)).toBeVisible({ timeout: RUN_TIMEOUT });
   for (const name of expected) await expect(sectionItem(page, name), `the section "${name}" is listed`).toHaveCount(1, { timeout: RUN_TIMEOUT });
@@ -1828,7 +1830,8 @@ Then('the section pane shows the section {string} with its previous and next sec
   const items = sectionList(page).getByTestId('docs-section-item');
   const current = await items.evaluateAll((els) => els.findIndex((el) => el.getAttribute('aria-current') === 'true'));
   const last = (await items.count()) - 1;
-  if (await guidedEditor(page).isVisible()) {
+  await expect(guidedEditor(page)).toBeVisible();
+  if (await trackedReading(page).isVisible()) {
     const allRead = await items.and(page.locator('.docs-read-checked')).count() === last + 1;
     await expect(guidedAction(page, allRead ? 'finish' : 'mark')).toBeEnabled();
     if (current > 0) await expect(items.nth(current - 1)).toBeEnabled();
@@ -1863,7 +1866,7 @@ When(/^I (?:open the section "([^"]*)" (from the section list|with the next sect
     await expect(q).toBeHidden({ timeout: RUN_TIMEOUT });
     return;
   }
-  const target = /list/.test(how) || await guidedEditor(page).isVisible() ? sectionItem(page, section)
+  const target = /list/.test(how) ? sectionItem(page, section)
     : page.getByTestId('docs-section-pane').getByTestId(/next/.test(how) ? 'docs-section-next' : 'docs-section-prev');
   await expect(target).toBeEnabled({ timeout: RUN_TIMEOUT });
   await target.click();
@@ -1890,12 +1893,31 @@ Then(/^the writer's (?:drawer|request editor) is (open|closed)(?:( with the pass
   if (clearOfBar) {
     const input = chat(page).getByTestId('agent-chat-input');
     const box = await boxOf(input, 'the drawer\'s text box');
-    const guided = await guidedEditor(page).isVisible();
+    const guided = await trackedReading(page).isVisible();
     const bar = await boxOf(guided ? guidedEditor(page).locator('#docs-section-nav') : nextStepBar(page), 'the next step controls');
     const view = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
     expect(box.y + box.height, 'the text box sits in the window').toBeLessThanOrEqual(view.height + 1);
     const overlaps = box.x < bar.x + bar.width && bar.x < box.x + box.width && box.y < bar.y + bar.height && bar.y < box.y + box.height;
     expect(overlaps, 'the next step bar covers the drawer\'s text box').toBe(false);
+    // #753 A short toast clears the input but a long approval can cover the writer's header.
+    // Use the app's 15-second approval notice, even when the original has already timed out.
+    await page.evaluate(() => {
+      const run = {
+        title: 'Write the specification for the notification center and review all pending issues in the current backlog',
+        workflow: 'write-doc', project: 'pre-production-operations-and-delivery-services',
+      };
+      const what = 'The reviewer scored the intent of 2026-12-13-export-runs-as-csv 6.5/10: Check scope. Edit it with the writer (select a passage, ask for a change, apply a note, undo what you do not want).';
+      showGateToast({ run }, { run_id: 'demo-docs', shape: { what } });
+    });
+    const toast = page.getByTestId('toast');
+    await expect(toast).toContainText('notification center');
+    const notice = await boxOf(toast, 'the approval toast');
+    for (const control of ['docs-writer-head', 'docs-writer-close', 'agent-chat-input', 'agent-chat-send']) {
+      const target = await boxOf(drawer(page).getByTestId(control), control);
+      const covers = target.x < notice.x + notice.width && notice.x < target.x + target.width
+        && target.y < notice.y + notice.height && notice.y < target.y + target.height;
+      expect(covers, 'the approval toast covers ' + control).toBe(false);
+    }
     // the box is the one on top where its middle is: nothing (the bar, a toast) drawn over it
     const onTop = await input.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -1956,20 +1978,15 @@ Then(/^the writer's (?:drawer|request editor) is (open|closed)(?:( with the pass
   const view = await page.evaluate(() => ({ height: window.innerHeight }));
   const pane = await boxOf(page.getByTestId('docs-section-pane'), 'the section pane');
   expect(box.y + box.height, 'the drawer sits in the window').toBeLessThanOrEqual(view.height + 1);
-  if (await guidedEditor(page).isVisible()) {
-    const frame = await boxOf(guidedEditor(page), 'the guided editor');
-    expect(box.x + box.width, 'the writer fits inside the editor').toBeLessThanOrEqual(frame.x + frame.width + 1);
-    if (frame.width > 1000) {
-      expect(box.x, 'the writer is beside the document').toBeGreaterThanOrEqual(pane.x + pane.width - 1);
-      expect(box.width, 'the writer fits its side panel').toBeLessThanOrEqual(420);
-    } else {
-      expect(box.y, 'the writer sits below the active section').toBeGreaterThan(pane.y);
-      expect(box.height, 'the compact writer leaves the section visible').toBeLessThanOrEqual(view.height / 2);
-    }
-    return;
+  const frame = await boxOf(guidedEditor(page), 'the guided editor');
+  expect(box.x + box.width, 'the writer fits inside the editor').toBeLessThanOrEqual(frame.x + frame.width + 1);
+  if (frame.width > 1000) {
+    expect(box.x, 'the writer is beside the document').toBeGreaterThanOrEqual(pane.x + pane.width - 1);
+    expect(box.width, 'the writer fits its side panel').toBeLessThanOrEqual(420);
+  } else {
+    expect(box.y, 'the writer sits below the active section').toBeGreaterThan(pane.y);
+    expect(box.height, 'the compact writer leaves the section visible').toBeLessThanOrEqual(view.height / 2);
   }
-  expect(box.y, 'the drawer is at the bottom, below the section pane\'s top').toBeGreaterThan(pane.y);
-  expect(box.height, 'the drawer is compact').toBeLessThanOrEqual(view.height / 2);
 });
 
 // open: the drawer's button (docs-writer-toggle); #328 close: the × of the drawer's header (docs-writer-close, the
@@ -1981,8 +1998,8 @@ When(/^I (open|close|collapse|send) the writer's (drawer|queue)$/, async ({ e2e 
   if (what === 'drawer') {
     expect(['open', 'close'], `"${action}" is open or close for the drawer`).toContain(action);
     if (action === 'open') {
-      if (await guidedEditor(page).isVisible() && !await guidedAction(page, 'writer').isVisible()) await sectionList(page).getByTestId('docs-section-item').first().click();
-      const toggle = await guidedEditor(page).isVisible() ? guidedAction(page, 'writer') : page.getByTestId('docs-writer-toggle');
+      if (await trackedReading(page).isVisible() && !await guidedAction(page, 'writer').isVisible()) await sectionList(page).getByTestId('docs-section-item').first().click();
+      const toggle = await trackedReading(page).isVisible() ? guidedAction(page, 'writer') : page.getByTestId('docs-writer-toggle');
       await expect(toggle).toBeVisible({ timeout: RUN_TIMEOUT });
       await expect(toggle, 'the one way to ask by hand (#567)').toHaveAccessibleName(/^\W*(Ask for|Request) a change\b/);
       await toggle.click();
@@ -2082,7 +2099,7 @@ Then('the editor fits a {int}×{int} window, the page not scrolling as a whole a
   expect(await ed.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'the editor does not scroll as a whole').toBe(true);
   const box = await boxOf(ed, 'the editor');
   expect(box.y + box.height, 'the editor ends inside the window').toBeLessThanOrEqual(height + 1);
-  const controls = await guidedEditor(page).isVisible() ? ed.locator('#docs-section-nav') : nextStepBar(page);
+  const controls = guidedEditor(page).locator('#docs-section-nav');
   const bar = await boxOf(controls, 'the next step controls');
   expect(bar.y + bar.height, 'the next step controls are inside the window').toBeLessThanOrEqual(height + 1);
   for (const testId of ['docs-section-list', 'docs-section-pane']) {
@@ -2126,6 +2143,7 @@ Then('the editor shows the original in {string}, read-only, on the section {stri
   const page = e2e.window;
   const banner = originalBanner(page);
   await expect(banner).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(guidedEditor(page).getByTestId('docs-section-pane')).toBeVisible();
   await expect(banner).toContainText(language);
   await expect(banner).toContainText(/read-only/i);
   await expect(heading(page, section)).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -2165,7 +2183,7 @@ const changeReview = (page) => page.getByTestId('docs-section-pane').getByTestId
 // #566 "Ask for an adjustment" reads "Ask for a change" (one word per act; its data-testid kept)
 async function showChange(page) {
   const panel = changeReview(page);
-  if (!await panel.isVisible() && await guidedEditor(page).isVisible()) {
+  if (!await panel.isVisible() && await trackedReading(page).isVisible()) {
     const toggle = guidedAction(page, 'compare');
     await expect(toggle).toBeVisible({ timeout: RUN_TIMEOUT });
     await toggle.click();
@@ -2240,7 +2258,7 @@ When(/^I answer "([^"]*)" to the change under review(, and the focus moves to th
   const page = e2e.window;
   expect(CHANGE_ANSWERS[label], `"${label}" is an answer to a change`).toBeTruthy();
   const panel = changeReview(page);
-  if (await guidedEditor(page).isVisible()) await showChange(page);
+  if (await trackedReading(page).isVisible()) await showChange(page);
   // #362 a change left in another section: the bar's filled step "Review the next change" opens it first
   const toNext = primaryAction(page).and(page.getByRole('button', { name: /^\s*Review the next change\s*$/ }));
   await expect(panel.or(toNext).first()).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -2271,7 +2289,7 @@ async function previewTitle(row) {
 }
 const createIssues = (page) => editor(page).locator('[data-docs-primary=issues]:visible');
 const signoffPreview = (page) => editor(page).getByTestId('signoff-preview');
-const signoffDone = (page) => editor(page).getByTestId('signoff-done');
+const signoffDone = (page) => guidedEditor(page).locator('#docs-read-finish').getByTestId('signoff-done');
 const pressed = (group, name) => group.getByRole('button', { name, pressed: true }).or(group.getByRole('radio', { name, checked: true }));
 const choice = (group, name) => group.getByRole('button', { name }).or(group.getByRole('radio', { name }));
 const roadmapStage = (page, n) => page.getByTestId('roadmap-stage').filter({ hasText: new RegExp(`\\bStage ${n}\\b`) }).first();
@@ -2318,7 +2336,7 @@ const signoffRows = (page) => signoffPreview(page).locator('li').filter({ has: p
 
 Then('the completion page shows the preview {string} and names the repository {string}', async ({ e2e }, title, repo) => {
   const page = e2e.window;
-  const preview = signoffPreview(page);
+  const preview = guidedEditor(page).locator('#docs-read-finish').getByTestId('signoff-preview');
   await expect(preview).toBeVisible({ timeout: RUN_TIMEOUT });
   await expect(preview).toHaveAccessibleName(title);
   await expect(preview.getByTestId('signoff-row-repo')).toHaveText(repo);
@@ -2393,6 +2411,9 @@ Then(/^the sign-off shows the issues created, each with its number, and the link
 async function showsIssuesCreated(e2e) {
   const done = signoffDone(e2e.window);
   await expect(done).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(guidedAction(e2e.window, 'revisit')).toBeEnabled();
+  await expect(createIssues(e2e.window)).toBeHidden();
+  await expect(e2e.window.getByTestId('docs-section-pane')).toBeHidden();
   const rows = done.getByTestId('signoff-issue');
   if (e2e.signoffIssues) await expect(rows).toHaveCount(e2e.signoffIssues, { timeout: RUN_TIMEOUT });
   const n = await rows.count();
@@ -2460,7 +2481,7 @@ Then('the plan is saved as approved with no issue created, and the sign-off prev
   e2e.planSteps = orderOfWork(savedPlan(e2e));
   expect(e2e.planSteps, 'the saved plan has its Order of work').toBeGreaterThan(0);
   await expect(editor(page).getByTestId('signoff-creating').filter({ visible: true }), 'no issue is being created').toHaveCount(0);
-  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
+  await expect(editor(page).getByTestId('signoff-done'), 'no done state: no issue was created').toBeHidden();
   expect(e2e.backlogBefore, 'the project\'s issues were counted before the approve').toBeDefined();
   expect(backlogIssues(e2e).length, 'the approve created no issue in the project\'s backlog').toBe(e2e.backlogBefore);
   const rows = signoffPreview(page).getByTestId('signoff-issue');
@@ -2568,7 +2589,7 @@ const decisionRow = (page, label) => sectionList(page).getByTestId('docs-decisio
 // whatever their number and labels, each with at least two options
 Then(/^the review's list asks (?:the decision "([^"]*)" with the options "([^"]*)", each with its full text on demand|the writer's open questions, each with its options), the recommended one marked "([^"]*)", and "([^"]*)" for a free text$/, async ({ e2e }, label, labels, recommended, other) => {
   const page = e2e.window;
-  if (await guidedEditor(page).isVisible()) {
+  if (await trackedReading(page).isVisible()) {
     const q = await openQuestion(page, label);
     const options = q.locator('[data-docs-pick]:not([data-docs-pick=unknown],[data-docs-pick=other]) .docs-decision-text');
     if (labels) await expect(options).toHaveText(listOf(labels).map((label) => new RegExp('^' + escapeRe(label), 'i')));

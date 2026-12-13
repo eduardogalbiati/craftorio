@@ -29,10 +29,15 @@
 //   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
 //   #582 import-docs-read (the text files read, the limit, the Markdown left), one import-contradiction (what was said,
 //   its file:line, the files' answer kept) or import-suggestion (the files do not show it) per thing said and not
-//   confirmed, import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
+//   confirmed, #775 import-manifest-problems (one import-manifest-problem per problem of .craftorio/project.yaml, in the
+//   person's language), import-docs-turn (the AI turn's cost), import-no-ai, import-next; docsFacts(onboarding, key): every fact `key` of the docs reading (#582);
 // - understood(): one import-understood-line per fact read by code (data-key; data-corrected="true" with the person's
 //   correction over it), import-correct → import-correct-input + import-correct-done / -cancel; the line
 //   data-key="workflows" (the repository's own workflows, import-accept-repo-workflows); import-no-ai; import-confirm.
+// - notReady() (on the reading, "What I understood" and the end): #719 import-missing-tools, one import-missing-tool per
+//   tool the machine lacks (data-tool); #773: with the folder of the project's copy (import-tool-folder), a language
+//   runtime named with the project's setup command, the dependencies' install (import-install-deps, its command
+//   import-deps-command, import-deps-failed) and import-recheck-tools.
 // Uses app.js globals (esc, t), window.OnboardingModel, window.Platforms, window.Robots and window.Icons.
 
 (function () {
@@ -91,6 +96,7 @@
     'contradiction',
     'docs_not_read',
     'docs_read',
+    'manifest_problem',
     'needs',
     'order_found',
     'orders_left_out',
@@ -109,7 +115,7 @@
     folder: ['with-remote', 'local-only'],
     history: ['empty'],
     landing: ['direct', 'reviewed', 'fork'],
-    mergeHistory: ['maintainer'],
+    mergeHistory: ['maintainer', 'bot'],
     mergePolicy: ['maintainer'],
     online: [false],
     previews: ['yes'],
@@ -149,7 +155,7 @@
 
     /** @param {any} f @param {boolean} publishesNothing */
     function shownFact(f, publishesNothing) {
-      if (f.key === 'mergeHistory') return t('project_import.ai_merge_why_merge_history');
+      if (f.key === 'mergeHistory') return t(f.value === 'bot' ? 'project_import.ai_merge_why_merge_bot' : 'project_import.ai_merge_why_merge_history');
       if (f.key === 'mergePolicy') return f.excerpt || t('project_import.ai_merge_why_merge_policy');
       if (f.key === 'previews') return t('project_import.test_environment_preview_now');
       if (f.key === 'mainPublishes' && f.evidence) {
@@ -508,7 +514,7 @@
             ${cloneProgress()}${notReady()}
             <p class="muted small" data-testid="import-reading-progress">${esc(t('project_import.reading_progress', { n, total: readings.length || 6 }))}</p>
             <ul class="pi-facts" aria-live="polite">${facts}</ul>
-            ${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
+            ${manifestProblems()}${docsTurn()}${docsRead()}${saidChecks()}${ordersFound()}${noAi()}
             <div class="pi-actions"><button type="button" class="btn primary pi-primary" data-act="next" data-testid="import-next"${canNext() ? '' : ' disabled'}>${esc(t('project_import.next'))}</button></div>
           </div>
           ${oracle()}
@@ -528,17 +534,65 @@
       return shownFact(f, publishesNothing);
     }
 
+    // #773: one missing tool: a language runtime named with the project's setup command, a dependency's tool with the
+    // exact install, else its hint; each with the folder of the project's copy to run it in
+    /** @param {{ tool: string, install?: string, folder?: string, runtime?: string, setup?: string, dependencies?: boolean }} m */
+    function toolItem({ tool, install, folder, runtime, setup, dependencies }) {
+      const where = folder ? ` <span class="muted small">${esc(t('project_import.tool_where'))} <code data-testid="import-tool-folder">${esc(folder)}</code></span>` : '';
+      const text = runtime ? `${esc(t('project_import.runtime_missing', { runtime }))}${install ? ` ${esc(t('project_import.tool_install', { install }))}` : ''} ${esc(t('project_import.runtime_setup'))} <code>${esc(setup || '')}</code>`
+        : dependencies ? `${esc(t('project_import.tool_missing', { tool }))} ${esc(t('project_import.tool_dependencies'))} <code>${esc(install || '')}</code>`
+          : `${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}`;
+      return `<li data-testid="import-missing-tool" data-tool="${esc(tool)}">${text}${where}</li>`;
+    }
+
+    // #773: the dependencies' install in the project's copy (api.installOnboardingDeps): its command and folder, while it
+    // runs a spinner, a failed one's reason
+    /** @param {any} deps */
+    function depsOffer(deps) {
+      if (!deps || !['missing', 'installing', 'failed'].includes(deps.status)) return '';
+      const running = deps.status === 'installing';
+      const failed = deps.status === 'failed' ? `<p class="small warn-text" data-testid="import-deps-failed">${esc(t('onboarding.deps_failed', { reason: deps.reason || '' }))}</p>` : '';
+      return `<p class="small">${esc(t('project_import.deps_where'))} <code>${esc(deps.folder || '')}</code> <code data-testid="import-deps-command">${esc(deps.command || '')}</code></p>${failed}
+          <button type="button" class="btn sm" data-act="install-deps" data-testid="import-install-deps"${running ? ' disabled' : ''}>${running ? SPINNER : ''}${esc(t(running ? 'onboarding.deps_installing' : 'project_import.deps_install'))}</button>`;
+    }
+
+    // #719: what keeps the project inactive; #773: where to run what makes each tool there, the dependencies' install,
+    // and Check again (the engine reads the machine again: a tool installed outside the app)
     function notReady() {
-      const tools = cur().onboarding?.missingTools || [];
+      const o = cur().onboarding;
+      const tools = o?.missingTools || [];
       if (!tools.length) return '';
-      const items = tools.map((/** @type {any} */ { tool, install }) => `<li>${esc(t('project_import.tool_missing', { tool }))} ${esc(t(install ? 'project_import.tool_install' : 'project_import.tool_on_path', { install }))}</li>`).join('');
-      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong><ul>${items}</ul></div>`;
+      return `<div class="pi-note warn" data-testid="import-missing-tools" role="status"><strong>${esc(t('project_import.tools_not_ready'))}</strong>
+          <ul>${tools.map(toolItem).join('')}</ul>${depsOffer(o.deps)}
+          <button type="button" class="btn ghost sm" data-act="recheck-tools" data-testid="import-recheck-tools"${cur().busy ? ' disabled' : ''}>${esc(t('project_import.tools_recheck'))}</button></div>`;
+    }
+
+    // #775: a manifest problem in the person's language: the field, the value given and what Craftorio takes there;
+    // another problem says Craftorio could not use that part, with the parser's detail
+    /** @param {{ text: string, field?: string, value?: any, allowed?: string[] }} p */
+    function problemText(p) {
+      if (p.field) {
+        const allowed = (p.allowed || []).map((a) => `\`${a}\``).join(', ');
+        const value = p.value == null || typeof p.value === 'object' ? '' : String(p.value);
+        return value ? t('project_import.manifest_value_invalid', { field: p.field, value, allowed }) : t('project_import.manifest_value_missing', { field: p.field, allowed });
+      }
+      return t('project_import.manifest_problem_other', { detail: String(p.text || '').replace(/^[^:]+:\s*/, '') });
+    }
+
+    // #775: the manifest's problems, told by the docs reading (never only on the last screen)
+    function manifestProblems() {
+      const found = docsFacts(cur().onboarding, 'manifest_problem');
+      if (!found.length) return '';
+      const items = found.map((/** @type {any} */ f) => `<li data-testid="import-manifest-problem">${icon('alert')}<span>${prose(problemText({ text: f.value, field: f.field, value: f.given, allowed: f.allowed }))}</span></li>`).join('');
+      return `<div class="pi-note warn" data-testid="import-manifest-problems"><strong>${esc(t('project_import.manifest_problems_title'))}</strong> <code>${esc(String(found[0].where || ''))}</code><ul class="pi-orders">${items}</ul></div>`;
     }
 
     function manifestIssues() {
-      const errors = [...(cur().manifest?.errors || []), ...(cur().manifest?.preferenceErrors || [])];
+      const m = cur().manifest;
+      const errors = [...(m?.errors || []), ...(m?.preferenceErrors || [])];
       if (!errors.length) return '';
-      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${errors.map((/** @type {string} */ error) => `<li>${esc(error)}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
+      const problems = errors.map((text) => (m?.problems || []).find((/** @type {any} */ p) => p.text === text) || { text });
+      return `<div class="pi-note warn" data-testid="import-manifest-errors"><strong>${esc(t('project_import.manifest_invalid'))}</strong><ul>${problems.map((p) => `<li>${prose(problemText(p))}</li>`).join('')}</ul><p>${esc(t('project_import.manifest_review'))}</p></div>`;
     }
 
     /** #720: a fact's line of "What I understood": its sentence (or what the person said instead) and its Correct @param {any} f @param {string} said */

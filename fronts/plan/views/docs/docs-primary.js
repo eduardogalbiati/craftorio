@@ -33,12 +33,13 @@
   // the next stage's label: Write the spec / Write the plan / Create the issues
   const nextLabel = (doc) => (NEXT_DOC[doc] ? DocsPanels.NEXT_STAGE[doc]() : DocsPanels.NEXT_STAGE.plan());
 
-  // #566 the item's plan has its issues: its issue or the issues docs:list knows (the Roadmap step done, docs.js)
-  const hasIssues = (it) => !!it && (!!DocsList.issueOf(it) || (Array.isArray(it.issues) && it.issues.length > 0));
+  // #755 The first document's issue is the origin. Only the Plan's deliveries
+  // (or its sign-off record in atLastStage) prove that its issues exist.
+  const hasIssues = (it) => Array.isArray(it?.issues) && it.issues.length > 0;
   // #566 the next document is there or on its way (its run): approving never writes it again
   const nextTaken = (it, next) => (it?.docs || []).some((d) => d.doc === next) || !!DocsList.runOf(it, next);
 
-  // the last stage: an accepted plan whose item has its issue already (or is done), a signed-off spec of a done item without a plan
+  // the last stage: an accepted plan with its issues filed (or is done), a signed-off spec of a done item without a plan
   function atLastStage(o, items) {
     if (o.gate || o.runId || o.starting || !isAccepted(o)) return false;
     // #331 a plan whose issues were filed at its sign-off (its done state, o.signoffFiled, docs-signoff.js filed) or
@@ -192,13 +193,14 @@
   // date, both languages) and commits in the documents repository; #652 then publishes it (one push). #566 no confirmation (the button
   // says what it does). Then { refresh, reload } read the list (the steps on top) and the document again, `next` writes
   // the next document; `render` redraws the bar, `error` shows a failure
-  async function acceptWithoutRun(o, projectId, { refresh, reload, render, error, next }) {
+  async function acceptWithoutRun(o, projectId, { accepted, refresh, reload, render, error, next }) {
     if (!o || o.gate || o.runId || o.starting || o.answering) return;
     if (['intent', 'spec'].includes(o.doc) && window.DocsDecisions?.parse(o.data?.source?.markdown).length) return error(t(o.doc === 'spec' ? 'docs.spec_answer_first' : 'docs.read_answer_first'));
     o.answering = true;
     render();
     try {
       const out = await api.acceptDoc(projectId, o.item, o.doc);
+      accepted?.();
       await window.DocsActions?.published?.(out?.publish); // #652 the approval published: what arrived, a conflict
     } catch (e) {
       error(errMsg(e));
@@ -231,18 +233,17 @@
 
   // #566 a step on top only shows its document; the Roadmap shows the plan's issues created (the plan, its step open)
   // #568 another step chosen there stays open (stepChosen: shownStep leads nowhere else)
-  async function openStep(id, o, { docs, openDoc, renderHead }) {
+  function openStep(id, o, { docs, openDoc }) {
     const doc = id === 'roadmap' ? 'plan' : id;
-    await openDoc(o.item, doc, window.DocsList.runOf(docs.items.find((i) => i.item === o.item), doc));
-    if (docs.open?.item !== o.item || docs.open.doc !== doc) return;
-    if (id === 'roadmap') docs.open.atRoadmap = true; else docs.open.stepChosen = true;
-    renderHead();
+    const runId = window.DocsList.runOf(docs.items.find((i) => i.item === o.item), doc);
+    return openDoc(o.item, doc, runId, { step: id });
   }
 
   // #568 the step open on top: the Roadmap once the plan's issues are created (o.atRoadmap, or its sign-off filed); the
   // next document's once this one is approved and the next is not written nor on its way (its main button writes it);
   // else the open document's. A step chosen on top stays (o.stepChosen)
   function shownStep(o, it) {
+    if (o.showPlanIssues === false) return o.doc;
     if (o.atRoadmap || o.showPlanIssues) return 'roadmap';
     if (o.stepChosen) return o.doc;
     if (o.doc === 'plan' && o.signoffFiled) return 'roadmap';

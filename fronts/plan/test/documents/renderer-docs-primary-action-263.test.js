@@ -71,8 +71,8 @@ async function open(app, doc, events = []) {
 }
 
 // the editor's markup where the primary action may be drawn
-// #376 the plan's sign-off takes the document's place (#docs-signoff-box), no longer the foot's #docs-gate
-const editorMarkup = (app) => ['#docs-toolbar-box', '#docs-gate', '#docs-editor-head', '#docs-signoff-box'].map((s) => String(app.el(s).innerHTML || '')).join('\n');
+// #376 the plan's sign-off takes the document's place (#docs-read-finish), no longer the foot's #docs-gate
+const editorMarkup = (app) => ['#docs-toolbar-box', '#docs-gate', '#docs-editor-head', '#docs-read-finish'].map((s) => String(app.el(s).innerHTML || '')).join('\n');
 
 // each element carrying data-docs-primary: its open tag, its text, disabled, its title and attributes
 function elementsWith(html, mark) {
@@ -299,11 +299,42 @@ test('#263 an accepted intent whose spec exists already offers no primary, not a
   assert.deepEqual(enabledPrimaries(app).map((p) => p.label), []); // #566: shown only, the steps on top lead on
 });
 
-test('#263 an accepted plan whose item has its issue is at the last stage: no primary, the screen says so', async () => {
-  const app = await editorApp({ statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item: { issue: '#12' } });
+test('#755 the original issue leaves the Roadmap pending on a signed Spec', async () => {
+  const app = await editorApp({ statuses: { intent: 'accepted', spec: 'signed off' }, item: { issue: '#1' } });
+  await open(app, 'spec');
+  const steps = elementsWith(editorMarkup(app), 'data-testid="doc-step"');
+  assert.match(steps.at(-1), /data-state="pending"/);
+  assert.deepEqual(enabledPrimaries(app).map((p) => p.label), ['Write the plan']);
+});
+
+test('#755 the editor marks Roadmap done only for a confirmed placement', async () => {
+  const delivery = [
+    { build: { status: 'running' } }, { build: { status: 'waiting' } }, { build: { status: 'failed' } },
+    { pr: { state: 'open', number: 10 } }, { pr: { state: 'merged' } }, { release: { version: '1.0' } },
+  ];
+  for (const extra of [{}, { roadmap: false }, { roadmap: true }, ...delivery.map((data) => ({ ...data, roadmap: true }))]) {
+    const item = { issues: [{ number: 19 }], ...extra };
+    const { roadmap } = item;
+    const app = await editorApp({ statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item });
+    await open(app, 'spec');
+    const step = elementsWith(editorMarkup(app), 'data-testid="doc-step"').at(-1);
+    assert.equal(step.includes('data-state="roadmap-done"'), roadmap === true);
+    assert.equal(step.includes('✓'), roadmap === true);
+    assert.equal(step.includes('data-docs-step-open="roadmap"'), roadmap === true);
+  }
+});
+
+test('#755 the original issue leaves both steps of an accepted Plan to create', async () => {
+  const markdown = '# Plan\n\n## Order of work\n\n1. Export runs\n2. Test the export\n';
+  const app = await editorApp({
+    statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item: { issue: '#1' },
+    api: { readDoc: async () => ({ status: 'accepted', source: { file: 'plan.md', markdown } }) },
+  });
   await open(app, 'plan');
-  assert.equal(primaries(app).length, 0, `primary buttons: ${primaries(app).length}`);
-  assert.equal(editorMarkup(app).includes('data-testid="doc-last-stage"'), true, 'no last-stage message');
+  assert.doesNotMatch(editorMarkup(app), /data-testid="doc-last-stage"/);
+  assert.equal(elementsWith(editorMarkup(app), 'data-testid="signoff-issue"').length, 2);
+  assert.deepEqual(enabledPrimaries(app).map((p) => p.label), ['Create issues']);
+  assert.equal(app.callsTo('createBacklogIssue').length, 0);
 });
 
 // #331 the duplicate trap: the sign-off filed the plan's issues (docs:list gives them, or the sign-off's done state)

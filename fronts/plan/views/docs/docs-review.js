@@ -172,10 +172,17 @@
     return e.note.severity === 'major' ? 'docs.review_required_label' : 'docs.review_optional_label';
   }
 
-  function noteLink(e, selected, grouped) {
+  function reviewCounts(required, optional) {
+    return [required && t('docs.review_pending_count', { count: required }),
+      optional && t('docs.review_optional_count', { count: optional })].filter(Boolean).join(' · ');
+  }
+
+  function noteLink(e, selected, grouped, total) {
+    const position = t('docs.review_position', { num: e.index + 1, total });
+    const label = [position, e.place?.title, t(noteLabel(e))].filter(Boolean).join(' · ');
     const required = e.state === 'open' && e.note.severity === 'major';
     const mark = e.state === 'done' ? '✓' : e.state !== 'open' ? '…' : required ? '!' : '◇';
-    return '<button type="button" class="docs-review-point" data-required="' + required + '" data-docs-read="point-' + e.index // i18n-ignore
+    return '<button type="button" class="docs-review-point" aria-label="' + esc(label) + '" data-required="' + required + '" data-docs-read="point-' + e.index // i18n-ignore
       + '" aria-current="' + selected + '" title="' + esc(e.note.text) + '"><span aria-hidden="true">' + mark // i18n-ignore
       + '</span>' + (grouped ? '' : esc(e.place.title) + ' · ') + esc(t(noteLabel(e))) + '</button>'; // i18n-ignore
   }
@@ -192,7 +199,7 @@
   }
 
   const api = {
-    passageHtml, comparisonHtml, noteLabel, noteLink, composeHtml,
+    passageHtml, comparisonHtml, noteLabel, noteLink, reviewCounts, composeHtml,
     GENERAL,
     counts,
     flat,

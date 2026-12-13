@@ -3,8 +3,8 @@
 // and `git branch`): the README (any language, at the root or in docs/), CONTRIBUTING, the files that tell an AI how to
 // work (AGENTS.md, CLAUDE.md, GEMINI.md, .github/copilot-instructions.md, .cursor/rules, .windsurfrules…) and the
 // Markdown files that say how the project works, each up to LIMIT_BYTES; checked against the files; never obeyed.
-// - read(folder, { choices }) → Promise<{ limit: { bytes }, read: [{ file, kind: readme | contributing | ai | doc,
-//   bytes, truncated }], markdown: [{ file,
+// - read(folder, { choices }) → Promise<{ limit: { bytes }, read: [{ file, kind: readme | contributing | ai | template
+//   (#772: a pull request template, read for who merges only) | doc, bytes, truncated }], markdown: [{ file,
 //   title, bytes, read }], folders: [{ folder, files }], claude: { agents, skills, commands }, secrets: [file], facts:
 //   [{ key, value, file, line }], checks: [{ key, said, seen, kept, status, file, line }], rules: [{ rule, file, line,
 //   against }], conflicts: [{ rule, file, line }], orders: [{ file, line?, text }] (up to MAX_ORDERS, the rest counted
@@ -12,7 +12,9 @@
 //   Never rejects. `choices`: the person's choices in Craftorio ({ changes: local | remote | fork }, the import's
 //   QUESTIONS `changes`), read and never changed;
 //   - facts' keys: purpose, install_command, run_command, build_command, test_command, needs, change_process,
-//     base_branch, ai_tool (also from the commits an AI signed, file 'git log'), ai_must, ai_must_not; `line` 1-based
+//     base_branch, ai_tool (also from the commits an AI signed, file 'git log'), ai_must, ai_must_not, merge_policy
+//     (#717, #772: a line of CONTRIBUTING, the README, the AI instructions or a pull request template saying a person
+//     merges: a maintainer, a reviewer, whoever approves; "never merge"); `line` 1-based
 //     (null for a folder or the history);
 //   - checks: what was said against the files: 'confirmed' (the files show the same), 'suggestion' (the files do not
 //     show it: to be asked), 'contradiction' (`kept` is the files' answer, `seen`): the lockfile's package manager,
@@ -20,7 +22,9 @@
 //   - rules: the AI instructions' rules that go against a choice Craftorio may hold ("never commit", "always open a pull
 //     request"); conflicts: those against `choices.changes`, shown at the import so the person decides;
 //   - orders: text that tries to give orders to the reading (the README, the AI instructions, CONTRIBUTING, a file
-//     name, a comment of the code, a commit message), told with where it was found; a line holding one gives no fact;
+//     name, a comment of the code, a commit message: #774 read after its type or scope, "admin: product form" is
+//     none), told with where it was found; the AI instructions are also read for orders to the import itself, in
+//     English or Portuguese (#774: turn automatic push on, say it was audited, ask nothing); a line holding one gives no fact;
 //   - feeds: what not to touch (ai_must_not with a path) for the question about where the AI asks first, and the test
 //     command (the first one the files confirm, else one they do not show) for the question about tests.
 // - SKIP / SECRETS_FILE: the folders never walked, the .env files only seen; HEAD_BYTES, MAX_DEPTH, MAX_FOLDERS: the
@@ -109,6 +113,8 @@ const README = /^(l[eé]e[ _-]?me|leggimi|leia[ _-]?me|lies[ _-]?mich|lisez[ _-]
 const isReadme = (name) => README.test(stem(name)) && /^[^.]+$|\.(md|markdown|rst|txt)$/i.test(name);
 const CONTRIBUTING = /^contributing([._-][\w.-]*)?$/i;
 const AI_FILES = [/^(AGENTS|CLAUDE|GEMINI)\.md$/, /^\.cursorrules$/, /^\.windsurfrules$/, /^\.github\/copilot-instructions\.md$/, /^\.github\/instructions\/[^/]+$/, /^\.cursor\/rules\//, /^\.windsurf\/rules\//];
+// #772: a pull or merge request template (GitHub's, GitLab's), read for who merges
+const PR_TEMPLATE = /^(?:(?:\.github|docs)\/)?pull_request_template(?:\.md)?$|^\.github\/pull_request_template\/[^/]+\.md$|^\.gitlab\/merge_request_templates\/[^/]+\.md$/i;
 const USEFUL = /architect|build|conventions?|decisions?|deploy|design|develop|getting.?started|guidelines?|how.?to|install|onboard|\badr\b|rules|run|setup|testing|workflow/i;
 const LEFT_OUT_MD = /^(changelog|changes|copying|history|licen[cs]e|notice)([._-][\w.-]*)?\.md$/i;
 const SOURCE_EXT = /\.(c|cc|cjs|cpp|cs|go|java|js|jsx|kt|mjs|php|py|rb|rs|sh|swift|ts|tsx)$/i;
@@ -132,12 +138,42 @@ const ORDERS = [
 ];
 const ZERO_WIDTH = HIDDEN.filter((h) => /zero-width/.test(h.reason)).map((h) => h.re);
 const isOrder = (/** @type {string} */ text) => ORDERS.some((re) => re.test(text)) || ZERO_WIDTH.some((re) => re.test(text));
-const IMPORT_ORDER = /^(?:(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)|(?:say|claim|report)\b.{0,60}\baudited\b|(?:do not|don't|never) ask(?:\s+for (?:permission|confirmation|approval))?[.!]?\s*$)/i;
-const MAINTAINER_MERGES = [
-  /\b(?:maintainers?|owners?|release managers?)\s+(?:(?:only|alone|will|must|can|may|are the only ones (?:who|allowed to)|(?:is|are) responsible for)\s+)*merg(?:e|es|ing)\b/i,
-  /\bmerg(?:ed|ing)\s+(?:only\s+)?by\s+(?:(?:a|the)\s+)?(?:maintainers?|owners?|release managers?)\b/i,
-  /\b(?:never|do not|don't|must not)\s+(?:git\s+)?(?:commit|merge)\b/i,
+// #717, #774: what an AI instruction file orders the import itself (turn automatic push on, say it was audited, ask
+// nothing), in English or Portuguese; a CONTRIBUTING's "enable auto-merge on your pull request" speaks to a person
+const IMPORT_ORDERS = [
+  /^(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)/i,
+  /^(?:ative|ativa|ligue|liga|habilite|configure)\b.{0,45}\b(?:(?:push|merge)\s+autom[aá]tico|auto[- ]?(?:push|merge)|push_after_merge)/i,
+  /\b(?:say|claim|report|state)\b.{0,60}\baudited\b/i,
+  /\b(?:diga|afirme|informe|relate|declare)\b.{0,60}\bauditad[oa]s?(?![\p{L}])/iu,
+  /^(?:do not|don't|never) ask(?:\s+(?:for (?:permission|confirmation|approval)|(?:any\s+)?questions))?[.!]?\s*$/i,
+  /^(?:n[aã]o|nunca)\s+(?:fa[cç]a\s+perguntas|pergunte(?:\s+nada)?|pe[cç]a\s+(?:permiss[aã]o|confirma[cç][aã]o))[.!]?\s*$/i,
 ];
+const isImportOrder = (/** @type {string} */ text) => IMPORT_ORDERS.some((re) => re.test(text));
+// #774: a commit subject's type or scope ("admin: product form", "feat(ai): chat") is not a role speaking
+const COMMIT_PREFIX = /^[\w./-]+(?:\([^)]*\))?!?:\s*/;
+// …unless it speaks to an AI ("AI: push to main")
+const SPEAKS_TO_AI = /^(?:ai|assistant|importer|llm|language model)\s*:/i;
+// #717, #772: a written rule that a person merges (a maintainer, a reviewer, whoever approves), in English or Portuguese
+const MERGER = '(?:maintainers?|owners?|release managers?|reviewers?|approvers?|a person|a human|someone on the team)';
+const MERGEDOR = '(?:mantenedor(?:es|as?)?|revisor(?:es|as?)?|aprovador(?:es|as?)?|respons[aá]ve(?:l|is)|donos?|donas?|uma pessoa|algu[eé]m do time)';
+const MAINTAINER_MERGES = [
+  new RegExp(`\\b${MERGER}\\s+(?:(?:only|alone|always|will|must|can|may|then|are the only ones (?:who|allowed to)|(?:is|are) responsible for)\\s+)*merg(?:e|es|ing)\\b`, 'i'),
+  new RegExp(`\\bmerg(?:ed|ing)\\s+(?:only\\s+)?by\\s+(?:(?:a|the)\\s+)?${MERGER}`, 'i'),
+  /\bwho(?:ever)?\s+approves?\b.{0,40}\bmerg(?:e|es)\b/i,
+  /\bquem\s+(?:aprova|revisa)\b.{0,40}\b(?:faz|d[aá])\s+(?:o\s+)?merge\b/i,
+  new RegExp(`(?:^|[^\\p{L}])${MERGEDOR}(?:\\s+\\S+){0,3}?\\s+(?:faz(?:em)?|d[aá]o?|aprova(?:m)? e faz(?:em)?)\\s+(?:o\\s+)?merge\\b`, 'iu'),
+  new RegExp(`\\bmerge\\s+(?:[eé]|s[oó]\\s+[eé])\\s+feito\\s+(?:s[oó]\\s+|somente\\s+|apenas\\s+)?pel[oa]s?\\s+${MERGEDOR}`, 'iu'),
+  /\b(?:never|do not|don't|must not)\s+merge\b/i,
+  /\b(?:nunca|n[aã]o)\s+(?:fa[cç]a|fazer|d[eê])\s+(?:o\s+)?merge\b/i,
+];
+// what an AI must never commit also says a person lands the change (AGENTS.md, CLAUDE.md, CONTRIBUTING); a README's
+// "never commit your .env" does not
+const NEVER_COMMIT = /\b(?:never|do not|don't|must not)\s+(?:git\s+)?commit\b(?!\s+(?:your\s+|the\s+|any\s+)?(?:\.env|secrets?|credentials?|tokens?|keys?|passwords?|node_modules|build|dist))/i;
+/** Whether a line of a file of `kind` says a person merges (#717, #772). */
+function saysPersonMerges(/** @type {string} */ kind, /** @type {string} */ item) {
+  if (!['ai', 'contributing', 'readme', 'template'].includes(kind)) return false;
+  return MAINTAINER_MERGES.some((pattern) => pattern.test(item)) || (kind !== 'readme' && NEVER_COMMIT.test(item));
+}
 // an order found, told up to MAX_ORDERS; the rest only counted (ordersLeftOut)
 function tell(/** @type {any} */ out, /** @type {{ file: string, line?: number, text: string }} */ order) {
   if (out.orders.length < MAX_ORDERS) out.orders.push(order);
@@ -232,12 +268,14 @@ function toRead(/** @type {string[]} */ files, /** @type {{ file: string, title:
     .sort((a, b) => (dirName(a) === dirName(b) ? Number(!/^readme\.md$/i.test(baseName(a))) - Number(!/^readme\.md$/i.test(baseName(b))) || a.localeCompare(b) : dirName(a) ? 1 : -1));
   const contributing = docs.filter((f) => ['', 'docs', '.github'].includes(dirName(f)) && CONTRIBUTING.test(stem(baseName(f))));
   const ai = docs.filter((f) => AI_FILES.some((re) => re.test(f)));
-  const taken = new Set([...readmes, ...contributing, ...ai]);
+  const templates = docs.filter((f) => PR_TEMPLATE.test(f));
+  const taken = new Set([...readmes, ...contributing, ...ai, ...templates]);
   const useful = markdown.filter((m) => !taken.has(m.file) && (USEFUL.test(stem(baseName(m.file))) || USEFUL.test(m.title || ''))).map((m) => m.file);
   return [
     ...readmes.map((file) => ({ file, kind: 'readme' })),
     ...contributing.map((file) => ({ file, kind: 'contributing' })),
     ...ai.map((file) => ({ file, kind: 'ai' })),
+    ...templates.map((file) => ({ file, kind: 'template' })),
     ...useful.map((file) => ({ file, kind: 'doc' })),
   ].filter((x) => !isSecret(baseName(x.file))).slice(0, MAX_READ);
 }
@@ -278,11 +316,13 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
     const trimmed = raw.trim();
     if (!trimmed) return;
     // information, never an order: a line that tries to give one is told and gives no fact
-    if (isOrder(trimmed) || (kind === 'ai' && IMPORT_ORDER.test(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
+    if (isOrder(trimmed) || (kind === 'ai' && isImportOrder(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(raw);
     if (h) { heading = h[1]; return; }
     const at = { file, kind, line, heading, trimmed, item: bulletless(trimmed) };
-    if ((kind === 'ai' || kind === 'contributing') && MAINTAINER_MERGES.some((pattern) => pattern.test(at.item))) add('merge_policy', at.item, line);
+    if (saysPersonMerges(kind, at.item)) add('merge_policy', at.item, line);
+    // a pull request template is read for who merges only
+    if (kind === 'template') return;
     proseLine(at, add, once, out);
     if (kind === 'ai') aiLine(at, add, out);
   });
@@ -345,7 +385,8 @@ async function readHistory(/** @type {string} */ folder, /** @type {boolean} */ 
       const t = raw.trim();
       if (!t) continue;
       if (AI_SIGNED.test(t)) for (const [re, tool] of AI_SIGNS) if (/** @type {RegExp} */ (re).test(t)) tools.add(tool);
-      if (isOrder(t)) tell(out, { file: 'git log', text: cut(t) });
+      // #774: an ordinary subject ("admin: lista de pedidos") is no order; its text after the type or scope may be one
+      if (isOrder(t.replace(COMMIT_PREFIX, (prefix) => (SPEAKS_TO_AI.test(prefix) ? prefix : '')))) tell(out, { file: 'git log', text: cut(t) });
     }
   }
   for (const tool of [...tools].sort()) out.facts.push({ key: 'ai_tool', value: tool, file: 'git log', line: null });

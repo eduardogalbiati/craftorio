@@ -223,13 +223,14 @@ test('#376 an accepted plan with no run (#369, opened to create its issues): its
   assert.equal(isHidden(finish), false);
   assert.notEqual(fragment(finish.innerHTML, 'data-testid="signoff-preview"'), '', 'no preview of the issues to create');
   assert.equal(app.el('#docs-editor').classList.contains('docs-read-complete'), true, 'the section pane is still shown beside the preview');
-  assert.equal(isHidden(app.el('#docs-signoff-box')), true, 'a second preview is shown outside the guided flow');
+  assert.doesNotMatch(app.defs.get('docs').markup, /id="docs-signoff-box"/);
+  assert.equal(elementsWith(pageHtml(app), 'data-testid="signoff-preview"').length, 1);
 });
 
 test('#376 an accepted plan whose issues were filed: the done state read from the record keeps the plan readable', async () => {
   const app = await documents('pt-BR', { planSignoff: async (_p, item) => (item === FILED ? FILED_RECORD : null) });
   await open(app, FILED, 'plan');
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-done"'), '', 'no done state read from the record');
+  assert.notEqual(fragment(app.el('#docs-read-finish').innerHTML, 'data-testid="signoff-done"'), '', 'no done state read from the record');
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the accepted plan (#docs-editor-body) is hidden behind the done state');
 });
 

@@ -45,7 +45,8 @@ test('#719 a missing Go toolchain is found in the root and in a monorepo command
     const command = importCommandsOf(folder).test_command;
     assert.match(command, /go test \.\/\.\.\./);
     if (dir === 'api') assert.match(command, /cd api/);
-    assert.deepEqual(missingCommandTools(folder, command, { installed: (tool) => tool !== 'go' }), [{ tool: 'go', install: 'https://go.dev/dl/' }]);
+    // #773: where the command runs (the monorepo's api/)
+    assert.deepEqual(missingCommandTools(folder, command, { installed: (tool) => tool !== 'go' }), [{ tool: 'go', install: 'https://go.dev/dl/', folder: path.resolve(folder, dir) }]);
     assert.equal(values(await facts('tests', folder)).tests, 'none');
   }
 });
@@ -190,7 +191,7 @@ test('#719 each lockfile supplies the test, lint, typecheck and optional build c
   }
   const dir = fixture(t, { 'package.json': '{"scripts":{"check":"tsc","lint":"next lint"}}' });
   assert.equal(importCommandsOf(dir).check_command, 'npm run check');
-  assert.deepEqual(missingCommandTools(dir, 'npm run check', { installed: (tool) => tool === 'npm' }), [{ tool: 'tsc', install: 'npm install' }]);
+  assert.deepEqual(missingCommandTools(dir, 'npm run check', { installed: (tool) => tool === 'npm' }), [{ tool: 'tsc', install: 'npm install', folder: path.resolve(dir), manager: 'npm' }]);
 });
 
 test('#719 the AI instructions can name a check command', async (t) => {

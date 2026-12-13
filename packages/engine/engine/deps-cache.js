@@ -71,12 +71,15 @@ const { childEnv: allowlistedEnv } = require('./child-env');
 const { AGENT_ENV } = require('./capabilities');
 const { engineGitEnv, withSafeGit } = require('./engine-git');
 const { ensurePythonDeps, pythonDepsLines } = require('./python-deps'); // #575, pythonDepsLines for checkout.js
+// #773: each manager's install and the "installed" rule, shared with the onboarding and the import (re-exported)
+const {
+  CACHE,
+  dependencyInstallCommand,
+  installArgs,
+  missingDeps,
+  missingPackageDeps,
+} = require('./deps-install');
 
-const CACHE = {
-  npm: { args: ['ci', '--no-audit', '--no-fund'], sentinel: '.package-lock.json' },
-  pnpm: { args: ['install', '--frozen-lockfile'], sentinel: '.modules.yaml' },
-  yarn: { args: ['install', '--frozen-lockfile'], sentinel: '.yarn-integrity' },
-};
 const MANAGERS = LOCKFILES.filter(({ manager }) => CACHE[manager]).map((lock) => ({ ...lock, ...CACHE[lock.manager] }));
 
 // Lockfiles of the other language skills: the agents install them as before
@@ -193,29 +196,6 @@ function subprojects(dir) {
   if (!dir || detect(dir)) return [];
   return subfolders(dir, (sub) => !!detect(sub)?.manager);
 }
-
-/**
- * #30: the folder's dependencies were never installed: { lockfile, manager, install } (install: the
- * manager's own command, e.g. `npm ci --no-audit --no-fund`) when it has a lockfile of a cached manager
- * and no node_modules/<sentinel> (the file the manager writes at the end of an install, the one
- * entryUsable reads: an empty node_modules counts as missing), else null. Yarn 2+ counts as installed
- * with its own state file or a Plug'n'Play loader.
- */
-function missingDeps(dir) {
-  if (!dir) return null;
-  const has = (f) => fs.existsSync(path.join(dir, f));
-  const lock = lockfileOf(has);
-  const cached = lock && CACHE[lock.manager];
-  if (!cached) return null;
-  const m = { ...lock, ...cached };
-  const marks = m.manager === 'yarn' ? [`node_modules/${m.sentinel}`, 'node_modules/.yarn-state.yml', '.pnp.cjs'] : [`node_modules/${m.sentinel}`];
-  if (marks.some(has)) return null;
-  return { lockfile: m.lockfile, manager: m.manager, install: [m.manager, ...m.args].join(' ') };
-}
-
-// The install's args (`detect`'s): with `--ignore-scripts` under the project's setting (#472), on by
-// default since #166 (ensureDeps' ignoreScripts; `false` is the project's explicit opt-out)
-const installArgs = (d, ignoreScripts) => (ignoreScripts ? [...d.args, '--ignore-scripts'] : d.args);
 
 // Runs `cmd args` (a .cmd shim through the shell on Windows) → { code, output, timedOut }; never rejects.
 // Its environment: the app's reduced to the allowlist (child-env.js, with a workflow's `passthrough`
@@ -940,6 +920,7 @@ module.exports = {
   cacheInfo,
   cacheKey,
   clearNodeModules,
+  dependencyInstallCommand,
   detect,
   dirBytes,
   ensureDeps: ensureProjectDeps,
@@ -955,6 +936,7 @@ module.exports = {
   MAX_AGE_DAYS,
   MAX_BYTES,
   missingDeps,
+  missingPackageDeps,
   NOT_CACHED,
   projectSlug,
   pruneDepsCache,

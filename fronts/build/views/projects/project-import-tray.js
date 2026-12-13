@@ -4,7 +4,8 @@
 // - #onboarding-tray (data-testid="onboarding-tray"): one tray-item per imported project (data-project, data-status = the
 //   engine's status), its name, a running one tray-spinner, and when failed (or a paid job failed, #725) the reason and
 //   Retry (api.retryOnboarding); a finished one can be dismissed. Hidden while the import is open (it shows the progress
-//   itself): refresh() as it opens and closes;
+//   itself): refresh() as it opens and closes; #773: a blocked one (tools missing) names them (tray-missing-tools) and
+//   tray-open-tools opens the import at their list (ProjectImport.open({ projectId, tools: true }));
 // - #724: a finished import (ready / analyzed, no paid job failed) leaves the tray LEAVE_MS later with the toast
 //   "<name> imported" and Open the project (Actions openProject); none when the import showed that project as it finished
 //   or shows it still. Running again or failed meanwhile, it stays;
@@ -86,9 +87,13 @@
         : `<button type="button" class="btn ghost small tray-dismiss" data-act="dismiss" data-project="${esc(s.projectId)}" aria-label="${esc(t('onboarding.dismiss', { name }))}">${window.Icons.icon('close')}</button>`;
       const spent = spentOf(s);
       const cost = spent == null ? '' : `<p class="small muted tray-cost" data-testid="tray-cost">${esc(t('onboarding.tray_spent', { cost: window.I18n.formatCost(spent) }))}</p>`;
+      // #773: what is missing, and the import opened at its list (the install and Check again are there)
+      const tools = s.status === 'blocked' ? (s.missingTools || []).map((m) => m.runtime || m.tool) : [];
+      const missing = tools.length ? `<p class="small tray-reason" data-testid="tray-missing-tools">${esc(t('onboarding.tray_missing', { tools: tools.join(', ') }))}</p>
+           <button type="button" class="btn small" data-act="tools" data-testid="tray-open-tools" data-project="${esc(s.projectId)}">${esc(t('onboarding.tray_open_tools'))}</button>` : '';
       return `<li class="tray-item" data-testid="tray-item" data-project="${esc(s.projectId)}" data-status="${esc(s.status)}">
           <div class="tray-head">${ACTIVE.includes(s.status) ? '<span class="spinner" data-testid="tray-spinner" aria-hidden="true"></span>' : ''}<strong class="tray-name" title="${esc(name)}">${esc(name)}</strong><span class="badge status-${esc(s.status)}">${esc(t(`onboarding.status_${s.status}`))}</span>${dismiss}</div>
-          ${cost}${failed}
+          ${cost}${failed}${missing}
         </li>`;
     };
     tray.innerHTML = `<h3 class="tray-title">${esc(t('onboarding.tray_title'))}</h3>
@@ -100,6 +105,7 @@
     const id = btn?.dataset.project;
     if (!id) return;
     if (btn.dataset.act === 'dismiss') { states.delete(id); render(); return; }
+    if (btn.dataset.act === 'tools') { window.ProjectImport?.open?.({ projectId: id, tools: true }); return; }
     if (btn.dataset.act !== 'retry') return;
     try {
       remember(await api.retryOnboarding(id));

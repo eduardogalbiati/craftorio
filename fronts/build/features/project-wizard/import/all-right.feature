@@ -6,7 +6,7 @@ Feature: New project import › the end: every question asked, nothing to review
   A project of today stays active and may go through the questions once, filled in with what it has.
   The repositories are real local ones, read by code; no model is called.
 
-  @screen-project-wizard-import @issue-719
+  @screen-project-wizard-import @issue-719 @issue-773
   Scenario: A missing Go toolchain keeps the imported project from activating
     Given the app is open with "go" missing from the import machine
     And a local git repository of "a Go project with tests" is ready to import
@@ -17,8 +17,7 @@ Feature: New project import › the end: every question asked, nothing to review
     And I go on with every answer already marked in the import
     Then the new project import is open on its "summary" screen
     And the import says how to install the missing tool "go" from "go.dev/dl/"
-    When I try to activate the project in the import
-    Then the import keeps "go-app" inactive because "go" is missing
+    And the import keeps "go-app" inactive because "go" is missing
 
   # One click on each question when the person agrees; left half way, the project is not active and goes on from there
   # #720: the questions once filled in silently (tasks, the branches, the release, the order of the tests) each have

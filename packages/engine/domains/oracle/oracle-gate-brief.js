@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
+const { adviceLevel } = require('@craftorio/shared/oracle-advice-contract');
 const { issueKey } = require('@craftorio/shared/roadmap-model');
 const { effectiveWorktreeBase } = require('../../engine/base-ref');
 const {
@@ -159,6 +160,30 @@ function gateLines(gate) {
   ];
 }
 
+// #729: the gate's real options for the Oracle's advice ([{ id, label, consequence, landsRed }]), the same
+// sources gateLines reads (shape.options, else choices, else approve/reject). landsRed marks the choice the
+// gate's step declares with `lands_red:` (the event's `lands_red`, whatever language its texts are in); a
+// record from before it falls back to its English consequence ("not tested green").
+const RED_LANDING = /not tested green|red suite|failing tests?|tests? (?:still )?fail/i;
+/** @param {any} gate */
+function gateOptions(gate) {
+  const shape = gate.shape || gate.gate || {};
+  const list = shape.options?.length ? shape.options
+    : gate.choices?.length ? gate.choices.map((c) => typeof c === 'string' ? { id: c, label: c } : { ...c, id: c?.id ?? c?.key })
+      : [{ id: 'approve', label: gate.approve?.label || 'Approve' }, { id: 'reject', label: gate.reject?.label || 'Reject' }];
+  const declared = typeof gate.lands_red === 'string' ? gate.lands_red : null;
+  return list.filter((o) => o && o.id != null && o.id !== '').map((o) => {
+    const consequence = String(o.consequence || o.description || o.help || '');
+    const landsRed = declared ? String(o.id) === declared : RED_LANDING.test(consequence);
+    return { id: String(o.id), label: String(o.label || o.id), consequence, ...(landsRed ? { landsRed: true } : {}) };
+  });
+}
+
+// #729: a gate's decision level (1-5, #730 sets it on the gate); until then a gate without one is level 2,
+// so its advice keeps the cheaper gate model (oracle-advice.js adviceModel)
+/** @param {any} gate */
+const gateLevel = (gate) => adviceLevel(gate.level) ?? adviceLevel(gate.shape?.level) ?? 2;
+
 /** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean}} input */
 async function gateEvidence({ runDir, approvalId, issues, restored }) {
   const events = readEvents(runDir);
@@ -222,8 +247,11 @@ async function gateEvidence({ runDir, approvalId, issues, restored }) {
     ['Latest suite failures', 1400, failures.map((f) => `${f.test} — ${f.file}: ${f.error.split('\n')[0]}`)],
     ['Branch diff and base', 1150, [base ? `Base ${motion} (${base.ref})` : 'Base status unavailable', stat]],
   ];
-  return { failures, brief: sections.map(([label, max, lines]) =>
-    clipBytes(`## ${label}\n${lines.filter(Boolean).join('\n') || 'None recorded'}`, max)).join('\n\n') };
+  return {
+    failures, options: gateOptions(gate), level: gateLevel(gate), recommend: gate.shape?.recommend || null,
+    brief: sections.map(([label, max, lines]) =>
+      clipBytes(`## ${label}\n${lines.filter(Boolean).join('\n') || 'None recorded'}`, max)).join('\n\n'),
+  };
 }
 
 /** @param {Parameters<typeof gateEvidence>[0]} input */
@@ -235,6 +263,8 @@ module.exports = {
   buildGateBrief,
   clipBytes,
   gateEvidence,
+  gateLevel,
+  gateOptions,
   latestSuite,
   latestSuiteFailures,
   openGateIndex,

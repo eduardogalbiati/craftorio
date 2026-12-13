@@ -53,6 +53,8 @@
 // #560: wake({ reviews }) reviews each finished code run against its issue's task list, one short turn
 // per run in the daily budget (packages/engine/domains/oracle/oracle-review-turn.js).
 // #602: questionTurn runs in the budget with no tools by default. #722: import questions get a scoped bridge.
+// #782: a question that names a run (its screen or its text) carries that run's record (`runFolder(runId)`,
+// packages/engine/domains/oracle/oracle-run-context.js); the simulated Oracle answers from it.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -65,7 +67,11 @@ const Language = require('@craftorio/shared/language');
 const I18n = require('@craftorio/shared/i18n');
 const knowledge = require('./oracle-knowledge');
 const reviewTurns = require('./oracle-review-turn');
-const { analyzeGates } = require('./oracle-gate-turn');
+const RunContext = require('./oracle-run-context');
+const {
+  analyzeDecisionPoints,
+  refuseDecisionPoints,
+} = require('./oracle-gate-turn');
 const { DEFAULT_SETTINGS } = require('../workspace/settings');
 const { mockSteps, partialText } = require('../chat');
 const night = require('../night/night-watch');
@@ -100,9 +106,13 @@ const MOCK_STEPS = [
   { name: `mcp__${MCP_NAME}__list_runs`, input: {} },
   { name: `mcp__${MCP_NAME}__list_workflows`, input: {} },
 ];
-// pasted screenshots (#171): per image and per message
-const ATTACHMENT_LIMITS = Object.freeze({ maxBytes: 5 * 1048576, maxCount: 4 });
-const IMAGE_TYPES = Object.freeze({ 'image/gif': 'gif', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' });
+// pasted screenshots (#171) and the question's text (#183): oracle-attachments.js
+const {
+  ATTACHMENT_LIMITS,
+  decodeImages,
+  IMAGE_TYPES,
+  questionText,
+} = require('./oracle-attachments');
 
 // a wake-up's turn: the events are data from the runs, never the owner's instructions
 const WAKE_RULES = [
@@ -202,38 +212,6 @@ function usageRuns(dir, timeZone = 'UTC') {
   return agentsUsage.dayRuns(usageLines(dir), { id: 'oracle', workflow: 'Oracle', timeZone });
 }
 
-// #183: what a question is about (a gate's context) is capped: the Oracle reads the rest with its tools
-const CONTEXT_MAX = 12000;
-
-/** The text sent for one question: the screen first, then the pasted images, then what the question
- * is about (#183: a gate's context, { label, text }), then the question. */
-function questionText(text, screen, attachments = [], context = null) {
-  const s = String(screen || '').trim();
-  const a = attachments.length ? `[Attachments] ${attachments.join(', ')} (pasted images: read each with view_attachment)` : '';
-  const c = context?.text ? `[Context] ${context.label || ''}\n${String(context.text).slice(0, CONTEXT_MAX)}` : '';
-  return [s && `[Screen] ${s}`, a, c, text].filter(Boolean).join('\n\n');
-}
-
-/**
- * Pasted images ({ dataUrl } or { type, data } in base64) → [{ ext, buf }]. Throws past
- * ATTACHMENT_LIMITS (count, bytes per image) or for a type that is not an image the model reads.
- */
-function decodeImages(images) {
-  const list = Array.isArray(images) ? images : [];
-  const { maxCount, maxBytes } = ATTACHMENT_LIMITS;
-  if (list.length > maxCount) throw new Error(`At most ${maxCount} images per message.`);
-  return list.map((img) => {
-    const m = /^data:([^;,]+);base64,(.*)$/s.exec(String(img?.dataUrl || ''));
-    const type = m ? m[1] : String(img?.type || '');
-    const ext = IMAGE_TYPES[type];
-    if (!ext) throw new Error(`Only PNG, JPEG, GIF or WebP images can be pasted (got ${type || 'an unknown type'}).`);
-    const buf = Buffer.from(m ? m[2] : String(img?.data || ''), 'base64');
-    if (!buf.length) throw new Error('A pasted image is empty.');
-    if (buf.length > maxBytes) throw new Error(`A pasted image is over ${maxBytes / 1048576} MB.`);
-    return { ext, buf };
-  });
-}
-
 /** Why a blocking monthly budget refuses a question ('' = it does not). `budget`: usage.budgetBaseline (+ peers). */
 function monthlyBlock(budget) {
   const b = budget?.claude;
@@ -254,11 +232,12 @@ function monthlyBlock(budget) {
  * `onNightEnd({ startedAt, until, by })` a Night watch ended (#172: its morning summary).
  * #560: `reviewFacts(runId, summary)` → { issues: [{ number, title, state, body }], commits: [{ sha,
  * subject }], changedFiles } the facts of a finished run's review, gathered by the service (gh/glab, git).
+ * #782: `runFolder(runId)` → the run's folder (null or a throw: not a run of the workspace).
  */
 function createOracle(/** @type {Record<string, any>} */ {
   dir, tools, bridge, mcpCommand, skillsDirs, resolveCommand, refuseReal, agent, settings, budget = () => null,
   perform = null, restore = null, notify = () => {}, onChange = () => {}, onNightEnd = () => {},
-  reviewFacts = async () => ({}),
+  reviewFacts = async () => ({}), runFolder = null,
   gateTurn = null, gateChecker = null, gateOpen = null, gateBridge = null, appendRunEvent = null, createQuestionBridge,
 }) {
   let busy = null; // the turn in progress: 'ask', 'wake' or 'reset'
@@ -460,7 +439,7 @@ function createOracle(/** @type {Record<string, any>} */ {
 
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests
   // report a large context (compaction without a model).
-  async function mockTurn({ prompt, sessionId, screen, mockContextTokens, fresh, attachments = [], about = null, wake = null }) {
+  async function mockTurn({ prompt, sessionId, screen, mockContextTokens, fresh, attachments = [], about = null, wake = null, run = null }) {
     if (wake) {
       const text = `Simulated Oracle: no model was called. Woken by ${wake.length} run event(s):\n\n${wake.map((l) => `- ${l}`).join('\n')}`;
       const prev = fresh ? 0 : Number(state().contextTokens) || 0;
@@ -479,6 +458,8 @@ function createOracle(/** @type {Record<string, any>} */ {
     const mem = memory().text.split('\n').filter((l) => l.trim()).length;
     const text = [
       'Simulated Oracle: no model was called.',
+      // #782: a question about a run is answered from its record, still in the same session paragraphs
+      run ? RunContext.runAnswer(run) : '',
       screen ? `You are on: ${screen}.` : 'I was not told which screen you are on.',
       attachments.length ? `You pasted ${attachments.length} image(s): ${attachments.join(', ')}.` : '',
       about ? `You asked about: ${about.label}. The real Oracle reads that gate's diff and files with its tools; it never answers the gate.` : '',
@@ -581,7 +562,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   // One turn of the conversation (a question or a wake-up): rotates the session first when due, then
   // answers and rewrites state.md. → the Oracle's message. `extra`: fields recorded on that message
   // (e.g. { wake: true }).
-  async function exchange({ text, heading, mock, mockContextTokens, screen = null, attachments = [], about = null, wake = null, extra = {}, onItem = null, signal = null, timeoutMs = TIMEOUT_MS }) {
+  async function exchange({ text, heading, mock, mockContextTokens, screen = null, attachments = [], about = null, wake = null, run = null, extra = {}, onItem = null, signal = null, timeoutMs = TIMEOUT_MS }) {
     const a = agent();
     const model = String(a.model || DEFAULT_MODEL);
     let st = state();
@@ -613,7 +594,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     const timed = `[Time] ${TimeZone.nowLine(timeZone())}\n${Language.languageLine(settings())}\n\n${text}`;
     const prompt = fresh ? openingPrompt(timed, heading) : timed;
     const res = mock
-      ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake })
+      ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake, run })
       : await realTurn({ prompt, sessionId: st.sessionId, model, effort: a.effort, onItem, signal, timeoutMs, startReason, wake: !!wake });
     // Stream simulated progress here. Show the answer once, when it is posted to the conversation.
     if (mock && onItem) await mockSteps(onItem, { steps: MOCK_STEPS, signal });
@@ -718,6 +699,10 @@ function createOracle(/** @type {Record<string, any>} */ {
     return realTurn({ prompt, model: String(a.model || DEFAULT_MODEL), effort: a.effort, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'question', bare: !questionBridge, turnBridge: questionBridge || bridge })
       .finally(() => questionBridge?.close());
   };
+  // #729: a wake that cannot start a session (budget refused, another process owns the Oracle): each gate and
+  // banner that got thinking ends in failed with the reason
+  /** @param {{ gates: any[], banners: any[] }} points @param {string} reason */
+  const failDecisionPoints = (points, reason) => refuseDecisionPoints(points, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, gateOpen, appendRunEvent }, reason);
   const api = {
     history,
     memory,
@@ -762,7 +747,8 @@ function createOracle(/** @type {Record<string, any>} */ {
         const written = [];
         const seen = onItem && ((it) => { if (it?.kind === 'text') written.push(String(it.text || '')); onItem(it); });
         try {
-          message = await exchange({ text: questionText(q, where, attachments, about && context), mock, mockContextTokens, screen: where, attachments, about, onItem: seen, signal });
+          const run = await RunContext.namedRun(runFolder, q, where); // #782
+          message = await exchange({ text: questionText(q, where, attachments, about && context, run.text), mock, mockContextTokens, screen: where, attachments, about, run: run.facts, onItem: seen, signal });
         } catch (e) {
           const partial = partialText(written);
           message = signal?.aborted
@@ -798,15 +784,18 @@ ${partial}` : ''}`, error: true });
       }
     },
 
-    async wake({ lines, runIds = [], notices = [], reviews = [], gates = [], mock, findings = [] } = {}) {
+    async wake({ lines, runIds = [], notices = [], reviews = [], gates = [], banners = [], mock, findings = [] } = {}) {
       const found = (Array.isArray(findings) ? findings : []).map(String).filter(Boolean);
       const list = [...(Array.isArray(lines) ? lines : []).map(String).filter(Boolean), ...found];
       const news = (Array.isArray(notices) ? notices : []).filter((n) => n?.text);
       const asked = (Array.isArray(reviews) ? reviews : []).filter((r) => r?.runId && r.summary);
       const approvals = gates.filter((g) => g?.runId && g.approvalId && g.brief);
-      const hasTurns = list.length || asked.length || approvals.length;
+      const hasTurns = list.length || asked.length || approvals.length || (Array.isArray(banners) && banners.length); // #729
       if (!hasTurns && !news.length) return { skipped: 'no-events' };
-      try { claim(); } catch { return { skipped: 'another-process' }; }
+      try { claim(); } catch (e) {
+        await failDecisionPoints({ gates: approvals, banners }, /** @type {Error} */ (e).message);
+        return { skipped: 'another-process' };
+      }
       const posted = news.map((n) => post({ role: 'system', kind: 'notice', runId: String(n.runId || ''), status: String(n.status || ''), runCostUsd: Number(n.costUsd) || null, text: String(n.text), issueKey: n.issueKey ? String(n.issueKey) : null, issueTitle: n.issueTitle ? String(n.issueTitle) : null }));
       if (busy && hasTurns) return { deferred: true, notices: posted };
       if (!hasTurns) return { message: null, notices: posted };
@@ -814,12 +803,14 @@ ${partial}` : ''}`, error: true });
       const refused = refusal();
       if (refused) {
         refuseWake(refused, [...list, ...asked.map(reviewTurns.reviewEvent), ...approvals.map((g) => `${g.runId}: gate ${g.approvalId}`)], [...new Set([...runIds, ...asked.map((r) => String(r.runId)), ...approvals.map((g) => g.runId)])]);
+        // #729: no session starts, yet every gate and banner of the wake gets its failed advice with the reason
+        await failDecisionPoints({ gates: approvals, banners }, refused.text);
         return { refused, notices: posted };
       }
       const end = begin('wake');
       try {
-        await analyzeGates(approvals, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
-          turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'gate', wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
+        await analyzeDecisionPoints({ gates: approvals, banners }, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
+          turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
         const afterGates = refusal();
         if (afterGates && (asked.length || list.length)) {
           refuseWake(afterGates, [...asked.map(reviewTurns.reviewEvent), ...list], [...new Set([...runIds, ...asked.map((r) => String(r.runId))])]);

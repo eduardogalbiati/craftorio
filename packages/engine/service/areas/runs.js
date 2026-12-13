@@ -48,6 +48,7 @@ const sessionCache = require('../../domains/session/session-cache');
 const actionsUsage = require('../../domains/usage/actions-usage');
 const runs = require('../../domains/run/runs');
 const runOwner = require('../../domains/run/run-owner');
+const { readEvents } = require('../../domains/supervisor/supervisor');
 const { prOfOutput, useRunComposition } = require('../../domains/run');
 const { buildFixRequest } = require('../../engine/run/pr-fix');
 const notifier = require('../../domains/workspace/notifications');
@@ -74,6 +75,27 @@ module.exports = (ctx) => {
   const active = new Map();
   // Starts under way (between the limit check and the run entering `active`): counted like runs.
   const reserved = new Set();
+  // #729: each active run's latest Oracle advice per gate (approval_id) and for the run (banner / wait)
+  /** @type {WeakMap<object, Map<string, any>>} */
+  const oracleAdviceOf = new WeakMap();
+  // the latest advice per gate (approval_id) and for the run (banner / wait), for activeRuns (a wait that ended
+  // sends `cleared`: its advice goes)
+  /** @param {object} run @param {any} ev */
+  function noteAdvice(run, ev) {
+    if (ev?.type !== 'oracle.advice') return;
+    if (ev.cleared) oracleAdviceOf.get(run)?.delete(ev.key || 'run');
+    else if (ev.oracleAdvice) {
+      if (!oracleAdviceOf.has(run)) oracleAdviceOf.set(run, new Map());
+      oracleAdviceOf.get(run)?.set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
+    }
+  }
+  // a recovered run keeps the advice its kept gates already have (events.jsonl); a wait's or the banner's is not
+  // carried: the watcher and the banner emit theirs again
+  /** @param {any} run @param {any} recover */
+  function seedAdvice(run, recover) {
+    if (!recover) return;
+    for (const ev of readEvents(run.runDir)) if (ev.approval_id) noteAdvice(run, ev);
+  }
   // Budget baseline time of each active run, and real runs that finished while others were running:
   // their usage is not in the baseline of those runs, so the per-turn budget check adds it.
   const budgetAt = new Map();
@@ -384,6 +406,9 @@ module.exports = (ctx) => {
     const holders = new Set(slotHolders([...active.values()], { countSimulations: concurrency().countSimulations }));
     return [...active.values()].map((r) => {
       let gates = openGates(r);
+      // #729: each gate with the Oracle's latest advice (it only recommends; the owner answers)
+      const advice = oracleAdviceOf.get(r);
+      if (advice?.size) gates = gates.map((g) => advice.has(g.approval_id) ? { ...g, oracleAdvice: advice.get(g.approval_id) } : g);
       // while Phone gates is on, each gate with its phone page link (#226; Home's "What needs you", #255)
       const phoneLink = ctx.phoneGateLink?.();
       if (phoneLink) gates = gates.map((g) => ({ ...g, phoneUrl: phoneLink(r.runId, g.approval_id) }));
@@ -396,6 +421,8 @@ module.exports = (ctx) => {
         status: r.status, waiting: gates.length, gates, holdsSlot: holders.has(r), inputs: r.inputs, agent_names: r.agentNames(), display: r.displayNames(),
         // #368: pausing after the current turn ({ state: 'pausing', step, agents?, command?, at }), else null
         pause: r.pauseState(),
+        // #729: the Oracle's latest advice of a waiting state (key wait), null when none
+        oracleAdvice: advice?.get('wait') || null,
         ...ctx.liveTitle(r), pr: ctx.withPrState(r.pr, r.mock), passedGates: passedGates(r),
         // what happens with its result when it finishes, and the run whose chain started it (#134)
         chain: r.then || r.from ? { then: r.then, from: r.from, state: r.then ? 'waiting' : undefined } : null,
@@ -664,6 +691,7 @@ module.exports = (ctx) => {
     // (a recovered run, its own)
     const prOf = recover?.runId || resume?.runId;
     run.pr = prOf ? runs.runPr(ws.runs, prOf) : null;
+    seedAdvice(run, recover);
     run.on('event', (ev) => {
       try { recorder.write(ev); } catch (e) { console.error('recorder:', e); }
       ctx.indexEvent(run, ev);
@@ -683,6 +711,7 @@ module.exports = (ctx) => {
         if (ev.type === 'worktree.merged') ctx.afterBaseMerge(run, ev);
       } catch (e) { console.error('base health:', e.message); }
       if (ev.type === 'workflow.started' || ev.type === 'run.then') ctx.recordChain?.(run, ev);
+      noteAdvice(run, ev);
       events.emit('run:event', ev);
       prCardChanged(ctx, run, ev);
       replyPrFix(run, ev); // #811: a fixed round answers its threads

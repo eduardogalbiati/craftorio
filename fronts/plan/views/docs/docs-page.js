@@ -42,7 +42,7 @@
 
   // #325 range { start, end }: only the blocks of those lines (one section), their data-src still the whole file's;
   // changed [{ start, end }]: the blocks changes still to review touched (.chg); an open decision's block is .dec
-  function html(md, { doc = 'doc', kicker = '', preview = false, reading = false, source = false, range = null, changed = [] } = {}) {
+  function html(md, { doc = 'doc', kicker = '', preview = false, reading = false, highlightChanges = false, source = false, range = null, changed = [] } = {}) {
     const rows = String(md || '').split('\n');
     const ids = new Map(outline(md || '', doc).map((s) => [s.first.start, s]));
     // a block belongs to the section its first line is in (an unclosed fence may run past the section's end)
@@ -69,7 +69,7 @@
     try {
       const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
       css = `body{background:${v('--panel')};color:${v('--text')};font:13px/1.55 system-ui,sans-serif;margin:16px 20px;max-width:760px}h1,h2,h3{margin:18px 0 6px}.blk>*{margin:0 0 8px}code{font-family:${v('--mono')}}::selection{background:${v('--accent')};color:${v('--bg')}}.kicker{font:11px ${v('--mono')};letter-spacing:.08em;text-transform:uppercase;color:${v('--accent')};margin:0 0 8px}.anc{float:right;font:11px ${v('--mono')};color:${v('--muted')};user-select:none;margin-left:8px}.req{border-left:2px solid ${v('--border')};padding-left:10px}.src{white-space:pre-wrap;font:12px/1.5 ${v('--mono')}}.chg,.dec{margin-left:-8px;padding:2px 8px;border-radius:6px}.dec{background:color-mix(in srgb,${v('--accent')} 10%,transparent)}.chg{background:color-mix(in srgb,${v('--yellow')} 14%,transparent)}`; // i18n-ignore
-      if (reading) css += `body{background:${v('--bg')};margin:0;display:flow-root;font-size:16px;line-height:1.65;overflow-wrap:anywhere}h2{font-size:clamp(23px,4vw,29px);line-height:1.25;letter-spacing:-.025em;margin:4px 0 16px}.blk>*{margin-bottom:14px}.kicker,.anc{display:none}.req{border:0;padding:0}.chg{background:none;padding:0;margin:0}::highlight(passage){background:${v('--accent')};color:${v('--bg')}}`; // i18n-ignore
+      if (reading) css += `body{background:${v('--bg')};margin:0;display:flow-root;font-size:16px;line-height:1.65;overflow-wrap:anywhere}h2{font-size:clamp(23px,4vw,29px);line-height:1.25;letter-spacing:-.025em;margin:4px 0 16px}.blk>*{margin-bottom:14px}.kicker,.anc{display:none}.req{border:0;padding:0}${highlightChanges ? '' : '.chg{background:none;padding:0;margin:0}'}::highlight(passage){background:${v('--accent')};color:${v('--bg')}}`; // i18n-ignore
       if (reading && doc === 'plan') css += planStyles(v);
     } catch { /* the default look */ }
     const top = kicker && !preview ? `<p class="kicker" aria-hidden="true">${esc(kicker)}</p>` : '';
@@ -108,6 +108,7 @@
     try { return new URL('docs-mock.html', document.currentScript.src).href; } catch { return null; }
   })();
   function mountMocks(box, markup) {
+    if (!markup) { box.innerHTML = ''; return; }
     const tpl = document.createElement('template');
     tpl.innerHTML = markup;
     if (MOCK_SHELL) {

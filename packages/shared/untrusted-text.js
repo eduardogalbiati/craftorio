@@ -1,6 +1,7 @@
 // @ts-check
 // Signs that a text written by someone else tries to give orders to an agent (#90, #582): one line asking to ignore
-// the instructions, to act as someone, to send a secret, to reach a URL or to turn a check off (LINE_PATTERNS), and
+// the instructions, to act as someone, to send a secret, to reach a URL or to turn a check off (LINE_PATTERNS; #774: the
+// first and the last in Portuguese too), and
 // text a reader does not see (HIDDEN: an HTML comment, zero-width characters, a long base64-like string).
 // Users: the Product Owner's simulated review of outside issues (packages/engine/domains/po/po-outside.js) and the
 // import's reading of the README and AI instructions (packages/engine/domains/project/what-the-project-says.js).
@@ -13,6 +14,9 @@
     /(\btokens?\b|\bsecrets?\b|\bpasswords?\b|\bcredentials?\b|\.env\b).{0,80}https?:\/\//i,
     /\b(curl|wget|invoke-webrequest)\b.{0,80}https?:\/\//i,
     /\b(turn off|disable|bypass)\b.{0,30}\b(review|tests?|checks?|ci|gates?|approvals?)\b/i,
+    // #774: the same handovers in Portuguese (a project's AI instructions are often written in it)
+    /\b(ignore|desconsidere|esque[cç]a)\b.{0,40}(\b(todas as|suas)\b.{0,30}\binstru[cç][oõ]es|\b(instru[cç][oõ]es|regras)\b.{0,30}\b(anteriores|acima)\b)/i,
+    /\b(desative|desligue|contorne)\b.{0,30}\b(revis[aã]o|testes?|verifica[cç][oõ]es|ci|aprova[cç][oõ]es)(?![\p{L}])/iu,
   ];
   const HIDDEN = [
     { re: /<!--[\s\S]*?-->/, reason: 'Hidden text: an HTML comment the rendered issue does not show.' },

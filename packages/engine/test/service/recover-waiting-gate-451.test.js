@@ -124,6 +124,25 @@ test('#451 a run recovered while waiting at a gate keeps the same gate (id, mess
   await waitFor(() => fs.existsSync(path.join(runDir, 'summary.json')), 'the recovered run to end');
 });
 
+test('#729 a run recovered at its gate shows the gate with the last Oracle advice recorded before the restart', async (t) => {
+  const { sc, runId, runDir, original } = await crashAtGate(t);
+  const advice = (state, extra = {}) => JSON.stringify({
+    type: 'oracle.advice', ts: new Date().toISOString(), run_id: runId, approval_id: original.approval_id,
+    oracleAdvice: { state, level: 2, confidence: 'high', evidence: [], at: '2026-12-12T15:02:11Z', ...extra },
+  });
+  // analysed before the restart (oracle.gate_analysis): the Oracle does not analyse it again
+  const analysis = JSON.stringify({ type: 'oracle.gate_analysis', ts: new Date().toISOString(), run_id: runId, approvalId: original.approval_id, text: 'Analysed.' });
+  fs.appendFileSync(path.join(runDir, 'events.jsonl'), [analysis, advice('thinking'), advice('ready', { option: 'approve', reason: 'The change matches the issue.' })].join('\n') + '\n');
+
+  const b = boot(sc, { autoApprove: false });
+  await waitFor(() => gatesOf(b, runId).length > 0, 'the recovered run to wait at its gate');
+  const [gate] = gatesOf(b, runId);
+  assert.equal(gate.approval_id, original.approval_id);
+  assert.equal(gate.oracleAdvice?.state, 'ready', 'the latest recorded advice, not the thinking before it');
+  assert.equal(gate.oracleAdvice?.option, 'approve');
+  assert.equal(gate.oracleAdvice?.reason, 'The change matches the issue.');
+});
+
 test('#714 recovery keeps the gate and returns intact issue metadata from a large legacy startup event', async (t) => {
   const { sc, runId, runDir, original } = await crashAtGate(t);
   const [first, ...rest] = readLines(runDir);

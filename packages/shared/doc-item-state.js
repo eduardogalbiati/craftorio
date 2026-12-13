@@ -3,7 +3,7 @@
 // runStep, gate, review, mockups), its plan's issues and Roadmap place (issues, roadmap), its build run (build), its PR
 // (pr) and its release (release, nextRelease). Read by the Documents cards (fronts/plan/views/docs/docs-list.js).
 // - itemState(item) → { state, stages, waitsForOwner, filter, actions }:
-//   state: intent-writing | spec-writing | plan-writing | draft-ready | in-review | draft-reviewed (#366: the edit gate
+//   state: interview | intent-writing | spec-writing | plan-writing | draft-ready | in-review | draft-reviewed (#366: the edit gate
 //   after the review, gate.signoff; draft-ready / sent-back there are a run started before #366) | awaiting-accept | sent-back |
 //   spec-signoff | intent-accepted | spec-signed-off | plan-ready | plan-accepted | plan-on-roadmap | building | run-gate | pr-waiting |
 //   failed | on-main | shipped | stopped | built (in test) | done; null when the data cannot tell (never guessed: a build or a run
@@ -91,6 +91,7 @@
     }
     if (it.runStatus !== 'waiting') return undefined;
     const gate = it.gate?.step || it.runStep;
+    if (gate === 'interview_answers') return result('interview', track(it, at, stage('waiting', 'interview')), 'you', ['open-intent']);
     if (gate === 'edit') {
       // #366 the edit gate opens after the review: the person edits with the notes, then signs off inside the
       // document; #369 the card only opens it
@@ -115,8 +116,8 @@
       const planned = stage('done', 'issues', issues.length);
       if (issues.length && it.roadmap === false) return result('plan-accepted', track(it, 3, stage('waiting', 'off_roadmap'), { plan: planned }), 'you', ['roadmap', 'view-issues']);
       // #331 its issues on the Roadmap, no build known: said as it is (the Roadmap runs them), no filter guessed
-      if (issues.length && it.roadmap === true) return result('plan-on-roadmap', track(it, 3, stage('waiting', 'on_roadmap'), { plan: planned }), null, ['open-roadmap', 'view-issues']);
-      if (issues.length || refOf(it)) return null; // the Roadmap place not said, no build: not guessed
+      if (onRoadmap(it)) return result('plan-on-roadmap', track(it, 3, stage('waiting', 'on_roadmap'), { plan: planned }), null, ['open-roadmap', 'view-issues']);
+      if (issues.length) return null; // the Roadmap place not said, no build: not guessed
       // #369 the card opens the plan; its sign-off (#331) creates the issues inside the document
       return result('plan-ready', track(it, 3, stage('waiting', 'no_issues')), 'you', ['open-plan']);
     }
@@ -131,6 +132,11 @@
     if (intent && accepted(intent)) return result('intent-accepted', track(it, 1, stage('waiting', 'to_write')), 'you', ['open-intent']);
     if (intent) return draft(0);
     return null;
+  }
+
+  // Placement survives later build, PR and release states. The source issue is not a Plan deliverable.
+  function onRoadmap(it) {
+    return Array.isArray(it?.issues) && it.issues.length > 0 && it.roadmap === true;
   }
 
   function itemState(item) {
@@ -158,6 +164,7 @@
       isAcceptedStatus,
       isDone,
       itemState,
+      onRoadmap,
     };
   }
 

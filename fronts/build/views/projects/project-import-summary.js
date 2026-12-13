@@ -7,7 +7,8 @@
 //   it and comes back here; #582: one import-project-rule-conflict per rule of the project's AI instructions against the
 //   answer about how changes land, with its file:line; what the analyses may cost (project-import-costs.js) and
 //   import-activate, the refusal of a project that could not be activated above it (import-activate-error, role=alert;
-//   #721: data-lost="true" when the engine was not reached, said as such, no raw error);
+//   #721: data-lost="true" when the engine was not reached, said as such, no raw error); #773: disabled while a tool is
+//   missing (import-activate-blocked says so; the list above it has the install and Check again);
 // - pending(): whether questions are left unanswered (the Oracle beside the end then says so, never "every question is answered");
 // - onClick(act, btn) / onInput(e) / onKey(e): the end's own fields (the default workflow of an invalid manifest):
 //   'draw' (the screen drawn again), true (handled, nothing to draw) or false;
@@ -83,6 +84,9 @@
       const left = unanswered(r);
       const items = left.map((id) => `<li><button type="button" class="pi-unanswered" data-act="sum-change" data-key="${esc(id)}" data-testid="import-unanswered">
             <span class="text-cut">${esc(nameOf(id, r))}</span>${icon('chevron-right')}</button></li>`).join('');
+      // #773: a tool still missing: Activate waits for something to change (an install, a tool found by Check again),
+      // never offered as a retry that would fail the same way
+      const blocked = c.onboarding?.status === 'blocked' && (c.onboarding.missingTools || []).length > 0;
       const list = left.length ? `<p class="pi-sum-filled" id="import-unanswered-title">${esc(t(`${K}end_unanswered`))}</p><ul class="pi-sums" aria-labelledby="import-unanswered-title">${items}</ul>` : '';
       // #721: Activate without the engine: it says the engine was not reached, not that the answers are saved
       const error = !c.activateError ? '' : c.activateLost
@@ -94,8 +98,8 @@
             <div class="pi-sum-col">
               ${list}
               ${ruleConflicts(r)}${screens.notReady()}${screens.manifestIssues()}${defaultWorkflowPick(r)}
-              <div id="import-cost">${costs.html()}</div>${error}
-              <button type="button" class="btn primary pi-primary pi-activate" data-act="activate" data-testid="import-activate"${c.busy ? ' disabled' : ''}>${c.busy ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(t(`${K}activate`))}</button>
+              <div id="import-cost">${costs.html()}</div>${error}${blocked ? `<p class="muted small" data-testid="import-activate-blocked">${esc(t(`${K}activate_blocked`))}</p>` : ''}
+              <button type="button" class="btn primary pi-primary pi-activate" data-act="activate" data-testid="import-activate"${c.busy || blocked ? ' disabled' : ''}>${c.busy ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(t(`${K}activate`))}</button>
             </div>
             <div id="import-question" class="pi-sum-oracle"></div>
           </div>

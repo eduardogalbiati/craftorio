@@ -213,7 +213,7 @@
     return `
       <article class="docs-item-card${tone}" data-testid="docs-item-card" data-item="${esc(it.item)}" data-state="${esc(s.state || '')}">
         <div class="docs-card-main">
-          <button type="button" class="docs-open-name" ${open} title="${esc(title)}">${window.Icons.icon('document')}<span class="docs-item-title" data-testid="docs-item-title">${esc(title)}</span></button>
+          <button type="button" class="docs-open-name" data-testid="docs-open-name" ${open} title="${esc(title)}">${window.Icons.icon('document')}<span class="docs-item-title" data-testid="docs-item-title">${esc(title)}</span></button>
           ${kind === 'intent' ? trackHtml(it, s.stages) : ''}
           ${extra ? `<div class="row">${extra}</div>` : ''}
         </div>
@@ -243,7 +243,34 @@
     return items.filter((it) => (!kind || kindOf(it) === kind) && (!q || [it.title, it.summary, it.item].some((v) => normalize(v).includes(q))));
   }
 
+  // #758 The editor hides the scrolling view's contents. Refresh replaces its
+  // buttons too, so remember the item and control instead of a detached node.
+  function listPosition() {
+    const button = document.activeElement;
+    if (!button?.closest?.('#docs-list-area')) return null;
+    const { item, docsIntent, docsOpen, testid, action } = button.dataset;
+    if (!item && !docsIntent) return null;
+    return { item, docsIntent, docsOpen, testid, action, top: document.querySelector('#view-docs').scrollTop };
+  }
+
+  function restorePosition(pos, { reveal = false } = {}) {
+    if (!pos) return;
+    const list = document.querySelector(pos.docsIntent ? '#docs-intents' : '#docs-list');
+    const buttons = [...list.querySelectorAll('button')].filter(({ dataset: d }) =>
+      pos.docsIntent ? d.docsIntent === pos.docsIntent : d.item === pos.item);
+    const match = buttons.find(({ dataset: d }) =>
+      d.testid === pos.testid && d.action === pos.action && d.docsOpen === pos.docsOpen);
+    const target = match || buttons.find((b) => b.classList.contains('docs-open-name'));
+    if (!target) return;
+    const details = target.closest('details');
+    if (details) details.open = true;
+    document.querySelector('#view-docs').scrollTop = pos.top;
+    target.focus({ preventScroll: true });
+    if (reveal) target.scrollIntoView?.({ block: 'nearest' });
+  }
+
   function renderHome(docs, project, notice) {
+    const position = !docs.open && listPosition();
     const trigger = document.querySelector('#docs-new-trigger');
     if (trigger) trigger.disabled = !!notice || !docs.projectId;
     const items = search(docs.items, docs.query, docs.kind);
@@ -256,6 +283,7 @@
     list.innerHTML = notice || (docs.items.length && !items.length ? empty : itemsHtml(items, docs.projectId, project, docs.sort, { filter: docs.filter, pinned: window.DocsNewItem?.pinned?.() }));
     const box = document.querySelector('#docs-intents');
     if (box) box.innerHTML = intentsHtml(search(docs.intents, docs.query, docs.kind), docs.projectId);
+    restorePosition(position);
   }
 
   // the filters with their counts (DocModel.filterCounts), the chosen one pressed
@@ -448,6 +476,8 @@
     itemsHtml,
     legendHtml,
     listBarHtml,
+    listPosition,
+    restorePosition,
     missingRepoHtml,
     newsHtml,
     repoName,

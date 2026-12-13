@@ -110,12 +110,13 @@
   }
   // #566 (proposal: the ⋯ at the top right of the editor's head, as in the mockup) the menu in the title bar, out of the
   // section pane, so it stays when the plan's sign-off hides the document
-  function moreMenu({ more = null, moreOpen = false, pause = false, details = false, versions = false, approveOnly = null }) {
+  function moreMenu({ more = null, moreOpen = false, metadata = '', pause = false, details = false, versions = false, approveOnly = null }) {
     const list = moreItems({ more, pause, details, versions, approveOnly });
     const items = moreOpen ? `
           <div class="docs-more-pop" data-docs-more-pop>
             ${more ? `<p class="muted small docs-more-help">${esc(t('docs.more_help', { language: more.mine, original: more.original }))}</p>` : ''}
             ${list.length ? window.Menu.menuHtml(list, { label: t('docs.more'), testid: 'docs-more-items' }) : `<p class="muted small" data-testid="docs-more-items">${t('docs.more_nothing')}</p>`}
+            ${metadata ? `<p class="muted small docs-more-help text-prose">${metadata}</p>` : ''}
           </div>` : '';
     return `
         <div class="docs-more">
@@ -189,7 +190,7 @@
         const group = sections[i - 1]?.decisionId ? '' : '<li class="docs-spec-questions">' + esc(t('docs.spec_questions')) + '</li>'; // i18n-ignore
         return group + '<li><button type="button" class="docs-section-item docs-spec-question" data-docs-section="' + esc(s.id) + '"' + (i === current ? ' aria-current="true"' : '') + ' title="' + esc(questions[s.decisionId] || s.title) + '"><span class="docs-section-dot" aria-hidden="true"></span>' + esc(s.title) + '</button></li>'; // i18n-ignore
       }
-      return `<li><button type="button" class="docs-section-item" data-testid="docs-section-item" data-docs-section="${esc(s.id)}"${st ? ` data-state="${st}"` : ''}${i === current ? ' aria-current="true"' : ''} title="${esc(sectionTitle(s))}"><span class="docs-section-dot" aria-hidden="true"></span><span class="docs-section-name">${esc(sectionTitle(s))}</span>${sectionTags(st, Number(pending[s.id] || 0), Number(notes[s.id] || 0))}</button>${guided ? '<div class="docs-review-links"></div>' : ''}</li>${decisionRows(decisions[i], questions)}`;
+      return `<li><button type="button" class="docs-section-item" data-testid="docs-section-item" data-docs-section="${esc(s.id)}"${st ? ` data-state="${st}"` : ''}${i === current ? ' aria-current="true"' : ''} title="${esc(sectionTitle(s))}"><span class="docs-section-dot" aria-hidden="true">${i + 1}</span><span class="docs-section-name">${esc(sectionTitle(s))}</span>${sectionTags(st, Number(pending[s.id] || 0), Number(notes[s.id] || 0))}</button>${guided ? '<div class="docs-review-links"></div>' : ''}</li>${decisionRows(decisions[i], questions)}`;
     };
     const last = guided ? '<li class="docs-review-slot"></li><li class="docs-final-slot" hidden></li>' : ''; // i18n-ignore
     return `<ol class="docs-section-items">${sections.map(item).join('')}${last}</ol>`; // i18n-ignore
@@ -203,21 +204,15 @@
     return `${link(prev, 'docs-section-prev', t('docs.previous_section'), '←')}${link(next, 'docs-section-next', t('docs.next_section'), '→')}`; // i18n-ignore
   }
 
-  // #325 the editor's frame: the section list (with the review) on the left, the section
-  // pane (toolbar, #326 the change to review, reader iframe, #362 the changes by request
-  // and the Diff page of the git view, mocks, previous / next) on the right, #376 the plan's sign-off box (takes the
-  // body's place, docs.js), #567 the one list to answer beside either (docs-answers.js), the writer's drawer (closed) and
-  // the foot with the drawer's button and the next step bar (#docs-gate); docs.js fills each box; #333 the interview's
-  // box (DocsInterview, over the list and the pane while an intent's interview asks); #652 the remote's box (what
-// arrived, Not published) and the conflict's (DocsConflict) under the title bar
+  // The header, reading pane, review and writer keep their places through every stage.
+  // The interview occupies the body, and the final page also holds the Plan's issues.
   const editorHtml = () => `
     <div id="docs-editor-area" class="hidden">
-      <div id="docs-editor" class="docs-editor" data-testid="doc-editor" data-stage="intent">
+      <div id="docs-editor" class="docs-editor docs-reading" data-testid="doc-editor" data-stage="intent">
         <div id="docs-editor-head" class="docs-editor-head"></div>
         <p id="docs-editor-error" class="error small"></p>
         <div id="docs-remote-box" class="docs-remote-box" role="status"></div>
         <div id="docs-conflict-box" class="docs-conflict-box" hidden></div>
-        <div id="docs-verdict" class="docs-verdict-box hidden"></div>
         <div id="docs-run-band" class="docs-run-band" data-testid="docs-run-band" role="status" hidden></div>
         <div class="docs-editor-main">
         <div id="docs-editor-body" class="docs-editor-body">
@@ -239,9 +234,9 @@
             <div id="docs-section-nav" class="docs-section-nav"></div>
           </section>
         </div>
-        <div id="docs-signoff-box" class="docs-signoff-box" hidden></div>
-        <div id="docs-review-panel"></div>
-        <aside id="docs-notes" class="docs-notes hidden" aria-label="${t('docs.answers_title')}"></aside>
+        <div id="docs-review-panel">
+          <div id="docs-verdict" class="docs-verdict-box hidden"></div>
+          <aside id="docs-notes" class="docs-notes hidden" aria-label="${t('docs.answers_title')}"></aside>
         </div>
         <section id="docs-writer-drawer" class="docs-writer-drawer" data-testid="docs-writer-drawer" aria-label="${t('docs.writer')}" hidden>
           <div class="docs-writer" data-testid="doc-writer-panel">
@@ -249,6 +244,7 @@
             <div id="docs-chat" class="docs-chat"></div>
           </div>
         </section>
+        </div>
         <div class="docs-editor-foot">
           <button type="button" id="docs-writer-toggle" class="btn sm ghost docs-writer-toggle" data-testid="docs-writer-toggle" data-docs-writer-toggle aria-controls="docs-writer-drawer" aria-expanded="false">${t('docs.writer_open')}</button>
           <div id="docs-gate" class="docs-gate" role="group" aria-label="${t('docs.next_step')}"></div>
@@ -289,13 +285,15 @@
     return STEPS.map((s, i) => {
       const cur = i === at;
       const st = stateAt(s, i);
-      const words = `<span class="muted small docs-step-state" data-testid="doc-step-state">${esc(t(STEP_WORDS[st] || STEP_WORDS.draft))}</span>`;
-      const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
+      const label = esc(t(STEP_WORDS[st] || STEP_WORDS.draft));
+      const words = `<span class="sr-only" data-testid="doc-step-state">${label}</span>`;
+      const done = st === 'done' || st === 'roadmap-done';
+      const name = `<span class="docs-step-num" aria-hidden="true">${done ? '✓' : i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
       const open = !cur && (s.id === 'roadmap' ? roadmapDone || preview : has(s.id));
       const inner = open ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.id}" title="${esc(s.file || s.name())}">${name}</button>` : name;
-      const doneClass = ['done', 'roadmap-done'].includes(st) ? ' done' : '';
+      const doneClass = done ? ' done' : '';
       const skippedClass = st === 'skipped' ? ' skipped' : '';
-      return `<li class="docs-step${cur ? ' current' : ''}${doneClass}${skippedClass}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
+      return `<li class="docs-step${cur ? ' current' : ''}${doneClass}${skippedClass}" data-testid="doc-step" data-state="${st}"${st === 'skipped' ? ` title="${label}"` : ''}${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
     }).join('<li class="docs-step-arrow" aria-hidden="true">→</li>'); // i18n-ignore
   }
 
