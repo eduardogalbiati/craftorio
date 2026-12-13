@@ -163,3 +163,37 @@ Feature: Runs and gates
     And I view the run "sup00071" from the list
     And I switch the run to its chat
     Then the run chat says the supervisor answered the gate with "continue"
+
+  # ---- #787: the hotfix lane on the Run screen ----------------------------------------------------------
+  # A hotfix (Fix with "Hotfix" on) says on the Run screen that it is one, which tests it ran (module tests,
+  # smoke tests) and which it postponed (full suite, E2E tests), and that the full suite runs after the merge.
+  # Once merged, the run stays open in the step "Verifying after the hotfix" until that suite ends: red offers
+  # "Revert the hotfix" in one click, green closes the run and says so. The rollback offer before it is on the
+  # Start panel (fronts/build/features/projects/projects.feature, the urgent fix's scenario).
+  # What these scenarios stand on:
+  # - A simulated Fix run in "Remote (pull request)" mode, started with "Hotfix" on and the simulation's result of
+  #   the full suite after the merge (mockSequences.suite, see run.steps.js); its PR is the simulation's own, #42.
+  # - The platform is faked as in fronts/build/features/run-pull-requests/run-pr-monitor-809.feature: the merge
+  #   happens on the (fake) platform and the run's PR monitor sees it.
+  # Not merged (#220): red and green are two ends of the same walk. Budget (build/run-gates): within it, none
+  # raised: scenarios 21 -> 23 (two new paths no scenario walks: a hotfix's red and green ends after the merge);
+  # step definitions 106 -> 113: +3 reused, new to the suite (the fake platform's launch and merge, the PR
+  # monitor's wait), +4 phrases no existing one says (starting a simulated hotfix with its suite's result, the
+  # hotfix banner, the red verdict with its revert, the green close).
+  @issue-787
+  Scenario: A hotfix says what it tested and postponed, stays open verifying after the merge, and a red full suite offers to revert it
+    Given the app is open with the pull request #42 open on the platform
+    When I start a simulated hotfix of Fix in "Remote (pull request)" mode whose full suite after the merge is "red"
+    Then the run says it is a hotfix that ran the "module tests" and the "smoke tests", and postponed the "full suite" and the "E2E tests" to after the merge
+    And the run waits in the PR monitor of the pull request #42
+    When the pull request #42 is merged on the platform
+    Then the run's step "Verifying after the hotfix" says its full suite after the merge was "red" and offers "Revert the hotfix"
+    And the run says it is a hotfix that ran the "module tests" and the "smoke tests", and postponed the "full suite" and the "E2E tests" to after the merge
+
+  @issue-787
+  Scenario: A hotfix whose full suite after the merge is green closes the run, saying so
+    Given the app is open with the pull request #42 open on the platform
+    When I start a simulated hotfix of Fix in "Remote (pull request)" mode whose full suite after the merge is "green"
+    Then the run waits in the PR monitor of the pull request #42
+    When the pull request #42 is merged on the platform
+    Then the run closes after the step "Verifying after the hotfix", saying its full suite after the merge was "green"

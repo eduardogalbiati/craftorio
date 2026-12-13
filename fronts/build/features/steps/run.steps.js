@@ -1,6 +1,7 @@
 // Steps of fronts/build/features/run.feature (#222): the Start panel, a simulated run of the demo project, its
 // gate card; the "Developer effort" field next to "Developer model" (#286); the chat of a run
-// interrupted at a gate (#288: the note "Interrupted at <step>" and its Resume button); AI
+// interrupted at a gate (#288: the note "Interrupted at <step>" and its Resume button); the hotfix lane (#787:
+// the Start panel's rollback offer, the Run screen's hotfix banner and its verdict after the merge); AI
 // Development's Warm Up step (#301), its affected suite's card and run report (#304), and the "Not
 // tested green" pill of a run built without a green suite (#396), a deterministic step's "Live
 // terminal" and "↗" on its card (#465), the Start panel's inputs of a
@@ -13,7 +14,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { LOAD_TIMEOUT: SCREEN_TIMEOUT, openRunPanel, openStartPanel, runAction, runScreenStatus, runTab } = require('../../../../features/support/run-screen');
-const { fileOf } = require('../../../../features/support/workflows');
+const { FIX, FORK, LOCAL, REMOTE, fileOf } = require('../../../../features/support/workflows');
 const { fitToBaseline } = require('../../../../features/support/baseline-size');
 
 // a simulated run of feature (Validation "Validated") reaches its first gate in well under a minute
@@ -424,6 +425,24 @@ Then('the Start panel says the urgent fix starts from {string} with a pull reque
   const at = (name) => text.search(new RegExp(`(^|[^\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`));
   expect(at(production), `"${production}" (where it starts and lands) is named before "${work}" (where it is brought)`).toBeGreaterThanOrEqual(0);
   expect(at(production)).toBeLessThan(at(work));
+});
+
+// #787: rollback first. The Start panel of an urgent fix (Fix with "Hotfix" on) asks whether a rollback solves it
+// and, on a project with a previous release or deploy, offers it before the hotfix (NEW: data-testid=
+// "start-hotfix-rollback", shown with the Hotfix switch on): its text asks "Does a rollback solve it?", names the
+// release to go back to, and holds a button "Roll back to <release>"; it sits above the panel's Start button
+// (data-testid="start-workflow"), so the rollback is read before the hotfix starts.
+Then('the Start panel asks whether a rollback solves it, offering to roll back to {string} before the hotfix', async ({ e2e }, release) => {
+  const page = e2e.window;
+  const offer = page.getByTestId('start-hotfix-rollback').filter({ visible: true }).first();
+  await expect(offer).toBeVisible({ timeout: 30000 });
+  await expect(offer).toContainText(/rollback solve/i);
+  await expect(offer).toContainText(release);
+  await expect(offer.getByRole('button', { name: new RegExp(`roll ?back.*${escRe(release)}`, 'i') })).toBeVisible();
+  const start = page.getByTestId('start-workflow').filter({ visible: true }).first();
+  await expect(start).toBeVisible();
+  const before = await offer.evaluate((el, other) => !!(el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING), await start.elementHandle());
+  expect(before, 'the rollback offer comes before the Start button of the hotfix').toBe(true);
 });
 
 // the field right after the other one in the same form; in the Start panel both may sit in
@@ -987,4 +1006,89 @@ Then("the run chat's header shows that the run spent nothing", async ({ e2e }) =
   const amount = text.match(/\$\s?(\d[\d.,]*)/) || text.match(/^(\d[\d.,]*)\s*tokens?\b/i);
   if (!amount) expect(text, 'the run chat says the run is simulated').toMatch(/\bsimulated\b|\bsimulad[oa]\b/i);
   else expect(Number(amount[1].replace(/[.,]/g, '')), `the run's cost in the run chat's header ("${text}")`).toBe(0);
+});
+
+// ---- #787: the hotfix lane on the Run screen ---------------------------------------------------------------
+// A hotfix runs the module tests and the smoke tests, postpones the full suite and the E2E tests, and runs the
+// full suite after the merge, in a step "Verifying after the hotfix" that keeps the run open until that suite
+// ends: green closes the run and says so, red offers "Revert the hotfix" in one click.
+// What the Run screen exposes (the renderer's contract for these steps):
+// - data-testid="run-hotfix-banner" (NEW): on every tab of a hotfix run, it says "Hotfix"; inside it,
+//   data-testid="run-hotfix-ran" lists the tests it ran ("module tests", "smoke tests") and
+//   data-testid="run-hotfix-postponed" the ones it postponed ("full suite", "E2E tests"); the banner says
+//   the full suite runs after the merge ("after the merge").
+// - data-testid="run-hotfix-verdict" (NEW): once the step "Verifying after the hotfix" runs, it names the step
+//   and the result of the full suite after the merge ("green"/"passed" or "red"/"failed"); on red it holds the
+//   button "Revert the hotfix", on green none.
+// - data-testid="run-screen-status" (features/support/run-screen.js): data-status success once green closed it.
+// Simulation (assumption for the developer): the full suite after the merge is a suite step whose id is
+// HOTFIX_VERIFY_STEP, so its result comes from mockSequences.suite.<id> like any suite step
+// (machine-steps.js suiteRound); rename the constant to the step id the workflow gives it.
+const HOTFIX_VERIFY_STEP = 'hotfix_verify';
+const HOTFIX_TIMEOUT = 150000; // a simulated run in Remote mode reaches its PR monitor in well under this
+const HOTFIX_MODES = { Local: LOCAL, 'Remote (pull request)': REMOTE, 'Fork + PR': FORK };
+const SUITE_RESULTS = { green: { mock: 'pass', said: /\bgreen\b|\bpassed\b/i }, red: { mock: 'fail', said: /\bred\b|\bfailed\b/i } };
+
+const hotfixVerdict = (page) => visibleTestId(page, 'run-hotfix-verdict');
+
+function suiteResult(result) {
+  const r = SUITE_RESULTS[result];
+  expect(r, `a result of the full suite (${Object.keys(SUITE_RESULTS).join(', ')})`).toBeTruthy();
+  return r;
+}
+
+// Started as the Start panel starts one (window.api.startRun, simulated) with "Hotfix" on, the result of the full
+// suite after the merge set by the simulation scenario, then shown on the Run screen (window.showRun)
+When('I start a simulated hotfix of Fix in {string} mode whose full suite after the merge is {string}', async ({ e2e }, mode, result) => {
+  expect(HOTFIX_MODES[mode], `a Mode of fix.yaml (${Object.keys(HOTFIX_MODES).join(', ')})`).toBeTruthy();
+  const page = e2e.window;
+  const project = e2e.project;
+  const res = await page.evaluate(async ({ file, inputs, projectId, folder, step, mock }) => {
+    try {
+      const out = await window.api.startRun({
+        file, mock: true, projectId,
+        inputs: { task: 'Fix the crash at checkout', repo_path: folder, hotfix: true, ...inputs },
+        mockSequences: { suite: { [step]: [mock] } },
+      });
+      return { runId: out?.runId || null, answer: out };
+    } catch (e) { return { thrown: String(e?.message || e) }; }
+  }, { file: FIX.file, inputs: HOTFIX_MODES[mode], projectId: project.id, folder: project.folder || project.repo, step: HOTFIX_VERIFY_STEP, mock: suiteResult(result).mock });
+  expect(res.thrown, 'window.api.startRun rejected').toBeFalsy();
+  expect(res.runId, `the run started (${JSON.stringify(res.answer)})`).toBeTruthy();
+  e2e.startedRunId = res.runId;
+  await page.evaluate((runId) => window.showRun(runId, { running: true }), res.runId);
+});
+
+Then('the run says it is a hotfix that ran the {string} and the {string}, and postponed the {string} and the {string} to after the merge', async ({ e2e }, ranA, ranB, laterA, laterB) => {
+  const banner = visibleTestId(e2e.window, 'run-hotfix-banner');
+  await expect(banner).toBeVisible({ timeout: HOTFIX_TIMEOUT });
+  await expect(banner).toContainText(/hotfix/i);
+  const ran = banner.getByTestId('run-hotfix-ran');
+  const postponed = banner.getByTestId('run-hotfix-postponed');
+  for (const name of [ranA, ranB]) await expect(ran).toContainText(new RegExp(escRe(name), 'i'));
+  for (const name of [laterA, laterB]) await expect(postponed).toContainText(new RegExp(escRe(name), 'i'));
+  for (const name of [laterA, laterB]) await expect(ran).not.toContainText(new RegExp(escRe(name), 'i'));
+  await expect(banner).toContainText(/after the merge/i);
+});
+
+// red never closes the run as a success: the step keeps the run's verdict and the one-click revert
+Then('the run\'s step {string} says its full suite after the merge was {string} and offers {string}', async ({ e2e }, step, result, action) => {
+  const page = e2e.window;
+  const verdict = hotfixVerdict(page);
+  await expect(verdict).toBeVisible({ timeout: HOTFIX_TIMEOUT });
+  await expect(verdict).toContainText(new RegExp(escRe(step), 'i'));
+  await expect(verdict).toContainText(suiteResult(result).said);
+  await expect(verdict.getByRole('button', { name: action, exact: true })).toBeVisible();
+  await expect(verdict.getByRole('button', { name: action, exact: true })).toBeEnabled();
+  await expect(runScreenStatus(page)).not.toHaveAttribute('data-status', 'success');
+});
+
+Then('the run closes after the step {string}, saying its full suite after the merge was {string}', async ({ e2e }, step, result) => {
+  const page = e2e.window;
+  await expect(runScreenStatus(page)).toHaveAttribute('data-status', 'success', { timeout: HOTFIX_TIMEOUT });
+  const verdict = hotfixVerdict(page);
+  await expect(verdict).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(verdict).toContainText(new RegExp(escRe(step), 'i'));
+  await expect(verdict).toContainText(suiteResult(result).said);
+  await expect(verdict.getByRole('button', { name: /revert/i })).toHaveCount(0);
 });
