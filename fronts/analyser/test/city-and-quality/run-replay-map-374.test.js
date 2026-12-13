@@ -30,6 +30,7 @@ function renderSummary(run, { cityAgents = true } = {}) {
     querySelectorAll: () => [],
   };
   const window = cityAgents ? { ProjectCityAgents: { replay: (projectId, runId) => replays.push(`${projectId} ${runId}`) } } : {};
+  window.Icons = require('@craftorio/ui-kit/icons');
   const sandbox = {
     window,
     ProjectCityAgents: window.ProjectCityAgents,
@@ -71,7 +72,7 @@ function renderSummary(run, { cityAgents = true } = {}) {
   vm.createContext(sandbox);
   // the tab row's actions (redesign 2026-11-28, views/run/run-header.js): at most two buttons, the rest in its ⋮ menu
   const headerSrc = fs.readFileSync(pageFileOf('views/run/run-header.js'), 'utf8');
-  const helpers = ['runActionsHtml', 'runActionPlan', 'runActionButton', 'runActionsMenuHtml', 'replayMap', 'releaseMap']
+  const helpers = ['setRunActions', 'runActionsHtml', 'runActionPlan', 'runActionButton', 'runActionsMenuHtml', 'replayMap', 'releaseMap']
     .map((name) => new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(headerSrc)?.[0] || assert.fail(`${name} not found in views/run/run-header.js`));
   vm.runInContext(`${helpers.join('\n')}\n${fn[0]}\nrenderRunSummary();`, sandbox);
   return {

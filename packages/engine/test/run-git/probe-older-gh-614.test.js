@@ -25,7 +25,12 @@ console.log(JSON.stringify(${JSON.stringify(PR)}));
   fs.writeFileSync(path.join(bin, 'gh.cmd'), '@echo off\r\nnode "%~dp0gh" %*\r\n');
   const before = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${before}`;
-  t.after(() => { process.env.PATH = before; fs.rmSync(bin, { recursive: true, force: true }); });
+  // the engine resolves gh itself: on Windows any gh.exe on PATH wins over this .cmd, and on macOS the login shell's PATH
+  // (with Homebrew's real gh) comes first. The fake is what it resolves, on every OS; probes are loaded after this (fresh)
+  const providers = require('../../engine/providers');
+  const resolve = providers.resolveCommand;
+  providers.resolveCommand = (cmd) => (cmd === 'gh' ? { file: path.join(bin, process.platform === 'win32' ? 'gh.cmd' : 'gh'), shell: process.platform === 'win32' } : resolve(cmd));
+  t.after(() => { providers.resolveCommand = resolve; process.env.PATH = before; fs.rmSync(bin, { recursive: true, force: true }); });
   return () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 }
 // each test its own module: what a gh refused is remembered per process

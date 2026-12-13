@@ -7,7 +7,7 @@
 // in e2e.localRepo), the progress tray, the Projects screen and its card's Continue (projects.steps.js).
 //
 // Every New project entry opens this import, with no switch (#607): the old wizard (#project-wizard) is gone. The
-// questions, "All right?" and Activate are project-import-questions.steps.js's.
+// questions, the end (#720: no "All right?" review) and Activate are project-import-questions.steps.js's.
 //
 // What the screen exposes (the renderer's contract for these steps), roles, ids and data-testid only:
 //   project-import            #project-import, the whole window (not a dialog: no role="dialog", no aria-modal; a
@@ -25,13 +25,23 @@
 //                             data-state = git | no-git | missing with a sentence, #import-name, a button named
 //                             "Continue" (disabled for a missing folder)
 //   reading                   import-oracle (the Oracle's face and introduction); import-fact data-key=<fact of #599>
-//                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json");
+//                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json",
+//                             or a file:line, #582: "AGENTS.md:3"); import-order-found (#582: one per text of the
+//                             README / AI instructions that tries to give orders, holding its file:line);
+//                             import-contradiction (#582: one per thing said that the files contradict, holding what
+//                             was said, its file:line and the files' answer, which is kept);
 //                             import-reading-progress ("n of 6"); import-clone-progress with the toggle import-terminal
 //                             (the terminal a role="log"); import-push-warning with import-switch-ssh; import-next
 //   understood                import-understood-line data-key=<key> (data-corrected="true" once corrected) with
 //                             import-correct → import-correct-input + import-correct-done / import-correct-cancel;
 //                             the line data-key="workflows" with import-accept-repo-workflows; import-confirm;
 //                             import-no-ai (no AI, or the AI failed: said plainly, no line waits for the AI)
+//                             #720: the lines in two blocks, import-understood-group data-group="project" | "team", each
+//                             with a heading ("The project", "The team") and its lines; each line one short sentence in
+//                             the interface language (a branch, a command or a file in <code>), with one import-correct
+//                             named by the catalog's project_import.correct; no raw key (camelCase) nor English value
+//   any screen (#582)         import-project-rule-conflict: one per rule of the project's AI instructions that goes
+//                             against a choice made in Craftorio, its text holding the rule and its file:line
 //
 // E2E hook this file adds (simulation only, as the other CRAFTORIO_E2E_CLI_MISSING scenarios): a machine with none
 // of the AI CLIs (claude, codex, grok) on the demo workspace (not a first start), so the import runs with no AI.
@@ -40,6 +50,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fileURLToPath } = require('url');
+const { execFileSync } = require('child_process');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 
@@ -54,6 +65,10 @@ const TITLE_BAR = 48;
 const I18N_DIR = path.join(__dirname, '..', '..', '..', '..', 'packages', 'shared', 'i18n');
 const LANGUAGE_CODES = { English: 'en', 'Português (Brasil)': 'pt-BR' };
 const FOLDER_STATES = ['git', 'no-git', 'missing'];
+// #720: the two blocks of "What I understood", and the facts' raw English values (packages/shared/import-rules-data.js
+// FACT_VALUES) that a sentence in another language never shows
+const UNDERSTOOD_GROUPS = ['project', 'team'];
+const ENGLISH_VALUES = ['yes', 'none', 'one', 'many', 'direct', 'reviewed', 'nothing', 'customers', 'few', 'empty', 'found', 'with-remote', 'local-only', 'per-merge', 'unknown', 'maintainer'];
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const visible = (locator) => locator.filter({ visible: true });
@@ -88,6 +103,23 @@ const textPattern = (text) => new RegExp(escapeRe(text).replace(/\\\{[^\\]*\\\}/
 
 Given('the app is open on a machine with no AI CLI', async ({ e2e }) => {
   await e2e.open({ env: { CRAFTORIO_E2E_CLI_MISSING: 'claude,codex,grok' } });
+});
+
+// ---- the repository ------------------------------------------------------------------------------------------------
+
+// #582: a file of the local repository made by "… is ready to import" (written, or replaced, then committed with a
+// fixed identity and no machine config, as onboarding.steps.js makes it), its text the step's docstring
+Given("the local repository holds the file {string}, reading:", async ({ e2e }, rel, text) => {
+  if (!e2e.localRepo) throw new Error('no local repository: use "a local git repository … is ready to import" first');
+  const folder = fileURLToPath(e2e.localRepo);
+  fs.mkdirSync(path.dirname(path.join(folder, rel)), { recursive: true });
+  fs.writeFileSync(path.join(folder, rel), `${text}\n`);
+  const config = path.join(e2e.scratch, 'empty.gitconfig');
+  if (!fs.existsSync(config)) fs.writeFileSync(config, '');
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config, GIT_AUTHOR_DATE: '2026-10-01T11:00:00Z', GIT_COMMITTER_DATE: '2026-10-01T11:00:00Z' };
+  const git = (args) => execFileSync('git', ['-c', 'user.name=E2E', '-c', 'user.email=e2e@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: folder, env, encoding: 'utf8' });
+  git(['add', '--', rel]);
+  git(['commit', '-q', '-m', `Write ${rel}`]);
 });
 
 // ---- opening, the screen, leaving ------------------------------------------------------------------------------------
@@ -350,6 +382,34 @@ Then('the import shows the fact {string} seen in {string}', async ({ e2e }, key,
   await expect(item.getByTestId('import-fact-where')).toContainText(where);
 });
 
+// #582: text of the README or the AI instructions that tries to give orders is never obeyed, only pointed at: one
+// import-order-found per piece of text, its text holding where it was seen (file:line)
+Then('the import says that text trying to give orders was found in {string}', async ({ e2e }, where) => {
+  const found = screen(e2e.window).getByTestId('import-order-found').filter({ hasText: where });
+  await expect(found).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(found).toBeVisible();
+  await expect(found).toHaveText(/\w+\s+\w+/);
+});
+
+// #582: something the README or the AI instructions say that the files contradict, told at the import with where it
+// was said and the files' answer, which is kept: one import-contradiction per thing said
+Then('the import says that {string}, said in {string}, is contradicted by the files, which keep {string}', async ({ e2e }, said, where, kept) => {
+  const told = screen(e2e.window).getByTestId('import-contradiction').filter({ hasText: said });
+  await expect(told).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(told).toBeVisible();
+  await expect(told).toContainText(where);
+  await expect(told).toContainText(kept);
+});
+
+// #582: a rule of the project's AI instructions that goes against what the person chose, shown at the import so the
+// person decides there: one import-project-rule-conflict per rule, its text holding the rule and where (file:line)
+Then("the import shows the rule {string} of the project's AI instructions, from {string}, against my choices", async ({ e2e }, rule, where) => {
+  const conflict = screen(e2e.window).getByTestId('import-project-rule-conflict').filter({ hasText: rule });
+  await expect(conflict).toHaveCount(1, { timeout: READING_TIMEOUT });
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toContainText(where);
+});
+
 Then("the import's reading progress reads {string}", async ({ e2e }, text) => {
   await expect(screen(e2e.window).getByTestId('import-reading-progress')).toContainText(text, { timeout: READING_TIMEOUT });
 });
@@ -412,6 +472,48 @@ Then('the understood line {string} reads {string}, marked as corrected', async (
   await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(line).toHaveAttribute('data-corrected', 'true');
   await expect(line).toContainText(text);
+});
+
+// #720: two blocks, the project and the team; every line (but the workflows one) a sentence with its own Correct, in the
+// interface language: no raw key, no catalog key, and in another language no English value nor English-only text
+Then("the import's understanding reads, in {string}, as plain sentences in two blocks, the project and the team, each with its own Correct", async ({ e2e }, language) => {
+  const code = languageCode(language);
+  const root = screen(e2e.window);
+  await expect(root).toHaveAttribute('data-screen', 'understood', { timeout: LOAD_TIMEOUT });
+  for (const group of UNDERSTOOD_GROUPS) {
+    const block = root.locator(`[data-testid="import-understood-group"][data-group="${group}"]`);
+    await expect(block, `the block "${group}"`).toBeVisible({ timeout: READING_TIMEOUT });
+    await expect(block.getByRole('heading').first()).toHaveText(/\S/);
+    await expect(block.getByTestId('import-understood-line').first()).toBeVisible();
+  }
+  const mine = importTexts(code);
+  const correct = (mine['project_import.correct'] || [])[0];
+  const read = await root.locator('[data-testid="import-understood-line"]:not([data-key="workflows"])').evaluateAll((els) => els.map((el) => {
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll('button, code, input, [data-testid="import-corrected"]').forEach((x) => x.remove());
+    return {
+      corrects: [...el.querySelectorAll('[data-testid="import-correct"]')].map((b) => (b.textContent || '').trim()),
+      group: el.closest('[data-testid="import-understood-group"]')?.getAttribute('data-group') || '',
+      key: el.getAttribute('data-key') || '',
+      text: (copy.textContent || '').replace(/\s+/g, ' ').trim(),
+    };
+  }));
+  expect(read.length, 'the sentences of what the import understood').toBeGreaterThan(0);
+  const english = importTexts('en');
+  const englishOnly = code === 'en' ? [] : Object.entries(english).flatMap(([k, ts]) => ts.filter((x) => x.length >= 12 && !(mine[k] || []).includes(x)));
+  const problems = [];
+  for (const { corrects, group, key, text } of read) {
+    if (!UNDERSTOOD_GROUPS.includes(group)) problems.push(`${key}: outside the two blocks`);
+    if (corrects.length !== 1 || corrects[0] !== correct) problems.push(`${key}: not one "${correct}" of its own (${corrects.join(', ')})`);
+    if (text.split(' ').length < 3) problems.push(`${key}: "${text}" is not a sentence`);
+    if (/\b[a-z]+[A-Z]\w*\b/.test(text) || text.includes('project_import.')) problems.push(`${key}: a raw key in "${text}"`);
+    if (code === 'en') continue;
+    const values = ENGLISH_VALUES.filter((v) => new RegExp(`(^|[^\\w-])${escapeRe(v)}($|[^\\w-])`).test(text));
+    if (values.length) problems.push(`${key}: English values ${values.join(', ')} in "${text}"`);
+    const left = englishOnly.filter((x) => textPattern(x).test(text));
+    if (left.length) problems.push(`${key}: English left in "${text}"`);
+  }
+  expect(problems, `what the import understood, in ${language}`).toEqual([]);
 });
 
 Then("the import's understood workflows line offers to accept the repository's workflows {string} and {string}", async ({ e2e }, a, b) => {

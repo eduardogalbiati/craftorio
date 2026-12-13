@@ -17,7 +17,10 @@
 //   check_rewrites (those it does not run because they rewrite files: { name, why }), e2e_tests, e2e_command,
 //   e2e_selection (#571: always `full`, the whole suite; `changed` / `smoke` and suite_scope's `module` /
 //   `affected` only from a saved setting, never from a map file found in the project), ui_folders, screenshots, steps_folders,
-//   e2e_lanes (#580: `all` only for Craftorio's own E2E runner, ownE2eRunner; the key is absent otherwise) and
+//   e2e_lanes (#580: `all` only for Craftorio's own E2E runner, ownE2eRunner; the key is absent otherwise),
+//   e2e_folder (#694: the subfolder the E2E suite was found in, detectE2eSuite: the root's first, else the subfolders
+//   the unit-command detection walks, the one with an E2E config first, run as `cd <folder> && <command>`; its UI
+//   folder, `<folder>/src/` or `<folder>/`, joins ui_folders; the key is absent for the root's suite) and
 //   the project's kind (backend / frontend / full-stack; #84: docs, no code; #141: npm workspaces' package.json
 //   read too, a desktop shell (electron, tauri, nw) or a main/bin entry starting a Node http server is a server). No Node assumption: an `npm …` command only
 //   when the project's package.json has that script; no E2E unless an E2E suite was found (and the
@@ -52,9 +55,16 @@ const path = require('path');
 const oracleSeeds = require('../oracle/oracle-seeds');
 const { checkCommand, checkCommands } = require('../../engine/check-step');
 const { foundChecks } = require('../../engine/check-tools');
-const { workspaceFolders } = require('./npm-workspaces');
-const { detectTestCommands, isGuessedPytest, joinTestCommands } = require('../../engine/test-commands'); // #575
-const { hasTestFiles } = require('../../engine/test-paths');
+const { projectSubfolders, workspaceFolders } = require('./npm-workspaces');
+const {
+  detectTestCommands,
+  isGuessedPytest,
+  joinTestCommands,
+  packageManagerOf,
+  splitTestCommands,
+} = require('../../engine/test-commands');
+const { hasTestFiles, isTestSource, testSourceMatcher } = require('../../engine/test-paths');
+const { prefixed, shellSegments, underFolder } = require('../../engine/suite-command-parts');
 const { packageScript } = require('../../engine/package-script');
 const { ciKindOf } = require('../../engine/ci-triggers');
 const { isDocFile } = require('../../engine/e2e-wide'); // #84 a document, not code (#619 shares it)
@@ -152,15 +162,48 @@ const E2E_FRAMEWORKS = [
  * #630: the package.json script that runs the E2E suite (e2e, test:e2e...), as `npm run <name>`; #580 without one, the
  * command of the E2E framework the project configures and installs (`npx playwright test`, `npx cypress run`); else null.
  */
-function detectE2eCommand(folder) {
+function folderE2eCommand(folder) {
   const pkg = readJson(path.join(folder || '', 'package.json'));
   const scripts = pkg?.scripts || {};
   const name = Object.keys(scripts).find((s) => /(^|:)e2e$/.test(s));
-  if (name) return `npm run ${name}`;
+  if (name) return `${packageManagerOf(folder, pkg) || 'npm'} run ${name}`;
   const deps = Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies });
   const configs = E2E_CONFIGS.filter((f) => exists(folder, f));
   const found = E2E_FRAMEWORKS.find((fw) => configs.some((f) => fw.config.test(f)) && fw.packages.some((p) => deps.includes(p)));
   return found ? found.command : null;
+}
+
+// #694: a subfolder's command runs from the project's root as `cd <folder> && <command>`, the form the suite step
+// reads (engine/filtered-command.js cdPrefix: its failing spec files, its reruns)
+const cdInto = (sub, command) => `cd ${/^[\w./-]+$/.test(sub) ? sub : `"${sub}"`} && ${command}`;
+
+/**
+ * #694 The project's E2E suite → { command, folder } (folder '.': the root's), or null: the root's (folderE2eCommand),
+ * else one of the subfolders the unit-command detection walks (npm-workspaces.js projectSubfolders, each with its own
+ * package.json), the one with an E2E config first, its command prefixed with `cd <folder> &&`.
+ */
+function detectE2eSuite(folder) {
+  if (!folder) return null;
+  const root = folderE2eCommand(folder);
+  if (root) return { command: root, folder: '.' };
+  const found = projectSubfolders(folder, (dir) => exists(dir, 'package.json'))
+    .map((sub) => ({ sub, command: folderE2eCommand(path.join(folder, sub)), configured: E2E_CONFIGS.some((f) => exists(path.join(folder, sub), f)) }))
+    .filter((c) => c.command);
+  const pick = found.find((c) => c.configured) || found[0];
+  return pick ? { command: cdInto(pick.sub, pick.command), folder: pick.sub } : null;
+}
+
+/** #630 / #580 / #694: the E2E suite's command (detectE2eSuite), or null. */
+function detectE2eCommand(folder) {
+  return detectE2eSuite(folder)?.command || null;
+}
+
+// #694: the UI folder an E2E suite of a subfolder tests: its src/ when it has one, else the subfolder; nothing when a
+// UI folder found already covers it
+function e2eUiFolder(folder, sub, ui) {
+  if (!sub || sub === '.') return null;
+  const own = isDir(path.join(folder, sub, 'src')) ? `${sub}/src/` : `${sub}/`;
+  return ui.some((u) => u === './' || own.startsWith(u) || u.startsWith(`${sub}/`)) ? null : own;
 }
 
 // #84: whether the folder holds a file other than documents (isDocFile) or dotfiles, up to MAX_DEPTH (the
@@ -205,16 +248,22 @@ function projectFacts(folder) {
   const webFramework = deps.some((d) => WEB_DEPS.includes(d));
   // another toolchain than Node (Cargo, Go, Maven...) is a service; so is a Node server framework, a desktop
   // shell (#141) and a `main` / `bin` entry that starts a Node http server (#141)
-  const otherToolchain = String(detectLanguage(folder) || '').split(',').some((l) => l && l !== 'js');
+  // #577 `other` (a plain site, no marker file) names no toolchain
+  const otherToolchain = String(detectLanguage(folder) || '').split(',').some((l) => l && l !== 'js' && l !== 'other');
   const server = otherToolchain || deps.some((d) => SERVER_DEPS.includes(d) || DESKTOP_DEPS.includes(d))
     || packages.some((p) => startsHttpServer(p.dir, p.json)) || ['server', 'api'].some((d) => isDir(path.join(folder, d)));
-  const ui = findUiFolders(folder);
-  const e2eCommand = detectE2eCommand(folder);
+  const found = findUiFolders(folder);
+  const suiteFound = detectE2eSuite(folder);
+  const e2eCommand = suiteFound?.command || null;
+  // #694: a subfolder's E2E suite tests that subfolder's pages: its UI folder comes with it
+  const e2eFolder = suiteFound && suiteFound.folder !== '.' ? suiteFound.folder : null;
+  const extraUi = e2eUiFolder(folder, e2eFolder, found);
+  const ui = extraUi ? [...found, extraUi].sort() : found;
   const e2eSuite = !!e2eCommand || E2E_CONFIGS.some((f) => exists(folder, f));
   const hasUi = webFramework || ui.length > 0;
   const noCode = !hasUi && !pkg && !server && !hasCode(folder);
   const kind = hasUi ? (server ? 'full-stack' : 'frontend') : noCode && isEmptyProject(folder) ? null : noCode ? 'docs' : 'backend';
-  return { node: !!pkg, webFramework, server, uiFolders: ui, e2eCommand, e2eSuite, stepsFolders: STEPS_FOLDERS.filter((f) => isDir(path.join(folder, f))), kind };
+  return { node: !!pkg, webFramework, server, uiFolders: ui, e2eCommand, ...(e2eFolder ? { e2eFolder } : {}), e2eSuite, stepsFolders: STEPS_FOLDERS.filter((f) => isDir(path.join(folder, f))), kind };
 }
 
 // #729: the mode the wizard picked for the project's workflows (variant local-* / remote-* / fork-*, #738), or null
@@ -288,22 +337,45 @@ function testCommandOf(folder, files = null) {
 }
 
 /**
- * #844 / #599 The project's kind of tests → { tests: unit+e2e | unit | none, testCommand, e2eCommand, files }: no test
- * command and no test file is no tests, never an invented unit style; `files` as testCommandOf's (the folder's own
- * when null, returned as read).
+ * #719 A test command is evidence of how to run tests. Test sources determine whether any exist.
  */
 function testsKindOf(folder, files = null) {
   const listed = files ?? folderFiles(folder);
   const e2eCommand = detectE2eCommand(folder);
   const testCommand = testCommandOf(folder, listed);
-  const none = !testCommand && !e2eCommand && !hasTestFiles(listed);
-  return { tests: e2eCommand ? 'unit+e2e' : none ? 'none' : 'unit', testCommand, e2eCommand, files: listed };
+  const paths = [listed].flat().flatMap((line) => line.split(/\r?\n/));
+  const entries = testCommand ? splitTestCommands(testCommand) || testCommand.split(' && ').map((command) => ({ command, folder: '.' })) : [];
+  const suites = entries.map(({ command, folder: rel }) => {
+    const script = packageScript(command, path.join(folder, rel)) || command;
+    const file = underFolder(rel, paths).find(testSourceMatcher(shellSegments(script)));
+    return { script, testFile: prefixed(rel, file), rel };
+  });
+  const testFile = suites.find((suite) => suite.testFile)?.testFile
+    || paths.find((file) => isTestSource(file) && (e2eCommand || !suites.some(({ rel }) => rel === '.' || file.startsWith(`${rel}/`))));
+  const passingWithoutTests = suites.filter(({ script, testFile }) =>
+    /^(?:exit\s+0|true)\s*$/.test(script) || (!testFile && /\s--passWithNoTests(?:\s|$|=true)/.test(script))).map(({ script }) => script);
+  return { tests: !testFile ? 'none' : e2eCommand ? 'unit+e2e' : 'unit', testCommand, e2eCommand, files: listed, passingWithoutTests, testFile };
+}
+
+/** Commands to offer during import, including an optional build. */
+function importCommandsOf(folder) {
+  if (!folder) return {};
+  const pkg = readJson(path.join(folder, 'package.json'));
+  const manager = packageManagerOf(folder, pkg) || 'npm';
+  return {
+    test_command: testCommandOf(folder) || '',
+    check_command: checkCommand(folder) || foundChecks(folder).checks.filter(({ tool }) => ['lint', 'typecheck'].includes(tool)).map(({ command }) => command).join(' && '),
+    build_command: typeof pkg?.scripts?.build === 'string' && pkg.scripts.build.trim() ? `${manager} run build` : '',
+  };
 }
 
 /** runDefaultsWith's E2E, screenshot and UI folder defaults; no UI (backend, docs) turns them off. */
 function uiDefaults({ folder, facts, suite, noUi, unitOnly }) {
+  const off = noUi || !suite || unitOnly;
   return {
-    ...e2eDefaults(suite, noUi || !suite || unitOnly),
+    ...e2eDefaults(suite, off),
+    // #694: the subfolder the E2E suite was found in (its command starts with `cd <folder> &&`); absent for the root's
+    ...(!off && facts.e2eFolder && suite === facts.e2eCommand ? { e2e_folder: facts.e2eFolder } : {}),
     ui_folders: noUi ? [] : facts.uiFolders,
     screenshots: noUi ? 'off' : 'changed',
     steps_folders: noUi ? [] : facts.stepsFolders,
@@ -363,9 +435,11 @@ function savedProfile(root, projectId) {
 
 module.exports = {
   detectE2eCommand,
+  detectE2eSuite,
   folderFiles,
   GIT_PROFILE,
   hasE2eSuites,
+  importCommandsOf,
   KINDS,
   OVERRIDABLE,
   ownE2eRunner,

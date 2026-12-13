@@ -123,13 +123,16 @@
     const openNote = entries.some((e) => e.kind === 'note' && e.state === 'open');
     const applied = entries.some((e) => e.state === 'done' && e.note?.answer !== 'left');
     const reason = locked || (openNote && why) || (applied && busy) || '';
+    const optional = entries.filter((e) => !important(e) && e.state === 'open');
+    const main = entries.filter((e) => !optional.includes(e));
     const count = left ? t('docs.answers_left', { count: left, total }) : t('docs.answers_all', { total });
     return `
       <div class="docs-answers" data-testid="docs-review-notes">
-        <div class="docs-answers-head"><h3>${t('docs.answers_title')}</h3><span class="docs-answers-left" data-testid="docs-answers-left">${esc(count)}</span></div>
+        <div class="docs-answers-head"><h3>${t(main.length ? 'docs.read_question' : 'docs.read_review')}</h3><span class="docs-answers-left" data-testid="docs-answers-left">${esc(count)}</span></div>
         <div class="docs-answers-bar" aria-hidden="true"><span style="width:${total ? Math.round((100 * (total - left)) / total) : 0}%"></span></div>
         ${reason ? `<p class="muted small docs-answers-why" data-testid="doc-note-apply-why">${esc(reason)}</p>` : ''}
-        <ul class="docs-answers-list">${ordered(entries).map(item).join('')}</ul>
+        <ul class="docs-answers-list">${ordered(main).map(item).join('')}</ul>
+        ${optional.length ? `<details class="docs-read-optional"><summary>${t('docs.read_suggestions')} (${optional.length})</summary><ul class="docs-answers-list">${optional.map(item).join('')}</ul></details>` : ''}
       </div>`; // i18n-ignore
   }
 

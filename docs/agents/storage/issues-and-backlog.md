@@ -25,6 +25,10 @@ owner actions write to the platform (Save to issue, create, close, epics: `packa
   `knownPullRequests`) so the screen and the Product Owner can show it. Each sync refreshes the
   copies of the items not started yet (`roadmap.refreshCopies`); an item
   with a run keeps the text its run used.
+- #640: a planned item's `fileMap` (`{ files, changes: [{ kind, from, to }], review }`, its expected files checked
+  against the base's committed tree) and the roadmap's `fileOrder` (`{ waits, changes, clashes }`) are stored in the
+  roadmap file by the dispatch (`packages/engine/service/roadmap-files.js`), only when they changed; an edit keeps the
+  stored `fileMap` (`fileMapField`). A running item's `changedFiles` and the view's `freeLane` are never stored.
 - The roadmap file also holds the **Live roadmap** switch (#164, `packages/engine/domains/roadmap/live-roadmap.js`): `live`
   (true/false), `liveSince` and `liveBy` (when and who turned it on), `liveRefill` (the last refill:
   `status` refilling | added | empty | budget | failed | off, `at`, `added`, `costUsd`, `message`)

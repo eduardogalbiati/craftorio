@@ -27,6 +27,7 @@ const {
   OBJECT,
   orNone,
   PROJECT_ID,
+  RESUMED_OR_ASKED,
   RUN_ID,
   shape,
   STARTED,
@@ -277,15 +278,17 @@ module.exports = (ctx) => [
   // confirmGate: the decided gate the owner approves again in the dialog (#112)
   // images: pictures pasted into the instruction (#130), given to the first resumed agent step
   // inputs: the inputs that change for the new run, over the ones the run recorded (#799)
+  // #691 confirmed: a run another run resumed already, or whose change already landed, answers the question
+  // { confirm, title, landed, runId } and starts nothing until the owner confirms it
   {
     channel: 'runs:resume',
     method: 'resumeRun',
-    params: ['runId', 'step', 'instruction', 'mock', 'confirmGate', 'images', 'inputs'],
+    params: ['runId', 'step', 'instruction', 'mock', 'confirmGate', 'images', 'inputs', 'confirmed'],
     schema: {
-      params: args({ runId: RUN_ID, step: nullable(STEP_ID), instruction: nullable(STRING), mock: FLAG, confirmGate: ANY, images: nullable(IMAGES), inputs: nullable(OBJECT) }, ['runId']),
-      result: STARTED,
+      params: args({ runId: RUN_ID, step: nullable(STEP_ID), instruction: nullable(STRING), mock: FLAG, confirmGate: ANY, images: nullable(IMAGES), inputs: nullable(OBJECT), confirmed: FLAG }, ['runId']),
+      result: RESUMED_OR_ASKED,
     },
-    fn: (opts) => ctx.resumeRun(opts),
+    fn: (opts) => ctx.resumeRun({ ...opts, confirmed: opts.confirmed === true, ask: true }),
   },
   {
     channel: 'runs:resumeOptions',

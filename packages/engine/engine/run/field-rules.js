@@ -227,6 +227,8 @@
     text('branch', ['record_docs', 'record_release', 'release_notes', 'release_version']),
     // #224: the merged issues' real titles, "#n Title" lines (release.yaml's issue_titles input)
     text('titles', ['release_notes']),
+    // #685: the notes the owner saved on the Releases screen (release.yaml's release_notes input), written instead of the draft
+    text('owner_notes', ['release_notes']),
     // `type: record_docs` (#702): the work item whose docs record the Code & Build run (default inputs.item)
     text('item', ['record_docs', 'record_release']),
     // sdlc-test's own record: the Test stage's status (in review | passed | failed) and its summary

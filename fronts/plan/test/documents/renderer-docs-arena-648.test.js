@@ -37,49 +37,18 @@ function openingTag(app, id) {
   return html.slice(start, html.indexOf('>', at) + 1);
 }
 
-test('#648 the New item panel\'s "Several writers" option can be turned on (no longer disabled)', async () => {
-  const app = await docsApp();
-  const tag = openingTag(app, 'docs-new-writers');
-  assert.notEqual(tag, '', 'no docs-new-writers control');
-  assert.equal(/\sdisabled(\s|=|\/|>)/.test(tag), false, `the option is still disabled: ${tag}`);
+test('#648 a new Intent starts with a single writer', async () => {
+  assert.equal(openingTag(await docsApp(), 'docs-new-writers'), '');
 });
-
-// ---- "Several writers" (#319: a toggle in the New item composer, three writers) and the run's `writers` input ----
-
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null)); // a page object as a plain one
-const writersOn = (app) => app.el('#docs-new-writers').getAttribute('aria-pressed') === 'true';
-
-// #319 the New item composer: the idea typed (the title is suggested from it), "Several writers" toggled, then
-// its start button (the helper of renderer-base-started-toast-805.test.js)
-async function startNewItem(app, idea, { writers = false } = {}) {
+async function startNewItem(app, idea) {
   const box = app.el('#docs-new-idea');
   box.value = idea;
   box.dataset.testid = 'docs-new-idea';
   for (const fn of app.el('#docs-new-item').listeners.input || []) await fn({ type: 'input', target: box });
-  if (writers) await app.click('#docs-new-writers', { within: ['#docs-new-item'] });
   await app.click('#docs-new-start', { dataset: { testid: 'docs-new-start' }, within: ['#docs-new-item'] });
   await app.settle(20);
 }
-
-test('#648 "Several writers" is off by default and the toggle turns it on and off again', async () => {
-  const app = await docsApp();
-  assert.equal(writersOn(app), false);
-  await app.click('#docs-new-writers', { within: ['#docs-new-item'] });
-  assert.equal(writersOn(app), true);
-  await app.click('#docs-new-writers', { within: ['#docs-new-item'] });
-  assert.equal(writersOn(app), false);
-});
-
-test('#648 a new item with "Several writers" on starts write-doc with three writers as its writers input', async () => {
-  const app = await docsApp();
-  await startNewItem(app, 'Export runs as CSV', { writers: true });
-  const starts = app.callsTo('startRun');
-  assert.equal(starts.length, 1);
-  assert.equal(starts[0][0].file, 'write-doc.yaml');
-  // #182: a new item's folder starts with its creation date (YYYY-MM-DD-<name>)
-  assert.match(starts[0][0].inputs.item, /^\d{4}-\d{2}-\d{2}-export-runs-as-csv$/);
-  assert.equal(starts[0][0].inputs.writers, '3');
-});
 
 test('#648 a new item with "Several writers" off sends no writers input (the workflow\'s one writer)', async () => {
   const app = await docsApp();
@@ -127,14 +96,14 @@ test('#648 kept work, the owner keeps it: no new run, no editor, writeDocForCard
   assert.equal(app.callsTo('readDoc').length, 0, 'no editor opened');
 });
 
-test('#648 kept work on a new item: from scratch keeps "Several writers" in the confirmed run', async () => {
+test('#648 kept work on a new item: from scratch keeps the interview in the confirmed run', async () => {
   const app = await docsApp({ answers: [KEPT, { runId: 'r11' }] });
   app.run("window.keptWorkDialog = async () => 'scratch';");
-  await startNewItem(app, 'Export runs as CSV', { writers: true });
+  await startNewItem(app, 'Export runs as CSV');
   const starts = app.callsTo('startRun').map(([req]) => plain(req));
   assert.equal(starts.length, 2);
   assert.equal(starts[1].confirmed, true);
-  assert.equal(starts[1].inputs.writers, '3');
+  assert.equal(starts[1].inputs.interview, true);
 });
 
 // ---- Enrich on a Backlog issue (views/backlog/backlog.js enrichIssue → writeDocForCard) ---------------

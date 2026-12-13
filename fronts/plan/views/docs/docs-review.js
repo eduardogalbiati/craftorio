@@ -142,7 +142,57 @@
       </div>`; // i18n-ignore
   }
 
+  // Show only the section actually identified by the review. A stale or ambiguous
+  // quote is displayed separately, never painted over unrelated document text.
+  function passageHtml(markdown, quote, diff) {
+    const text = diff.textDiff('', markdown).after.map((p) => p.text).join('');
+    const needle = flat(quote);
+    if (!needle) return esc(text);
+    const pattern = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ +/g, '\\s+');
+    const matches = [...text.matchAll(new RegExp(pattern, 'g'))];
+    if (matches.length !== 1) return esc(text) + '<blockquote><small>' + esc(t('docs.review_unmatched')) + '</small><br>' + esc(quote) + '</blockquote>'; // i18n-ignore
+    const { index, 0: match } = matches[0];
+    return esc(text.slice(0, index)) + '<mark>' + esc(match) + '</mark>' + esc(text.slice(index + match.length)); // i18n-ignore
+  }
+
+  function comparisonHtml(before, after, mode, diff) {
+    const parts = diff.textDiff(before, after);
+    const names = { before: 'docs.change_before', after: 'docs.change_after', compare: 'docs.review_compare' };
+    const tabs = Object.entries(names).map(([key, label]) => '<button type="button" data-docs-read="version-' + key + '" aria-pressed="' + (key === mode) + '">' + esc(t(label)) + '</button>').join(''); // i18n-ignore
+    const side = (key) => '<div class="docs-review-version ' + key + '">' // i18n-ignore
+      + (mode === 'compare' ? '<b>' + esc(t(names[key])) + '</b>' : '') // i18n-ignore
+      + parts[key].map((p) => p.changed ? '<mark>' + esc(p.text) + '</mark>' : esc(p.text)).join('') + '</div>'; // i18n-ignore
+    return '<div class="docs-review-tabs" role="group" aria-label="' + esc(t('docs.review_since_read')) + '">' + tabs + '</div>' // i18n-ignore
+      + (mode === 'compare' ? side('before') + side('after') : side(mode));
+  }
+
+  function noteLabel(e) {
+    if (e.state === 'done') return 'docs.review_resolved_label';
+    if (e.state !== 'open') return 'docs.section_adjusting';
+    return e.note.severity === 'major' ? 'docs.review_required_label' : 'docs.review_optional_label';
+  }
+
+  function noteLink(e, selected, grouped) {
+    const required = e.state === 'open' && e.note.severity === 'major';
+    const mark = e.state === 'done' ? '✓' : e.state !== 'open' ? '…' : required ? '!' : '◇';
+    return '<button type="button" class="docs-review-point" data-required="' + required + '" data-docs-read="point-' + e.index // i18n-ignore
+      + '" aria-current="' + selected + '" title="' + esc(e.note.text) + '"><span aria-hidden="true">' + mark // i18n-ignore
+      + '</span>' + (grouped ? '' : esc(e.place.title) + ' · ') + esc(t(noteLabel(e))) + '</button>'; // i18n-ignore
+  }
+
+  function composeHtml(note, busy, session) {
+    const reason = !session ? t('docs.review_unavailable_send') : busy ? t('docs.review_busy') : '';
+    return '<p>' + esc(t('docs.review_speech')) + '</p>' // i18n-ignore
+      + '<label for="docs-review-request">' + esc(t('docs.review_proposal')) + '<small>' + esc(t('docs.review_editable')) + '</small></label>' // i18n-ignore
+      + '<textarea id="docs-review-request" rows="5"></textarea><div class="docs-review-buttons">' // i18n-ignore
+      + '<button class="btn ghost" type="button" data-docs-read="review-keep">' + esc(t('docs.review_keep_text')) + '</button>' // i18n-ignore
+      + '<button class="btn primary" type="button" data-docs-read="review-send"' + (reason ? ' disabled aria-describedby="docs-review-send-hint" title="' + esc(reason) + '"' : '') + '>' + esc(t('docs.review_send_request')) + ' ↑</button></div>' // i18n-ignore
+      + '<p class="muted small" id="docs-review-send-hint" role="status"' + (reason ? '' : ' hidden') + '>' + esc(reason) + '</p>' // i18n-ignore
+      + '<small>' + esc(t(note.severity === 'major' ? 'docs.review_required_help' : 'docs.review_optional_help')) + '</small>'; // i18n-ignore
+  }
+
   const api = {
+    passageHtml, comparisonHtml, noteLabel, noteLink, composeHtml,
     GENERAL,
     counts,
     flat,

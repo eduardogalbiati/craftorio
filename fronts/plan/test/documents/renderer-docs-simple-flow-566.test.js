@@ -1,3 +1,4 @@
+const { readSections } = require('./reading-steps.js');
 // #566 the Documents screen as one simple flow (fronts/plan/views/docs/docs.js, docs-primary.js, docs-review.js,
 // docs-signoff.js; proposal craftorio-docs assets/issues/documents-simple-flow/proposta.md and its mockup.html):
 // - one main button per state, the same for the Intention, the Spec and the Plan: none while the writer writes or the
@@ -236,7 +237,7 @@ test('#566 each note answers with Apply or "Leave as it is", never Discard', asy
 for (const [doc, label] of [
   ['intent', 'Approve the intention and write the spec'],
   ['spec', 'Approve the spec and write the plan'],
-  ['plan', 'Approve the plan and create 4 issues'],
+  ['plan', 'Approve the plan'], // #746 approving the plan only saves it (its issues are created after, from the preview)
 ]) {
   test(`#566 a reviewed ${doc} with nothing to resolve has the one main button "${label}"`, async () => {
     const app = await editorApp({ doc });
@@ -295,7 +296,7 @@ async function approveThenEnd(app, status) {
   stubConfirm(app, true);
   const [main] = buttons(app).filter((b) => b.primary);
   assert.equal(main?.text, 'Approve the intention and write the spec');
-  await clickButton(app, main);
+  await readSections(app); await require('./reading-steps.js').pressReading(app, 'approve');
   await endRun(app, status);
 }
 const listReads = (app) => app.apiCalls.filter(([n]) => n === 'listDocItems').length;
@@ -334,7 +335,7 @@ for (const [status, how] of [['failed', 'the merge was blocked and stopped as fa
     stubConfirm(app, true);
     const [main] = buttons(app).filter((b) => b.primary);
     assert.equal(main?.text, 'Approve the intention and write the spec');
-    await clickButton(app, main);
+    await readSections(app); await require('./reading-steps.js').pressReading(app, 'approve');
     const readsBefore = listReads(app);
     await endRun(app, status);
     assert.equal(startedRuns(app), 0);
@@ -409,10 +410,10 @@ test('#566 the steps on top are exactly Intention · Spec · Plan · Roadmap, ea
   assert.deepEqual(steps.map((s) => s.state.length > 0), [true, true, true, true]);
 });
 
-test('#566 in pt-BR the steps on top are Intenção · Spec · Plano · Roadmap, no Construção, Entregue or Manter', async () => {
+test('#566 in pt-BR the steps on top are Intent · Spec · Plan · Roadmap, no Construção, Entregue or Manter', async () => {
   const app = await editorApp({ doc: 'spec', lang: 'pt-BR' });
   await open(app, 'spec');
-  assert.deepEqual(stepsOf(app).map((s) => s.name), ['Intenção', 'Spec', 'Plano', 'Roadmap']);
+  assert.deepEqual(stepsOf(app).map((s) => s.name), ['Intent', 'Spec', 'Plan', 'Roadmap']);
 });
 
 test('#566 a click on an approved step only shows its document: nothing is approved, written or answered', async () => {

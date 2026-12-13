@@ -3,7 +3,8 @@
 // Merge (packages/engine/domains/run/run-pr.js re-exports these) and the PR monitor (packages/engine/engine/run/
 // pr-auto-merge.js, which may not require the domains):
 // - mergeBlockers(card): the codes of what blocks the merge, in order (draft, ci_failed, ci_running, ci_manual,
-//   changes_requested, approvals_missing, conflict; protection: open with none of them, a branch rule blocks it;
+//   changes_requested, approvals_missing, conflict; computing (#692: GitHub is still computing the mergeability,
+//   never a protection); protection: open with none of them, a branch rule blocks it;
 //   unknown). Unanswered comments do not block by themselves: the platform's state says when a rule makes them block;
 // - BLOCKER_WORDS[code](card): each code in the engine's English words, with its details (failed jobs, reviewers);
 // - autoMergeDecision(card, { enabled, require_review_score, reviewScore, nativeAutoMerge, pending }) → { action,
@@ -12,6 +13,8 @@
 //   'wait' (any other blocker, or the review score below the bar / not there yet), 'merge'. Never a bypass: a
 //   branch rule or a missing approval waits like a running CI. The review score is the run's
 //   `ctx.vars.review_score`, written by Craftorio's own PR review (#421; until it runs, a minimum keeps waiting).
+// - conflictToResolve(card): #667 a conflict with the base on a PR/MR otherwise ready (checks green or running): the
+//   run brings the base in by itself (packages/engine/engine/run/pr-conflict.js).
 
 (function (root) {
   'use strict';
@@ -25,6 +28,7 @@
     changes_requested: ({ review }) => `changes requested${review?.by?.length ? ` by ${review.by.join(', ')}` : ''}`,
     approvals_missing: () => 'approvals missing',
     conflict: () => 'conflict with the base',
+    computing: () => 'GitHub is still computing whether it can merge',
     protection: () => 'a branch protection rule',
     unknown: (card) => card.detail || 'an unknown state',
   };
@@ -40,6 +44,8 @@
     if (review.status === 'changes_requested') b.push('changes_requested');
     if (review.status === 'required') b.push('approvals_missing');
     if (conflicts.status === 'base' || card?.state === 'conflict') b.push('conflict');
+    // #692: an open PR whose mergeability is still being computed waits for it; it is no protection (no bypass)
+    if (card?.mergeability === 'computing' && card?.state !== 'ready') b.push('computing');
     if (!b.length && card?.state !== 'ready') b.push(card?.state === 'open' ? 'protection' : 'unknown');
     return [...new Set(b)];
   }
@@ -64,9 +70,16 @@
     return { action: 'merge' };
   }
 
+  /** @param {any} card @returns {boolean} */
+  function conflictToResolve(card) {
+    const codes = mergeBlockers(card);
+    return codes.includes('conflict') && !codes.includes('ci_failed') && card?.state !== 'merged' && card?.state !== 'closed';
+  }
+
   const api = {
     BLOCKER_WORDS,
     autoMergeDecision,
+    conflictToResolve,
     mergeBlockers,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -95,7 +95,9 @@
 //                      simulated, "Pausing after stage 2" with Cancel pause; --click "[data-rm=pause]"
 //                      opens the Pause menu) | parked (#395: the item waiting at the developer's gate
 //                      parked, "Parked at Developer check" and the bar's "1 parked at a gate") |
-//                      memory (#128: running, the next start held for memory, "Waiting for memory: …")
+//                      memory (#128: running, the next start held for memory, "Waiting for memory: …") |
+//                      files (#698: an item whose issue names no file, "No files named", and one with the
+//                      files the Product Owner named)
 //   --project <p>      backlog / roadmap: the demo project as gitlab | self-hosted | rust-backend (#735,
 //                      #745; scripts/screenshot/demo-project.js), e.g. its run dialog: --click ".bl-check"
 //                      --click "#btn-bl-assign" --fill "#assign-workflow=feature.yaml"

@@ -24,7 +24,7 @@ async function asked(t, mode) {
   return Object.keys(recs).filter((id) => recs[id].asked);
 }
 
-const QUESTIONS = ['ai_merge', 'changes', 'delivery', 'test_environment', 'when_release'];
+const QUESTIONS = ['ai_merge', 'ask_first', 'changes', 'delivery', 'test_environment', 'when_release'];
 for (const mode of QUESTIONS) {
   test(`--view onboarding --mode ${mode}: its repository is asked that question`, async (t) => {
     assert.equal((await asked(t, mode)).includes(mode), true);
@@ -33,8 +33,10 @@ for (const mode of QUESTIONS) {
 
 test('the import\'s screens are modes of the view', () => {
   const { IMPORT_STEPS } = require('@craftorio/shared/onboarding-model');
-  // source is asked only of a folder with an address of its own
-  assert.deepEqual(IMPORT_STEPS.filter((step) => step !== 'source' && !view.modes.includes(step)), []);
+  // source is asked only of a folder with an address of its own; push only with a remote server's address (a file://
+  // import has none)
+  const unreachable = ['push', 'source'];
+  assert.deepEqual(IMPORT_STEPS.filter((step) => !unreachable.includes(step) && !view.modes.includes(step)), []);
 });
 
 test('the onboarding views drive controls the app has, none of the dialog before the import', () => {

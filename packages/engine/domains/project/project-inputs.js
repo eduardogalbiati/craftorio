@@ -1,12 +1,13 @@
 // What the app knows about a project for a workflow's inputs (#116), so the input forms (the
 // renderer's workflow-inputs.js) can prefill them: the languages, detected from the project's
 // files (go.mod → go, pom.xml / build.gradle → java, *.csproj / *.sln → csharp, Cargo.toml → rust,
-// pyproject.toml / requirements.txt / setup.py → python, package.json → js). Every language found,
+// pyproject.toml / requirements.txt / setup.py → python, composer.json → php, Gemfile → ruby, package.json → js;
+// #577 files none of them names → other). Every language found,
 // main one first, in that order (so a tooling package.json does not hide the real language), as
 // one comma-separated value ("rust,js", #340: the `language` input takes several; #575: with none at the root,
 // the subfolders' one level down, as the test commands are found); and its local
 // branches with the default one (origin's HEAD, else main / master, else the checked-out branch)
-// for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust]`).
+// for `base_branch`. Values are the workflows' enum values (`language: [js, python, go, java, csharp, rust, php, ruby, other]`).
 // #579 the one answer to "which branch does this project work on" and "which platform is it on":
 // - projectBaseBranch(project) / projectBaseBranchNow(project, git) (synchronous, with a sync git runner): the
 //   saved setting (`project.runDefaults.base_branch`, the project page's Base branch), else the repository's
@@ -21,6 +22,7 @@ const path = require('path');
 const { execGit } = require('../workspace/workspace');
 const { platformOfRepoUrl, projectPlatform } = require('@craftorio/shared/platforms');
 const { projectSubfolders } = require('./npm-workspaces');
+const { isDocFile } = require('../../engine/e2e-wide');
 
 const LANGUAGES = [
   ['go', (names) => names.includes('go.mod')],
@@ -28,11 +30,15 @@ const LANGUAGES = [
   ['csharp', (names) => names.some((n) => /\.(csproj|sln)$/i.test(n))],
   ['rust', (names) => names.includes('Cargo.toml')],
   ['python', (names) => names.some((n) => ['pyproject.toml', 'requirements.txt', 'setup.py', 'Pipfile'].includes(n))],
-  ['js', (names) => names.includes('package.json')],
+  // #577 before js: a PHP or Ruby project's package.json only builds its front assets ("php,js")
+  ['php', (names) => names.includes('composer.json')],
+  ['ruby', (names) => names.includes('Gemfile')],
+  ['js', (names) => names.some((n) => n === 'package.json' || /\.(?:[cm]?[jt]sx?|vue|svelte)$/i.test(n))],
 ];
 
 /**
- * The project's languages from the files at its root, main one first ("go,js"; null when none says).
+ * The project's languages from the files at its root, main one first ("go,js"). #577 a folder with files
+ * no marker or source names is `other`, the general skills; null for a folder with only documents/dotfiles.
  * @param {string} folder
  * @returns {string | null}
  */
@@ -42,7 +48,25 @@ function detectLanguage(folder) {
   const found = LANGUAGES.filter(([, has]) => has(names));
   // #575: nothing at the root: the subfolders one level down (Go in backend/, React in web/ → "go,js")
   const below = found.length ? [] : projectSubfolders(folder).flatMap((sub) => { try { return fs.readdirSync(path.join(folder, sub)); } catch { return []; } });
-  return (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',') || null;
+  const langs = (found.length ? found : LANGUAGES.filter(([, has]) => has(below))).map(([lang]) => lang).join(',');
+  return langs || (names.some((n) => !n.startsWith('.') && !isDocFile(n)) ? 'other' : null);
+}
+
+/** The import's display facts, beside the workflow's language IDs (TypeScript uses the JS skills). */
+function languageDetails(folder, files) {
+  const paths = [files].flat().filter(Boolean).flatMap((line) => line.split(/\r?\n/));
+  const packages = ['.', ...projectSubfolders(folder)].map((dir) => {
+    try { return JSON.parse(fs.readFileSync(path.join(folder, dir, 'package.json'), 'utf8')); } catch { return null; }
+  });
+  const deps = new Set(packages.flatMap((pkg) => Object.keys({ ...pkg?.dependencies, ...pkg?.devDependencies, ...pkg?.peerDependencies })));
+  const typeScript = deps.has('typescript') || paths.some((file) => /(?:^|\/)tsconfig(?:\.[^/]+)?\.json$|\.[cm]?tsx?$/i.test(file));
+  const staticSite = paths.some((file) => /\.html?$/i.test(file)) && !packages.some(Boolean);
+  const detected = detectLanguage(folder);
+  const languages = (detected === 'other' && (typeScript || staticSite) ? '' : detected || '').split(',').filter(Boolean);
+  if ((typeScript || staticSite) && !languages.includes('js')) languages.push('js');
+  if (typeScript) languages.splice(languages.indexOf('js') + 1, 0, 'ts');
+  const framework = deps.has('next') ? 'Next.js (React)' : deps.has('react') ? 'React' : null;
+  return { languages: languages.join(','), framework, staticSite };
 }
 
 const BRANCHES_ARGS = ['for-each-ref', '--format=%(refname:short)', 'refs/heads'];
@@ -137,6 +161,7 @@ async function inputHints(folder) {
 module.exports = {
   detectLanguage,
   inputHints,
+  languageDetails,
   listBranches,
   noBaseBranch,
   projectBaseBranch,

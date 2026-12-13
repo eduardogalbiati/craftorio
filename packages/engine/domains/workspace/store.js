@@ -378,11 +378,15 @@ function openStore(ws) {
       const upd = db.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL');
       return transaction(() => ids.reduce((n, id) => n + Number(upd.run(at, +id).changes), 0));
     },
-    /** Deletes the notifications older than `days` days (0 or less: keeps everything). */
+    /**
+     * Deletes the notifications older than `days` days (0 or less: keeps everything). #600: an unread notice whose
+     * target has `keepUntilSeen` (the deep analysis's) stays whatever its age, until it is read.
+     */
     pruneNotifications(days) {
       if (!(+days > 0)) return 0;
       const before = new Date(Date.now() - +days * 86400000).toISOString();
-      return Number(db.prepare('DELETE FROM notifications WHERE created_at < ?').run(before).changes);
+      return Number(db.prepare(`DELETE FROM notifications WHERE created_at < ?
+          AND NOT (read_at IS NULL AND COALESCE(json_extract(target, '$.keepUntilSeen'), 0) = 1)`).run(before).changes);
     },
 
     refs: 1,

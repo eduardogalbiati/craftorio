@@ -159,14 +159,22 @@
     retargetHint: ({ host, repo, number, base }) => `gh api --method PATCH${host ? github.apiHostArgs({ host }).map((a) => ` ${a}`).join('') : ''} repos/${repo || '<owner>/<repo>'}/pulls/${number || '<its PR number>'} -f base=${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
-    cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `${host}/${path}`),
-    apiHostArgs: ({ host }) => (host === OWN_HOST ? [] : ['--hostname', host]),
+    cliTarget: ({ host, path }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? path : `${host}/${path}`),
+    apiHostArgs: ({ host }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? [] : ['--hostname', host]),
+
+    deploymentCommand: ({ host, path }, page) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/deployments?per_page=100&page=${page}`]),
+    deploymentStatusesCommand: ({ host, path }, id) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/deployments/${id}/statuses?per_page=100`]),
+    deploymentCommitsCommand: ({ host, path }, branch, count) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/commits?sha=${encodeURIComponent(branch)}&per_page=${count}`]),
+    deploymentPullsCommand: ({ host, path }) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/pulls?state=all&per_page=5`]),
+    deploymentCommentsCommand: ({ host, path }, number) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/issues/${number}/comments?per_page=100`]),
+    deploymentChecksCommands: ({ host, path }, ref) => ['check-runs', 'status'].map((route) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/commits/${encodeURIComponent(ref)}/${route}`])),
     issuesUrl: ({ host, path }) => `https://${host}/${path}/issues/`,
     issueUrl: (base, number) => `${base}/issues/${number}`,
     // #845: where the repository's Issues are turned on again
     settingsUrl: ({ host, path }) => `https://${host}/${path}/settings`,
     // a file of the default branch (#486): the contents API (JSON, base64 content), else a public raw read
     fileCommand: ({ host, path }, file) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/contents/${file}`]),
+    deploymentsCommand: (repo, limit) => cmd(['api', ...github.apiHostArgs(repo, { explicitHost: true }), `repos/${repo.path}/deployments?per_page=${limit}`]),
     rawFileUrl: ({ path }, file) => `https://raw.githubusercontent.com/${path}/HEAD/${file}`,
     // #274: the repository's releases (`gh api`, read a page at a time by packages/engine/domains/releases/release-import.js)
     // and one of them as { tag, name, date, notes, prerelease, draft, url }
@@ -299,6 +307,14 @@
     // #229 #397: a failed job's log (its failed steps, plain text; ids: checkRunOf's) and the re-run of a run's
     // failed jobs; t: the PR's target
     jobLogCommand: (t, ids) => cmd(['run', 'view', String(ids.run), '--job', String(ids.job), '--log-failed', '--repo', `${t.host}/${t.repo}`]),
+    // #639: the other ways to a failed job's error when that log comes back empty (engine/check-logs.js readFailedJob):
+    // the job's whole log through the REST API (plain text), its check run's annotations (an Actions job id is its
+    // check run's id), the run's artifacts ({ artifacts: [{ name, size_in_bytes, expired }] }) and one of them
+    // downloaded into `dir` (gh unzips it). Each reads the PR's own run and job only (ids: checkRunOf's).
+    jobLogApiCommand: (t, ids) => cmd(['api', `repos/${t.repo}/actions/jobs/${Number(ids.job)}/logs`, ...github.apiHostArgs({ host: t.host })]),
+    jobAnnotationsCommand: (t, ids) => cmd(['api', `repos/${t.repo}/check-runs/${Number(ids.job)}/annotations?per_page=100`, ...github.apiHostArgs({ host: t.host })]),
+    runArtifactsCommand: (t, ids) => cmd(['api', `repos/${t.repo}/actions/runs/${Number(ids.run)}/artifacts?per_page=100`, ...github.apiHostArgs({ host: t.host })]),
+    artifactDownloadCommand: (t, ids, name, dir) => cmd(['run', 'download', String(Number(ids.run)), '--name', String(name), '--dir', dir, '--repo', `${t.host}/${t.repo}`]),
     runRerunCommand: (t, runId) => cmd(['run', 'rerun', String(runId), '--failed', '--repo', `${t.host}/${t.repo}`]),
     // #812: the open PRs of a repository (the PRs screen), each with what its card shows
     // #225: state open (the default) | merged | closed (without the merged ones: is:unmerged) | all; search: gh's
@@ -384,7 +400,7 @@
     // ---- the push permission and the owner's fork (#738, the onboarding's Fork + PR)
     // a repository is named owner/repo (no subgroups)
     subgroups: false,
-    repoInfoCommand: (path) => cmd(['api', `repos/${path}`]),
+    repoInfoCommand: (path, host = OWN_HOST) => cmd(['api', `repos/${path}`, ...github.apiHostArgs({ host })]),
     // `gh api repos/<path>` → permissions.push (true / false), undefined when the answer has none
     parsePush: (info) => info?.permissions?.push,
     // #158: `gh api repos/<path>` → its visibility as GitHub writes it (index.js knownVisibility keeps the known ones),
@@ -397,13 +413,14 @@
     parseMergeRights: (info) => ({ canMerge: info?.permissions?.push !== false, canBypass: info?.permissions?.admin === true }),
     // #422: the repository has GitHub's own auto-merge turned on (Settings › Allow auto-merge)
     parseAutoMergeAllowed: (info) => info?.allow_auto_merge === true,
-    userCommand: () => cmd(['api', 'user']),
+    userCommand: (host = OWN_HOST) => cmd(['api', 'user', ...github.apiHostArgs({ host })]),
     parseUser: (info) => info?.login,
+    forkParentPath: (info) => info?.fork ? info.parent?.full_name : null,
     // the repository info is a fork of the repository `name` (owner/repo)
-    isForkOf: (info, name) => !!info?.fork && info.parent?.full_name === name,
-    repoWebUrl: (info) => info?.html_url || (info?.full_name ? `https://${OWN_HOST}/${info.full_name}` : null),
+    isForkOf: (info, name) => github.forkParentPath(info) === name,
+    repoWebUrl: (info, host = OWN_HOST) => info?.html_url || (info?.full_name ? `https://${host}/${info.full_name}` : null),
     // `gh repo fork` never sets remotes here (--clone=false); its output ends with the fork's URL
-    forkCommand: (name) => cmd(['repo', 'fork', name, '--clone=false']),
+    forkCommand: (name, host = OWN_HOST) => cmd(['repo', 'fork', github.cliTarget({ host, path: name }), '--clone=false']),
     parseForkUrl: (out) => (String(out || '').match(/https:\/\/\S+/g) || []).slice(-1)[0] || null,
 
     // ---- git's push access (#79, workspace.js pushableUrl / checkPushAccess): the command that makes git push

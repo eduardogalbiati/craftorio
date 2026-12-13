@@ -30,6 +30,7 @@ steps:
       2. Write the clean commits, oldest first: one per task of the issue (one for the whole issue when it is small).
          Each message follows the project's commit convention: `type(area): subject (#n)` in the repository's content
          language, a short body (why), then the footers the commits had (`Closes #n`, `Co-Authored-By`). Never "wip".
+         {# #703: history-clean.js refuses a longer subject (commitlint's header-max-length, else 50) #}Each subject line has at most {{ commit_subject_max() }} characters, the `(#n)` included.
          Each entry's `through` is the hash of the last original commit it covers (the last entry covers the rest).
       Change nothing yourself: no commit, no rebase, no edit. The orchestrator squashes the branch into your commits
       after your answer and checks the tree stays byte-identical. Answer status: ready with the commits; status: blocked

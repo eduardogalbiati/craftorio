@@ -47,6 +47,8 @@
 // #427: an optional `pr_footer`: the Craftorio footer of the PRs/MRs a run opens (fragments/pr-pipeline.yaml). On by
 // default; `false` or `{ enabled: false }` turns it off, `{ text }` adds the project's own line to it. Normalised by
 // parsePrFooter, never an error.
+// #667: an optional `resolve_conflicts: false`: the run's PR monitor no longer brings the base into its own PR/MR when
+// it falls into a conflict (engine/run/pr-conflict.js). On by default; only `false` turns it off, never an error.
 // #420: an optional `language: <BCP-47>` (en, pt-BR): the language Craftorio writes into the repository in
 // (issues, PR/MR titles and bodies, commit messages, branch names, the documents' source file), whatever the
 // person's interface language. Absent: null, the person's choice as before; not a language tag (any case), or a
@@ -158,11 +160,33 @@ function requiresProblem(appVersion, range) {
 
 // #791: the kinds a manifest may map (packages/shared/default-workflow.js KIND_ENTRIES; #278: one per issue type)
 const { KIND_ENTRIES, label } = require('@craftorio/shared/default-workflow');
+const { PROFILE } = require('@craftorio/shared/onboarding-model');
 const CLOSE_ISSUES_AT = ['merge', 'release'];
-const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null });
+const EMPTY = () => ({ version: null, requires: null, workflows: [], default: null, kinds: {}, docs: null, errors: [], preferenceErrors: [], products: [], productErrors: [], triggers: [], triggerErrors: [], refusedTriggers: [], auto_merge: parseAutoMerge(null), pr_review: parsePrReview(null), pr_footer: parsePrFooter(null), pr_evidence: null, language: null, resolve_conflicts: true });
 
 // #422: the merge methods of auto_merge (the first is the default)
 const AUTO_MERGE_METHODS = ['squash', 'merge', 'rebase'];
+const MODES = PROFILE.mode;
+
+/** Validate an explicit import preference before applying the default used by callers of parseAutoMerge. */
+function validateAutoMerge(value, errors) {
+  if (value == null) return false;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    errors.push(`${MANIFEST_FILE}: auto_merge must be a mapping with enabled: true or false and optional method: ${AUTO_MERGE_METHODS.join(', ')}.`);
+    return false;
+  }
+  const before = errors.length;
+  if (value.enabled !== undefined && typeof value.enabled !== 'boolean') errors.push(`${MANIFEST_FILE}: auto_merge.enabled must be true or false.`);
+  if (value.method !== undefined && !AUTO_MERGE_METHODS.includes(value.method)) errors.push(`${MANIFEST_FILE}: auto_merge.method must be one of ${AUTO_MERGE_METHODS.join(', ')}.`);
+  return errors.length === before && typeof value.enabled === 'boolean';
+}
+
+function importPreferences(doc, errors) {
+  const autoMergeDeclared = validateAutoMerge(doc.auto_merge, errors);
+  const mode = MODES.includes(doc.mode) ? doc.mode : null;
+  if (doc.mode != null && !mode) errors.push(`${MANIFEST_FILE}: mode must be one of ${MODES.join(', ')}.`);
+  return { ...(mode ? { mode } : {}), ...(autoMergeDeclared ? { autoMergeDeclared } : {}) };
+}
 /**
  * #422: an auto_merge value (the manifest's or the Project Settings') → { enabled, method, require_review_score? }:
  * off unless `enabled: true`, an unknown method a squash, a score only when it is a number. Never an error.
@@ -271,26 +295,29 @@ function cleanDocsFolder(v) {
   return parts.some((p) => !p || p === '.' || p === '..' || p.toLowerCase() === '.git') ? null : folder;
 }
 
-// #308: the optional `docs: { repo?, folder? }`, where the project's documents live -> { repo, folder } or null
-// (absent, or refused with an error naming docs)
+// #308: the optional `docs: { repo?, folder?, push? }`, where the project's documents live -> { repo, folder, push }
+// or null (absent, or refused with an error naming docs). #652 `push: true`: the team's rule, every act of the
+// Documents screen published at once for everybody (a person can still turn it off on their computer).
 function parseDocs(doc, errors) {
   const d = doc.docs;
   if (d == null) return null;
-  const shape = `${MANIFEST_FILE}: docs is { repo?: <owner>/<name> or a git URL, folder: <folder of that repository> }`;
+  const shape = `${MANIFEST_FILE}: docs is { repo?: <owner>/<name> or a git URL, folder: <folder of that repository>, push?: true | false }`;
   if (typeof d !== 'object' || Array.isArray(d)) { errors.push(`${shape}.`); return null; }
   const folder = d.folder == null ? DOCS_FOLDER : cleanDocsFolder(repoFolder(d.folder));
   if (!folder) { errors.push(`${shape}: folder "${d.folder}" must be a relative folder inside the repository.`); return null; }
   const repo = d.repo == null ? null : docsRepo(d.repo);
   if (d.repo != null && !repo) { errors.push(`${shape}: repo "${d.repo}" is neither <owner>/<name> nor a git URL.`); return null; }
+  if (d.push != null && typeof d.push !== 'boolean') errors.push(`${shape}: push "${d.push}" is neither true nor false.`);
+  const push = d.push === true;
   // #580 `translation`: the language tag of the copy each document keeps (work-item.js docsTranslation); none by
   // default; a tag the documents flow does not keep a copy in is refused like any other value
-  if (d.translation == null) return { repo, folder };
+  if (d.translation == null) return { repo, folder, push };
   const translation = languageTag(d.translation);
   if (!translation || Language.repositoryCode(translation) !== DOCS_TRANSLATION) {
     errors.push(`${MANIFEST_FILE}: docs.translation "${d.translation}" is not a language the documents keep a copy in (${DOCS_TRANSLATION}).`);
-    return { repo, folder };
+    return { repo, folder, push };
   }
-  return { repo, folder, translation: DOCS_TRANSLATION };
+  return { repo, folder, push, translation: DOCS_TRANSLATION };
 }
 
 // #46: one product -> { id, folder, tag_prefix, version_command, paths } or the reasons it is refused
@@ -352,9 +379,11 @@ const otherFileError = (what, name, file) => `${MANIFEST_FILE}: ${what} names "$
 // #790: the manifest's `default`, one of its workflows (`list`), else null with the error
 function parseDefault(doc, list, errors) {
   const name = str(doc.default);
-  if (name == null) return null;
-  if (!list.some((w) => w.name === name)) {
-    errors.push(`${MANIFEST_FILE}: default "${name}" is not one of the manifest's workflows.`);
+  if (doc.default == null) return null;
+  if (name == null || !list.some((w) => w.name === name)) {
+    const names = list.map((w) => w.name).filter(Boolean);
+    const accepted = names.length ? names.join(', ') : 'a name declared in workflows';
+    errors.push(`${MANIFEST_FILE}: default "${String(doc.default)}" must be one of: ${accepted}.`);
     return null;
   }
   const file = otherFile(name, list);
@@ -364,7 +393,7 @@ function parseDefault(doc, list, errors) {
 }
 
 // #791: the manifest's `kinds` → { <kind>: { name, inputs } }, an entry it cannot use left out with its error
-function parseKinds(doc, list, errors) {
+function parseKinds(doc, list, errors, preferences) {
   const out = {};
   const kinds = doc.kinds;
   if (kinds == null) return out;
@@ -385,9 +414,35 @@ function parseKinds(doc, list, errors) {
     const file = otherFile(name, list);
     if (file) { errors.push(otherFileError(`kinds.${kind}`, name, file)); continue; }
     const { name: _n, ...inputs } = given;
+    if (inputs.mode != null && !MODES.includes(inputs.mode)) {
+      preferences.push(`${MANIFEST_FILE}: kinds.${kind}.mode must be one of ${MODES.join(', ')}.`);
+      delete inputs.mode;
+    }
     out[kind] = { name, inputs };
   }
   return out;
+}
+
+/** Import answers can survive an error that prevents workflow installation. */
+function importInputsOf(kinds) {
+  const inputs = [kinds.feature?.inputs, kinds.fix?.inputs];
+  const mode = inputs.map((i) => i?.mode).find((v) => ['local', 'remote', 'fork'].includes(v));
+  const test_order = inputs.map((i) => i?.test_order).find((v) => ['code_first', 'e2e_first'].includes(v));
+  return { ...(mode ? { mode } : {}), ...(test_order ? { test_order } : {}) };
+}
+
+function workflowEntries(doc, errors) {
+  const list = [];
+  const seen = new Set();
+  for (const [i, entry] of (doc.workflows || []).entries()) {
+    const { errors: problems, workflow } = parseEntry(entry, i);
+    errors.push(...problems.map((e) => `${MANIFEST_FILE}: ${e}`));
+    if (!workflow) continue;
+    if (workflow.name && seen.has(workflow.name)) errors.push(`${MANIFEST_FILE}: workflow "${workflow.name}" is declared twice.`);
+    if (workflow.name) seen.add(workflow.name);
+    list.push(workflow);
+  }
+  return list;
 }
 
 /**
@@ -416,8 +471,8 @@ function parseBranches(doc, errors) {
 
 /**
  * Parses a manifest's text. A manifest with errors declares no workflows, default or kinds: the
- * project runs on the workspace's workflows as without one.
- * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string }|null, errors: string[], products: object[], productErrors: string[], auto_merge: object, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, branches?: { work: string|null, production: string|null } }}
+ * project runs on the workspace's workflows as without one. Invalid import preferences are reported separately.
+ * @returns {{ version: *, requires: string|null, workflows: object[], default: string|null, kinds: object, docs: { repo: string|null, folder: string, push?: boolean }|null, errors: string[], preferenceErrors: string[], products: object[], productErrors: string[], auto_merge: object, autoMergeDeclared?: boolean, mode?: string, importInputs?: { mode?: string, test_order?: string }, pr_review: object, pr_footer: object, pr_evidence: 'on'|'text'|'off'|null, language: string|null, resolve_conflicts: boolean, branches?: { work: string|null, production: string|null } }}
  */
 function parseManifest(text, { appVersion } = {}) {
   const out = EMPTY();
@@ -443,10 +498,12 @@ function parseManifest(text, { appVersion } = {}) {
   out.docs = parseDocs(doc, out.errors);
   out.merge_method = parseMergeMethod(doc.merge_method);
   out.auto_merge = parseAutoMerge(doc.auto_merge, out.merge_method);
+  Object.assign(out, importPreferences(doc, out.preferenceErrors));
   out.pr_review = parsePrReview(doc.pr_review);
   out.pr_footer = parsePrFooter(doc.pr_footer);
   out.pr_evidence = parsePrEvidence(doc.pr_evidence);
   out.language = parseLanguage(doc, out.errors);
+  out.resolve_conflicts = doc.resolve_conflicts !== false; // #667: only `false` turns it off
   // #588: only when declared (a manifest without `branches:` reads as before)
   const branches = parseBranches(doc, out.errors);
   if (branches) out.branches = branches;
@@ -463,20 +520,12 @@ function parseManifest(text, { appVersion } = {}) {
     out.errors.push(`${MANIFEST_FILE}: workflows must be a list of { name, file?, category? }.`);
     return { ...out, workflows: [] };
   }
-  const list = [];
-  const seen = new Set();
-  for (const [i, entry] of (doc.workflows || []).entries()) {
-    const { errors, workflow } = parseEntry(entry, i);
-    out.errors.push(...errors.map((e) => `${MANIFEST_FILE}: ${e}`));
-    if (!workflow) continue;
-    if (workflow.name && seen.has(workflow.name)) out.errors.push(`${MANIFEST_FILE}: workflow "${workflow.name}" is declared twice.`);
-    if (workflow.name) seen.add(workflow.name);
-    list.push(workflow);
-  }
-  // #790, #791: the default and the kinds, each checked against the names above; a wrong name drops
-  // that value and counts as a manifest error like any other
-  out.default = parseDefault(doc, list, out.errors);
-  out.kinds = parseKinds(doc, list, out.errors);
+  const list = workflowEntries(doc, out.errors);
+  // #723: an invalid default leaves the workflows available so the owner can choose one on import.
+  out.default = parseDefault(doc, list, out.preferenceErrors);
+  out.kinds = parseKinds(doc, list, out.errors, out.preferenceErrors);
+  const inputs = importInputsOf(out.kinds);
+  if (Object.keys(inputs).length) out.importInputs = inputs;
   return out.errors.length ? { ...out, workflows: [], default: null, kinds: {} } : { ...out, workflows: list, ...parseTriggers(doc, list) };
 }
 
@@ -497,7 +546,7 @@ function readManifest(projectDir, opts = {}) {
   if (from === MANIFEST_FILE) return out;
   // T2c: the old folder's file, named as it is in the messages
   const named = (list) => (list || []).map((e) => (e.startsWith(MANIFEST_FILE) ? from + e.slice(MANIFEST_FILE.length) : e));
-  return { ...out, errors: named(out.errors), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
+  return { ...out, errors: named(out.errors), preferenceErrors: named(out.preferenceErrors), productErrors: named(out.productErrors), ...(out.triggerErrors ? { triggerErrors: named(out.triggerErrors) } : {}) };
 }
 
 /**
@@ -526,6 +575,16 @@ function projectPrReview(project) {
  */
 function projectPrFooter(project) {
   return project?.folder ? readManifest(project.folder).pr_footer : parsePrFooter(null);
+}
+
+/**
+ * #667: whether a project's runs bring the base into their own PR/MR in conflict: its Project Settings' value
+ * (`resolveConflicts`, once #436's section sets it) when it has one, else its repository manifest's; on when neither says.
+ * @param {{ resolveConflicts?: boolean, folder?: string }|null|undefined} project
+ */
+function projectResolveConflicts(project) {
+  if (typeof project?.resolveConflicts === 'boolean') return project.resolveConflicts;
+  return project?.folder ? readManifest(project.folder).resolve_conflicts !== false : true;
 }
 
 /**
@@ -564,6 +623,7 @@ module.exports = {
   projectPrEvidence,
   projectPrFooter,
   projectPrReview,
+  projectResolveConflicts,
   readManifest,
   repositoryLanguage,
   requiresProblem,

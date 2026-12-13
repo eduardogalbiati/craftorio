@@ -76,7 +76,7 @@ const TOOLCHAIN = {
   rust: ['bash:cargo'],
 };
 // a test command's runner the policy allows, beyond the language's own
-const RUNNERS = ['./gradlew', './mvnw', 'cargo', 'dotnet', 'go', 'gradle', 'mvn', 'node', 'npm', 'npx', 'pnpm', 'poetry', 'py', 'pytest', 'python', 'python3', 'uv', 'yarn'];
+const RUNNERS = ['./gradlew', './mvnw', 'bundle', 'cargo', 'composer', 'dotnet', 'go', 'gradle', 'make', 'mvn', 'node', 'npm', 'npx', 'pnpm', 'poetry', 'py', 'pytest', 'python', 'python3', 'uv', 'yarn'];
 
 // the workflow provider definition of the CLI the agents run on (its adapter's, as the Builder writes it)
 const PROVIDERS = { claude: registry.byId('claude').definition };

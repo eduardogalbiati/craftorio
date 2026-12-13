@@ -12,6 +12,7 @@
 // its text or its title. Locators are roles and data-testid only (skills/ui-conventions).
 
 const fs = require('fs');
+const { openRunPanel } = require('../../../../features/support/run-screen');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
@@ -122,14 +123,11 @@ const noteWords = async (page, agent) => {
   return `${await el.innerText()} ${(await el.getAttribute('title')) || ''}`.replace(/\s+/g, ' ');
 };
 
-Then('the cost of the run\'s {string} session shows {string}', async ({ e2e }, agent, text) => {
-  await expect(cost(e2e.window, agent)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(cost(e2e.window, agent)).toContainText(text);
-});
-
-Then('the cost of the run\'s {string} session does not show {string}', async ({ e2e }, agent, text) => {
-  await expect(cost(e2e.window, agent)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(cost(e2e.window, agent)).not.toContainText(text);
+Then(/^the cost of the run's "([^"]+)" session (shows|does not show) "([^"]+)"$/, async ({ e2e }, agent, mode, text) => {
+  const cell = cost(e2e.window, agent);
+  await expect(cell).toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (mode === 'shows') await expect(cell).toContainText(text);
+  else await expect(cell).not.toContainText(text);
 });
 
 Then('the cost of the run\'s {string} session is marked {string} because {string}', async ({ e2e }, agent, mark, why) => {
@@ -173,7 +171,8 @@ const PLACES = {
   'the Run screen': (page) => page.locator('[data-testid="run-session-card"][data-agent="orchestrator"]').filter({ visible: true }).getByTestId('run-total-cost'),
   Usage: (page, runId) => page.locator(`[data-testid="usage-run"][data-run="${runId}"]`).filter({ visible: true }).getByTestId('usage-run-cost'),
 };
-function place(e2e, name) {
+async function place(e2e, name) {
+  if (name === 'the Run screen') await openRunPanel(e2e.window, 'Summary');
   if (!PLACES[name]) throw new Error(`no cost place "${name}" (known: ${Object.keys(PLACES).join(', ')})`);
   return PLACES[name](e2e.window, seeded(e2e).runId).first();
 }
@@ -181,20 +180,20 @@ function place(e2e, name) {
 const amountOf = (text) => Number((/\$\s*([\d,]+(?:\.\d+)?)/.exec(text) || [])[1]?.replace(/,/g, '') ?? NaN);
 
 Then('the run\'s total cost in {string} is marked as incomplete or approximate', async ({ e2e }, name) => {
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(el).toContainText(MARK, { timeout: LOAD_TIMEOUT });
 });
 
 When('I note the run\'s total cost in {string}', async ({ e2e }, name) => {
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toContainText(/\$\s*\d/, { timeout: LOAD_TIMEOUT });
   e2e.notedCost = amountOf(await el.innerText());
 });
 
 Then('the run\'s total cost in {string} is the noted one', async ({ e2e }, name) => {
   expect(e2e.notedCost, 'a run total was noted before').toBeGreaterThan(0);
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect.poll(async () => Math.abs(amountOf(await el.innerText()) - e2e.notedCost), { timeout: LOAD_TIMEOUT }).toBeLessThan(CENT);
 });
@@ -254,7 +253,7 @@ Given('its {string} step was skipped because the project has no rule checks', as
 
 // "partial" in the interface language (pt-BR "parcial"): the total leaves out a cost it does not know
 Then('the run\'s total cost in {string} says it is partial', async ({ e2e }, name) => {
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(el).toContainText(/partial|parcial/i, { timeout: LOAD_TIMEOUT });
 });
@@ -272,19 +271,22 @@ const DOLLAR = /\$\s*\d/;
 const TOKENS = /tokens?/i;
 
 Then('the run\'s total cost in {string} reads {string}', async ({ e2e }, name, text) => {
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(el).toContainText(text, { timeout: LOAD_TIMEOUT });
 });
 
-Then('the run\'s total cost in {string} shows no dollar amount', async ({ e2e }, name) => {
-  const el = place(e2e, name);
+Then('the run\'s total cost in {string} shows the price {float} separately', async ({ e2e }, name, usd) => {
+  const el = await place(e2e, name);
   await expect(el).toContainText(TOKENS, { timeout: LOAD_TIMEOUT });
   await expect(el).not.toContainText(DOLLAR);
+  const price = el.locator('..').getByTestId('run-price');
+  await expect(price).toBeVisible();
+  expect(amountOf(await price.innerText())).toBe(usd);
 });
 
 Then('the run\'s total cost in {string} does not mention tokens', async ({ e2e }, name) => {
-  const el = place(e2e, name);
+  const el = await place(e2e, name);
   await expect(el).toContainText(DOLLAR, { timeout: LOAD_TIMEOUT });
   await expect(el).not.toContainText(TOKENS);
 });
@@ -306,6 +308,7 @@ const orchestratorCard = (page) => page.locator('[data-testid="run-session-card"
 const costDetail = (page) => page.getByTestId('run-cost-detail').filter({ visible: true }).first();
 
 When('I open the run\'s cost detail on the Run screen', async ({ e2e }) => {
+  await openRunPanel(e2e.window, 'Summary');
   const card = orchestratorCard(e2e.window);
   await expect(card.getByTestId('run-total-cost')).toBeVisible({ timeout: LOAD_TIMEOUT });
   const toggle = card.getByTestId('run-cost-detail-toggle');

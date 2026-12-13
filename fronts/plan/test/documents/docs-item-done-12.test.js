@@ -83,7 +83,7 @@ function loadDocsList() {
   const DocModel = require(path.join(ROOT, 'packages', 'shared', 'doc-model.js'));
   const DocsPanels = { openLabel: (doc) => `Open ${doc}` };
   // app.js's uiLocale (docs-list.js formats numbers and dates with it)
-  const sandbox = { esc, t: (...a) => i18n.t(...a), uiLocale: () => 'en-US', DocModel, DocsPanels, console };
+  const sandbox = { Icons: require('@craftorio/ui-kit/icons'), esc, t: (...a) => i18n.t(...a), uiLocale: () => 'en-US', DocModel, DocsPanels, console };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(DOCS_LIST, 'utf8'), sandbox, { filename: DOCS_LIST });
@@ -165,9 +165,9 @@ test('#12 a built plan with a passed test.md shows the item as Done', (t) => {
   assert.deepEqual([showsDone(rowOf(html, 'first-project-onboarding')), showsDone(rowOf(html, 'project-mockups'))], [true, true]);
 });
 
-test('#12 a Done item shows its stage track complete up to Build, every stage before it done', (t) => {
+test('#12 a Done item shows its stage track complete through Roadmap, every stage before it done', (t) => {
   const chain = stageChain(rowOf(render(t), 'first-project-onboarding'));
-  assert.deepEqual(chain.slice(0, 4).join(','), 'intent:done,spec:done,plan:done,build:done');
+  assert.deepEqual(chain.slice(0, 4).join(','), 'intent:done,spec:done,plan:done,roadmap:done');
 });
 
 test('#12 a built plan whose test.md is still collecting is not Done', (t) => {

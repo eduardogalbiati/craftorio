@@ -8,13 +8,17 @@
 //   gives one per instance). spec = {
 //     before, title, after, note: the title in a band of fixed height (a line before it, one after it,
 //       a note that says what changed, role=status);
-//     options: [{ id, icon, label, line, usualName, howItWorks, oracleSays, warning, pick, field }],
-//     recommended: { id, reason, mark, selected }: `mark` is the text at the end of its line ("Recommended",
-//       "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already marked
-//       (one click per screen when the person agrees; without it nothing is marked);
+//     options: [{ id, icon, label, name, line, usualName, howItWorks, oracleSays, warning, pick, field }]
+//       (`name`: the radio's accessible name instead of its label, e.g. the branch a branch's card stands for),
+//     recommended: { id, reason, mark, selected, proof, proofFrom }: `mark` is the text at the end of its line
+//       ("Recommended", "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already
+//       marked (one click per screen when the person agrees; without it nothing is marked); #720 `proof`: what proves
+//       it, a line under the list that describes the recommended card (question-proof, data-from = proofFrom:
+//       'reading' by default, or 'correction'), never inside it: every card of a list keeps its height;
 //     chosen: the id of the person's own earlier answer, marked when drawn instead of the recommended one (#607);
 //     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
 //       and the screen's id), which can then take the focus (tabindex -1) (#607);
+//     keepHistory: keep previous exchanges visible inside a scrollable conversation,
 //     readyQuestions: [{ question, answer, offer? }], ask: async (text) → answer,
 //     mainButton: { label, labelOther }: `labelOther` once another option than the recommended one is marked;
 //     ownAnswer: { label, placeholder, button, onAnswer(text) }: a quiet action beside the main button
@@ -25,7 +29,7 @@
 //   option's own id (a number stays a number). Every part may be left out: no title, no recommended mark,
 //   no usual name, no "How it works", no Oracle (its column shows only with a reason, ready questions or
 //   `ask`), no line to write in (no `ask`: no AI connected), no main button. With no option, no main button and no
-//   own answer, only the Oracle is drawn (beside a screen that asks nothing: the import's "All right?").
+//   own answer, only the Oracle is drawn (beside a screen that asks nothing: the import's end).
 // - The parts inside an option's card, general and so the component's (drawn by it, wired by it):
 //   `oracleSays`: what the Oracle says when that option is marked instead of the recommended one (what
 //     changes, never a judgement); the reason comes back with the recommended one;
@@ -146,9 +150,11 @@
       + (o.usualName ? `<span class="question-usual-name" data-testid="question-usual-name">${esc(o.usualName)}</span>` : '')
       + how;
     // the radio's name is its label only, not its "How it works" nor the opened explanation; its
-    // description is the recommended mark and its one line
-    const described = [recommended && recId, o.line && lineId].filter(Boolean).join(' ');
-    return `<div class="question-option${recommended ? ' is-recommended' : ''}" role="radio" aria-checked="${String(on)}" aria-labelledby="${labelId}"`
+    // description is the recommended mark, its one line and (#720) the proof under the list
+    const described = [recommended && recId, o.line && lineId, recommended && spec.recommended.proof && `${uid}-proof`].filter(Boolean).join(' ');
+    // `name`: the radio's name when the label is not what it is known by (a branch's card: the branch)
+    const named = o.name ? `aria-label="${esc(o.name)}"` : `aria-labelledby="${labelId}"`;
+    return `<div class="question-option${recommended ? ' is-recommended' : ''}" role="radio" aria-checked="${String(on)}" ${named}`
       + `${described ? ` aria-describedby="${described}"` : ''} tabindex="${o.id === focusId ? 0 : -1}"`
       + ` data-testid="question-option" data-option-id="${esc(o.id)}">`
       // an option without an icon of its own gets the radio's dot: a list has icons on every card, or dots
@@ -184,8 +190,8 @@
       + `<span class="question-oracle" data-testid="question-oracle" aria-hidden="true">${face}</span>`
       + `<div class="question-balloons" data-testid="question-balloons" aria-live="polite">${said ? balloonHtml('reason', said) : ''}</div>`
       + '<div class="question-talk" data-testid="question-talk">'
-      + `<span class="question-ready-list" data-testid="question-ready-list" hidden>${ready}</span>`
       + ask
+      + `<span class="question-ready-list" data-testid="question-ready-list" hidden>${ready}</span>`
       + `<button type="button" class="question-open" data-testid="question-open">${esc(t('question.ask_open'))}</button>`
       + '</div></aside>';
   }
@@ -194,6 +200,15 @@
     const mb = spec.mainButton || {};
     const rec = recommendedId(spec);
     return (chosen != null && rec != null && chosen !== rec && mb.labelOther) || mb.label || t('question.continue');
+  }
+
+  // #720: the recommended option's proof, under the list and not in its card: a card only grows when it opens something
+  // (craftorio-docs assets/issues/project-import/layout.md, section 6), and every card of a list keeps its height
+  function proofHtml(spec, uid) {
+    const rec = spec.recommended;
+    if (!rec?.proof || recommendedId(spec) == null) return '';
+    const from = rec.proofFrom || 'reading';
+    return `<p class="question-proof" id="${uid}-proof" data-testid="question-proof" data-from="${esc(from)}">${icon(from === 'correction' ? 'pencil' : 'search')}<span>${prose(rec.proof)}</span></p>`;
   }
 
   function footHtml(spec) {
@@ -232,6 +247,7 @@
       + `<div class="question-body${hasOracle(spec) ? '' : ' no-oracle'}">`
       + '<div class="question-col">'
       + `<div class="question-options" role="radiogroup"${title ? ` aria-labelledby="${titleId}"` : ''}>${options.map((o, i) => optionHtml(o, i, full, uid)).join('')}</div>`
+      + proofHtml(full, uid)
       + footHtml(spec)
       + '</div>'
       + oracleHtml(spec)
@@ -278,24 +294,44 @@
 
     // the person's turn: closed ("Ask the Oracle" or "Another question"), open (the ready questions
     // and the line to write in) or pending (only the question and "thinking")
+    function followReply() {
+      if (!face || !balloons) return;
+      const reply = balloons.querySelectorAll('[data-kind="reason"], [data-kind="answer"], [data-kind="error"]');
+      const latest = reply[reply.length - 1];
+      if (!latest || latest.contains(face)) return;
+      const previous = face.closest('.question-balloon');
+      const start = face.getBoundingClientRect().top;
+      latest.append(face);
+      if (!previous) return;
+      const frame = balloons.getBoundingClientRect();
+      balloons.scrollTop += Math.min(latest.getBoundingClientRect().top - frame.top - 1,
+        Math.max(0, latest.getBoundingClientRect().bottom - frame.bottom + 1));
+      if (!face.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const offset = Math.max(start, frame.top) - face.getBoundingClientRect().top;
+      face.animate([
+        { transform: 'translateY(' + offset + 'px)' },
+        { transform: 'translateY(2px)', offset: 0.82 },
+        { transform: 'translateY(0)' },
+      ], { duration: 340, easing: 'cubic-bezier(.22,.75,.24,1)' });
+    }
     function turn(state) {
       const left = readyList ? [...readyList.children].some((b) => !b.hidden) : false;
       if (readyList) readyList.hidden = state !== 'open' || !left;
-      if (askBox) askBox.hidden = state !== 'open';
+      if (askBox) askBox.hidden = !spec.keepHistory && state !== 'open';
       if (noAi) noAi.hidden = state !== 'open';
       // nothing of the person's turn while the Oracle thinks: no empty row under its balloon
-      if (talk) talk.hidden = state === 'pending';
+      if (talk) talk.hidden = !spec.keepHistory && state === 'pending';
       if (openBtn) {
         // nothing to open: no ready question left and no line to write in
-        openBtn.hidden = state !== 'closed' || (!left && !askBox);
+        openBtn.hidden = (spec.keepHistory && !!askBox) || state !== 'closed' || (!left && !askBox);
         const asked = balloons ? balloons.querySelector('[data-kind="asked"]') : null;
-        openBtn.textContent = asked ? t('question.ask_another') : t('question.ask_open');
+        openBtn.textContent = asked ? t('question.ask_another') : (spec.askLabel || t('question.ask_open'));
       }
     }
     // a new exchange: the earlier question and its answer leave the view (they stay in the page, hidden)
     function newExchange() {
       if (!balloons || !talk) return;
-      for (const b of balloons.querySelectorAll('[data-kind="asked"], [data-kind="answer"], [data-kind="error"]')) b.hidden = true;
+      if (!spec.keepHistory) for (const b of balloons.querySelectorAll('[data-kind="asked"], [data-kind="answer"], [data-kind="error"]')) b.hidden = true;
       for (const b of talk.querySelectorAll(tid('question-offer'))) b.hidden = true;
     }
     // an answer is a string or { text, offer: optionId } (the Oracle offers to mark that option)
@@ -306,6 +342,7 @@
       balloons.insertAdjacentHTML('beforeend', balloonHtml(kind, String(text ?? '')));
       if (offer && openBtn) openBtn.insertAdjacentHTML('beforebegin', offerHtml(offer));
       speak(inst);
+      if (spec.keepHistory && kind !== 'asked') followReply();
     };
 
     function select(opt) {
@@ -448,6 +485,7 @@
       drawFace('thinking');
       turn('pending');
       balloons.insertAdjacentHTML('beforeend', `<div class="question-balloon question-balloon-thinking" data-testid="question-thinking" role="status"><p class="question-balloon-text">${esc(t('question.thinking'))}</p></div>`);
+      if (spec.keepHistory) balloons.scrollTop = balloons.scrollHeight;
       balloons.setAttribute('aria-busy', 'true');
       let answer;
       try {
@@ -500,7 +538,8 @@
     }
     function openTurn() {
       turn('open');
-      (readyList && !readyList.hidden ? [...readyList.children].find((b) => !b.hidden) : input)?.focus({ preventScroll: true });
+      const first = input ?? [...(readyList?.children || [])].find((b) => !b.hidden);
+      first?.focus({ preventScroll: true });
     }
     // the buttons, by test id: what each one does
     const BUTTONS = {
@@ -573,6 +612,7 @@
     }
     const onKey = (e) => {
       const target = e.target;
+      if (target.matches?.(tid('question-ready')) && e.key === ' ') { stop(e); return; }
       const wrap = pickOf(target);
       if (wrap && el.contains(wrap)) { keyPick(e, wrap); return; }
       const field = target.closest?.(tid('question-field'));
@@ -593,6 +633,26 @@
     el.addEventListener('click', onClick);
     el.addEventListener('keydown', onKey);
     el.addEventListener('input', onInput);
+    let resize;
+    if (spec.keepHistory && balloons) {
+      el.classList.add('question-history');
+      followReply();
+      // Keep the latest reply in view when columns stack, unless reading older messages.
+      if (typeof ResizeObserver !== 'undefined') {
+        let atEnd = true;
+        balloons.addEventListener('scroll', () => {
+          balloons.classList.toggle('has-earlier', balloons.scrollTop > 1);
+          atEnd = balloons.scrollHeight - balloons.scrollTop - balloons.clientHeight < 5;
+        });
+        resize = new ResizeObserver(() => {
+          if (!atEnd || !face) return;
+          const reply = face.closest('.question-balloon');
+          if (reply && reply.offsetHeight <= balloons.clientHeight) balloons.scrollTop = balloons.scrollHeight;
+        });
+        resize.observe(balloons);
+      }
+      input?.addEventListener('focus', () => { if (!pending) turn('open'); });
+    }
     turn('closed');
     if (spec.recommended?.reason && balloons) speak(inst);
     else inst.silence();
@@ -601,6 +661,7 @@
       choice: () => chosen,
       destroy() {
         destroyed = true;
+        resize?.disconnect();
         el.removeEventListener('click', onClick);
         el.removeEventListener('keydown', onKey);
         el.removeEventListener('input', onInput);

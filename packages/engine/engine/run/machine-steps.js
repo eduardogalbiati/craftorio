@@ -26,6 +26,7 @@ const I18n = require('@craftorio/shared/i18n');
 const capabilities = require('../capabilities');
 const checkStep = require('../check-step');
 const { childEnv } = require('../child-env');
+const { buildCommitMessage } = require('../conventional-commits'); // #654: rule_check's [fix: …] commit
 const { pushTarget } = require('../docs-push'); // #303
 const evidence = require('../../domains/evidence/evidence');
 const expectedFiles = require('../expected-files');
@@ -36,12 +37,18 @@ const suiteStep = require('../suite-step');
 const { routedStatus } = require('../suite-no-command'); // #71
 const { blockedScriptsOf } = require('../suite-environment'); // #232
 const { changedFiles, selectionLines } = require('../affected-tests');
+const { flakyListPath } = require('../base-health-store'); // #697
+const { recordRoundGreen } = require('../flaky-tests'); // #697
 const { runWorkflowStep } = require('../workflow-step');
 const testIds = require('../test-ids');
 const { sameTestFilesStep } = require('../suite-test-files'); // #495
 const { suiteSlotOption } = require('../suite-slot');
 const visualBaselines = require('../visual-baselines');
 const { render } = require('./templates');
+
+// #697: the project's flaky list of a real run with a project, else null (a simulation never writes it)
+/** @param {string} root @param {any} wr */
+const flakyList = (root, wr) => (wr.projectId && !wr.machine?.simulated ? flakyListPath(root, wr.projectId) : null);
 
 // push_base's output, its `push: no`, #370's rejected push, #467's issues left open, #588's bring_to: run/push-base-output.js
 const {
@@ -358,6 +365,8 @@ const methods = {
             return this.ctx.worktree_dir && base ? changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false }) : null;
           },
           onSpawn,
+          // #697: the project's known flaky tests, recorded when one fails in the round and passes alone
+          flakyList: flakyList(root, this),
           // #390: what the suite leaves running in the run's own worktree is stopped (never in a folder it does not own)
           sweep: !!this.worktree?.dir,
           ...(sync?.base_commit ? { baseCommit: sync.base_commit } : {}),
@@ -389,6 +398,9 @@ const methods = {
     output = routedStatus(output, step);
     const ran = !['blocked', 'not_run'].includes(output.status);
     if (ran && output.scope !== 'files' && !output.whole_run) this.suiteRuns.engine++;
+    // #697: a whole round that passed is a green for each known flaky test this step recorded (20 in a row: it leaves the list)
+    const listed = flakyList(root, this);
+    if (listed) recordRoundGreen(listed, output, { stepId: step.id });
     // the files that failed come back in the next round's affected set
     for (const f of output.failures || []) if (f.file && !this.suiteFailedFiles.includes(f.file)) this.suiteFailedFiles.push(f.file);
     if (output.preexisting_failures?.length && this.projectId) {
@@ -699,7 +711,7 @@ const methods = {
   // command and a `check` script, the linter and type checker found in the project, one log each, their findings
   // against the run's base checkout (suiteBase, prepared only when one fails); the output's `notes` go to the log.
   // #235: `guards` (rendered, relative to dir) names a guard list whose test files run too, the run's test workers
-  // at a time: a failing one is a rule finding. A simulated run runs none (#705: its checks stay trivial).
+  // at a time: a failing one is a rule finding. A simulated run runs none (#705: its checks stay trivial), nor a [fix: …] (#654).
   async runCheckStep(step, st) {
     const [command, listed] = [step.command, step.guards].map((v) => (v ? render(String(v), this.ctx).trim() : ''));
     const guards = this.machine?.simulated ? '' : listed;
@@ -708,7 +720,7 @@ const methods = {
     const logFile = path.join(this.runDir, 'logs', (this.wf?.steps || []).filter((s) => s.type === 'check').length > 1 ? `check-${step.id}-${st.visits}.log` : `check-${st.visits}.log`);
     const onLog = ({ command: cmd, logFile: log }) => this.emitEvent('step.log', { step_id: step.id, path: `logs/${path.basename(log)}`, command: cmd });
     const baseCheckout = step.dir ? null : () => this.suiteBase();
-    const output = { ...(await checkStep.runCheck({ baseCheckout, dir, command, guards, logFile, env: { ...childEnv(process.env, { passthrough: this.envPassthrough() }), ...capabilities.AGENT_ENV, ...(this.buildEnv || {}) }, testWorkers: this.workers?.testWorkers, timeoutMs, signal: this.abort.signal, sweep: !step.dir && !!this.worktree?.dir, onLog })), round: st.visits };
+    const output = { ...(await checkStep.runCheck({ baseCheckout, dir, command, guards, logFile, env: { ...childEnv(process.env, { passthrough: this.envPassthrough() }), ...capabilities.AGENT_ENV, ...(this.buildEnv || {}) }, testWorkers: this.workers?.testWorkers, timeoutMs, signal: this.abort.signal, sweep: !step.dir && !!this.worktree?.dir, onLog, fixCommit: this.machine?.simulated || step.dir ? '' : buildCommitMessage({ type: 'chore', subject: 'regenerate generated files', issues: this.issueNumbers() }) })), round: st.visits };
     if (listed && !guards) output.message = `${output.message}\nGuards of ${listed} not run: a simulated run.`;
     const cause = 'cause' in output && output.cause;
     const log = (message) => this.emitEvent('log', { level: output.status === 'fail' ? 'warn' : 'info', kind: 'check', step_id: step.id, status: output.status, message: `${step.id}: ${message}` });

@@ -13,7 +13,8 @@
 // - the platform refuses → `refused` with its message on the card; not tried again until the card changes;
 // - a red check → the CI fix path (#811 queuePrFix, buildFixRequest's prompt from the failed checks) within
 //   MAX_FIX_ROUNDS, after cancelling the platform's auto-merge when it was pending (cancelAutoMergeCommand);
-//   a conflict with the base → `conflict`, left to resolve / #402;
+//   a conflict with the base → `conflict`: the run's own PR brings the base in by itself first (#667,
+//   run/pr-conflict.js), else it is left to the owner / #402;
 // - anything else (CI running, approvals missing, a review score under the bar) → `waiting_checks` with the reason.
 //   The review score is `ctx.vars.review_score`, written by Craftorio's own PR review (#421).
 // The state rides on the monitor's card (`auto_merge`, every `pr.monitor` event and the step's output).
@@ -50,7 +51,7 @@ const prAutoMergeMethods = {
     const d = autoMergeDecision(r, { ...opt, reviewScore: this.ctx.vars?.review_score, nativeAutoMerge: !!r.native_auto_merge, pending });
     if (d.action === 'off') return null;
     if (d.action === 'wait') return this.noteAutoMerge(card, base, { state: pending ? 'requested' : 'waiting_checks', reason: d.reason });
-    if (d.action === 'resolve') return this.noteAutoMerge(card, base, { state: 'conflict', reason: `${d.reason}: the conflict is resolved first (resolve / the PR watcher), then the merge` });
+    if (d.action === 'resolve') return this.noteAutoMerge(card, base, { state: 'conflict', reason: `${d.reason}: the run merges the base in by itself (#667) or you resolve it, then the merge` });
     if (d.action === 'fix') {
       this.noteAutoMerge(card, base, { state: 'waiting_checks', reason: `${d.reason}: the CI fix comes first` });
       return this.autoMergeFix(step, card, d.reason || 'CI failed', 'the run\'s auto-merge waits for every check to pass');

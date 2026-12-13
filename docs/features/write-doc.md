@@ -38,6 +38,23 @@ what to do (create it on the platform, add it to the workspace, pick it in Setti
 | review | reviewer | Runs right after the draft (#366): notes anchored to the sections, scored on the document skill's rubric |
 | edit | you + the writer | You read the draft with the score and the notes; each request of the Documents screen (a selection, its text, pasted images) is a writer turn, one commit per request. **Review again** runs the reviewer on the changed text; **Accept intent** / **Sign off spec** / **Accept plan** ends it |
 
+From the Plan to the Roadmap (#746): signing the Plan only saves it. The run merges and records the
+plan and ends; it never creates issues, also when it is resumed. The steps after it are the Documents
+screen's, with no AI turn:
+1. **Approve the plan**: the run merges the plan; its sign-off choices are kept (`docs:signoff-choose`).
+2. The approved plan shows a preview under "These issues will be created": the epic and one issue
+   per step of the plan.
+3. **Create issues** calls `backlog:create-issue` once per issue: the epic first (the `epic` label, no
+   `parent`), then each step with the epic's number as `parent` and a stable `key`
+   (`<item>/<step>`), so a second try returns the issues already created instead of duplicating them.
+   With the local backlog they are L-n issues; with a remote they are platform issues, each a
+   sub-issue of the epic (GitHub) or with the epic's `epic::<slug>` label and a "Part of #n" line
+   (GitLab); a link that fails is made again on the next try. Each body carries the plan
+   step's text and its "## Depends on" links, in the language chosen in the preview. The done state
+   names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
+4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
+   A plan approved without a run (or accepted in the repository) works the same way.
+
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was
 started from, when there is one). #648: the former Writer & Reviewer (`writer-reviewer.yaml`) and
 AI Arena (`ai-arena.yaml`) workflows are aliases of this one: a saved pipeline, a repository

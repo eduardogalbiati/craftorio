@@ -436,7 +436,9 @@ test('#567 below 7 with an important note left as it is, the approve warns in on
   assert.match(status(app), /^Warning\b.*\b5\.5\b/);
   const main = mainButtons(app);
   assert.deepEqual(main.map((b) => [b.text, b.disabled]), [[APPROVE, false]]);
-  await clickDrawn(app, main[0].html, APPROVE);
+  app.run('confirmDialog = async () => true');
+  await require('./reading-steps.js').readSections(app);
+  await require('./reading-steps.js').pressReading(app, 'approve');
   await until(app, () => app.callsTo('resolveApproval').length > 0);
   assert.equal(app.callsTo('acceptDoc').length, 1);
   assert.deepEqual(app.callsTo('resolveApproval').map((a) => String(a[1])), ['accept']);

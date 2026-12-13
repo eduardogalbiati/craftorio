@@ -8,6 +8,16 @@
 
 module.exports = {
   /**
+   * The base's commits since a tag with the issues they close or name (#686).
+   * @returns {typeof import('./release-import').baseCommitsSince}
+   */
+  get baseCommitsSince() { return require('./release-import').baseCommitsSince; },
+  /**
+   * A shipped release run's summary file, made from its run when no review wrote one (#685).
+   * @returns {typeof import('./release-summary').leaveRunSummary}
+   */
+  get leaveRunSummary() { return require('./release-summary').leaveRunSummary; },
+  /**
    * Reads how a project releases today (tags, CI, platform releases) and the flow it matches.
    * @returns {typeof import('./release-analysis').analyzeReleaseProcess}
    */
@@ -22,6 +32,11 @@ module.exports = {
    * @returns {typeof import('./release-analysis').deployBranches}
    */
   get deployBranches() { return require('./release-analysis').deployBranches; },
+  /**
+   * Whether the repository has a CI file a version tag starts (#687: a release waits for it).
+   * @returns {typeof import('./release-analysis').ciOnTag}
+   */
+  get ciOnTag() { return require('./release-analysis').ciOnTag; },
   /**
    * The release flow the analysis suggests, with its reasons.
    * @returns {typeof import('./release-analysis').flowSuggestion}
@@ -72,6 +87,11 @@ module.exports = {
    * @returns {typeof import('./release-import').mergeHistory}
    */
   get mergeHistory() { return require('./release-import').mergeHistory; },
+  /**
+   * The labels of issues as the platform has them (#686: an unsynced backlog's next release).
+   * @returns {typeof import('./release-import').readIssueLabels}
+   */
+  get readIssueLabels() { return require('./release-import').readIssueLabels; },
   /**
    * The platform's releases of a repository.
    * @returns {typeof import('./release-import').readPlatformReleases}
@@ -212,6 +232,11 @@ module.exports = {
    * @returns {typeof import('./releases').releaseNotes}
    */
   get releaseNotes() { return require('./releases').releaseNotes; },
+  /**
+   * The summary a shipped release run leaves when no review turn wrote one (#685).
+   * @returns {typeof import('./release-summary').releaseRunSummary}
+   */
+  get releaseRunSummary() { return require('./release-summary').releaseRunSummary; },
   /**
    * The tag of a release.
    * @returns {typeof import('./releases').releaseTagOf}

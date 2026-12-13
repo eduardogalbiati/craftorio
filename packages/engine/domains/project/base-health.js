@@ -59,6 +59,7 @@ const {
 const {
   addFlaky,
   addSightings,
+  flakyListPath,
   HISTORY,
   knownFailures,
   readStore,
@@ -68,6 +69,7 @@ const {
   withStore,
   writeStore,
 } = require('../../engine/base-health-store');
+const { recordFlaky } = require('../../engine/flaky-tests'); // #697
 
 const ON_RED = ['off', 'issue', 'fix'];
 const LOG_TAIL_LINES = 60;
@@ -447,6 +449,8 @@ function runBaseCheck(ws, opts) {
       const checked = (status) => { store.lastCheck = { commit: info.commit, at, status }; };
       // #613: the tests red in the whole suite, green on the re-run
       if (flaky.length) addFlaky(store, flaky, { commit: info.commit, at });
+      // #697: and in the project's known flaky tests, which runs and the PR's CI rerun read
+      for (const f of flaky) if (f.file && f.test) recordFlaky(flakyListPath(ws, projectId), { file: f.file, test: f.test, platform: process.platform, at, source: 'base_check' });
       // #78: the failures a second round with no result could not confirm: sightings (no confirmed_at), nothing filed
       for (const f of unconfirmed) upsert(store, f, at, info.commit);
       if (!failures.length && unconfirmed.length) {

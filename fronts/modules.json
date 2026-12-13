@@ -451,6 +451,7 @@
         "runCostText",
         "runLabel",
         "runPrBadge",
+        "runPriceHtml",
         "runTitle",
         "runTitleHtml",
         "runsTableHtml",
@@ -498,7 +499,6 @@
         "onEvent",
         "openPath",
         "openSessionTerminal",
-        "pauseRun",
         "pipelineEstimate",
         "productOwnerRequestAct",
         "projectInputHints",
@@ -529,7 +529,7 @@
         "watchRun",
         "watchState"
       ],
-      "entry_hash": "880d912a9ca8d07e"
+      "entry_hash": "c0e2a664d8dede1c"
     },
     "ai/agents-and-oracle": {
       "layer": 4,
@@ -557,6 +557,7 @@
       "globals": [
         "ACTIONS_STATUS_TEXT",
         "PRICE_KEYS",
+        "actOnLearning",
         "actionsCard",
         "closeSkillMenu",
         "loadActionsUsage",
@@ -567,6 +568,7 @@
         "orchestratorSplit",
         "planBlock",
         "providerCard",
+        "refreshLearnings",
         "refreshSkills",
         "renderPrices",
         "renderSkillList",
@@ -583,14 +585,17 @@
         "trashSkill"
       ],
       "channels": [
+        "applyLearning",
         "askOracle",
         "cancelChatTurn",
         "clipboardWrite",
         "createAgent",
         "createSkill",
+        "dismissLearning",
         "getActionsUsage",
         "importOracleMemory",
         "listAgents",
+        "listLearnings",
         "listSkills",
         "markOracleRead",
         "monitorAutomation",
@@ -1161,8 +1166,10 @@
       "tests": "fronts/build/test/run",
       "namespaces": [
         "arena",
+        "gate_panel",
         "phone_page",
         "pr_card",
+        "resume_dialog",
         "run",
         "run_chat_model",
         "run_slots",
@@ -1182,6 +1189,7 @@
       "globals": [],
       "channels": [
         "addSecurityReviewFinding",
+        "askOracleQuestion",
         "askRunPrFix",
         "askSupervisorChat",
         "cancelChatTurn",
@@ -1424,6 +1432,7 @@
         "applyDocRequest",
         "choosePlanSignoff",
         "clipboardSaveImage",
+        "createBacklogIssue",
         "createProject",
         "getBacklog",
         "getRoadmap",
@@ -1433,13 +1442,17 @@
         "markDocReviewed",
         "placePlanOnRoadmap",
         "planSignoff",
+        "proposeDocJoin",
         "readDoc",
         "readDocAt",
+        "recordPlanIssues",
         "requestEdit",
         "resolveApproval",
+        "resolveDocConflict",
         "runEvents",
         "startRun",
         "stopRun",
+        "syncDocs",
         "undoDocChange"
       ]
     },

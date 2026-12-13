@@ -203,5 +203,6 @@ test('#177 roadmap:get of a fresh project: planned, no stages', LIMIT, async () 
   await nodeProject();
   assert.deepEqual(await call('roadmap:get', { projectId: 'node' }), {
     state: 'planned', simulated: false, error: null, pausedBy: null, scope: null, stages: [], updatedAt: null, memoryHold: null,
+    freeLane: null, // #640
   });
 });

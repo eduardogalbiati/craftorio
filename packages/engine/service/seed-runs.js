@@ -15,6 +15,8 @@
 // that layer alone, for the starts whose inputs already hold the run defaults (roadmap, release, Monitor, PR fix,
 // platform trigger); projectKindWorkflows
 // (#267): the project's workflow of each Settings kind, what projects:update cleans `workflowInputs` against.
+// projectRunMode (#687): the mode the project's runs take (its Feature / Fix parameters, the repository's kinds, then
+// the run defaults), which its release takes too.
 // productOwnerWorkflows (#790, #791): what the Product Owner may plan on for a project (the channel
 // po:ask, the chains, the live roadmap and the Oracle give it the same).
 
@@ -33,6 +35,7 @@ const {
   projectAutoMerge,
   projectPrEvidence,
   projectPrFooter,
+  projectResolveConflicts,
   readManifest,
 } = require('../domains/project/project-manifest');
 const runDefaults = require('../domains/project/project-run-defaults');
@@ -206,6 +209,36 @@ function runDefaultsNow(ctx, project) {
   return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
 }
 
+const MODE_KINDS = ['feature', 'fix'];
+// a `mode` origin of projectParams → the source the Releases screen names, strongest first
+const MODE_SOURCES = [['project', 'project'], ['repository', 'repository'], ['detected', 'profile']];
+/**
+ * #687: the mode the project's runs take (Local, Remote, Fork), so its release works the same way: the `mode` a
+ * Feature run, then a Fix run, of this project would get from projectParams (this project's parameters, the
+ * repository's kinds, then the run defaults: the wizard's pick, the ways-of-working profile), the stronger origin of
+ * either kind first; Local when none says. → { mode, source: project | repository | profile | default }
+ * @param {any} ctx @param {any} project
+ */
+function projectRunMode(ctx, project) {
+  let detected = {};
+  try { detected = runDefaultsNow(ctx, project) || {}; } catch { /* no profile to read */ }
+  const found = [];
+  for (const kind of MODE_KINDS) {
+    try {
+      const shown = projects.withManifest(project);
+      const file = `${DefaultWorkflow.kindWorkflowName(shown, shown.manifest, kind)}.yaml`;
+      const wf = loadWorkflow(ctx.projectWorkflowFile(project.id, file));
+      const params = projectParams(project, { file, wf, typed: {}, detected });
+      if (params.values.mode) found.push({ mode: params.values.mode, origin: params.origins.mode });
+    } catch { /* a workflow that does not load says nothing */ }
+  }
+  for (const [origin, source] of MODE_SOURCES) {
+    const hit = found.find((f) => f.origin === origin);
+    if (hit) return { mode: hit.mode, source };
+  }
+  return { mode: 'local', source: 'default' };
+}
+
 /** #579: runDefaultsNow with the branch the project works on read (projectBaseBranchNow, synchronous git), for a
  * run's start: its base_branch and its CI's triggers follow the project's branch, never the workflow's `main`. */
 function runStartDefaults(ctx, project) {
@@ -336,6 +369,11 @@ function overlayParams({ project, wf }, { file, inputs, typed, detected, compute
     inputs.auto_merge = autoMerge;
     if (Array.isArray(notices)) notices.push({ level: 'info', message: `Project settings: auto-merge on (${autoMerge.method}) once every required check passes` });
   }
+  // #667: the project's switch off: the run's PR monitor leaves a conflict with the base to the owner
+  if (projectResolveConflicts(project) === false && inputs.resolve_conflicts == null) {
+    inputs.resolve_conflicts = false;
+    if (Array.isArray(notices)) notices.push({ level: 'info', message: 'Project settings: a conflict of the run\'s pull request with its base is left to you' });
+  }
   // #427: the repository's Craftorio PR footer (off, or its own line; #612 or the cost told) reaches the PR steps
   // (ctx.pr_footer); the default needs nothing
   const prFooter = projectPrFooter(project);
@@ -419,6 +457,7 @@ module.exports = {
   projectListing,
   projectOf,
   projectParams,
+  projectRunMode,
   runDefaultsNow,
   runDefaultsOf,
   runProjectId,

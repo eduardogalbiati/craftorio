@@ -1,5 +1,5 @@
 // @ts-check
-// #304 where the documents live, a line of the import's "All right?" (project-import-summary.js).
+// #304 where the documents live, saved by the import's end (project-import-summary.js).
 // window.ProjectImportDocs({ cur, project }) gives the import, over its state (`cur()`: docs { where, project? }, manifest,
 // model, projectId, workspaceProjects, today):
 // - where(): the answer (local | project | repo), else what a project of today has, else the default: #475 "Local only" on

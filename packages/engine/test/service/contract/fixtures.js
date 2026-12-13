@@ -216,6 +216,12 @@ module.exports = {
   // #650/#774: a fresh project has no docs/work yet, so no item has an intent (it only reads the folder)
   'docs:intents': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   'docs:location': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
+  // #746: a plan approved with no run keeps the issues "Create issues" made by item in the workspace (no git, no run)
+  'docs:signoff-created': {
+    setup: project,
+    arg: ({ projectId }) => ({ projectId, item: 'contract-plan', runId: null, created: [{ number: 1, title: 'A contract issue' }], epic: null }),
+    invalid: { arg: { projectId: 'p', item: 'contract-plan', created: 'not a list' } },
+  },
   'env:check': { arg: null },
   'env:details': { arg: null },
   'findings:list': { arg: null },
@@ -308,6 +314,8 @@ module.exports = {
   // #632: a new project, git init only, no remote
   'onboarding:create': { arg: () => ({ name: unique('Contract create'), starts: 'empty', remote: null, answers: { mode: 'local', ci: 'release', release: 'milestone' } }), invalid: { arg: { name: 42 } } },
   // #738: a repository the owner can push to (here none reached) has no fork to create or decline: 400
+  // #600: the deep analysis again: an onboarding not activated yet has none: 400
+  'onboarding:deep-analysis': { setup: onboarding, arg: ({ projectId }) => ({ projectId }), status: 400, invalid: BAD_PROJECT },
   // #741: Finish marks the onboarding finished
   'onboarding:finish': { setup: onboarding, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   // #98: what a picked folder is (a folder that does not exist: missing, never rejects)
@@ -471,7 +479,11 @@ module.exports = {
   'settings:get': { arg: null },
   'settings:machineProfile': { arg: null },
   'settings:set': { arg: {}, invalid: { arg: 42 } },
+  // A missing learning reaches the domain refusal. Malformed IDs are rejected by the channel schema.
+  'skills:applyLearning': { arg: { id: 'missing-learning' }, status: 500, invalid: { arg: { id: 42 } } },
   'skills:create': { arg: () => ({ ...SKILL, name: unique('contract skill') }), invalid: NOT_AN_OBJECT },
+  'skills:dismissLearning': { arg: { id: 'missing-learning' }, status: 500, invalid: { arg: { id: 42 } } },
+  'skills:learnings': { arg: null },
   'skills:list': { arg: null },
   'skills:remove': { setup: skill, arg: ({ id }) => id, invalid: { arg: 42 } },
   'skills:save': { setup: skill, arg: ({ id }) => ({ id, data: { ...SKILL, body: 'Do the work again.' } }), invalid: { arg: { id: 42 } } },

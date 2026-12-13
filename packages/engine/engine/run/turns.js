@@ -164,6 +164,17 @@ const methods = {
   // ```handoff block (res.handoff), with its tool calls (res.tools) and context size (res.context).
   // accountEnv: the session's account variable (#312), for the CLI process only
   // envPlatforms / envPassthrough (#470): the platform tokens and declared variables of the CLI's environment
+  // #644: invokeTurn counted as work while it runs (costs.js noteTurnRunning): an agent the PR watcher calls stops the
+  // wait clock of the run's pull request or checks until it answers
+  async workingTurn(call, turn, fullPrompt) {
+    this.noteTurnRunning(1);
+    try {
+      return await this.invokeTurn(call, turn, fullPrompt);
+    } finally {
+      this.noteTurnRunning(-1);
+    }
+  },
+
   async invokeTurn({ session, agentName, agent, provider, extraArgs, agentEnv, accountEnv, envPlatforms, envPassthrough, stepId, hint, attempts, attachments = [] }, turn, fullPrompt) {
     const timeoutMs = this.turnTimeout(agent);
     this.emitEvent('session.message_sent', { session_id: session.id, turn, step_id: stepId, prompt: fullPrompt, timeout_ms: timeoutMs, ...(attachments.length ? { attachments } : {}) });
@@ -181,6 +192,7 @@ const methods = {
     let stoppedUsd = 0;
 
     for (let a = 1; a <= maxAttempts; a++) {
+      await this.reserveRetrospectiveTurn(stepId, prompt, agent.model);
       const t0 = Date.now();
       this.setStatus(session, 'active');
       // tool calls of this turn: refused ones (allowlist) vs the ones that ran
@@ -404,6 +416,17 @@ const methods = {
       : costUsd != null ? ` (US$ ${costUsd.toFixed(2)}, estimated from ${calls})`
         : ` (cost not recorded: no price for ${agent.model || 'the model'}, ${calls})`;
     return { costUsd: costUsd || 0, note };
+  },
+
+  async reserveRetrospectiveTurn(stepId, prompt, model) {
+    if (!this.retrospectiveTrigger) return;
+    if (this.retrospectiveDispatched) throw new Error('Automatic retrospectives allow one model turn.');
+    if (!this.admitRetrospective || !(await this.admitRetrospective(Buffer.byteLength(prompt), model))) {
+      throw new Error('Automatic retrospective deferred by its budget.');
+    }
+    if (this.retrospectiveDispatched) throw new Error('Automatic retrospectives allow one model turn.');
+    this.retrospectiveDispatched = true;
+    this.emitEvent('retrospective.dispatched', { step_id: stepId });
   },
 
   // An agent silent for idleWarnMs while a command is waiting: probably polling for output that never

@@ -92,7 +92,9 @@ test('#613 simulated release machine: a version waits for its pull request only 
   const base = { repo: '/repo', base: 'develop', production: 'main', tag: 'v1.1.0', landing: 'pull_request' };
   const remote = await s.ship({ ...base, remote: true });
   assert.deepEqual([remote.waiting, remote.landed, remote.tagged, typeof remote.url === 'string' && remote.url.length > 0], ['pull_request', false, false, true]);
-  for (const o of [{ remote: false }, { remote: true, landing: 'merge' }, { remote: true, resumed: true }, { remote: true, production: 'develop' }]) {
+  // #687: one branch too (production the base, or none): the version's pull request to the base
+  for (const o of [{ production: 'develop' }, { production: undefined }]) assert.equal((await s.ship({ ...base, remote: true, ...o })).waiting, 'pull_request', `a wait for ${JSON.stringify(o)}`);
+  for (const o of [{ remote: false }, { remote: true, landing: 'merge' }, { remote: true, resumed: true }]) {
     const r = await s.ship({ ...base, ...o });
     assert.equal(r.waiting, undefined, `no wait for ${JSON.stringify(o)}`);
     assert.equal(r.skipped, true);

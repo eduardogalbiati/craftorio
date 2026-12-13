@@ -1,5 +1,5 @@
 {
- "hash": "e99eb282cbfb",
+ "hash": "046aeb9d2a46",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -2710,7 +2710,10 @@
     "projectId",
     "title",
     "body",
-    "labels"
+    "labels",
+    "parent",
+    "stage",
+    "key"
    ],
    "schema": {
     "params": {
@@ -2749,6 +2752,40 @@
          "type": "null"
         }
        ]
+      },
+      "parent": {
+       "oneOf": [
+        {
+         "type": [
+          "integer",
+          "string"
+         ],
+         "description": "An issue number (a string of digits is read as one)."
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "stage": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "key": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
@@ -2764,7 +2801,7 @@
      "description": "The Backlog: issues with their runs, the queue, the roadmap (null before the first sync)."
     }
    },
-   "hash": "6f2fcd8c6de376eb"
+   "hash": "4fcd6941a90f7fe2"
   },
   {
    "channel": "backlog:dismiss-refresh",
@@ -6273,6 +6310,38 @@
    "hash": "6874d6a0c33a72c3"
   },
   {
+   "channel": "docs:conflicts",
+   "method": "listDocConflicts",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object"
+     }
+    }
+   },
+   "hash": "5b37d6d3965d32d1"
+  },
+  {
    "channel": "docs:create",
    "method": "createDoc",
    "params": [
@@ -6473,7 +6542,8 @@
    "method": "placePlanOnRoadmap",
    "params": [
     "projectId",
-    "runId"
+    "runId",
+    "item"
    ],
    "schema": {
     "params": {
@@ -6488,24 +6558,41 @@
        "description": "A project id (projects/<projectId>.json)."
       },
       "runId": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 200,
-       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
-       "title": "run id",
-       "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+       "oneOf": [
+        {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200,
+         "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+         "title": "run id",
+         "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "item": {
+       "oneOf": [
+        {
+         "type": "string",
+         "maxLength": 100
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
-      "projectId",
-      "runId"
+      "projectId"
      ]
     },
     "result": {
      "type": "object"
     }
    },
-   "hash": "fada73f9e8b2638c"
+   "hash": "27f998069a1c537a"
   },
   {
    "channel": "docs:plan-signoff",
@@ -6564,6 +6651,53 @@
     }
    },
    "hash": "0d86ca08aea5c07c"
+  },
+  {
+   "channel": "docs:propose-join",
+   "method": "proposeDocJoin",
+   "params": [
+    "projectId",
+    "item",
+    "doc",
+    "section"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "doc": {
+       "type": "string",
+       "maxLength": 20
+      },
+      "section": {
+       "type": "string",
+       "maxLength": 200
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "doc",
+      "section"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "45b708eaf8dc9466"
   },
   {
    "channel": "docs:read",
@@ -6686,6 +6820,70 @@
    "hash": "7fec3f498e605ae9"
   },
   {
+   "channel": "docs:resolve-conflict",
+   "method": "resolveDocConflict",
+   "params": [
+    "projectId",
+    "item",
+    "doc",
+    "section",
+    "choice",
+    "text"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "doc": {
+       "type": "string",
+       "maxLength": 20
+      },
+      "section": {
+       "type": "string",
+       "maxLength": 200
+      },
+      "choice": {
+       "type": "string",
+       "maxLength": 10
+      },
+      "text": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "doc",
+      "section",
+      "choice"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "fba0ef2de9e64b15"
+  },
+  {
    "channel": "docs:signoff-choose",
    "method": "choosePlanSignoff",
    "params": [
@@ -6753,6 +6951,105 @@
     }
    },
    "hash": "b56c8a157a7fce0f"
+  },
+  {
+   "channel": "docs:signoff-created",
+   "method": "recordPlanIssues",
+   "params": [
+    "projectId",
+    "item",
+    "runId",
+    "created",
+    "epic"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "runId": {
+       "oneOf": [
+        {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200,
+         "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+         "title": "run id",
+         "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "created": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "epic": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "created"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "a88f91fc0edc1bb3"
+  },
+  {
+   "channel": "docs:sync",
+   "method": "syncDocs",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "227e78791391ac0a"
   },
   {
    "channel": "docs:undo",
@@ -10194,6 +10491,35 @@
     }
    },
    "hash": "9595f3b5baba034e"
+  },
+  {
+   "channel": "onboarding:deep-analysis",
+   "method": "deepAnalysisOnboarding",
+   "params": [
+    "projectId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "198e2a2db0cfaf0e"
   },
   {
    "channel": "onboarding:finish",
@@ -18273,7 +18599,8 @@
     "mock",
     "confirmGate",
     "images",
-    "inputs"
+    "inputs",
+    "confirmed"
    ],
    "schema": {
     "params": {
@@ -18357,6 +18684,12 @@
          "type": "null"
         }
        ]
+      },
+      "confirmed": {
+       "type": [
+        "boolean",
+        "null"
+       ]
       }
      },
      "required": [
@@ -18376,14 +18709,24 @@
       },
       "runDir": {
        "type": "string"
+      },
+      "confirm": {
+       "type": "string"
+      },
+      "title": {
+       "type": "string"
+      },
+      "landed": {
+       "type": "object"
       }
      },
      "required": [
       "runId"
-     ]
+     ],
+     "description": "A resumed run { runId, runDir }, or the question { confirm, title, landed, runId } when another run resumed it already or its change is already on the base (resume again with confirmed: true)."
     }
    },
-   "hash": "837ba7ee3f28f804"
+   "hash": "87e7cecf3dcc2612"
   },
   {
    "channel": "runs:resumeOptions",
@@ -21107,6 +21450,109 @@
    "hash": "f4a8b311faeed18a"
   },
   {
+   "channel": "skills:applyLearning",
+   "method": "applyLearning",
+   "params": [
+    "id"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 64
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "file": {
+       "type": "string"
+      },
+      "diff": {
+       "type": "string"
+      },
+      "evidence": {
+       "type": "object",
+       "properties": {
+        "runId": {
+         "type": "string"
+        },
+        "lines": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "runId",
+        "lines"
+       ]
+      },
+      "trigger": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "workflow": {
+         "type": "string"
+        },
+        "step": {
+         "type": "string"
+        },
+        "runId": {
+         "type": "string"
+        },
+        "focus": {
+         "type": "string"
+        }
+       }
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "proposed",
+        "applied",
+        "dismissed"
+       ]
+      },
+      "stale": {
+       "type": "boolean"
+      },
+      "weakensChecks": {
+       "type": "boolean"
+      },
+      "appliedBy": {
+       "type": "string"
+      },
+      "appliedAt": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "file",
+      "diff",
+      "evidence",
+      "trigger",
+      "state",
+      "weakensChecks"
+     ]
+    }
+   },
+   "hash": "29f64821da706e27"
+  },
+  {
    "channel": "skills:create",
    "method": "createSkill",
    "params": "data",
@@ -21119,6 +21565,200 @@
     }
    },
    "hash": "d82c0559661d74fa"
+  },
+  {
+   "channel": "skills:dismissLearning",
+   "method": "dismissLearning",
+   "params": [
+    "id"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 64
+      }
+     },
+     "required": [
+      "id"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "file": {
+       "type": "string"
+      },
+      "diff": {
+       "type": "string"
+      },
+      "evidence": {
+       "type": "object",
+       "properties": {
+        "runId": {
+         "type": "string"
+        },
+        "lines": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "runId",
+        "lines"
+       ]
+      },
+      "trigger": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "workflow": {
+         "type": "string"
+        },
+        "step": {
+         "type": "string"
+        },
+        "runId": {
+         "type": "string"
+        },
+        "focus": {
+         "type": "string"
+        }
+       }
+      },
+      "state": {
+       "type": "string",
+       "enum": [
+        "proposed",
+        "applied",
+        "dismissed"
+       ]
+      },
+      "stale": {
+       "type": "boolean"
+      },
+      "weakensChecks": {
+       "type": "boolean"
+      },
+      "appliedBy": {
+       "type": "string"
+      },
+      "appliedAt": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "file",
+      "diff",
+      "evidence",
+      "trigger",
+      "state",
+      "weakensChecks"
+     ]
+    }
+   },
+   "hash": "632ce6569f47bb90"
+  },
+  {
+   "channel": "skills:learnings",
+   "method": "listLearnings",
+   "schema": {
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "file": {
+        "type": "string"
+       },
+       "diff": {
+        "type": "string"
+       },
+       "evidence": {
+        "type": "object",
+        "properties": {
+         "runId": {
+          "type": "string"
+         },
+         "lines": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "runId",
+         "lines"
+        ]
+       },
+       "trigger": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         },
+         "workflow": {
+          "type": "string"
+         },
+         "step": {
+          "type": "string"
+         },
+         "runId": {
+          "type": "string"
+         },
+         "focus": {
+          "type": "string"
+         }
+        }
+       },
+       "state": {
+        "type": "string",
+        "enum": [
+         "proposed",
+         "applied",
+         "dismissed"
+        ]
+       },
+       "stale": {
+        "type": "boolean"
+       },
+       "weakensChecks": {
+        "type": "boolean"
+       },
+       "appliedBy": {
+        "type": "string"
+       },
+       "appliedAt": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "file",
+       "diff",
+       "evidence",
+       "trigger",
+       "state",
+       "weakensChecks"
+      ]
+     }
+    }
+   },
+   "hash": "ec3d42d3af10c32c"
   },
   {
    "channel": "skills:list",

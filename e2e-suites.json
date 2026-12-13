@@ -21,8 +21,8 @@
         "fronts/ai/views/skills/**"
       ],
       "budget": {
-        "scenarios": 22,
-        "stepDefinitions": 82
+        "scenarios": 23,
+        "stepDefinitions": 89
       }
     },
     {
@@ -210,8 +210,8 @@
         "packages/shared/onboarding-model*"
       ],
       "budget": {
-        "scenarios": 20,
-        "stepDefinitions": 81
+        "scenarios": 25,
+        "stepDefinitions": 94
       }
     },
     {
@@ -371,7 +371,7 @@
       ],
       "budget": {
         "scenarios": 25,
-        "stepDefinitions": 107
+        "stepDefinitions": 112
       }
     },
     {
@@ -403,7 +403,7 @@
       ],
       "budget": {
         "scenarios": 21,
-        "stepDefinitions": 105
+        "stepDefinitions": 106
       }
     },
     {
@@ -420,7 +420,7 @@
       ],
       "budget": {
         "scenarios": 23,
-        "stepDefinitions": 112
+        "stepDefinitions": 113
       }
     },
     {
@@ -522,8 +522,8 @@
         "fronts/plan/views/docs/**"
       ],
       "budget": {
-        "scenarios": 22,
-        "stepDefinitions": 131
+        "scenarios": 24,
+        "stepDefinitions": 135
       }
     },
     {

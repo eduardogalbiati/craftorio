@@ -107,7 +107,7 @@
     const sep = section && passage ? '<span class="muted" aria-hidden="true">·</span>' : ''; // i18n-ignore
     const tip = esc(t('docs.writer_close_tooltip'));
     return '<div class="docs-writer-head-row">' + // i18n-ignore
-      `<h3 class="docs-writer-title">${esc(t('docs.writer_open'))}</h3>` + // i18n-ignore
+      `<h3 class="docs-writer-title"><span class="docs-writer-face" aria-hidden="true">${g.Robots?.svg('writer', 'idle', { visor: true }) || ''}</span>${esc(t('docs.intent_writer'))}</h3>` + // i18n-ignore
       `<span class="docs-writer-sel" data-testid="docs-writer-selection">${section}${sep}${passage}</span>` + // i18n-ignore
       toggleHtml(queueCount, queueOpen) +
       `<button type="button" class="icon-btn docs-writer-close" data-testid="docs-writer-close" data-docs-writer-close title="${tip}" aria-label="${tip}">${window.Icons.icon('close')}</button>` + // i18n-ignore

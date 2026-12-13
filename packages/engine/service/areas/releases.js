@@ -58,6 +58,7 @@ const {
   docsLocation,
   noBaseBranch,
   projectBaseBranch,
+  projectBaseBranchNow,
   projectBranches,
 } = require('../../domains/project');
 const { readManifest } = require('../../domains/project/project-manifest');
@@ -84,7 +85,7 @@ const roadmaps = require('../../domains/roadmap/roadmap');
 const { withReleaseVersionBack } = require('../../domains/roadmap/roadmap-release-remove');
 const runs = require('../../domains/run/runs');
 const {
-  runDefaultsNow,
+  projectRunMode,
   withProjectParams,
 } = require('../seed-runs');
 const { isRelease } = require('@craftorio/shared/roadmap-model');
@@ -95,7 +96,7 @@ const CI_WORKFLOW = 'ci.yaml';
 // the Releases screen fetches origin at most this often per project (owner, 2026-12-04: it should see a main that moved)
 const FETCH_EVERY_MS = 5 * 60 * 1000;
 // #267: the release inputs releaseInputs reads from the project's files (a detected value, not the run's own)
-const DETECTED_RELEASE_INPUTS = ['e2e_command', 'e2e_lanes', 'e2e_suite', 'exploratory_suite'];
+const DETECTED_RELEASE_INPUTS = ['e2e_command', 'e2e_lanes', 'e2e_suite', 'exploratory_suite', 'release_ci'];
 // #274: how often the screen's open reads the platform's releases again (a Refresh reads them at once), how long
 // it waits for them (then the tags alone, as offline), and how many merged PRs are looked for in the tags
 const PLATFORM_EVERY_MS = 10 * 60e3;
@@ -204,7 +205,19 @@ module.exports = (ctx) => {
     const shas = mergedPrRuns(projectRuns(project)).map((r) => r.pr.mergedCommit).filter((sha) => !(sha in known));
     out.containing = { ...known, ...(await releases.containingTags(project.folder, shas, products, git)) };
     saveImport(project.id, out);
+    if (platform && reader) await refreshLabels(project, out, { platform, repo, reader, wait: force ? REFRESH_WAIT_MS : PLATFORM_WAIT_MS });
     return out;
+  }
+
+  // #686: a backlog that is not synced has no labels: the next release's issues with none there read theirs from the
+  // platform once (one not answered is asked again next time; a commit's type is only a stand-in), into the cache
+  async function refreshLabels(project, out, { platform, repo, reader, wait }) {
+    const asked = out.issueLabels || {};
+    const labelled = new Set((backlog.readBacklog(ctx.ws.backlog, project.id)?.issues || []).filter((i) => i.labels?.length).map((i) => Number(i.number)));
+    const missing = nextOf(project).issues.map((i) => i.number).filter((n) => !labelled.has(n) && !(n in asked));
+    if (!missing.length) return;
+    out.issueLabels = { ...asked, ...(await withTimeout(releases.readIssueLabels({ platform, repo, reader, numbers: missing }), wait).catch(() => ({}))) };
+    saveImport(project.id, out);
   }
 
   /**
@@ -230,13 +243,21 @@ module.exports = (ctx) => {
 
   // The next release of a project: what merged locally since the last one (#274: the newest release by semver,
   // imported ones too), named by the cut line waiting.
+  // #686: and what merged by pull request (no release tag holds it yet, cache.containing), the base's commits since the
+  // last tag that close or name an issue, and the labels an unsynced backlog's issues have on the platform (refreshImport)
   function nextOf(project, list = projectRuns(project)) {
     const { ws } = ctx;
+    const history = mergedHistory(project, releases.readReleases(ws.releases, project.id), list);
+    const cache = readImport(project.id);
     return releases.nextRelease({
-      history: mergedHistory(project, releases.readReleases(ws.releases, project.id), list), runs: list, local: backlog.readLocal(ws.backlog, project.id),
+      history, runs: list, local: backlog.readLocal(ws.backlog, project.id),
       issues: backlog.readBacklog(ws.backlog, project.id)?.issues || [], version: waitingLine(project.id)?.name || '',
+      released: cache?.containing || null, commits: baseCommits(project, history), platformLabels: cache?.issueLabels || null,
     });
   }
+  // #686: the base's commits since the last release tag that close or name an issue (read synchronously, like commitsUpTo)
+  const baseCommits = (project, history) => (project?.folder && fs.existsSync(path.join(project.folder, '.git'))
+    ? releases.baseCommitsSince(project.folder, releases.lastRelease(history)?.tag, projectBaseBranchNow(project, gitOut) || 'HEAD', gitOut) : []);
 
   // #280: the commits since the last stable tag up to a candidate's commit, read synchronously for the screen, so
   // its suggestion is the one promoteRelease (intentSince) gives; none without a folder, a tag or a commit
@@ -342,7 +363,8 @@ module.exports = (ctx) => {
     // #280: the commits' prefixes and the pending changesets since that tag, for the version suggestion
     const intent = last ? await releases.intentSince(project.folder, last.tag, releaseBase) : null;
     const goesUp = await goesUpOf(project, releaseBase, fetch);
-    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase, goesUp });
+    // #687 `mode`: the mode the release run takes (its runs'), said on the screen before Run checks
+    const overview = buildOverview({ list, project, roadmap: roadmaps.readRoadmap(ctx.ws.backlog, project.id), code, now: Date.now(), ahead, intent, base: releaseBase, goesUp, mode: projectRunMode(ctx, project) });
     // #274: a fork's upstream (no release run here) and a platform that could not be read (the tags still list)
     return { ...overview, upstream: list.upstream || null, importError: list.importError || null, platformLabel: list.platformLabel || null };
   }
@@ -450,8 +472,16 @@ module.exports = (ctx) => {
     const file = summaryFile(release);
     let text = null;
     try { text = file && fs.readFileSync(file, 'utf8'); } catch { /* no summary */ }
+    // #685: a release run whose suites were green at once has no review turn: its summary is made from the run
+    const run = !text && file ? readSummary(path.basename(path.dirname(file))) : null;
+    if (run?.steps) text = releases.releaseRunSummary({ tag: release.tag || version, steps: run.steps });
     if (!text) throw new Error(`The release run of ${version} left no release summary.`);
     return { version, runId: path.basename(path.dirname(file)), text };
+  }
+
+  // #685: a shipped run with no review turn (every suite green at once) gets its summary made from the run, listed
+  function leaveSummary(runId, summary) {
+    try { releases.leaveRunSummary(path.join(ctx.ws.runs, path.basename(String(runId))), summary); } catch (e) { console.error(`release ${runId}: no release summary written:`, e.message); }
   }
 
   // A release run's stations on the Roadmap (#291): the rounds of each group of the release workflow
@@ -564,6 +594,8 @@ module.exports = (ctx) => {
       history: releases.historyText(next, { runsDir: ws.runs, commits: local?.commits || [] }),
       // #224: the merged issues' real titles, for the release notes
       issue_titles: (next?.issues || []).filter((i) => i?.number && i.title).map((i) => `#${i.number} ${i.title}`).join('\n'),
+      // #685: the notes the owner edited on this screen are the changelog section the run writes (generated ones: drafted)
+      ...(next && !next.generated && next.notes ? { release_notes: next.notes } : {}),
       ...(noE2e ? { e2e_suite: 'skip' } : {}),
       ...(e2eCommand && wf.inputs?.e2e_command ? { e2e_command: e2eCommand } : {}),
       ...e2eLanesInput(wf, project.folder),
@@ -588,14 +620,17 @@ module.exports = (ctx) => {
         if (branches.twoBranches) inputs[k] = branches.production;
       } else if (k === 'production_landing') {
         // #588: a team working by pull request (Remote or Fork mode) takes a version up by a pull request; else a
-        // merge (a protected production refusing it opens the pull request too, release-production.js); the mode as a
-        // run's start reads it (runDefaultsNow: the owner's setting, the wizard's pick, the saved profile)
-        const { mode } = runDefaultsNow(ctx, project);
+        // merge (a protected production refusing it opens the pull request too, release-production.js); #687 the mode
+        // its runs take (projectRunMode: its Feature / Fix parameters, the repository's kinds, then the run defaults)
+        const { mode } = projectRunMode(ctx, project);
         if (mode === 'remote' || mode === 'fork') inputs[k] = 'pull_request';
       } else if (k === 'mode') {
         // #613: Remote and Fork make the version from origin's work branch (release.yaml orchestrator.worktree.remote)
-        const { mode } = runDefaultsNow(ctx, project);
-        if (mode) inputs[k] = mode;
+        inputs[k] = projectRunMode(ctx, project).mode;
+      } else if (k === 'release_ci') {
+        // #687: a CI file a version tag starts (.github/workflows on push tags, .gitlab-ci.yml on $CI_COMMIT_TAG): the run
+        // waits for it after Ship; the project's or the repository's own choice still wins (DETECTED_RELEASE_INPUTS)
+        if (project.folder && releases.ciOnTag(project.folder)) inputs[k] = 'wait';
       } else if ((def?.type || 'string') === 'string' && /path|dir/i.test(k)) inputs[k] = project.folder;
     }
     return inputs;
@@ -720,7 +755,10 @@ module.exports = (ctx) => {
     const shipped = summary.release && !summary.release.waiting && (summary.release.commit || summary.status === 'success') ? summary.release : null;
     const outcome = shipped ? 'shipped' : summary.status === 'cancelled' ? 'held' : 'failed';
     const line = roadmaps.readRoadmap(ws.backlog, projectId).stages.find((s) => isRelease(s) && s.runId === runId);
-    if (shipped && !summary.mock) recordShipped(projectId, runId, summary, line);
+    if (shipped && !summary.mock) {
+      leaveSummary(runId, summary);
+      recordShipped(projectId, runId, summary, line);
+    }
     if (shipped && line && line.status !== 'shipped') {
       roadmaps.setRelease(ws.backlog, projectId, line.id, { status: 'shipped', shippedAt: summary.finished_at || new Date().toISOString() });
     } else if (!shipped && line?.status === 'running') {

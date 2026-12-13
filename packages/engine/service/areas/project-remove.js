@@ -22,7 +22,8 @@ function projectData(ws, id) {
   const base = path.basename(String(id));
   const arch = ws.architecture || path.join(ws.root, 'architecture');
   return [
-    ...['.json', '.local.json', '.queue.json', '.po.jsonl'].map((ext) => ws.backlog && path.join(ws.backlog, `${base}${ext}`)),
+    // #746: the keys of the issues "Create issues" made (.created-keys.json), the plans signed with no run (.plan-signoffs.json)
+    ...['.created-keys.json', '.json', '.local.json', '.plan-signoffs.json', '.po.jsonl', '.queue.json'].map((ext) => ws.backlog && path.join(ws.backlog, `${base}${ext}`)),
     path.join(arch, base),
     ws.refactor && path.join(ws.refactor, base),
     ws.refactor && path.join(ws.refactor, `${base}.json`),

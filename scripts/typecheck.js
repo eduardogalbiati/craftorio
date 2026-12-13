@@ -44,6 +44,7 @@ const CHECKED = [
   'fronts/build/views/backlog/backlog-issue-type.js',
   'fronts/build/views/backlog/backlog-new-issue.js',
   'fronts/build/views/backlog/backlog-po-reorganize.js',
+  'fronts/build/views/backlog/backlog-roadmap-base-files.js',
   'fronts/build/views/backlog/backlog-roadmap-meters.js',
   'fronts/build/views/backlog/backlog-roadmap.js',
   'fronts/build/views/projects/project-import-answers.js',
@@ -65,6 +66,7 @@ const CHECKED = [
   'fronts/build/views/releases/releases-source.js',
   'fronts/build/views/releases/releases.js',
   'fronts/build/views/run/run-events.js',
+  'fronts/build/views/run/run-flaky-tests.js',
   'fronts/build/views/run/run-header.js',
   'fronts/build/views/run/run-security-notes.js',
   'fronts/build/views/supervisor/supervisor.js',
@@ -73,10 +75,12 @@ const CHECKED = [
   'fronts/plan/entries/discovery.js',
   'fronts/plan/views/docs/docs-answers.js',
   'fronts/plan/views/docs/docs-changes.js',
+  'fronts/plan/views/docs/docs-conflict.js',
   'fronts/plan/views/docs/docs-decisions.js',
   'fronts/plan/views/docs/docs-interview.js',
   'fronts/plan/views/docs/docs-language.js',
   'fronts/plan/views/docs/docs-notes.js',
+  'fronts/plan/views/docs/docs-remote.js',
   'fronts/plan/views/docs/docs-requests.js',
   'fronts/plan/views/docs/docs-run.js',
   'fronts/plan/views/docs/docs-signoff.js',
@@ -91,6 +95,7 @@ const CHECKED = [
   'fronts/plan/views/mockups/mockups-toolbar.js',
   'packages/contract/node-globals.js',
   'packages/contract/page-globals.js',
+  'packages/engine/domains/agents/learnings-inbox.js',
   'packages/engine/domains/backlog/issue-author.js',
   'packages/engine/domains/backlog/issue-links.js',
   'packages/engine/domains/chat/index.js',
@@ -103,17 +108,22 @@ const CHECKED = [
   'packages/engine/domains/mockup/mockup-serve.js',
   'packages/engine/domains/monitor/index.js',
   'packages/engine/domains/oracle/oracle-args.js',
+  'packages/engine/domains/oracle/oracle-gate-brief.js',
+  'packages/engine/domains/oracle/oracle-gate-turn.js',
   'packages/engine/domains/oracle/oracle-question.js',
+  'packages/engine/domains/oracle/oracle-read.js',
   'packages/engine/domains/oracle/oracle-review-turn.js',
   'packages/engine/domains/oracle/oracle-run-review.js',
   'packages/engine/domains/platform/index.js',
   'packages/engine/domains/po/po-issue-type.js',
+  'packages/engine/domains/po/po-item-files.js',
   'packages/engine/domains/po/po-labels.js',
   'packages/engine/domains/po/po-mock-epics.js',
   'packages/engine/domains/po/po-outside.js',
   'packages/engine/domains/po/po-prioritized.js',
   'packages/engine/domains/po/po-reorganize.js',
   'packages/engine/domains/po/po-size.js',
+  'packages/engine/domains/po/po-split-files.js',
   'packages/engine/domains/probe/probe-steps.js',
   'packages/engine/domains/probe/report-store.js',
   'packages/engine/domains/probe/report.js',
@@ -132,7 +142,9 @@ const CHECKED = [
   'packages/engine/domains/project/project-grades.js',
   'packages/engine/domains/project/project-map.js',
   'packages/engine/domains/project/project-onboarding.js',
+  'packages/engine/domains/project/project-says-turn.js',
   'packages/engine/domains/project/said-and-seen.js',
+  'packages/engine/domains/project/what-the-project-says.js',
   'packages/engine/domains/providers/index.js',
   'packages/engine/domains/refactor/refactor-proposals-steps.js',
   'packages/engine/domains/releases/branch-roles.js',
@@ -147,9 +159,12 @@ const CHECKED = [
   'packages/engine/domains/releases/release-overview.js',
   'packages/engine/domains/releases/release-production.js',
   'packages/engine/domains/releases/release-steps.js',
+  'packages/engine/domains/releases/release-summary.js',
   'packages/engine/domains/roadmap/roadmap-fallback.js',
+  'packages/engine/domains/roadmap/roadmap-files.js',
   'packages/engine/domains/roadmap/roadmap-findings.js',
   'packages/engine/domains/roadmap/roadmap-issues.js',
+  'packages/engine/domains/roadmap/roadmap-pickable.js',
   'packages/engine/domains/roadmap/roadmap-release-remove.js',
   'packages/engine/domains/roadmap/roadmap-reorganize.js',
   'packages/engine/domains/roadmap/roadmap-schedule.js',
@@ -186,6 +201,7 @@ const CHECKED = [
   'packages/engine/domains/triggers/index.js',
   'packages/engine/domains/usage/cost-estimate.js',
   'packages/engine/domains/workflow/workflow-compose.js',
+  'packages/engine/domains/workspace-files/atomic-state.js',
   'packages/engine/domains/workspace/index.js',
   'packages/engine/domains/workspace/release-check.js',
   'packages/engine/domains/writing/slop-check.js',
@@ -197,14 +213,17 @@ const CHECKED = [
   'packages/engine/engine/check-findings.js',
   'packages/engine/engine/check-logs.js',
   'packages/engine/engine/check-tools.js',
+  'packages/engine/engine/ci-reports.js',
   'packages/engine/engine/ci-triggers.js',
   'packages/engine/engine/closing-trailer.js',
   'packages/engine/engine/conventional-commits.js',
+  'packages/engine/engine/docs-publish.js',
   'packages/engine/engine/docs-push.js',
   'packages/engine/engine/e2e-wide.js',
   'packages/engine/engine/engine-git.js',
   'packages/engine/engine/expected-files.js',
   'packages/engine/engine/filtered-command.js',
+  'packages/engine/engine/flaky-tests.js',
   'packages/engine/engine/format-only.js',
   'packages/engine/engine/front-module-selection.js',
   'packages/engine/engine/git-exec.js',
@@ -212,6 +231,7 @@ const CHECKED = [
   'packages/engine/engine/import-specifiers.js',
   'packages/engine/engine/issue-contract.js',
   'packages/engine/engine/issue-labels.js',
+  'packages/engine/engine/json-file.js',
   'packages/engine/engine/light-path.js',
   'packages/engine/engine/manifests.js',
   'packages/engine/engine/measure-step.js',
@@ -260,6 +280,7 @@ const CHECKED = [
   'packages/engine/engine/run/outputs.js',
   'packages/engine/engine/run/plain-machine-steps.js',
   'packages/engine/engine/run/pr-auto-merge.js',
+  'packages/engine/engine/run/pr-conflict.js',
   'packages/engine/engine/run/pr-draft.js',
   'packages/engine/engine/run/pr-evidence.js',
   'packages/engine/engine/run/pr-fix.js',
@@ -288,6 +309,8 @@ const CHECKED = [
   'packages/engine/engine/run/turns.js',
   'packages/engine/engine/run/wait-probe.js',
   'packages/engine/engine/secret-scan.js',
+  'packages/engine/engine/suite-classes.js',
+  'packages/engine/engine/suite-command-parts.js',
   'packages/engine/engine/suite-commands.js',
   'packages/engine/engine/suite-counts.js',
   'packages/engine/engine/suite-environment.js',
@@ -299,6 +322,7 @@ const CHECKED = [
   'packages/engine/engine/suite-text.js',
   'packages/engine/engine/task-list.js',
   'packages/engine/engine/test-commands.js',
+  'packages/engine/engine/untrusted.js',
   'packages/engine/engine/work-item.js',
   'packages/engine/engine/workflow.js',
   'packages/engine/fronts/analyser/channels/security.js',
@@ -306,6 +330,7 @@ const CHECKED = [
   'packages/engine/fronts/build/channels/runs-board.js',
   'packages/engine/fronts/build/domains/runs-board-model.js',
   'packages/engine/fronts/plan/channels/plan-signoff.js',
+  'packages/engine/fronts/plan/domains/docs-join.js',
   'packages/engine/fronts/plan/domains/kit-fonts.js',
   'packages/engine/fronts/plan/domains/mockup-links.js',
   'packages/engine/fronts/plan/domains/plan-signoff.js',
@@ -318,11 +343,18 @@ const CHECKED = [
   'packages/engine/service/channels/nightwatch.js',
   'packages/engine/service/channels/roadmap.js',
   'packages/engine/service/groups.js',
+  'packages/engine/service/project-import-deployments.js',
+  'packages/engine/service/project-onboarding-deep-analysis.js',
+  'packages/engine/service/project-onboarding-e2e.js',
   'packages/engine/service/project-onboarding-log.js',
   'packages/engine/service/project-onboarding-push.js',
   'packages/engine/service/project-onboarding-readings.js',
+  'packages/engine/service/project-onboarding-refusal.js',
+  'packages/engine/service/project-onboarding-restart.js',
   'packages/engine/service/project-onboarding-simulated-repos.js',
   'packages/engine/service/project-platform-inputs.js',
+  'packages/engine/service/roadmap-files.js',
+  'packages/engine/service/run-pr-actions.js',
   'packages/engine/service/run-queue.js',
   'packages/engine/service/runs-overview.js',
   'packages/engine/service/upstream-facts.js',
@@ -348,6 +380,7 @@ const CHECKED = [
   'packages/shared/types.js',
   'packages/shared/ui-files.js',
   'packages/shared/unified-patch.js',
+  'packages/shared/untrusted-text.js',
   'packages/ui-kit/dialog.js',
   'packages/ui-kit/dom.js',
   'packages/ui-kit/entries/design-kit.js',
@@ -454,6 +487,21 @@ function checkRatchet({ root = ROOT, checked = CHECKED, next = NEXT, unchecked =
   return problems;
 }
 
+// #654: CHECKED and NEXT are sorted, without duplicates, and no file is in both (the rule of
+// typecheck-346.test.js, run by the check command; a file that is gone is checkRatchet's):
+// [{ file, kind: 'list', message }]
+function checkLists({ checked = CHECKED, next = NEXT } = {}) {
+  const problems = [];
+  for (const [name, list] of [['CHECKED', checked], ['NEXT', next]]) {
+    const sorted = [...list].sort();
+    const at = list.findIndex((f, i) => f !== sorted[i]);
+    if (at >= 0) problems.push({ file: list[at], kind: 'list', message: `${name} in scripts/typecheck.js is not sorted at ${list[at]}: keep it sorted` });
+    for (const file of new Set(list.filter((f, i) => list.indexOf(f) !== i))) problems.push({ file, kind: 'list', message: `${file} is twice in ${name} in scripts/typecheck.js: remove one` });
+  }
+  for (const file of next.filter((f) => checked.includes(f))) problems.push({ file, kind: 'list', message: `${file} is in CHECKED and NEXT: remove it from NEXT in scripts/typecheck.js` });
+  return problems;
+}
+
 // What silences the checker on a line: a comment that is a @ts-ignore, @ts-expect-error or @ts-nocheck
 // directive, or a cast to any (`*` is any too). The reason is the text after the directive, or a // comment after the cast.
 const DIRECTIVE = /(?:^|\s|\*)(?:\/\/+|\/\*+|\*)\s*@ts-(?:ignore|expect-error|nocheck)\b(.*)$/;
@@ -553,6 +601,7 @@ if (require.main === module) (process.argv.includes('--next') ? printNext : main
 
 module.exports = {
   CHECKED,
+  checkLists,
   checkRatchet,
   checkSilenced,
   coverage,

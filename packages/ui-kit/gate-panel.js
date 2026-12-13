@@ -214,6 +214,18 @@ function gateCardHtml(runId, g) {
 }
 window.gateCardHtml = gateCardHtml;
 
+// Paint analyses in place to preserve the gate's selected choice and feedback in progress (#714).
+window.paintGateAnalyses = function paintGateAnalyses(box, analyses) {
+  for (const panel of box.querySelectorAll('[data-gate-analysis]')) {
+    const text = analyses.get(panel.dataset.gateAnalysis)?.text;
+    const body = panel.querySelector('[data-testid="gate-oracle-analysis"]');
+    if (text && body.textContent !== text) {
+      body.textContent = text;
+      panel.classList.remove('hidden');
+    }
+  }
+};
+
 // #320: what Continue will re-read, one entry per agent with an open session (session-cache.js
 // agentNextTurns: a handoff agent's closed session with its note counts as fresh): "Continue:
 // developer fresh from note ~20K · reviewer resumes cold ~140K ≈ $0.70". Information only: it never

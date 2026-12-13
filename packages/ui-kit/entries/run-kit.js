@@ -159,6 +159,8 @@ const RunKitEntry = {
   runAppCommandHtml,
   /** A run's total cost as people read it (#117). */
   runCostText,
+  /** A separate price for token totals when the run has a known cost. */
+  runPriceHtml,
   /** "title · workflow · project" of a run, for toasts, dialogs and tooltips. */
   runLabel,
   /** A run's pull request badge, as HTML: prBadge, set as `window.runPrBadge` (run-meta.js). */

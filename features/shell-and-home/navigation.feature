@@ -119,7 +119,7 @@ Feature: Menu by the flow
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
     When I start a simulated run with the task "Write the changelog"
-    And I click "Pause after current step" on the run
+    And the simulated run is paused through the engine
     Then the run's status is "Paused" with the id "paused"
     When I open "Settings" in the sidebar
     Then the sidebar lists 2 runs, 1 of them waiting at a gate

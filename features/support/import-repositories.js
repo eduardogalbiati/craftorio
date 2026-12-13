@@ -25,6 +25,10 @@ const KINDS = {
   'one person with a develop branch': { name: 'calendar-app', people: [ANA], develop: true, tests: true },
   'a team with a develop branch': { name: 'web-shop', people: TEAM, develop: true, tests: true, ci: true, idle: 'homolog', origin: 'https://github.com/e2e-owner/web-shop.git' },
   'one person with no tests': { name: 'my-site', people: [ANA] },
+  'a Go project with tests': { name: 'go-app', people: [ANA], go: true },
+  'a fork with tests': { name: 'forked-site', people: TEAM, tests: true, ci: true, origin: 'https://github.com/e2e-owner/forked-site.git', upstream: 'https://github.com/acme/site.git' },
+  'a team with automatic merging turned off': { name: 'manifest-site', people: TEAM, tests: true, ci: true, manifest: 'auto_merge: { enabled: false }\nlanguage: invalid\n' },
+  'a site published by an integration': { name: 'deployed-site', people: TEAM, tests: true, origin: 'https://github.com/e2e-owner/deployed-site.git' },
 };
 
 function importRepository(scratch, kind) {
@@ -57,10 +61,17 @@ function importRepository(scratch, kind) {
   const commit = (message, at) => { git(['add', '-A']); git(['commit', '-q', '-m', message], at); };
 
   write('README.md', `# ${spec.name}\n`);
-  write('package.json', JSON.stringify({ name: spec.name, private: true, scripts: spec.tests ? { test: 'node --test' } : { start: 'node src/price.js' } }, null, 2));
-  write('src/price.js', 'module.exports = { price: (n) => n * 2 };\n');
+  if (spec.go) {
+    write('go.mod', 'module example.test/go-app\n');
+    write('price.go', 'package price\n\nfunc Total(n int) int { return n * 2 }\n');
+    write('price_test.go', 'package price\n\nimport "testing"\n\nfunc TestTotal(t *testing.T) { if Total(2) != 4 { t.Fatal("total") } }\n');
+  } else {
+    write('package.json', JSON.stringify({ name: spec.name, private: true, scripts: spec.tests ? { test: 'node --test' } : { start: 'node src/price.js' } }, null, 2));
+    write('src/price.js', 'module.exports = { price: (n) => n * 2 };\n');
+  }
   if (spec.tests) write('test/price.test.js', TEST_FILE);
   if (spec.ci) write('.github/workflows/ci.yml', CI_ON_PULL_REQUESTS);
+  if (spec.manifest) write('.craftorio/project.yaml', spec.manifest);
   git(['init', '-q', '-b', 'main']);
   commit('First commit', { daysAgo: IDLE_DAYS + 10 });
 
@@ -72,9 +83,9 @@ function importRepository(scratch, kind) {
   }
 
   if (!spec.develop) {
-    for (let n = 1; n <= 3; n++) {
+    for (let n = 1; !spec.go && n <= 3; n++) {
       write(`src/change-${n}.js`, `module.exports = ${n};\n`);
-      commit(`Change ${n}`, { daysAgo: 10 - n });
+      commit(`Change ${n}`, { who: spec.people[n % spec.people.length], daysAgo: 10 - n });
     }
   } else {
     git(['checkout', '-q', '-b', 'develop']);
@@ -98,6 +109,7 @@ function importRepository(scratch, kind) {
     git(['checkout', '-q', 'main']);
   }
   if (spec.origin) git(['remote', 'add', 'origin', spec.origin]);
+  if (spec.upstream) git(['remote', 'add', 'upstream', spec.upstream]);
   return { folder, name: spec.name, url: pathToFileURL(folder).href };
 }
 

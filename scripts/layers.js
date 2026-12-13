@@ -44,6 +44,7 @@ const ROOT = path.join(__dirname, '..');
 // and packages/shared/ (area `utility`). A domain file that needs more is a domain module (area `root`).
 const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/workspace/legacy-env.js',
+  'packages/engine/domains/agents/learnings-inbox.js',
   'packages/engine/domains/cli/cli-config-dirs.js',
   'packages/engine/domains/cli/cli-models-cache.js',
   'packages/engine/domains/evidence/coverage-summary.js',
@@ -67,6 +68,7 @@ const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/security-store/security-store.js',
   'packages/engine/domains/session/app-sessions.js',
   'packages/engine/domains/session/session-cache.js',
+  'packages/engine/domains/workspace-files/atomic-state.js',
   'packages/engine/domains/workspace/app-root.js',
   'packages/engine/domains/workspace/json-schema.js',
   'packages/engine/domains/workspace/settings.js',
@@ -450,7 +452,6 @@ function frontEnginePaths(root = ROOT) {
 const MODULE_PATHS = {
   checks: [
     'engine/affected-tests.js',
-    'engine/agent-test-report.js',
     'engine/build-cache.js',
     'engine/cargo-affected.js',
     'engine/check-findings.js',
@@ -460,15 +461,15 @@ const MODULE_PATHS = {
     'engine/command-missing.js',
     'engine/deps-cache.js',
     'engine/e2e-wide.js',
+    'engine/flaky-tests.js',
     'engine/format-only.js',
     'engine/front-module-selection.js',
+    'engine/json-file.js',
     'engine/measure-step.js',
     'engine/scenarios.js',
     'engine/server-commands.js',
     'engine/suite-command-line.js',
-    'engine/suite-counts.js',
     'engine/suite-environment.js',
-    'engine/suite-failures.js',
     'engine/suite-flaky.js',
     'engine/suite-last-green.js',
     'engine/suite-no-command.js',
@@ -501,6 +502,7 @@ const MODULE_PATHS = {
     'domains/workspace/app-root.js',
     'domains/workspace/legacy-env.js',
     'domains/workspace/worker-client.js',
+    'engine/base-ref.js',
     'engine/child-env.js',
     'engine/engine-git.js',
     'engine/machine-slot.js',
@@ -509,6 +511,11 @@ const MODULE_PATHS = {
     'engine/run/field-rules.js',
     'engine/simulation.js',
     'engine/task-list.js',
+  ],
+  // Workspace-local path checks, atomic state writes, and the learnings store built on them.
+  'workspace-files': [
+    'domains/agents/learnings-inbox.js',
+    'domains/machine/platform-paths.js',
   ],
   // #179: each front's engine side (fronts/<id>/: its areas, channels and domains) is its own module, `front-<id>`
   ...frontEnginePaths(),
@@ -563,6 +570,7 @@ const MODULE_PATHS = {
     'engine/run/orchestrator-choice.js',
     'engine/run/outputs.js',
     'engine/run/pr-auto-merge.js',
+    'engine/run/pr-conflict.js',
     'engine/run/pr-draft.js',
     'engine/run/pr-evidence.js',
     'engine/run/pr-fix.js',
@@ -590,13 +598,20 @@ const MODULE_PATHS = {
   service: ['service/'],
   ...serviceGroupPaths(),
   shared: ['../shared/'],
+  // #714: suite evidence is parsed by both execution and read-only run analysis.
+  'test-output': [
+    'engine/agent-test-report.js',
+    'engine/output-lines.js',
+    'engine/suite-command-parts.js',
+    'engine/suite-counts.js',
+    'engine/suite-failures.js',
+  ],
   transport: ['bin/', 'control/', 'server/'],
   // #177: cli-trust.js trusts the workspace's own folders (its layout): a workspace rule, not a platform one
   workspace: ['domains/account/', 'domains/cli/cli-trust.js', 'domains/session/'],
-  // #177: the git runner, the base ref, the closing trailer and the run's owner are what worktrees build on
+  // #177: the git runner, the closing trailer and the run's owner are what worktrees build on
   worktree: [
     'domains/run/run-owner.js',
-    'engine/base-ref.js',
     'engine/closing-trailer.js',
     'engine/git-exec.js',
     'engine/pr-review.js',

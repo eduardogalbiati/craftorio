@@ -1,6 +1,6 @@
 // @ts-check
 // Run setup (#250, from packages/engine/engine/workflow.js): the inputs with their defaults and types
-// (`resolveInputs`, #148 the light path said at the start and given up in `decideAfterStep`, an input's `was:` old name #631, `resolveRunInput` for `type: run`), the project-level run settings whatever the workflow declares (`resolveRunSettings`, #439: auto_merge, #427: pr_footer), the images attached to inputs (#129:
+// (`resolveInputs`, #148 the light path said at the start and given up in `decideAfterStep`, an input's `was:` old name #631, `resolveRunInput` for `type: run`), the project-level run settings whatever the workflow declares (`resolveRunSettings`, #439: auto_merge, #427: pr_footer, #667: resolve_conflicts), the images attached to inputs (#129:
 // `checkInputAttachments`, `copyAttachments`, `stepAttachments`), the per-run agent overrides
 // (`applyAgentOverrides`, #262), disabled agents (`dropDisabledAgents`), `persona: random`
 // (`pickPersonas`) and the agents' names for the screens (`agentNames`, `displayNames` #245).
@@ -53,6 +53,16 @@ function inputValues(inputs, raw) {
 }
 
 const methods = {
+  /** @param {string} current */
+  async prepareFirstStep(current) {
+    if (current !== 'end' && current !== 'fail' && !await this.approveSensitivePaths(current)) return 'end';
+    await this.setupWorktree();
+    const next = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
+    if (await this.startResumed() === 'end') return 'end'; // #691 a resumed run whose change already landed
+    if (await this.checkIssueContract?.() === 'stop') return 'end'; // #609 the issue's design is a precondition
+    return next;
+  },
+
   resolveInputs(raw) {
     const out = {};
     const values = inputValues(this.wf.inputs || {}, raw);
@@ -99,6 +109,8 @@ const methods = {
     // #616: the project's evidence in the PR/MR body (on | text | off), only when it chose one
     const evidence = parsePrEvidence(raw?.pr_evidence);
     if (evidence) out.pr_evidence = evidence;
+    // #667: the project's switch off (run/pr-conflict.js reads `ctx.resolve_conflicts === false`); on is left out
+    if (raw?.resolve_conflicts === false) out.resolve_conflicts = false;
     return out;
   },
 

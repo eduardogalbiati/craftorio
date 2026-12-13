@@ -22,6 +22,7 @@ const { parseTarget } = require('../probes');
 const { ciTriggerMethods } = require('../ci-triggers');
 const { prWatchMethods } = require('../pr-watcher');
 const mergeQueue = require('../merge-queue');
+const { untrustedBlock } = require('../untrusted');
 const { defaultBase, restackOnBase, restackOnParent } = require('../worktree');
 const { evalExpr, render, transitionEnd } = require('./templates');
 const { stackedGate } = require('./gate-shape'); // #438: the stacked-run gates in the fixed shape
@@ -32,6 +33,7 @@ const { deliveredIssuesMethods } = require('./delivered-issues'); // #613 closeD
 const { mergeClosingIssues } = require('./closing-issues');
 const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
+const { prConflictMethods } = require('./pr-conflict'); // #667
 const { prDraftMethods } = require('./pr-draft'); // #621
 const { monitorSeen, prMonitorSeed, prMonitorSeedMethods } = require('./pr-monitor-seed'); // #809, #611
 const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
@@ -75,6 +77,13 @@ const DEFAULT_MAX_BLOCKED = 3;
 const maxBlocked = (step) => loopConfig(step).max_blocked ?? DEFAULT_MAX_BLOCKED;
 // #613: the least time between two reads of a simulated version's approval (two of them before the team's merge)
 const SIMULATED_APPROVAL_READ_MS = 1500;
+
+function probeNewsDetail(result, state, finishKey) {
+  // A rejected infra_output may have already appended the raw log to detail for the human gate.
+  const detail = (finishKey === 'infra_output' ? result.reason : result.detail) || state;
+  const logs = untrustedBlock(result.failure_log, 'ci-log');
+  return logs ? `${detail}\nthe failed jobs' logs:\n${logs}` : detail;
+}
 
 const methods = {
   // step.finished, the /goal check and the transitions of a step that has its output.
@@ -135,8 +144,9 @@ const methods = {
       const set = t.set ? Object.fromEntries(Object.entries(t.set).map(([k, v]) => [k, typeof v === 'string' ? render(v, scope).trim() : v])) : null;
       Object.assign(this.ctx.vars, set || {});
       // limits first: once max_visits / loop.max_iterations is reached the flow goes to
-      // on_exhausted and the delegation is skipped (nothing would check that fix any more)
-      let target = this.applyCounters(step, t, scope);
+      // on_exhausted and the delegation is skipped (nothing would check that fix any more); #703: so does the same
+      // red handed over twice on one commit with nothing pushed since (corrections.js sameFailureGate)
+      let target = this.limitedTarget(step, st, t, scope);
       // #613: a Ship that did not wait (the version already landed) skips the monitor of its pull request
       if (shipped && !shipped.waiting) target = this.afterLandedShip(target, scope);
       const delegated = t.delegate && target === t.goto ? await this.delegateTurn(step, t.delegate, scope) : null;
@@ -205,7 +215,7 @@ const methods = {
     }
     await this.leaveCiWait();
     stats.agent_calls++;
-    st.probeNews = { detail: [r.detail || state, r.failure_log && `the failed jobs' logs:\n${r.failure_log}`].filter(Boolean).join('\n'), polls: st.probePolls };
+    st.probeNews = { detail: probeNewsDetail(r, state, finishKey), polls: st.probePolls };
     return null;
   },
 
@@ -367,6 +377,7 @@ const methods = {
     if (this.prFix?.phase === 'sent') await this.prFixOutcome(step, r, base);
     if (r.state === 'merged' || r.state === 'closed') return this.endPrMonitor(step, st, r, card, target, t0);
     await this.draftStep(step, st, r, card, base, target); // #621: a draft is marked ready once its pipeline passed
+    if (await this.conflictStep(step, r, target)) return null; // #667: the run's own PR brings its base in first
     const next = await this.autoMergeStep(step, st, r, card, base, target, t0); // #422: its own CI fix round first
     if (next) return next;
     // #423: a check turned red or a conflict: back in the queue (run/pr-fix.js); #611: the conflict note names the base
@@ -380,6 +391,8 @@ const methods = {
     // #810: merge_options, the merge choices of the card (the service's probe adds them: run-pr.js mergeOptions)
     // #811: head (the PR's head commit) and requests (what the PR asks for, the card's "Ask for a fix")
     for (const k of ['ci', 'review', 'conflicts', 'comments', 'result', 'merge_options', 'head', 'requests']) if (r[k]) card[k] = r[k];
+    // #692: while GitHub computes the mergeability the read has no conflict line: the card keeps its last one
+    if (r.mergeability) card.mergeability = r.mergeability; else delete card.mergeability;
     if (r.state === 'merged' || r.state === 'closed') { delete card.merge_options; delete card.requests; }
     // #613: a version's pull request: the card says it waits for the team's approval (shared/pr-card.js title)
     if (this.ctx.release?.waiting) card.release = true;
@@ -405,7 +418,7 @@ const methods = {
   // #809: the PR/MR merged (success) or closed without merging (failed, saying so): the monitor step ends. #341: a
   // merged one keeps its merge commit (`commit`: the app's merge, else the platform's): merged_commit falls back to it.
   async endPrMonitor(step, st, r, card, target, t0) {
-    this.prMonitor = null;
+    this.leavePrMonitor(step); // #644: and its wait
     const closed = r.state === 'closed';
     const said = `The pull/merge request ${target} was closed without merging${this.prClosedBy ? `: closed from the app (${this.prClosedBy})` : ''}.`;
     if (closed) this.emitEvent('log', { level: 'warn', step_id: step.id, message: said }); // #810: closed from the app says who
@@ -472,6 +485,7 @@ const methods = {
     const log = (level, message) => this.emitEvent('log', { level, step_id: step.id, message });
     try {
       const r = await restackOnBase({ repo: wt.repo, dir: wt.workDir || wt.dir, base: this.ctx.inputs?.base_branch || wt.base, parentBranch: this.ctx.inputs?.parent_branch, fork: true, log });
+      this.emitEvent('worktree.rebased', { base_ref: r.base, base_commit: r.baseCommit, commit: r.commit });
       return `the parent PR/MR ${parent} merged: the engine rebased the branch onto ${r.base} (now at ${r.commit.slice(0, 8)}); ${then}`;
     } catch (e) {
       return `the parent PR/MR ${parent} merged, but the engine could not rebase the branch (${String(e?.message || e).split('\n')[0]}): rebase it onto the synced base yourself, then ${then}`;
@@ -510,6 +524,7 @@ const methods = {
       if (known && wt?.dir) {
         try {
           const moved = await restackOnBase({ repo: wt.repo, dir: wt.workDir || wt.dir, base, parentBranch, fork: false, log });
+          this.emitEvent('worktree.rebased', { base_ref: moved.base, base_commit: moved.baseCommit, commit: moved.commit });
           done = `the engine rebased the branch onto ${moved.base} (now at ${moved.commit.slice(0, 8)})`;
         } catch (e) { done = `the engine could not rebase the branch (${String(e?.message || e).split('\n')[0]}): ${done}`; }
       }
@@ -525,6 +540,7 @@ const methods = {
     if (!wt?.dir) return undefined;
     try {
       const moved = await restackOnParent({ repo: wt.repo, dir: wt.workDir || wt.dir, parentBranch, log });
+      if (moved.moved) this.emitEvent('worktree.rebased', { base_ref: moved.base, base_commit: moved.baseCommit, commit: moved.commit });
       if (moved.moved) st.restacked = `the parent branch ${parentBranch} got new commits: the engine rebased the branch onto ${moved.base} (now at ${moved.commit.slice(0, 8)}); push it (\`git push --force-with-lease origin HEAD\`)`;
     } catch (e) {
       this.stackHold = null;
@@ -709,7 +725,7 @@ const methods = {
     const interval = Math.min(parseDuration(cfg.interval, 60000), this.machine.simulated ? 3000 * +(process.env.CRAFTORIO_MOCK_DELAY_SCALE ?? 1) : Infinity);
     this.emitEvent('step.waiting', { step_id: step.id, until: new Date(Date.now() + interval).toISOString(), interval_ms: interval });
     this.setStatus(this.orchestrator, 'waiting');
-    await sleep(interval, this.abort.signal);
+    await this.asWait(step.wait ? `${step.id}:poll` : null, sleep(interval, this.abort.signal)); // #644: a wait:'s polls are not work
     this.setStatus(this.orchestrator, 'active');
     return step.id;
   },
@@ -771,7 +787,7 @@ ${r.stderr || r.stdout}`.slice(0, 1500));
 // #811: the fix rounds from the PR monitor live in pr-fix.js, #422 its auto-merge in pr-auto-merge.js, #184 the CI
 // trigger read in ../ci-triggers.js, #397 what a `wait:` probe's state means in wait-probe.js, #402 the PR watcher in
 // ../pr-watcher.js, #611 a monitor's starting state in pr-monitor-seed.js (after the literal: `this` stays the run's in each)
-Object.assign(methods, correctionMethods, prFixMethods, prAutoMergeMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
+Object.assign(methods, correctionMethods, prFixMethods, prAutoMergeMethods, prConflictMethods, prDraftMethods, prMonitorSeedMethods, ciTriggerMethods, waitProbeMethods, prWatchMethods, shipMethods, deliveredIssuesMethods);
 
 // #807 what a stacked run's agent does once the parent merged: move its PR/MR's base and push. #612: the PR/MR's
 // number and repository come from its URL (the REST path takes a number, never the URL)

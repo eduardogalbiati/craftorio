@@ -12,7 +12,7 @@ const SLOW = { timeout: 60000 };
 const PID = P.PID;
 const NEW = { step: 'understood', picks: { source: 'new', name: 'Web Shop' }, finished: false };
 const ANALYZE = { file: 'analyze-project.yaml', name: 'analyze-project', description: 'Analyze a project', category: 'analysis', inputs: { project_dir: { type: 'path', label: 'Project' } } };
-const ENTRIES = ['cadence', 'idea', 'po-issue', 'refactors', 'release-ci', 'screenshots'];
+const ENTRIES = ['cadence', 'idea', 'po-issue', 'refactors', 'screenshots'];
 const PROPOSALS = [{ id: 'rf-1', title: 'Split checkout.js', target: 'src/checkout.js', targetFiles: ['src/checkout.js'], files: ['src/checkout.js'], rank: 1 }];
 
 const view = (page) => String(page.run('state.view'));
@@ -74,7 +74,7 @@ test('#74 an estimate nobody has is said as not known, never as $0', SLOW, async
 test('#642 once active, the Next steps card lists its entries, and Dismiss hides it for good', SLOW, async () => {
   const page = await activated();
   assert.equal(view(page), 'project');
-  assert.deepEqual(entryIds(page), ENTRIES);
+  assert.deepEqual(entryIds(page), ENTRIES, 'the default release workflow alone does not imply release CI');
   await P.click(page, page.$('[data-testid="next-steps-dismiss"]'), 'Dismiss on the Next steps card');
   assert.equal(card(page) === null, true, 'the card is gone');
   page.run(`openProjectView(${JSON.stringify(PID)})`);
@@ -127,20 +127,11 @@ test('#475 an import untouched keeps its documents on this machine', SLOW, async
   assert.deepEqual(P.savedPatch(await activated()).docs, { mode: 'local' });
 });
 
-test('#475 a manifest that declares the documents is followed: shown, and nothing saved over it', SLOW, async () => {
+// #720: the end has no line to review, so the documents are no longer chosen in the import (Project settings has them)
+test('#475 a manifest that declares the documents is followed: nothing saved over it', SLOW, async () => {
   const page = await P.toSummary({ manifest: MANIFEST });
-  assert.match(P.plain(P.line(page, 'docs')), /acme\/papers/);
   await P.activate(page);
   assert.equal('docs' in P.savedPatch(page), false);
-});
-
-test('#475 a choice of the person wins over the manifest', SLOW, async () => {
-  const page = await P.toSummary({ manifest: MANIFEST });
-  await P.change(page, 'docs');
-  const choice = P.within(P.line(page, 'docs'), 'import-choice').find((el) => el.getAttribute('data-value') === 'project');
-  await P.click(page, choice, 'the choice "This repository"');
-  await P.activate(page);
-  assert.deepEqual(P.savedPatch(page).docs, { mode: 'project', folder: 'docs/work', explicit: true });
 });
 
 test('#790 the manifest\'s default workflow is the project\'s, with no step by the person', SLOW, async () => {

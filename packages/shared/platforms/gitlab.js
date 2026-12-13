@@ -123,8 +123,15 @@
     retargetHint: ({ number, base }) => `glab mr update ${number || '<its MR>'} --target-branch ${base}`, // i18n-ignore
 
     // ---- a repository ({ host, path }: packages/engine/domains/backlog/issues.js parseRepoUrl)
-    cliTarget: ({ host, path }) => (host === OWN_HOST ? path : `https://${host}/${path}`),
+    cliTarget: ({ host, path }, { explicitHost = false } = {}) => (host === OWN_HOST && !explicitHost ? path : `https://${host}/${path}`),
     apiHostArgs: ({ host }) => (host === OWN_HOST ? [] : ['--hostname', host]),
+
+    deploymentCommand: ({ host, path }, page) => gitlab.projectApiCommand({ host, repo: path }, `deployments?status=success&order_by=id&sort=desc&per_page=100&page=${page}`),
+    deploymentEnvironmentsCommand: ({ host, path }) => gitlab.projectApiCommand({ host, repo: path }, 'environments?per_page=100'),
+    deploymentCommitsCommand: ({ host, path }, branch, count) => gitlab.projectApiCommand({ host, repo: path }, `repository/commits?ref_name=${encodeURIComponent(branch)}&per_page=${count}`),
+    deploymentPullsCommand: ({ host, path }) => gitlab.projectApiCommand({ host, repo: path }, 'merge_requests?order_by=updated_at&sort=desc&per_page=5'),
+    deploymentCommentsCommand: ({ host, path }, number) => gitlab.projectApiCommand({ host, repo: path }, `merge_requests/${number}/notes?sort=desc&per_page=100`),
+    deploymentChecksCommands: ({ host, path }, ref) => [gitlab.projectApiCommand({ host, repo: path }, `repository/commits/${encodeURIComponent(ref)}/statuses?per_page=100`)],
     issuesUrl: ({ host, path }) => `https://${host}/${path}/-/issues/`,
     issueUrl: (base, number) => `${base}/-/issues/${number}`,
     // #845: where the project's Issues are turned on again
@@ -240,6 +247,7 @@
     // #230: the MRs screen's detail and review actions on one MR (t: parseTargetUrl's { host, repo, id }): a route of
     // the MR's project through `glab api` (its full path encoded, --hostname for a self-hosted server)
     projectApiCommand: (t, route, extra = []) => cmd(['api', ...gitlab.apiHostArgs({ host: t.host }), `projects/${encodeURIComponent(t.repo)}/${route}`, ...extra]),
+    deploymentsCommand: ({ host, path }, limit) => gitlab.projectApiCommand({ host, repo: path }, `deployments?per_page=${limit}&order_by=id&sort=desc`, host === OWN_HOST ? ['--hostname', host] : []),
     // a note in a discussion (a reply: the screen's and the run's, run-pr.js replyToFixed)
     // (the discussion's id encoded: a free text from the channel never changes the route)
     discussionReplyCommand: (t, discussion, text) => gitlab.projectApiCommand(t, `merge_requests/${t.id}/discussions/${encodeURIComponent(discussion)}/notes`, ['-X', 'POST', '-f', `body=${text}`]),
@@ -252,6 +260,11 @@
     // (plain text: read through the runner, never parsed as JSON) and a job's retry (a write)
     pipelineJobsCommand: (t, pipeline) => gitlab.projectApiCommand(t, `pipelines/${Number(pipeline)}/jobs?per_page=100`),
     jobTraceCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}/trace`),
+    // #639: when a failed job's trace comes back empty (engine/check-logs.js readFailedJob): the job itself
+    // ({ name, failure_reason, pipeline: { id } }) and its pipeline's test report (the JUnit reports GitLab parsed from
+    // the jobs' artifacts: { test_suites: [{ name, test_cases: [{ status, name, classname, file, system_output }] }] })
+    jobCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}`),
+    pipelineTestReportCommand: (t, pipeline) => gitlab.projectApiCommand(t, `pipelines/${Number(pipeline)}/test_report`),
     jobRetryCommand: (t, job) => gitlab.projectApiCommand(t, `jobs/${Number(job)}/retry`, ['-X', 'POST']),
     // a job's status → its check bucket (pass | fail | pending | skipping): a manual job that was not played and a
     // skipped one did not run (skipping)
@@ -326,7 +339,7 @@
     // ---- the push permission and the owner's fork (#738, the onboarding's Fork + PR)
     // a project is named by its full path (subgroups kept)
     subgroups: true,
-    repoInfoCommand: (path) => cmd(['api', `projects/${encodeURIComponent(path)}`]),
+    repoInfoCommand: (path, host = OWN_HOST) => cmd(['api', ...gitlab.apiHostArgs({ host }), `projects/${encodeURIComponent(path)}`]),
     // the access level that may push: Developer (30) or more (parsePush; #811 run-pr.js, a comment's author)
     WRITE_LEVEL: 30,
     // `glab api` → the project's member `id` (its groups' members too): { access_level }
@@ -348,13 +361,14 @@
     // #422: GitLab's project answer does not say reliably whether merge when the pipeline succeeds is usable: the
     // run merges directly
     parseAutoMergeAllowed: () => false,
-    userCommand: () => cmd(['api', 'user']),
+    userCommand: (host = OWN_HOST) => cmd(['api', ...gitlab.apiHostArgs({ host }), 'user']),
     parseUser: (info) => info?.username,
+    forkParentPath: (info) => info?.forked_from_project?.path_with_namespace,
     // the project info is a fork of the project `name` (its full path)
-    isForkOf: (info, name) => info?.forked_from_project?.path_with_namespace === name,
+    isForkOf: (info, name) => gitlab.forkParentPath(info) === name,
     repoWebUrl: (info) => info?.web_url || null,
     // `glab repo fork` does not print the fork's URL: the caller reads the project again
-    forkCommand: (name) => cmd(['repo', 'fork', name, '--clone=false']),
+    forkCommand: (name, host = OWN_HOST) => cmd(['repo', 'fork', gitlab.cliTarget({ host, path: name }), '--clone=false']),
     parseForkUrl: () => null,
 
     // ---- git's push access (#79, workspace.js pushableUrl / checkPushAccess): glab has no command that sets

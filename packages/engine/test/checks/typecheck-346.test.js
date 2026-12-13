@@ -78,7 +78,10 @@ test('#346 a type error fails only in a file that opted in with // @ts-check', a
 // what stays here proves the rule catches each thing, on a fixture.
 
 test('#346 CHECKED and NEXT are sorted lists of existing src/ files, and no file is in both', () => {
-  const { CHECKED, NEXT } = load();
+  const { CHECKED, NEXT, checkLists } = load();
+  // #654: the check command's rule (scripts/check.js typecheck) runs the same code
+  assert.deepEqual(checkLists().map((p) => p.message), []);
+  assert.deepEqual(checkLists({ checked: ['b.js', 'a.js', 'a.js'], next: ['a.js'] }).map((p) => p.file), ['b.js', 'a.js', 'a.js']);
   for (const [name, list] of [['CHECKED', CHECKED], ['NEXT', NEXT]]) {
     assert.equal(Array.isArray(list), true, `${name} is an array`);
     assert.deepEqual([...list], [...list].sort(), `${name} is sorted`);

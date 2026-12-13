@@ -11,6 +11,9 @@
 // - #732: the Projects list (state.projects, read by the start panel, the backlog's pickers, the header) is read again when
 //   a project shows up and at each status change (its clone done: its folder);
 // - #846: analyzing(projectId) is true while that project is copied or analysed: the Start panel then refuses to analyse it.
+// - #721: the engine back after a restart (api.onReconnect), the imports still copying or analysing are read again
+//   (api.onboardingStatus: the engine resumes a cut analysis); an analysed one says what its analyses cost (tray-cost, and
+//   the "imported" toast), from the jobs' costUsd.
 // Uses app.js globals (api, errMsg, esc, showToast, state, t), window.Actions, window.OnboardingModel and window.ProjectImport.
 
 (function () {
@@ -23,6 +26,13 @@
   const states = new Map(); // projectId → the engine's last state, in arrival order
 
   const failedPaid = (s) => PAID.find((id) => s?.jobs?.[id]?.status === 'failed') || null;
+  // #721: what the analyses really cost once they ended (the jobs' costUsd, the only figure they report), null when none says
+  const COSTED = ['profile', 'projectMap'];
+  function spentOf(s) {
+    if (s?.status !== 'analyzed') return null;
+    const costs = COSTED.map((id) => s.jobs?.[id]?.costUsd).filter((c) => Number.isFinite(c));
+    return costs.length ? costs.reduce((a, b) => a + b, 0) : null;
+  }
   const jobReason = (job) => { const f = window.OnboardingModel.jobFailure(job, t('onboarding.no_reason')); return t(f.key, f.params); };
   const shownInImport = (pid) => window.ProjectImport?.projectId?.() === pid;
   const leaving = new Map(); // projectId → the timer that takes a finished import out of the tray
@@ -41,11 +51,12 @@
     leaving.set(pid, setTimeout(() => {
       leaving.delete(pid);
       if (!states.has(pid) || !isDone(states.get(pid))) return;
+      const spent = spentOf(states.get(pid));
       states.delete(pid);
       render();
       if (!notify || shownInImport(pid)) return;
       const name = names.get(pid) || pid;
-      showToast(t('onboarding.imported', { name }), '', null, null, {
+      showToast(t('onboarding.imported', { name }), spent == null ? '' : t('onboarding.tray_spent', { cost: window.I18n.formatCost(spent) }), null, null, {
         action: { label: t('onboarding.open_project'), run: () => window.Actions.call('openProject', pid) },
       });
     }, LEAVE_MS));
@@ -73,9 +84,11 @@
            <button type="button" class="btn small" data-act="retry" data-project="${esc(s.projectId)}">${esc(t('onboarding.retry'))}</button>` : '';
       const dismiss = ACTIVE.includes(s.status) ? ''
         : `<button type="button" class="btn ghost small tray-dismiss" data-act="dismiss" data-project="${esc(s.projectId)}" aria-label="${esc(t('onboarding.dismiss', { name }))}">${window.Icons.icon('close')}</button>`;
+      const spent = spentOf(s);
+      const cost = spent == null ? '' : `<p class="small muted tray-cost" data-testid="tray-cost">${esc(t('onboarding.tray_spent', { cost: window.I18n.formatCost(spent) }))}</p>`;
       return `<li class="tray-item" data-testid="tray-item" data-project="${esc(s.projectId)}" data-status="${esc(s.status)}">
           <div class="tray-head">${ACTIVE.includes(s.status) ? '<span class="spinner" data-testid="tray-spinner" aria-hidden="true"></span>' : ''}<strong class="tray-name" title="${esc(name)}">${esc(name)}</strong><span class="badge status-${esc(s.status)}">${esc(t(`onboarding.status_${s.status}`))}</span>${dismiss}</div>
-          ${failed}
+          ${cost}${failed}
         </li>`;
     };
     tray.innerHTML = `<h3 class="tray-title">${esc(t('onboarding.tray_title'))}</h3>
@@ -129,6 +142,13 @@
     window.api.onOnboardingChanged(remember);
     window.api.onOnboardingChanged(refreshProjectList);
   }
+  // #721: the engine back (restarted): each import the tray shows as copying or analysing is read again, so it shows the
+  // analysis the new engine resumed, or its failure with Retry, without a page reload
+  window.api?.onReconnect?.(() => {
+    for (const [pid, s] of states) {
+      if (ACTIVE.includes(s.status)) Promise.resolve().then(() => api.onboardingStatus(pid)).then(remember, () => {});
+    }
+  });
 
   window.ProjectImportTray = {
     analyzing: (projectId) => ACTIVE.includes(states.get(projectId)?.status),

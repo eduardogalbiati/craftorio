@@ -96,3 +96,30 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
   start from zero, and a mock run's simulated answers count from the first again.
   *Resume from step* stays the owner's path: a new run with a new id, refused while the run is live
   (a recovered one included), working once it ended.
+- **An orderly stop** (#651: `service.shutdown`, i.e. a restart, an update or the app closed) leaves its runs as
+  a crash does, and the next start recovers them the same way. `run.stop({ restart: true })` records
+  `run.stopping { by: 'restart' }` first, then the run ends with no `workflow.finished` and no `summary.json`
+  (`leaveForRestart`: its worktree processes stopped, its files, commits and uncommitted changes untouched, the
+  active-run mark kept, `owner.json` given back). What comes back:
+  - **the cut turn**: the turns the stop ended (their `session.attempt_stopped` or `session.closed` after
+    `run.stopping`) are lost turns with `recorded: true` (the stop counted their cost; the recovery records no
+    second attempt). The agent's next turn of the step gets `<previous_attempt>` with what it was doing, the
+    commits since the step began (`git log --since` its `step.started`) and the files changed and not committed
+    (`git status`), read when that turn starts (`lostTurnNote`). A crash's lost turn gets the same block.
+  - **the conversation**, when it can be: the cut turn's stream named its provider conversation (the `session`
+    item); a new session of that agent at that step continues it (`continueCutConversation`) when its provider
+    resumes one by id (`resume_args`, e.g. `claude --resume <id>`), on the same provider and account, in a real
+    run. Never `--continue` (the folder's last conversation: several sessions share a machine). Otherwise the
+    agent starts from the block above.
+  - **a run with no step yet** (`notStartedYet`: no step started, routed to or recovered at) starts from its
+    first step (`startStepId`), by itself. Not a run of Resume from step (`resumedNotStarted`: its
+    `workflow.started` has `resumed_from`): its first step would redo the steps it carried in the same worktree,
+    and the owner's instruction, images, confirmed gate and conversations are not in its log. It stays
+    interrupted, reported, and Resume from step continues it.
+  - **the accounts out**: `<workspace>/accounts-out.json` (`{ "<provider>|<account>": "<ISO time it is back>" }`,
+    `accountsOutFile`, run/accounts.js) keeps which accounts are out and until when; every run reads it before
+    choosing an account, so the recovered run (or any other) begins on the next one. A simulation's entries are
+    its own (`simulation:` keys).
+  - **a stop asked by the person** (Stop on the run, or the engine's own stop: a limit, the Oracle) records
+    `run.stopping { by: 'owner' }`: such a run is never recovered (`stopOf`), even when the app closed before
+    that stop ended.

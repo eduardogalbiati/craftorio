@@ -7,6 +7,11 @@
 
 module.exports = {
   /**
+   * The quality and architecture facts of a project's folder (lizard when installed) (#600).
+   * @returns {typeof import('./architecture-facts')}
+   */
+  get architectureFacts() { return require('./architecture-facts'); },
+  /**
    * The main language of a project's folder.
    * @returns {typeof import('./project-inputs').detectLanguage}
    */
@@ -37,6 +42,11 @@ module.exports = {
    */
   get lockEntries() { return require('./lock-entries').lockEntries; },
   /**
+   * The project map's facts by code: its files, folders and manifests, no model (#600).
+   * @returns {typeof import('./project-map').mapFacts}
+   */
+  get mapFacts() { return require('./project-map').mapFacts; },
+  /**
    * The message of a project whose base branch is unknown (#579).
    * @returns {typeof import('./project-inputs').noBaseBranch}
    */
@@ -61,6 +71,11 @@ module.exports = {
    * @returns {typeof import('./project-inputs').projectPlatformOf}
    */
   get projectPlatformOf() { return require('./project-inputs').projectPlatformOf; },
+  /**
+   * The import's one short AI turn on the README: what the project is for, read as data, its cost recorded (#582).
+   * @returns {typeof import('./project-says-turn')}
+   */
+  get projectSaysTurn() { return require('./project-says-turn'); },
   /**
    * A project's manifest (.craftorio/project.yaml).
    * @returns {typeof import('./project-manifest').readManifest}

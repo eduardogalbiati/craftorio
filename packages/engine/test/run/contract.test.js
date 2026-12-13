@@ -17,6 +17,7 @@ test('#178 the run entry keeps its contract', async (t) => {
   const fixtures = {
     artifactIndex: { args: [runDir] },
     ownerAlive: { args: [{ pid: process.pid, host: os.hostname(), heartbeat_at: new Date().toISOString() }] },
+    prOfOutput: { args: [{ pr_url: 'https://github.com/acme/shop/pull/3' }] },
     readOwner: { args: [runDir] },
     readRunRecord: { args: [runDir] },
     readRunSummary: { args: [runDir] },

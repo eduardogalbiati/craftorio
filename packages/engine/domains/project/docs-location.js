@@ -17,6 +17,10 @@
 //   no such project, or its clone failed or still runs: { missing: true, missingRepo, repo: null }, never the
 //   product's docs/work; a run of write-doc / sdlc-record is refused then), else the own repository's docs/work
 //   (source 'default'). projectOfRepo(projectsDir, repo, selfId): that workspace project, whatever its status.
+// #652 `push` (every act of the Documents screen published at once, engine/docs-publish.js): the person's own setting
+//   first (the record's docs.push false: off on this computer; true: on), else the manifest's team rule (`docs.push:
+//   true`), whatever the source; the documents folder of the product's own repository publishes too (only that
+//   folder's commits). Local only (#304) never.
 // The names avoid `path` / `dir`: chain-model.js fills those inputs of a chained run with the previous
 // run's folder.
 // @ts-check
@@ -32,11 +36,24 @@ const { repoCloneUrl } = require('@craftorio/shared/onboarding-model');
 /** @param {any} project */
 function docsSetting(project) {
   const d = project?.docs;
-  if (d && d.mode === 'repo' && d.project) return { mode: 'repo', project: String(d.project), folder: d.folder || DOCS_FOLDER, push: d.push === true };
+  // #652 push: the person's own true / false, undefined when they chose nothing (the manifest's rule decides)
+  const push = typeof d?.push === 'boolean' ? d.push : undefined;
+  if (d && d.mode === 'repo' && d.project) return { mode: 'repo', project: String(d.project), folder: d.folder || DOCS_FOLDER, push };
   // #304 local only: the workspace's folder of the project (projects.localDocsDir), never pushed
   if (d && d.mode === 'local') return { mode: 'local', project: null, folder: DOCS_FOLDER, push: false };
-  return { mode: 'project', project: null, folder: (d && d.mode === 'project' && d.folder) || DOCS_FOLDER, push: false };
+  return { mode: 'project', project: null, folder: (d && d.mode === 'project' && d.folder) || DOCS_FOLDER, push: d?.mode === 'project' ? push : undefined };
 }
+
+// #652 whether the documents are published: the person's own setting first (false: off on this computer), else the
+// team's rule in the repository's manifest (`docs.push: true`)
+/** @param {any} project @param {boolean | undefined} own */
+function publishes(project, own) {
+  if (typeof own === 'boolean') return own;
+  return teamRule(project);
+}
+// #652 the manifest turns publishing on for everybody (Project Settings says so next to the switch: `team`)
+const teamRule = (project) => !!project?.folder && readManifest(project.folder).docs?.push === true;
+const team = (project) => (teamRule(project) ? { team: true } : {});
 
 // #308 whether the project record carries the owner's own Settings choice (it wins over the manifest)
 const hasSetting = (project) => {
@@ -56,7 +73,7 @@ function projectOfRepo(projectsDir, repo, selfId) {
 // (the Documents screen's Add clones it again, projects:create)
 const cloneReady = (p) => p.status !== 'failed' && p.status !== 'cloning';
 
-/** @typedef {{ mode: string, repo: string | null, folder: string, docsProjectId: string | null, separate: boolean, push: boolean, source: string, missing?: boolean, missingRepo?: string, manifest?: boolean }} DocsLocation */
+/** @typedef {{ mode: string, repo: string | null, folder: string, docsProjectId: string | null, separate: boolean, push: boolean, source: string, missing?: boolean, missingRepo?: string, manifest?: boolean, team?: boolean }} DocsLocation */
 
 /**
  * #308 the location the project's manifest declares (`docs` of .craftorio/project.yaml), null when none
@@ -68,7 +85,7 @@ function manifestLocation(projectsDir, project) {
   if (!project.folder) return null;
   const docs = readManifest(project.folder).docs;
   if (!docs) return null;
-  const base = { folder: docs.folder, push: false, source: 'manifest' };
+  const base = { folder: docs.folder, push: publishes(project, typeof project.docs?.push === 'boolean' ? project.docs.push : undefined), source: 'manifest', ...team(project) };
   if (!docs.repo) return { mode: 'project', repo: project.folder, docsProjectId: null, separate: false, ...base };
   const docsProject = projectOfRepo(projectsDir, docs.repo, project.id);
   // never the product's own folder: the Documents screen offers to add the missing repository
@@ -91,20 +108,20 @@ function docsLocation(projectsDir, projectOrId) {
   const setting = docsSetting(project);
   const source = hasSetting(project) ? 'settings' : 'default';
   // #308 the owner's choice won over a manifest that declares one: Project Settings offers to follow it again
-  const declared = source === 'settings' && !!project.folder && !!readManifest(project.folder).docs ? { manifest: true } : {};
+  const declared = source === 'settings' && !!project.folder && !!readManifest(project.folder).docs ? { manifest: true, ...team(project) } : {};
   // #304 local only: a git folder of the workspace, separate from the product, no remote
   if (setting.mode === 'local') {
     return { mode: 'local', repo: projects.localDocsDir(projectsDir, project.id), folder: setting.folder, docsProjectId: null, separate: true, push: false, source, ...declared };
   }
   if (setting.mode !== 'repo') {
-    return { mode: 'project', repo: project.folder || null, folder: setting.folder, docsProjectId: null, separate: false, push: false, source, ...declared };
+    return { mode: 'project', repo: project.folder || null, folder: setting.folder, docsProjectId: null, separate: false, push: publishes(project, setting.push), source, ...declared };
   }
   let docsProject = null;
   try { docsProject = projects.readProject(projectsDir, String(setting.project)); } catch { docsProject = null; }
   if (!docsProject) throw new Error(`The documents project ${setting.project} of ${project.name || project.id} does not exist: choose another one in the project's Settings.`);
   if (!docsProject.folder) throw new Error(`The documents project ${docsProject.name || docsProject.id} has no folder yet.`);
   const separate = docsProject.folder !== project.folder;
-  return { mode: 'repo', repo: docsProject.folder, folder: setting.folder, docsProjectId: docsProject.id, separate, push: setting.push && separate, source, ...declared };
+  return { mode: 'repo', repo: docsProject.folder, folder: setting.folder, docsProjectId: docsProject.id, separate, push: publishes(project, setting.push), source, ...declared };
 }
 
 /** @param {{ repo: string | null, folder: string, separate: boolean, push?: boolean }} location */

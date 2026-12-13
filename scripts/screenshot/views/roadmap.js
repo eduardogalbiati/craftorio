@@ -90,6 +90,8 @@ function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
   // #391 (--roadmap pausing): no "Tonight" stage; the roadmap runs (simulated) and pauses after stage 2
   const pausing = more === 'pausing';
   const merge = more === 'merge';
+  // #698 (--roadmap files): two items whose issues name no file: one the Product Owner answered, one not yet
+  const question = (answer) => (more === 'files' ? { fileMap: { files: answer || [], changes: [], review: [], question: { text: 'Which files will this change?', ...(answer ? { answer } : {}) } } } : {});
   const tonight = live === 'off' && !pausing && more !== 'memory' ? demoRoadmapRuns(ws, projectId, { fixRound: states, prOpen: merge }) : null;
   const refused = 'Could not start #14: #14 already has work from a cancelled run, 20260119-221000-demo0014 (3 commits on its branch). Choose with Retry on the roadmap item, Resume on the queue or Start on the issue.';
   fs.writeFileSync(path.join(ws.backlog, `${projectId}.roadmap.json`), JSON.stringify({
@@ -120,6 +122,7 @@ function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
         reason: 'Both add a server route and share the report formatter: one run avoids a merge conflict in packages/engine/server. Split from #136, whose tasks were spread over two stages: the report export needs the formatter that the health endpoint introduces, and both register their routes in packages/engine/server/routes.js, which every parallel run of this area edits; running them apart would conflict there and in the formatter tests. The health endpoint is small (complexity 3) and the export reuses its formatter, so together they stay under the group size of five issues per run and take one review instead of two.',
         modeReason: 'Auto: server code with no screen to try.',
         ...(merge ? { files: [MERGE_FILES[0], 'packages/engine/server/health.js'] } : {}),
+        ...question(['packages/engine/server/health.js', 'packages/engine/server/report-export.js']),
         origin: new Date(Date.UTC(2026, 0, 20, 10, 1, 50)).toISOString(), // the demo Product Owner's plan answer
         inputs: { language: 'js', mode: 'auto', unit_tests: 'run_existing', e2e_tests: 'write', screenshots: 'off', ...(tonight ? { base_branch: 'release/2026-01-reports-and-health-with-a-very-long-branch-name-for-the-roadmap-card' } : {}) },
         cost: { level: 1, name: 'Economy', inputs: { unit_tests: 'run_existing', e2e_tests: 'write', screenshots: 'off' }, grouping: 'Grouped to pay the run overhead once (same area or files).', notAdjustable: ['Agents: not adjustable (the workflow has no model or effort input)'] },
@@ -130,6 +133,7 @@ function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
       })] },
       { id: 'stage-3', name: '', note: '', items: [item('item-3', 'software-development.yaml', [10], {
         ...(states ? { mock: true } : {}),
+        ...question(null),
         inputs: { language: 'js', mode: 'validated', unit_tests: 'write_and_run', e2e_tests: 'write_and_run', screenshots: 'all' }, reason: 'A small UI fix on its own.', modeReason: 'Validated: a screen the owner can try in the app.',
         cost: { level: 5, name: 'Generous', inputs: { unit_tests: 'write_and_run', e2e_tests: 'write_and_run', screenshots: 'all' }, notAdjustable: [] },
       })] },

@@ -49,19 +49,19 @@ const WRITER_TURN = { output: { source_text: '**D1. Offline list?** **Chosen:** 
 
 // run: false → a draft no write-doc run is writing (no gate followed); api: overrides of the fake window.api
 // documents: the Documents language preference (#332); md: the source the draft starts from (#374)
-async function withDecisions({ lang = 'en', run = true, api = {}, documents, md = SPEC_MD } = {}) {
+async function withDecisions({ lang = 'en', run = true, api = {}, documents, md = SPEC_MD, doc = 'spec' } = {}) {
   const state = { changes: [], md };
   const app = loadApp({
     storage: { 'craftorio.currentProject': 'p1' },
     api: {
       listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo' }],
       getSettings: async () => ({ lastProject: 'p1', ...(documents ? { language: { documents } } : {}) }), // #332 the document language
-      listDocItems: async () => [{ item: ITEM, stage: 'design', ...(run ? { runId: 'r1', runDoc: 'spec' } : {}), docs: [
+      listDocItems: async () => [{ item: ITEM, stage: 'design', ...(run ? { runId: 'r1', runDoc: doc } : {}), docs: [
         { doc: 'intent', file: `docs/work/${ITEM}/intent.md`, status: 'accepted', translation: 'intent.pt-BR.md' },
         { doc: 'spec', file: `docs/work/${ITEM}/spec.md`, status: 'draft', translation: 'spec.pt-BR.md' },
       ] }],
       listActiveRuns: async () => (run ? [{ runId: 'r1', gates: [{ approval_id: 'a3', step_id: 'edit', edit: { agent: 'writer' } }] }] : []),
-      readDoc: async () => ({ item: ITEM, doc: 'spec', status: 'draft', source: { file: `docs/work/${ITEM}/spec.md`, markdown: state.md }, translation: { file: `docs/work/${ITEM}/spec.pt-BR.md`, markdown: SPEC_PT } }),
+      readDoc: async () => ({ item: ITEM, doc, status: 'draft', source: { file: `docs/work/${ITEM}/spec.md`, markdown: state.md }, translation: { file: `docs/work/${ITEM}/spec.pt-BR.md`, markdown: SPEC_PT } }),
       listDocChanges: async () => ({ changes: state.changes, unreviewed: state.changes.map((c) => c.commit), base: 'abc123' }),
       readDocAt: async (project, item, doc, commit) => ({ item, doc, commit, file: `docs/work/${ITEM}/spec.md`, before: SPEC_MD, after: RECORDED }),
       requestEdit: async () => WRITER_TURN,
@@ -79,7 +79,7 @@ async function withDecisions({ lang = 'en', run = true, api = {}, documents, md 
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
   app.run("showView('docs')");
   await app.settle(10);
-  await app.click('#docs-list', { dataset: { item: ITEM, docsOpen: 'spec', ...(run ? { run: 'r1' } : {}) } });
+  await app.click('#docs-list', { dataset: { item: ITEM, docsOpen: doc, ...(run ? { run: 'r1' } : {}) } });
   await app.settle(10);
   if (run) {
     await app.run(`DocsActions.follow('r1', ${JSON.stringify([EDIT_GATE])})`);
@@ -188,6 +188,42 @@ function heldWriter() {
 
 // ---- the questions ---------------------------------------------------------------------------------------
 test('#567 every open decision is a question of the list, with its options, the recommended one marked, and "Other"', async () => {
+  let md = '## Problem\n\nA\n\n## Proposed outcome\n\nB\n\n## Open questions\n\n**D1.** Keep the alert?\n**Recommended:** Keep\n- Alternatives: Remove';
+  const intent = await withDecisions({ doc: 'intent', api: {
+    readDoc: async () => ({ item: ITEM, doc: 'intent', status: 'draft', source: { file: 'intent.md', markdown: md } }),
+    applyDocRequest: async (_project, _item, _doc, _msg, _subject, change) => {
+      md = md.split('\n').slice(0, change.lines.start - 1).join('\n') + '\n' + change.text;
+      return { commit: 'abc' };
+    },
+  } });
+  const outline = intent.el('#docs-section-items').innerHTML;
+  assert.ok(outline.indexOf('open-questions') > outline.indexOf('problem') && outline.indexOf('open-questions') < outline.indexOf('proposed-outcome'));
+  await intent.click('#finish', { dataset: { docsRead: 'finish' }, within: PANE });
+  assert.match(intent.el('#docs-answer-required').textContent, /answer all/i);
+  assert.equal(intent.el('#docs-answer-required').hidden, false);
+  assert.equal(intent.callsTo('acceptDoc').length, 0);
+  const pick = (attr) => pressHtml(intent, fragment(intent.el('#docs-intent-decisions').innerHTML, attr), PANE);
+  await pick('data-docs-pick="0"');
+  await pick('data-docs-pick="unknown"');
+  assert.equal(intent.callsTo('requestEdit').length, 0);
+  await pick('data-docs-read="writer"');
+  const input = intent.el('[data-testid="agent-chat-input"]');
+  for (const submit of [...(intent.el('[data-agent-chat-form]').listeners.submit || [])].reverse()) {
+    input.value = 'What happens if I keep it?';
+    submit({ type: 'submit', preventDefault() {} });
+    await intent.settle(20);
+    if (intent.callsTo('requestEdit').length) break;
+  }
+  assert.match(intent.callsTo('requestEdit')[0][2], /Keep the alert/);
+  assert.equal(intent.callsTo('applyDocRequest').length, 0);
+  assert.equal(intent.callsTo('acceptDoc').length, 0);
+  await pick('data-docs-save-pick="D1"');
+  await intent.settle(20);
+  assert.match(md, /Chosen:\*\* I don't know/);
+  await chooseSection(intent, 'proposed-outcome');
+  const results = text(intent.el('#docs-intent-decisions').innerHTML);
+  assert.match(results, /Keep.*Remove.*Your choice.*know/s);
+
   const app = await withDecisions();
   assert.deepEqual(cards(app).map((c) => c.id), ['D1', 'D2']);
   const options = byTestid(app, 'docs-decision-option').map(attrsOf);

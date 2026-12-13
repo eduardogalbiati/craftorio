@@ -330,6 +330,7 @@
       try {
         const res = await api.undoDocChange(docs.projectId, commit, o.runId);
         if (res && !res.commit) { blocked(o, res.blockedBy); return false; }
+        g.DocsActions?.published?.(res?.publish); // #652 the undo published
         answer(commit);
         o.changeOpen = null;
         o.focusReview = true;

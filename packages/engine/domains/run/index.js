@@ -22,6 +22,11 @@ module.exports = {
    */
   get readOwner() { return require('./run-owner').readOwner; },
   /**
+   * The pull/merge request a step's output names ({ number, url }), or null.
+   * @returns {typeof import('./run-pr').prOfOutput}
+   */
+  get prOfOutput() { return require('./run-pr').prOfOutput; },
+  /**
    * A run's record (run.json).
    * @returns {typeof import('./run-record').readRunRecord}
    */

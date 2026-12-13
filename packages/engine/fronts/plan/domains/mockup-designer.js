@@ -68,16 +68,14 @@ async function modelTurn({ dir, slug, prompt, sessionId, model, projectFolder, r
   // an injected runTurn (tests) never reaches a CLI
   if (!runTurn) require('@craftorio/engine/engine/simulation').refuseReal(`the mockup designer's CLI (${id})`);
   const { render } = require('@craftorio/engine/engine/workflow');
-  const { normalize, providerArgs, dedupeFlags } = require('@craftorio/engine/engine/capabilities');
+  const { readOnlyTurnArgs } = require('@craftorio/engine/engine/capabilities');
   const providers = require('@craftorio/engine/engine/providers');
   const claude = id === 'claude';
   // #233: a resumed session reports its cumulative cost; the turn costs its own
   if (claude && sessionId) providers.seedClaudeTotal?.(sessionId, agentsUsage.readLines(path.join(dir, 'chat', 'usage.jsonl')).filter((u) => u.sessionId === sessionId).at(-1)?.cumulativeUsd);
   // read-only: Claude's own tool flags; another CLI gets its read-only capability flags
-  const readOnly = claude ? ['--tools', 'Read,Glob,Grep', '--allowedTools', 'Read Glob Grep'] : [];
-  const caps = claude ? null : normalize({ tools: ['read'], web: false });
   const repo = claude && projectFolder && fs.existsSync(projectFolder) ? ['--add-dir', projectFolder] : [];
-  const extraArgs = dedupeFlags([...providerArgs(provider.type, { caps, isolated: true }).args, ...readOnly, ...repo], provider.args || []);
+  const extraArgs = readOnlyTurnArgs(provider, { claude, extra: repo });
   return (runTurn || realRunTurn())({
     provider, model, providerSessionId: sessionId, prompt, cwd: dir, extraArgs, timeoutMs: TIMEOUT_MS, render,
     hint: { stepId: 'mockup-designer', visit: 1, agent: 'designer' },

@@ -3,7 +3,7 @@
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
 // `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // #580 `declared_language`, `project_has`, `project_script`, `screenshot_command`, `doc_translation`,
-// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `expected_docs`, `issue_numbers`,
+// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `check_before_answer` (#654), `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
 // unit/E2E test inputs as the templates read them). Pure: no run state. nunjucks has no sandbox: the
@@ -43,6 +43,7 @@ const { repositoryLanguage } = require('../repository-language');
 const scenarios = require('../scenarios');
 const secretScan = require('../secret-scan');
 const suiteStep = require('../suite-step');
+const { untrustedBlock } = require('../untrusted');
 const {
   openTasks,
   tasksNotDone,
@@ -295,6 +296,9 @@ tpl.addFilter('e2e_scenarios', (output) => scenarios.scenariosMessage(output));
 // per failing test; '' when the output is not a suite's (packages/engine/engine/suite-step.js).
 //   {{ steps.suite.output | suite_failures }}
 tpl.addFilter('suite_failures', (output) => suiteStep.suiteMessage(output));
+
+// #727: external reports in prompts. This filter does not quote a shell argument.
+tpl.addFilter('untrusted', untrustedBlock);
 // How one round of a suite step ran (#324), for a release summary: focused on some files (then the
 // whole suite) or whole, with its tests and minutes; '' when the output is not a suite's.
 //   {% for o in steps.e2e.outputs %}{{ o | suite_scope('scenario') }}{% endfor %}
@@ -370,7 +374,8 @@ tpl.addFilter('mockups', (text, folder) => uiReviewChecks.issueMockups(text, fol
 // The docs an issue's text lists under `## Expected files` (#757, packages/engine/engine/expected-files.js):
 // [] for a task without the section or without docs in it, whose run never visits docs_check.
 //   - when: "output.committed and inputs.task | expected_docs | length"
-tpl.addFilter('expected_docs', (text) => expectedFiles.docsEntries(expectedFiles.parseExpectedFiles(String(text ?? ''))));
+// #647: the first path of each line, as the docs check reads them
+tpl.addFilter('expected_docs', (text) => expectedFiles.expectedDocs(String(text ?? '')));
 
 // The open `- [ ]` items of an issue's task list (#548, packages/engine/engine/task-list.js): [] without one,
 // so the Refactor workflow's task check is skipped.
@@ -393,6 +398,20 @@ tpl.addFilter('check_command', (dir, command) => {
 // #50: the check_command input turns the rule checks off
 //   {% if inputs.check_command | checks_off %}
 tpl.addFilter('checks_off', (command) => checksOff(command));
+
+// #654: what the developer checks before its final answer, the same paragraph in every development workflow
+// (feature, fix, refactor, chore): the check command last, fixed and run again until it passes on the last
+// commit, a `[fix: <command>]` finding fixed by its command; one line when the checks are off.
+//   {{ worktree_dir | check_before_answer(inputs.check_command) }}
+tpl.addFilter('check_before_answer', (dir, command) => {
+  if (checksOff(command)) return 'The project\'s rule checks are turned off for this run: run none (`checks: off`).';
+  const given = String(command ?? '').trim();
+  const found = dir && fs.existsSync(String(dir)) ? checkStep.checkCommands(String(dir), command).join(' && ') : '';
+  const tools = !['', 'npm run check', given].includes(found)
+    ? ' These are the project\'s own linter and type checker (#50): only what your change added goes back, leave the findings the base has.'
+    : '';
+  return `Before your final answer, run the project's check command (\`${found || given || 'npm run check'}\`; none: say so) in the foreground, output in a log. Fix, commit and run it again until it passes on your last commit; for \`[fix: <command>]\` run that command, commit what it wrote. Result in \`checks\` (\`checks: pass\` or the findings left); rule_check reruns it.${tools}`;
+});
 
 // The numbers of the run's issues (#223: their BDD tags @issue-<n>), from `issue` and `issues` (URLs
 // ending in the number), without duplicates; [] without an issue.

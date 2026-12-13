@@ -282,6 +282,7 @@ function shipNeedsWorktree(t, ctx) {
 // (`{{ steps.ci.output.pr_url | pr_url }}`). A `{% if %}` reads values without printing them; a
 // `{% set %}` or a `{% for %}` is checked like an interpolation, and the names it binds are then safe.
 const SHELL_INTERPOLATION = /\{\{([\s\S]*?)\}\}|\{%-?\s*((?:set|for)\b[\s\S]*?)%\}/g;
+const UNTRUSTED_FILTER_BLOCK = /\{%-?\s*filter\s+untrusted(?=\s|\(|-?%\})/;
 const SHELL_SAFE_NAMES = [
   'choice',
   'inputs',
@@ -309,12 +310,15 @@ function typedOutput(expr, at, ctx) {
   return SHELL_SAFE_TYPES.includes(step?.output_schema?.properties?.[m[2]]?.type);
 }
 function shellUnsafeReference(text, ctx) {
+  if (UNTRUSTED_FILTER_BLOCK.test(text)) return 'untrusted';
   const bound = new Set([...String(text).matchAll(BOUND_NAMES)].flatMap((m) => m[1].split(',').map((n) => n.trim())));
   for (const m of String(text).matchAll(SHELL_INTERPOLATION)) {
     const expr = m[1] ?? m[2];
-    if (FILTERED_VALUE.test(expr)) continue;
     const code = expr.replace(STRING_LITERAL, "''");
-    for (const t of code.matchAll(NAME_TOKEN)) {
+    const tokens = [...code.matchAll(NAME_TOKEN)];
+    if (tokens.some(([, prefix, name]) => prefix?.startsWith('|') && name === 'untrusted')) return 'untrusted';
+    if (FILTERED_VALUE.test(expr)) continue;
+    for (const t of tokens) {
       const [, prefix, name] = t;
       if (prefix || TEMPLATE_KEYWORDS.includes(name) || SHELL_SAFE_NAMES.includes(name) || bound.has(name)) continue;
       if ((name === 'steps' || name === 'output') && typedOutput(code, t.index, ctx)) continue;
@@ -384,7 +388,7 @@ const STEP_CHECKS = resolveChecks('steps[].', [
   askHumanShape,
   // the step types without an agent, then the agent steps (one applies to a step)
   screenshotsFrom, 'folder', 'derive_views', 'push', 'bring_to', 'command', 'timeout', 'scope', 'files', filesWithoutScope, 'same_test_files', 'scenario_selection', 'expect', expectWithFiles, 'runs', runsWithFiles, 'checkout', 'compare',
-  childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'auto_merge', 'base', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,
+  childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'owner_notes', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'auto_merge', 'base', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,
   'goal.until', 'wait', waitOnLoop, 'wait.probe', 'wait.target', 'wait.output', outputNeedsProbe('output'),
   'wait.infra_output', outputNeedsProbe('infra_output'), 'wait.no_trigger_output', outputNeedsProbe('no_trigger_output'), 'wait.grace', 'wait.parent',
   'choices', 'full_suite', 'keep_merges', 'commit_tests', commitTestsSingleAgent, 'human_text', 'squash_history', 'wip_guard', 'base_worktree', baseWorktreeNeedsWorktree,

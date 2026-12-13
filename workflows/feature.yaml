@@ -231,16 +231,17 @@ inputs:
     required: true
     description: Local repository path (a git repository; no remote needed).
   # Picks the unit-test-writer-<language>, e2e-test-writer-<language> and build-audit-<language> skills. The app prefills it
-  # from the project's files (package.json, pyproject.toml, go.mod, pom.xml, *.csproj, Cargo.toml; every one found, main first).
+  # from the project's files (package.json, pyproject.toml, go.mod, pom.xml, *.csproj, Cargo.toml, composer.json, Gemfile;
+  # every one found, main first). #577 none of them: `other`, the general skills, never js in silence.
   language:
     label: "Language"
     # #431: the Product Owner drawer draws its options under these group labels, `main: true` first
     group: Project
     type: string
-    enum: [js, python, go, java, csharp, rust]
-    default: js
+    enum: [js, python, go, java, csharp, rust, php, ruby, other]
+    default: other
     multiple: true
-    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust }
+    options: { js: JavaScript, python: Python, go: Go, java: Java, csharp: "C#", rust: Rust, php: PHP, ruby: Ruby, other: "Other (general skills)" }
     description: The project's languages, main one first, for its tests and build checks. A repository that mixes several (e.g. JavaScript and Rust) takes them all; a run loads the skills of the languages whose files it changed.
   base_branch:
     label: "Base branch"
@@ -600,7 +601,7 @@ providers:
 # Allowed commands, shared by the agents below (YAML anchors, used in capabilities.tools).
 x-tools:
   # every supported language toolchain: the language skill says which one to use
-  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:pip-audit, bash:osv-scanner, bash:go, bash:govulncheck, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo]
+  toolchains: &toolchains [bash:git, bash:npm, bash:npx, bash:node, bash:pnpm, bash:yarn, bash:python, bash:python3, bash:py, bash:pip, bash:pytest, bash:uv, bash:poetry, bash:pip-audit, bash:osv-scanner, bash:go, bash:govulncheck, bash:mvn, bash:./mvnw, bash:mvnw.cmd, bash:gradle, bash:./gradlew, bash:gradlew.bat, bash:dotnet, bash:cargo, bash:php, bash:composer, bash:bundle, bash:make]
   # gh / glab: called bare, in the Bash tool, one command per call. That is the only form this
   # allowlist accepts: no PowerShell, no full or 8.3 paths, no PATH edits, no ;/&&/pipes, no body
   # files (use --body). The engine refreshes PATH, so bare gh works inside runs.
@@ -771,7 +772,8 @@ agents:
     system_prompt: |
       You are the CI Pusher. You push the branch, make sure a PR/MR is open and watch CI until it
       passes. When CI fails, you fetch the failure log and summarize the root cause so the
-      orchestrator can hand it to the developer. You do not fix code and you do not merge.
+      orchestrator can hand it to the developer. You do not fix code and you do not merge. Rewording the run's
+      own commits when CI is red only on their messages is not a code fix: the step's instruction allows it (#703).
 
   # #151: the visual review of the UI, in parallel with the reviewer (code_review's fan-out), on the
   # screenshots developer_screenshots takes right after develop; it never runs on a change without UI
@@ -954,7 +956,7 @@ steps:
 
       {% if steps.red_check.output and steps.red_check.output.status == 'broken' %}
       The orchestrator ran your acceptance tests and some cannot run at all:
-      {{ steps.red_check.output.message }}
+      {{ steps.red_check.output.message | untrusted('suite-output') }}
       Fix those files (a syntax error, a wrong import path, a crash before the tests) on the same
       branch, commit, and answer again in full. They must load and fail on the missing behaviour.
       {% endif %}
@@ -1433,7 +1435,7 @@ steps:
       {% if acc and (acc.tests_added or []) | length %}
       Acceptance tests ({{ 'written after your code' if inputs.test_order == 'code_first' else 'written before the code' }}, from the task): {{ acc.tests_added | join(', ') }}.
       {% if rc and inputs.test_order == 'code_first' %}{% if rc.red_check and (rc.red_check.red or []) | length %}Code first: these acceptance tests fail after your code, a gap in it to close: make them pass ({{ rc.red_check.red | join(', ') }}).
-      {% endif %}{% elif rc %}{{ rc.message }}
+      {% endif %}{% elif rc %}{{ rc.message | untrusted('suite-output') }}
       {% if rc.red_check and (rc.red_check.green | length) %}An already-green test passes before any change: it guards existing behaviour (keep it passing) or it is wrong (say which in `summary`; never edit it).
       {% endif %}{% endif %}
       Existing tests to keep green, from the code → tests map (through what the acceptance tests
@@ -1467,14 +1469,12 @@ steps:
       the branch (the reviewer approves it). Their run's screenshots and traces are the evidence of
       the states they cover: in `screenshots`, list only the states no scenario covers.{% else %}They run at release time (E2E release workflow), not in this run.{% endif %}
       {% endif %}
-      In `test_notes`, list the tests you added yourself and anything the acceptance tests do not
-      cover (behaviours, edge cases, files).
-      In `evidence_plan`, say per issue how to show the change working, for the evidence step (it
-      does not read the code): the screen and the screenshot options (view, tab, clicks), or the
-      request, command or mock run whose output shows it; `none` and why when nothing is observable.
-      For a UI change, list the interaction states to capture (the default view, then each edit
-      form, empty state and error state the change adds, with the clicks that open them) and make
-      the screenshot demo data cover the fields the change introduces (ui-conventions skill).
+      In `test_notes`, list your tests and gaps in acceptance coverage (behaviours, edge cases, files).
+      In `evidence_plan`, give the evidence step a way to verify each issue without reading code:
+      the screen and screenshot options (view, tab, clicks), or a request, command or mock run and
+      its expected output. If nothing is observable, give `none` and the reason.
+      For UI changes, list the default view and new edit, empty and error states, with the clicks
+      to reach them, and make the screenshot demo data cover the fields the change introduces (ui-conventions skill).
       {% if inputs.screenshots == 'off' %}
       Screenshots are off in this run (input `screenshots`): `screenshots` is an empty list, and
       the evidence plan shows the change with the diff, commands, logs or test results, never with
@@ -1494,12 +1494,10 @@ steps:
       {% if shot %}Never run `{{ shot }}` yourself (ui-conventions).{% endif %}
       {% endif %}
       Never run a dev server or watcher in the foreground (long-commands).
-      In `left_out`, list each requirement of the task (its acceptance criteria, each task of the
-      issue) that you did not implement, with the reason: never leave one only in prose; an empty
-      list when everything was done. A list that is not empty sends you back here, not to the review.
-      Tasks that are not yours never go in `left_out`: tests (the test writer writes and runs them
-      after the review; describe them in `test_notes`) and measurements that need real runs or the
-      owner (say in `summary` what to measure and how).{% if inputs.issues | length > 1 %}
+      In `left_out`, list every unmet acceptance criterion or issue task, with its reason. Use an
+      empty list when done. Any entry returns you here before review. Describe the test writer's
+      tests in `test_notes` and explain in `summary` what to measure in real runs or with the owner
+      and how.{% if inputs.issues | length > 1 %}
       A whole issue you could not do goes in `issues` (`done: false`), not in `left_out`.{% endif %}
       {% if vars.accepted_gaps %}
       The owner chose to continue without these requirements; do not list them again: {{ vars.accepted_gaps }}
@@ -1510,9 +1508,9 @@ steps:
       impossible in this run, each with the reason: the owner then decides whether the run goes on
       without them.
       {% endif %}
-      Your self-review's answer (#238): `requirements`, one row per criterion and task with its
-      `file:line` or a `left_out_reason`; `reuse`, one row per Warm Up reuse item, `used` or a
-      `why_not`. A row with neither sends you back here.{% if steps.develop.output %}{% set wreuse = (steps.warm_up.output.reuse if steps.warm_up and steps.warm_up.output else none) or [] %}{% if wreuse | length %}
+      Self-review: `requirements` per criterion/task (`file:line` or `left_out_reason`), `reuse`
+      per Warm Up item (`used` or `why_not`). Start each checklist `criterion` with the issue and
+      1-based task position, then a space: `[714:2]` or `[L-8:2]`.{% if steps.develop.output %}{% set wreuse = (steps.warm_up.output.reuse if steps.warm_up and steps.warm_up.output else none) or [] %}{% if wreuse | length %}
       The Warm Up's reuse list (one `reuse` row each): {% for r in wreuse %}`{{ r.name }}` ({{ r.path }}:{{ r.line }}){% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}{% endif %}{% if previous_step == 'develop' and vars.table_returned == 'yes' and steps.develop.output | developer_table_gaps | length %}
       Your previous answer had these rows with neither evidence nor reason, so the review was not called:
       {{ steps.develop.output | developer_table_gaps | to_yaml }}
@@ -1524,13 +1522,7 @@ steps:
       With no new commit, keep `committed: true` (when it was) with the same `commit_sha`,
       `files_changed` and `screenshots`: the commit still goes through the checks and the review.
       {% endif %}
-      {% if inputs.check_command | checks_off %}The project's rule checks are turned off for this run: run none (`checks: off`).
-      {% else %}{% set checks = worktree_dir | check_command(inputs.check_command) %}Before your final answer, run the project's check command (`{{ checks or inputs.check_command or 'npm run check' }}`
-      when it has one; no check command: say so) in the foreground, output in a log, fix what it
-      reports and commit. Record the result in `checks` (`checks: pass` or the findings left). The
-      orchestrator runs it again after your commit and sends failures back here.{% if checks not in ['', 'npm run check', (inputs.check_command or '') | trim] %}
-      These are the project's own linter and type checker (#50): only what your change added goes
-      back, leave the findings the base has.{% endif %}{% endif %}
+      {{ worktree_dir | check_before_answer(inputs.check_command) }}
       Your turn ends at green acceptance tests, a commit and your tables: answer once the ```run-tests
       block passes and the change is committed. The code_review step reviews your diff next, in its
       own session: never start a sub-agent to review your diff.
@@ -2474,7 +2466,7 @@ steps:
       The orchestrator ran the whole suite after your last step and it failed. Only these tests
       fail (the full output is in `{{ run_dir }}/{{ steps.suite.output.log }}`: read only what
       you need, or have a sub-agent summarise it):
-      {{ steps.suite.output | suite_failures }}
+      {{ steps.suite.output | suite_failures | untrusted('suite-output') }}
       For each one: a test that is wrong or obsolete (yours or one the change made obsolete by an
       intended behaviour change) → fix the test and commit it; a failure caused by the production
       code → do NOT fix it, describe it in `failure_report` and set `tests_status: fail` (the
@@ -2675,7 +2667,7 @@ steps:
           prompt: |
             The project's test suite fails on branch `{{ steps.develop.output.branch }}` (no new
             tests were written in this run: unit_tests is run_existing):
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
             Fix the production code only: never change the tests (if you think a test is wrong or
             made obsolete by the intended change, say why in your answer). Run only the failing
@@ -2737,7 +2729,7 @@ steps:
       Task: {{ inputs.task }}
       Branch `{{ steps.develop.output.branch }}`. The orchestrator ran {% if inputs.e2e_selection == 'full' %}the project's whole E2E
       suite{% else %}this issue's E2E scenarios and the @smoke journeys{% endif %} (`{{ steps.e2e.output.command }}`, round {{ steps.e2e.visits }}) and some are red:
-      {{ steps.e2e.output | suite_failures }}
+      {{ steps.e2e.output | suite_failures | untrusted('suite-output') }}
       The whole output: {{ run_dir }}/{{ steps.e2e.output.log }} (read only the failing scenarios' part).
       {% if steps.heal.output and steps.heal.output.heal_status == 'healed' %}
       Your previous fix did not make them pass: {{ steps.heal.output.summary }}
@@ -2909,7 +2901,7 @@ steps:
       {% endif %}
       {% if vars.tested == 'not green' %}
       The change is not tested green (#396): {% if steps.test_failed.output.choice == 'continue' %}the owner chose to continue at the test_failed gate{% else %}the suite is red only outside the change and the owner's policy (suite_red_outside_change: continue) lets the run go on{% endif %}. The failures:
-      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
+      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures | untrusted('suite-output') }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures | untrusted('suite-output') }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Never report the change as tested green; do not try to fix these tests.
       {% elif vars.tested == 'no tests' %}
       {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }}{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here.{% endif %} Say so in your report; never
@@ -3121,7 +3113,7 @@ steps:
       {% endif %}
       {% if vars.tested == 'not green' %}
       The change is not tested green (#396): {% if steps.test_failed.output.choice == 'continue' %}the owner chose to continue at the test_failed gate{% else %}the suite is red only outside the change and the owner's policy (suite_red_outside_change: continue) lets the run go on{% endif %}. The failures:
-      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
+      {% if steps.e2e.output and steps.e2e.output.status != 'pass' %}{{ steps.e2e.output | suite_failures | untrusted('suite-output') }}{% elif steps.suite.output and steps.suite.output.status != 'pass' %}{{ steps.suite.output | suite_failures | untrusted('suite-output') }}{% else %}{{ steps.test.output.failure_report }}{% endif %}
       Say "not tested green" in your summary; these failures are not a reason for not_verified on their own.
       {% elif vars.tested == 'no tests' %}
       {% if steps.suite.output.status == 'not_run' and steps.suite.output.no_test_ran %}{{ steps.suite.output.message }} Say "not tested: no test ran"{% else %}The suite was not run: the project has no tests (#71), so nothing was tested here. Say "not tested:

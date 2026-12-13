@@ -23,6 +23,8 @@
 // - pushTarget({ recorded, inputs, worktree, localMerge, simulated }) → { repo, base, files, remote? } | { skip }: the
 //   repository a push_docs step pushes (#303: sdlc-test's stage record, the documents checkout's docs_branch;
 //   #358 `remote`: sdlc-record's product repository in Remote mode, pushed with `update` whatever docs_push says).
+// #652 commitFindings(repoDir, base, files, ref?), firstLine and refusal are shared with docs-publish.js (each act of
+// the Documents screen published at once).
 'use strict';
 
 const fs = require('fs');
@@ -65,9 +67,10 @@ function safeContentFindings(repoDir, files) {
 // The check of what the push publishes: `files` and every file the commits of <base> origin lacks changed
 // (all of the base's files without an origin/<base>), read from refs/heads/<base> (the base may not be checked
 // out in repoDir, mergeLocally moves it by update-ref). A deleted file publishes nothing; any other file that
-// cannot be read is a finding ('unreadable'), never skipped.
-async function commitFindings(repoDir, base, files) {
-  const ref = `refs/heads/${base}`;
+// cannot be read is a finding ('unreadable'), never skipped. #652 `ref`: the commit to publish (docs-publish.js'
+// acts replayed on origin/<base>), the local base by default.
+/** @param {string} repoDir @param {string} base @param {string[]} files @param {string} [ref] */
+async function commitFindings(repoDir, base, files, ref = `refs/heads/${base}`) {
   const ahead = await git(['-c', 'core.quotepath=off', 'diff', '--name-only', '--diff-filter=d', `refs/remotes/origin/${base}`, ref, '--'], repoDir)
     .catch(() => git(['ls-tree', '-r', '--name-only', ref], repoDir));
   const all = [...new Set([...(Array.isArray(files) ? files : []).map(String), ...ahead.split('\n').map((l) => l.trim()).filter(Boolean)])];
@@ -148,7 +151,10 @@ function pushTarget({ recorded = {}, inputs = {}, worktree = null, localMerge = 
 }
 
 module.exports = {
+  commitFindings,
+  firstLine,
   pushDocs,
   pushTarget,
+  refusal,
   safeContentFindings,
 };

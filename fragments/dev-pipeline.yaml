@@ -30,6 +30,7 @@ steps:
       Write or update the tests the change needs, run the focused tests (not the whole suite: the
       run's suite step runs it), commit on the branch and answer with the branch, a short summary and
       the files you changed. Never push.
+      {{ worktree_dir | check_before_answer(inputs.check_command) }}
     output_schema:
       type: object
       required: [branch, summary, files_changed]

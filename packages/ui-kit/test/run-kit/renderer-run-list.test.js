@@ -109,7 +109,7 @@ const { withIcons } = require('../kit-icons');
 const LONG_TITLE = 'Implementar o fluxo de pagamento com cartão salvo e reembolso parcial para pedidos antigos #437';
 
 function runCardRow(r) {
-  const fn = /function runListRow\(r, pv\) \{[\s\S]*?\n\}/.exec(src);
+  const fn = /function runListPrice\(r\) \{[\s\S]*?\n\}\s*function runListRow\(r, pv\) \{[\s\S]*?\n\}/.exec(src);
   const badges = [/function issueFallbackBadge\(r\) \{[\s\S]*?\n\}/.exec(src), PATTERNS.childRunBadges.exec(src)];
   assert.ok(fn && badges.every(Boolean), 'runListRow not found in run-list.js: the source moved');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
