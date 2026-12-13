@@ -315,7 +315,8 @@ test('#376 #746 the approved plan previews both pending issues in order under th
   const { html } = await shown(approved());
   assert.match(html, /data-testid="signoff-preview"[^>]*aria-label="Issues do plano"/);
   assert.match(html, /data-testid="signoff-epic"[^>]*>Resumo do mês</);
-  const rows = Array.from(html.matchAll(/<li[^>]*data-testid="signoff-issue"[^>]*>([\s\S]*?)<\/li>/g), (m) => textOf(m[1]));
+  // #797 each row's closed "What the issue says" (its body) left out: the row's own words
+  const rows = Array.from(html.matchAll(/<li[^>]*data-testid="signoff-issue"[^>]*>([\s\S]*?)<\/li>/g), (m) => textOf(m[1].replace(/<details[\s\S]*?<\/details>/g, '')));
   assert.deepEqual(rows, ['01 Summary calculations', '02 Docs and version']);
   assert.doesNotMatch(html, /signoff-done|signoff-issue-label/);
 });

@@ -3182,6 +3182,7 @@
   "docs.signoff_error": "Não deu para colocar as issues: {error}",
   "docs.signoff_heading": "Estas issues serão criadas",
   "docs.signoff_help": "Uma issue por passo de “Ordem do trabalho”.",
+  "docs.signoff_issue_body": "O que a issue diz",
   "docs.signoff_lang_en": "Inglês",
   "docs.signoff_lang_pt": "Português",
   "docs.signoff_language": "Língua das issues",

@@ -44,14 +44,25 @@ plan and ends; it never creates issues, also when it is resumed. The steps after
 screen's, with no AI turn:
 1. **Approve the plan**: the run merges the plan; its sign-off choices are kept (`docs:signoff-choose`).
 2. The approved plan shows a preview under "These issues will be created": the epic and one issue
-   per step of the plan.
+   per step of the plan, each with "What the issue says" (the body it is filed with; its
+   `## Depends on` comes once the earlier issues have numbers).
 3. **Create issues** calls `backlog:create-issue` once per issue: the epic first (the `epic` label, no
    `parent`), then each step with the epic's number as `parent` and a stable `key`
    (`<item>/<step>`), so a second try returns the issues already created instead of duplicating them.
    With the local backlog they are L-n issues; with a remote they are platform issues, each a
    sub-issue of the epic (GitHub) or with the epic's `epic::<slug>` label and a "Part of #n" line
-   (GitLab); a link that fails is made again on the next try. Each body carries the plan
-   step's text and its "## Depends on" links, in the language chosen in the preview. The done state
+   (GitLab); a link that fails is made again on the next try. Each body carries, in the language
+   chosen in the preview (#797):
+   - the step's text and "Step n of the plan `<plan file>`";
+   - `## Expected files`: the paths of the plan's "Files that change" the step names (all of them
+     when it names none), one per line in backticks; the heading stays English in every language
+     because the Roadmap's shared-files guard and the impact preview read it; no section without
+     that list in the plan;
+   - `## Tasks` (`## Tarefas`): the step as a checkable item and, last, "Proof: …" ("Prova: …"),
+     the parts of the plan's Proof that name the step's files or requirements, else all of it;
+   - `## Depends on`: the issues of the earlier steps it comes after.
+
+   The done state
    names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
 4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
    A plan approved without a run (or accepted in the repository) works the same way.

@@ -61,6 +61,12 @@
 //   (the editor's verdict and the plan's sign-off band read them from here).
 // - #566 isWriteDocRun(run): a run row of the write-doc workflow (the Home's way back to the document, docs-run.js's
 //   past runs).
+// - #797 the plan's parts an issue made from a step carries (docs-signoff.js issueBody): planFiles(markdown) → the
+//   paths of `## Files that change` / `## Arquivos que mudam` ([] without it); planProof(markdown) → the parts of
+//   `## Proof` / `## Prova` (its list items, else its paragraphs); stepFiles(files, step) → the files the step names
+//   ([] when none; the preview's per-step count); stepPlan({ files, proof }, step) → { files, proof }:
+//   the files the step names (all of them when it names none) and the Proof's parts about them or its requirements
+//   (else the whole Proof) as one sentence ('' without a Proof).
 // Browser: window.DocModel; Node: module.exports.
 (function (root) {
   'use strict';
@@ -473,6 +479,73 @@
     return String(frontMatter(markdown).status || '').replace(/\s+#.*$/, '').trim();
   }
 
+  // #797 ---- the plan's "Files that change" and "Proof", for the issues made from its steps -----------------
+  const FILES = ['## Files that change', '## Arquivos que mudam'];
+  const PROOF = ['## Proof', '## Prova'];
+  const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
+  // a code span that reads as a path: no space, a folder in it or an extension
+  const isPath = (code) => !/\s/.test(code) && (code.includes('/') || /\.[\w-]+$/.test(code));
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  // the section's body lines, [] when the plan has none
+  function sectionBody(markdown, headings) {
+    const rows = String(markdown ?? '').split('\n');
+    const range = sectionLines(rows, headings);
+    return range ? rows.slice(range[0], range[1]).map((l) => l.replace(/\r$/, '')) : [];
+  }
+
+  // the paths of "Files that change" (one line per file or module): each line's first code span, and the next ones
+  // with a folder in them ("`a/b.js`, `a/c.js`: …"), never a symbol the description names ("reads `window.api`")
+  function planFiles(markdown) {
+    const out = [];
+    for (const line of sectionBody(markdown, FILES)) {
+      const codes = [...line.matchAll(/`([^`\n]+)`/g)].map((m) => m[1].trim());
+      codes.forEach((code, i) => {
+        if (isPath(code) && (i === 0 || code.includes('/')) && !out.includes(code)) out.push(code);
+      });
+    }
+    return out;
+  }
+
+  // the parts of "Proof": its list items (a continuation line joins its item), else its paragraphs
+  function planProof(markdown) {
+    const out = [];
+    let open = false;
+    for (const line of sectionBody(markdown, PROOF)) {
+      const text = line.trim();
+      if (!text || /^#/.test(text)) { open = false; continue; }
+      if (LIST_ITEM.test(line) || !open) out.push(text.replace(LIST_ITEM, ''));
+      else out[out.length - 1] += ` ${text}`;
+      open = true;
+    }
+    return out.filter(Boolean);
+  }
+
+  // whether `text` names `path`: the path itself, or a file's name on its own ("cart.js" never names "src/my-cart.js")
+  function namesPath(text, path) {
+    const end = String.raw`(?![\w/-]|\.\w)`;
+    if (new RegExp(String.raw`(?<![\w./-])${escapeRe(path)}${end}`).test(text)) return true;
+    const base = path.replace(/\/+$/, '').split('/').pop() || '';
+    return path.includes('/') && /\.[\w-]+$/.test(base) && new RegExp(String.raw`(?<![\w.-])${escapeRe(base)}${end}`).test(text);
+  }
+
+  // a step's part of the plan: the files of `files` it names (all of them when it names none) and the Proof's parts
+  // that name one of those files or one of its requirements (R2), else the whole Proof, as one sentence
+  // the files of `files` the step names ([] when it names none: stepPlan then gives it all of them)
+  function stepFiles(files = [], step = '') {
+    const text = String(step ?? '');
+    return (files || []).filter((f) => namesPath(text, f));
+  }
+
+  function stepPlan({ files = [], proof = [] } = {}, step = '') {
+    const text = String(step ?? '');
+    const named = stepFiles(files, text);
+    const refs = text.match(/\bR\d+\b/g) || [];
+    const own = proof.filter((p) => named.some((f) => namesPath(p, f)) || refs.some((r) => new RegExp(String.raw`\b${r}\b`).test(p)));
+    const parts = (own.length ? own : proof).map((p) => p.trim().replace(/[.;]+$/, '')).filter(Boolean);
+    return { files: named.length ? named : [...files], proof: parts.length ? `${parts.join('; ')}.` : '' };
+  }
+
   // #12 an `issue:` front matter value: its first `[owner/repo]#N` or issue URL and the epic it names
   // (`epic owner/repo#N`, `epic <issue URL>`); a URL's ref keeps its `url`
   // a range or a pair glued to the first ref ("#835–#837", "#628/#629") reads as its first ref
@@ -628,6 +701,8 @@
     localDay,
     pickItem,
     planBuilt,
+    planFiles,
+    planProof,
     planStatus,
     progressRows,
     replaceLines,
@@ -639,6 +714,8 @@
     selectionPayload,
     setFrontMatter,
     slug,
+    stepFiles,
+    stepPlan,
     summaryOf,
     tableCell,
     version,

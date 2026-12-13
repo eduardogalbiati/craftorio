@@ -3182,6 +3182,7 @@
   "docs.signoff_error": "Placing the issues failed: {error}",
   "docs.signoff_heading": "These issues will be created",
   "docs.signoff_help": "One issue per step of “Order of work”.",
+  "docs.signoff_issue_body": "What the issue says",
   "docs.signoff_lang_en": "English",
   "docs.signoff_lang_pt": "Portuguese",
   "docs.signoff_language": "Issues' language",
