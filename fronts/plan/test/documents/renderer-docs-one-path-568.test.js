@@ -637,9 +637,18 @@ test('#568 Home\'s "Open plan" opens the plan\'s editor at "Put in stage 3 of th
 
 // an accepted plan with no run whose issues are still to create, opened from its card: its button names them
 test('#568 #746 an accepted plan whose issues are still to create has the one main button "Create issues"', async () => {
-  const app = await editorApp({ doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' } });
+  let resolveRoadmap;
+  const roadmap = new Promise((resolve) => { resolveRoadmap = resolve; });
+  const app = await editorApp({ doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, api: { getRoadmap: () => roadmap } });
   await open(app, 'plan');
+  // Replacing the title bar would detach the focused button, even with identical markup.
+  const head = app.el('#docs-editor-head');
+  assert.match(elementsWith(head.innerHTML, 'data-testid="doc-step"')[3], /aria-current="step"/);
+  let html = head.innerHTML, redraws = 0;
+  Object.defineProperty(head, 'innerHTML', { get: () => html, set(value) { html = value; redraws++; } });
+  resolveRoadmap(ROADMAP);
   await app.settle(30);
+  assert.equal(redraws, 0, 'the preview keeps focus in the unchanged Roadmap header');
   assert.deepEqual(mainButtons(app), ['Create issues'], `the screen: ${editorText(app).slice(0, 500)}`);
 });
 

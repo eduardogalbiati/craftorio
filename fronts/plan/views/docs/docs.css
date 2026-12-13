@@ -158,7 +158,6 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 .docs-titlebar { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .docs-titlebar-text { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Keep document metadata and step states available to assistive technology. */
-.docs-head-meta, .docs-step-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .docs-head-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-more-box { flex-shrink: 0; }
 .docs-stepper {
@@ -200,7 +199,9 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom: 96px; }
 /* #753 Keep the live approval notice clear of the writer, including its bottom sheet. */
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-drawer:not([hidden])) .toast {
-  top: 12px; bottom: auto; max-height: min(25dvh, 128px); overflow: auto;
+  left: 12px; right: auto; max-width: calc(var(--rail-width) + var(--area-menu-width) - 24px);
+  top: 50dvh; bottom: auto; max-height: min(25dvh, 128px);
+  overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain;
 }
 
 /* #325 section list | section pane (toolbar, the section, its mocks, previous / next); in Diff the changes take the reader's place */
@@ -812,7 +813,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 #docs-editor-area[aria-busy=true] .docs-more-box { visibility: hidden; }
 #docs-list-area[aria-busy=true], #docs-editor-area[aria-busy=true] { position: relative; }
 #view-docs :is(#docs-list-area,#docs-editor-area)[aria-busy=true]::after {
-  content: ""; position: absolute; top: 124px; left: calc(50% - 9px); width: 18px; height: 18px;
+  content: ""; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px;
   border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {

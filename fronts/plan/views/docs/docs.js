@@ -361,8 +361,9 @@
     const title = it?.title || o.title || window.DocModel.itemLabel(o.item);
     const docOf = (doc) => (it?.docs || []).find((d) => d.doc === doc);
     const status = o.data?.status || docOf(o.doc)?.status || 'draft';
-    const roadmapDone = o.signoffFiled ? !o.offRoadmap : window.DocModel.itemState(it).state === 'plan-on-roadmap';
+    const roadmapDone = o.signoffFiled ? !o.offRoadmap : window.DocModel.onRoadmap(it);
     const current = DocsPrimary.shownStep(o, it);
+    $('#docs-editor-head').dataset.currentStep = current;
     const state = { [o.doc]: () => DocsPrimary.stepState(o, run.moment(o)), roadmap: () => roadmapDone ? 'roadmap-done' : 'pending' }[current]?.() || 'pending';
     const steps = DocsPanels.stepper({
       current, state, roadmapDone,
@@ -376,7 +377,7 @@
       <div class="docs-titlebar" data-testid="doc-titlebar">
         <button type="button" class="btn sm ghost docs-back" data-docs-back aria-label="${t('docs.back_to_the_list')}" title="${t('docs.back_to_the_list')}">${window.Icons.icon('arrow-left')}<span class="docs-back-label">${t('docs.documents')}</span></button>
         <span class="docs-titlebar-text" title="${esc(title)}">${esc(title)}</span>
-        <span class="docs-head-meta">
+        <span class="sr-only">
           <span data-testid="doc-folder" title="${esc(folder)}">${esc(folder)}</span>
           ${statusBadge(status, 'doc-status', 'docs-head-status')}
           <span class="mono muted small docs-version" data-testid="doc-version" title="${esc(o.data?.source?.file || '')}">${version}</span>
@@ -387,7 +388,6 @@
     o.metadata = `${statusLabel(status)} · ${version}<br>${esc(folder)}`; // i18n-ignore
     renderMore();
   }
-
   // the markdown shown in the reader and the contents: the source or, in PT, its translation
   const shownMarkdown = (o) => (o.lang === 'pt' && o.data?.translation ? o.data.translation.markdown : o.data?.source?.markdown) || '';
   // the sections of the document with their anchors (docs-page.js)

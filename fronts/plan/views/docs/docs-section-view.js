@@ -392,7 +392,8 @@
       const done = item.state === 'done';
       const result = done ? (n.answer === 'left' ? 'docs.note_left_as_is' : 'docs.answer_applied') : item.state === 'editing' ? 'docs.answer_editing' : 'docs.review_sending';
       const icon = item.state === 'pending' ? '<span class="spinner" aria-hidden="true"></span>' : done ? '✓ ' : ''; // i18n-ignore
-      const status = '<p role="status" data-review-state="' + esc(item.state) + '">' + icon + esc(t(result)) + '</p>' // i18n-ignore
+      const edited = n.reviewRequest && n.reviewRequest !== n.text ? ' <small class="muted">' + esc(t('docs.review_edited')) + '</small>' : ''; // i18n-ignore
+      const status = '<p role="status" data-review-state="' + esc(item.state) + '">' + icon + esc(t(result)) + edited + '</p>' // i18n-ignore
         + '<p>' + esc(n.reviewRequest || n.text) + '</p>'; // i18n-ignore
       if (!done) return status;
       const next = entries.find((e) => e.index > item.index && e.state === 'open') || entries.find((e) => e.state === 'open');
@@ -543,13 +544,13 @@
       const available = o.signoffFiled || o.creatingIssues || (o.signoffAccept && !primary.disabled);
       o.showPlanIssues ??= !o.stepChosen;
       const issues = o.showPlanIssues;
-      ctx.renderHead();
+      if ($('#docs-editor-head').dataset.currentStep !== (issues ? 'roadmap' : 'plan')) ctx.renderHead();
       editor.classList.add('docs-read-accept');
       editor.classList.toggle('docs-read-complete', issues);
       finish.hidden = !issues;
       const title = o.signoffFiled || o.creatingIssues ? '' : '<h2>' + esc(t('docs.signoff_title')) + '</h2>'; // i18n-ignore
       const preview = issues && available ? ctx.planPreview(o) : '';
-      finish.innerHTML = issues ? title + (preview || '<p role="status">' + esc(t('docs.plan_preview_wait')) + '</p>') // i18n-ignore
+      finish.innerHTML = issues ? title + (preview || '<p role="status" class="row"><span class="spinner" aria-hidden="true"></span>' + esc(t('docs.plan_preview_wait')) + '</p>') // i18n-ignore
         + action('revisit', esc(t('docs.read_again'))) : '';
       $('#docs-intent-decisions').hidden = true;
       $('#docs-review-step').hidden = true;

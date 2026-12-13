@@ -3127,6 +3127,7 @@
   "docs.request_already_covered": "O texto já dizia isso: nada mudou.",
   "docs.retry_the_merge": "Tentar o merge de novo",
   "docs.review": "Revisão",
+  "docs.review_edited": "Pedido editado",
   "docs.review_again": "Revisar de novo",
   "docs.review_before_changes": "antes das suas mudanças",
   "docs.review_checks": "O que o revisor conferiu",

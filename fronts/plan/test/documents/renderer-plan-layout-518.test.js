@@ -61,10 +61,12 @@ function docsDecl(selector, prop) {
   const values = bodies.flatMap((b) => b.split(';').map((d) => d.split(':')).filter(([p]) => p.trim() === prop).map(([, ...v]) => v.join(':').trim()));
   return values.at(-1) ?? '';
 }
-test('#753 the active approval toast moves above the writer instead of covering its input', () => {
+test('#753 the active approval toast stays to the left of the document header and writer', () => {
   const toast = 'body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-drawer:not([hidden])) .toast';
   assert.equal(docsDecl(toast, 'bottom'), 'auto');
-  assert.match(docsDecl(toast, 'top'), /^\d+px$/);
+  assert.equal(docsDecl(toast, 'left'), '12px');
+  assert.equal(docsDecl(toast, 'right'), 'auto');
+  assert.equal(docsDecl(toast, 'max-width'), 'calc(var(--rail-width) + var(--area-menu-width) - 24px)');
   assert.equal(docsDecl(toast, 'max-height'), 'min(25dvh, 128px)');
   assert.equal(docsDecl(toast, 'overflow'), 'auto');
 });

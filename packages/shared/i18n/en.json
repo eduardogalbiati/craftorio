@@ -3127,6 +3127,7 @@
   "docs.request_already_covered": "The text already said this: nothing changed.",
   "docs.retry_the_merge": "Try the merge again",
   "docs.review": "Review",
+  "docs.review_edited": "Edited request",
   "docs.review_again": "Review again",
   "docs.review_before_changes": "before your changes",
   "docs.review_checks": "The reviewer's checks",

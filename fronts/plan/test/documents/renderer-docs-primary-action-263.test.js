@@ -308,13 +308,19 @@ test('#755 the original issue leaves the Roadmap pending on a signed Spec', asyn
 });
 
 test('#755 the editor marks Roadmap done only for a confirmed placement', async () => {
-  for (const roadmap of [undefined, false, true]) {
-    const item = { issues: [{ number: 19 }], ...(roadmap == null ? {} : { roadmap }) };
+  const delivery = [
+    { build: { status: 'running' } }, { build: { status: 'waiting' } }, { build: { status: 'failed' } },
+    { pr: { state: 'open', number: 10 } }, { pr: { state: 'merged' } }, { release: { version: '1.0' } },
+  ];
+  for (const extra of [{}, { roadmap: false }, { roadmap: true }, ...delivery.map((data) => ({ ...data, roadmap: true }))]) {
+    const item = { issues: [{ number: 19 }], ...extra };
+    const { roadmap } = item;
     const app = await editorApp({ statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item });
     await open(app, 'spec');
     const step = elementsWith(editorMarkup(app), 'data-testid="doc-step"').at(-1);
     assert.equal(step.includes('data-state="roadmap-done"'), roadmap === true);
     assert.equal(step.includes('✓'), roadmap === true);
+    assert.equal(step.includes('data-docs-step-open="roadmap"'), roadmap === true);
   }
 });
 
