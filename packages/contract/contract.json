@@ -1,5 +1,5 @@
 {
- "hash": "c6bbc180d73e",
+ "hash": "ff03b7a5e3fb",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -2710,7 +2710,10 @@
     "projectId",
     "title",
     "body",
-    "labels"
+    "labels",
+    "parent",
+    "stage",
+    "key"
    ],
    "schema": {
     "params": {
@@ -2749,6 +2752,40 @@
          "type": "null"
         }
        ]
+      },
+      "parent": {
+       "oneOf": [
+        {
+         "type": [
+          "integer",
+          "string"
+         ],
+         "description": "An issue number (a string of digits is read as one)."
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "stage": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "key": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
@@ -2764,7 +2801,7 @@
      "description": "The Backlog: issues with their runs, the queue, the roadmap (null before the first sync)."
     }
    },
-   "hash": "6f2fcd8c6de376eb"
+   "hash": "4fcd6941a90f7fe2"
   },
   {
    "channel": "backlog:dismiss-refresh",
@@ -6896,6 +6933,70 @@
     }
    },
    "hash": "b56c8a157a7fce0f"
+  },
+  {
+   "channel": "docs:signoff-created",
+   "method": "recordPlanIssues",
+   "params": [
+    "projectId",
+    "item",
+    "runId",
+    "created",
+    "epic"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "runId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "run id",
+       "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+      },
+      "created": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "epic": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "projectId",
+      "item",
+      "runId",
+      "created"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "fdf45d3799e0bf18"
   },
   {
    "channel": "docs:sync",

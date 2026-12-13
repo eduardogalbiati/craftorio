@@ -133,8 +133,12 @@
     await window.BacklogPO?.ask(request || `Create the epic and one issue per phase from the signed-off spec ${itemFolder(docs.items.find((i) => i.item === item), item, docs.open?.item === item ? docs.open.data?.source?.file : null)}spec.md: every screen task names and embeds its mockup.`);
   }
 
-  // the editor's Create the issues: an accepted plan with no run files its sign-off's request ('' asks nothing), any other document the spec's
-  function fileIssues(o) { const request = signoff.request(o); return request === '' ? undefined : proposeIssues(o.item, request); }
+  // the editor's Create the issues: #746 an accepted plan with no run creates its sign-off's preview (backlog:create-issue,
+  // docs-signoff.js createIssues), any other document asks the Product Owner for the spec's
+  function fileIssues(o) {
+    if (o?.doc !== 'plan') return proposeIssues(o.item);
+    return signoff.creates(o) ? signoff.createIssues(o) : undefined;
+  }
 
   function renderList() {
     const project = (state.projects || []).find((p) => p.id === docs.projectId) || null; // #12 the issue links' page
@@ -647,7 +651,7 @@
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
       if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
-      await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, signoff.feedback(o, choice), o.runId);
+      await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, '', o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
       await reload();

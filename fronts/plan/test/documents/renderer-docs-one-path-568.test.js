@@ -7,14 +7,14 @@
 // 2. docs:accept (packages/engine/fronts/plan/domains/docs.js acceptDoc) does NOT refuse changes not marked reviewed
 //    (checked before writing these tests), so no engine guard is tested here; the screen marks the writer's changes
 //    reviewed when the person approves, and the approve is never held by them;
-// 3. the plan: "Approve the plan and create N issues", then, once they are created, the Roadmap step's main button "Put in
-//    stage N of the Roadmap" (docs:place-issues, api.placePlanOnRoadmap: today it places them in a new stage at the end,
-//    N = the roadmap's stages + 1), or leave them for later (a quiet button that places nothing);
+// 3. the plan (#746): "Approve the plan" only saves it; the approved plan's "Create issues" creates them
+//    (backlog:create-issue, the epic first, then each step with `parent` and `key`), then the Roadmap step's main button
+//    "Put in stage N of the Roadmap" (docs:place-issues, api.placePlanOnRoadmap: today it places them in a new stage at
+//    the end, N = the roadmap's stages + 1), or leave them for later (a quiet button that places nothing);
 // 4. the New item composer's start: the owner revoked "More options" (PR #680): the choice "Start with an interview"
 //    (recommended, already chosen) / "Write directly" is shown open again, as before #568;
 // 5. leaving the editor and coming back lands on the same state with the same main button;
-// 6. creating the plan's issues fails (the GitHub CLI signed out): the screen says why and what to do and offers "Try
-//    again" as its main button (it used to show "Creating the issues… 0 of 4" and then go back with no message);
+// 6. (#746) the run no longer files the plan's issues, so its failures (issues_blocked, file_issues failing) are gone;
 // 7. Home (a write-doc run's row) and the item cards open the editor at the same step, with the same main button;
 // 8. no coloured border on one side of notes, cards or messages (here: a stripe drawn as a narrow ::before/::after bar;
 //    border-left and one-sided shadows are already refused by docs-words-566 and renderer-docs-note-answers-567);
@@ -48,9 +48,6 @@ const at = (ms) => new Date(Date.now() - ms).toISOString();
 const review = (notes = []) => ({ ts: at(5000), type: 'step.finished', step_id: 'review', output: { score: notes.length ? 5.5 : 9.5, summary: 'ok', checks: [], notes: notes.map((n) => ({ ...n })) } });
 const EDIT_GATE = { ts: at(4000), type: 'approval.requested', approval_id: 'a3', step_id: 'edit', edit: { agent: 'writer' }, choices: [{ id: 'accept' }, { id: 'review_again' }, { id: 'stop' }] };
 const runEnded = (status, error = 'stopped') => ({ ts: at(1000), type: 'workflow.finished', status, error: status === 'success' ? null : error });
-// #569 write-doc.yaml's issues_blocked: nothing could be created, a yes/no gate whose message has the reason and the next step
-const SIGNED_OUT = 'gh: You are not logged into any GitHub hosts. To log in, run: gh auth login';
-const ISSUES_BLOCKED = { ts: at(500), type: 'approval.requested', approval_id: 'a9', step_id: 'issues_blocked', choices: [], message: `No issue was created from the plan: ${SIGNED_OUT}. Sign in, then try again.` };
 const NOTES = [
   { anchor: 'problem', severity: 'major', text: 'Say who is hurt.' },
   { anchor: 'outcome', severity: 'major', text: 'Say how it is measured.' },
@@ -286,35 +283,45 @@ test('#568 approving marks each change not yet reviewed as reviewed before docs:
 
 // ---- 3. the plan: approve and create the issues, then the Roadmap step -------------------------------------
 // the plan approved at its edit gate; planSignoff answers `record` for the run (the issues filed, or not)
-async function approvePlan({ lang = 'en', record = () => null, label = 'Approve the plan and create 4 issues', api = {} } = {}) {
-  const app = await editorApp({
-    doc: 'plan', lang,
-    api: { planSignoff: async (_p, _item, runId) => (runId ? record(app) : null), ...api },
-  });
+async function approvePlan({ lang = 'en', label = 'Approve the plan', api = {} } = {}) {
+  const app = await editorApp({ doc: 'plan', lang, api });
   await open(app, 'plan', [review([]), EDIT_GATE]);
   stubConfirm(app, true);
   await clickMain(app, label);
   return app;
 }
-// the record polled once after the accept (docs-signoff.js POLL_MS 1.5 s), the run then ended well
+// #746 the approved plan opened again: "Create issues" calls backlog:create-issue once per issue (the epic first)
 async function issuesCreated(lang = 'en') {
-  const app = await approvePlan({
-    lang,
-    label: lang === 'en' ? 'Approve the plan and create 4 issues' : 'Aprovar o plano e criar 4 issues',
-    record: (a) => { a.ctx.issues = CREATED; return doneRecord(true); },
+  let next = 10;
+  const app = await editorApp({
+    doc: 'plan', lang, stage: 'build', statuses: ACCEPTED,
+    api: {
+      createBacklogIssue: async (_p, title, _body, labels, parent, _stage, key) => {
+        const issue = { number: next++, title, labels, parent, key, url: `https://github.com/o/r/issues/${next - 1}` };
+        if (parent) app.ctx.issues.push(issue);
+        return { issues: [issue] };
+      },
+    },
   });
-  await wait(1700);
+  await open(app, 'plan');
   await app.settle(30);
-  await follow(app, [{ ts: at(800), type: 'step.finished', step_id: 'file_issues', output: { filed: CREATED } }, runEnded('success')]);
-  await wait(50);
+  await clickMain(app, lang === 'en' ? 'Create issues' : 'Criar issues');
   await app.settle(30);
   return app;
 }
 
-test('#568 approving the plan sends the sign-off\'s choices, then docs:accept, then answers its gate', async () => {
+test('#746 approving the plan sends the sign-off\'s choices, then docs:accept, then answers its gate, and creates no issue', async () => {
   const app = await approvePlan();
-  const names = callNames(app).filter((n) => ['choosePlanSignoff', 'acceptDoc', 'resolveApproval'].includes(n));
+  const names = callNames(app).filter((n) => ['choosePlanSignoff', 'acceptDoc', 'resolveApproval', 'createBacklogIssue'].includes(n));
   assert.deepEqual(names, ['choosePlanSignoff', 'acceptDoc', 'resolveApproval']);
+});
+
+test('#746 "Create issues" creates the epic, then each step with the epic as parent and a stable key', async () => {
+  const app = await issuesCreated();
+  const calls = app.callsTo('createBacklogIssue').map(([, title, , labels, parent, , key]) => ({ title, epic: (labels || []).includes('epic'), parent, key }));
+  assert.equal(calls.length, 5, `the calls: ${JSON.stringify(calls)}`);
+  assert.deepEqual(calls[0], { title: 'Write doc', epic: true, parent: null, key: `${ITEM}/epic` });
+  assert.deepEqual(calls.slice(1).map((c) => [c.parent, c.key]), [1, 2, 3, 4].map((n) => [10, `${ITEM}/${n}`]));
 });
 
 test('#568 once the plan\'s issues are created the one main button is "Put in stage 3 of the Roadmap"', async () => {
@@ -483,184 +490,9 @@ test('#568 left during the Roadmap step and opened again, the plan is still at "
   assert.deepEqual(mainButtons(app), ['Put in stage 3 of the Roadmap']);
 });
 
-// ---- 6. creating the issues fails --------------------------------------------------------------------------
-test('#568 the plan\'s issues blocked (the GitHub CLI signed out): the one main button is "Try again"', async () => {
-  const app = await approvePlan({ record: () => ({ runId: 'r1', item: ITEM, choices: CHOICES, live: true }) });
-  await follow(app, [ISSUES_BLOCKED]);
-  assert.deepEqual(mainButtons(app), ['Try again']);
-});
-
-test('#568 the plan\'s issues blocked: the screen says why (the CLI\'s words) and what to do', async () => {
-  const app = await approvePlan({ record: () => ({ runId: 'r1', item: ITEM, choices: CHOICES, live: true }) });
-  await follow(app, [ISSUES_BLOCKED]);
-  const shown = editorText(app);
-  assert.equal(shown.includes('gh auth login'), true, `the screen: ${shown.slice(0, 600)}`);
-  assert.match(shown, /sign in|log in/i, `the screen: ${shown.slice(0, 600)}`);
-});
-
-test('#568 "Try again" at the blocked issues answers the gate yes (the issues filed again)', async () => {
-  const app = await approvePlan({ record: () => ({ runId: 'r1', item: ITEM, choices: CHOICES, live: true }) });
-  await follow(app, [ISSUES_BLOCKED]);
-  const retry = buttons(app).find((b) => b.text === 'Try again');
-  await clickButton(app, retry);
-  assert.deepEqual(app.callsTo('resolveApproval').map((args) => [args[0], args[1]]).slice(-1), [['a9', true]]);
-});
-
-test('#568 in pt-BR the plan\'s issues blocked: the one main button is "Tentar de novo"', async () => {
-  const app = await approvePlan({ lang: 'pt-BR', label: 'Aprovar o plano e criar 4 issues', record: () => ({ runId: 'r1', item: ITEM, choices: CHOICES, live: true }) });
-  await follow(app, [ISSUES_BLOCKED]);
-  assert.deepEqual(mainButtons(app), ['Tentar de novo']);
-});
-
-// the filer's step failed and the run ended failed: nothing created, the record no longer live. Two shapes the engine
-// emits (packages/engine/engine/workflow.js): a step.finished with error: true only when the supervisor redirects the
-// step; when it gives up at once, only the workflow.finished failed with the error follows the step.started
-const FILING_STARTED = { ts: at(900), type: 'step.started', step_id: 'file_issues', visit: 1 };
-const FILING_ERROR = { ts: at(800), type: 'step.finished', step_id: 'file_issues', visit: 1, error: true, output: { error: SIGNED_OUT } };
-const FAILED_SHAPES = {
-  'the step\'s error, then the run failed': [FILING_STARTED, FILING_ERROR, runEnded('failed', SIGNED_OUT)],
-  'only the run failed, no error event of the step': [FILING_STARTED, runEnded('failed', SIGNED_OUT)],
-};
-const FAILED_RECORD = () => ({ runId: 'r1', item: ITEM, choices: CHOICES, live: false });
-async function filingFailed(events) {
-  const app = await approvePlan({ record: FAILED_RECORD });
-  await follow(app, events);
-  await wait(1700);
-  await app.settle(30);
-  return app;
-}
-// the alert as drawn anywhere in the editor (it goes to #docs-gate, under the document)
-const failedShown = (app) => editorHtml(app).includes('data-testid="signoff-failed"');
-
-for (const [shape, events] of Object.entries(FAILED_SHAPES)) {
-  test(`#568 the run ends failed while creating the plan's issues (${shape}): the screen says why, never "0 of 4" left`, async () => {
-    const app = await filingFailed(events);
-    const shown = editorText(app);
-    assert.deepEqual({ why: shown.includes('gh auth login'), stuck: /\b0 of 4\b/.test(shown) }, { why: true, stuck: false }, `the screen: ${shown.slice(0, 600)}`);
-  });
-
-  test(`#568 the run ends failed while creating the plan's issues (${shape}): the one main button is "Try again"`, async () => {
-    const app = await filingFailed(events);
-    assert.deepEqual(mainButtons(app), ['Try again']);
-  });
-}
-
-test('#568 the filer redirected after an error, then filing the issues and the run ending well: no failure is shown', async () => {
-  const app = await approvePlan({ record: (a) => (a.ctx.filed ? doneRecord(true) : { runId: 'r1', item: ITEM, choices: CHOICES, live: true }) });
-  await follow(app, [FILING_STARTED, FILING_ERROR]);
-  app.ctx.filed = true;
-  app.ctx.issues = CREATED;
-  await follow(app, [
-    { ts: at(700), type: 'step.started', step_id: 'file_issues', visit: 2 },
-    { ts: at(600), type: 'step.finished', step_id: 'file_issues', visit: 2, output: { filed: CREATED } },
-    runEnded('success'),
-  ]);
-  await wait(1700);
-  await app.settle(30);
-  assert.deepEqual({ failed: failedShown(app), main: mainButtons(app) }, { failed: false, main: ['Put in stage 3 of the Roadmap'] }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-test('#568 left after the run failed creating the plan\'s issues and opened again: still the reason and "Try again"', async () => {
-  const events = FAILED_SHAPES['only the run failed, no error event of the step'];
-  const app = await filingFailed(events);
-  await back(app);
-  // opened again on the run, its recorded events read again (as DocsActions.follow gives them)
-  await app.run(`DocsActions.openDoc('${ITEM}', 'plan', { runId: 'r1' })`);
-  await app.settle(10);
-  await follow(app, [review([]), EDIT_GATE, { ts: at(950), type: 'approval.resolved', approval_id: 'a3', choice: 'accept' }, ...events]);
-  await wait(1700);
-  await app.settle(30);
-  assert.deepEqual({ failed: failedShown(app), main: mainButtons(app) }, { failed: true, main: ['Try again'] }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-// the card (or the Intents list) opens a plan whose run has ended with no run id: docs:list gives `runId` only for an
-// active run (packages/engine/fronts/plan/channels/docs.js), so the plan's latest sign-off record (docs:plan-signoff with
-// no run, its runId r1, not live, nothing filed) and that run's events (runEvents) are what the screen can read
-test('#568 left after the run failed creating the plan\'s issues and opened again with no run id (its card): still the reason and "Try again"', async () => {
-  const events = [review([]), EDIT_GATE, { ts: at(950), type: 'approval.resolved', approval_id: 'a3', choice: 'accept' }, FILING_STARTED, runEnded('failed', SIGNED_OUT)];
-  const app = await approvePlan({
-    record: FAILED_RECORD,
-    api: {
-      planSignoff: async () => FAILED_RECORD(), // the run's record and the item's latest alike
-      runEvents: async (runId) => (runId === 'r1' ? events.map((e) => ({ ...e })) : []),
-    },
-  });
-  await follow(app, events.slice(3));
-  await wait(1700);
-  await app.settle(30);
-  await back(app);
-  await open(app, 'plan');
-  await wait(1700);
-  await app.settle(30);
-  assert.deepEqual({ failed: failedShown(app), main: mainButtons(app) }, { failed: true, main: ['Try again'] }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-// the plan's issues filed after the failed run (Try again through the Product Owner): the plan names each step's issue
+// ---- 6. a plan whose steps already name their issues --------------------------------------------------------
+// the plan's steps each name an issue (e.g. filed by the Product Owner): nothing left to create
 const PLAN_FILED = '# Plan: Write doc\n\n## Order of work\n\n1. Summary calculations (#11)\n2. Screen and menu entry (#12)\n3. Docs and version (#13)\n4. Release notes (#14)\n';
-// the run failed filing the plan's issues, the editor left; `filedSince(app)` then changes what the screen reads (the
-// item's issues, the plan's text), `backlog` holds the sign-off's preview unread until released; opened again from its card
-// (the plan's text through MD.plan, which editorApp's readDoc reads; given back after the test)
-async function reopenedAfterFailure(t, { filedSince = () => {}, backlog = null } = {}) {
-  const events = [review([]), EDIT_GATE, { ts: at(950), type: 'approval.resolved', approval_id: 'a3', choice: 'accept' }, FILING_STARTED, runEnded('failed', SIGNED_OUT)];
-  const planMd = MD.plan;
-  t.after(() => { MD.plan = planMd; });
-  let reopened = false;
-  const app = await approvePlan({
-    record: FAILED_RECORD,
-    api: {
-      planSignoff: async () => FAILED_RECORD(),
-      runEvents: async (runId) => (runId === 'r1' ? events.map((e) => ({ ...e })) : []),
-      getBacklog: async () => (backlog && reopened ? backlog : { epics: [] }),
-    },
-  });
-  await follow(app, events.slice(3));
-  await wait(1700);
-  await app.settle(30);
-  await back(app);
-  filedSince(app, (md) => { MD.plan = md; });
-  reopened = true;
-  await reopen(app);
-  return app;
-}
-// the list read again (docs:list), then the plan opened with no run id, as its card opens it
-async function reopen(app) {
-  await app.run("showView('docs')");
-  await app.settle(20);
-  await open(app, 'plan');
-  await wait(1700);
-  await app.settle(30);
-}
-const tryAgainShown = (app) => mainButtons(app).includes('Try again') || quietButtons(app).includes('Try again');
-
-test('#568 reopened from its card once the item knows its issues (filed since the failed run): no failure, no "Try again"', async (t) => {
-  const app = await reopenedAfterFailure(t, { filedSince: (a) => { a.ctx.issues = CREATED; } });
-  assert.deepEqual({ failed: failedShown(app), tryAgain: tryAgainShown(app) }, { failed: false, tryAgain: false }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-test('#568 reopened from its card, the preview not read yet: the recalled failure and "Try again" stay', async (t) => {
-  const app = await reopenedAfterFailure(t, { filedSince: (_a, setPlan) => setPlan(PLAN_FILED), backlog: new Promise(() => {}) });
-  assert.deepEqual({ failed: failedShown(app), main: mainButtons(app) }, { failed: true, main: ['Try again'] }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-test('#568 reopened from its card, the recalled failure goes once the preview is read with nothing left to create', async (t) => {
-  let release = null;
-  const backlog = new Promise((r) => { release = r; });
-  const app = await reopenedAfterFailure(t, { filedSince: (_a, setPlan) => setPlan(PLAN_FILED), backlog });
-  const before = failedShown(app);
-  release({ epics: [] });
-  await wait(50);
-  await app.settle(30);
-  assert.deepEqual({ before, after: failedShown(app), tryAgain: tryAgainShown(app) }, { before: true, after: false, tryAgain: false }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
-
-test('#568 "Try again" on the plan reopened from its card, the Product Owner filing the issues: opened again, no failure', async (t) => {
-  const app = await reopenedAfterFailure(t);
-  await clickMain(app, 'Try again');
-  app.ctx.issues = CREATED; // the Product Owner filed them; docs:list now gives them
-  await back(app);
-  await reopen(app);
-  assert.deepEqual({ failed: failedShown(app), tryAgain: tryAgainShown(app) }, { failed: false, tryAgain: false }, `the screen: ${editorText(app).slice(0, 600)}`);
-});
 
 // ---- 7. Home and the item cards open the same step -------------------------------------------------------
 test('#568 Home\'s row of the intention\'s run opens the editor at "Approve the intention and write the spec"', async () => {
@@ -731,11 +563,11 @@ test('#568 Home\'s "Open plan" opens the plan\'s editor at "Put in stage 3 of th
 });
 
 // an accepted plan with no run whose issues are still to create, opened from its card: its button names them
-test('#568 an accepted plan whose issues are still to create has the one main button "Approve the plan and create 4 issues"', async () => {
+test('#568 #746 an accepted plan whose issues are still to create has the one main button "Create issues"', async () => {
   const app = await editorApp({ doc: 'plan', stage: 'build', statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' } });
   await open(app, 'plan');
   await app.settle(30);
-  assert.deepEqual(mainButtons(app), ['Approve the plan and create 4 issues'], `the screen: ${editorText(app).slice(0, 500)}`);
+  assert.deepEqual(mainButtons(app), ['Create issues'], `the screen: ${editorText(app).slice(0, 500)}`);
 });
 
 // the accepted plan's preview read with nothing left to create (each step names its issue, e.g. filed by the Product

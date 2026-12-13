@@ -365,8 +365,8 @@ When(/^I choose "([^"]*)" (in the next step bar|in the editor's ⋯ menu)(, and 
   await expect(primaryAction(page)).toBeEnabled({ timeout: TURN_TIMEOUT });
 });
 
-// #331 "N" in a plan's accept ("Accept the plan and create N issues") is the number of issues its sign-off lists
-// (withCount: one listed reads "1 issue", the catalog's "one" form of docs.signoff_accept_create).
+// #331 "N" in a label ("N issues") is the number of issues the sign-off's preview lists (withCount: one listed reads
+// "1 issue"). #746 the plan's approve ("Approve the plan") names no count: it only saves the plan.
 // #329 the big sign-off panel over the document is gone: the accept is the next step bar's filled button (the gate's
 // doc-gate-accept is still found when there is no bar's button, e.g. inside a plan's sign-off preview).
 // #328 "Back to editing" is the gate's secondary answer (doc-gate-revise), once the reviewer has read
@@ -594,32 +594,6 @@ When('I open the document {string} waiting for me in "What needs you" on Home', 
 // agent-providers.steps.js passes mockSequences to window.api.startRun. No other way reaches a failed review today.
 Given('the simulated reviewer fails the next document\'s review', async ({ e2e }) => {
   await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { review: 2 } }; });
-});
-
-// #568 the plan's issues that cannot be created, in simulation: through the same seam, write-doc's file_issues answers
-// its first turn as the issue filer does when gh is signed out (no issue filed, none already there, gh's words as the
-// reason: workflows/write-doc.yaml, #569), then its usual simulated answer (the "Try again"). Assumes the developer adds
-// mockSequences.answers: { <step>: [<answer>, ...] } to the simulated provider (providers.js / mock-plan.js): the n-th
-// turn of that step answers the n-th answer given, the usual mock answer past the end.
-const GH_SIGNED_OUT = 'gh issue create failed: To get started with GitHub CLI, please run:  gh auth login';
-Given('the GitHub CLI is signed out the first time the next plan\'s issues are created', async ({ e2e }) => {
-  await e2e.window.evaluate((reason) => {
-    window.e2eDocsMockSequences = { answers: { file_issues: [{ filed: [], existing: [], reason, summary: 'No issue was created (simulated).' }] } };
-  }, GH_SIGNED_OUT);
-});
-
-// #568 the issues not created: the plan's screen says why in plain words and what to do (data-testid="signoff-failed",
-// role alert, inside the editor), never gh's raw message on the screen, and shows no done state; the main button is
-// read by "the document's primary action reads "Try again""
-Then('the sign-off says why no issue was created, {string}, and what to do, {string}', async ({ e2e }, why, todo) => {
-  const page = e2e.window;
-  const failed = editor(page).getByTestId('signoff-failed');
-  await expect(failed).toBeVisible({ timeout: TURN_TIMEOUT });
-  await expect(failed).toHaveAttribute('role', 'alert');
-  await expect(failed).toContainText(why, { ignoreCase: true });
-  await expect(failed).toContainText(todo, { ignoreCase: true });
-  await expect(editor(page).getByText('To get started with GitHub CLI').filter({ visible: true }), 'gh\'s raw words are not on the screen').toHaveCount(0);
-  await expect(signoffDone(page), 'no done state: no issue was created').toBeHidden();
 });
 
 // #264 the editor's head names the folder the document really is in (the project's documents folder,
@@ -2258,10 +2232,18 @@ async function showsIssuesCreated(e2e) {
     await expect(rows.nth(k)).toContainText(ISSUE_NUMBER, { timeout: RUN_TIMEOUT });
     e2e.signoffNumbers.push(((await rows.nth(k).textContent()) || '').match(ISSUE_NUMBER)[0]);
   }
-  const epic = done.getByTestId('signoff-epic').getByRole('link');
+  // #746 a platform epic is a link to its page; a local one (L-n, no URL) is its number as text, never a link to "#"
+  const epic = done.getByTestId('signoff-epic');
   await expect(epic).toBeVisible();
   await expect(epic).toContainText(ISSUE_NUMBER);
-  e2e.signoffEpic = ((await epic.textContent()) || '').match(ISSUE_NUMBER)[0];
+  const shown = ((await epic.textContent()) || '').match(ISSUE_NUMBER)[0];
+  const links = epic.getByRole('link');
+  if (shown.startsWith('L-')) {
+    for (let k = 0; k < await links.count(); k += 1) expect((await links.nth(k).getAttribute('href')) || '','a local epic links nowhere empty').not.toMatch(/^#?$/);
+  } else {
+    await expect(links.first(), 'a platform epic links to its page').toBeVisible();
+  }
+  e2e.signoffEpic = shown;
 }
 
 // ---- #746: approving the plan only saves it; its issues are created by a separate "Create issues" ------------------

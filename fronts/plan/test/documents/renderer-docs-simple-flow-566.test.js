@@ -236,7 +236,7 @@ test('#566 each note answers with Apply or "Leave as it is", never Discard', asy
 for (const [doc, label] of [
   ['intent', 'Approve the intention and write the spec'],
   ['spec', 'Approve the spec and write the plan'],
-  ['plan', 'Approve the plan and create 4 issues'],
+  ['plan', 'Approve the plan'], // #746 approving the plan only saves it (its issues are created after, from the preview)
 ]) {
   test(`#566 a reviewed ${doc} with nothing to resolve has the one main button "${label}"`, async () => {
     const app = await editorApp({ doc });

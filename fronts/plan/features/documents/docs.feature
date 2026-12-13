@@ -7,8 +7,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   review"). #566: one flow, the same for the intent, the spec and the plan: the editor's top shows the steps
   Intent · Spec · Plan · Roadmap with each one's state; each state has at most one main button ("Apply the N
   recommended" while notes are left, "Approve the intention and write the spec", "Approve the spec and write the
-  plan", "Approve the plan and create N issues", "Review again" when the review failed), none while the writer
-  writes or the reviewer reads; approving a document writes the next one.
+  plan", "Approve the plan", then "Create issues" on its preview (#746), "Review again" when the review failed), none
+  while the writer writes or the reviewer reads; approving a document writes the next one.
 
   # #566 (proposal and mockup: craftorio-docs assets/issues/documents-simple-flow/proposta.md, mockup.html; the English
   # texts are assumed, translated from the pt-BR mockup with the screen's English vocabulary, "intent" for "intenção"):
@@ -311,7 +311,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # Build"; between the click and the done state a "Creating the issues…" line with its progress (recorded as it
   # changes, from the click on); done reads "Plan accepted · N issues created" (#331's "Plano aceito · N issues
   # criadas"). The English texts of the new lines are assumed (the pt-BR ones are the frame's).
-  # #566: the plan's approve is one act, "Approve the plan and create N issues" (no stage in its name: the Roadmap is
+  # #566: the plan's approve was one act (#746: "Approve the plan" only saves it, "Create issues" follows) (no stage in its name: the Roadmap is
   # the next step on top); the issues' language and their details sit in the editor's ⋯ › "Details" (the language
   # step opens it when the choice is not on the screen); the done state is the Roadmap step, "Ready for the Roadmap",
   # with "Put on the roadmap" (assumed: it puts the issues in the next stage, K), then "In stage K of the Roadmap" and
@@ -372,42 +372,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I choose "Open the Roadmap" at the sign-off
     Then stage K of the roadmap holds the issues created
 
-  # #568: a new path, the plan's issues that cannot be created (no scenario walks it: the simulated issue filer always
-  # files them). The GitHub CLI is signed out: write-doc's file_issues answers with no issue and gh's reason (#569, its
-  # issues_blocked gate). The screen says why in plain words ("The GitHub CLI is signed out", never gh's raw "To get
-  # started with GitHub CLI…") and what to do ("Sign in to the GitHub CLI"), the plan step keeps its place on top, and
-  # the one main button is "Try again", which creates them (only the missing ones) and reaches the Roadmap step.
-  # Simulation: through the #566 seam (window.e2eDocsMockSequences, passed once as the next simulated write-doc run's
-  # mockSequences), the developer adds mockSequences.answers: { file_issues: [<answer>, ...] }: the simulated provider
-  # answers file_issues' n-th turn with the n-th answer given, then its usual one (mock-plan.js). The English texts are
-  # assumed. Budget (#568): scenarios 22 → 23 for this new path: it starts differently (the GitHub CLI signed out
-  # before the plan is approved) and the plan scenario above walks the issues created, so neither can carry the other's
-  # checks without losing one of the two outcomes; two step definitions added (the signed-out seed and the
-  # failure's why and what to do: no existing phrase says either), the suite using 128, within its 131: not raised. The
-  # ⋯ menu's choice, the stage named on the Roadmap step's button and the moment's
-  # optional usual time went into the existing next-step-bar, composer, done-state and moment definitions.
-  @issue-568
-  Scenario: When the plan's issues cannot be created because the GitHub CLI is signed out, the screen says why and what to do, and "Try again" creates them
-    Given the app is open
-    And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
-    And the GitHub CLI is signed out the first time the next plan's issues are created
-    When I open "Documents" in the sidebar
-    And I choose "Open the spec" on the item "Export runs as CSV"
-    And I click the document's primary action
-    Then the writer drafts the plan with the section "Order of work"
-    And the document's primary action reads "Apply the N recommended", its status "1 left"
-    When I click the document's primary action
-    Then the review shows no open note
-    And the sign-off lists the issues the accept will create, each with its title and its labels
-    And the sign-off's accept reads "Approve the plan and create N issues"
-    When I choose "Approve the plan and create N issues" at the approval gate
-    Then the sign-off says why no issue was created, "The GitHub CLI is signed out", and what to do, "Sign in to the GitHub CLI"
-    And the document's primary action reads "Try again"
-    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
-    When I click the document's primary action
-    Then the sign-off shows the issues created, each with its number, and the link to their epic
-    And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
-    And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
+  # #568's "the plan's issues cannot be created because the GitHub CLI is signed out" scenario: dropped (#746). Signing
+  # the plan only saves it (write-doc no longer reaches file_issues), and "Create issues" calls backlog:create-issue,
+  # which writes the local backlog and never runs the GitHub CLI: the run's signed-out failure and its "Try again" no
+  # longer exist on this path.
 
   # #647 "Undoing a change in the unreviewed queue brings the previous text back" (was @quarantine):
   # dropped (#220). Run out of quarantine on 2026-12-02, the change row has no "Undo this change"
@@ -649,7 +617,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # "Queue", the queue's send and "Back to editing" left the screen: a request asked while the reviewer reads waits by
   # itself in "Your requests" (its section and passage shown) and is applied once the review is over; the main button
   # is then "Apply the 1 recommended" with the quiet "Review again" (the text changed after the review); the note is
-  # left as it is and "Approve the plan and create N issues" files the issues (no stage chosen before it).
+  # left as it is and "Approve the plan" (#746: it only saves the plan, so the run records no "issue creation" moment).
   # #567: no request waits for a click: the one asked while the reviewer reads is sent by the screen (as walked here)
   @issue-328 @issue-320 @issue-366 @issue-566 @issue-567 @timeout:300000
   Scenario: While the writer's run works, the editor offers no main button and shows each of its moments with the time taken and the usual time of past runs, and a request asked while the reviewer reads waits and is applied once the run allows it
@@ -679,9 +647,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And I answer "Looks good" to the change under review
     Then the document's primary action reads "Apply the N recommended", with "Review again" beside it, its status "1 left"
     When I choose "Leave as it is" on the review note
-    And I choose "Approve the plan and create N issues" at the approval gate
+    And I choose "Approve the plan" at the approval gate
     Then the writer's run shows the moment "accept and merge" with its elapsed time and the usual time of past runs, 1 min
-    And the writer's run shows the moment "issue creation" with its elapsed time and no usual time, no past run having recorded it
 
   # #12: a row reads the item's documents' `issue:` front matter: an item already filed links to its issue
   # instead of offering to file it again, and a built and tested item reads "Done" below the ones in progress
@@ -716,8 +683,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # (the language step opens it when the choice is not on the screen); the accepted plan's own button is left to the
   # developer (its plan is approved already: only the issues are left to create)
   # #568: the card leads to the same place as the editor, at the same step: the plan opens on its approve with the
-  # editor's main button, "Approve the plan and create N issues" (assumed for a plan accepted with no issue: the one act
-  # that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words.
+  # editor's main button. #746: the plan is approved already, so its main button is the preview's "Create issues" (the
+  # act that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words.
   @issue-12 @issue-369 @issue-376 @issue-566 @issue-568
   Scenario: An item whose plan is accepted with no issue opens the plan on its approve from its card, and no card creates issues itself
     Given the app is open
@@ -733,7 +700,9 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
     And the sign-off lists the issues the accept will create, each with its title and its labels
     And the sign-off links the issues to "new epic: Export runs as CSV"
-    And the sign-off's accept reads "Approve the plan and create N issues"
+    And the sign-off's accept reads "Create issues"
+    When I reach the document's primary action with Tab and press Enter
+    Then the sign-off shows the issues created, each with its number, and the link to their epic
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open

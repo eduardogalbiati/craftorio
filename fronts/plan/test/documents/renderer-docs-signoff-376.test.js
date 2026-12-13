@@ -34,6 +34,10 @@
 //   hidden; the read-only original (#332, `docs-original-back` in its banner) at the plan's gate keeps
 //   `#docs-editor-body` shown; #369's preview with the drawer open is never an empty area (the body shown or the drawer
 //   closed).
+// #746 (signing the plan only saves it): at the plan's gates (approval, edit) no preview of issues is drawn and the
+// document stays in view; approving draws neither the preview nor `signoff-creating`. The preview (heading "Estas
+// issues serão criadas" / "These issues will be created", the repository owner/name) shows for an accepted plan with
+// no issue yet, where "Create issues" creates them.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp, text } = require('@craftorio/ui-kit/test/renderer-app-harness');
@@ -135,25 +139,26 @@ const isHidden = (el) => el.hidden === true || el.classList.contains('hidden');
 const OLD_CARDS = { 'pt-BR': ['Criar épico e issues das fases', 'Iniciar o Build'], en: ['Create epic and phase issues', 'Start the Build'] };
 
 // ---- 1. the sign-off replaces the document area --------------------------------------------------------
-test('#376 at the plan\'s gate the sign-off replaces the document: drawn outside the foot, the document body hidden', async () => {
+test('#746 at the plan\'s gate no preview of issues: approving only saves, the document body stays in view', async () => {
   const app = await atPlanGate();
-  const signoff = fragment(pageHtml(app), 'data-testid="signoff-preview"');
-  assert.notEqual(signoff, '', 'no plan sign-off (signoff-preview) on the page');
-  assert.equal(String(app.el('#docs-gate').innerHTML || '').includes('signoff-'), false, 'the sign-off is still drawn in the foot (#docs-gate), under the editor');
-  assert.equal(isHidden(app.el('#docs-editor-body')), true, 'the document (#docs-editor-body) is still shown beside the sign-off');
+  assert.equal(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'a preview of the issues at the plan\'s gate');
+  assert.equal(String(app.el('#docs-gate').innerHTML || '').includes('signoff-'), false, 'a sign-off is drawn in the foot (#docs-gate)');
+  assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden at the plan\'s gate');
 });
 
-test('#376 the sign-off\'s heading "Ao aceitar, estas issues serão criadas" and the repository owner/name', async () => {
-  const app = await atPlanGate();
+test('#376 #746 the preview\'s heading "Estas issues serão criadas" and the repository owner/name', async () => {
+  const app = await documents();
+  await open(app, TO_CREATE, 'plan');
   const words = text(fragment(pageHtml(app), 'data-testid="signoff-preview"'));
-  assert.equal(words.includes('Ao aprovar, estas issues serão criadas'), true, `sign-off text: ${words}`); // #566: "aceitar" became "aprovar"
-  assert.equal(words.includes('eduardogalbiati/craftorio-demo'), true, `sign-off text: ${words}`);
+  assert.equal(words.includes('Estas issues serão criadas'), true, `preview text: ${words}`);
+  assert.equal(words.includes('eduardogalbiati/craftorio-demo'), true, `preview text: ${words}`);
 });
 
-test('#376 (en) the sign-off\'s heading "When you accept, these issues will be created"', async () => {
-  const app = await atPlanGate('en');
+test('#376 #746 (en) the preview\'s heading "These issues will be created"', async () => {
+  const app = await documents('en');
+  await open(app, TO_CREATE, 'plan');
   const words = text(fragment(pageHtml(app), 'data-testid="signoff-preview"'));
-  assert.equal(words.includes('When you approve, these issues will be created'), true, `sign-off text: ${words}`); // #566: "accept" became "approve"
+  assert.equal(words.includes('These issues will be created'), true, `preview text: ${words}`);
 });
 
 test('#376 a document without a sign-off keeps its body shown', async () => {
@@ -197,36 +202,12 @@ async function pressPrimary(app) {
   await app.settle(20);
 }
 
-for (const failing of ['acceptDoc', 'resolveApproval']) {
-  test(`#376 a failed accept (${failing} rejects) gives the preview back, never "Criando as issues…"`, async () => {
-    const app = await documents('pt-BR', { [failing]: async () => { throw new Error('GitHub did not answer'); } });
-    await open(app, PLANNED, 'plan', [REVIEW, APPROVAL]);
-    await pressPrimary(app);
-    const html = pageHtml(app);
-    assert.equal(html.includes('data-testid="signoff-creating"'), false, `still creating after the failed accept: ${text(fragment(html, 'data-testid="signoff-creating"'))}`);
-    assert.notEqual(fragment(html, 'data-testid="signoff-preview"'), '', 'the preview did not come back after the failed accept');
-  });
-}
-
-// (review 2 of #376) the plan accepted, its issues on their way: the run's merge then fails and asks yes/no
-// (merge_blocked); a failed answer to THAT gate is no failed accept, the sign-off keeps "Criando as issues…"
-test('#376 a failed answer to the merge gate while the issues are created keeps the creating state', async () => {
-  const MERGE_BLOCKED = { type: 'approval.requested', approval_id: 'a5', step_id: 'merge_blocked', message: 'The local merge failed.', choices: [] };
-  const app = await documents('pt-BR', {
-    planSignoff: async (_p, _item, runId) => (runId === 'r1' ? { runId: 'r1', live: true } : null),
-    resolveApproval: async (id) => { if (id === 'a5') throw new Error('the engine did not answer'); return {}; },
-  });
-  await open(app, PLANNED, 'plan', [REVIEW, APPROVAL]);
+test('#746 approving the plan at its gate saves it: neither the preview nor "creating" is drawn', async () => {
+  const app = await atPlanGate();
   await pressPrimary(app);
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-creating"'), '', 'no creating state after the accept (precondition)');
-  await app.run(`DocsActions.follow('r1', ${JSON.stringify([MERGE_BLOCKED])})`);
-  await app.settle(20);
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="doc-gate-retry"'), '', 'no merge gate (Retry) on the page (precondition)');
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-creating"'), '', 'no creating state beside the merge gate (precondition)');
-  await app.click('#docs-editor', { dataset: { docsGate: 'yes' } });
-  await app.settle(20);
   const html = pageHtml(app);
-  assert.notEqual(fragment(html, 'data-testid="signoff-creating"'), '', `the creating state was lost after the merge gate's failed answer; preview shown: ${html.includes('data-testid="signoff-preview"')}`);
+  assert.equal(fragment(html, 'data-testid="signoff-creating"'), '', 'approving the plan draws the creating state');
+  assert.equal(fragment(html, 'data-testid="signoff-preview"'), '', 'approving the plan draws the preview of the issues at once');
 });
 
 test('#376 an accepted plan with no run (#369, opened to create its issues): its preview replaces the document too', async () => {
@@ -253,10 +234,10 @@ const PLAN_FILE = `docs/work/${PLANNED}/plan.md`;
 const PLAN_MD_AFTER = PLAN_MD.replace('3. Docs and version', '3. Docs, changelog and version');
 const atPlanEditGate = async (over = {}) => { const app = await documents('pt-BR', over); await open(app, PLANNED, 'plan', [REVIEW, EDIT]); return app; };
 
-test('#376 (edit gate) nothing left on the text: the preview takes the document\'s place, as at the approval gate', async () => {
+test('#746 (edit gate) nothing left on the text: no preview, the document stays in view, as at the approval gate', async () => {
   const app = await atPlanEditGate();
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'no plan sign-off (signoff-preview) at the edit gate');
-  assert.equal(isHidden(app.el('#docs-editor-body')), true, 'the document (#docs-editor-body) is still shown beside the sign-off');
+  assert.equal(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'a preview of the issues at the edit gate');
+  assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden at the edit gate');
 });
 
 // #566 (proposal: approving marks the writer's changes as reviewed; "Compare versions" goes to the ⋯): a writer's change
@@ -269,8 +250,7 @@ test('#376 #566 (edit gate) the note applied, the writer\'s change to review: th
     readDocAt: async (_p, item, d, commit) => ({ item, doc: d, commit, file: PLAN_FILE, before: PLAN_MD, after: PLAN_MD_AFTER, translation: null }),
     readDoc: async (p, item, d) => (item === PLANNED && d === 'plan' ? { ...(await readDoc(p, item, d)), source: { file: PLAN_FILE, markdown: PLAN_MD_AFTER } } : readDoc(p, item, d)),
   });
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'no plan sign-off (signoff-preview) while a change waits for review');
-  assert.equal(isHidden(app.el('#docs-editor-body')), true, 'the document (#docs-editor-body) is still shown beside the sign-off');
+  assert.equal(fragment(pageHtml(app), 'data-testid="signoff-preview"'), '', 'a preview of the issues while a change waits for review (#746)');
   await app.click('#docs-editor', { dataset: { docsVersions: '' } });
   await app.settle(20);
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while Compare versions is open');
@@ -298,10 +278,10 @@ test('#376 (edit gate) open decisions and no open note: their cards stay in view
 // answer (out of the document's body) beside them; an important one keeps the document in view until it is answered
 for (const [where, gate] of [['approval gate', APPROVAL], ['edit gate', EDIT]]) {
   const noted = (severity) => ({ ...REVIEW, output: { ...REVIEW.output, score: 8, notes: [{ severity, text: 'Name the changelog.' }] } });
-  test(`#567 (${where}) an open optional note: the issues in view with the note beside them, the accept on, the bar saying it stays as it is`, async () => {
+  test(`#567 #746 (${where}) an open optional note: the document in view with the note beside it, the accept on, the bar saying it stays as it is`, async () => {
     const app = await documents('en');
     await open(app, PLANNED, 'plan', [noted('minor'), gate]);
-    assert.equal(isHidden(app.el('#docs-editor-body')), true, 'an optional note keeps the issues out of view');
+    assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document is out of view at the gate (#746: no preview there)');
     assert.equal(isHidden(app.el('#docs-notes')), false, 'the note is out of view');
     const bar = pageHtml(app);
     assert.match(fragment(bar, 'data-testid="docs-next-step"'), /data-docs-gate="accept"/);
@@ -320,17 +300,6 @@ for (const [where, gate] of [['approval gate', APPROVAL], ['edit gate', EDIT]]) 
 // hides the sign-off while the drawer is open), so the contract is read in the DOM: the sign-off in view means the
 // drawer closed (`#docs-writer-drawer` hidden), the document in view means `#docs-editor-body` shown.
 const drawerClosed = (app) => app.el('#docs-writer-drawer').hidden === true;
-
-test('#376 (edit gate) accepted with the writer\'s drawer open: the drawer closes and "Criando as issues…" is in view', async () => {
-  const app = await atPlanEditGate({ planSignoff: async (_p, _item, runId) => (runId === 'r1' ? { runId: 'r1', live: true } : null) });
-  await app.click('#docs-editor', { dataset: { docsWriterToggle: '' } }); // #566: Back to editing (data-docs-gate="revise") left the gate bar; the drawer opens from its own button
-  await app.settle(20);
-  assert.equal(drawerClosed(app), false, 'the writer\'s drawer did not open (precondition)');
-  await app.click('#docs-editor', { dataset: { docsGate: 'accept', docsWriterToggle: undefined } }); // #566: the harness keeps the toggle's data-* on #docs-editor; cleared so the click is the accept
-  await app.settle(20);
-  assert.notEqual(fragment(pageHtml(app), 'data-testid="signoff-creating"'), '', 'no creating state after the accept');
-  assert.equal(drawerClosed(app), true, 'the writer\'s drawer is still open over the creating state (docs.css hides the sign-off then)');
-});
 
 test('#376 the read-only original (#332) at the plan\'s gate: the document stays in view, its way back reachable', async () => {
   const PT_PLAN = '# Plano: Resumo do mês\n\n## Ordem do trabalho\n\n1. Cálculos do resumo\n2. Tela e entrada no menu\n3. Docs e versão\n';

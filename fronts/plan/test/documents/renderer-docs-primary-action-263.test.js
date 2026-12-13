@@ -130,7 +130,7 @@ const LABEL_TO_ACCEPT = { intent: 'Approve the intention and write the spec', sp
 const ACCEPT_HELP = { intent: '', spec: '', plan: '' };
 const NOT_ACCEPTED = { intent: 'proposed', spec: 'draft', plan: 'draft' };
 // #568 an accepted plan's button names the issues its sign-off lists (one in this mock), as its approve does
-const NEXT_STAGE = { intent: 'Write the spec', spec: 'Write the plan', plan: 'Approve the plan and create 1 issue' };
+const NEXT_STAGE = { intent: 'Write the spec', spec: 'Write the plan', plan: 'Create issues' }; // #746 the approved plan's preview creates its issues
 
 // ---- a draft / proposed document without a run ------------------------------------------------------
 for (const doc of DOCS) {
