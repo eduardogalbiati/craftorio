@@ -26,7 +26,8 @@
 //                             "Continue" (disabled for a missing folder)
 //   reading                   import-oracle (the Oracle's face and introduction); import-fact data-key=<fact of #599>
 //                             holding import-fact-where (where it was seen: "git log", "git branch", "package.json",
-//                             or a file:line, #582: "AGENTS.md:3"); import-order-found (#582: one per text of the
+//                             or a file:line, #582: "AGENTS.md:3") or #776 import-fact-place (a place said in words,
+//                             "the project's folder"); import-order-found (#582: one per text of the
 //                             README / AI instructions that tries to give orders, holding its file:line);
 //                             import-contradiction (#582: one per thing said that the files contradict, holding what
 //                             was said, its file:line and the files' answer, which is kept);
@@ -379,7 +380,9 @@ Then('the import shows the fact {string} seen in {string}', async ({ e2e }, key,
   const item = fact(e2e.window, key);
   await expect(item).toBeVisible({ timeout: READING_TIMEOUT });
   await expect(item).toHaveText(/\S/);
-  await expect(item.getByTestId('import-fact-where')).toContainText(where);
+  // a file or a command in import-fact-where; #776: a place said in words ("the project's folder") in import-fact-place,
+  // never the whole line (a command such as "git log" could match the fact's sentence)
+  await expect(item.getByTestId(/^import-fact-(where|place)$/)).toContainText(where);
 });
 
 // #582: text of the README or the AI instructions that tries to give orders is never obeyed, only pointed at: one

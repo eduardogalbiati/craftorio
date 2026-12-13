@@ -100,7 +100,7 @@ Feature: Releases
     Given the app is open
     And a simulated release run "v1.0" whose unit suite was red once is open
     And a gate card waits for my approval
-    When I open the run's Artifacts tab
+    When I open the run's artifact list in Deliveries and comparison
     And I filter the artifacts by "Reports"
     Then the artifacts list "release-summary.md"
 

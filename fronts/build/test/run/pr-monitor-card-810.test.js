@@ -9,12 +9,13 @@ const { withI18n } = require('@craftorio/shared/test/i18n-sandbox.js');
 const { read, esc } = require('@craftorio/ui-kit/test/page-pieces');
 
 function load() {
-  const box = { dataset: {}, classList: { toggle() {} }, innerHTML: '' };
+  const notice = { dataset: {} };
+  const box = { parentElement: notice, contains: () => false, querySelector: () => null, dataset: {}, classList: { toggle() {} }, innerHTML: '' };
   const sandbox = {
     console,
     esc,
     TimeZone: { formatTime: () => '10:00', current: () => 'UTC' },
-    document: { addEventListener() {}, getElementById: (id) => (id === 'run-pr-monitor' ? box : null) },
+    document: { querySelector: () => notice, addEventListener() {}, getElementById: (id) => (id === 'run-pr-monitor' ? box : { before() {} }) },
   };
   sandbox.window = sandbox;
   vm.createContext(withI18n(sandbox));
@@ -25,7 +26,7 @@ function load() {
 
 const READY = {
   seq: 7, ts: '2026-11-07T10:00:00.000Z', step_id: 'pr_monitor', url: 'https://github.com/acme/app/pull/42', number: 42, state: 'ready',
-  checked_at: '2026-11-07T10:00:00.000Z', ci: { status: 'success', failed: [] }, review: { status: 'approved', by: ['bob'] },
+  checked_at: '2026-11-07T10:00:00.000Z', ci: { status: 'passed', passed: 2, total: 2, failed: [] }, review: { status: 'approved', by: ['bob'] },
   conflicts: { status: 'none' }, comments: { unanswered: 0 }, result: { ready: true, blockers: [] },
   merge_options: { merge: true, bypass: false, close: true, blockers: [], ignores: [] },
 };

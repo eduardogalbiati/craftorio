@@ -14,8 +14,9 @@
 //   run      #741 event `answers`: the person left a document whose writer waits for the interview's answers
 //            (docAnswersNotice); target = { view: 'docs', item, document, runId }: it opens the document
 //   project  #600: the deep analysis after "Activate" ended (events analysis-ready | analysis-failed);
-//            target = { view: 'projects', projectId, keepUntilSeen: true, ready, retry? } (deepAnalysisNotice); no
-//            setting silences it, and the notification center keeps it until it is read (store.js pruneNotifications)
+//            target = { view: 'projects', projectId, keepUntilSeen: true, ready, retry?, text } (deepAnalysisNotice); no
+//            setting silences it, and the notification center keeps it until it is read (store.js pruneNotifications);
+//            #776: target.text { title, body: { key, params } } lets the center say it in the language it is read in
 //
 // Nothing is shown while the window is focused on the notice's run, session or Product Owner drawer.
 // Titles and bodies are in the interface language (#329, packages/shared/i18n.js, set by
@@ -274,11 +275,13 @@ function deepAnalysisNotice({ project = {}, analyses = {} } = {}) {
   const projectId = project.id || null;
   // #721: nothing found is said plainly, never "0 things deserve attention: open the project to see them"
   const body = failed ? (count ? 'notify.deep_failed_body' : 'notify.deep_failed_body_none') : (count ? 'notify.deep_ready_body' : 'notify.deep_ready_body_none');
+  const title = failed ? 'notify.deep_failed' : 'notify.deep_ready';
   return {
     kind: 'project', event: failed ? 'analysis-failed' : 'analysis-ready',
-    title: t(failed ? 'notify.deep_failed' : 'notify.deep_ready', { project: name }),
+    title: t(title, { project: name }),
     body: t(body, { count }),
-    target: { view: 'projects', projectId, keepUntilSeen: true, ready, ...(failed ? { retry: { projectId } } : {}) },
+    // #776: the keys too: the notification center says it in the interface language of when it is read
+    target: { view: 'projects', projectId, keepUntilSeen: true, ready, ...(failed ? { retry: { projectId } } : {}), text: { title: { key: title, params: { project: name } }, body: { key: body, params: { count } } } },
   };
 }
 

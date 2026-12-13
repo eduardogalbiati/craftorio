@@ -3,9 +3,8 @@ order: 150.5
 ---
 
 <!-- section:engine -->
-**Gates: Interact with Oracle** (#183). Every human gate card (Run screen, run chat, Write &
-Review) has an **Interact with Oracle** button with the Oracle's avatar at the end of its choices.
-It opens the drawer beside the gate (no backdrop: the gate stays answerable on the left) with a
+**Gates: Interact with Oracle** (#183). For a developer check, open **Diagnostics** to ask about the run. The compact gate keeps its decisions and Run App together.
+Other gates with **Interact with Oracle** open the drawer beside the gate (no backdrop: the gate stays answerable on the left) with a
 removable context chip such as "Run 20261002-105416-a6668cf0 · #143 · developer_check · branch
 feat/143-…". Each question then carries the gate: the run, project, issues, step, workflow and
 version, branch and base, the gate's message and choices and the developer's output (summary,
@@ -30,7 +29,7 @@ the proof), the decision point's `level` (1 to 5), `confidence` and `at`. It app
   it. The gate's own recommendation stays as the fallback.
 - **The failure banner**: a failed run gets an advice about where to resume (`key:
   banner`), whose option is one of the Resume from step… selector's steps; the resume selector
-  (`resumeOptions`) returns it as `oracleAdvice`. Ask the supervisor and Resume from step… stay.
+  (`resumeOptions`) returns it as `oracleAdvice`. Use **Resume from step…** in the failure banner. Questions about a run go to Oracle in **Diagnostics**.
 - **Waiting states**: while the PR watcher waits for the failed job's log or for running checks,
   the step's probe carries `state: none` ("nothing to decide yet: …"), with no model call; past the
   wait's limit it names one of the real options.

@@ -14,7 +14,9 @@
 // - choose: GitHub first (api.onboardingAccounts, then api.onboardingRepos of each signed-in account), the filter, any
 //   git address, a folder, a new empty project (api.createOnboarding, its folder name taken: project-import-new-folder.js);
 //   api.startOnboarding({ name, repo }) answers: refused (no projectId) → import-error here, the address kept; a
-//   finished project of that repository → "already a project"; else the reading.
+//   finished project of that repository → "already a project"; else the reading. #777: a folder's path typed as the
+//   address opens the folder screen with it; text that is neither says so (import-error, not-an-address); "already a
+//   project" goes when the address or the path changes; the folder path is read once the focus left it (Tab moves on).
 // - reading → understood: the engine's state (api.onOnboardingChanged); the fork offer and the push warning call FORK_CALLS.
 // - That's right (import-confirm) → the questions the rules ask of this project, in order (project-import-answers.js asked(),
 //   project-import-questions.js), each waiting only for what it needs; then the end (project-import-summary.js, #720: no
@@ -47,7 +49,8 @@
   /** @type {Record<string, string>} */
   const FORK_CALLS = { 'fork-create': 'forkOnboarding', 'push-fix': 'setupGitOnboarding', 'push-switch-ssh': 'switchToSshOnboarding', 'work-locally': 'workLocallyOnboarding' };
   // the picks saved with the project as they are, and what each is while nothing was picked
-  const PICKS = ['answers', 'commands', 'corrections', 'defaultWorkflow', 'docs', 'idea', 'kind', 'today', 'types', 'viaFolder', 'workModel'];
+  // (#778 spentUsd: what the Oracle's answers cost so far)
+  const PICKS = ['answers', 'commands', 'corrections', 'defaultWorkflow', 'docs', 'idea', 'kind', 'spentUsd', 'today', 'types', 'viaFolder', 'workModel'];
 
   let root = null;
   /** @type {any} */
@@ -72,8 +75,10 @@
     const folder = window.ProjectImportFolder({ cur: () => cur, render: () => render() });
     const newFolder = window.ProjectImportNewFolder({ cur: () => cur });
     const terminal = window.ProjectImportTerminal({ cur: () => cur, jobOf: (/** @type {string} */ id) => cur?.onboarding?.jobs?.[id] || {}, jobs: M().ONBOARDING_JOBS, renderSoon: () => render() });
-    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
-    const answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
+    /** @type {any} made below: the screens ask it the platform's name only once drawing */
+    let answers = null;
+    const screens = window.ProjectImportScreens({ canNext: () => canNext(), cur: () => cur, folder, nameTaken: () => nameTaken(), newFolder, platformName: () => answers.platformName(), repos, shownName: () => shownName(), stepsLeft: () => stepsLeft(), terminal });
+    answers = window.ProjectImportAnswers({ cur: () => cur, factsOf: screens.factsOf, project });
     const questions = window.ProjectImportQuestions({ answers, cur: () => cur, goOn: (/** @type {string} */ id) => goOn(id), internalFacts: screens.internalFacts, redraw: () => render(), repos, said: screens.said });
     const costs = window.ProjectImportCosts({ cur: () => cur, renderSoon: () => paintCost() });
     const docs = window.ProjectImportDocs({ cur: () => cur, project });
@@ -98,7 +103,7 @@
       // the questions and the end (#607, #720); #721: activateLost, Activate did not reach the engine
       activateError: null, activateLost: false, answers: {}, commands: {}, docs: null, docsOther: false, draft: null, estimate: undefined, filling: false,
       hints: null, idea: '', kind: null, manifest: null, notes: {}, profileEstimate: undefined, project: null,
-      reads: null, readsDone: false, returnTo: null, seen: new Set(), today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
+      reads: null, readsDone: false, returnTo: null, seen: new Set(), spentUsd: 0, today: false, types: {}, viaFolder: false, workModel: null, workspaceProjects: [],
     };
   }
 
@@ -489,16 +494,42 @@
   }
 
   // a folder typed (and left) or chosen: what it is, read by the engine (its file:// URL, project-import-folder.js fileUrl);
-  // its name follows unless one was typed
+  // its name follows unless one was typed. #777: a warning of the path before ("already a project") goes with it
   function inspectFolder() {
     const path = cur.folderPath.trim();
     if (!path) return;
     const url = parts.folder.fileUrl(path);
-    if (cur.folderState?.url === url) return;
+    if (cur.folderState?.url === url || cur.folderState?.typed === url) return;
     cur.model = { ...cur.model, repository: url, source: 'import', name: cur.nameTyped ? cur.model.name : path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '' };
     cur.error = null;
+    cur.exists = null;
     parts.folder.inspect(url);
     render();
+  }
+
+  // #777: a path typed where an address goes (`~/x`, `/home/x`, `C:\x`, `./x`) is a folder's
+  const FOLDER_PATH = /^(~(?=$|[\\/])|\/|\.{1,2}[\\/]|[A-Za-z]:[\\/]|\\\\)/;
+  const FILE_URL = /^file:\/\//i;
+
+  // Continue on the typed address: a repository's address is imported; #777: a folder's path goes to the folder screen
+  // with it, and anything else says it is neither (never nothing at all)
+  async function urlContinue() {
+    const text = String(cur.url || '').trim();
+    if (!text || cur.busy) return;
+    if (FOLDER_PATH.test(text)) {
+      Object.assign(cur, { screen: 'folder', error: null, exists: null, viaFolder: true, folderPath: text });
+      inspectFolder();
+      focus('import-folder-path');
+      return;
+    }
+    const repo = parts.repos.typedRepo(text);
+    // a local repository's file:// address is an address too (isGitUrl names only the remote ones)
+    if (!FILE_URL.test(repo) && !M().isGitUrl(repo)) {
+      Object.assign(cur, { error: { code: 'not-an-address' }, exists: null, submitted: cur.url });
+      render();
+      return;
+    }
+    await begin(repo, M().displayNameFromUrl(repo));
   }
 
   // ---- the person's clicks -------------------------------------------------------------------------------------------
@@ -582,7 +613,7 @@
     later: () => close(),
     provider: (btn) => { cur.provider = btn.dataset.provider; render(); },
     'pick-repo': async (btn) => { const repo = repoUrl(btn.dataset.repo || ''); if (btn.dataset.taken !== 'true') await begin(repo, M().displayNameFromUrl(repo)); },
-    'url-continue': async () => { const repo = parts.repos.typedRepo(cur.url); await begin(repo, M().displayNameFromUrl(repo)); },
+    'url-continue': () => urlContinue(),
     'use-folder': () => { Object.assign(cur, { screen: 'folder', error: null, exists: null, viaFolder: true }); render(); focus('import-folder-path'); },
     'new-empty': () => { cur.mode = 'new'; cur.error = null; cur.model = { ...cur.model, source: 'new', name: '' }; render(); focus('import-name'); },
     'pick-folder': async () => { const path = await api.pickFolder(); if (path && cur) { cur.folderPath = String(path); inspectFolder(); } },
@@ -631,8 +662,14 @@
     else if (id === 'import-url') {
       cur.url = value;
       if (cur.error && value !== cur.submitted) { cur.error = null; root.querySelector?.('[data-testid="import-error"]')?.remove?.(); }
+      // #777: "already a project" is said of the address typed then, never of this one
+      if (cur.exists && value !== cur.submitted) { cur.exists = null; root.querySelector?.('[data-testid="import-exists"]')?.remove?.(); }
     }
-    else if (id === 'import-folder-path') { if (value !== cur.folderPath) cur.folderPath = value; if (e.type !== 'input') inspectFolder(); }
+    else if (id === 'import-folder-path') {
+      if (value !== cur.folderPath) cur.folderPath = value;
+      // #777: read once the focus left (Tab): the screen drawn then gives it back to the control it went to
+      if (e.type !== 'input') setTimeout(() => { if (cur) inspectFolder(); }, 0);
+    }
     else if (id === 'import-name') { if (value !== cur.model.name) { cur.model = { ...cur.model, name: value }; cur.nameTyped = value.trim() !== ''; paintSlots(); } }
     else if (id === 'import-correct-input' && cur.correcting) cur.correcting.text = value;
   }

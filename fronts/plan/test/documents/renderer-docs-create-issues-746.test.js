@@ -224,15 +224,16 @@ test('#746 the epic\'s body names the plan file', async () => {
   assert.equal(createCalls(app)[0].body, 'Epic of the plan `docs/work/write-doc/plan.md`.');
 });
 
+// #797 a plan with no "Files that change" nor "Proof": the step as the only `## Tasks` item, no `## Expected files`
 test('#746 the first step\'s body is its own text and its number, with no "## Depends on"', async () => {
   const app = await issuesCreated();
-  assert.equal(createCalls(app)[1].body, 'Summary calculations\n\nStep 1 of the plan `docs/work/write-doc/plan.md`.');
+  assert.equal(createCalls(app)[1].body, 'Summary calculations\n\nStep 1 of the plan `docs/work/write-doc/plan.md`.\n\n## Tasks\n- [ ] Summary calculations');
 });
 
 test('#746 step 2 ("after step 1") links the issue created for step 1 (#11) under "## Depends on"', async () => {
   const app = await issuesCreated();
   const body = createCalls(app)[2].body;
-  assert.equal(body, 'Screen and menu entry (after step 1)\n\nStep 2 of the plan `docs/work/write-doc/plan.md`.\n\n## Depends on\n- #11');
+  assert.equal(body, 'Screen and menu entry (after step 1)\n\nStep 2 of the plan `docs/work/write-doc/plan.md`.\n\n## Tasks\n- [ ] Screen and menu entry (after step 1)\n\n## Depends on\n- #11');
 });
 
 test('#746 step 3 ("after steps 1 and 2") links #11 and #12 under "## Depends on", never the epic #10', async () => {
@@ -254,8 +255,8 @@ test('#746 in pt-BR each step\'s title and body are the translation\'s, its numb
   const app = await issuesCreated({ lang: 'pt-BR', translation: PLAN_DEPS_PT });
   const calls = createCalls(app);
   assert.deepEqual(calls.slice(1, 3).map((c) => [c.title, c.body]), [
-    ['Write doc: Cálculos do resumo', 'Cálculos do resumo\n\nPasso 1 do plano `docs/work/write-doc/plan.md`.'],
-    ['Write doc: Tela e entrada no menu', 'Tela e entrada no menu (depois do passo 1)\n\nPasso 2 do plano `docs/work/write-doc/plan.md`.\n\n## Depends on\n- #11'],
+    ['Write doc: Cálculos do resumo', 'Cálculos do resumo\n\nPasso 1 do plano `docs/work/write-doc/plan.md`.\n\n## Tarefas\n- [ ] Cálculos do resumo'],
+    ['Write doc: Tela e entrada no menu', 'Tela e entrada no menu (depois do passo 1)\n\nPasso 2 do plano `docs/work/write-doc/plan.md`.\n\n## Tarefas\n- [ ] Tela e entrada no menu (depois do passo 1)\n\n## Depends on\n- #11'],
   ]);
 });
 

@@ -103,7 +103,7 @@ test('#245 pin: with no run, the sidebar lists none and Home shows the first-run
   assert.equal(app.el('#btn-start').textContent, 'Start workflow');
 });
 
-test('#245 pin: an active run at a gate is listed in the sidebar, counted, and shown on Home', async () => {
+test('#245 pin: an active run at a gate is listed in the sidebar, counted, and shown on Home; the rail opens Runs (#771)', async () => {
   const app = page({ active: ACTIVE });
   await app.boot();
   await app.settle(30);
@@ -118,6 +118,14 @@ test('#245 pin: an active run at a gate is listed in the sidebar, counted, and s
   assert.match(home, /^What needs you 1 waiting for you/);
   assert.match(home, /Approve plan Open run/);
   assert.equal(app.el('#btn-start').textContent, 'A workflow is already running');
+
+  // The only run is already selected. The rail still opens the list, even from a different workflow tab.
+  app.run("showView('workflows', { tab: 'definitions' })");
+  assert.equal(app.state().workflowsTab, 'definitions');
+  await app.click('#rail-runs');
+  assert.equal(app.state().view, 'workflows');
+  assert.equal(app.state().workflowsTab, 'runs');
+  assert.deepEqual(scriptErrors(app), []);
 });
 
 test('#245 pin: the first-run Setup opens on boot only while setupDone is false', async () => {

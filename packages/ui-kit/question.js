@@ -19,6 +19,7 @@
 //     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
 //       and the screen's id), which can then take the focus (tabindex -1) (#607);
 //     keepHistory: keep previous exchanges visible inside a scrollable conversation,
+//     historyNode: optional existing transcript before live replies in keepHistory mode,
 //     readyQuestions: [{ question, answer, offer? }], ask: async (text) → answer,
 //     mainButton: { label, labelOther }: `labelOther` once another option than the recommended one is marked;
 //     ownAnswer: { label, placeholder, button, onAnswer(text) }: a quiet action beside the main button
@@ -269,6 +270,8 @@
     const el = container.querySelector(tid('question'));
     const q = (name) => el.querySelector(tid(name));
     const balloons = q('question-balloons');
+    const historyNode = spec.keepHistory && spec.historyNode;
+    if (historyNode && balloons) balloons.prepend(historyNode);
     const talk = q('question-talk');
     const readyList = q('question-ready-list');
     const askBox = q('question-ask');
@@ -284,7 +287,7 @@
 
     const options = () => [...el.querySelectorAll(OPTION)];
     const inst = {
-      silence() { if (balloons) balloons.hidden = true; },
+      silence() { if (balloons && !historyNode) balloons.hidden = true; },
       unsilence() { if (balloons) balloons.hidden = false; },
     };
     const gone = () => destroyed || el.isConnected === false; // destroyed, or replaced by another mount
@@ -302,7 +305,7 @@
       const previous = face.closest('.question-balloon');
       const start = face.getBoundingClientRect().top;
       latest.append(face);
-      if (!previous) return;
+      if (!previous && !historyNode) return;
       const frame = balloons.getBoundingClientRect();
       balloons.scrollTop += Math.min(latest.getBoundingClientRect().top - frame.top - 1,
         Math.max(0, latest.getBoundingClientRect().bottom - frame.bottom + 1));

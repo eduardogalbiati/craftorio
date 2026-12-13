@@ -99,14 +99,19 @@ async function openCiWait(page) {
       mockSequences: { probes: { ci: ['none'] } },
     });
     if (!out?.runId) throw new Error('the run did not start: ' + JSON.stringify(out));
+    // The start reply can arrive before the renderer receives the first run event.
+    const end = Date.now() + 10000;
+    while (!state.runs.has(out.runId) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (!state.runs.has(out.runId)) throw new Error('the simulated run never appeared in the renderer');
     window.showRun(out.runId, { running: true });`);
   const approve = setInterval(() => js(`
-    document.querySelector('#run-gates:not(.hidden) .run-gate .run-gate-actions button[data-choice]:not(:disabled), #run-gates:not(.hidden) .run-gate .run-gate-actions button[data-answer="true"]:not(:disabled)')?.click();`).catch(() => {}), 1000);
+    document.querySelector('#run-gates:not(.hidden) .run-gate button[data-gate-confirm]:not(:disabled), #run-gates:not(.hidden) .run-gate .run-gate-actions button[data-choice]:not(:disabled), #run-gates:not(.hidden) .run-gate .run-gate-actions button[data-answer="true"]:not(:disabled)')?.click();`).catch(() => {}), 1000);
   try {
     let shown = false;
     for (const end = Date.now() + Math.max(args.wait, 60000); !shown && Date.now() < end;) {
       await pause(1000);
-      shown = await js(`return [...document.querySelectorAll('[data-testid="run-station"]')].some((s) => s.textContent.includes(${JSON.stringify(CI_WAIT_TEXT)}))`);
+      // A hidden capture window can defer the animation frame that paints the latest CI event.
+      shown = await js(`window.renderRunScreen(); return [...document.querySelectorAll('[data-testid="run-station"]')].some((s) => s.textContent.includes(${JSON.stringify(CI_WAIT_TEXT)}))`);
     }
     if (!shown) throw new Error('the run never waited for its PR\'s checks');
     await pause(1000);
@@ -141,7 +146,7 @@ async function open(page) {
   const approve = setInterval(() => js(`
     for (const card of document.querySelectorAll('#run-gates:not(.hidden) .run-gate')) {
       if (${JSON.stringify(args.stopAt || '')} && card.querySelector('.run-gate-head')?.textContent.includes(${JSON.stringify(`step: ${args.stopAt}`)})) continue;
-      card.querySelector('.run-gate-actions button[data-choice]:not(:disabled), .run-gate-actions button[data-answer="true"]:not(:disabled)')?.click();
+      card.querySelector('button[data-gate-confirm]:not(:disabled), .run-gate-actions button[data-choice]:not(:disabled), .run-gate-actions button[data-answer="true"]:not(:disabled)')?.click();
       break;
     }`).catch(() => {}), 1000);
   try {

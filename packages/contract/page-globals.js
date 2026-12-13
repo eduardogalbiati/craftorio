@@ -38,6 +38,8 @@ var PlatformGitHub;
 var PlatformGitLab;
 /** @type {typeof import('../shared/platforms')} */
 var Platforms;
+/** @type {typeof import('../shared/providers')} */
+var Providers;
 /** @type {typeof import('../shared/roadmap-model')} */
 var RoadmapModel;
 /** @type {typeof import('../shared/roadmap-summary')} */
@@ -48,6 +50,8 @@ var RunInputs;
 var RunProgress;
 /** @type {typeof import('../shared/security-review')} */
 var SecurityReview;
+/** @type {typeof import('../shared/session-cost')} */
+var SessionCost;
 /** @type {typeof import('../shared/setup-model')} */
 var SetupModel;
 /** @type {typeof import('../shared/i18n').t} */
@@ -77,6 +81,9 @@ var api;
 /** @typedef {(...args: any[]) => any} PageFunction */
 /** @type {PageObject} */ var Actions;
 /** @type {PageObject} */ var AgentChat;
+/** @type {PageObject} */ var ArtifactsPanel;
+/** @type {PageObject} */ var AgentColors;
+/** @type {PageObject} */ var AgentLooks;
 /** @type {PageObject} */ var AgentOverrides;
 /** @type {PageObject} */ var AgentRequest;
 /** @type {PageObject} */ var AgentsWindow;
@@ -164,6 +171,16 @@ var api;
 /** @type {PageObject} */ var RoadmapPrCard;
 /** @type {PageObject} */ var RoadmapTestStage;
 /** @type {PageObject} */ var Robots;
+/** @type {PageObject} */ var RunChatModel;
+/** @type {PageObject} */ var RunActivity;
+/** @type {PageObject} */ var RunActivityModel;
+/** @type {PageObject} */ var RunDeliveries;
+/** @type {PageObject} */ var RunDiagnostics;
+/** @type {PageObject} */ var DiffViewer;
+/** @type {PageObject} */ var DiffViewerModel;
+/** @type {PageObject} */ var RunMetrics;
+/** @type {PageObject} */ var RunOverview;
+/** @type {PageObject} */ var RunTimeline;
 /** @type {PageObject} */ var Select;
 /** @type {PageObject} */ var SessionsView;
 /** @type {PageObject} */ var StatusPill;

@@ -78,6 +78,6 @@ Feature: A run's chat, its sessions and its step terminals
     When I open "Runs" in the sidebar
     And I search the runs for "sui00304"
     And I view the run "sui00304" from the list
-    And I open the run's "Sessions" tab
+    And I open the run's "Sessions" dialog
     And I select the run's "developer" session
     Then the session offers "Live terminal" and "Open in CLI"

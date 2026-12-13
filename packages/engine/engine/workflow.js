@@ -796,7 +796,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     if (schema) {
       prompt += '\n\n---\nAt the end of your response you MUST include a ```json block with an object that validates against this JSON Schema:\n```json\n'
         + schemaText(schema) + '\n```\n'
-        + Language.outputInstruction(this.agentsLanguageCode());
+        + Language.outputInstruction(this.agentsLanguageCode(), this.documentsLanguageCode());
     }
     const hint = { stepId: step.id, visit, schema, agent: agentName, sequences: this.mockSequences };
     // images (#129): those of the inputs its prompt uses, and those of the last gate's feedback

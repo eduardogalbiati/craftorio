@@ -370,9 +370,11 @@ const methods = {
 
   // #420: the content language the run's repository (its worktree, else repo_path) sets, or null; #612 without a
   // saved one, the language its README, recent commits and the run's issues (inputs.task, their titles and
-  // bodies) are written in
+  // bodies) are written in. #795 a separate documents repository (inputs.docs_repo, write-doc's worktree): the
+  // product's (inputs.project_path), whose language the documents are written in
   repositoryLanguageCode() {
-    const folder = this.ctx?.worktree_dir || this.inputs?.repo_path;
+    const product = this.inputs?.docs_repo && this.inputs?.project_path;
+    const folder = product || this.ctx?.worktree_dir || this.inputs?.repo_path;
     if (!folder || typeof folder !== 'string') return null;
     if (this._repositoryLanguage?.folder !== folder) {
       const issuesText = typeof this.inputs?.task === 'string' ? this.inputs.task : '';
@@ -384,6 +386,13 @@ const methods = {
   // #327: the AI agents' language code now ('en' when unset)
   agentsLanguageCode() {
     return Language.agentsLanguage({ language: this.languageSetting() });
+  },
+
+  // #795: the language of the document a workflow writes (a step's output_schema carries `source_text`, write-doc):
+  // the repository's, else the agents'; null for the other workflows (their output instruction is unchanged)
+  documentsLanguageCode() {
+    const writesDocument = (this.wf?.steps || []).some((s) => s.output_schema?.properties?.source_text);
+    return writesDocument ? this.repositoryLanguageCode() || this.agentsLanguageCode() : null;
   },
 
   // #45: the file with the repository's instructions for an isolated session whose CLI loads none by

@@ -711,6 +711,9 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-issue-refs [title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .docs-issue-po small { font-weight: 400; }
 .docs-issue-name { font-size: 14px; line-height: 1.5; }
+.docs-issue-body { margin-top: 6px; }
+.docs-issue-body summary { cursor: pointer; }
+.docs-issue-body pre { margin: 6px 0 0; padding: 8px 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; }
 @container (max-width: 400px) {
   .docs-issue-line { grid-template-columns: auto minmax(0, 1fr); }
   .docs-issue-line > :nth-child(3) { grid-column: 2; }

@@ -135,15 +135,25 @@ function panelColumns(all, sheet) {
 
 test('#513 at 1366 px the Events, Sessions and Summary panels fit their columns (pt-BR)', async () => {
   const page = await openEvents();
-  for (const [tab, names] of [['events', ['detail-panel']], ['detail', ['sessions-panel', 'detail-panel']], ['summary', ['config', 'sessions-panel']]]) {
+  for (const [tab, names] of [['events', ['detail-panel']], ['activity', ['detail-panel']], ['summary', ['config']]]) {
     if (tab !== 'events') {
       page.$('#run-tab-' + tab).click();
       await settle(20);
     }
+    if (tab === 'activity') {
+      page.$('[data-activity-sessions]').click();
+      await settle(20);
+      const { all, L } = measured(page);
+      for (const [id, width] of [['sessions', 372], ['tab-detail', 744]]) {
+        const pane = all.find(e => e.attrs.id === id);
+        assert.deepEqual(L.overflows(pane, width), [], id);
+      }
+      page.$('#run-session-close').click();
+    }
     const { all, sheet, L } = measured(page);
     const { layout, cols } = panelColumns(all, sheet);
     const panels = shown(sheet, layout);
-    assert.equal(cols.length, tab === 'detail' ? 2 : 1, tab + ' grid tracks');
+    assert.equal(cols.length, 1, tab + ' grid tracks');
     assert.equal(panels.length, names.length, tab + ' visible panels');
     for (const [i, panel] of panels.entries()) {
       assert.ok(panel.classes.has(names[i]), tab + ' shows ' + names[i]);
@@ -226,9 +236,9 @@ test(`#513 at 1366 px the tab row leaves the run's name at least ${NAME_MIN_CHAR
   assert.ok(textOf(name).includes('Atualizar a tela'), `the name is the run's title: "${textOf(name)}"`);
   // the row: every item but the title keeps its content (flex: none); the title takes what is left
   assert.equal(sheet.computed(row).display, 'grid');
-  assert.equal(declared(sheet, '.run-progress-row', 'grid-row'), '-3 / -2');
-  assert.equal(declared(sheet, '#view-run .run-tab-row > .tabs', 'grid-row'), '-2 / -1');
-  const rowItems = shown(sheet, row).filter((item) => !item.classes.has('run-progress-row') && !item.classes.has('tabs'));
+  assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-column'), '1 / -1');
+  assert.equal(declared(sheet, '#view-run .run-tabs-line', 'grid-row'), '-2 / -1');
+  const rowItems = shown(sheet, row).filter((item) => !item.classes.has('run-tabs-line'));
   const rowContent = mainWidth(sheet) - (px(sheet.computed(row).padL) || 0) - (px(sheet.computed(row).padR) || 0);
   const others = rowItems.filter((c) => c !== title).reduce((a, c) => a + maxContent(sheet, c), 0);
   const titleBox = Math.max(rowContent - others - columnGap(sheet, '#view-run .run-tab-row') * (rowItems.length - 1), px(sheet.computed(title).minWidth) || 0);

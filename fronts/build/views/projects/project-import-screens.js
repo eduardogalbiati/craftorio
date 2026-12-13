@@ -1,8 +1,9 @@
 /* global esc, t */
 // @ts-check
 // #606: the markup of the new full-screen project import's screens (project-import.js holds the state and the events).
-// window.ProjectImportScreens({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, stepsLeft, terminal }) gives the import,
-// over its state (`cur()`):
+// window.ProjectImportScreens({ canNext, cur, folder, nameTaken, newFolder, platformName, repos, shownName, stepsLeft, terminal }) gives
+// the import, over its state (`cur()`; #776: the facts' sentences in the words of the platform platformName() names, where a
+// fact was seen said as a place, the project's folder for '.'):
 // - header(): the <header> bar: import-back (aria-label), "New project" and the project's name once known,
 //   import-later ("Continue later", from the reading on, once the project exists) and, from "What I understood" on, the
 //   steps left (import-steps);
@@ -25,7 +26,8 @@
 // - reading(): the Oracle (import-oracle: its face and introduction), import-clone-progress (data-status = the clone
 //   job's status) with the terminal toggle import-terminal (project-import-terminal.js), the fork offer (import-fork)
 //   and the push warning (import-push-warning, import-switch-ssh), import-reading-progress ("n of 6") and one
-//   import-fact per fact of a #599 reading done (data-key, import-fact-where: where it was seen), one import-order-found
+//   import-fact per fact of a #599 reading done (data-key, import-fact-where: the file or command it was seen in, or
+//   #776 import-fact-place: a place said in words, "seen in the project's folder"), one import-order-found
 //   per text of the README or the AI instructions that tries to give orders (#582: its file:line, never obeyed),
 //   #582 import-docs-read (the text files read, the limit, the Markdown left), one import-contradiction (what was said,
 //   its file:line, the files' answer kept) or import-suggestion (the files do not show it) per thing said and not
@@ -43,13 +45,15 @@
 (function () {
   // the engine's folder states (project-import-folder.js) as the import says them
   /** @type {Record<string, string>} */
-  const FOLDER_STATES = { 'empty-repository': 'no-git', missing: 'missing', plain: 'no-git', repository: 'git', unreadable: 'missing' };
+  const FOLDER_STATES = { 'empty-repository': 'no-git', file: 'file', missing: 'missing', plain: 'no-git', repository: 'git', unreadable: 'missing' };
   // a refused import's cause (the engine's code) in the interface language
   /** @type {Record<string, string>} */
   const ERRORS = {
     'folder-too-large': 'project_import.error_folder_too_large',
     'nested-repository': 'project_import.error_nested_repository',
     'not-a-git-repo': 'project_import.error_not_a_git_repo',
+    // #777: text that is neither a folder's path nor a repository's address (project-import.js, never sent)
+    'not-an-address': 'project_import.error_not_an_address',
     'repo-no-access': 'project_import.error_repo_no_access',
     'repo-not-found': 'project_import.error_repo_not_found',
   };
@@ -126,13 +130,21 @@
     tests: ['unit', 'unit+e2e', 'few', 'none'],
     uses_ai: ['yes'],
   };
+  // #776: the places a reading names that are not a file nor a command (import-readings.js), in the interface language
+  /** @type {Record<string, string>} */
+  const PLACES = {
+    '.': 'project_import.seen_in_project_folder',
+    'platform checks': 'project_import.seen_in_platform_checks',
+    'platform deployments': 'project_import.seen_in_platform_deployments',
+    'platform repository metadata': 'project_import.seen_in_platform_metadata',
+  };
   // #720: the facts of "The team" (the rest are "The project")
   const TEAM_FACTS = ['landing', 'mergeHistory', 'mergePolicy', 'people', 'uses_ai'];
   const MAX_REPOS = 8;
   const snake = (/** @type {string} */ s) => String(s).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`).replace(/[^a-z0-9]+/gi, '_').toLowerCase();
 
-  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
-  window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, repos, shownName, stepsLeft, terminal }) {
+  /** @param {{ canNext: () => boolean, cur: () => any, folder: any, nameTaken: () => boolean, newFolder: any, platformName: () => string, repos: any, shownName: () => string, stepsLeft: () => { at: number, total: number } | null, terminal: any }} deps */
+  window.ProjectImportScreens = function ({ canNext, cur, folder, nameTaken, newFolder, platformName, repos, shownName, stepsLeft, terminal }) {
     const M = window.OnboardingModel;
     const icon = (/** @type {string} */ name) => window.Icons.icon(name);
     const SPINNER = '<span class="spinner" aria-hidden="true"></span>';
@@ -152,6 +164,18 @@
 
     /** @param {any[]} facts */
     const noProduction = (facts) => window.ImportRules.nothingGoesToProduction(Object.fromEntries(facts.map((f) => [f.key, f.value])));
+
+    /**
+     * #776: "seen in" a place that is not a file nor a command (the project's folder for its root '.', the platform's
+     * data), in the interface language; '' for a file or a command (said as code)
+     * @param {any} where
+     */
+    const placeOf = (where) => { const at = String(where ?? '').trim(); return at && !PLACES[at] ? '' : t(PLACES[at || '.']); };
+    /** where a fact was seen: its place in words, else "seen in" the file or command as code @param {any} where */
+    function placeHtml(where) {
+      const place = placeOf(where);
+      return place ? `<span data-testid="import-fact-place">${esc(place)}</span>` : `${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(where))}</code>`;
+    }
 
     /** @param {any} f @param {boolean} publishesNothing */
     function shownFact(f, publishesNothing) {
@@ -173,16 +197,25 @@
     // a text's `code` pieces (a branch, a file, a command) as code
     const prose = (/** @type {any} */ s) => esc(String(s ?? '')).replace(/`([^`\n]+)`/g, '<code>$1</code>');
 
-    /** #720: what the sentences need of the other facts: the production branch, a test branch, nothing published @param {any[]} list */
+    /**
+     * #720: what the sentences need of the other facts: the production branch, a test branch, nothing published;
+     * #776: whether main itself publishes nothing (one sentence says it, with the production branch)
+     * @param {any[]} list
+     */
     function contextOf(list) {
       const value = (/** @type {string} */ key) => list.find((f) => f.key === key)?.value;
-      return { main: value('releaseBranch') || window.ImportRules.namesOf({}).main, publishesNothing: noProduction(list), testBranch: value('testBranch') === 'yes' };
+      return {
+        main: value('releaseBranch') || window.ImportRules.namesOf({}).main,
+        mainUnpublished: value('mainPublishes') === 'nothing' && known(value('releaseBranch')),
+        publishesNothing: noProduction(list),
+        testBranch: value('testBranch') === 'yes',
+      };
     }
 
     /**
      * #720: a fact as one short sentence in the interface language (`code` pieces in backticks), '' for a fact that does
      * not matter to the person or that another sentence already says (testBranch with the work branch)
-     * @param {any} f @param {{ main: string, publishesNothing: boolean, testBranch: boolean }} ctx @param {Record<string, any>} [names]
+     * @param {any} f @param {Context} ctx @param {Record<string, any>} [names]
      */
     function sentence(f, ctx, names = {}) {
       const v = f.value;
@@ -192,9 +225,14 @@
       if (['build_command', 'purpose', 'upstream'].includes(f.key)) return known(v) ? sayFact(snake(f.key), { value: String(v) }) : '';
       return (SAID_VALUES[f.key] || []).includes(v) ? sayFact(`${snake(f.key)}_${snake(String(v))}`, names) : '';
     }
-    const sayFact = (/** @type {string} */ name, /** @type {Record<string, any>} */ params = {}) => t(`project_import.said_${name}`, params);
+    // #776: in the platform's own words (GitLab: merge request), the platform named when a sentence names it
+    const sayFact = (/** @type {string} */ name, /** @type {Record<string, any>} */ params = {}) => {
+      const platform = params.platform || platformName();
+      return window.ImportRules.platformWords(t(`project_import.said_${name}`, { ...params, platform }), platform);
+    };
 
-    /** #720: the facts whose sentence is not a value's own @type {Record<string, (f: any, ctx: { main: string, publishesNothing: boolean, testBranch: boolean }) => string>} */
+    /** @typedef {{ main: string, mainUnpublished: boolean, publishesNothing: boolean, testBranch: boolean }} Context */
+    /** #720: the facts whose sentence is not a value's own @type {Record<string, (f: any, ctx: Context) => string>} */
     const SENTENCES = {
       // the reading says where work lands, a test branch or straight on production's (#606: each fact is shown)
       baseBranch: (f, ctx) => {
@@ -204,6 +242,8 @@
       languages: (f) => { const text = factValue(f, false); return text ? sayFact('languages', { languages: text }) : ''; },
       mainPublishes: (f, ctx) => {
         if (f.value === 'customers' && f.evidence) return shownFact(f, false);
+        // #776: main publishing nothing is said once, with the production branch (releaseBranch's sentence)
+        if (f.value === 'nothing' && ctx.mainUnpublished && !ctx.publishesNothing) return '';
         return ['nothing', 'customers', 'test'].includes(f.value) ? sayFact(`main_publishes_${f.value}`, { branch: f.evidence?.branch || ctx.main }) : '';
       },
       near_empty: () => sayFact('near_empty'),
@@ -212,10 +252,12 @@
         if (count > 0) return sayFact('people_count', { count });
         return ['one', 'many'].includes(f.value) ? sayFact(`people_${f.value}`) : '';
       },
-      // nothing published: the sentence of mainPublishes says it already
-      releaseBranch: (f, ctx) => (ctx.publishesNothing ? '' : sayFact('release_branch', { branch: f.value })),
+      // nothing published: the sentence of mainPublishes says it already; #776: the production branch that publishes
+      // nothing yet says both, never "production" next to "nothing is published"
+      releaseBranch: (f, ctx) => (ctx.publishesNothing ? '' : sayFact(ctx.mainUnpublished ? 'release_branch_unpublished' : 'release_branch', { branch: f.value })),
       sensitive: (f) => (f.value === 'found' ? sayFact('sensitive_found', { where: f.path || f.where }) : ''),
-      tests_pass_empty: (f) => (Array.isArray(f.value) && f.value.length ? sayFact('tests_pass_empty', { commands: f.value.map((/** @type {string} */ c) => `\`${c}\``).join(', ') }) : ''),
+      // #776: one command passes, several pass
+      tests_pass_empty: (f) => (Array.isArray(f.value) && f.value.length ? sayFact('tests_pass_empty', { commands: f.value.map((/** @type {string} */ c) => `\`${c}\``).join(', '), count: f.value.length }) : ''),
     };
     const known = (/** @type {any} */ v) => window.ImportRules.known(v);
 
@@ -269,7 +311,9 @@
       const files = Array.isArray(read.value) ? read.value : [];
       const left = Number(docsFacts(o, 'docs_not_read')[0]?.count) || 0;
       const limit = `${Math.round((Number(read.limit) || 0) / 1024)} KB`;
-      return `<p class="muted small" data-testid="import-docs-read" title="${esc(files.join(', '))}">${esc(t('project_import.docs_read', { left, limit, read: files.length }))}</p>`;
+      // #776: each count with its own plural ("1 file", "2 files")
+      const text = [t('project_import.docs_read', { count: files.length, limit }), left ? t('project_import.docs_not_read', { count: left }) : ''].filter(Boolean).join(' ');
+      return `<p class="muted small" data-testid="import-docs-read" title="${esc(files.join(', '))}">${esc(text)}</p>`;
     }
 
     // #582: the docs reading's one AI turn on the README and what it cost (project-says-turn.js); none: read by code
@@ -305,19 +349,21 @@
 
     // ---- choose ----------------------------------------------------------------------------------------------------
 
-    /** a refused import (no project made), in the interface language, git's own line under it; #721: a folder's refusal
-     * under a title that fits a folder, and the folder holding other repositories said whole in the interface language
-     * (the engine's English sentence left out) */
+    /** a refused import (no project made), in the interface language; #777: a cause the import names (a repository not
+     * found or not reachable…) is that one sentence, never git's own `fatal:` line; only a refusal it cannot name shows
+     * the engine's line under it; #721: a folder's refusal under a title that fits a folder, and the folder holding other
+     * repositories said whole in the interface language (the engine's English sentence left out) */
     function errorBlock() {
       const e = cur().error;
       if (!e) return '';
       const folder = /^file:\/\//i.test(String(cur().model?.repository || ''));
-      const key = ERRORS[e.code] || (folder ? 'project_import.error_failed_folder' : 'project_import.error_failed');
+      const named = ERRORS[e.code];
+      const key = named || (folder ? 'project_import.error_failed_folder' : 'project_import.error_failed');
       const nested = e.code === 'nested-repository' && Array.isArray(e.nested) && e.nested.length
         ? `<p data-testid="import-error-nested">${esc(t('project_import.error_nested_repository_line', { folders: e.nested.join(', ') }))}</p>` : '';
       return `<div class="pi-note error" data-testid="import-error" role="alert">
           <strong>${esc(t(key))}</strong>
-          ${nested || (e.reason && e.code !== 'nested-repository' ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : '')}
+          ${nested || (e.reason && !named ? `<p class="mono small text-cut" title="${esc(e.reason)}">${esc(e.reason)}</p>` : '')}
         </div>`;
     }
 
@@ -506,7 +552,7 @@
       const ctx = contextOf(list);
       const facts = list.map((f) => [f, sentence(f, ctx)]).filter(([, said]) => said).map(([f, said]) => `<li class="pi-fact" data-testid="import-fact" data-key="${esc(f.key)}">
             <span class="pi-fact-value">${prose(said)}</span>
-            <span class="muted small">${esc(t('project_import.seen_in'))} <code data-testid="import-fact-where">${esc(String(f.where || ''))}</code></span></li>`).join('');
+            <span class="muted small">${placeHtml(f.where)}</span></li>`).join('');
       return `<div class="pi-two">
           <div class="pi-column">
             ${title(t('project_import.reading_title', { name: shownName() || '' }))}
@@ -608,7 +654,7 @@
       }
       const text = corrected ? esc(t('project_import.said_corrected', { text: c.corrections[f.key] })) : prose(said);
       const source = corrected ? `<span class="badge" data-testid="import-corrected">${esc(t('project_import.corrected'))}</span>`
-        : `<span class="muted small">${esc(t('project_import.seen_in'))} <code>${esc(String(f.where || ''))}</code></span>`;
+        : `<span class="muted small">${placeHtml(f.where)}</span>`;
       return `<li class="pi-understood" data-testid="import-understood-line" data-key="${esc(f.key)}"${corrected ? ' data-corrected="true"' : ''}>
           <span class="pi-line-value">${text}</span>${source}
           <button type="button" class="link-btn small" data-act="correct" data-key="${esc(f.key)}" data-testid="import-correct">${esc(t('project_import.correct'))}</button></li>`;
@@ -664,7 +710,9 @@
       const f = list.find((x) => x.key === key) || (WORKED_OUT.includes(key) && known(facts[key]) ? { key, value: facts[key] } : null);
       // the platform's name is the import's own (shownNames: the platform's label, else the address's host)
       const text = f ? sentence(f, contextOf(list), { platform: facts.platform }) : '';
-      return text ? { text, where: String(f.where || '') } : null;
+      // #776: a place that is not a file nor a command is said in words (`place`), never "seen in ."
+      const place = f && known(f.where) ? placeOf(f.where) : '';
+      return text ? { text, where: place ? '' : String(f.where || ''), place } : null;
     }
 
     return { actions, choose, docsFacts, factsOf, folder: folderScreen, header, internalFacts: INTERNAL_FACTS, manifestIssues, nameNote, notReady, question, reading, repoList, said, title, understood };

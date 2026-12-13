@@ -18,6 +18,22 @@ const Motor = require(path.join(FIX, 'motor.js'));
 const R = require(path.join(FIX, 'regras.json'));
 const CASOS = require(path.join(FIX, 'casos.json'));
 
+// #776 (owner, 2026-12-13): two of regras.json's texts changed since the design, applied to the copy read here (the
+// archived file stays as it is): one "No" per question (testing on the computer is not a second "Não"), and the
+// fallback reason of "When to release" says what the option does ("Assim…"), never that nothing reaches the customers
+// next to a reading that says each change does
+const SINCE_DESIGN = [
+  { question: 'ambiente', option: 'local', field: 'titulo', from: 'Não, [testo no meu computador|testamos no computador]', to: '[Testo no meu computador|Testamos no computador]' },
+  { question: 'quando', field: 'porque', from: 'Nada vai para os clientes sem [você|alguém] pedir.', to: 'Assim nada vai para os clientes sem [você|alguém] pedir.' },
+];
+for (const c of SINCE_DESIGN) {
+  const q = R.perguntas.find((x) => x.id === c.question);
+  const targets = c.option ? q.opcoes.filter((o) => o.id === c.option) : q.regras;
+  const changed = targets.filter((x) => x[c.field] === c.from);
+  assert.equal(changed.length, 1, `regras.json ${c.question} ${c.field}: "${c.from}" once`);
+  changed[0][c.field] = c.to;
+}
+
 const LANG = 'pt-BR';
 const Q_EN = Object.fromEntries(Object.entries(data.APPROVED.questions).map(([en, [pt]]) => [pt, en]));
 const optionEn = (qPt, oPt) => {

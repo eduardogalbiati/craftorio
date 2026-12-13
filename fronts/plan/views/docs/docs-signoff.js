@@ -101,10 +101,26 @@
 
   // the plan's issues: [{ titles: { en, 'pt-BR' }, labels, skip? }], titled "<item's title>: <step>" as write-doc's
   // filer titles them; a step naming an issue (#n) or marked done in the plan's Progress files none
+  // #797 each issue also carries its part of the plan (DocModel.stepPlan): `files`, the paths of "Files that change" the
+  // step names (all of them when it names none), and `proofs` per language, the Proof's part for it (the translation's
+  // "Prova" for the Portuguese issues, else the source's), both chosen by the English step (paths and R-refs are the same)
+  function planParts(source, translation) {
+    const M = g.DocModel;
+    if (!M?.stepPlan) return () => ({ files: [], proofs: { en: '', 'pt-BR': '' } });
+    const files = M.planFiles(source).length ? M.planFiles(source) : M.planFiles(translation);
+    const en = M.planProof(source);
+    const pt = translation && M.planProof(translation).length ? M.planProof(translation) : en;
+    return (step) => {
+      const own = M.stepPlan({ files, proof: en }, step);
+      return { files: own.files, proofs: { en: own.proof, 'pt-BR': M.stepPlan({ files, proof: pt }, step).proof } };
+    };
+  }
+
   function steps({ source, translation, title }) {
     const en = orderSteps(source);
     const pt = orderSteps(translation);
-    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, labels: DEFAULT_LABELS }];
+    const plan = planParts(source, translation);
+    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, labels: DEFAULT_LABELS, ...plan('') }];
     const done = doneSteps(source);
     const named = (s) => (title ? `${title}: ${stepName(s)}` : stepName(s)); // i18n-ignore
     return en.map(({ lead: s, body }, k) => {
@@ -113,7 +129,7 @@
       let skip = null;
       if (ref) skip = t('docs.signoff_already', { ref: ref[0] });
       else if (finished) skip = t('docs.signoff_step_done');
-      return { titles: { en: named(s), 'pt-BR': named(pt[k]?.lead || s) }, texts: { en: body.trim(), 'pt-BR': (pt[k]?.body || body).trim() }, labels: DEFAULT_LABELS, ...(skip ? { skip } : {}) };
+      return { titles: { en: named(s), 'pt-BR': named(pt[k]?.lead || s) }, texts: { en: body.trim(), 'pt-BR': (pt[k]?.body || body).trim() }, labels: DEFAULT_LABELS, ...plan(body), ...(skip ? { skip } : {}) };
     });
   }
 
@@ -134,13 +150,27 @@
   // from; `dependsOn` (the issues of the steps it comes after, IssueLinks.planIssueLinks) as the `## Depends on`
   // section the Roadmap reads (#381). A plan with no numbered steps: `n` null, the plan named only
   // (the issues' language, not the interface's: no catalog key)
+  // #797 then what the old file_issues step gave the Build runs and the Roadmap: `## Expected files` (`files`, one path
+  // per line in backticks; the heading the Roadmap's readers know, CityImpact.expectedSection, in every language, as
+  // `## Depends on`) and `## Tasks` (Language.issueHeadings: `## Tarefas` in pt-BR), the step's first line as a
+  // checkable item and the plan's Proof part for it (`proof`) as the last one; no files, no proof: no empty heading
   const BODY = {
-    en: { step: (n, plan) => `Step ${n} of the plan \`${plan}\`.`, from: (plan) => `From the plan \`${plan}\`.`, epic: (plan) => `Epic of the plan \`${plan}\`.` }, // i18n-ignore
-    'pt-BR': { step: (n, plan) => `Passo ${n} do plano \`${plan}\`.`, from: (plan) => `Do plano \`${plan}\`.`, epic: (plan) => `Épico do plano \`${plan}\`.` }, // i18n-ignore
+    en: { step: (n, plan) => `Step ${n} of the plan \`${plan}\`.`, from: (plan) => `From the plan \`${plan}\`.`, epic: (plan) => `Epic of the plan \`${plan}\`.`, proof: 'Proof', tasks: '## Tasks' }, // i18n-ignore
+    'pt-BR': { step: (n, plan) => `Passo ${n} do plano \`${plan}\`.`, from: (plan) => `Do plano \`${plan}\`.`, epic: (plan) => `Épico do plano \`${plan}\`.`, proof: 'Prova', tasks: '## Tarefas' }, // i18n-ignore
   };
-  function issueBody({ text, n, plan, language, dependsOn = [] }) {
+  const EXPECTED = '## Expected files'; // i18n-ignore
+  /** @param {{ text?: string, n?: number | null, plan: string, language: string, dependsOn?: number[], files?: string[], proof?: string }} o */
+  function issueBody({ text, n, plan, language, dependsOn = [], files = [], proof = '' }) {
     const w = BODY[language] || BODY.en;
-    const body = [String(text || '').trim(), n ? w.step(n, plan) : w.from(plan)].filter(Boolean).join('\n\n');
+    const step = String(text || '').trim();
+    const paths = (files || []).filter(Boolean);
+    const tasks = [step.split('\n')[0].trim(), proof ? `${w.proof}: ${proof}` : ''].filter(Boolean); // i18n-ignore
+    const heading = g.Language?.issueHeadings?.(language)?.tasks || w.tasks;
+    const body = [
+      step, n ? w.step(n, plan) : w.from(plan),
+      paths.length ? `${EXPECTED}\n${paths.map((p) => `- \`${p}\``).join('\n')}` : '', // i18n-ignore
+      tasks.length ? `${heading}\n${tasks.map((x) => `- [ ] ${x}`).join('\n')}` : '', // i18n-ignore
+    ].filter(Boolean).join('\n\n');
     const links = g.IssueLinks;
     return links && dependsOn.length ? links.withIssueLinks(body, { dependsOn }) : body;
   }
@@ -307,21 +337,15 @@
     return texts;
   }
 
+  // the plan's file count and each step's (its requirements, the files it names), by the rule of the issue's
+  // `## Expected files` (DocModel.planFiles, stepFiles, #797): a step naming none counts 0 (its issue lists them all)
   function issueFacts(data) {
-    const parts = (data.source?.markdown || data.translation?.markdown || '').split(/(?=^## )/m);
-    const order = parts.find((part) => ORDER.includes(part.split('\n')[0].trim()));
-    const files = parts.find((part) => /^## (Files that change|Arquivos que mudam)\s*$/m.test(part));
-    const paths = new Set();
-    for (const line of files?.split('\n') || []) {
-      if (!/^\s*[-*] /.test(line)) continue;
-      for (const match of line.matchAll(/`([^`\s]+)`/g)) {
-        if (/\.[\w-]+$/.test(match[1])) paths.add(match[1]);
-      }
-    }
-    const tasks = order?.split(/^\d+[.)]\s+/m).slice(1) || [];
-    return { total: paths.size, tasks: tasks.map((task) => ({
-      refs: [...new Set(task.match(/\bR\d+\b/g))],
-      count: [...paths].filter((path) => task.includes('`' + path + '`')).length,
+    const M = g.DocModel;
+    const md = data.source?.markdown || data.translation?.markdown || '';
+    const paths = M.planFiles(md);
+    return { total: paths.length, tasks: orderSteps(md).map(({ body }) => ({
+      refs: [...new Set(body.match(/\bR\d+\b/g))],
+      count: M.stepFiles(paths, body).length,
     })) };
   }
 
@@ -338,8 +362,11 @@
     return `<span tabindex="0" title="${tip}" aria-label="${tip}">${esc(ref)}</span>`;
   }
 
+  // #797 the body a row's issue is filed with (its `## Depends on` comes once the earlier issues have numbers)
+  const bodyHtml = (body) => (body ? `<details class="docs-issue-body" data-testid="signoff-issue-body"><summary class="small muted">${esc(t('docs.signoff_issue_body'))}</summary><pre>${esc(body)}</pre></details>` : ''); // i18n-ignore
+
   // Shorten only the display title. Creation still uses the complete title, body and labels.
-  function issueList(v, title, epic, data, spec) {
+  function issueList(v, title, epic, data, spec, bodies = []) {
     const texts = requirementTexts(spec);
     const { total, tasks } = issueFacts(data);
     const split = tasks.some((task) => task.count);
@@ -357,7 +384,7 @@
       return `<li class="docs-issue-line"${r.skipped ? '' : ' data-testid="signoff-issue"'}>
         <span class="docs-issue-number${r.created ? ' saved' : ''}">${esc(number)}</span>
         <span><span class="docs-issue-name" data-testid="signoff-issue-title" title="${esc(r.title)}">${esc(text)}</span>
-          ${detail && !r.skipped ? `<small class="docs-issue-detail">${detail}</small>` : ''}</span>
+          ${detail && !r.skipped ? `<small class="docs-issue-detail">${detail}</small>` : ''}${r.skipped ? '' : bodyHtml(bodies[i])}</span>
         ${r.skipped ? stateHtml(r) : codes.length ? `<span class="docs-issue-refs">${codes.map((code) => requirementHtml(code, texts)).join(', ')}</span>` : ''}
       </li>`;
     });
@@ -487,6 +514,13 @@
     }
 
     const issuesOf = (o) => steps({ source: o.data?.source?.markdown, translation: o.data?.translation?.markdown, title: titleOf(o) });
+    // #797 step `k`'s body, the one the preview shows and "Create issues" files (`dependsOn` known once created)
+    const planFileOf = (o) => o.data?.source?.file || `${o.item}/plan.md`; // i18n-ignore
+    const numberedOf = (all) => all.length > 1 || !!all[0]?.texts?.en; // a plan with no numbered steps files one issue named after it
+    function bodyOf(o, all, k, language, dependsOn = []) {
+      const x = all[k];
+      return issueBody({ text: x?.texts?.[language] || x?.texts?.en || '', n: numberedOf(all) ? k + 1 : null, plan: planFileOf(o), language, dependsOn, files: x?.files, proof: x?.proofs?.[language] || x?.proofs?.en || '' });
+    }
     function current(o) {
       const st = stateOf(o);
       if (!st?.ready || !shown(o)) return null;
@@ -514,7 +548,8 @@
       const failed = st.failed != null ? failedHtml(st.failed) : '';
       const local = !ctx.repo?.() && !v.repo;
       const destination = local ? '<p data-testid="signoff-local">' + esc(t('docs.plan_local_intro')) + '</p>' : ''; // i18n-ignore
-      const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec);
+      const all = issuesOf(o);
+      const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec, all.map((_, k) => bodyOf(o, all, k, st.language)));
       return failed + destination + preview + (v.count ? '<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">' + esc(t('docs.signoff_create')) + '</button>' : ''); // i18n-ignore
     }
 
@@ -569,10 +604,9 @@
       const v = current(o);
       if (!st || st.making || st.record?.result || !v?.count) return;
       const all = issuesOf(o);
-      const numbered = all.length > 1 || !!all[0]?.texts?.en; // a plan with no numbered steps files one issue named after it
       const texts = all.map((x) => x.texts?.en || '');
-      const rows = v.rows.map((r, k) => ({ ...r, k, key: keyOf(o, k + 1), text: all[k]?.texts?.[st.language] || texts[k] })).filter((r) => !r.skipped);
-      const plan = o.data?.source?.file || `${o.item}/plan.md`; // i18n-ignore
+      const rows = v.rows.map((r, k) => ({ ...r, k, key: keyOf(o, k + 1) })).filter((r) => !r.skipped);
+      const plan = planFileOf(o);
       st.making = { created: 0 };
       st.failed = null;
       ctx.render();
@@ -586,7 +620,7 @@
         const created = [];
         const numbers = all.map(() => 0);
         for (const r of rows) {
-          const body = issueBody({ text: r.text, n: numbered ? r.k + 1 : null, plan, language: st.language, dependsOn: dependsOn(texts, numbers, r.k) });
+          const body = bodyOf(o, all, r.k, st.language, dependsOn(texts, numbers, r.k));
           const b = await api.createBacklogIssue(docs.projectId, r.title, body, r.labels, epic?.number ?? null, null, r.key);
           const made = briefOf(issueOf(b, r.key, r.title)) || { number: null, title: r.title };
           created.push(made);

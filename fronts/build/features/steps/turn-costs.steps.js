@@ -12,7 +12,7 @@
 // its text or its title. Locators are roles and data-testid only (skills/ui-conventions).
 
 const fs = require('fs');
-const { openRunPanel } = require('../../../../features/support/run-screen');
+const { openRunPanel, openRunSessions, closeRunSessions } = require('../../../../features/support/run-screen');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
@@ -172,7 +172,7 @@ const PLACES = {
   Usage: (page, runId) => page.locator(`[data-testid="usage-run"][data-run="${runId}"]`).filter({ visible: true }).getByTestId('usage-run-cost'),
 };
 async function place(e2e, name) {
-  if (name === 'the Run screen') await openRunPanel(e2e.window, 'Summary');
+  if (name === 'the Run screen') await openRunSessions(e2e.window);
   if (!PLACES[name]) throw new Error(`no cost place "${name}" (known: ${Object.keys(PLACES).join(', ')})`);
   return PLACES[name](e2e.window, seeded(e2e).runId).first();
 }
@@ -196,6 +196,7 @@ Then('the run\'s total cost in {string} is the noted one', async ({ e2e }, name)
   const el = await place(e2e, name);
   await expect(el).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect.poll(async () => Math.abs(amountOf(await el.innerText()) - e2e.notedCost), { timeout: LOAD_TIMEOUT }).toBeLessThan(CENT);
+  if (name === 'the Run screen') await closeRunSessions(e2e.window);
 });
 
 // Usage's month cost of Claude Code, the provider of every direct call
@@ -283,6 +284,7 @@ Then('the run\'s total cost in {string} shows the price {float} separately', asy
   const price = el.locator('..').getByTestId('run-price');
   await expect(price).toBeVisible();
   expect(amountOf(await price.innerText())).toBe(usd);
+  if (name === 'the Run screen') await closeRunSessions(e2e.window);
 });
 
 Then('the run\'s total cost in {string} does not mention tokens', async ({ e2e }, name) => {
@@ -304,11 +306,34 @@ When('I choose to show costs in {string}', async ({ e2e }, unit) => {
   await expect(radio).toBeChecked();
 });
 
+async function checkOverviewTokens(e2e) {
+  const turns = seeded(e2e).turns;
+  function total(...fields) {
+    let count = 0;
+    for (const { session } of turns) {
+      for (const field of fields) count += session?.tokens[field] || 0;
+    }
+    return count.toLocaleString('en-US');
+  }
+  const overview = e2e.window.getByTestId('run-overview');
+  await expect(overview.getByTestId('run-overview-tokens')).toHaveText(total('input', 'output'), { timeout: LOAD_TIMEOUT });
+  const toggle = overview.getByTestId('run-overview-token-details');
+  await toggle.click();
+  const cache = overview.getByTestId('run-overview-cache');
+  await expect(cache).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(cache.getByTestId('run-overview-cache-read')).toHaveText(total('cache_read'));
+  await expect(cache.getByTestId('run-overview-cache-write')).toHaveText(total('cache_write'));
+  await toggle.click();
+  await expect(cache).toBeHidden();
+}
+
 const orchestratorCard = (page) => page.locator('[data-testid="run-session-card"][data-agent="orchestrator"]').filter({ visible: true }).first();
 const costDetail = (page) => page.getByTestId('run-cost-detail').filter({ visible: true }).first();
 
 When('I open the run\'s cost detail on the Run screen', async ({ e2e }) => {
-  await openRunPanel(e2e.window, 'Summary');
+  await openRunPanel(e2e.window, 'Overview');
+  await checkOverviewTokens(e2e);
+  await openRunSessions(e2e.window);
   const card = orchestratorCard(e2e.window);
   await expect(card.getByTestId('run-total-cost')).toBeVisible({ timeout: LOAD_TIMEOUT });
   const toggle = card.getByTestId('run-cost-detail-toggle');

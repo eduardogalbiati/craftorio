@@ -18,8 +18,15 @@ Artifact previews and the image viewer, the Run screen's tabs, the gate layout, 
   Users today: the Artifacts panel (its screenshot cards and image files), the Artifacts screen
   (`ArtifactsPanel.openImage({ files })`: the run group's images), the gate's E2E scenario
   screenshots, the diff viewer (the changed images), the run's input images and pasted images.
-- **The Run screen's tabs** (#109): the Details panel has Session, Events and Artifacts
-  (`switchTab`, `#tab-artifacts`, with a count on the tab). The Artifacts tab and the approval
+- **Overview** (#410, PR #770) opens first in Details. The summary tab combines recorded visits,
+  the header pipeline, recent activity and usage. Its links open step cards, Activity and Deliveries.
+  Run settings, test selection and expandable scenarios follow the execution information.
+  Returning to the same run keeps its active tab.
+- **Activity** shows recorded turns in live and past runs. Sessions opens a dialog with technical details. Saved Chat links open Activity.
+- **Diagnostics** groups step visits and recorded decisions. Technical events expand in place
+  within `#tab-events`, with filtering, search and JSON inspection.
+- **Deliveries and comparison** (#109) shows changed files, test evidence and artifacts
+  (`switchTab`, `#tab-artifacts`, with a count on the tab). This panel and the approval
   gate's side panel are one component, `artifacts-panel.js` (`ArtifactsPanel.mount(root, { runId,
   flat, extras })`): the run's files from `artifacts:list { runId }`, what the run produced first
   (#225: each file's `category` from `packages/engine/domains/evidence/artifact-categories.js`; "Produced" = Result, Screenshots &
@@ -33,8 +40,10 @@ Artifact previews and the image viewer, the Run screen's tabs, the gate layout, 
   ("Original (main)" / "Modified (<branch> @<sha>)") with its caption, older rounds in a collapsed
   History, "No screenshots in this run" without any. `npm run screenshot -- --view run --input
   mode=validated --stop-at developer_check` (and `--view artifacts`) add demo screenshots in two rounds.
-- **The gate layout** (#108): a gate whose step has `local_preview: true` (the engine adds
-  `run_app: true` to it, configured or not) has two columns, `.run-gate-wide`: on the left a short
+- **Developer check** in Run details keeps Run App beside confirmation. Preview runs in
+  isolation. Inspect files in Artifacts. The separate run chat keeps the full gate tools.
+- **The gate layout** (#108): other gates whose step has `local_preview: true` (the engine adds
+  `run_app: true` to it, configured or not) have two columns, `.run-gate-wide`: on the left a short
   summary (`gateBriefHtml`: the developer's summary and one line per issue, the full message under
   "Full message"), the tools (`gateToolsHtml`: Run App, Show the diff, the worktree) and the
   choices; on the right its Artifacts panel (`gateSideHtml` / `mountGateSides`: the run's files

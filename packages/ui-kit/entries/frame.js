@@ -33,6 +33,8 @@ const FrameEntry = {
   openNextGate,
   /** Opens a run this window does not follow: its recorded events are replayed into the run view. */
   openPastRun,
+  /** Follow a newly started execution when Activity opens before its first event. */
+  followRunActivity,
   /** Lights the open screen's menu entry. */
   paintNav,
   /** The gates waiting for an answer in the runs this window follows. */

@@ -27,16 +27,16 @@ const CATEGORIES = {
 };
 
 // Makes a run the selected one and, with `open`, opens it in the remembered run view (showRun).
-// Another run opens on its Artifacts tab (#410; renderRunScreen syncs the tabs to state.tab).
+// Another run opens on its Overview tab (#410; renderRunScreen syncs the tabs to state.tab).
 function selectRun(runId, { open = true } = {}) {
   if (!state.runs.has(runId)) return;
-  if (runId !== state.runId) state.tab = 'artifacts';
+  if (runId !== state.runId) state.tab = 'summary';
   state.runId = runId;
   if (open) showRun(runId);
   scheduleRender();
 }
 
-// The Chat / Details choice, global and saved per window: set by the toggles and "Open chat".
+// Compatibility with saved preferences. Chat now opens the Activity tab.
 function setRunView(view) {
   state.runView = view === 'chat' ? 'chat' : 'details';
   try { localStorage.setItem(RUN_VIEW_KEY, state.runView); } catch { /* storage unavailable */ }
@@ -46,14 +46,23 @@ function setRunView(view) {
 // own chat screens), or its Run screen; a past run this window does not follow is loaded from disk
 // into the Run screen (openPastRun). `running`: a run just started (resumed) whose first event may
 // not be here yet.
-function showRun(runId, { workflow, running } = {}) {
+function showRun(runId, { workflow, running, overview } = {}) {
   const v = state.runs.get(runId);
-  if (v && runId !== state.runId) state.tab = 'artifacts';
+  if (overview || (v && runId !== state.runId)) state.tab = 'summary';
   if (v) state.runId = runId;
   const live = running ?? isRunLive(runId);
-  if (state.runView === 'chat' && window.openRunChat) {
-    window.openRunChat({ runId, workflow: workflow || v?.run?.workflow, running: live });
+  const name = workflow || v?.run?.workflow;
+  // Arena and Write & Review have dedicated readers, independent of the generic Run tab.
+  const dedicated = name === 'ai-arena' ? window.openArenaRun : name === 'writer-reviewer' ? window.openDuoRun : null;
+  if (!overview && dedicated) {
+    dedicated(runId, { running: live });
+  } else if (!overview && state.runView === 'chat' && window.openRunChat) {
+    window.openRunChat({ runId, workflow: name, running: live });
   } else if (v || live) {
+    if (!v && overview) {
+      followRunActivity(runId, name);
+      state.runId = runId;
+    }
     showView('run');
   } else {
     openPastRun(runId);
@@ -72,7 +81,7 @@ async function openPastRun(runId) {
     v.run = { id: runId, status: 'loading', startedAt: Date.now(), workflow: null, inputs: {} };
     state.runs.set(runId, v);
   }
-  if (runId !== state.runId) state.tab = 'artifacts';
+  if (runId !== state.runId) state.tab = 'summary';
   state.runId = runId;
   showView('run');
   await hydrateRun(runId);
@@ -85,6 +94,14 @@ async function openPastRun(runId) {
   scheduleRender();
 }
 window.openPastRun = openPastRun;
+
+function followRunActivity(runId, workflow) {
+  if (state.runs.has(runId)) return;
+  const view = newRunView();
+  view.run = { id: runId, status: 'running', workflow, startedAt: Date.now(), inputs: {} };
+  state.runs.set(runId, view);
+  void hydrateRun(runId);
+}
 
 // ---------------------------------------------------------------------------
 // Initialization
@@ -106,10 +123,10 @@ async function init() {
     viewRegistry.get(b.dataset.view)?.fromMenu?.();
     showView(b.dataset.view, b.dataset.tab ? { tab: b.dataset.tab } : undefined);
   });
-  // #622 the bar's foot: the Oracle and the notices open the header's own panels; the live runs, the Run item
+  // #622 the bar's foot: the Oracle and notices open the header panels. The runs shortcut always opens the list (#771).
   $('#rail-oracle').onclick = (e) => { e.stopPropagation(); $('#nav-oracle')?.click(); };
   $('#rail-notices').onclick = (e) => { e.stopPropagation(); toggleNotificationCenter(); };
-  $('#rail-runs').onclick = () => $('#nav-run').click();
+  $('#rail-runs').onclick = () => showView('workflows', { tab: 'runs' });
   refreshUnpushed();
   refreshWorkflowsAcceptance();
 
@@ -242,7 +259,6 @@ function scheduleActiveSync() {
 // ---------------------------------------------------------------------------
 function shownRunId() {
   if (state.view === 'run') return state.run?.id || null;
-  if (state.view === 'runchat') return window.runChatShownRunId?.() || null;
   if (state.view === 'duo') return window.duoShownRunId?.() || null;
   if (state.view === 'arena') return window.arenaShownRunId?.() || null;
   return null;
@@ -370,14 +386,10 @@ function openNextGate() {
 }
 window.openNextGate = openNextGate;
 
-// Opens a run's gate inside the run, in the remembered run view: its chat asks the question inline
-// (answered with the run's id, so it works after a reload); Details (or no chat screen), the Run
-// screen's gate card.
+// A gate always lives above the tabs, including when the previous visit opened Activity.
 function openGateOf(runId) {
-  const v = state.runs.get(runId);
-  if (!v) return;
+  if (!state.runs.has(runId)) return;
   selectRun(runId, { open: false });
-  if (state.runView === 'chat' && window.openRunChat) { window.openRunChat({ runId, workflow: v.run?.workflow, running: isRunLive(runId) }); return; }
   showView('run');
   window.focusRunGate?.();
 }
@@ -639,7 +651,7 @@ function runEventEffects(v, ev, effects) {
 // badge, a toast and the pending approvals list say it waits: nothing covers the screen
 function showGateToast(v, ev) {
   const shown = state.view === 'run' && state.runId === ev.run_id;
-  if (shown || window.duoShowsRun?.(ev.run_id) || window.arenaShowsRun?.(ev.run_id) || window.runChatShowsRun?.(ev.run_id)) return;
+  if (shown || window.duoShowsRun?.(ev.run_id) || window.arenaShowsRun?.(ev.run_id)) return;
   // the gate's "What happened" line (#213)
   showToast(t('app.approval_waiting_run', { run: Actions.call('runLabel', v.run) }), t('app.gate_toast_click_to_open', { what: ev.shape?.what || ev.brief?.headline || t('app.step_id', { step: ev.step_id }) }), ev.run_id, ev);
 }
@@ -668,17 +680,18 @@ async function hydrateRun(runId) {
     v.run = run; // runs:active details until workflow.started is replayed
     v.past = past;
   }
-  for (const ev of replay) reduceEvent(ev, false);
+  // Older records identify the run only on workflow.started.
+  for (const ev of replay) reduceEvent(ev.run_id ? ev : { ...ev, run_id: runId }, false);
   // a past run still "running" after its events: in progress in the engine after all (followed
   // from now on), alive in another app window or a terminal (its row's runningElsewhere, #112, #209:
   // read-only here, still running), or it ended with the app (interrupted, no gate)
   if (v.past && v.run?.status === 'running') {
     let active = [];
     try { active = (await api.listActiveRuns?.()) || []; } catch { /* treated as not active */ }
-    if (active.some((a) => a.runId === runId)) { v.past = false; loadActiveRuns(); } else if (!(await runningElsewhere(runId))) { v.run.status = 'interrupted'; v.approvals.clear(); }
+    if (active.some((a) => a.runId === runId)) { v.past = false; loadActiveRuns(); } else if (!(v.run.runningElsewhere = await runningElsewhere(runId))) { v.run.status = 'interrupted'; v.approvals.clear(); }
   }
   // the gates it still waits at say so, as when they were asked (the badge and gate card read v.approvals)
-  const shown = (state.view === 'run' && state.runId === runId) || window.duoShowsRun?.(runId) || window.arenaShowsRun?.(runId) || window.runChatShowsRun?.(runId);
+  const shown = (state.view === 'run' && state.runId === runId) || window.duoShowsRun?.(runId) || window.arenaShowsRun?.(runId);
   if (!v.past && !shown) {
     for (const g of v.approvals.values()) showToast(t('app.approval_waiting_run', { run: Actions.call('runLabel', v.run) }), t('app.step_step_id_click_to_open', { step_id: agentLabel(g.step_id, runStepNames(v.run)) }), runId, g);
   }
@@ -801,7 +814,11 @@ function render() {
 
 function renderTicking() {
   if (liveRuns().length) renderHeader();
-  if (state.run?.status === 'running' && state.view === 'run') window.renderSessions?.();
+  if (state.run?.status === 'running' && state.view === 'run') {
+    window.renderSessions?.();
+    if (state.tab === 'summary') window.RunOverview?.tick(state.run);
+    if (state.tab === 'activity') window.RunActivity?.tick();
+  }
 }
 
 function totals(sessions = state.sessions) {

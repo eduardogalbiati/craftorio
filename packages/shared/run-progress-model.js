@@ -352,13 +352,16 @@
    * (run_list.group_<name>, the bundled workflows' Tests, Develop, Review, …) follows the interface language, the
    * workflow's own name in English and for any other name. */
   const i18n = () => (typeof module === 'object' && module.exports ? require('./i18n') : root.I18n);
+  // A gate splits rounds, a loose step does not (#209). The header and timeline share this mapping.
+  const stationGroups = (stations) => stations.map((st) => ({ name: st.key, steps: st.steps, grouped: st.grouped || !!st.gate }));
+  const stationLabel = (st, t, agentLabel, stepNames) => st.gate ? t('run.your_check') : st.grouped ? groupName(st.name, t) : agentLabel(st.name, stepNames);
   const groupName = (name, t) => (name === OPEN_PR ? t('run_list.open_pr') : i18n()?.translated?.(`run_list.group_${String(name ?? '').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`, name) || name);
   function trailStations({ steps = [], groups = [], mode = null, start = null, values = null, progress = [], status = 'running', sentBackBy = null } = {}) {
     const stations = workflowStations({ steps, groups, mode, start, values });
     const idle = (st) => ({ ...st, state: st.na ? 'na' : st.gate ? 'gate' : 'todo', round: 0, current: null, agents: [] });
     // #209: a lone step's station does not split the group around it into two rounds; a mode gate's does (the owner's change request
     // is a real loop back to Develop, even when the steps after it are in no group).
-    const chips = progressGroups(progress, stations.map((st) => ({ name: st.key, steps: st.steps, grouped: st.grouped || !!st.gate })), status);
+    const chips = progressGroups(progress, stationGroups(stations), status);
     const indexOf = (chip) => stations.findIndex((st) => chip.key === `group:${st.key}`);
     const visits = chips.map(indexOf);
     // where the run is: the last station it entered (a step of no station, a human gate, stays on it)
@@ -554,6 +557,8 @@
     endingGroups,
     estimateProgress,
     groupName,
+    stationGroups,
+    stationLabel,
     hydrationEvents,
     pauseLabel,
     pipeline,

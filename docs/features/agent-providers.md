@@ -22,11 +22,11 @@ A turn can fail with the provider's quota, credit or usage-limit message. Claude
 recognized, e.g. "You've hit your usage limit" or "Credit balance is too low". Then the engine reruns
 that turn on the next entry, in a fresh session started from the agent's handoff note, and keeps that
 choice for the rest of the run. It tells you three ways:
-- a "fell back" line in the run chat, with the reason;
+- a "fell back" line in Activity, with the reason;
 - a mark in the run's agents table;
 - a notification, since the provider may be out of credits.
 
-Each turn in the run chat shows the provider and model that answered it. Other errors keep the
+Each turn in Activity shows the provider and model that answered it. Other errors keep the
 normal retries. With no entry left, the run fails with the provider's message. A fallback never
 skips a step or a gate.
 

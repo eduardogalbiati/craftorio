@@ -1,7 +1,7 @@
 // Stage pause and live simulated runs used by the navigation and run-screen scenarios.
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
-const { runScreenStatus, runScreenId, runTab, openRunPanel } = require('../../../../features/support/run-screen');
+const { runScreenStatus, runScreenId, runTab, openRunSessions, closeRunSessions } = require('../../../../features/support/run-screen');
 
 const SLOW_TURNS = 10;
 // a slow simulated turn ends in at most ~35 s; the next step starts right after it
@@ -22,12 +22,13 @@ When("an agent's turn of the run is under way", async ({ e2e }) => {
   const page = e2e.window;
   await expect(runScreenStatus(page)).toHaveAttribute('data-status', 'running', { timeout: LOAD_TIMEOUT });
   // Check the default before navigating, so a wrong initial tab cannot be hidden by our return.
-  await expect(runTab(page, 'Artifacts')).toHaveAttribute('aria-selected', 'true');
-  await openRunPanel(page, 'Sessions');
+  await expect(runTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
+  await openRunSessions(page);
   const card = workingCard(page).first();
   await expect(card).toBeVisible({ timeout: TURN_TIMEOUT });
   e2e.workingAgent = await card.getAttribute('data-agent');
-  await runTab(page, 'Artifacts').click();
+  await closeRunSessions(page);
+  await runTab(page, 'Overview').click();
   e2e.runId = (await runScreenId(page).innerText()).trim();
 });
 

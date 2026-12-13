@@ -58,6 +58,12 @@ const dock = {
   pending: new Map(),  // backend id -> [{ data } | { exitCode }] received before term:open resolved
 };
 
+function releaseRunTerminal(id) {
+  if (id == null) return;
+  dock.pending.delete(id);
+  api.termKill(id).catch(() => {}).finally(() => dock.pending.delete(id));
+}
+
 function initTerminalDock() {
   let h = 280;
   try { h = Number(localStorage.getItem(TERM_HEIGHT_KEY)) || h; } catch { /* ignore */ }
@@ -83,7 +89,7 @@ function initTerminalDock() {
   });
 
   // terminals live in the dock or in the Sessions screen (sessions.js)
-  const findTab = (id) => dock.tabs.find((x) => x.id === id) || window.SessionsView?.findTab(id);
+  const findTab = (id) => dock.tabs.find((x) => x.id === id) || window.SessionsView?.findTab(id) || window.RunTerminals?.findTab(id);
   api.onTermData?.(({ id, data }) => {
     const t = findTab(id);
     if (t) t.term.write(data);
@@ -252,6 +258,7 @@ function wireTerminal(tab) {
     else pasteIntoTerm(tab);
   });
   pane.addEventListener('mousedown', () => (tab.onFocus ? tab.onFocus() : activateTab(tab)));
+  return () => clearTimeout(resizeTimer);
 }
 
 async function copyFromTerm(tab) {

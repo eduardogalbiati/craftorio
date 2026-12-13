@@ -307,6 +307,8 @@
       title: `${K}production_branch_title`,
       setting: 'releaseBranch',
       recommend: [
+        // #776: one story with "What I understood": the production branch found that publishes nothing yet says so
+        { when: { mainPublishes: ['nothing'] }, fromFact: 'releaseBranch', reason: `${K}production_branch_why_found_unpublished` },
         { fromFact: 'releaseBranch', reason: `${K}production_branch_why_found` },
         { fromData: 'main', reason: `${K}production_branch_why_default` },
       ],

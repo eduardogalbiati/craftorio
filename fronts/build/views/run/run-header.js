@@ -1,6 +1,5 @@
 // @ts-check
-// Run details: status and its actions, identity and controls, interactive progress, then tabs.
-// The progress disclosure reuses the step cards and handlers rendered by run.js.
+// Run details: status and its actions, identity and controls, compact progress, then tabs.
 
 // A failed check can still be polling. Keep the run's actual status separate from its visual tone.
 const RUN_CHECK_ERRORS = new Set(['run.watcher_failed_log', 'run.watcher_failed_running', 'run.watcher_infra_again', 'run.watcher_queue_stuck']);
@@ -17,7 +16,7 @@ function runWaitLabel(step) {
 // The tab row's status banner and id (#412: they left the top bar), its Stop and Pause (run-controls.js).
 // Redesign (2026-11-28): a live run at a human gate reads "Waiting for you" (data-status="waiting"), as the
 // run chat and the Roadmap say it (StatusPill); a simulated run says so once, with the badge by its title.
-// Under the row: the run's stations and its time and cost (renderRunProgressRow).
+// The minimap sits beside the tabs.
 function renderRunTabRow() {
   const r = state.run;
   const v = selectedView();
@@ -56,6 +55,59 @@ function runOracleAdvice(advice, options) {
   return advice;
 }
 
+function confirmRunChoice(card, b, answer) {
+  const oracle = card._oracleRecommendation;
+  const clicked = b.getAttribute('aria-label') || b.textContent;
+  return oracle
+    ? confirmDialog(clicked + '?', t('run.oracle_recommends', { answer: oracle.label, reason: oracle.reason, clicked }), clicked)
+    : confirmGateAnswer(selectedView().approvals.get(card.dataset.approval), answer);
+}
+
+function keepGatePick(parent) {
+  const field = parent.querySelector('.run-gate-feedback');
+  return parent._manualPick || parent._feedbackState?.edited || field?.value || (field && document.activeElement === field);
+}
+
+// #767: the workflow paints the initial default. Advice may arrive later, after
+// the person has picked an option or typed. Keep the live controls in place.
+function syncRunGateAdvice(parent, shape, advice) {
+  const card = parent.closest('.run-gate');
+  const choice = advice && shape.options.find((o) => o.key === advice.option || o.id === advice.option);
+  const recommendation = choice ? { ...choice, reason: advice.reason } : null;
+  const key = recommendation?.key ?? shape.recommend?.key;
+  const previous = card._oracleRecommendation;
+  card._oracleRecommendation = recommendation;
+  if (!previous && !recommendation) return;
+  if (key) card.dataset.recommend = key;
+  else delete card.dataset.recommend;
+  const preserve = keepGatePick(parent);
+  let selected;
+  for (const button of parent.querySelectorAll('.gate-option .gate-choice')) {
+    const option = button.closest('.gate-option');
+    const on = !!key && !button.dataset.intent && (button.dataset.choice ?? gateKeyOf(button.dataset.answer)) === key;
+    option.classList.toggle('recommended', on);
+    button.classList.toggle('primary', on);
+    for (const el of [option, button]) {
+      if (on) el.dataset.recommended = 'true';
+      else delete el.dataset.recommended;
+    }
+    if (on) selected = button;
+  }
+  if (!key && !preserve) {
+    const checked = parent.querySelector('.gate-option-radio:checked');
+    gatePickedButton(parent)?.setAttribute('aria-checked', 'false');
+    if (checked) checked.checked = false;
+    const confirm = parent.querySelector('[data-gate-confirm]');
+    if (confirm) { confirm.disabled = true; confirm.textContent = t('gate_panel.confirm'); }
+  }
+  const radio = selected?.closest('.gate-option').querySelector('.gate-option-radio');
+  if (!preserve && radio && !radio.disabled && !radio.checked) {
+    radio.checked = true;
+    gatePickOption(parent, radio);
+  }
+  return selected;
+}
+
 // Suggest a draft only for the recommended text option. Keep user edits when
 // advice arrives late, changes, or the person switches between options.
 function bindRunOracleDraft(parent, column, advice, recommended) {
@@ -63,14 +115,7 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   const feedback = parent.querySelector('[data-gate-feedback]');
   const confirm = parent.querySelector('[data-gate-confirm]');
   if (!confirm) return () => {};
-  const radio = recommended?.closest('.gate-option')?.querySelector('.gate-option-radio');
-  if (!field) {
-    if (radio && !radio.disabled && !gatePickedButton(parent)) {
-      radio.checked = true;
-      gatePickOption(parent, radio);
-    }
-    return () => {};
-  }
+  if (!field) return () => {};
   const draft = typeof advice.draft === 'string' ? advice.draft.trim() : '';
   const suggestion = document.createElement('aside');
   suggestion.className = 'run-oracle-draft';
@@ -79,7 +124,6 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   suggestion.append(heading, draft);
   const wasHidden = feedback?.classList.contains('hidden');
   const saved = parent._feedbackState ||= { edited: false, value: '', auto: false };
-  const initial = parent.querySelector('.gate-option-radio:checked');
   function edit() {
     saved.edited = true;
     saved.auto = false;
@@ -110,10 +154,6 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   }
   if (draft) column.append(suggestion);
   if (field.value && !saved.auto) edit();
-  if (!initial && !field.value && !saved.edited && radio && !radio.disabled) {
-    radio.checked = true;
-    gatePickOption(parent, radio);
-  }
   field.addEventListener('input', edit);
   parent.addEventListener('change', sync);
   sync();
@@ -318,7 +358,7 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
   added.push(list, confirm);
 }
 
-function mountGateColumn(parent, box, hasAdvice) {
+function mountGateColumn(parent, box, hasAdvice, ask) {
   // Keep the same decision column whether advice is ready, pending or unavailable.
   const side = parent.nextElementSibling?.matches('.run-gate-side') ? parent.nextElementSibling : null;
   const actions = parent.querySelector('.run-gate-actions');
@@ -327,11 +367,27 @@ function mountGateColumn(parent, box, hasAdvice) {
   if (launcher) box.append(launcher);
   if (side) box.append(side);
   parent.classList.toggle('run-workflow', !hasAdvice);
+  parent.classList.toggle('run-validation-solo', parent.classList.contains('run-validation') && !ask && !hasAdvice);
   return () => {
     if (side) parent.after(side);
     if (launcher) actions.append(launcher);
     parent.classList.remove('run-workflow');
   };
+}
+
+function runQuestionHandler(parent, gate, advice, shape, run, id, view) {
+  if (!advice.reason && parent.querySelector('[data-gate-oracle]')) return undefined;
+  const options = shape?.options || [];
+  const title = shape?.what || run.error || $('#run-screen-status').textContent;
+  return typeof api.askOracleQuestion === 'function' && !run.mock ? async (question) => {
+    const answer = await api.askOracleQuestion({
+      screen: gate ? 'gate' : 'run', subject: { id, kind: gate ? 'gate' : 'run' },
+      question, title, lang: window.I18n.getLanguage(),
+      options: options.map(({ id, label }) => ({ id, label })),
+      facts: { step: gate?.step_id || view.trail?.steps?.at(-1)?.step, recommendation: advice.reason },
+    });
+    return answer?.text || window.OracleReadyAnswers.plainAnswer('failed');
+  } : undefined;
 }
 
 // #729: the decision point's level (1-5) next to the gate's head or the failure banner's text
@@ -347,18 +403,6 @@ function mountOracleLevel(parent, chat, level, added) {
   added.push(label);
 }
 
-// #729: the gate's choice the advice names gets the Oracle's badge; returns its button
-function markRecommendedChoice(parent, options, option, badge, added) {
-  const choice = options.find((o) => o.key === option || o.id === option);
-  if (!choice) return undefined;
-  const button = [...parent.querySelectorAll('.gate-option .gate-choice')].find((b) =>
-    b.dataset.choice !== undefined ? b.dataset.choice === choice.key : b.dataset.answer === String(choice.id));
-  if (!button) return undefined;
-  button.querySelector('.gate-choice-label')?.after(badge);
-  added.push(badge);
-  return button;
-}
-
 // An advised gate is a radio group: only its explicit confirmation sends the answer, labelled with the pick.
 function bindGateConfirm(parent) {
   const confirm = parent.querySelector('[data-gate-confirm]');
@@ -370,7 +414,9 @@ function bindGateConfirm(parent) {
     confirm.setAttribute('aria-label', originalLabel || picked);
   }
   function onPick(event) {
-    if (event.target.matches('.gate-option-radio')) queueMicrotask(sync);
+    if (!event.target.matches('.gate-option-radio')) return;
+    parent._manualPick = true;
+    queueMicrotask(sync);
   }
   function pickChoice(event) {
     const choice = event.target.closest('.gate-option .gate-choice');
@@ -422,25 +468,19 @@ function renderRunOracle() {
     parent._oracle?.destroy();
     const chat = document.createElement('div');
     chat.className = 'run-oracle-chat';
-    const options = shape?.options || [];
-    const title = shape?.what || run.error || $('#run-screen-status').textContent;
-    const ask = typeof api.askOracleQuestion === 'function' && !run.mock ? async (question) => {
-      const answer = await api.askOracleQuestion({
-        screen: gate ? 'gate' : 'run', subject: { id, kind: gate ? 'gate' : 'run' },
-        question, title, lang: window.I18n.getLanguage(),
-        options: options.map(({ id, label }) => ({ id, label })),
-        facts: { step: gate?.step_id || view.trail?.steps?.at(-1)?.step, recommendation: advice.reason },
-      });
-      return answer?.text || window.OracleReadyAnswers.plainAnswer('failed');
-    } : undefined;
+    const ask = runQuestionHandler(parent, gate, advice, shape, run, id, view);
     const added = [];
     mountOracleLevel(parent, chat, level, added);
     const badge = document.createElement('span');
     badge.className = 'run-oracle-mark';
     badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
-    let recommended;
-    if (gate && hasAdvice) recommended = markRecommendedChoice(parent, options, advice.option, badge, added);
-    else if (!gate) mountRecoveryChoices(parent, run, advice, view.trail?.steps, badge, added);
+    const recommended = gate && syncRunGateAdvice(parent, shape, hasAdvice ? advice : null);
+    if (hasAdvice && recommended) {
+      recommended.querySelector('.gate-choice-label')?.after(badge);
+      added.push(badge);
+    } else if (!gate) {
+      mountRecoveryChoices(parent, run, advice, view.trail?.steps, badge, added);
+    }
     const confirmation = bindGateConfirm(parent);
     parent.classList.add('run-advised');
     const box = document.createElement('div');
@@ -451,7 +491,7 @@ function renderRunOracle() {
     if (adviceBlock) box.append(adviceBlock);
     box.append(chat);
     parent.append(box);
-    const restoreColumn = mountGateColumn(parent, box, hasAdvice);
+    const restoreColumn = mountGateColumn(parent, box, hasAdvice, ask);
     const clearDraft = bindRunOracleDraft(parent, box, advice, recommended);
     confirmation.sync();
     const instance = window.Question.mount(chat, { keepHistory: true, askLabel: t('run.oracle_ask'), ask });
@@ -462,7 +502,7 @@ function renderRunOracle() {
       restoreColumn();
       box.remove();
       for (const el of added) el.remove();
-      parent.classList.remove('run-advised');
+      parent.classList.remove('run-advised', 'run-validation-solo');
       delete parent._oracle;
     } };
   }
@@ -515,7 +555,9 @@ function runCrumbRef(r) {
 function renderRunTitle(r) {
   const box = $('#run-screen-title');
   if (!box || box.querySelector('.run-title-input') === document.activeElement) return;
-  const past = selectedView().past;
+  const view = selectedView();
+  const past = view.past;
+  const monitorWait = view.prMonitor && !view.approvals?.size && !view.prMerge?.merged && !window.PrCard?.ended(view.prMonitor.state);
   const sep = '<span class="run-breadcrumb-sep" aria-hidden="true">›</span>';
   const crumb = `<nav class="run-breadcrumb" data-testid="run-breadcrumb" aria-label="${t('run.breadcrumb')}"><button type="button" class="link-btn" data-crumb-runs>${t('workflows.runs')}</button>${sep}`
     + `<span class="muted run-screen-wf" title="${esc(`${r.workflow || ''}${r.version ? ` v${r.version}` : ''} · ${r.id}`)}">${esc(r.workflow || '')} · <span class="mono">${esc(runCrumbRef(r))}</span></span>${sep}<b class="run-screen-name">${runTitleHtml(r)}</b></nav>`;
@@ -525,7 +567,7 @@ function renderRunTitle(r) {
     + `${r.breaking ? ` <span class="badge p-breaking" data-testid="run-breaking-badge" title="${esc(t('issue_types.breaking_meaning'))}">${esc(t('issue_types.breaking'))}</span>` : ''}`
     // #495: a Refactor run's contract kind (move or change: what its tests may do); keep shows nothing
     + `${r.contract === 'move' || r.contract === 'change' ? ` <span class="badge" data-testid="run-contract-badge" title="${esc(t('workflow_texts.refactor_contract_desc'))}">${esc(t(`workflow_texts.refactor_contract_opt_${r.contract}`))}</span>` : ''}`
-    + `${!past && runOnlyWaits(r, selectedView()) ? ` <span class="badge" data-testid="run-queue-state" title="${esc(t('run_slots.hint'))}">${esc(t('run_slots.queue_state'))}</span>` : ''}`
+    + `${!past && runOnlyWaits(r, selectedView()) ? ` <span class="badge" data-testid="run-queue-state" title="${esc(t('run_slots.hint'))}">${esc(t(monitorWait ? 'pr_card.title' : 'run_slots.queue_state'))}</span>` : ''}`
     + `${past ? ` <span class="small muted run-screen-readonly" title="${t('run.opened_from_its_recorded_events_nothing')}">${t('run.read_only')}</span>` : ''}`;
   if (box._html === html) return;
   box._html = html;
@@ -535,20 +577,27 @@ function renderRunTitle(r) {
   if (runs) runs.onclick = () => showView('workflows', { tab: 'runs' });
 }
 
-// The run's stations (redesign 2026-11-28), the Roadmap lane's (RunProgress.pipeline): one per group of its
-// workflow and per step in no group; a hollow dot not reached, a muted dash not run, a faded thin dash one
-// that does not apply (#168: every entry guarded by an input the run's do not meet), a check done, the
-// Validated mode's gate the owner's icon, a return arrow where the run was sent back; the station the run
-// is at uses the banner's tone. The wait is available in the tooltip and to assistive technology.
+// Use stable workflow names for the pictograms, independent of the UI language.
+const RUN_PHASE_ICONS = new Map([
+  ['develop', 'code'], ['fix', 'code'], ['review', 'search'], ['code_review', 'search'],
+  ['analysis', 'search'], ['analyze', 'search'], ['tests', 'list-checks'], ['test', 'list-checks'],
+  ['validate', 'monitor-check'], ['verify', 'monitor-check'], ['build', 'package'],
+  ['merge', 'git-merge'], ['open pr', 'pull-request'], ['pr_monitor', 'pull-request'],
+  ['ci', 'cog'], ['draft', 'pencil'], ['edit', 'pencil'], ['design', 'layers'],
+]);
 const RUN_STATION_GLYPH = {
-  running: 'clock',
-  waiting: 'user',
-  failed: 'alert',
-  stopped: 'pause',
-  back: 'undo',
-  done: 'check',
-  gate: 'user',
+  waiting: 'user', failed: 'alert', stopped: 'pause', back: 'undo',
+  gate: 'user', skipped: 'minus', na: 'minus',
 };
+function runStationProgress(v, status) {
+  const progress = v.trail?.steps || [];
+  const last = progress.at(-1);
+  const ciEvent = last?.step === 'ci' && status === 'running' && !v.past &&
+    v.events?.findLast(e => e.type === 'step.started' || (e.step_id === 'ci' && ['step.waiting', 'step.finished', 'step.probe'].includes(e.type)));
+  const polling = ciEvent?.type === 'step.waiting' && ciEvent.step_id === 'ci';
+  return polling ? [...progress.slice(0, -1), { ...last, status: 'running', wait: last.wait || 'run.timeline_ci_wait' }] : progress;
+}
+
 function runStations(v) {
   const r = v?.run;
   if (!r || typeof RunProgress?.pipeline !== 'function') return [];
@@ -562,90 +611,48 @@ function runStations(v) {
   const groups = wf?.groups?.length ? wf.groups : v.groups || [];
   const mode = r.inputs?.validation ?? r.inputs?.mode ?? null;
   const status = r.status === 'running' || r.status === 'pending' ? 'running' : r.status;
-  const list = RunProgress.pipeline({ steps, groups, mode, values: r.inputs || null, start: RunProgress.startStep({ steps, inputs: wf?.inputs || {}, values: r.inputs || {} }), progress: v.trail?.steps || [], status, merged: r.mergedCommit || null });
+  const visibleProgress = runStationProgress(v, status);
+  const list = RunProgress.pipeline({ steps, groups, mode, values: r.inputs || null, start: RunProgress.startStep({ steps, inputs: wf?.inputs || {}, values: r.inputs || {} }), progress: visibleProgress, status, merged: r.mergedCommit || null });
   return v.approvals?.size && !v.past ? list.map((st) => (st.state === 'running' ? { ...st, state: 'waiting' } : st)) : list;
 }
 function runStationsHtml(v, list = runStations(v)) {
   if (!list.length) return '';
   const stepNames = window.runStepNames?.(v.run) ?? v.run?.stepNames;
-  const nameOf = (st) => (st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, stepNames));
-  return list.map((st) => {
-    const name = nameOf(st);
+  const at = list.findIndex(st => ['running', 'waiting', 'failed', 'stopped'].includes(st.state));
+  const index = at >= 0 ? at : list.findLastIndex(st => st.state === 'done');
+  const names = list.map(st => RunProgress.stationLabel(st, t, agentLabel, stepNames));
+  const start = Math.max(0, Math.min(index - 3, list.length - 7));
+  const end = start + 7;
+  return list.map((st, i) => {
     const tone = runTone(st.state === 'stopped' && v.run.status === 'paused' ? 'paused' : st.state, st.wait);
-    const round = st.round > 1 ? ` · ${t('run.round')} ${st.round}` : '';
-    const wait = st.state === 'running' && st.wait ? runWaitLabel(st) : '';
-    const glyph = tone === 'error' ? 'alert' : RUN_STATION_GLYPH[st.state];
-    const mark = `<span class="run-st-glyph" aria-hidden="true">${glyph ? window.Icons.icon(glyph) : ''}</span>`;
-    const detail = wait || StatusPill.statusLabel(st.state);
-    const expand = st.steps?.some((id) => v.steps?.has(id));
-    const label = mark + `<span class="run-st-name">${esc(name)}${st.round > 1 ? ' ×' + st.round : ''}</span><span class="sr-only">${esc(detail)}</span>`;
-    const content = expand ? `<button type="button" class="run-st-open" data-station="${esc(st.key)}" aria-expanded="false" aria-controls="steps">${label}</button>` : label;
-    return `<li data-tone="${tone}" class="run-station st-${esc(st.state)}" data-testid="run-station" data-step="${esc(st.name)}" data-state="${esc(st.state)}" title="${esc(`${name}${round}${wait ? ` · ${wait}` : ''}`)}">${content}</li>`;
+    const round = st.round > 1 ? ' · ' + t('run.round') + ' ' + st.round : '';
+    const live = st.state === 'running' && v.run.status === 'running' && !v.past;
+    const detail = live && st.wait ? runWaitLabel(st) :
+      st.state === 'na' ? t('run.station_na') : st.state === 'back' ? t('run.station_returned') :
+      StatusPill.statusLabel(st.state === 'gate' ? 'todo' : st.state);
+    const hint = names[i] + round + ' · ' + detail;
+    const glyph = RUN_STATION_GLYPH[st.state] || (st.gate ? 'user' : RUN_PHASE_ICONS.get(String(st.name).toLowerCase()) || 'layers');
+    const tip = `<span class="rp-card run-st-tip" role="tooltip"><span>${window.Icons.icon(glyph)}<b>${esc(names[i])}</b></span><span class="muted">${esc(detail + round)}</span></span>`;
+    const active = i === index;
+    const label = active ? `<span class="run-st-name" aria-hidden="true">${esc(names[i])}${st.round > 1 ? ' ×' + st.round : ''}</span>` : '';
+    const visible = i >= start && i < end;
+    return `<li data-tone="${tone}" class="run-station st-${esc(st.state)}${live ? ' run-st-live' : ''}${visible ? '' : ' sr-only'}"
+      data-testid="run-station" data-step="${esc(st.name)}" data-state="${esc(st.state)}"${visible ? ' tabindex="0"' : ''}${active && at >= 0 ? ' aria-current="step"' : ''}><span class="run-st-glyph" aria-hidden="true">${glyph ? window.Icons.icon(glyph) : ''}</span>${visible ? tip : ''}<span class="sr-only">${esc(hint)}</span>${label}</li>`;
   }).join('');
 }
 // Move the original nodes once so that gate feedback, log buttons and keyboard focus survive live updates.
 function mountRunHeader(row) {
-  if (!row.parentElement || row.parentElement.classList.contains('run-tab-row')) return;
+  if (!row.parentElement || row.closest('.run-tab-row, .ro-metrics-map')) return;
   const header = row.parentElement.querySelector('.run-tab-row');
   if (!header) return;
   const notice = document.createElement('div');
   notice.className = 'run-notice';
   header.before(notice);
   notice.append($('#run-screen-status'), $('#run-fail-banner'), $('#run-pause-banner'), $('#run-gates'));
-  header.append(row, header.querySelector('.tabs'));
-
-  const cards = $('#steps');
-  const all = document.createElement('button');
-  all.type = 'button';
-  all.className = 'run-st-all btn ghost sm';
-  all.setAttribute('aria-controls', 'steps');
-  all.setAttribute('aria-expanded', 'false');
-  all.innerHTML = `${window.Icons.icon('list')}<span>${esc(t('run.steps_2'))}</span>`;
-  const section = cards.parentElement;
-  row.append(all, cards);
-  section.remove();
-  cards.classList.add('hidden');
-
-  // The step renderer replaces the list on events. Keep filtering by step id, including grouped steps.
-  const filter = () => {
-    const ids = row._stationIds;
-    if (!ids) return;
-    for (const card of cards.querySelectorAll('li[data-step]')) {
-      card.classList.toggle('hidden', !ids.includes(card.dataset.step));
-    }
-    for (const group of cards.querySelectorAll('.step-group, .steps')) {
-      if (group.matches('details')) group.open = true;
-      group.classList.toggle('hidden', !group.querySelector('li:not(.hidden)'));
-    }
-  };
-  new MutationObserver(filter).observe(cards, { childList: true });
-  row.addEventListener('click', (event) => {
-    const button = event.target.closest('button[aria-controls="steps"]');
-    if (!button) return;
-    const v = selectedView();
-    const key = button.dataset.station || '*';
-    row._station = row._station === key ? null : key;
-    row._stationIds = row._pipeline.find((st) => st.key === row._station)?.steps;
-    const single = !!row._stationIds;
-    if (single || row._filtered) {
-      if (!row._filtered) row._previousAll = v.allSteps;
-      v.allSteps = single || row._previousAll;
-      row._filtered = single;
-      cards.dataset.html = '';
-      renderSteps();
-    }
-    cards.classList.toggle('run-selected-steps', single);
-    cards.classList.toggle('hidden', !row._station);
-    filter();
-    cards.scrollTop = 0;
-    syncRunStationButtons(row);
-  });
-}
-
-function syncRunStationButtons(row) {
-  for (const button of row.querySelectorAll('button[aria-controls="steps"]')) {
-    button.setAttribute('aria-expanded', String((button.dataset.station || '*') === row._station));
-  }
+  const line = document.createElement('div');
+  line.className = 'run-tabs-line';
+  line.append(header.querySelector('.tabs'), row);
+  header.append(line);
 }
 
 function renderRunProgressRow(v) {
@@ -657,31 +664,19 @@ function renderRunProgressRow(v) {
   const pipeline = r ? runStations(v) : [];
   const stations = r ? runStationsHtml(v, pipeline) : '';
   row._pipeline = pipeline;
-  if (row._runId !== r?.id || (row._filtered && !pipeline.some((st) => st.key === row._station))) {
-    if (row._filtered) {
-      row._view.allSteps = row._previousAll;
-      $('#steps').dataset.html = '';
-    }
-    row._view = v;
+  if (row._runId !== r?.id) {
     row._runId = r?.id;
-    row._station = row._stationIds = null;
-    row._filtered = false;
-    row.querySelector('#steps')?.classList.add('hidden');
-    row.querySelector('#steps')?.classList.remove('run-selected-steps');
-    if (row.querySelectorAll) syncRunStationButtons(row);
+    $('#run-step-details').open = false;
   }
-  row.querySelector('.run-st-all')?.classList.toggle('hidden', !v?.steps?.size);
   row.classList.toggle('hidden', !r);
   if (!r) return;
-  // Keep the detailed metrics and run identifier accessible without a second visible row.
-  row.querySelector('.run-progress-info')?.classList.add('sr-only');
   const list = $('#run-stations');
   if (list._html !== stations) {
-    const focused = list.querySelector?.(':focus')?.dataset.station;
+    const focused = list.querySelector(':focus')?.getAttribute('data-step');
     list._html = stations;
     list.innerHTML = stations;
-    if (row.querySelectorAll) syncRunStationButtons(row);
-    if (focused) Array.from(list.querySelectorAll('[data-station]')).find((b) => b.dataset.station === focused)?.focus({ preventScroll: true });
+    if (focused) Array.from(list.querySelectorAll('[tabindex]')).find(el => el.getAttribute('data-step') === focused)?.focus({ preventScroll: true });
+
   }
   list.classList.toggle('hidden', !stations);
   // its time (ticking while it runs) and its cost so far (#117: unknown, partial and approximate as everywhere)
@@ -696,7 +691,7 @@ function renderRunProgressRow(v) {
 // and Stop are the row's buttons), nor has a failed one (the fail banner carries Resume from step… and
 // Ask the supervisor); a Write & Review run accepted from an issue leads with Save to issue; an ended
 // run with changes leads with Review changes, then Resume from step…; one without leads with Resume
-// from step…, then Ask the supervisor. ids: the actions the run has (their element ids), in their order.
+// from step…, then Ask the Oracle. ids: the actions the run has (their element ids), in their order.
 // → { buttons: [id], primary: whether the first one is the accent button, menu: [id] (the others, in order) }
 function runActionPlan(r, ids, { past = false, failBanner = false } = {}) {
   const has = (id) => ids.includes(id);
@@ -705,7 +700,7 @@ function runActionPlan(r, ids, { past = false, failBanner = false } = {}) {
   if (live || failBanner || (r?.status === 'paused' && r.pause && !past)) buttons = [];
   else if (has('btn-run-save-issue')) buttons = ['btn-run-save-issue', 'btn-run-diff'];
   else if (has('btn-run-diff')) buttons = ['btn-run-diff', 'btn-run-resume'];
-  else if (has('btn-run-resume')) buttons = ['btn-run-resume', 'btn-run-sup'];
+  else if (has('btn-run-resume')) buttons = ['btn-run-resume', 'btn-run-oracle'];
   buttons = buttons.filter(has);
   return { buttons, primary: buttons.length > 0, menu: ids.filter((id) => !buttons.includes(id)) };
 }
@@ -759,7 +754,33 @@ function onRunActionsMoreClick(e) {
 
 // The tab row's actions as markup: "+ When it finishes…" first while a live run goes without a chain (#410), then the
 // buttons runActionPlan picks and the ⋮ menu with the rest. saveIssue: the issue an accepted Write & Review run saves to.
+function runTerminalFolder(run) {
+  const view = selectedView();
+  if (view?.past || view?.run?.id !== run.id) return '';
+  const dirs = new Set();
+  for (const gate of view.approvals?.values() || []) {
+    if (gate.step_id === 'developer_check' && !gate.closed && !gate.resolved && gate.work_dir) dirs.add(gate.work_dir);
+  }
+  return dirs.size === 1 ? [...dirs][0] : '';
+}
+
+function canAskRunOracle(run) {
+  return !!run && !run.mock && run.status !== 'loading' && typeof api.askOracleQuestion === 'function' && !!window.Question?.mount;
+}
+
+function openRunOracle() {
+  const id = state.runId;
+  const dialog = $('#run-session-dialog');
+  if (dialog && window.Dialog?.isOpen(dialog)) window.Dialog.close(dialog, { restore: false });
+  switchTab('events');
+  requestAnimationFrame(() => {
+    if (state.view !== 'run' || state.runId !== id || state.tab !== 'events') return;
+    $('#run-diagnostics .run-oracle-chat .question-ask-input')?.focus({ preventScroll: true });
+  });
+}
+
 function runActionsHtml(r, saveIssue) {
+  const workDir = runTerminalFolder(r);
   // #410: the run's actions sit on the tab row, on the right; "+ When it finishes…" first while it goes without a chain.
   // The redesign (2026-11-28): at most two of them show as buttons, the one the run's state calls for first
   // (runActionPlan); every other one is an entry of the row's ⋮ menu (Menu, ui-patterns.md), with the same id
@@ -767,9 +788,10 @@ function runActionsHtml(r, saveIssue) {
   const chainLink = r.status === 'running' && !r.chain?.then && !selectedView().past
     ? `<button type="button" class="btn ghost sm" data-chain="edit" aria-label="${esc(t('run.when_it_finishes'))}" title="${esc(t('run.when_it_finishes_2'))} · ${esc(t('run.start_a_workflow_when_this_run'))}">${window.Icons.icon('flow')}</button>` : '';
   const actions = [
-    { id: 'btn-run-sup', label: t('run.ask_the_supervisor'), title: t('run.ask_the_ai_supervisor_to_explain'), mark: true },
+    canAskRunOracle(r) && { id: 'btn-run-oracle', label: t('run.oracle_ask'), title: t('run.oracle_ask') },
     r.status === 'running' && { id: 'btn-run-watch', label: t('run.watch'), title: WATCH_TITLE, mark: true },
     canResume(r) && { id: 'btn-run-resume', label: t('run.resume_from_step'), title: t('run.start_a_new_run_from_a') },
+    workDir && { id: 'btn-run-worktree-terminal', testid: 'run-worktree-terminal', label: t('run.terminal_worktree'), title: t('gate_panel.a_terminal_in_dir', { dir: workDir }) },
     hasChanges(r.id) && { id: 'btn-run-diff', label: t('run.review_changes'), title: t('run.the_files_this_run_changed_on') },
     saveIssue && { id: 'btn-run-save-issue', label: t('run.save_to_issue_number', { number: saveIssue.number }), title: t('run.save_the_accepted_document_to_its') },
     { id: 'btn-run-analytics', label: t('run.open_in_analytics'), title: t('run.its_timeline_cost_and_tokens_per') },
@@ -801,8 +823,7 @@ function renderRunBanner() {
   const show = r?.status === 'failed';
   box.classList.toggle('hidden', !show);
   if (!show) return;
-  // redesign (2026-11-28): where it stopped leads; the way back (Resume from step…, the accent button) and the
-  // supervisor sit here, not on the tab row too (runActionPlan leaves a failed run's row to its ⋮ menu)
+  // The failure banner shows the failed step and the resume action.
   const at = selectedView().trail?.steps?.at(-1)?.step || '';
   const resume = canResume(r);
   const key = `${r.id}:${issueRefs(r)}:${r.error || ''}:${at}:${resume}`;
@@ -811,8 +832,24 @@ function renderRunBanner() {
   const where = at ? t('run.stopped_at_step', { step: agentLabel(at, window.runStepNames?.(r) ?? r.stepNames) }) : `${t('run.the_workflow_failed')} ${runLabel(r)}`;
   box.innerHTML = `<span class="fail-banner-icon">${window.Icons.icon('circle-alert')}</span>
     <div class="fail-banner-text" role="alert"><b data-testid="run-fail-where">${esc(where)}</b>${r.error ? `<span class="mono small" title="${esc(r.error)}">${esc(r.error)}</span>` : ''}</div>
-    ${resume ? `<button type="button" class="btn sm primary" id="btn-banner-resume" data-testid="run-fail-resume" title="${t('run.start_a_new_run_from_a')}">${t('run.resume_from_step')}</button>` : ''}
-    <button type="button" class="btn sm ghost sup-btn" id="btn-banner-sup"><span class="sup-mark">◆</span> ${t('run.ask_the_supervisor')}</button>`;
-  $('#btn-banner-sup').onclick = () => openSupervisorForCurrent();
+    ${resume ? `<button type="button" class="btn sm primary" id="btn-banner-resume" data-testid="run-fail-resume" title="${t('run.start_a_new_run_from_a')}">${t('run.resume_from_step')}</button>` : ''}`;
   if (resume) $('#btn-banner-resume').onclick = () => openResumeDialog(r.id);
+}
+
+// #368: the run's pause line, while it pauses after the current turn (who or what it waits for, and
+// Cancel pause) and once it paused (where, whose turn comes next, when, and Resume, which continues
+// there). RunProgress.pauseLabel says it; `r.pause` comes from runs:active and the run's events.
+function renderPauseBanner() {
+  const r = selectedView().run;
+  const box = $('#run-pause-banner');
+  const p = r && ((r.status === 'running' && r.pause?.state === 'pausing') || (r.status === 'paused' && r.pause)) ? r.pause : null;
+  box.classList.toggle('hidden', !p);
+  const key = JSON.stringify([r?.id, p]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  if (!p) { box.innerHTML = ''; return; }
+  const action = p.state === 'pausing'
+    ? `<button type="button" class="btn sm ghost" data-pause-act="cancel" data-testid="run-cancel-pause" title="${t('run.take_the_pause_back_the_run')}">${t('run.cancel_pause')}</button>`
+    : `<button type="button" class="btn sm primary" data-pause-act="resume" data-testid="run-resume" title="${t('run.continue_this_run_where_it_paused')}">${t('run.resume')}</button>`;
+  box.innerHTML = `<div class="run-pause-state" data-testid="run-pause-state" data-state="${esc(p.state)}"><span class="run-pause-text">${esc(RunProgress.pauseLabel(p))}</span>${action}</div>`;
 }
