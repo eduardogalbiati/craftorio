@@ -53,7 +53,7 @@ const SIDEBAR_ALIASES = {
 // the bar's areas, top to bottom, by data-testid (rail-home … rail-settings)
 async function areaIds(page) {
   await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
-  return rail(page).locator('button[data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
+  return rail(page).locator('button[data-area][data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
 }
 
 // opens an area by its button's data-testid and waits for its menu (an area without one, Home or Terminals,

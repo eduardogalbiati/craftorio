@@ -259,7 +259,13 @@ const confirmModal = (page) => page.getByTestId('confirm-modal');
 // #750: Simulated is an entry of the bar's ⋮ menu (a menuitemcheckbox that keeps the menu open); set it, then close the menu
 async function setSimulated(page, on) {
   const menu = page.getByTestId('roadmap-menu');
-  if (!await menu.isVisible()) await rmBar(page).getByTestId('roadmap-menu-button').click();
+  // The initial Roadmap refresh can replace the button between pointer down and click.
+  // Retry only the opener, never the simulation toggle or the Resume action.
+  const opener = rmBar(page).getByTestId('roadmap-menu-button');
+  await expect.poll(async () => {
+    if (!await menu.isVisible()) await opener.click();
+    return menu.isVisible();
+  }, { message: 'the Roadmap actions menu opens' }).toBe(true);
   const entry = menu.getByRole('menuitemcheckbox', { name: 'Simulated', exact: true });
   if ((await entry.getAttribute('aria-checked')) !== String(on)) await entry.click();
   await expect(entry).toHaveAttribute('aria-checked', String(on));
