@@ -11,10 +11,11 @@ const { esc, agentLabel, findEl } = require('@craftorio/ui-kit/test/page-pieces'
 function overview() {
   const sandbox = withI18n({
     PageBoot: { register() {} }, Actions: { register() {} }, document: { addEventListener() {} },
-    window: { Icons: { icon: () => '' }, ProviderCodex: require('@craftorio/shared/providers/codex.js') }, state: { usage: { prices: {} } }, SessionCost, esc, agentLabel,
-    cliName: (k) => k, fmtDur: (ms) => ms + 'ms',
+    window: { Icons: { icon: () => '' }, Providers: require('@craftorio/shared/providers') }, state: { usage: { prices: {} } }, SessionCost, esc, agentLabel,
+    fmtDur: (ms) => ms + 'ms',
     fmtNum: (n) => sandbox.I18n.formatNumber(n), fmtUsd: (n) => sandbox.I18n.formatCost(n),
   });
+  sandbox.window.RunChatModel = require('../../views/runchat/run-chat-model');
   vm.runInNewContext(fs.readFileSync(require.resolve('@craftorio/ui-kit/run-list.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../views/run/run-metrics.js'), 'utf8'), sandbox);
   return sandbox.window.RunMetrics;
@@ -43,8 +44,12 @@ test('Overview totals exclude cached and duplicate reasoning tokens while exposi
   assert.match(value(html, 'cost'), /\$1\.50.*partial/);
 
   const ranking = metrics.agents(run);
+  // Stylesheets are global. Roadmap items own .rm-summary and all rm- classes.
+  const css = fs.readFileSync(path.join(__dirname, '../../views/run/run-metrics.css'), 'utf8');
+  assert.doesNotMatch(css, /\.rm-/);
+  assert.doesNotMatch(html + ranking, /class="[^"]*\brm-/);
   assert.ok(ranking.indexOf('1,400') < ranking.indexOf('1,300'));
-  assert.match(ranking, /codex .*unknown/);
+  assert.match(ranking, /Codex .*unknown/);
   assert.equal(ranking.match(/>custom-model<\/small>/g).length, 1);
   assert.match(html, /Cache writes \(partial\)/);
 });
@@ -54,6 +59,8 @@ test('An unpriced or not-yet-started run never looks free and session metadata i
   for (const sessions of [[], [{ ...unpriced, model: '<img src=x>' }]]) {
     const run = { id: 'test', sessions };
     assert.match(value(metrics.summary(run), 'cost'), /unknown/);
+    const finished = metrics.summary({ ...run, finishedAt: 4200, status: 'success' });
+    assert.match(value(finished, 'cost'), sessions.length ? /unknown/ : /\$0\.00/);
     if (sessions.length) assert.equal(value(metrics.summary(run), 'cache-write'), 'Not reported');
     assert.doesNotMatch(metrics.agents(run), /\$0\.00|<img|NaN/);
   }
@@ -61,9 +68,11 @@ test('An unpriced or not-yet-started run never looks free and session metadata i
 
 test('Overview counts every visit and retains the expanded token details on redraw for this run only', () => {
   const metrics = overview();
-  const run = { id: 'test', steps: [{ type: 'agent' }, { type: 'agent' }, { type: 'human_approval' }, { type: 'suite' }] };
+  const run = { id: 'test', steps: [{ type: 'agent' }, { type: 'agent' }, { type: 'human_approval' }, { type: 'human_edit' }, { type: 'pr_monitor' }, { type: 'suite' }] };
   const html = metrics.summary(run);
-  assert.match(html, /4 steps/);
+  assert.match(html, /6 steps/);
+  assert.match(html, /Human <b>3<\/b>/);
+  assert.match(html, /Deterministic <b>1<\/b>/);
   assert.match(html, /AI <b>2<\/b>/);
   const toggle = { getAttribute: () => 'false', setAttribute() {} };
   const cache = { hidden: true };

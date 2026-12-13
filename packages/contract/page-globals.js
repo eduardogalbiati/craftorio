@@ -36,8 +36,8 @@ var PlatformGitHub;
 var PlatformGitLab;
 /** @type {typeof import('../shared/platforms')} */
 var Platforms;
-/** @type {typeof import('../shared/providers/codex')} */
-var ProviderCodex;
+/** @type {typeof import('../shared/providers')} */
+var Providers;
 /** @type {typeof import('../shared/roadmap-model')} */
 var RoadmapModel;
 /** @type {typeof import('../shared/roadmap-summary')} */
@@ -164,6 +164,7 @@ var api;
 /** @type {PageObject} */ var RoadmapPrCard;
 /** @type {PageObject} */ var RoadmapTestStage;
 /** @type {PageObject} */ var Robots;
+/** @type {PageObject} */ var RunChatModel;
 /** @type {PageObject} */ var RunMetrics;
 /** @type {PageObject} */ var RunOverview;
 /** @type {PageObject} */ var RunTimeline;

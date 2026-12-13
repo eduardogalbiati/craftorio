@@ -20,6 +20,7 @@ function timeline() {
     window: { addEventListener() {} }, esc, agentLabel, document, timeOf: iso, fmtNum: String, fmtDur: (ms) => ms / 1000 + 's',
     RunProgress: require('@craftorio/shared/run-progress-model.js'),
   }));
+  sandbox.window.RunChatModel = require('../../views/runchat/run-chat-model');
   installClock(sandbox);
   const load = path => vm.runInContext(fs.readFileSync(require.resolve(path), 'utf8'), sandbox);
   load('@craftorio/ui-kit/dialog.js');
@@ -51,6 +52,8 @@ test('A live human gate ends at now, and a run with no visits does not draw a fi
   assert.match(html, /Waiting for a decision/);
   assert.match(html, /In steps<\/dt><dd>20s/);
   assert.doesNotMatch(html, /Run completed/);
+  run.steps.unshift({ step: 'edit', type: 'human_edit', ts: iso(NOW - 25000), durationMs: 5000, status: 'done' });
+  assert.match(render(run), /Human steps<\/dt><dd>2/);
 });
 
 test('The phase drawer opens the selected original visit after a skipped time and retry', () => {

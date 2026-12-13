@@ -83,6 +83,7 @@
   // no status at all is a step that just ended), the suite's command line ("suite: <cmd> (round N,
   // timeout M min, log <path>)"), and a log path made relative to the run folder (run-log-path.js)
   const NOT_MACHINE = ['agent', 'human_approval', 'human_edit', 'pr_monitor'];
+  const isMachineStep = (type) => !NOT_MACHINE.includes(type);
   const WAITING = ['memory_hold', 'screenshot_slot', 'suite_env_rerun', 'suite_slot'];
   // (one status per line: these are step statuses, not the roadmap's states of roadmap-model.js, #349)
   const ENDED_WELL = [
@@ -124,15 +125,19 @@
     const english = firstLine(o.message, step);
     return (o.message_key && i18n()?.translated(o.message_key, english, machineParams(o))) || english;
   };
-  function machineOutcome(it, ev) {
+  function machineOutcome(ev) {
     const o = ev.output || {};
     const failed = !!ev.error || (o.status != null && !ENDED_WELL.includes(o.status));
     // #49: a secret scan that was skipped is never shown as passed
     const notRun = o.status === 'not_run' || (o.kind === 'secret_scan' && o.status === 'skipped');
     // #117: any other skipped step (Rule checks with no check command) reads "Skipped", never "Passed"
     const skipped = !notRun && o.status === 'skipped';
+    return failed ? 'failed' : notRun ? 'not_run' : skipped ? 'skipped' : 'passed';
+  }
+  function finishMachine(it, ev) {
+    const o = ev.output || {};
     Object.assign(it, {
-      state: failed ? 'failed' : notRun ? 'not_run' : skipped ? 'skipped' : 'passed', finishedAt: ev.ts || null, durationMs: ev.duration_ms ?? o.duration_ms ?? null,
+      state: machineOutcome(ev), finishedAt: ev.ts || null, durationMs: ev.duration_ms ?? o.duration_ms ?? null,
       round: o.round ?? it.round, log: logRel(o.log) || it.log, command: o.command || it.command, waitingReason: null,
       counts: machineCounts(o, it.counts), failures: machineFailures(o),
       scope: o.scope || it.scope, why: o.selection?.why ? firstLine(o.selection.why, it.step) : it.why,
@@ -343,7 +348,7 @@
       }
       // #795: a step with no agent (a suite, a check, a merge...) is the orchestrator's: one message per
       // visit, updated in place by its step.log, log and step.finished events
-      if (!agents.length && !NOT_MACHINE.includes(ev.step_type)) {
+      if (!agents.length && isMachineStep(ev.step_type)) {
         this.machine.set(ev.step_id, this.add({
           kind: 'orchestrator', ts: ev.ts, step: ev.step_id, stepId: ev.step_id, visit: ev.visit || 1, round: ev.visit || 1,
           name: this.stepName(ev.step_id), state: 'running', startedAt: ev.ts, finishedAt: null, durationMs: null,
@@ -385,7 +390,7 @@
       const it = this.machine.get(ev.step_id);
       if (it) {
         this.machine.delete(ev.step_id);
-        machineOutcome(it, ev);
+        finishMachine(it, ev);
         this.touch(it);
         return;
       }
@@ -623,7 +628,7 @@
     },
   };
 
-  const api = { RunChatModel, splitAnswer, providerType };
+  const api = { RunChatModel, splitAnswer, providerType, isMachineStep, machineOutcome };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.RunChatModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

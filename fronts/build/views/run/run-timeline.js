@@ -67,7 +67,7 @@
       // Returning via a loose step does not count as a new visit to the group.
       if (s.status !== 'skipped') {
         if (failed.delete(s.step)) mark(item.start, t('run.timeline_retry', { name }), 'accent', 'refresh');
-        else if (s.type === 'human_approval') mark(item.start, s.status === 'waiting' ? t('run.timeline_waiting') : name, 'yellow', 'user');
+        else if (RunMetrics.stepType(s) === 'human') mark(item.start, s.status === 'waiting' ? t('run.timeline_waiting') : name, 'yellow', 'user');
         else if (round > 1 && round > counts[phase]) mark(item.start, t('run.timeline_return', { name: phases[phase].title }), 'accent', 'refresh');
         if (s.status === 'failed') {
           mark(item.end, t('run.timeline_failure', { name }), 'red', 'circle-alert');
@@ -119,7 +119,7 @@
           ${steps.length !== run.steps.length ? `<p class="muted small">${t('run.timeline_missing')}</p>` : ''}</div>
         <dl>${metric(t('run.timeline_steps'), duration(covered))}
           ${metric(t('run.timeline_between'), duration(elapsed - covered))}
-          ${metric(t('run.timeline_humans'), steps.filter(({ s }) => s.type === 'human_approval' && s.status !== 'skipped').length)}
+          ${metric(t('run.timeline_humans'), steps.filter(({ s }) => RunMetrics.stepType(s) === 'human').length)}
           ${location === 'ci' || location === 'local' ? metric(t('run.timeline_suites'), location === 'ci' ? t('run.timeline_ci') : t('run.timeline_local'))
             : metric(t('run.timeline_longest'), duration(longest.end - longest.start))}</dl>
       </div>`;

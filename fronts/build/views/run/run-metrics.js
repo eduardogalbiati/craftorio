@@ -7,8 +7,8 @@ window.RunMetrics = (() => {
   const icon = (name) => Icons.icon(name);
   const amount = (list) => SessionCost.runCost(list, state.usage?.prices);
   // This column always shows money. Token totals have a dedicated column.
-  function price({ usd, unknown, partial, approx }, list) {
-    return runCostText({ usd, unknown: unknown || !list.length, partial, approx }, fmtUsd);
+  function price({ usd, unknown, partial, approx }, pending = false) {
+    return runCostText({ usd, unknown: unknown || pending, partial, approx }, fmtUsd);
   }
 
   function group(list, key) {
@@ -23,7 +23,7 @@ window.RunMetrics = (() => {
 
   function stepType(step) {
     if (step.status === 'skipped') return 'skip';
-    if (step.type === 'human_approval') return 'human';
+    if (step.type !== 'agent' && !window.RunChatModel.isMachineStep(step.type)) return 'human';
     if (step.type === 'agent' || step.type === 'parallel' || step.agents?.length) return 'ai';
     if (!step.type || step.type === 'workflow') return 'unknown';
     return 'machine';
@@ -36,22 +36,22 @@ window.RunMetrics = (() => {
     ];
     const visits = new Map(group(steps, stepType));
     const used = types.filter(([id]) => visits.has(id));
-    const bars = used.map(([id]) => `<i class="rm-${id}" style="flex:${visits.get(id).length}"></i>`).join('');
-    const labels = used.map(([id, name]) => `<span><i class="rm-${id}"></i>${name} <b>${fmtNum(visits.get(id).length)}</b></span>`).join('');
-    return `<div class="rm-counts"><button type="button" class="rm-link" data-testid="run-overview-steps"${steps.length ? '' : ' disabled'}>${t('run.metrics_steps', { count: steps.length })}${icon('chevron-right')}</button>
-      <div class="rm-split" aria-hidden="true">${bars}</div><div class="rm-labels">${labels}</div></div>`;
+    const bars = used.map(([id]) => `<i class="ro-metrics-${id}" style="flex:${visits.get(id).length}"></i>`).join('');
+    const labels = used.map(([id, name]) => `<span><i class="ro-metrics-${id}"></i>${name} <b>${fmtNum(visits.get(id).length)}</b></span>`).join('');
+    return `<div class="ro-metrics-counts"><button type="button" class="ro-metrics-link" data-testid="run-overview-steps"${steps.length ? '' : ' disabled'}>${t('run.metrics_steps', { count: steps.length })}${icon('chevron-right')}</button>
+      <div class="ro-metrics-split" aria-hidden="true">${bars}</div><div class="ro-metrics-labels">${labels}</div></div>`;
   }
 
   function cacheDetail(list, tokens, open) {
     const read = list.reduce((n, s) => n + (s.tokens?.cache_read || 0), 0);
     const write = tokens.cache - read;
     const input = tokens.input + tokens.cache;
-    // Codex reports reads but its usage adapter fills the absent write field with zero.
-    const missing = list.filter((s) => s.provider === window.ProviderCodex?.id && !s.tokens?.cache_write);
+    // A normalized zero can also mean the adapter never receives a write count.
+    const missing = list.filter((s) => window.Providers?.resolve(s.provider)?.cacheWritesReported === false && !s.tokens?.cache_write);
     const writes = missing.length && missing.length === list.length ? t('run.metrics_unavailable') : fmtNum(write);
     const suffix = missing.length && missing.length < list.length ? ' (' + t('run_list.cost_partial') + ')' : '';
     const row = (label, value, key) => `<div><dt>${label}</dt><dd data-testid="${key}">${value}</dd></div>`;
-    return `<div id="run-overview-cache" data-testid="run-overview-cache" class="rm-cache"${open ? '' : ' hidden'}>
+    return `<div id="run-overview-cache" data-testid="run-overview-cache" class="ro-metrics-cache"${open ? '' : ' hidden'}>
       <dl>${row(t('run.metrics_input'), fmtNum(tokens.input), 'run-overview-input')}
       ${row(t('run.metrics_output'), fmtNum(tokens.output), 'run-overview-output')}
       ${row(t('run.metrics_read'), fmtNum(read), 'run-overview-cache-read')}
@@ -71,11 +71,11 @@ window.RunMetrics = (() => {
     const end = run.finishedAt ?? (run.status === 'running' ? Date.now() : null);
     const elapsed = end != null && run.startedAt != null && end >= run.startedAt ? duration(end - run.startedAt) : '—';
     const open = expandedRun === run.id;
-    const button = `<button class="rm-link" type="button" data-testid="run-overview-token-details" aria-controls="run-overview-cache" aria-expanded="${open}" aria-label="${esc(t('run.metrics_cache'))}">${t('run.metrics_details')}${icon('chevron-right')}</button>`;
+    const button = `<button class="ro-metrics-link" type="button" data-testid="run-overview-token-details" aria-controls="run-overview-cache" aria-expanded="${open}" aria-label="${esc(t('run.metrics_cache'))}">${t('run.metrics_details')}${icon('chevron-right')}</button>`;
     const metric = (name, label, value, key) => `<div><dt>${icon(name)}${label}</dt><dd data-testid="${key}">${value}</dd></div>`;
-    return `<section class="rm-summary" data-testid="run-overview-metrics"><dl class="rm-stats">
+    return `<section class="ro-metrics-summary" data-testid="run-overview-metrics"><dl class="ro-metrics-stats">
       ${metric('clock', t('run.metrics_duration'), elapsed, 'run-overview-duration')}
-      ${metric('tag', t('run.metrics_cost'), price(sum, list), 'run-overview-cost')}
+      ${metric('tag', t('run.metrics_cost'), price(sum, !list.length && run.finishedAt == null), 'run-overview-cost')}
       ${metric('layers', t('run.metrics_tokens') + button, fmtNum(sum.tokens.total), 'run-overview-tokens')}
       ${metric('bot', t('run.metrics_agents'), fmtNum(group(list, (s) => s.agent).length), 'run-overview-agents')}
       </dl>${cacheDetail(list, sum.tokens, open)}${counts(run.steps || [])}</section>`;
@@ -100,12 +100,12 @@ window.RunMetrics = (() => {
     }).join('');
     const providers = group(list, (s) => s.simulates || s.provider).map(([provider, rows]) => {
       const sum = amount(rows);
-      return `${esc(provider ? cliName(provider) : t('run.metrics_provider_unknown'))} ${price(sum, rows)}`;
+      return `${esc(provider ? cliName(provider) : t('run.metrics_provider_unknown'))} ${price(sum)}`;
     });
     const reads = list.reduce((n, s) => n + (s.tokens?.cache_read || 0), 0);
-    return `<section class="rm-agents" data-testid="run-overview-by-agent"><header><h3>${t('run.metrics_by_agent')}</h3>
-      <button type="button" class="rm-link" data-testid="run-overview-activity">${t('run.metrics_activity')}${icon('chevron-right')}</button></header>
-      ${rows ? `<ol>${rows}</ol><div class="rm-spend text-prose"><span>${t('run.metrics_provider')} · ${providers.join(' · ')}</span>
+    return `<section class="ro-metrics-agents" data-testid="run-overview-by-agent"><header><h3>${t('run.metrics_by_agent')}</h3>
+      <button type="button" class="ro-metrics-link" data-testid="run-overview-activity">${t('run.metrics_activity')}${icon('chevron-right')}</button></header>
+      ${rows ? `<ol>${rows}</ol><div class="ro-metrics-spend text-prose"><span>${t('run.metrics_provider')} · ${providers.join(' · ')}</span>
         <span>${t('run.metrics_context', { tokens: fmtNum(reads) })}</span></div>` : `<p class="muted small">${t('run.metrics_no_agent')}</p>`}</section>`;
   }
 
@@ -123,5 +123,5 @@ window.RunMetrics = (() => {
     const activity = find('activity');
     if (activity) activity.onclick = openActivity;
   }
-  return { summary, agents, bind, duration };
+  return { summary, agents, bind, duration, stepType };
 })();

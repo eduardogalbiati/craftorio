@@ -134,6 +134,7 @@
     // #312: the variable that gives the CLI its config folder (one account per folder)
     configDirEnv: 'CODEX_HOME',
     costReported: false,
+    cacheWritesReported: false,
     installNote: 'then `codex login`',
     // its conversations: <config>/sessions/YYYY/MM/DD/rollout-*.jsonl
     sessionsDir: 'sessions',

@@ -389,3 +389,15 @@ test('Overview reports failed checks, retries and hung suites without an error f
   page.run("selectedView().trail.steps.push({step:'publish',visit:1,status:'running'});RunOverview.render(selectedView())");
   assert.equal(page.run('document.activeElement.dataset.overview'), '1');
 });
+
+test('Overview maps machine outcomes like the run chat without interpreting agent decisions as checks', { timeout: 60000 }, async () => {
+  const visits = [['test_ids', 'missing'], ['secret_scan', 'error'], ['suite', 'unexpected'], ['agent', 'revise']];
+  const page = await openRun('en', { [RUN_ID]: [EVENTS[0], ...visits.flatMap(([step, status], i) => [
+    ev(2 + 2 * i, 'step.started', { step_id: step, step_type: step }),
+    ev(3 + 2 * i, 'step.finished', { step_id: step, output: { kind: step, status }, duration_ms: 800 }),
+  ])] });
+  const panel = page.$('#run-overview');
+  visits.forEach(([step], i) => {
+    assert.match(flat(panel.querySelector('[data-overview="' + i + '"]')), step === 'agent' ? /Succeeded/ : /Failed/, step);
+  });
+});

@@ -11,21 +11,23 @@
 .run-timeline-bars span::before { background:var(--phase); box-shadow:inset -1px 0 var(--bg); pointer-events:none; }
 .run-timeline-bars button { width:100%; height:100%; }
 .run-timeline-bars span:has(button:is(:hover,:focus-visible))::before { inset-block:6px; }
+/* Preserve elapsed-time proportions. Narrow segments are display only; the legend opens every visit without overlapping adjacent targets. */
 @container (width < 24px) { .run-timeline-bars button { display:none; } }
+@container (width < 2px) { .run-timeline-bars span::before { box-shadow:none; } }
 .run-timeline .run-timeline-mark { display:grid; place-items:center; position:absolute; top:0; transform:translateX(-50%); width:26px; height:26px; border-radius:50%; background:var(--panel); border:1px solid currentColor; }
 .run-timeline-mark::after { content:''; position:absolute; width:1px; height:11px; top:100%; background:currentColor; }
 .run-timeline-mark:is(:hover,:focus-visible) { z-index:1; box-shadow:0 0 0 3px var(--border); }
 .run-timeline-ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
 .run-timeline-legend { display:flex; flex-wrap:wrap; gap:4px 20px; margin:8px 0 12px; font-size:13px; }
-.run-timeline-legend button { display:flex; gap:6px; min-height:24px; align-items:center; }
-.run-timeline-legend i { width:9px; height:9px; border-radius:2px; }
+.run-timeline-legend button { min-width:24px; display:flex; gap:6px; min-height:24px; align-items:center; }
+.run-timeline-legend i { width:8px; height:8px; border-radius:2px; }
 .run-timeline-info { display:grid; grid-template-columns:minmax(0,1fr) 34%; gap:20px; align-items:center; border-top:1px solid var(--border); padding-top:12px; font-size:13px; }
-.run-timeline-events button { display:grid; grid-template-columns:auto 18px minmax(0,1fr) 16px; gap:8px; width:100%; align-items:center; padding:5px 0; }
+.run-timeline-events button { display:grid; grid-template-columns:auto 18px minmax(0,1fr) 16px; gap:8px; width:100%; align-items:center; padding:6px 0; }
 .run-timeline-events i { display:flex; }
 .run-timeline-events time,.run-timeline-events button>svg,.run-timeline-events summary { color:var(--muted); }
 .run-timeline-events summary { cursor:pointer; min-height:24px; }
 .run-timeline-events button:hover,.run-timeline-legend button:hover,.run-timeline-sheet button[data-visit]:hover { color:var(--accent); }
-.run-timeline-info dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; background:var(--panel); padding:10px 16px; border-radius:8px; margin:0; }
+.run-timeline-info dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; background:var(--panel); padding:10px 16px; border-radius:var(--radius); margin:0; }
 .run-timeline-info dt { font-size:12px; color:var(--muted); }
 .run-timeline-info dd { margin:2px 0 0; font-weight:600; }
 .run-timeline-info:not(:has(.run-timeline-events>*)) { display:block; }

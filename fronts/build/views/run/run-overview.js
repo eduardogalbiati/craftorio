@@ -30,15 +30,13 @@ window.RunOverview = (() => {
       if (e.type !== 'step.finished') continue;
       const out = e.output;
       if (out?.kind === 'suite') suite = out;
-      const status = out?.status;
-      const failed = ['fail', 'failed', 'hang'].includes(status);
-      if (failed || status === 'skipped' || status === 'not_run') {
-        outcomes.set(e.step_id + ':' + (e.visit || 1), failed ? 'failed' : 'skipped');
-      }
+      outcomes.set(e.step_id + ':' + (e.visit || 1), e);
     }
     const steps = (view.trail?.steps || []).map(s => {
-      const status = outcomes.get(s.step + ':' + (s.visit || 1));
-      return status && s.status === 'done' ? { ...s, status } : s;
+      const event = outcomes.get(s.step + ':' + (s.visit || 1));
+      if (!event || s.status !== 'done' || RunMetrics.stepType(s) !== 'machine') return s;
+      const result = window.RunChatModel.machineOutcome(event);
+      return result === 'passed' ? s : { ...s, status: result === 'not_run' ? 'skipped' : result };
     });
     return { ...r, groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
   }
