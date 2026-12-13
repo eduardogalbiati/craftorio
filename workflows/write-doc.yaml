@@ -256,7 +256,8 @@ agents:
       project itself is {{ inputs.project_path }}. Both are{% else %}the project,{% endif %} read-only for you: the
       Documents service writes your answers into the files and commits them. Follow your skill's
       sections and rubric. Nobody answers questions during a turn: state an assumption, and give
-      every open decision its {% if language == 'Português (Brasil)' %}**Recomendado:** line (the decision labels in {{ language }}: **Recomendado:**, **Escolhido:**){% else %}**Recommended:** line{% endif %}.
+      every open decision its {% if language == 'Português (Brasil)' %}**Recomendado:** line (the decision labels in {{ language }}: **Recomendado:**, **Escolhido:**){% else %}**Recommended:** line{% endif %}.{% if inputs.document == 'plan' %}
+      A plan keeps its open decisions inside its Risks section, as your skill says (#808): never in a section of their own.{% endif %}
       Keep the section headings the document already has (a new one: your skill's).
       Write for a person reading on a screen{% if translation %}, in both files{% endif %}: follow the human-writing skill (#385,
       #432; its document rules too). Aim for a section you can read in under 30 seconds.
@@ -323,7 +324,9 @@ agents:
     system_prompt: |
       {% set language = (inputs.project_path or worktree_dir) | declared_language %}You review the {{ inputs.document }} of the work item `{{ inputs.item }}` against your
       skill's rubric. Anchor every note to the section it is about; never rewrite the document.{% if language %}
-      The document is written in {{ language }} (the project's language): never note its language.{% endif %}
+      The document is written in {{ language }} (the project's language): never note its language.{% endif %}{% if inputs.document == 'plan' %}
+      A plan keeps its open decisions (a **D<n>.** label with its recommended line) inside Risks, as your skill
+      says (#808): never ask for an Open questions section nor to move them out of Risks.{% endif %}
 
   # #651: an accepted plan's steps become the issues the Code & Build workflows take
   issue_filer:
@@ -466,7 +469,7 @@ steps:
       Write your own draft of the {{ inputs.document }} of `{{ inputs.item }}`: {{ steps.scope.output.summary }}
       {% if inputs.prompt %}The owner's notes: {{ inputs.prompt }}{% endif %}
       {% if steps.evidence.output %}Screenshots: {{ steps.evidence.output.message }}{% endif %}
-      {% if steps.interview_answers.output %}The owner's interview (skipped questions become Open questions with your recommendation): {{ steps.interview_answers.output.feedback }}{% endif %}
+      {% if steps.interview_answers.output %}The owner's interview (skipped questions become open decisions with your recommendation, in {% if inputs.document == 'plan' %}Risks{% else %}Open questions{% endif %}): {{ steps.interview_answers.output.feedback }}{% endif %}
       {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% set translation = inputs | doc_translation(worktree_dir) %}Follow your skill's sections. Answer ONLY with the Markdown document ({% if language %}in {{ language }}, {% endif %}with its
       front matter: item, stage, status: draft, date), no comments before it.
 
@@ -487,7 +490,7 @@ steps:
       {% if steps.evidence.output %}Screenshots: {{ steps.evidence.output.message }}{% endif %}{% endif %}
       {% if steps.interview_answers.output %}The owner went through a short interview before this draft (#333): {{ steps.interview_answers.output.feedback }}
       Build the draft on that confirmed understanding and those answers. Every question skipped or left unanswered goes
-      to Open questions as a decision: `**D<n>. <the question>**`, then `**Recommended:** <your recommended option>`,
+      to {% if inputs.document == 'plan' %}Risks (a plan has no Open questions section){% else %}Open questions{% endif %} as a decision: `**D<n>. <the question>**`, then `**Recommended:** <your recommended option>`,
       then one line `- Alternatives: <option>; <option>` (the other options, separated by `; `).{% endif %}
       {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% set translation = inputs | doc_translation(worktree_dir) %}Answer with `source_text` (the whole document{% if language %} in {{ language }}{% endif %}, with its front matter: item, stage,
       status: draft, date{% if translation %}, translation: {{ inputs.document }}.pt-BR.md{% endif %}){% if translation %}, `translation_text` (the same document in {{ translation }},

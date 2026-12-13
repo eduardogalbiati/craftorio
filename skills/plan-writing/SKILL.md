@@ -19,7 +19,8 @@ issue, never a separate brief. The runs never write `docs/work/`: the post-flow 
   (name them: R1, R2…).
 - Read the code the plan touches: name the files and modules that change, never line numbers.
 - **Never invent facts**: what you do not know is a risk or an assumption, said as such.
-- You run unattended: every open decision gets a `**Recommended:**` line with your answer.
+- You run unattended: every open decision gets a `**Recommended:**` line with your answer, inside
+  `## Risks` (see below): a plan has no Open questions section.
 - A document with a translation: keep the headings in the same order in the source and in the
   translation (the editor aligns them).
 
@@ -41,6 +42,10 @@ The steps in order, each small enough for one issue, with the requirements it se
 What can go wrong (migrations, size caps, security, a contract other code reads), each with its
 mitigation.
 
+**D1. <an open decision>**
+**Recommended:** <answer and why>.
+- Alternatives: <option>; <option>
+
 ## Proof
 How each requirement is shown done: the tests (unit, E2E scenarios), the screenshots, a
 simulated run.
@@ -50,6 +55,11 @@ simulated run.
 |---|---|---|---|---|
 | 1. <step 1 of the order of work> | not started |  |  |  |
 ```
+
+**Open decisions** (#808) live at the end of `## Risks`, one `**D<n>.**` label each with its
+`**Recommended:**` line (in a Portuguese document `**Recomendado:**`) and its alternatives: an
+unknown is a risk until someone decides it. Never add an Open questions section (Perguntas em
+aberto) to a plan; the reviewer never asks to move a decision out of Risks.
 
 The plan always ends with `## Progress`: one row per step of the order of work, in the same order,
 Status `not started`, Run, Commit / PR and Issue empty (Issue gets the `#n` when the step names its
@@ -80,4 +90,5 @@ Final score = simple average of the criteria, one decimal place.
 
 The four sections and the Progress table (one row per step) are present in both languages, the
 front matter is complete, every requirement
-of the spec has a step and a proof, and every open decision has its **Recommended:** line.
+of the spec has a step and a proof, and every open decision has its **Recommended:** line inside
+Risks.

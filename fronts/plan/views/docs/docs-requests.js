@@ -7,9 +7,11 @@
 // - ask(text, attachments): the chat's send; now when the writer is free (a failure gives the text back to the box), else
 //   in o.queue ("Your requests"); a draft no run is writing gets its writer first (wake);
 // - send(o, { text, said, selection, attachments, reviewed }): ONE writer turn of the edit gate with the selection payload,
-//   its answer swapped into both files as one commit (docs:apply-request) → { messages, commit, covered? } |
-//   { ok: false, error }; `said` what the chat shows (a note's text); `reviewed` (an answer of the list: the person chose
-//   it) marks the commit reviewed, so it is no change to confirm;
+//   its answer swapped into both files as one commit (docs:apply-request) → { messages, commit, reply, before, after,
+//   unchanged? } | { ok: false, error }; `said` what the chat shows (a note's text); `reviewed` (an answer of the list:
+//   the person chose it) marks the commit reviewed, so it is no change to confirm; #808 `unchanged`: the writer left
+//   the lines as they were (`reply` its words); `before` / `after` the source markdown around this answer; a selection
+//   with `sections` (source section ids) asks for the whole sections from the first to the last of them;
 // - pump(): what waits, sent in turn: the requests from the end of the document up (one that fails stays with its error and
 //   is tried again on retry), then ctx.next(o)'s jobs. o.sending while it works;
 // - leave(o) / restore(o): the requests waiting are kept while their document is closed, for the same run;
@@ -22,7 +24,7 @@
   /** @type {Record<string, any>} */
   const g = /** @type {Record<string, any>} */ (/** @type {unknown} */ (root));
 
-  /** @typedef {{ ok?: false, error?: string, messages?: any[], commit?: string | null, covered?: boolean }} Sent */
+  /** @typedef {{ ok?: false, error?: string, messages?: any[], commit?: string | null, unchanged?: boolean, reply?: string, before?: string, after?: string }} Sent */
 
   /** @param {string} error @returns {Sent} */
   const refused = (error) => ({ ok: false, error });
@@ -55,6 +57,12 @@
     function payloadOf(o, selection) {
       const { source, translation } = o.data;
       const payload = g.DocModel.selectionPayload({ selection, source, translation });
+      if (selection.sections) { // #808 whole sections, from the first to the last of them (DocsSections.span)
+        const range = g.DocsSections.span(g.DocsSections.split(source.markdown), selection.sections);
+        if (!range) throw new Error(t('docs.read_changed'));
+        const passage = source.markdown.split('\n').slice(range.start - 1, range.end).join('\n');
+        return { ...payload, lines: { start: range.start, end: range.end }, passage, context: { before: '', after: '' } };
+      }
       if (!selection.entire) return payload;
       // Never silently rebase an entire section onto a different heading.
       const shown = translation && selection.file === translation.file ? translation : source;
@@ -62,6 +70,21 @@
       const target = section && g.DocsSections.split(source.markdown)[section.index];
       if (!target || section.text !== selection.text || target.start !== payload.lines.start) throw new Error(t('docs.read_changed'));
       return { ...payload, lines: { start: target.start, end: target.end }, passage: target.text, context: { before: '', after: '' } };
+    }
+
+    // the translation's lines of the payload's: the same whole sections (by index), else the aligned block
+    /** @param {any} o @param {any} selection @param {any} payload */
+    function translationLines(o, selection, payload) {
+      const { source, translation } = o.data;
+      if (!translation) return null;
+      const src = g.DocsSections.split(source.markdown);
+      const trList = g.DocsSections.split(translation.markdown);
+      if (selection.sections) {
+        const range = g.DocsSections.span(src, selection.sections);
+        return range && trList[range.first] && trList[range.last] ? { start: trList[range.first].start, end: trList[range.last].end } : null;
+      }
+      if (selection.entire) return trList[src.findIndex((s) => s.start === payload.lines.start)];
+      return g.DocModel.alignedLines(source.markdown, translation.markdown, payload.lines);
     }
 
     // the writer waits for a request: its edit gate, no turn in flight, nobody reading; not on the read-only original (#332)
@@ -109,6 +132,7 @@
           `Request: ${text}`,
           `Selection (${payload.anchor}, lines ${payload.lines.start}-${payload.lines.end} of ${payload.file}):`,
           JSON.stringify(payload),
+          ...(selection.sections ? ['These lines are whole sections, their headings included: move text between them, or drop a heading, when the request asks it.'] : []), // #808
           `Answer source_text with the lines that replace these lines, ${o.data.translation ? 'translation_text with the same lines in its translation, ' : ''}reply with one sentence.`, // #580: no translation asked when the document has none
         ].join('\n');
         o.messages = [...o.messages, message];
@@ -120,15 +144,18 @@
         const out = turn?.output || {};
         if (selection.help) return explain(o, turn);
         if (typeof out.source_text !== 'string') throw new Error(t('docs.the_writer_gave_no_text'));
-        const tr = selection.entire && o.data.translation ? g.DocsSections.split(o.data.translation.markdown)[g.DocsSections.split(o.data.source.markdown).findIndex((s) => s.start === payload.lines.start)] : o.data.translation ? g.DocModel.alignedLines(o.data.source.markdown, o.data.translation.markdown, payload.lines) : null;
+        const before = o.data.source.markdown;
+        const tr = translationLines(o, selection, payload);
         const done = await api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: payload.lines, text: out.source_text },
           tr && typeof out.translation_text === 'string' ? { lines: { start: tr.start, end: tr.end }, text: out.translation_text } : null, o.runId);
         g.DocsActions?.published?.(done?.publish); // #652 the request published: what arrived, a conflict
         // a failed mark only leaves the change to review, as any other
         if (reviewed && done.commit) await Promise.resolve(api.markDocReviewed(o.runId, done.commit)).catch(() => {});
-        // #569 the lines already said it: nothing changed, the request is covered and the chat says so
-        const covered = !!done.unchanged;
-        const reply = [out.reply || turn.text || '', covered ? t('docs.request_already_covered') : ''].filter(Boolean).join('\n\n');
+        // #569 #808 the writer left the lines as they were: nothing changed, and the chat says so (never "already covered":
+        // whether the text says what was asked is the person's to judge)
+        const unchanged = !!done.unchanged;
+        const said = out.reply || turn.text || '';
+        const reply = [said, unchanged ? t('docs.request_unchanged') : ''].filter(Boolean).join('\n\n');
         o.messages = [...o.messages, { role: 'agent', text: reply, ts: new Date().toISOString() }];
         o.requesting = false;
         if (shown(o)) {
@@ -137,7 +164,10 @@
           showMessages(o);
           await ctx.reload();
         }
-        return { messages: o.messages, commit: done.commit || null, ...(covered ? { covered } : {}) };
+        // the document before and after this answer: a note checks the sections it named (docs-notes.js)
+        // the same rule as the Documents service's commit (DocModel.replaceLines), so the two never differ
+        const after = unchanged ? before : g.DocModel.replaceLines(before, payload.lines, out.source_text);
+        return { messages: o.messages, commit: done.commit || null, reply: said, before, after, ...(unchanged ? { unchanged } : {}) };
       } catch (e) {
         o.messages = o.messages.filter((/** @type {any} */ m) => m !== message);
         showMessages(o);
