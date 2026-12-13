@@ -1188,7 +1188,9 @@ When('I choose {string} on the gate card', async ({ e2e }, name) => {
   // dependency" gate, then "Developer check"), the first card is a new one, so the choice that was
   // clicked is gone when the card's own text changed or its choices are hidden
   const before = await card.innerText();
+  const explicit = await card.locator('.run-advised [data-gate-confirm]').count() > 0;
   await card.getByTestId('run-gate-choice').and(e2e.window.getByRole('button', { name, exact: true })).click();
+  if (explicit) await card.getByTestId('gate-confirm').click();
   // an answer against the gate's recommendation asks once (#213, confirmGateAnswer): its button repeats the choice
   const confirm = e2e.window.getByTestId('confirm-modal').getByRole('button', { name, exact: true });
   await expect(async () => {
