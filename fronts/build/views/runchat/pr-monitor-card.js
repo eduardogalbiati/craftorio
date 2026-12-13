@@ -31,7 +31,7 @@
     const openLabel = t(root.PrCard.kindOf(card.url) === 'MR' ? 'pr_card.open_in_pulls_mr' : 'pr_card.open_in_pulls');
     const open = card.url ? `<button type="button" class="btn sm ghost pr-open-pulls" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}">${esc(openLabel)}</button>` : '';
     const title = root.PrCard.title(card.state, { release: !!card.release });
-    return `<div class="pr-monitor" data-testid="pr-monitor-card"${v.ended && v.title === title ? ' data-final-result' : ''}${item ? ` data-item="${esc(item)}"` : ''}>
+    return `<div class="pr-monitor" data-testid="pr-monitor-card"${item ? ` data-item="${esc(item)}"` : ''}>
       <div class="pr-monitor-head"><b>${esc(title)}</b>${link}${card.overview ? '<span class="ro-refs"></span>' : ''}<span class="pr-monitor-at muted small" data-testid="pr-monitor-read-at">${esc(at)}</span>${open}</div>
       ${body}${card.overview ? '<div class="ro-receipt"></div>' : ''}${error}${actions}${fixHtml(card, { runId })}</div>`;
   }

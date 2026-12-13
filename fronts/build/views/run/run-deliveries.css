@@ -88,15 +88,6 @@
   .rd-tools { grid-template-columns: minmax(0, 1fr); }
   #run-artifact-files .ap-pair { grid-template-columns: minmax(0, 1fr); }
 }
-/* A completed PR already states its result in the verdict. Keep the links together. */
-#view-run:has(#tab-artifacts:not(.hidden)) #run-pr-monitor .pr-monitor[data-final-result] {
-  max-width: none; flex-flow: row wrap; align-items: center; padding: 0; border: 0; background: transparent;
-}
-#view-run:has(#tab-artifacts:not(.hidden)) .pr-monitor[data-final-result] .pr-monitor-head { flex: 1 1 auto; align-items: center; }
-#view-run:has(#tab-artifacts:not(.hidden)) .pr-monitor[data-final-result] .pr-verdict {
-  background: none; border: 0; padding: 0; gap: 8px;
-}
-#view-run:has(#tab-artifacts:not(.hidden)) .pr-monitor[data-final-result] .pr-verdict:not(:has(.pr-verdict-sub)) > :is(.ui-icon, .pr-verdict-text) { display: none; }
 #run-deliveries .rd-heading { color: var(--text); gap: 8px 16px; }
 .rd-heading .rd-merged { color: var(--green); }
 .rd-heading a { color: var(--accent); }
