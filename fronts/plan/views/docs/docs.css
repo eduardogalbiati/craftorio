@@ -999,7 +999,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-review-toolbar .btn { font-size: 18px; min-width: 32px; }
 .docs-review-document { white-space: pre-wrap; line-height: 1.7; }
 .docs-review-document mark { background: color-mix(in srgb,var(--accent) 18%,transparent); color: inherit; border-bottom: 1px solid var(--accent); }
-.docs-review-document blockquote { margin: 16px 0; padding-inline: 12px; border-left: 2px solid var(--border); color: var(--muted); }
+.docs-review-document blockquote { margin: 16px 0; padding: 12px; border-radius: var(--radius); background: var(--panel); color: var(--muted); }
 .docs-review-tabs { display: inline-flex; background: var(--panel); padding: 3px; border-radius: var(--radius); margin-bottom: 16px; }
 .docs-review-tabs button { color: var(--muted); border: 0; background: transparent; padding: 6px 10px; font: inherit; font-size: 13px; border-radius: var(--radius); cursor: pointer; }
 .docs-review-tabs button[aria-pressed=true] { color: var(--text); background: var(--panel-2); font-weight: 600; }
@@ -1008,7 +1008,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom
 .docs-review-version b { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .docs-review-version + .docs-review-version { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 18px; }
 .docs-review-bubble { position: sticky; top: 8px; margin-top: 44px; border-radius: 14px; padding: 18px; background: var(--panel); border: 1px solid var(--border); font-size: 14px; }
-.docs-review-bubble::before { content: ""; position: absolute; left: -8px; top: 30px; width: 14px; height: 14px; transform: rotate(-45deg); background: var(--panel); border-left: 1px solid var(--border); border-top: 1px solid var(--border); }
+.docs-review-bubble::before { content: ""; position: absolute; left: -8px; top: 30px; width: 14px; height: 14px; transform: rotate(-45deg); background: var(--panel); border: 1px solid var(--border); clip-path: polygon(0 0, 100% 0, 0 100%); }
 .docs-review-bubble .docs-writer-face { width: 30px; height: 30px; margin: 0; }
 .docs-review-bubble p { margin: 10px 0 18px; }
 .docs-review-bubble label { justify-content: space-between; margin-bottom: 8px; font-weight: 600; font-size: 13px; }
