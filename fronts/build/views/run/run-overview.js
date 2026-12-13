@@ -1,0 +1,124 @@
+// @ts-check
+// Coordinate the selected run's overview with the existing steps, sessions and artifacts.
+window.RunOverview = (() => {
+  const icon = (name) => Icons.icon(name);
+  const link = (action, label) => `<button type="button" class="ro-link" data-overview="${action}">${label}${icon('chevron-right')}</button>`;
+  const clock = (ms) => Number.isFinite(ms) ? timeOf(ms) : '—';
+
+  function openSteps(step) {
+    const all = $('#run-progress-row .run-st-all');
+    if (!all) return;
+    if (all.getAttribute('aria-expanded') !== 'true') all.click();
+    const card = step && Array.from($('#steps').querySelectorAll('li[data-step]')).find(el => el.getAttribute('data-step') === step);
+    const group = card?.closest('details');
+    if (group) group.open = true;
+    if (card) card.tabIndex = -1;
+    const target = card || all;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+  }
+
+  // The shared trail describes visits. Only the matching finish event can tell us
+  // a test was skipped or give us the test counts for that particular attempt.
+  function snapshot(view) {
+    const r = view.run;
+    const outcomes = new Map();
+    let commit = r.mergedCommit;
+    let suite = null;
+    for (const e of view.events || []) {
+      if (e.type === 'worktree.merged' && e.commit) commit = e.commit;
+      if (e.type !== 'step.finished') continue;
+      const out = e.output;
+      if (out?.kind === 'suite') suite = out;
+      const status = out?.status;
+      if (status === 'skipped' || status === 'not_run' || status === 'failed') {
+        outcomes.set(e.step_id + ':' + (e.visit || 1), status === 'failed' ? 'failed' : 'skipped');
+      }
+    }
+    const steps = (view.trail?.steps || []).map(s => {
+      const status = outcomes.get(s.step + ':' + (s.visit || 1));
+      return status && s.status === 'done' ? { ...s, status } : s;
+    });
+    return { ...r, mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
+  }
+
+  function quality(run) {
+    const suite = run.suite;
+    if (!suite || suite.status === 'skipped' || suite.status === 'not_run') return '';
+    const counts = [];
+    if (Number.isInteger(suite.passed)) counts.push(t('runchat.orch_passed_count', { count: suite.passed }));
+    if (Number.isInteger(suite.failed)) counts.push(t('runchat.orch_failed_count', { count: suite.failed }));
+    return counts.length ? `<p class="ro-quality"><b>${t('run.overview_quality')}</b> · ${counts.join(' · ')}</p>` : '';
+  }
+
+  function recent(run) {
+    const rows = run.steps.slice(-4).reverse().map((s, i) => {
+      const name = agentLabel(s.step, run.stepNames);
+      const label = s.visit > 1 ? t('run.timeline_visit', { name, number: s.visit }) : name;
+      const glyph = { done: 'circle-check', failed: 'circle-alert', waiting: 'user' }[s.status] || 'clock';
+      return `<li><time>${clock(Date.parse(s.ts) + (s.durationMs || 0))}</time>
+        <button type="button" data-overview="${run.steps.length - 1 - i}" class="ro-item text-prose">
+        ${icon(glyph)}${esc(label)}<small>${s.status === 'skipped' ? t('runchat.orch_skipped') : esc(StatusPill.statusLabel(s.status === 'done' ? 'success' : s.status))}</small></button></li>`;
+    });
+    if (run.status === 'success') rows.unshift(`<li><time>${clock(run.finishedAt)}</time><span>${icon('circle-check')}${t('run.timeline_complete')}</span></li>`);
+    return `<section class="ro-recent"><header><h3>${t('run.overview_recent')}</h3>${run.steps.length ? link('steps', t('run.overview_steps')) : ''}</header>
+      ${rows.length ? `<ol>${rows.join('')}</ol>` : `<p class="small muted">${t('run.no_step_has_run_yet')}</p>`}${quality(run)}</section>`;
+  }
+
+  function info(run) {
+    const longest = run.steps.reduce((best, s) => s.durationMs > (best?.durationMs || 0) ? s : best, null);
+    const when = run.startedAt ? dateOf(run.startedAt) : '';
+    const step = longest ? `<p>${t('run.timeline_longest')} · ${esc(agentLabel(longest.step, run.stepNames))} · ${fmtDur(longest.durationMs)}</p>` : '';
+    return `<details class="ro-info"><summary>${t('run.overview_info')}</summary>${step}
+      <p class="text-prose">${esc([run.workflow, when, run.id].filter(Boolean).join(' · '))}</p></details>`;
+  }
+
+  function render(view) {
+    const box = $('#run-overview');
+    const r = view?.run;
+    if (!box || !r || r.status === 'loading') {
+      if (box) { box.replaceChildren(); box._run = null; }
+      return;
+    }
+    const run = snapshot(view);
+    const openStep = (index) => openSteps(run.steps[index]?.step);
+    if (box._run !== run.id) {
+      box._run = run.id;
+      box.innerHTML = '<div class="ro-result"></div><div class="ro-stats"></div><div class="ro-time"></div><div class="ro-grid"><div></div><div></div></div><div class="ro-more"></div>';
+      $('#run-layout').scrollTop = 0;
+    }
+    // Replace only changed blocks. New session events should not close run details or move keyboard focus.
+    function update(selector, html) {
+      const el = box.querySelector(selector);
+      if (el._html === html) return false;
+      const active = document.activeElement;
+      const buttons = Array.from(el.querySelectorAll('button, summary'));
+      const index = buttons.indexOf(active);
+      const expanded = el.querySelector('details')?.open;
+      el.innerHTML = el._html = html;
+      if (expanded && el.querySelector('details')) el.querySelector('details').open = true;
+      if (index !== -1) el.querySelectorAll('button, summary')[index]?.focus({ preventScroll: true });
+      return true;
+    }
+    const merged = run.mergedCommit ? t('run.overview_commit', { sha: String(run.mergedCommit).slice(0, 9) }) : '';
+    update('.ro-result', run.status === 'success' ? `<strong>${icon('circle-check')}${esc(merged || t('run.timeline_complete'))}</strong>${link('artifacts', t('run.overview_deliveries'))}` : '');
+    update('.ro-stats', RunMetrics.summary(run));
+    if (update('.ro-time', RunTimeline.render(run))) RunTimeline.bind(box, run, { openStep });
+    update('.ro-grid > div:first-child', recent(run));
+    update('.ro-grid > div:last-child', RunMetrics.agents(run));
+    update('.ro-more', info(run));
+    const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
+    RunMetrics.bind(box, run, { openSteps: () => openSteps(), openActivity: () => go('detail') });
+    box.onclick = (event) => {
+      const action = event.target.closest('[data-overview]')?.dataset.overview;
+      if (action === 'artifacts') go(action);
+      else if (action === 'steps') openSteps();
+      else if (action != null) openStep(Number(action));
+    };
+  }
+  function tick(run) {
+    const duration = document.querySelector('[data-testid="run-overview-duration"]');
+    if (duration && run.startedAt && !run.finishedAt) duration.textContent = RunMetrics.duration(Math.max(0, Date.now() - run.startedAt));
+  }
+  return { render, tick };
+})();

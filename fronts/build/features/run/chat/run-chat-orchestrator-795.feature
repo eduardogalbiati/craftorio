@@ -53,5 +53,5 @@ Feature: The run's Chat shows the orchestrator working
     When I start a simulated Feature run with the task "Add a /health endpoint" whose "Run suite (Unit)" fails once, then meets a known flaky test
     And I switch the run to its chat
     Then once it ends, the orchestrator's message for "Run suite (Unit)" shows that it failed with 1 failing test
-    When I open the run's "Summary" tab
+    When I open the run's "Overview" tab
     Then the run went on past the flaky test "test/simulated-flaky.test.js", saying it "passed alone", "4th time this week"

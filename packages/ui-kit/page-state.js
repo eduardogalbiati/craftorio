@@ -27,7 +27,7 @@ const state = {
   // run id → { title, customTitle, pr } (#84): what every list shows of a run, so they agree; from
   // runs:list, runs:active, the project's runs and 'run:meta' (PR state changes, a title set)
   runMeta: new Map(),
-  tab: 'artifacts', // the Run screen's details tab: a run opens on its Artifacts (#410)
+  tab: 'summary', // the Run screen's details tab: a run opens on its Overview
   workflowsTab: 'runs', // 'definitions' | 'runs' | 'builder' | 'pipelines' (the Workflows screen's tabs, each a menu entry)
   pendingProject: null, // project to preselect in the panel on open
   mainKey: null,      // the Start drawer's main free-text input (usually `task`), never remembered

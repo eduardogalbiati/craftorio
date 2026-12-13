@@ -44,6 +44,8 @@ var RoadmapSummary;
 var RunProgress;
 /** @type {typeof import('../shared/security-review')} */
 var SecurityReview;
+/** @type {typeof import('../shared/session-cost')} */
+var SessionCost;
 /** @type {typeof import('../shared/setup-model')} */
 var SetupModel;
 /** @type {typeof import('../shared/i18n').t} */
@@ -160,6 +162,9 @@ var api;
 /** @type {PageObject} */ var RoadmapPrCard;
 /** @type {PageObject} */ var RoadmapTestStage;
 /** @type {PageObject} */ var Robots;
+/** @type {PageObject} */ var RunMetrics;
+/** @type {PageObject} */ var RunOverview;
+/** @type {PageObject} */ var RunTimeline;
 /** @type {PageObject} */ var Select;
 /** @type {PageObject} */ var SessionsView;
 /** @type {PageObject} */ var StatusPill;

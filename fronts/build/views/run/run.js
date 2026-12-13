@@ -143,7 +143,7 @@ function runArtifactsPanel() {
 
 // What render() draws while the Run screen shows.
 function renderRunScreen() {
-  if ($('#view-run').querySelector('.tab[data-tab].active')?.dataset.tab !== state.tab) switchTab(state.tab); // another run opens on Artifacts (#410)
+  if ($('#view-run').querySelector('.tab[data-tab].active')?.dataset.tab !== state.tab) switchTab(state.tab); // select the default tab when the run changes
   renderRunTabRow();
   renderRunBanner();
   renderPauseBanner();
@@ -152,6 +152,7 @@ function renderRunScreen() {
   window.PrMonitorCard?.renderRun(selectedView()); // #809: the PR monitor's card, while the run waits for its merge
   renderRunSummary();
   renderSteps();
+  if (state.tab === 'summary') window.RunOverview?.render(selectedView());
   renderSessions();
   // the tab's count follows the selected run even while another tab shows
   runArtifactsPanel()?.setRun(state.runId);
@@ -921,8 +922,8 @@ registerView({
         <div class="run-tab-row" data-testid="run-tab-row">
           <!-- #407: the one tab row; Chat opens the run chat (runchat.js), 3D its overlay (run3d.js) -->
           <div class="tabs" role="tablist" aria-label="${t('run.run_view')}">
-            <button id="run-tab-summary" class="tab" type="button" role="tab" aria-selected="false" data-tab="summary" aria-controls="run-panel-summary">${t('run.summary')}</button>
-            <button class="tab active" id="run-tab-artifacts" type="button" role="tab" aria-selected="true" data-tab="artifacts" aria-controls="tab-artifacts" data-testid="run-tab-artifacts" title="${t('run.the_files_this_run_produced')}">${t('run.artifacts')} <span id="tab-artifacts-count" class="tab-count hidden"></span></button>
+            <button id="run-tab-summary" class="tab active" type="button" role="tab" aria-selected="true" data-tab="summary" aria-controls="run-panel-summary">${t('run.summary')}</button>
+            <button class="tab" id="run-tab-artifacts" type="button" role="tab" aria-selected="false" data-tab="artifacts" aria-controls="tab-artifacts" data-testid="run-tab-artifacts" title="${t('run.the_files_this_run_produced')}">${t('run.artifacts')} <span id="tab-artifacts-count" class="tab-count hidden"></span></button>
             <button id="run-tab-detail" class="tab" type="button" role="tab" aria-selected="false" data-tab="detail" aria-controls="tab-detail">${t('run.sessions')}</button>
             <button id="run-tab-events" class="tab" type="button" role="tab" aria-selected="false" data-tab="events" aria-controls="tab-events">${t('run.events')}</button>
             <button id="run-mode-chat" class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-runchat" title="${t('run.follow_this_run_as_a_chat')}">${t('run.chat')}</button>
@@ -946,8 +947,9 @@ registerView({
         <div id="run-chain" class="chain-banner hidden" aria-live="polite" data-testid="run-chain-banner"></div>
         <div id="run-gates" class="run-gates hidden" aria-live="polite"></div>
         <div id="run-pr-monitor" class="run-pr-monitor hidden" aria-live="polite"></div>
-        <div id="run-layout" class="run-layout">
+        <div id="run-layout" class="run-layout run-layout-summary">
           <aside id="run-panel-summary" class="panel config" role="tabpanel" aria-labelledby="run-tab-summary" data-testid="run-side-column">
+            <div class="run-overview" data-testid="run-overview" id="run-overview"></div>
             <section>
               <h2>${t('run.workflow')}</h2>
               <div id="run-summary" class="run-summary"><p class="muted small">${t('run.no_workflow_started')}</p></div>
@@ -970,7 +972,7 @@ registerView({
               <p class="empty muted">${t('run.select_a_session_to_see_prompts')}</p>
             </div>
             ${runEventsMarkup()}
-            <div id="tab-artifacts" class="tab-body" role="tabpanel" aria-labelledby="run-tab-artifacts"></div>
+            <div id="tab-artifacts" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-artifacts"></div>
           </section>
         </div>
         <div id="run-panel-3d" class="hidden" role="tabpanel" aria-labelledby="run-mode-3d"></div>

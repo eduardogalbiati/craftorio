@@ -27,10 +27,10 @@ const CATEGORIES = {
 };
 
 // Makes a run the selected one and, with `open`, opens it in the remembered run view (showRun).
-// Another run opens on its Artifacts tab (#410; renderRunScreen syncs the tabs to state.tab).
+// Another run opens on its Overview tab (#410; renderRunScreen syncs the tabs to state.tab).
 function selectRun(runId, { open = true } = {}) {
   if (!state.runs.has(runId)) return;
-  if (runId !== state.runId) state.tab = 'artifacts';
+  if (runId !== state.runId) state.tab = 'summary';
   state.runId = runId;
   if (open) showRun(runId);
   scheduleRender();
@@ -48,7 +48,7 @@ function setRunView(view) {
 // not be here yet.
 function showRun(runId, { workflow, running } = {}) {
   const v = state.runs.get(runId);
-  if (v && runId !== state.runId) state.tab = 'artifacts';
+  if (v && runId !== state.runId) state.tab = 'summary';
   if (v) state.runId = runId;
   const live = running ?? isRunLive(runId);
   if (state.runView === 'chat' && window.openRunChat) {
@@ -72,7 +72,7 @@ async function openPastRun(runId) {
     v.run = { id: runId, status: 'loading', startedAt: Date.now(), workflow: null, inputs: {} };
     state.runs.set(runId, v);
   }
-  if (runId !== state.runId) state.tab = 'artifacts';
+  if (runId !== state.runId) state.tab = 'summary';
   state.runId = runId;
   showView('run');
   await hydrateRun(runId);
@@ -786,7 +786,10 @@ function render() {
 
 function renderTicking() {
   if (liveRuns().length) renderHeader();
-  if (state.run?.status === 'running' && state.view === 'run') window.renderSessions?.();
+  if (state.run?.status === 'running' && state.view === 'run') {
+    window.renderSessions?.();
+    if (state.tab === 'summary') window.RunOverview?.tick(state.run);
+  }
 }
 
 function totals(sessions = state.sessions) {

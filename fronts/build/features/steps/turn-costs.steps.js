@@ -172,7 +172,7 @@ const PLACES = {
   Usage: (page, runId) => page.locator(`[data-testid="usage-run"][data-run="${runId}"]`).filter({ visible: true }).getByTestId('usage-run-cost'),
 };
 async function place(e2e, name) {
-  if (name === 'the Run screen') await openRunPanel(e2e.window, 'Summary');
+  if (name === 'the Run screen') await openRunPanel(e2e.window, 'Overview');
   if (!PLACES[name]) throw new Error(`no cost place "${name}" (known: ${Object.keys(PLACES).join(', ')})`);
   return PLACES[name](e2e.window, seeded(e2e).runId).first();
 }
@@ -304,11 +304,33 @@ When('I choose to show costs in {string}', async ({ e2e }, unit) => {
   await expect(radio).toBeChecked();
 });
 
+async function checkOverviewTokens(e2e) {
+  const turns = seeded(e2e).turns;
+  function total(...fields) {
+    let count = 0;
+    for (const { session } of turns) {
+      for (const field of fields) count += session?.tokens[field] || 0;
+    }
+    return count.toLocaleString('en-US');
+  }
+  const overview = e2e.window.getByTestId('run-overview');
+  await expect(overview.getByTestId('run-overview-tokens')).toHaveText(total('input', 'output'), { timeout: LOAD_TIMEOUT });
+  const toggle = overview.getByTestId('run-overview-token-details');
+  await toggle.click();
+  const cache = overview.getByTestId('run-overview-cache');
+  await expect(cache).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(cache.getByTestId('run-overview-cache-read')).toHaveText(total('cache_read'));
+  await expect(cache.getByTestId('run-overview-cache-write')).toHaveText(total('cache_write'));
+  await toggle.click();
+  await expect(cache).toBeHidden();
+}
+
 const orchestratorCard = (page) => page.locator('[data-testid="run-session-card"][data-agent="orchestrator"]').filter({ visible: true }).first();
 const costDetail = (page) => page.getByTestId('run-cost-detail').filter({ visible: true }).first();
 
 When('I open the run\'s cost detail on the Run screen', async ({ e2e }) => {
-  await openRunPanel(e2e.window, 'Summary');
+  await openRunPanel(e2e.window, 'Overview');
+  await checkOverviewTokens(e2e);
   const card = orchestratorCard(e2e.window);
   await expect(card.getByTestId('run-total-cost')).toBeVisible({ timeout: LOAD_TIMEOUT });
   const toggle = card.getByTestId('run-cost-detail-toggle');

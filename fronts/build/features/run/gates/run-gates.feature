@@ -119,7 +119,7 @@ Feature: Runs and gates
     When I open "Runs" in the sidebar
     And I search the runs for "sui00304"
     And I view the run "sui00304" from the list
-    And I open the run's "Summary" tab
+    And I open the run's "Overview" tab
     Then the "Suite" step card shows that the affected tests ran
     And the "Suite" step card explains the selection with "imports packages/engine/domains/roadmap/roadmap.js"
     And the "Suite" step card links the log of the whole suite's run

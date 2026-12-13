@@ -6,7 +6,7 @@
 // The renderer's contract:
 // - data-testid="run-tab-row": the Run screen's first row, the same on every tab and in the run chat
 //   (above the fail, pause, chain and gate banners). It holds the one tablist named "Run view" (#407: role=tab
-//   "Summary", "Artifacts", "Sessions", "Events", "Chat", "3D", aria-selected, each aria-controls naming its
+//   "Overview", "Artifacts", "Sessions", "Events", "Chat", "3D", aria-selected, each aria-controls naming its
 //   role=tabpanel; the 3D tab keeps data-testid="run-3d"), the breadcrumb (data-testid="run-breadcrumb",
 //   "Runs › <run>", its "Runs" opens Workflows › Runs), the run's actions
 //   on the right (Ask the supervisor, Watch, Review changes, Open in Analytics, "+ When it finishes…"
@@ -31,7 +31,7 @@ const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true 
 const runTabRow = (page) => visibleTestId(page, 'run-tab-row');
 const runTabs = (page) => page.getByRole('tablist', { name: 'Run view', exact: true }).filter({ visible: true }).first();
 const runTab = (page, name) => runTabs(page).getByRole('tab', { name: new RegExp(`^${escapeRe(name)}\\b`) });
-// The default Artifacts panel no longer keeps Summary or Sessions open beside it.
+// The run opens on Overview. Each panel is reachable from the same tab row.
 async function openRunPanel(page, name) {
   const tab = runTabRow(page).getByRole('tab', { name, exact: true });
   await expect(tab).toBeVisible({ timeout: LOAD_TIMEOUT });

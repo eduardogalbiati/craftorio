@@ -1,0 +1,24 @@
+/* Overview shares the run screen scroll area with the supporting workflow and session details. */
+.run-overview { display:grid; gap:16px; margin-bottom:16px; min-width:0; }
+.run-overview:empty, .ro-result:empty { display:none; }
+.run-overview section { margin:0; }
+.run-overview > *, .ro-grid > * { min-width:0; }
+.ro-result, .ro-recent header { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.ro-result strong, .ro-link, .ro-recent li > span, .ro-item { display:flex; align-items:center; gap:8px; }
+.ro-result strong { color:var(--green); }
+.ro-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.ro-grid section, .ro-info { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; box-sizing:border-box; height:100%; }
+.ro-recent h3 { margin:0; font-size:14px; }
+.ro-link, .ro-item { border:0; background:none; padding:4px 0; color:var(--accent); font:inherit; font-size:13px; text-align:left; cursor:pointer; }
+.ro-link:hover, .ro-item:hover { text-decoration:underline; color:var(--accent); }
+.ro-recent ol { list-style:none; padding:0; margin:12px 0 0; }
+.ro-recent li { display:grid; grid-template-columns:auto minmax(0,1fr); gap:14px; align-items:center; font-size:13px; padding:6px 0; }
+.ro-recent time, .ro-item small { color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px; }
+.ro-item { color:inherit; min-width:0; overflow-wrap:anywhere; }
+.ro-item small { margin-left:auto; }
+.ro-recent svg, .ro-result svg { width:16px; height:16px; flex-shrink:0; }
+.ro-info summary { font-size:14px; font-weight:600; cursor:pointer; }
+.ro-info p { font-size:13px; color:var(--muted); margin:12px 0 0; }
+@container run-view (max-width: 850px) { .ro-grid { grid-template-columns:minmax(0,1fr); } }
+
+.ro-quality { font-size:12px; color:var(--muted); border-top:1px solid var(--border); padding-top:10px; margin:10px 0 0; }

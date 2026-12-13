@@ -5,18 +5,18 @@ Feature: The Run screen's tabs
   The same tabs lead the Chat header. Returning to Artifacts restores the details header.
 
   # Slow simulated turns (#368) keep the run live (status running) while the row is read.
-  # #407: one tab row (Summary · Artifacts · Sessions · Events · Chat · 3D, a single tablist whose tabs
-  # each control their tabpanel) replaces Chat | Details | 3D and Details' side tabs; a run still opens
-  # on Artifacts. The Run header's breadcrumb "Runs › feature · #1 …" leads back to the Runs list
+  # #407: one tab row (Overview · Artifacts · Sessions · Events · Chat · 3D, a single tablist whose tabs
+  # each control their tabpanel) replaces Chat | Details | 3D and Details' side tabs; a run opens
+  # on Overview. The Run header's breadcrumb "Runs › feature · #1 …" leads back to the Runs list
   # (Workflows › Runs); Events is a table with type chips, a search and "showing N of M", each row
   # with "View JSON". The Start panel's default workflow is feature (features/support/workflows.js).
   @issue-407
-  Scenario: A live run opens on Artifacts with the run's actions above the tabs
+  Scenario: A live run opens on Overview with the run's actions above the tabs
     Given the app is open with slow simulated turns
     When I start a simulated run with the task "Add a /health endpoint"
     And an agent's turn of the run is under way
-    Then the Run screen has one tab row "Summary · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
-    And the "Artifacts" tab of the run is selected
+    Then the Run screen has one tab row "Overview · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
+    And the "Overview" tab of the run is selected
     And the run's actions menu offers "Ask the supervisor", "Watch" and "Open in Analytics"
     And the run's header offers "+ When it finishes…"
     And the Run screen shows no "Chain" banner
@@ -33,10 +33,10 @@ Feature: The Run screen's tabs
     Then the run is running
     When I open the run's "Chat" tab
     Then the "Chat" tab of the run is selected
-    And the Run screen has one tab row "Summary · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
     When I open the run's "Artifacts" tab
     Then the "Artifacts" tab of the run is selected
-    And the Run screen has one tab row "Summary · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
 
   # Without WebGL or the 3D bundle the 3D tab is disabled and says why: the step accepts that instead
   @issue-407
@@ -48,4 +48,4 @@ Feature: The Run screen's tabs
     And I open the run's 3D tab, or it says why it is unavailable
     And I close the run's 3D view if it opened
     Then the "Chat" tab of the run is selected
-    And the Run screen has one tab row "Summary · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel
+    And the Run screen has one tab row "Overview · Artifacts · Sessions · Events · Chat · 3D", each tab controlling its panel

@@ -34,6 +34,11 @@ async function expectHeaderOrder(page) {
 Then('the {string} tab of the run is selected', async ({ e2e }, name) => {
   const page = e2e.window;
   await expect(runTab(page, name)).toHaveAttribute('aria-selected', 'true', { timeout: LOAD_TIMEOUT });
+  if (name === 'Overview') {
+    const overview = page.getByTestId('run-overview');
+    await expect(overview).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(overview.getByTestId('run-overview-timeline')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  }
   for (const tab of await runTabs(page).getByRole('tab').all()) {
     const text = (await tab.innerText()).trim();
     if (!text.startsWith(name)) await expect(tab, `the "${text}" tab`).not.toHaveAttribute('aria-selected', 'true');

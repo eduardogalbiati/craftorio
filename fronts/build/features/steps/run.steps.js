@@ -181,7 +181,7 @@ Then('the gate card looks like the baseline {string}', async ({ e2e }, name) => 
 // (data-testid run-inputs-more), opened here when the pill is not among the three
 Then('the run shows the pill {string}', async ({ e2e }, text) => {
   const page = e2e.window;
-  await openRunPanel(page, 'Summary');
+  await openRunPanel(page, 'Overview');
   const pill = page.getByTestId('input-pill').filter({ hasText: text }).filter({ visible: true }).first();
   const more = page.getByTestId('run-inputs-more').filter({ visible: true }).first();
   await expect(pill.or(more).first()).toBeVisible({ timeout: 30000 });
@@ -245,7 +245,7 @@ When('I open the run from Analytics', async ({ e2e }) => {
 // #412: no cost KPI in the header any more: the Run screen marks the estimated part on the cost of
 // the session it belongs to (data-testid session-cost, the same "estimated" badge)
 Then('the run\'s total cost is marked as estimated', async ({ e2e }) => {
-  await openRunPanel(e2e.window, 'Summary');
+  await openRunPanel(e2e.window, 'Overview');
   const costs = e2e.window.getByTestId('session-cost').filter({ visible: true });
   await expect(costs.filter({ hasText: /estimated/i }).first()).toBeVisible({ timeout: 30000 });
 });
@@ -817,7 +817,7 @@ Given('the demo project has a finished AI Development run {string} that reached 
 });
 
 Then('the run shows a {string} pill', async ({ e2e }, text) => {
-  await openRunPanel(e2e.window, 'Summary');
+  await openRunPanel(e2e.window, 'Overview');
   const pill = visibleTestId(e2e.window, 'run-tested-pill');
   await expect(pill).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(pill).toContainText(text);
@@ -826,7 +826,7 @@ Then('the run shows a {string} pill', async ({ e2e }, text) => {
 // checked once the Run screen has drawn the run's suite card (the run is loaded)
 Then('the run shows no {string} pill', async ({ e2e }, text) => {
   const page = e2e.window;
-  await openRunPanel(page, 'Summary');
+  await openRunPanel(page, 'Overview');
   await expect(page.getByTestId('run-suite-card').filter({ visible: true }).first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(page.getByTestId('run-tested-pill').filter({ visible: true })).toHaveCount(0);
   await expect(page.getByText(text, { exact: true }).filter({ visible: true })).toHaveCount(0);

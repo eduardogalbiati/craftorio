@@ -15,8 +15,8 @@
 //   chain banner shows. With a chain, the banner (Edit / Cancel chain) shows after the row.
 // - #412: a live run of this window has only "Stop" buttons in that row;
 //   a past / finished run has neither.
-// - The details panel's tabs read Artifacts | Session | Events, and a run opens on Artifacts
-//   (app.js state.tab defaults to 'artifacts').
+// - The details panel's tabs read Artifacts | Session | Events, and a run opens on Overview
+//   (app.js state.tab defaults to 'summary').
 // - The run chat's header has the same tablist (Chat selected).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -100,11 +100,11 @@ function workflowPanel(html) {
 
 // ---- the tab row --------------------------------------------------------------------------------
 
-// #407: one tab row, Summary · Artifacts · Sessions · Events · Chat · 3D, Artifacts selected
-const RUN_TABS_407 = ['Summary', 'Artifacts', 'Sessions', 'Events', 'Chat', '3D'];
+// #407: one tab row, Overview · Artifacts · Sessions · Events · Chat · 3D, Overview selected
+const RUN_TABS_407 = ['Overview', 'Artifacts', 'Sessions', 'Events', 'Chat', '3D'];
 const tabName = (e) => H.visibleText(e.inner).trim().split(/\s+/)[0]; // a count may follow the name
 
-test('#410 #407 Run screen: Summary, Artifacts, Sessions, Events, Chat and 3D are tabs of a role="tablist" (.tabs), Artifacts selected', () => {
+test('#410 #407 Run screen: Overview, Artifacts, Sessions, Events, Chat and 3D are tabs of a role="tablist" (.tabs), Overview selected', () => {
   const app = loadApp();
   const markup = app.defs.get('run').markup;
   const list = tablist(markup);
@@ -113,7 +113,7 @@ test('#410 #407 Run screen: Summary, Artifacts, Sessions, Events, Chat and 3D ar
   const tabs = H.findAll(list.outer, (e) => e.attrs.role === 'tab');
   assert.deepEqual(tabs.map(tabName), RUN_TABS_407);
   assert.deepEqual(tabs.map((e) => cls(e).includes('tab')), RUN_TABS_407.map(() => true), 'each tab has the .tab class');
-  assert.deepEqual(tabs.map((e) => e.attrs['aria-selected'] || 'false'), ['false', 'true', 'false', 'false', 'false', 'false']);
+  assert.deepEqual(tabs.map((e) => e.attrs['aria-selected'] || 'false'), ['true', 'false', 'false', 'false', 'false', 'false']);
   assert.equal(list.attrs['aria-label'], 'Run view');
   assert.equal(tabs[5].attrs['data-testid'], 'run-3d', 'the 3D tab keeps its test id');
 });
@@ -133,7 +133,7 @@ test('#410 Run screen: the tab row is its first row, above the fail, pause and c
   }
 });
 
-test('#410 #407 run chat: its header shows the same tablist (Summary … 3D), Chat selected', () => {
+test('#410 #407 run chat: its header shows the same tablist (Overview … 3D), Chat selected', () => {
   const app = loadApp();
   const markup = app.defs.get('runchat').markup;
   const list = H.findEl(markup, (e) => e.attrs.role === 'tablist');
@@ -237,23 +237,23 @@ test('#410 a live run with a chain set: no "+ When it finishes…" on the tab ro
   assert.equal(hasIn(tabRow(html).outer, (e) => e.attrs['data-chain'] === 'edit'), false);
 });
 
-// ---- a run opens on Artifacts -------------------------------------------------------------------
+// ---- a run opens on Overview -------------------------------------------------------------------
 // #407 replaced the details panel's own tabs (Artifacts | Session | Events) by the one tab row; that a
-// run opens on Artifacts (selected tab, its tabpanel shown) is checked in renderer-run-tabs-events-407.
+// run opens on Overview (selected tab, its tabpanel shown) is checked in renderer-run-tabs-events-407.
 
-test('#410 a run opens on Artifacts: state.tab defaults to \'artifacts\'', () => {
+test('#410 a run opens on Overview: state.tab defaults to \'summary\'', () => {
   const app = loadApp();
-  assert.equal(app.state().tab, 'artifacts');
+  assert.equal(app.state().tab, 'summary');
 });
 
-test('#410 switching to another run opens it on Artifacts; selecting the same run keeps the tab', async () => {
+test('#410 switching to another run opens it on Overview; selecting the same run keeps the tab', async () => {
   const { app } = await runScreen({ status: 'running' });
   app.run("(() => { const v = newRunView(); v.run = { id: 'r2', status: 'success', startedAt: Date.now() - 60000, finishedAt: Date.now(), workflow: 'software-development', file: 'software-development.yaml', inputs: {} }; state.runs.set('r2', v); })()");
   app.run("state.tab = 'detail'");
   app.run("selectRun('r1', { open: false })");
   assert.equal(app.state().tab, 'detail', 'the same run keeps the Session tab');
   app.run("selectRun('r2', { open: false })");
-  assert.equal(app.state().tab, 'artifacts', 'another run opens on Artifacts');
+  assert.equal(app.state().tab, 'summary', 'another run opens on Overview');
   await app.settle();
 });
 

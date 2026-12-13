@@ -159,7 +159,7 @@
 .run-layout-summary > .panel { overflow: visible; min-height: auto; }
 #run-panel-summary { background: var(--bg); padding: 14px 16px 0; border: none; }
 #run-panel-summary > section { margin: 0; }
-#run-panel-summary:has(#run-summary:empty) { display: none; }
+#run-panel-summary:has(#run-summary:empty):has(#run-overview:empty) { display: none; }
 .run-layout-summary .sessions:has(.session-card) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
 /* #407: the breadcrumb back to the Runs list leads the title */
 /* the title in the nav ends in "…" but keeps a useful width (about 9 characters after "Runs ›") */

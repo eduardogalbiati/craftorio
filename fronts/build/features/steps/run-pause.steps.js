@@ -22,12 +22,12 @@ When("an agent's turn of the run is under way", async ({ e2e }) => {
   const page = e2e.window;
   await expect(runScreenStatus(page)).toHaveAttribute('data-status', 'running', { timeout: LOAD_TIMEOUT });
   // Check the default before navigating, so a wrong initial tab cannot be hidden by our return.
-  await expect(runTab(page, 'Artifacts')).toHaveAttribute('aria-selected', 'true');
+  await expect(runTab(page, 'Overview')).toHaveAttribute('aria-selected', 'true');
   await openRunPanel(page, 'Sessions');
   const card = workingCard(page).first();
   await expect(card).toBeVisible({ timeout: TURN_TIMEOUT });
   e2e.workingAgent = await card.getAttribute('data-agent');
-  await runTab(page, 'Artifacts').click();
+  await runTab(page, 'Overview').click();
   e2e.runId = (await runScreenId(page).innerText()).trim();
 });
 
