@@ -167,9 +167,11 @@ function routineNotice(ev, kind, { nightWatch = false } = {}) {
  * kinds, notices, reviews })` the Oracle's turn (#560: `reviews` [{ runId, summary }], finished code runs) (a rejected or `{ deferred: true }` answer puts the batch back);
  * #729: `bannerOf(runId)` a failed or stopped run's failure banner ({ runId, options, level, … }), sent as onWake's
  * `banners` for the Oracle's advice on where to resume (no hook: no banner advice).
+ * #729: `onAdvice(runId, approvalId, oracleAdvice)` records a gate's advice the wake-ups write themselves (thinking
+ * when it opens, none for a run the Oracle does not follow, failed when its evidence cannot be read).
  * `onChange()` the watches or mutes changed; `nightWatch()` whether the Night watch is on (#244).
  */
-function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), bannerOf = /** @type {((runId: string) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
+function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), bannerOf = /** @type {((runId: string) => any) | null} */ (null), onAdvice = /** @type {((runId: string, approvalId: string, advice: any) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
   let batch = [];
   let timer = null;
   const invalid = new Map(); // `${runId} ${step}` → invalid outputs seen
@@ -235,6 +237,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
             arm();
           } else {
             queuedGates.get(gate.runId)?.delete(gate.approvalId);
+            adviseGate(gate.runId, gate.approvalId, { state: 'failed', confidence: 'low', reason: `The Oracle could not read this gate's evidence: ${e?.message || e}` });
           }
           return null;
         }
@@ -258,14 +261,36 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     return res;
   }
 
+  // #729: a gate's advice the wake-ups write themselves (onAdvice): thinking when it opens, none when the Oracle
+  // does not follow the run, failed when its evidence cannot be read; the model's answer comes from the Oracle
+  /** @param {string} runId @param {string} approvalId @param {any} advice @param {any} [level] */
+  function adviseGate(runId, approvalId, advice, level) {
+    if (!onAdvice) return;
+    const { normalizeAdvice } = require('./oracle-advice');
+    try {
+      Promise.resolve(onAdvice(runId, approvalId, normalizeAdvice(advice, { options: [], level: level ?? null }))).catch(() => {});
+    } catch { /* the gate keeps its own recommendation */ }
+  }
+
   function queueGate(ev, approvalId) {
     const ids = queuedGates.get(ev.run_id) || new Set();
     if (ids.has(approvalId)) return false;
     ids.add(approvalId);
     queuedGates.set(ev.run_id, ids);
-    batch.push({ gate: { runId: ev.run_id, approvalId, restored: ev.type === 'run.recovered' }, runId: ev.run_id, kind: 'gate' });
+    adviseGate(ev.run_id, approvalId, { state: 'thinking', confidence: 'medium' }, ev.level);
+    batch.push({ gate: { runId: ev.run_id, approvalId, restored: ev.type === 'run.recovered', ...(onAdvice ? { thinkingSent: true } : {}) }, runId: ev.run_id, kind: 'gate' });
     arm();
     return true;
+  }
+
+  // #729: a gate of a run the Oracle does not follow (muted, or outside wakeScope) gets none with the reason,
+  // without a model call, once per gate
+  function skipGate(ev, approvalId) {
+    const ids = queuedGates.get(ev.run_id) || new Set();
+    if (ids.has(approvalId)) return;
+    ids.add(approvalId);
+    queuedGates.set(ev.run_id, ids);
+    adviseGate(ev.run_id, approvalId, { state: 'none', confidence: 'high', reason: 'The Oracle does not follow this run (muted, or outside its wake-up scope); watch the run to get its advice.' }, ev.level);
   }
 
   function releaseRun(runId, s) {
@@ -275,31 +300,46 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     if (watching.length !== s.watching.length) write({ ...s, watching });
   }
 
+  /** How many invalid outputs this event's step has had (0 for another event). */
+  function invalidCount(ev) {
+    if (ev.type !== 'log' || ev.kind !== 'invalid_output') return 0;
+    const key = `${ev.run_id} ${ev.step_id || String(ev.message || '').match(/Invalid output in (\S+)/)?.[1] || ''}`;
+    const count = (invalid.get(key) || 0) + 1;
+    invalid.set(key, count);
+    return count;
+  }
+
+  // #729: the failure banner is a decision point: the Oracle advises where to resume, whatever wakeOn says
+  // (a run in the wake-ups' scope, or a watched one). Only a failed run has the banner: a cancelled one is the
+  // owner's own stop, a paused or partial one waits for its gate or its next part
+  function noteBanner(ev, kind, followed) {
+    const failed = ev.type === 'workflow.finished' && ev.status === 'failed' && bannerOf;
+    if (!failed || !followed) return;
+    batch.push({ banner: true, runId: ev.run_id, kind });
+    arm();
+  }
+
   /** Takes one run event: it joins the batch when it wakes the Oracle. → whether it did. */
   function take(ev) {
     if (!ev?.run_id) return false;
-    let count = 0;
-    if (ev.type === 'log' && ev.kind === 'invalid_output') {
-      const key = `${ev.run_id} ${ev.step_id || String(ev.message || '').match(/Invalid output in (\S+)/)?.[1] || ''}`;
-      count = (invalid.get(key) || 0) + 1;
-      invalid.set(key, count);
-    }
-    const kind = wakeKind(ev, count);
+    const kind = wakeKind(ev, invalidCount(ev));
     const s = read();
     const watch = watchOf(s, ev);
     // a run's watch ends with it; a project's when its roadmap no longer runs
     if (ev.type === 'workflow.finished') releaseRun(ev.run_id, s);
     if (repeatsOpenGate(ev) || !kind) return false;
     const { wakeScope, wakeOn } = wakeSettings(settings());
-    const inScope = wakeScope === 'all' && !s.muted.includes(ev.run_id);
-    // #729: the failure banner is a decision point: the Oracle advises where to resume, whatever wakeOn says
-    // (a run in the wake-ups' scope, or a watched one)
-    const stopped = ev.type === 'workflow.finished' && ['failed', 'stopped'].includes(ev.status) && bannerOf;
-    if (stopped && (inScope || watch)) { batch.push({ banner: true, runId: ev.run_id, kind }); arm(); }
-    if (!wakeOn.includes(kind)) return false;
-    if (!inScope && !watch) return false;
+    const followed = (wakeScope === 'all' && !s.muted.includes(ev.run_id)) || !!watch;
+    noteBanner(ev, kind, followed);
+    // #729: a gate is a decision point: it gets the Oracle's advice whatever wakeOn says; a run the Oracle does
+    // not follow gets none with the reason
     const approvalId = ev.approval_id || ev.kept_gate;
-    if (kind === 'gate' && runFolder && approvalId) return queueGate(ev, approvalId);
+    if (kind === 'gate' && runFolder && approvalId) {
+      if (followed) return queueGate(ev, approvalId);
+      skipGate(ev, approvalId);
+      return false;
+    }
+    if (!wakeOn.includes(kind) || !followed) return false;
     if (ev.type === 'run.recovered') return false;
     const notice = routineNotice(ev, kind, { nightWatch: !!nightWatch() });
     // #560: a finished code run also asks for a review; its notice (#416) still goes to the feed as before

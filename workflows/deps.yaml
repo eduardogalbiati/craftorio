@@ -604,6 +604,7 @@ steps:
 
   - id: suite_failed
     type: human_approval
+    lands_red: approve   # #729: the Oracle names it only when the red is on the base
     recommend: "{% if vars.e2e_outside == '1' %}approve: {% filter translated('engine.verify_failed_recommend_e2e_outside') %}the E2E scenarios that fail are not this run's (red or hung on the base too); the change lands reported as not tested green.{% endfilter %}{% else %}reject: {% filter translated('engine.deps_suite_failed_recommend') %}the suite is red on the updated branch.{% endfilter %}{% endif %}"
     display: Suite failed
     summary: "{% if previous_step == 'e2e' or vars.e2e_outside == '1' %}{% filter translated('engine.deps_e2e_failed_what', { branch: steps.update.output.branch, status: steps.e2e.output.status }) %}The E2E suite does not pass on branch {{ steps.update.output.branch }} ({{ steps.e2e.output.status }}); nothing was merged.{% endfilter %}{% else %}{% filter translated('engine.deps_suite_failed_what', { branch: steps.update.output.branch, status: steps.suite.output.status }) %}The whole suite does not pass on branch {{ steps.update.output.branch }} ({{ steps.suite.output.status }}); nothing was merged.{% endfilter %}{% endif %}"

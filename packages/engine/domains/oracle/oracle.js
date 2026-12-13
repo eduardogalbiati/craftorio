@@ -66,8 +66,8 @@ const I18n = require('@craftorio/shared/i18n');
 const knowledge = require('./oracle-knowledge');
 const reviewTurns = require('./oracle-review-turn');
 const {
-  analyzeBanners,
-  analyzeGates,
+  analyzeDecisionPoints,
+  refuseDecisionPoints,
 } = require('./oracle-gate-turn');
 const { DEFAULT_SETTINGS } = require('../workspace/settings');
 const { mockSteps, partialText } = require('../chat');
@@ -103,9 +103,13 @@ const MOCK_STEPS = [
   { name: `mcp__${MCP_NAME}__list_runs`, input: {} },
   { name: `mcp__${MCP_NAME}__list_workflows`, input: {} },
 ];
-// pasted screenshots (#171): per image and per message
-const ATTACHMENT_LIMITS = Object.freeze({ maxBytes: 5 * 1048576, maxCount: 4 });
-const IMAGE_TYPES = Object.freeze({ 'image/gif': 'gif', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' });
+// pasted screenshots (#171) and the question's text (#183): oracle-attachments.js
+const {
+  ATTACHMENT_LIMITS,
+  decodeImages,
+  IMAGE_TYPES,
+  questionText,
+} = require('./oracle-attachments');
 
 // a wake-up's turn: the events are data from the runs, never the owner's instructions
 const WAKE_RULES = [
@@ -203,38 +207,6 @@ function tokensOn(dir, now = new Date(), timeZone = 'UTC') {
  */
 function usageRuns(dir, timeZone = 'UTC') {
   return agentsUsage.dayRuns(usageLines(dir), { id: 'oracle', workflow: 'Oracle', timeZone });
-}
-
-// #183: what a question is about (a gate's context) is capped: the Oracle reads the rest with its tools
-const CONTEXT_MAX = 12000;
-
-/** The text sent for one question: the screen first, then the pasted images, then what the question
- * is about (#183: a gate's context, { label, text }), then the question. */
-function questionText(text, screen, attachments = [], context = null) {
-  const s = String(screen || '').trim();
-  const a = attachments.length ? `[Attachments] ${attachments.join(', ')} (pasted images: read each with view_attachment)` : '';
-  const c = context?.text ? `[Context] ${context.label || ''}\n${String(context.text).slice(0, CONTEXT_MAX)}` : '';
-  return [s && `[Screen] ${s}`, a, c, text].filter(Boolean).join('\n\n');
-}
-
-/**
- * Pasted images ({ dataUrl } or { type, data } in base64) → [{ ext, buf }]. Throws past
- * ATTACHMENT_LIMITS (count, bytes per image) or for a type that is not an image the model reads.
- */
-function decodeImages(images) {
-  const list = Array.isArray(images) ? images : [];
-  const { maxCount, maxBytes } = ATTACHMENT_LIMITS;
-  if (list.length > maxCount) throw new Error(`At most ${maxCount} images per message.`);
-  return list.map((img) => {
-    const m = /^data:([^;,]+);base64,(.*)$/s.exec(String(img?.dataUrl || ''));
-    const type = m ? m[1] : String(img?.type || '');
-    const ext = IMAGE_TYPES[type];
-    if (!ext) throw new Error(`Only PNG, JPEG, GIF or WebP images can be pasted (got ${type || 'an unknown type'}).`);
-    const buf = Buffer.from(m ? m[2] : String(img?.data || ''), 'base64');
-    if (!buf.length) throw new Error('A pasted image is empty.');
-    if (buf.length > maxBytes) throw new Error(`A pasted image is over ${maxBytes / 1048576} MB.`);
-    return { ext, buf };
-  });
 }
 
 /** Why a blocking monthly budget refuses a question ('' = it does not). `budget`: usage.budgetBaseline (+ peers). */
@@ -807,9 +779,7 @@ ${partial}` : ''}`, error: true });
       const news = (Array.isArray(notices) ? notices : []).filter((n) => n?.text);
       const asked = (Array.isArray(reviews) ? reviews : []).filter((r) => r?.runId && r.summary);
       const approvals = gates.filter((g) => g?.runId && g.approvalId && g.brief);
-      // #729: failed runs' banners, each advised on where to resume in its own short session
-      const stops = (Array.isArray(banners) ? banners : []).filter((b) => b?.runId && Array.isArray(b.options));
-      const hasTurns = list.length || asked.length || approvals.length || stops.length;
+      const hasTurns = list.length || asked.length || approvals.length || (Array.isArray(banners) && banners.length); // #729
       if (!hasTurns && !news.length) return { skipped: 'no-events' };
       try { claim(); } catch { return { skipped: 'another-process' }; }
       const posted = news.map((n) => post({ role: 'system', kind: 'notice', runId: String(n.runId || ''), status: String(n.status || ''), runCostUsd: Number(n.costUsd) || null, text: String(n.text), issueKey: n.issueKey ? String(n.issueKey) : null, issueTitle: n.issueTitle ? String(n.issueTitle) : null }));
@@ -819,14 +789,14 @@ ${partial}` : ''}`, error: true });
       const refused = refusal();
       if (refused) {
         refuseWake(refused, [...list, ...asked.map(reviewTurns.reviewEvent), ...approvals.map((g) => `${g.runId}: gate ${g.approvalId}`)], [...new Set([...runIds, ...asked.map((r) => String(r.runId)), ...approvals.map((g) => g.runId)])]);
+        // #729: no session starts, yet every gate and banner of the wake gets its failed advice with the reason
+        await refuseDecisionPoints({ gates: approvals, banners }, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, gateOpen, appendRunEvent }, refused.text);
         return { refused, notices: posted };
       }
       const end = begin('wake');
       try {
-        const adviceHooks = { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage };
-        const shortTurn = (startReason) => (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, startReason, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge });
-        await analyzeGates(approvals, mock, { ...adviceHooks, turn: shortTurn('gate') });
-        await analyzeBanners(stops, mock, { ...adviceHooks, turn: shortTurn('banner') });
+        await analyzeDecisionPoints({ gates: approvals, banners }, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
+          turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
         const afterGates = refusal();
         if (afterGates && (asked.length || list.length)) {
           refuseWake(afterGates, [...asked.map(reviewTurns.reviewEvent), ...list], [...new Set([...runIds, ...asked.map((r) => String(r.runId))])]);

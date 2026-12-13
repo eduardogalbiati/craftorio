@@ -477,6 +477,27 @@ module.exports = (ctx) => {
     if (pausedStep(ctx.runFolder(runId))) throw new Error(`Run ${path.basename(String(runId))} is paused: only the owner resumes a paused run.`);
   }
 
+  // The run's events as the selector reads them: visits per step, the last step started and the last that
+  // failed, and (#729) the Oracle's latest advice about where to resume (the failure banner's).
+  function resumeEvents(runDir) {
+    const out = { visits: {}, stoppedAt: null, failedStep: null, bannerAdvice: null, failure: '' };
+    for (const ev of supervisor.readEvents(runDir)) {
+      if (ev.type === 'step.started') { out.visits[ev.step_id] = (out.visits[ev.step_id] || 0) + 1; out.stoppedAt = ev.step_id; }
+      if (ev.type === 'step.finished' && ev.error) { out.failedStep = ev.step_id; out.failure = String(ev.error); }
+      if (ev.type === 'oracle.advice' && ev.key === 'banner' && ev.oracleAdvice) out.bannerAdvice = ev.oracleAdvice;
+    }
+    return out;
+  }
+
+  // #729: the banner's advice, re-checked against the steps the selector allows now (a step a gate blocks
+  // is no option); a simulated run with no advice yet gets the simulated Oracle's (no model call)
+  function bannerOracleAdvice({ status, mock, bannerAdvice, failedStep, stoppedAt, suggested, failure, options }) {
+    if (status === 'running') return null;
+    if (bannerAdvice) return normalizeAdvice(bannerAdvice, { options, level: bannerAdvice.level });
+    if (!mock || status !== 'failed' || !(failedStep || stoppedAt)) return null;
+    return simulatedBannerAdvice({ failedStep, stoppedAt, suggested, error: failure, options });
+  }
+
   // What the Resume from step… dialog shows: the workflow's steps in order (reached, where the run
   // stopped, the steps a decided gate keeps out of reach), the suggested step and what is kept.
   // #799: limit also names a provider's limit (providerLimit: true), turns says what each agent's next
@@ -490,17 +511,7 @@ module.exports = (ctx) => {
     if (!spec.file) throw new Error('The run does not record its workflow file.');
     let wf;
     try { wf = loadWorkflow(ctx.projectWorkflowFile(spec.projectId, spec.file)); } catch (e) { throw new Error(`The run's workflow (${spec.file}) cannot be loaded: ${e.message}`); }
-    const visits = {};
-    let stoppedAt = null;
-    let failedStep = null;
-    let bannerAdvice = null;
-    let failure = '';
-    for (const ev of supervisor.readEvents(runDir)) {
-      if (ev.type === 'step.started') { visits[ev.step_id] = (visits[ev.step_id] || 0) + 1; stoppedAt = ev.step_id; }
-      if (ev.type === 'step.finished' && ev.error) { failedStep = ev.step_id; failure = String(ev.error); }
-      // #729: the Oracle's latest advice about where to resume (the failure banner's)
-      if (ev.type === 'oracle.advice' && ev.key === 'banner' && ev.oracleAdvice) bannerAdvice = ev.oracleAdvice;
-    }
+    const { visits, stoppedAt, failedStep, bannerAdvice, failure } = resumeEvents(runDir);
     const status = ctx.runIsLive(id) ? 'running' : runs.readRun(ctx.ws.runs, id)?.status || 'interrupted';
     // a limit that stopped it (#288): the dialog says the resumed run counts it from zero, or (#799,
     // a provider's) that it has to have reset
@@ -526,15 +537,14 @@ module.exports = (ctx) => {
     const suggested = [paused?.step, spec.stoppedAt, stoppedAt, failedStep, before].find(allowed) || steps.find((s) => !s.blockedBy)?.id || null;
     const wt = spec.worktree;
     const offered = offeredInputs(wf);
-    // #729: re-checked against the steps the selector allows now (a step a gate blocks is no option); a
-    // simulated run with no advice yet gets the simulated Oracle's (no model call)
-    const resumable = steps.filter((s) => allowed(s.id));
-    const oracleAdvice = status === 'running' ? null
-      : bannerAdvice ? normalizeAdvice(bannerAdvice, { options: resumable, level: bannerAdvice.level })
-        : spec.mock && failedStep ? simulatedBannerAdvice({ failedStep, stoppedAt, suggested, error: failure, options: resumable }) : null;
+    // #729: the steps the selector lets the owner resume from, the failure banner's options for the Oracle too
+    const allowedSteps = steps.filter((s) => allowed(s.id));
+    const oracleAdvice = bannerOracleAdvice({
+      status, mock: spec.mock, bannerAdvice, failedStep, stoppedAt, suggested, failure, options: allowedSteps,
+    });
     return {
       runId: id, workflow: wf.metadata?.name || spec.file, file: spec.file, status, active: status === 'running', mock: spec.mock,
-      steps, stoppedAt, failedStep, suggested, oracleAdvice, limit: status === 'running' ? null : limit, providerLimit: status !== 'running' && providerLimit,
+      steps, allowedSteps: allowedSteps.map((s) => s.id), stoppedAt, failedStep, suggested, oracleAdvice, limit: status === 'running' ? null : limit, providerLimit: status !== 'running' && providerLimit,
       worktree: wt ? { dir: wt.dir, branch: wt.branch, exists: fs.existsSync(wt.dir) } : null,
       sessions: Object.keys(spec.sessions), handoffs: Object.keys(spec.handoffs),
       inputs: Object.fromEntries(offered.map((k) => [k, inputInEffect(spec, wf, k)])),

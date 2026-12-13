@@ -941,7 +941,7 @@ registerView({
             <span id="run-screen-id" class="muted mono small run-screen-id" data-testid="run-screen-id"></span>
           </div>
         </div>
-        <div id="run-fail-banner" class="fail-banner hidden"></div>
+        <div id="run-fail-banner" class="fail-banner hidden" data-testid="run-fail-banner"></div>
         <div id="run-pause-banner" class="run-pause-banner hidden" aria-live="polite"></div>
         <div id="run-chain" class="chain-banner hidden" aria-live="polite" data-testid="run-chain-banner"></div>
         <div id="run-gates" class="run-gates hidden" aria-live="polite"></div>

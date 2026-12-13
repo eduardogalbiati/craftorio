@@ -424,7 +424,17 @@
 .run-notice.run-advised { align-items: flex-start; }
 .run-notice.run-advised > .run-oracle-column { width: 52%; flex: none; }
 .run-advised .run-gate-head, .run-advised .fail-banner-text b { color: var(--run-tone); }
-.run-advised:not(.run-workflow) .gate-recommended-badge, .run-advised:not(.run-workflow) [data-gate-oracle], .run-advised .fail-banner-icon, .run-advised #btn-banner-sup { display: none; }
+.run-advised:not(.run-workflow) .gate-recommended-badge, .run-advised .fail-banner-icon { display: none; }
+/* #729: the Oracle's advice leads the column: what it recommends, its one-sentence reason, what it checked */
+.run-oracle-advice { display: grid; gap: 4px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.run-oracle-advice-head { font-size: 13px; font-weight: 600; color: var(--text); }
+.run-oracle-advice-option { color: color-mix(in srgb, var(--accent) 72%, var(--text)); }
+.run-oracle-advice[data-state="thinking"] .run-oracle-advice-head, .run-oracle-advice[data-state="none"] .run-oracle-advice-head { color: var(--muted); font-weight: 500; }
+.run-oracle-advice[data-state="failed"] .run-oracle-advice-head { color: var(--run-tone, var(--muted)); }
+.run-oracle-advice-reason { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.run-oracle-advice-evidence { margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.run-oracle-advice-evidence li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-oracle-column > [data-gate-oracle] { margin-top: 8px; }
 .run-advised .run-oracle-mark { display: inline-flex; align-items: center; margin-left: auto; }
 
 .run-oracle-level { margin-left: 8px; font-size: 12px; color: var(--run-tone); }

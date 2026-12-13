@@ -14,7 +14,7 @@ const { render } = require('./templates');
 const { validateSchema } = require('./outputs');
 const { loopConfig, parseDuration } = require('./load');
 const { WAIT_ADVICE_KEYS } = require('../pr-watcher');
-const { waitAdvice } = require('../../domains/oracle/oracle-advice');
+const { waitAdvice } = require('@craftorio/shared/oracle-advice-contract');
 
 // #729: what a person can do at a waiting state (keep waiting, or stop the run)
 const WAIT_OPTIONS = [
@@ -112,9 +112,11 @@ const waitProbeMethods = {
 
   // #729: the Oracle's advice on a waiting state (pr-watcher.js WAIT_ADVICE_KEYS) → { oracleAdvice } for the step.probe
   // event, {} otherwise. No model call: "nothing to decide yet" until the step's loop max_duration passes, then a real
-  // option (stop). One `oracle.advice` (key 'wait') is emitted when the advice's state changes, not on every poll.
+  // option (stop). One `oracle.advice` (key 'wait') is emitted when the advice's state changes, not on every poll;
+  // the wait ending emits one with `cleared` (no advice), so the screens drop it.
   noteWaitAdvice(step, st, r) {
     if (!r.reason_key || !WAIT_ADVICE_KEYS.includes(r.reason_key)) {
+      if (st.waitAdviceState) this.emitEvent('oracle.advice', { key: 'wait', step_id: step.id, cleared: true, oracleAdvice: null });
       st.waitAdviceState = null;
       return {};
     }

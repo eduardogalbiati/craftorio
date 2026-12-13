@@ -212,6 +212,8 @@ async function loadActiveRuns() {
     }
     // #368: pausing after the current turn, as the engine says (a reloaded window included)
     if (v.run && a.pause !== undefined) v.run.pause = a.pause;
+    // #729: the Oracle's advice on the run's wait (runs.js activeRuns), null once the wait ended
+    if (v.run && a.oracleAdvice !== undefined) v.run.waitAdvice = a.oracleAdvice;
     // #443: whether it holds a run slot (#423: one that only waits does not), the Start drawer's rule
     if (v.run && typeof a.holdsSlot === 'boolean') v.run.holdsSlot = a.holdsSlot;
   }
@@ -570,11 +572,13 @@ const RUN_EVENT_REDUCERS = {
   'oracle.gate_analysis': (v, ev) => {
     (v.gateAnalyses ||= new Map()).set(ev.approvalId, ev);
   },
-  // #729: the Oracle's latest advice: on its gate (approval_id), else the run's (the failure banner, a wait)
+  // #729: the Oracle's latest advice: on its gate (approval_id), else the run's, one field per key (a wait's
+  // advice goes when the wait ends, `cleared`; the failure banner keeps its own)
   'oracle.advice': (v, ev) => {
     const gate = ev.approval_id && v.approvals.get(ev.approval_id);
     if (gate) v.approvals.set(ev.approval_id, { ...gate, oracleAdvice: ev.oracleAdvice });
-    else if (!ev.approval_id && v.run) v.run.oracleAdvice = ev.oracleAdvice;
+    else if (!ev.approval_id && v.run && ev.key === 'wait') v.run.waitAdvice = ev.cleared ? null : ev.oracleAdvice;
+    else if (!ev.approval_id && v.run) v.run.bannerAdvice = ev.oracleAdvice;
   },
   'pr.monitor': (v, ev) => { v.prMonitor = ev; }, // #809: the PR monitor's last read (pr-monitor-card.js)
   'pr.merge': (v, ev) => { v.prMerge = ev; }, // #810: the last merge tried from the card (pr-monitor-card.js)

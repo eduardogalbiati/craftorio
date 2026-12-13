@@ -74,6 +74,9 @@ module.exports = (ctx) => {
   const active = new Map();
   // Starts under way (between the limit check and the run entering `active`): counted like runs.
   const reserved = new Set();
+  // #729: each active run's latest Oracle advice per gate (approval_id) and for the run (banner / wait)
+  /** @type {WeakMap<object, Map<string, any>>} */
+  const oracleAdviceOf = new WeakMap();
   // Budget baseline time of each active run, and real runs that finished while others were running:
   // their usage is not in the baseline of those runs, so the per-turn budget check adds it.
   const budgetAt = new Map();
@@ -385,7 +388,7 @@ module.exports = (ctx) => {
     return [...active.values()].map((r) => {
       let gates = openGates(r);
       // #729: each gate with the Oracle's latest advice (it only recommends; the owner answers)
-      const advice = r.oracleAdvice;
+      const advice = oracleAdviceOf.get(r);
       if (advice?.size) gates = gates.map((g) => advice.has(g.approval_id) ? { ...g, oracleAdvice: advice.get(g.approval_id) } : g);
       // while Phone gates is on, each gate with its phone page link (#226; Home's "What needs you", #255)
       const phoneLink = ctx.phoneGateLink?.();
@@ -400,7 +403,7 @@ module.exports = (ctx) => {
         // #368: pausing after the current turn ({ state: 'pausing', step, agents?, command?, at }), else null
         pause: r.pauseState(),
         // #729: the Oracle's latest advice of a waiting state (key wait), null when none
-        oracleAdvice: r.oracleAdvice?.get('wait') || null,
+        oracleAdvice: advice?.get('wait') || null,
         ...ctx.liveTitle(r), pr: ctx.withPrState(r.pr, r.mock), passedGates: passedGates(r),
         // what happens with its result when it finishes, and the run whose chain started it (#134)
         chain: r.then || r.from ? { then: r.then, from: r.from, state: r.then ? 'waiting' : undefined } : null,
@@ -689,7 +692,12 @@ module.exports = (ctx) => {
       } catch (e) { console.error('base health:', e.message); }
       if (ev.type === 'workflow.started' || ev.type === 'run.then') ctx.recordChain?.(run, ev);
       // #729: the Oracle's latest advice per gate (approval_id) and for the run (banner / wait), for activeRuns
-      if (ev.type === 'oracle.advice' && ev.oracleAdvice) (run.oracleAdvice ||= new Map()).set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
+      // (a wait that ended sends `cleared`: its advice goes)
+      if (ev.type === 'oracle.advice' && ev.cleared) oracleAdviceOf.get(run)?.delete(ev.key || 'run');
+      else if (ev.type === 'oracle.advice' && ev.oracleAdvice) {
+        if (!oracleAdviceOf.has(run)) oracleAdviceOf.set(run, new Map());
+        oracleAdviceOf.get(run)?.set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
+      }
       events.emit('run:event', ev);
       prCardChanged(ctx, run, ev);
       replyPrFix(run, ev); // #811: a fixed round answers its threads

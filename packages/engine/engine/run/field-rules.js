@@ -285,6 +285,8 @@
     // #613: the ref (a tag) whose CI run the gate shows, read from the platform when it opens (`release.ci_run`)
     entry('steps[].ci_run', GATE, 'non-blank text', 'ci_run must be a ref (e.g. the release\'s tag), on a human_approval step.', { template: true }),
     entry('steps[].save_to_issue', GATE, 'any', 'save_to_issue must be the id of one of the step\'s choices (e.g. accept), on a human_approval step.'),
+    // #729: the answer that goes on with a red suite (the Oracle names it only when the red is on the base)
+    entry('steps[].lands_red', GATE, 'any', 'lands_red must be the id of one of the step\'s choices, or approve on an Approve / Reject gate (the answer that goes on with a red suite), on a human_approval step.'),
     // #30: the check step whose environment failure ({ reason, dir }) the gate passes to the screens
     entry('steps[].environment', GATE, 'text', 'environment must be the id of a check step (e.g. rule_check), on a human_approval step.'),
     // #166: the dependency_check step whose packages and reason the gate passes to the screens

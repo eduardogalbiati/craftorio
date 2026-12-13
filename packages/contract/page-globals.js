@@ -28,6 +28,8 @@ var IssueTypes;
 var MockupModel;
 /** @type {typeof import('../shared/onboarding-model')} */
 var OnboardingModel;
+/** @type {typeof import('../shared/oracle-advice-contract')} */
+var OracleAdviceContract;
 /** @type {typeof import('../shared/oracle-ready-answers')} */
 var OracleReadyAnswers;
 /** @type {typeof import('../shared/platforms/github')} */

@@ -421,11 +421,11 @@ const prWatchMethods = {
 };
 
 module.exports = {
-  WAIT_ADVICE_KEYS,
   classifyFailure,
   failedJob,
   githubSnapshot,
   gitlabSnapshot,
   observe,
   prWatchMethods,
+  WAIT_ADVICE_KEYS,
 };

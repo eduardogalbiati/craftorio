@@ -9082,6 +9082,8 @@
   "run.oracle_advice_none": "The Oracle does not recommend an option",
   "run.oracle_advice_recommends": "The Oracle recommends",
   "run.oracle_advice_thinking": "The Oracle is analysing this decision…",
+  "run.oracle_advice_wait_limit": "The wait passed its limit ({minutes} min, {what}): decide whether to keep waiting.",
+  "run.oracle_advice_wait_none": "nothing to decide yet: {what}",
   "run.oracle_ask": "Ask the Oracle",
   "run.oracle_level": "Level {level}",
   "run.other_step": "Choose another step…",

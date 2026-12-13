@@ -741,6 +741,8 @@ module.exports = (ctx) => {
     settings: () => workspace.readSettings(ctx.ws),
     file: () => path.join(dir(), 'wake.json'),
     runFolder: (runId) => ctx.runFolder(runId),
+    // #729: the gate's advice the wake-ups write (thinking when it opens, none, failed), in the run's events
+    onAdvice: (runId, approvalId, oracleAdvice) => appendRunEvent(runId, { type: 'oracle.advice', approval_id: approvalId, oracleAdvice }),
     onGateError: (runId, approvalId, error) => appendRunEvent(runId, {
       type: 'log', level: 'warn', kind: 'oracle_gate_brief', approval_id: approvalId,
       message: `Gate briefing failed for ${approvalId}: ${error.message || error}`,
@@ -758,7 +760,7 @@ module.exports = (ctx) => {
       if (simulatedWake(runMock(runId))) return null;
       const o = ctx.resumeOptions({ runId });
       if (o.active) return null;
-      const options = o.steps.filter((s) => !s.blockedBy || s.confirm?.ok).map((s) => ({ id: s.id, label: s.id }));
+      const options = o.allowedSteps.map((id) => ({ id, label: id }));
       const finished = supervisor.readEvents(ctx.runFolder(runId)).findLast((e) => e.type === 'workflow.finished');
       return { runId: o.runId, options, level: 2, stoppedAt: o.stoppedAt, failedStep: o.failedStep, suggested: o.suggested, error: finished?.error || '', mock: false };
     },

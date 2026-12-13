@@ -223,6 +223,7 @@ steps:
 
   test_failed:
     kind: escalation   # the supervisor on call tries first
+    lands_red: approve   # #729: the Oracle names it only when the red is on the base
     message: |
       {% if previous_step == 'suite' and steps.suite.output.status == 'blocked' %}The project's test suite could not run:
       {{ steps.suite.output.reason }}
