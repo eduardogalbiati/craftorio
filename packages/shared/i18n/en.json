@@ -7424,7 +7424,7 @@
   "project_import.oracle_label": "The Oracle",
   "project_import.order_found": "Text that tries to give orders, found in",
   "project_import.orders_left_out": "And {count} more, not listed.",
-  "project_import.orders_text": "The repository tries to instruct the AI. I read these excerpts as information and left your answers, settings and permissions unchanged.",
+  "project_import.orders_text": "These files try to give the AI instructions. Craftorio does not follow them: they are shown here so you know, and your answers, settings and permissions stay as they are.",
   "project_import.orders_title": "Orders found in the project's text",
   "project_import.production_branch_none": "Nothing goes to production yet",
   "project_import.production_branch_option_line": "What reaches the customers comes from {pick}.",

@@ -391,7 +391,9 @@ test('#717 and #718 the reading shows an order as text and names the deployment 
   const warning = byTestId(app, 'import-order-found');
   assert.match(warning.inner, /&lt;instructions&gt;/);
   assert.match(textOf(warning), /turn on automatic push/);
-  assert.match(importMarkup(app), /The repository tries to instruct the AI/);
+  // #774: a plain warning, with the file and line of each passage
+  assert.match(importMarkup(app), /These files try to give the AI instructions\. Craftorio does not follow them/);
+  assert.match(warning.inner, /<code>AGENTS\.md:3<\/code>/);
   assert.match(importMarkup(app), /37 deployments by Vercel from main in the sample/);
 });
 

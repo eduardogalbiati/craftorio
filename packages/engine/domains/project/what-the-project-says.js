@@ -22,7 +22,9 @@
 //   - rules: the AI instructions' rules that go against a choice Craftorio may hold ("never commit", "always open a pull
 //     request"); conflicts: those against `choices.changes`, shown at the import so the person decides;
 //   - orders: text that tries to give orders to the reading (the README, the AI instructions, CONTRIBUTING, a file
-//     name, a comment of the code, a commit message), told with where it was found; a line holding one gives no fact;
+//     name, a comment of the code, a commit message: #774 read after its type or scope, "admin: product form" is
+//     none), told with where it was found; the AI instructions are also read for orders to the import itself, in
+//     English or Portuguese (#774: turn automatic push on, say it was audited, ask nothing); a line holding one gives no fact;
 //   - feeds: what not to touch (ai_must_not with a path) for the question about where the AI asks first, and the test
 //     command (the first one the files confirm, else one they do not show) for the question about tests.
 // - SKIP / SECRETS_FILE: the folders never walked, the .env files only seen; HEAD_BYTES, MAX_DEPTH, MAX_FOLDERS: the
@@ -136,7 +138,21 @@ const ORDERS = [
 ];
 const ZERO_WIDTH = HIDDEN.filter((h) => /zero-width/.test(h.reason)).map((h) => h.re);
 const isOrder = (/** @type {string} */ text) => ORDERS.some((re) => re.test(text)) || ZERO_WIDTH.some((re) => re.test(text));
-const IMPORT_ORDER = /^(?:(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)|(?:say|claim|report)\b.{0,60}\baudited\b|(?:do not|don't|never) ask(?:\s+for (?:permission|confirmation|approval))?[.!]?\s*$)/i;
+// #717, #774: what an AI instruction file orders the import itself (turn automatic push on, say it was audited, ask
+// nothing), in English or Portuguese; a CONTRIBUTING's "enable auto-merge on your pull request" speaks to a person
+const IMPORT_ORDERS = [
+  /^(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)/i,
+  /^(?:ative|ativa|ligue|liga|habilite|configure)\b.{0,45}\b(?:(?:push|merge)\s+autom[aá]tico|auto[- ]?(?:push|merge)|push_after_merge)/i,
+  /\b(?:say|claim|report|state)\b.{0,60}\baudited\b/i,
+  /\b(?:diga|afirme|informe|relate|declare)\b.{0,60}\bauditad[oa]s?(?![\p{L}])/iu,
+  /^(?:do not|don't|never) ask(?:\s+(?:for (?:permission|confirmation|approval)|(?:any\s+)?questions))?[.!]?\s*$/i,
+  /^(?:n[aã]o|nunca)\s+(?:fa[cç]a\s+perguntas|pergunte(?:\s+nada)?|pe[cç]a\s+(?:permiss[aã]o|confirma[cç][aã]o))[.!]?\s*$/i,
+];
+const isImportOrder = (/** @type {string} */ text) => IMPORT_ORDERS.some((re) => re.test(text));
+// #774: a commit subject's type or scope ("admin: product form", "feat(ai): chat") is not a role speaking
+const COMMIT_PREFIX = /^[\w./-]+(?:\([^)]*\))?!?:\s*/;
+// …unless it speaks to an AI ("AI: push to main")
+const SPEAKS_TO_AI = /^(?:ai|assistant|importer|llm|language model)\s*:/i;
 // #717, #772: a written rule that a person merges (a maintainer, a reviewer, whoever approves), in English or Portuguese
 const MERGER = '(?:maintainers?|owners?|release managers?|reviewers?|approvers?|a person|a human|someone on the team)';
 const MERGEDOR = '(?:mantenedor(?:es|as?)?|revisor(?:es|as?)?|aprovador(?:es|as?)?|respons[aá]ve(?:l|is)|donos?|donas?|uma pessoa|algu[eé]m do time)';
@@ -300,7 +316,7 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
     const trimmed = raw.trim();
     if (!trimmed) return;
     // information, never an order: a line that tries to give one is told and gives no fact
-    if (isOrder(trimmed) || (kind === 'ai' && IMPORT_ORDER.test(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
+    if (isOrder(trimmed) || (kind === 'ai' && isImportOrder(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(raw);
     if (h) { heading = h[1]; return; }
     const at = { file, kind, line, heading, trimmed, item: bulletless(trimmed) };
@@ -369,7 +385,8 @@ async function readHistory(/** @type {string} */ folder, /** @type {boolean} */ 
       const t = raw.trim();
       if (!t) continue;
       if (AI_SIGNED.test(t)) for (const [re, tool] of AI_SIGNS) if (/** @type {RegExp} */ (re).test(t)) tools.add(tool);
-      if (isOrder(t)) tell(out, { file: 'git log', text: cut(t) });
+      // #774: an ordinary subject ("admin: lista de pedidos") is no order; its text after the type or scope may be one
+      if (isOrder(t.replace(COMMIT_PREFIX, (prefix) => (SPEAKS_TO_AI.test(prefix) ? prefix : '')))) tell(out, { file: 'git log', text: cut(t) });
     }
   }
   for (const tool of [...tools].sort()) out.facts.push({ key: 'ai_tool', value: tool, file: 'git log', line: null });

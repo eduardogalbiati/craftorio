@@ -7424,7 +7424,7 @@
   "project_import.oracle_label": "O Oracle",
   "project_import.order_found": "Texto que tenta dar ordens, encontrado em",
   "project_import.orders_left_out": "E mais {count}, não listados.",
-  "project_import.orders_text": "O repositório tenta dar instruções à IA. Li esses trechos como informação e preservei suas respostas, configurações e permissões.",
+  "project_import.orders_text": "Estes arquivos tentam dar instruções à IA. O Craftorio não as segue: elas aparecem aqui para você saber, e suas respostas, configurações e permissões continuam como estão.",
   "project_import.orders_title": "Ordens encontradas no texto do projeto",
   "project_import.production_branch_none": "Ainda nada vai para produção",
   "project_import.production_branch_option_line": "O que chega aos clientes sai da {pick}.",
