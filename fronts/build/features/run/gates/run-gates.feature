@@ -53,13 +53,20 @@ Feature: Runs and gates
   # the gate) and #320 (the gate card's Continue line, right after the turns). The simulated Oracle
   # answers with a fixed text and never proposes "Ask for changes" text, so the "Use this text" card
   # has no deterministic E2E path: the journey checks the gate stays pending.
-  @issue-183 @issue-320 @issue-714
+  # #729: before anyone asks, the gate card shows the Oracle's advice (its recommended option, a
+  # one-sentence reason, its evidence) and pre-selects that option; the chat with the Oracle comes below
+  # it. The simulated Oracle advises without a model, with enough confidence to name an option; the
+  # gate still waits for the person's Confirm.
+  @issue-183 @issue-320 @issue-714 @issue-729
   Scenario: A human gate's card says what Continue re-reads, opens the Oracle with the gate as context, and asking it never answers the gate
     Given the app is open
     When I open the Start panel
     And I pick "Validated" for "Validation"
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
+    And the gate card shows the Oracle's recommendation with its reason and its evidence
+    And the gate card pre-selects the option the Oracle recommends
+    And the gate card's "Interact with Oracle" button sits below the Oracle's recommendation
     And the gate card's Continue line says "Continue"
     And the gate card's Continue line does not say "cold"
     When I click the gate's "Interact with Oracle" button
