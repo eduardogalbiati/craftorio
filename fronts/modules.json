@@ -232,6 +232,7 @@
         "applyDeveloperMode",
         "applySimulationMode",
         "developerMode",
+        "followRunActivity",
         "isRunLive",
         "labHiddenReason",
         "labScreenBlocked",
@@ -292,7 +293,7 @@
         "speechStatus",
         "transcribeAudio"
       ],
-      "entry_hash": "cccdf5eb3a666178"
+      "entry_hash": "4dfe4a16d3c8359a"
     },
     "base/run-kit": {
       "layer": 3,
@@ -404,6 +405,7 @@
         "gateEnvironmentText",
         "gateFeedbackHtml",
         "gateFooterHtml",
+        "gateKeyOf",
         "gateOpenFeedback",
         "gateOptionsHtml",
         "gatePickOption",
@@ -529,7 +531,7 @@
         "watchRun",
         "watchState"
       ],
-      "entry_hash": "c0e2a664d8dede1c"
+      "entry_hash": "d35a4a2b299c05cb"
     },
     "ai/agents-and-oracle": {
       "layer": 4,
@@ -1165,7 +1167,7 @@
       ],
       "tests": "fronts/build/test/run",
       "namespaces": [
-        "arena",
+        "agents",
         "gate_panel",
         "phone_page",
         "pr_card",
@@ -1202,9 +1204,9 @@
         "listRuns",
         "listWorkflows",
         "mergeRunPr",
-        "onEvent",
         "openPath",
         "openRunDir",
+        "oracleHistory",
         "pickFolder",
         "pipelineRun",
         "readArtifact",
@@ -1214,12 +1216,11 @@
         "resumeOptions",
         "resumeRun",
         "runChain",
-        "runEvents",
+        "runDiff",
         "runLogTail",
         "runScratch",
         "savePipeline",
         "setRunChain",
-        "stopRun",
         "supervisorChatHistory",
         "supervisorTools",
         "termKill",

@@ -125,7 +125,9 @@
 .orch-log .line.transition { color: var(--accent); }
 /* #407: the Events tab as a table: chips, search and count on a sticky bar, the header row sticky under it,
    one line per event (the summary cut with "…", whole on hover), a row's JSON under it on demand */
-.tab-body.run-events { padding: 0 16px 16px; }
+.tab-body.run-events { padding: 16px; }
+#run-event-details { border-top: 1px solid var(--border); margin-top: 16px; }
+#run-event-details > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
 .run-events-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0 8px; background: var(--bg); }
 .run-events-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .run-events-bar input.run-events-search { flex: 1 1 160px; width: auto; min-width: 120px; padding: 4px 8px; font-size: 12px; }
@@ -144,10 +146,15 @@
 .run-event-type > code { display: block; overflow: hidden; text-overflow: ellipsis; }
 .run-event-type code { font-family: var(--mono); font-size: 11px; color: var(--accent); }
 .run-event-json-cell .btn.sm { padding: 2px 6px; }
-/* Only the Sessions tab needs a list beside its content. */
-.run-layout:not(.run-layout-summary) > .config,
-.run-layout:not(.run-layout-summary):not(.run-layout-detail) > .sessions-panel { display: none; }
-.run-layout:not(.run-layout-detail) { grid-template-columns: minmax(0, 1fr); }
+.run-layout:not(.run-layout-summary) > .config { display: none; }
+.run-layout { grid-template-columns: minmax(0, 1fr); }
+.run-session-sheet { width: min(1120px, 94vw); height: 86dvh; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 1fr); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.run-session-sheet > header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.run-session-sheet h2 { margin: 0; font-size: 16px; }
+.run-session-sheet > .sessions { overflow: auto; padding: 12px; }
+@media (max-width: 760px) {
+  .run-session-sheet { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 30% minmax(0, 1fr); }
+}
 .run-event-json-cell { text-align: right; }
 .run-event-json td { white-space: normal; background: var(--panel); }
 .run-event-json pre { margin: 0; color: var(--muted); font-size: 11px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
@@ -160,7 +167,6 @@
 #run-panel-summary { background: var(--bg); padding: 14px 16px 0; border: none; }
 #run-panel-summary > section { margin: 0; }
 #run-panel-summary:has(#run-summary:empty):has(#run-overview:empty) { display: none; }
-.run-layout-summary .sessions:has(.session-card) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
 /* #407: the breadcrumb back to the Runs list leads the title */
 /* the title in the nav ends in "…" but keeps a useful width (about 9 characters after "Runs ›") */
 .run-breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 14em; flex: 0 1 auto; overflow: hidden; }
@@ -180,6 +186,7 @@
 .run-notice:has([data-tone="warning"], .run-pause-banner:not(.hidden)) { --run-tone: var(--yellow); }
 .run-notice:has([data-tone="error"]) { --run-tone: var(--red); }
 .run-notice:has([data-tone="success"]) { --run-tone: var(--green); }
+.run-notice:has(.run-gates:not(.hidden) .run-gate:not(.run-gate-answered)) { --run-tone: var(--yellow); }
 .run-notice:has(.fail-banner:not(.hidden), .run-gates:not(.hidden), [data-state="pausing"]) #run-screen-status {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
@@ -304,7 +311,7 @@
     grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; background: var(--bg);
   }
   .run-layout > .panel { border-bottom: 1px solid var(--border); }
-  #view-run .run-layout:not(.run-layout-detail):not(.run-layout-summary) { grid-auto-rows: 100%; }
+  #view-run .run-layout:not(.run-layout-summary) { grid-auto-rows: 100%; }
 }
 /* #513: "Read-only" gives its room to the run's name first, ending in "…" (its title says why) */
 #view-run .run-tab-row > .run-screen-title > .run-screen-readonly { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -417,13 +424,14 @@
   .run-oracle-chat .question-oracle { width: 32px; height: 32px; }
 }
 
-.run-notice:has(.run-advised), .run-notice.run-advised { border-left: none; padding: 14px 16px; }
+.run-notice:has(.run-advised), .run-notice.run-advised { padding: 14px 16px; }
 .run-notice .run-advised { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); align-items: start; gap: 8px 20px; }
 .run-advised > :not(.run-oracle-column) { grid-column: 1; }
 .run-advised > .run-oracle-column { grid-column: 2; grid-row: 1 / span var(--oracle-rows, 1); min-width: 0; }
 .run-notice.run-advised { align-items: flex-start; }
 .run-notice.run-advised > .run-oracle-column { width: 52%; flex: none; }
 .run-advised .run-gate-head, .run-advised .fail-banner-text b { color: var(--run-tone); }
+.run-gates .run-advised:not(.run-workflow) :is(.gate-card-rec, .gate-option-why),
 .run-advised:not(.run-workflow) .gate-recommended-badge, .run-advised:not(.run-workflow) [data-gate-oracle], .run-advised .fail-banner-icon, .run-advised #btn-banner-sup { display: none; }
 .run-advised .run-oracle-mark { display: inline-flex; align-items: center; margin-left: auto; }
 
@@ -492,3 +500,22 @@
   .run-gates .run-advised > .run-oracle-column { grid-column: 1; grid-row: auto; }
 }
 .run-advised .gate-feedback-actions { display: none; }
+
+/* Developer check keeps the preview with the decision. Files live in Artifacts. */
+.run-validation .gate-confirm-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.run-validation .gate-tools { margin: 0; }
+/* Align the radio with the first title line even when the badge wraps. */
+.run-gates .gate-option { --title-line: 24px; --inset: 6px; column-gap: 4px; padding-block: 4px; }
+.run-gates .gate-option .btn.gate-choice { padding-block: var(--inset); }
+.run-gates .gate-choice-label { line-height: var(--title-line); }
+.run-gates .gate-choice-head { align-items: flex-start; }
+.run-validation .gate-choice-help { font-size: 13px; }
+.run-validation .gate-details summary { color: var(--text); }
+.run-gates .gate-option-radio { margin-top: calc(var(--inset) + 1px + (var(--title-line) - 18px) / 2); }
+.run-validation .gate-tools:has(.gate-app-setup:not(.hidden)) { flex-basis: 100%; }
+.run-validation .gate-app-setup { position: static; flex-basis: 100%; max-width: 440px; }
+.run-gates:has(.run-validation) { max-height: 60vh; }
+.run-validation .gate-option-why { margin-block: 0 4px; }
+.run-validation .gate-card-what { margin: 0; }
+.run-validation.run-advised.run-validation-solo { grid-template-columns: minmax(0, 1fr); }
+.run-validation.run-advised.run-validation-solo .run-oracle-column { display: none; }

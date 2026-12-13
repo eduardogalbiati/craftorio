@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
-const { LOAD_TIMEOUT: SCREEN_TIMEOUT, openRunPanel, openStartPanel, runAction, runScreenStatus, runTab } = require('../../../../features/support/run-screen');
+const { LOAD_TIMEOUT: SCREEN_TIMEOUT, openRunPanel, openRunSessions, openStartPanel, runAction, runScreenStatus, runTab } = require('../../../../features/support/run-screen');
 const { fileOf } = require('../../../../features/support/workflows');
 const { fitToBaseline } = require('../../../../features/support/baseline-size');
 
@@ -97,15 +97,14 @@ Then('the gate card shows its summary and its buttons', async ({ e2e }) => {
 });
 
 // ---- #438: the gate card's fixed shape --------------------------------------------------------------
-// The waiting gate card in view: the Run screen's full-width band (run-gate) or the run chat's card
-// (run-chat-gate). In order: what happened as its title (gate-what), the recommendation in its own block
+// The shared gate above the tabs. In order: what happened as its title (gate-what), the recommendation in its own block
 // (gate-recommendation), a "Before answering" line when there is one (gate-before-answering), the options
 // as a choice list (gate-option, role radio, data-recommended="true" on the recommended one, pre-selected,
 // its reason right under it; each option's one-line consequence: gate-option-consequence) in a fixed order
 // (move forward first, "Stop the run" last), one Confirm button (gate-confirm), Details collapsed
 // (gate-details, a <details>); the status is the border's colour, no ✖ / ✔ in the text.
 // (escRe is this file's, further down)
-const shapedGate = (page) => page.locator('[data-testid="run-gate"], [data-testid="run-chat-gate"]').filter({ visible: true }).first();
+const shapedGate = (page) => page.getByTestId('run-gate').filter({ visible: true }).first();
 const topOf = async (locator) => (await locator.boundingBox()).y;
 
 Then('the gate card says {string} as its title, then offers these options in this order:', async ({ e2e }, what, table) => {
@@ -151,12 +150,13 @@ Then('the gate card says {string} before its options', async ({ e2e }, text) => 
   expect(await topOf(line), '"Before answering" is above the options').toBeLessThan(await topOf(card.getByTestId('gate-option').first()));
 });
 
-Then('the gate card has one {string} button, its Details collapsed and no ✖ or ✔ in its text', async ({ e2e }, confirm) => {
+Then(/^the gate card has one (disabled )?"([^"]+)" button, its Details collapsed and no ✖ or ✔ in its text$/, async ({ e2e }, disabled, confirm) => {
   const card = shapedGate(e2e.window);
   await expect(card).toBeVisible({ timeout: GATE_TIMEOUT });
   const button = card.getByTestId('gate-confirm');
   await expect(button).toHaveCount(1);
-  await expect(button).toBeEnabled();
+  if (disabled) await expect(button).toBeDisabled();
+  else await expect(button).toBeEnabled();
   await expect(card.getByRole('button', { name: confirm, exact: true })).toHaveCount(1);
   const details = card.getByTestId('gate-details');
   await expect(details).toHaveCount(1);
@@ -245,15 +245,28 @@ When('I open the run from Analytics', async ({ e2e }) => {
 // #412: no cost KPI in the header any more: the Run screen marks the estimated part on the cost of
 // the session it belongs to (data-testid session-cost, the same "estimated" badge)
 Then('the run\'s total cost is marked as estimated', async ({ e2e }) => {
-  await openRunPanel(e2e.window, 'Overview');
+  await openRunSessions(e2e.window);
   const costs = e2e.window.getByTestId('session-cost').filter({ visible: true });
   await expect(costs.filter({ hasText: /estimated/i }).first()).toBeVisible({ timeout: 30000 });
 });
 
 Then('the run\'s {string} session shows {string}', async ({ e2e }, agent, text) => {
-  await openRunPanel(e2e.window, 'Sessions');
-  const card = e2e.window.getByTestId('run-session-card').filter({ hasText: new RegExp(agent, 'i') }).first();
+  await openRunSessions(e2e.window);
+  const card = e2e.window.getByTestId('run-session-card').filter({ visible: true }).filter({ hasText: new RegExp(agent, 'i') }).first();
   await expect(card).toContainText(text, { timeout: 30000 });
+});
+
+Then('the developer check offers only Run App as a tool', async ({ e2e }) => {
+  const card = shapedGate(e2e.window);
+  await expect(card.locator('.gate-tools button:visible')).toHaveCount(1);
+  await expect(card.getByRole('button', { name: /Run App/ })).toBeEnabled();
+  await expect(card.locator('.gate-tools input[type="checkbox"]:visible, .run-gate-side:visible, [data-gate-oracle]:visible')).toHaveCount(0);
+  for (const id of ['gate-next-turns', 'gate-recommendation']) await expect(card.getByTestId(id)).toBeHidden();
+  await expect(card.getByTestId('gate-confirm')).toBeInViewport({ ratio: 1 });
+});
+
+Then('the chat gate still awaits my approval', async ({ e2e }) => {
+  await expect(shapedGate(e2e.window).getByTestId('run-chat-gate-state')).toHaveAttribute('data-state', 'waiting');
 });
 
 // #183: a human gate's "Interact with Oracle" button opens the Oracle's drawer beside the gate, with
@@ -263,7 +276,7 @@ const oracleDrawer = (page) => page.getByRole('complementary', { name: 'Oracle',
 const contextChip = (page) => oracleDrawer(page).getByTestId('oracle-context-chip');
 
 When('I click the gate\'s "Interact with Oracle" button', async ({ e2e }) => {
-  const button = gateCard(e2e.window).getByTestId('gate-oracle');
+  const button = shapedGate(e2e.window).getByTestId('gate-oracle');
   await expect(button).toHaveAccessibleName(/Interact with Oracle/);
   await button.click();
 });
@@ -272,19 +285,24 @@ Then('the Oracle drawer opens', async ({ e2e }) => {
   await expect(oracleDrawer(e2e.window)).toBeVisible();
 });
 
-Then('the Oracle\'s automatic analysis appears on the gate card and in the Oracle feed', async ({ e2e }) => {
+Then('the gate card shows the automatic analysis', async ({ e2e }) => {
   const page = e2e.window;
   const analysis = gateCard(page).getByTestId('gate-oracle-analysis');
   await expect(analysis).toBeVisible({ timeout: GATE_TIMEOUT });
   await expect(analysis).toHaveText(/\S/, { timeout: GATE_TIMEOUT });
-  const text = (await analysis.innerText()).trim();
+  e2e.gateAnalysis = (await analysis.innerText()).trim();
+});
+
+Then('the same automatic analysis appears in the Oracle feed', async ({ e2e }) => {
+  const page = e2e.window;
+  const text = e2e.gateAnalysis;
   const feedAnalysis = oracleDrawer(page).getByTestId('oracle-gate-analysis').filter({ hasText: text });
   await expect(feedAnalysis).toBeVisible({ timeout: GATE_TIMEOUT });
 });
 
 // the choices can still be clicked: nothing (the drawer, a backdrop) lies over them
 Then('the gate card is still in view with its choices enabled', async ({ e2e }) => {
-  const card = gateCard(e2e.window);
+  const card = shapedGate(e2e.window);
   await expect(card).toBeInViewport();
   const choices = card.getByTestId('run-gate-choice');
   expect(await choices.count()).toBeGreaterThanOrEqual(2);
@@ -513,14 +531,13 @@ Given('the demo project has a run {string} interrupted at the gate {string}', as
 });
 
 // Workflows › Runs, after `I search the runs for`: expands the run's row, clicks its "Open run"
-// (the card's only way to the run since #409: it opens the Details) and switches to the Chat
+// (the card's only way to the run since #409: it opens the Details) and switches to Activity
 When('I open the chat of the run {string} from the list', async ({ e2e }, fragment) => {
   const page = e2e.window;
   await rowButton(page, fragment, 'Open run');
-  // a past run is rebuilt from its events: its workflow (which picks the AI Arena / Write & Review chat
-  // screens) is known only once it has loaded
+  // A past run is rebuilt from its events. Wait for the selected workflow to finish loading.
   await expect.poll(() => page.evaluate((f) => (typeof state === 'object' && state.view === 'run' && String(state.run?.id || '').endsWith(f) && state.run?.workflow) || null, fragment), { timeout: LOAD_TIMEOUT }).toBeTruthy();
-  await runTab(page, 'Chat').click({ timeout: LOAD_TIMEOUT });
+  await runTab(page, 'Activity').click({ timeout: LOAD_TIMEOUT });
 });
 
 Then('the run chat notes {string}', async ({ e2e }, text) => {
@@ -534,7 +551,7 @@ Then('the run chat notes {string}', async ({ e2e }, text) => {
 // so its run gets the context guard rail (Settings › Execution, 200M by default) and the line reads
 // "Context allowance: 200M (the context guard rail, Settings › Execution)" (costs.js contextAllowanceText()).
 // The guard rail's value is a setting: only the line's form is checked. "At its start":
-// once the first agent message (data-speaker="agent", runchat.js mould()) is drawn, none precedes the line.
+// once the first agent message (run-chat-turn) is drawn, none precedes the line.
 const ALLOWANCE = /Context allowance:\s*\d+(?:[.,]\d+)?M \(the context guard rail, Settings › Execution\)/;
 Then("the run chat shows the run's context allowance from the context guard rail before the agents' messages", async ({ e2e }) => {
   const page = e2e.window;
@@ -542,10 +559,10 @@ Then("the run chat shows the run's context allowance from the context guard rail
   await expect(line).toBeVisible({ timeout: GATE_TIMEOUT });
   await expect(line).toContainText(ALLOWANCE);
   await expect(page.getByTestId('run-chat-context-allowance').filter({ visible: true })).toHaveCount(1);
-  await expect(page.locator('#rc-messages [data-speaker="agent"]').filter({ visible: true }).first()).toBeVisible({ timeout: GATE_TIMEOUT });
+  await expect(page.locator('#run-activity [data-testid="run-chat-turn"]').filter({ visible: true }).first()).toBeVisible({ timeout: GATE_TIMEOUT });
   const agentsBefore = await line.evaluate((el) => {
-    const box = el.closest('#rc-messages') || document;
-    return [...box.querySelectorAll('[data-speaker="agent"]')]
+    const box = el.closest('#run-activity') || document;
+    return [...box.querySelectorAll('[data-testid="run-chat-turn"]')]
       .filter((m) => m.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).length;
   });
   expect(agentsBefore, 'agent messages drawn before the context allowance line').toBe(0);
@@ -724,15 +741,11 @@ Then('the run\'s step {string} is run by the agent {string}', async ({ e2e }, st
   await expect.poll(async () => (await stepLines(e2e.window)).find((l) => l[0] === step)?.[1] || '', { timeout: LOAD_TIMEOUT }).toBe(agent);
 });
 
-// the chat's "<time> <step> failed: <error>" line (data-testid run-chat-fail, runchat.js's `fail` item); it
-// folds into the step's closed events group (run-chat-events), opened here, and the step reads "Warm up"
+// A failure in the conversation names the step and the error.
 const failLine = (page, step) => page.getByTestId('run-chat-fail').filter({ hasText: new RegExp(`${escRe(step)} failed:`, 'i') }).first();
 
 Then('the run chat says that {string} failed', async ({ e2e }, step) => {
   const line = failLine(e2e.window, step);
-  await expect(line).toBeAttached({ timeout: LOAD_TIMEOUT });
-  const group = e2e.window.getByTestId('run-chat-events').filter({ has: line }).first();
-  if ((await group.count()) && !(await group.evaluate((d) => d.open))) await group.locator('summary').click();
   await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
@@ -957,7 +970,7 @@ Then('the terminal shows {string}', async ({ e2e }, text) => {
 });
 
 When('I select the run\'s {string} session', async ({ e2e }, agent) => {
-  await openRunPanel(e2e.window, /^(Sessions|Sessões)$/);
+  await openRunSessions(e2e.window);
   const card = e2e.window.locator(`[data-testid="run-session-card"][data-agent="${agent}"]`).filter({ visible: true }).first();
   await expect(card).toBeVisible({ timeout: LOAD_TIMEOUT });
   await card.click();
@@ -970,21 +983,15 @@ Then('the session offers {string} and {string}', async ({ e2e }, a, b) => {
 });
 
 // ---- #31: a simulated run spends nothing ------------------------------------------------------------------
-// The run chat's header shows the run's cost (#rc-cost, data-testid="runchat-cost", new for #31): for a
+// The run chat shows the run's cost (data-testid="runchat-cost", new for #31): for a
 // simulated run, a zero amount ("$0.00", "US$ 0,00") or the word "Simulated" / "simulado", never an
 // amount above zero (it showed "$0.56").
-When("I open the run's Chat tab", async ({ e2e }) => {
-  const tab = runTab(e2e.window, 'Chat');
-  await expect(tab).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await tab.click();
-});
-
-Then("the run chat's header shows that the run spent nothing", async ({ e2e }) => {
+Then("the run chat shows that the run spent nothing", async ({ e2e }) => {
   const cost = visibleTestId(e2e.window, 'runchat-cost');
   await expect(cost).toBeVisible({ timeout: LOAD_TIMEOUT });
   const text = (await cost.innerText()).trim();
   // #143: costs read in tokens by default, so no spend is also "0 tokens"
   const amount = text.match(/\$\s?(\d[\d.,]*)/) || text.match(/^(\d[\d.,]*)\s*tokens?\b/i);
   if (!amount) expect(text, 'the run chat says the run is simulated').toMatch(/\bsimulated\b|\bsimulad[oa]\b/i);
-  else expect(Number(amount[1].replace(/[.,]/g, '')), `the run's cost in the run chat's header ("${text}")`).toBe(0);
+  else expect(Number(amount[1].replace(/[.,]/g, '')), `the run's cost in the run chat ("${text}")`).toBe(0);
 });

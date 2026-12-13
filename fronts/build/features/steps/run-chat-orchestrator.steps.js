@@ -50,7 +50,13 @@ const stepId = (name) => {
 // the step's first orchestrator message (its first visit) in the visible run chat
 const message = (page, name) => page.locator(`[data-testid="runchat-orchestrator-message"][data-step="${stepId(name)}"]`).filter({ visible: true }).first();
 const allMessages = (page, name) => page.locator(`[data-testid="runchat-orchestrator-message"][data-step="${stepId(name)}"]`).filter({ visible: true });
-const logTail = (page, name) => message(page, name).getByTestId('runchat-orchestrator-log-tail');
+const turnDetail = page => page.getByRole('dialog').filter({ has: page.getByTestId('runchat-orchestrator-log-toggle') });
+const logTail = page => turnDetail(page).getByTestId('runchat-orchestrator-log-tail');
+async function expandLog(page, name) {
+  if (!(await turnDetail(page).isVisible())) await message(page, name).getByTestId('run-activity-turn').click();
+  if (!(await logTail(page).isVisible())) await turnDetail(page).getByTestId('runchat-orchestrator-log-toggle').click();
+  await expect(logTail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+}
 // an elapsed time as the message may write it: 0:07, 1:02:03, 7s, 7 s, 1m 05s
 const TIME = /\b\d+:\d{2}(?::\d{2})?\b|\b\d+\s?(?:s|sec|min|m)\b/g;
 
@@ -113,21 +119,19 @@ Then('the orchestrator\'s message for {string} shows its elapsed time going up a
 
 When('I expand the orchestrator\'s message for {string}', async ({ e2e }, name) => {
   const page = e2e.window;
-  const toggle = message(page, name).getByTestId('runchat-orchestrator-log-toggle');
-  await expect(toggle).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await toggle.click();
-  await expect(logTail(page, name)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expandLog(page, name);
 });
 
 // expanded again if the message folded when its state changed
 Then('the orchestrator\'s message for {string} shows the tail of its log with {string}', async ({ e2e }, name, text) => {
   const page = e2e.window;
-  if (!(await logTail(page, name).isVisible())) await message(page, name).getByTestId('runchat-orchestrator-log-toggle').click();
-  await expect(logTail(page, name)).toContainText(text, { timeout: LOAD_TIMEOUT });
+  await expandLog(page, name);
+  await expect(logTail(page)).toContainText(text, { timeout: LOAD_TIMEOUT });
 });
 
 Then('the orchestrator\'s message for {string} links to the step\'s whole log', async ({ e2e }, name) => {
-  const link = message(e2e.window, name).getByTestId('runchat-orchestrator-log-link');
+  await expandLog(e2e.window, name);
+  const link = turnDetail(e2e.window).getByTestId('runchat-orchestrator-log-link');
   await expect(link).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(link).toBeEnabled();
   const named = `${await link.textContent()} ${(await link.getAttribute('title')) || ''} ${(await link.getAttribute('href')) || ''}`;
@@ -138,6 +142,7 @@ Then('the orchestrator\'s message for {string} links to the step\'s whole log', 
 Then('once it ends, the orchestrator\'s message for {string} shows that it passed', async ({ e2e }, name) => {
   const page = e2e.window;
   const msg = message(page, name);
+  if (await turnDetail(page).isVisible()) await page.keyboard.press('Escape');
   await expect(msg).toHaveAttribute('data-state', 'passed', { timeout: REACH_TIMEOUT });
   await expect(msg).toContainText(/passed/i);
   await expect(allMessages(page, name)).toHaveCount(1);

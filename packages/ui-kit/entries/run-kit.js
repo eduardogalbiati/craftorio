@@ -65,6 +65,8 @@ const RunKitEntry = {
   gateDependenciesHtml,
   /** A check_environment gate's cause in the interface language; '' for another gate (#30). */
   gateEnvironmentText,
+  /** Maps boolean approvals and choice IDs to their gate keys. */
+  gateKeyOf,
   /** The feedback field under a gate's answers. */
   gateFeedbackHtml,
   /** A gate's Confirm and its collapsed Details (#290). */

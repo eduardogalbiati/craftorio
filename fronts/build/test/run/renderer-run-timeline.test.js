@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { createDom } = require('@craftorio/ui-kit/test/mini-dom');
 const fs = require('node:fs');
 const { withI18n } = require('@craftorio/shared/test/i18n-sandbox.js');
 const { esc, agentLabel, installClock, NOW, iso } = require('@craftorio/ui-kit/test/page-pieces.js');
@@ -102,6 +103,15 @@ test('The header pipeline defines visits and check grouping, even when recorded 
   assert.equal(html.match(/data-phase=/g).length, 2);
   assert.equal(html.match(/data-pass=/g).length, 4);
   assert.doesNotMatch(html, /Original/);
+
+  // A validation gate between two visits to the same group must start another round.
+  const gate = { key: 'gate:developer_check', name: 'developer_check', gate: true, steps: ['developer_check'] };
+  const loop = ['develop', 'developer_check', 'develop'].map((step, i) => ({
+    step, visit: i === 2 ? 2 : 1, durationMs: 200, ts: iso(NOW + i * 200), status: 'done',
+  }));
+  const gated = render({ ...run, steps: loop, pipeline: [pipeline[0], gate] });
+  assert.match(gated, /Your check/);
+  assert.match(gated, /Back to Code/);
 });
 
 test('Recorded custom groups keep their names and changing runs dismisses the shared sheet', () => {
@@ -123,4 +133,48 @@ test('Recorded custom groups keep their names and changing runs dismisses the sh
   render({ ...run, id: 'two' });
   assert.equal(isOpen(), false);
   assert.ok(dialog.removed);
+});
+
+test('Failure and immediate retry keep their own markers and original visits at the same instant', () => {
+  const { render, bind, dialog, close } = timeline();
+  const { document } = createDom();
+  const run = { status: 'running', startedAt: NOW - 30000, steps: [
+    { step: 'develop', ts: iso(NOW - 30000), durationMs: 26000, visit: 1, status: 'failed' },
+    { step: 'develop', ts: iso(NOW - 4000), visit: 2, status: 'running' },
+  ] };
+  const box = document.body;
+  const draw = () => {
+    box.innerHTML = render(run);
+    const strip = box.querySelector('.run-timeline-strip');
+    strip.clientWidth = 320;
+    const marks = [...strip.querySelectorAll('.run-timeline-mark')];
+    // The mini DOM stores inline CSS as a raw attribute.
+    for (const mark of marks) mark.style.setProperty('--at', mark.getAttribute('style').split('--at:')[1]);
+    bind(box, run, { openStep() {} });
+    return marks;
+  };
+  const marks = draw();
+  assert.equal(marks.length, 2);
+  assert.match(marks[0].getAttribute('aria-label'), /failed/);
+  assert.match(marks[1].getAttribute('aria-label'), /ran again/);
+  assert.equal(marks[0].style['--at'], marks[1].style['--at']);
+  assert.deepEqual(marks.map(mark => mark.style['--lift']), ['32px', '0px']);
+  for (const [i, mark] of marks.entries()) {
+    assert.equal(mark.hidden, false);
+    box.querySelector('.run-timeline').onclick({ target: mark });
+    assert.ok(dialog.innerHTML.includes('data-visit="' + i + '"'));
+    close();
+  }
+  // Repeated attempts one millisecond apart must not grow the chart indefinitely.
+  for (let i = 0; i < 8; i++) run.steps.splice(-1, 0, {
+    step: 'develop', ts: iso(NOW - 4000 + i), durationMs: 1, visit: i + 2, status: 'failed',
+  });
+  run.steps.at(-1).ts = iso(NOW - 3992);
+  const burst = draw();
+  assert.equal(burst.filter(m => !m.hidden).length, 3);
+  const more = box.querySelector('.run-timeline-more');
+  assert.equal(more.hidden, false);
+  box.querySelector('.run-timeline').onclick({ target: more });
+  assert.equal(box.querySelector('.run-timeline-events details').open, true);
+  assert.equal(box.querySelectorAll('[data-testid="run-timeline-event"]').length, burst.length);
 });

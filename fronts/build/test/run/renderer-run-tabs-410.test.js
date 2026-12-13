@@ -6,8 +6,8 @@
 //
 // Assumed interface (the developer's names are free except where listed):
 // - The FIRST row of section#view-run (a direct child of it, before #run-fail-banner,
-//   #run-pause-banner, #run-chain and #run-gates) holds a role="tablist" (class "tabs") with three
-//   role="tab" (class "tab"): Chat, Details, 3D; Details has aria-selected="true".
+//   #run-pause-banner, #run-chain and #run-gates) holds a role="tablist" (class "tabs") with five
+//   tabs. Overview starts selected.
 // - The run's actions keep their ids (#btn-run-sup, #btn-run-watch, #btn-run-resume, #btn-run-diff,
 //   #btn-run-analytics…) and conditions, but sit in that row (outside the tablist), not in the
 //   Workflow panel (#run-summary).
@@ -15,9 +15,7 @@
 //   chain banner shows. With a chain, the banner (Edit / Cancel chain) shows after the row.
 // - #412: a live run of this window has only "Stop" buttons in that row;
 //   a past / finished run has neither.
-// - The details panel's tabs read Artifacts | Session | Events, and a run opens on Overview
-//   (app.js state.tab defaults to 'summary').
-// - The run chat's header has the same tablist (Chat selected).
+// - Activity contains the conversation and access to session details.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('@craftorio/ui-kit/test/renderer-app-harness');
@@ -100,11 +98,11 @@ function workflowPanel(html) {
 
 // ---- the tab row --------------------------------------------------------------------------------
 
-// #407: one tab row, Overview · Artifacts · Sessions · Events · Chat · 3D, Overview selected
-const RUN_TABS_407 = ['Overview', 'Artifacts', 'Sessions', 'Events', 'Chat', '3D'];
+// #407: one tab row, Overview · Activity · Artifacts · Events · 3D, Overview selected
+const RUN_TABS_407 = ['Overview', 'Activity', 'Artifacts', 'Events', '3D'];
 const tabName = (e) => H.visibleText(e.inner).trim().split(/\s+/)[0]; // a count may follow the name
 
-test('#410 #407 Run screen: Overview, Artifacts, Sessions, Events, Chat and 3D are tabs of a role="tablist" (.tabs), Overview selected', () => {
+test('#410 #407 Run screen: Overview, Activity, Artifacts, Events and 3D are tabs of a role="tablist" (.tabs), Overview selected', () => {
   const app = loadApp();
   const markup = app.defs.get('run').markup;
   const list = tablist(markup);
@@ -113,9 +111,9 @@ test('#410 #407 Run screen: Overview, Artifacts, Sessions, Events, Chat and 3D a
   const tabs = H.findAll(list.outer, (e) => e.attrs.role === 'tab');
   assert.deepEqual(tabs.map(tabName), RUN_TABS_407);
   assert.deepEqual(tabs.map((e) => cls(e).includes('tab')), RUN_TABS_407.map(() => true), 'each tab has the .tab class');
-  assert.deepEqual(tabs.map((e) => e.attrs['aria-selected'] || 'false'), ['true', 'false', 'false', 'false', 'false', 'false']);
+  assert.deepEqual(tabs.map((e) => e.attrs['aria-selected'] || 'false'), RUN_TABS_407.map((name) => String(name === 'Overview')));
   assert.equal(list.attrs['aria-label'], 'Run view');
-  assert.equal(tabs[5].attrs['data-testid'], 'run-3d', 'the 3D tab keeps its test id');
+  assert.equal(tabs.at(-1).attrs['data-testid'], 'run-3d', 'the 3D tab keeps its test id');
 });
 
 test('#410 Run screen: the tab row is its first row, above the fail, pause and chain banners and the gate cards', () => {
@@ -133,17 +131,18 @@ test('#410 Run screen: the tab row is its first row, above the fail, pause and c
   }
 });
 
-test('#410 #407 run chat: its header shows the same tablist (Overview … 3D), Chat selected', () => {
-  const app = loadApp();
-  const markup = app.defs.get('runchat').markup;
-  const list = H.findEl(markup, (e) => e.attrs.role === 'tablist');
-  assert.ok(list, 'the run chat has a role="tablist"');
-  assert.equal(cls(list).includes('tabs'), true);
-  const tabs = H.findAll(list.outer, (e) => e.attrs.role === 'tab');
-  assert.deepEqual(tabs.map(tabName), RUN_TABS_407);
-  assert.deepEqual(tabs.map((e) => e.attrs['aria-selected'] || 'false'), ['false', 'false', 'false', 'false', 'true', 'false']);
-  assert.equal(list.attrs['aria-label'], 'Run view');
-  assert.equal(tabs[5].attrs['data-testid'], 'run-3d', 'the 3D tab keeps its test id');
+test('#410 #407 a live run keeps the conversation inside Activity in the same tab row', async () => {
+  const { app } = await runScreen();
+  app.run("switchTab('activity')");
+  await app.settle();
+  assert.equal(app.state().view, 'run');
+  assert.equal(app.state().tab, 'activity');
+  const markup = app.defs.get('run').markup;
+  const activity = H.findEl(markup, byId('run-tab-activity'));
+  assert.equal(activity.attrs['aria-controls'], 'run-activity');
+  assert.equal(H.findEl(markup, byId('run-activity')).attrs['aria-labelledby'], 'run-tab-activity');
+  assert.equal(hasIn(markup, byId('run-mode-chat')), false);
+  assert.equal(hasIn(markup, byId('run-tab-detail')), false);
 });
 
 // ---- the run's actions on the tab row ------------------------------------------------------------
@@ -249,9 +248,9 @@ test('#410 a run opens on Overview: state.tab defaults to \'summary\'', () => {
 test('#410 switching to another run opens it on Overview; selecting the same run keeps the tab', async () => {
   const { app } = await runScreen({ status: 'running' });
   app.run("(() => { const v = newRunView(); v.run = { id: 'r2', status: 'success', startedAt: Date.now() - 60000, finishedAt: Date.now(), workflow: 'software-development', file: 'software-development.yaml', inputs: {} }; state.runs.set('r2', v); })()");
-  app.run("state.tab = 'detail'");
+  app.run("state.tab = 'activity'");
   app.run("selectRun('r1', { open: false })");
-  assert.equal(app.state().tab, 'detail', 'the same run keeps the Session tab');
+  assert.equal(app.state().tab, 'activity', 'the same run keeps the Activity tab');
   app.run("selectRun('r2', { open: false })");
   assert.equal(app.state().tab, 'summary', 'another run opens on Overview');
   await app.settle();

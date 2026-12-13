@@ -46,7 +46,7 @@ Feature: Pasting into a session's terminal in a browser tab
     Then the terminal bar says "Use Ctrl+V to paste"
     And the terminal bar does not show the browser's clipboard error
 
-  # #275: the orchestrator's Live terminal (Details tab) opened a file named undefined.txt; it follows
+  # #275: the orchestrator's Live terminal (Sessions dialog) opened a file named undefined.txt; it follows
   # the run's orchestrator log (events.jsonl) in a read-only tab, never anything named "undefined".
   @issue-746 @issue-275 @issue-407
   Scenario: A read-only terminal tab refuses a Ctrl+V paste with its message
@@ -58,7 +58,7 @@ Feature: Pasting into a session's terminal in a browser tab
     And I pick "Validated" for "Validation"
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
-    When I open the run's "Artifacts" tab
+    When I open the run's "Activity" tab
     And I open the Live terminal of the run's first agent session
     And I press Ctrl+V in the terminal with "paste746-readonly" in the clipboard
     Then the terminal bar says "This terminal is read-only."

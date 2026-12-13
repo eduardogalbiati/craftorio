@@ -1,8 +1,8 @@
 // #407 acceptance tests (written before the code): the Run screen (fronts/build/views/run/run.js,
 // run-header.js) with ONE tab row, a way back to the Runs list, the Events as a table, and the
 // "Saved to issue" date in the interface language.
-// - One tab row: a single role="tablist" on the Run screen whose tabs read Overview, Artifacts,
-//   Sessions, Events, Chat, 3D; every role="tab" has aria-controls naming an element with
+// - One tab row: a single role="tablist" on the Run screen whose tabs read Overview, Activity, Artifacts,
+//   Events, 3D; every role="tab" has aria-controls naming an element with
 //   role="tabpanel"; a run still opens on Overview (the only selected tab, its panel shown).
 // - Way back: a breadcrumb "Runs › …" in the header; its "Runs" opens the Runs list
 //   (Workflows › Runs: state.view 'workflows', state.workflowsTab 'runs').
@@ -116,11 +116,11 @@ const countText = (panel) => flat(panel.querySelector('[data-testid="run-events-
 
 // ---- one tab row ------------------------------------------------------------------------------------
 
-test('#407 one tab row: the Run screen has exactly one role="tablist", with Overview, Artifacts, Sessions, Events, Chat and 3D', { timeout: 60000 }, async () => {
+test('#407 one tab row: the Run screen has exactly one role="tablist", with Overview, Activity, Artifacts, Events and 3D', { timeout: 60000 }, async () => {
   const page = await openRun('en');
   assert.equal(tablists(page).length, 1, 'one tablist on the Run screen');
   const names = tablists(page)[0].querySelectorAll('[role="tab"]').map((t) => flat(t).toLowerCase());
-  for (const want of ['overview', 'artifacts', 'sessions', 'events', 'chat', '3d']) {
+  for (const want of ['overview', 'activity', 'artifacts', 'events', '3d']) {
     assert.equal(names.some((n) => n === want || n.startsWith(`${want} `)), true, `a tab reads "${want}" (tabs: ${names.join(' | ')})`);
   }
 });
@@ -128,7 +128,7 @@ test('#407 one tab row: the Run screen has exactly one role="tablist", with Over
 test('#407 one tab row: every role="tab" has aria-controls naming an element with role="tabpanel"', { timeout: 60000 }, async () => {
   const page = await openRun('en');
   const all = tabs(page);
-  assert.equal(all.length >= 6, true, `six tabs or more (found ${all.length})`);
+  assert.equal(all.length, 5, `five tabs (found ${all.length})`);
   const broken = all.filter((t) => {
     const id = t.getAttribute('aria-controls');
     const panel = id ? page.document.getElementById(id) : null;
@@ -145,6 +145,15 @@ test('#407 one tab row: a run opens on Overview, the only selected tab, its pane
   const panel = panelOf(page, tab);
   assert.equal(panel === null, false, 'the Overview tab names its panel (aria-controls)');
   assert.equal(isHidden(panel), false, 'the Overview panel shows');
+  const activity = tabNamed(page, /^activity$/i);
+  const activityPanel = panelOf(page, activity);
+  assert.equal(isHidden(activityPanel), true);
+  panel.querySelector('[data-testid="run-overview-activity"]').click();
+  await settle(10);
+  assert.equal(activity.getAttribute('aria-selected'), 'true');
+  assert.equal(isHidden(activityPanel), false);
+  await openEvents(page);
+  assert.equal(isHidden(activityPanel), true);
 });
 
 // ---- way back ---------------------------------------------------------------------------------------
@@ -235,12 +244,13 @@ test('#407 pt-BR: the "Saved to issue" date follows the interface language (dd/m
   assert.doesNotMatch(text, /\b3\/4\/2026\b|\b[AP]M\b/, text);
 });
 
-test('#407 pt-BR: the single tab row has six tabs, none of them in English (Overview, Artifacts, Sessions, Events)', { timeout: 60000 }, async () => {
+test('#407 pt-BR: the single tab row has five tabs, none of them in English (Overview, Activity, Artifacts, Events)', { timeout: 60000 }, async () => {
   const page = await openRun('pt-BR');
   assert.equal(tablists(page).length, 1, 'one tablist on the Run screen');
   const names = tablists(page)[0].querySelectorAll('[role="tab"]').map((t) => flat(t).replace(/\s*\d+$/, ''));
-  assert.equal(names.length, 6, names.join(' | '));
-  assert.deepEqual(names.filter((n) => /^(overview|artifacts|sessions|events)$/i.test(n)), []);
+  assert.equal(names.length, 5, names.join(' | '));
+  assert.equal(names[1], 'Atividade');
+  assert.deepEqual(names.filter((n) => /^(overview|activity|artifacts|sessions|events)$/i.test(n)), []);
 });
 
 test('#407 pt-BR: the events\' chips are translated (not Steps, Sessions, Actions)', { timeout: 60000 }, async () => {
@@ -333,21 +343,19 @@ test('#407 pt-BR: session.opened, session.closed, session.message_sent and sessi
   }
 });
 
-test('#407 run chat: Overview, Sessions and Events open the Run screen on that tab', { timeout: 60000 }, async () => {
-  for (const name of ['overview', 'sessions', 'events']) {
-    const page = await openRun('en');
-    page.run('openRunChat({ runId: __runId, workflow: \'feature\' })');
+test('#407 the archived conversation and its sibling tabs stay on the same run', { timeout: 60000 }, async () => {
+  const page = await openRun('en');
+  for (const name of ['activity', 'artifacts', 'events', 'activity', 'overview']) {
+    const tab = tabNamed(page, new RegExp(`^${name}\\b`, 'i'));
+    tab.click();
     await settle(20);
-    assert.equal(page.run('state.view'), 'runchat', 'the run chat shows');
-    const chatTab = page.$('#view-runchat').querySelectorAll('[role="tab"]').find((t) => new RegExp(`^${name}\\b`, 'i').test(flat(t))) || null;
-    assert.equal(chatTab === null, false, `the run chat's "${name}" tab`);
-    chatTab.click();
-    await settle(20);
-    assert.equal(page.run('state.view'), 'run', `"${name}" opens the Run screen`);
-    const selected = tabs(page).filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => flat(t).toLowerCase().replace(/\s*\d+$/, ''));
-    assert.deepEqual(selected, [name], `the Run screen opens on "${name}"`);
-    const panel = panelOf(page, tabNamed(page, new RegExp(`^${name}\\b`, 'i')));
-    assert.equal(panel !== null && !isHidden(panel), true, `the "${name}" panel shows`);
+    assert.equal(page.run('state.view'), 'run');
+    assert.equal(page.run('state.runId'), RUN_ID);
+    assert.equal(page.run('selectedView().past'), true);
+    const selected = tabs(page).filter((t) => t.getAttribute('aria-selected') === 'true');
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0], tab);
+    assert.equal(isHidden(panelOf(page, tab)), false);
   }
 });
 

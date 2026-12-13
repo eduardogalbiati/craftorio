@@ -3120,8 +3120,7 @@ groups:                        # optional; the graph ignores it (transitions sti
   step…, Review changes, Save to issue…, Open in Analytics, the map buttons) and, for a live run
   of this window, **Pause after current step** and **Stop**. On a narrow window the actions wrap
   to a second line. The fail, pause, chain and gate banners come below it; a live run without a
-  chain shows no chain banner. In Details the right panel opens on **Artifacts**, before Session
-  and Events.
+  chain shows no chain banner. Opening another run starts on **Overview**.
 
 ### A git worktree per run
 

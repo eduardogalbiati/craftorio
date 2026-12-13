@@ -140,7 +140,7 @@ Then('the next turn of the run\'s {string} session shows {string}', async ({ e2e
 });
 
 // the gate card's one line about what Continue re-reads
-const continueLine = (page) => page.getByTestId('run-gate').first().getByTestId('gate-next-turns');
+const continueLine = (page) => page.getByTestId('run-chat-gate').filter({ visible: true }).last().getByTestId('gate-next-turns');
 
 Then('the gate card\'s Continue line says {string}', async ({ e2e }, text) => {
   const line = continueLine(e2e.window);

@@ -13,7 +13,7 @@ Feature: Gates the on-call Supervisor answers
   # "sgw00124" is still running in another app, waiting at the gate: the Supervisor would have answered
   # continue, against the recommended stop, so it left the gate to the owner.
 
-  # #438: the run chat's gate card in its fixed shape, on a gate whose recommendation is to stop: "Stop the
+  # #438: the other app's read-only gate card in its fixed shape, on a gate whose recommendation is to stop: "Stop the
   # run" stays last and is the option pre-selected (not the first one), with the workflow's reason under
   # it; the seeded gate also has a "Before answering" line (its brief's user_action), above the options.
   @issue-124 @issue-438
@@ -31,7 +31,7 @@ Feature: Gates the on-call Supervisor answers
       | Stop the run                 |
     And the gate card recommends "Stop the run", pre-selected with the reason "the change is not tested green" under it
     And the gate card says "Open logs/suite-2-full.log and read the failing test." before its options
-    And the gate card has one "Confirm" button, its Details collapsed and no ✖ or ✔ in its text
+    And the gate card has one disabled "Confirm" button, its Details collapsed and no ✖ or ✔ in its text
 
   @issue-124
   Scenario: A gate the Supervisor answered with its recommended choice shows on the Run screen who answered, the answer and why

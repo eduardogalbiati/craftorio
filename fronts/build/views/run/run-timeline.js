@@ -12,14 +12,12 @@
   // Older recordings without a pipeline still have their workflow groups or individual visits.
   function phasesOf(run) {
     const stations = new Map((run.pipeline || []).map(st => [st.key, st]));
-    const groups = stations.size ? run.pipeline.map(st => ({
-      name: st.key, steps: st.steps, grouped: st.grouped || !!st.gate,
-    })) : run.groups;
+    const groups = stations.size ? RunProgress.stationGroups(run.pipeline) : run.groups;
     const phases = [], index = new Map(), visits = new Map();
     for (const chip of RunProgress.progressGroups(run.steps, groups, run.status)) {
       if (!index.has(chip.key)) {
         const st = chip.grouped && stations.get(chip.name) || chip;
-        const title = st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, run.stepNames);
+        const title = RunProgress.stationLabel(st, t, agentLabel, run.stepNames);
         const color = st.gate || st.human ? 'yellow' : palette[phases.length % palette.length];
         index.set(chip.key, phases.length);
         phases.push({ color, title });
@@ -92,18 +90,10 @@
     }).join('');
     const legend = phases.map(({ color, title }, i) => counts[i] ? `<button type="button" data-testid="run-timeline-phase" data-phase="${i}"><i style="background:var(--${color})"></i>${esc(title)}</button>` : '').join('');
     const ticks = elapsed ? [0, 1, 2, 3, 4].map(i => `<span>${duration(elapsed * i / 4)}</span>`).join('') : '';
-    // Make room for adjacent markers, without moving events to invented times.
-    // At 320px this separation leaves at least one button width. Every event
-    // remains accessible in the list, including coincident visits.
-    const visible = [];
-    for (let i = points.length - 1; i >= 0 && visible.length < 4; i--) {
-      if (!visible.length || points[visible[0]].at - points[i].at >= Math.max(1, elapsed * 0.13)) visible.unshift(i);
-    }
-    const markers = visible.map(i => {
-      const p = points[i];
+    const markers = points.map((p, i) => {
       const label = esc(timeOf(p.at) + ' · ' + p.label);
       return `<button type="button" class="run-timeline-mark" data-testid="run-timeline-marker" data-point="${i}" title="${label}" aria-label="${label}"
-        style="color:var(--${p.color});left:clamp(13px,${pct(p.at - start)},100% - 13px)">${icon(p.symbol)}</button>`;
+        style="color:var(--${p.color});--at:${pct(p.at - start)}">${icon(p.symbol)}</button>`;
     }).join('');
     const line = (p, i) => `<button type="button" data-testid="run-timeline-event" data-point="${i}"><time>${timeOf(p.at)}</time><i style="color:var(--${p.color})">${icon(p.symbol)}</i><span class="text-prose">${esc(p.label)}</span>${icon('chevron-right')}</button>`;
     const events = points.length > 3
@@ -137,15 +127,55 @@
 
   function render(run) {
     if (sheet && sheet.runId !== run.id) close();
-    return `<section class="run-timeline" data-testid="run-overview-timeline"><h3>${t('run.timeline_title')}</h3>${content(run, timeline(run))}</section>`;
+    const data = timeline(run);
+    const more = data && data.points.length > 3 ? `<button type="button" class="run-timeline-more" hidden>${t('run.timeline_all', { count: data.points.length })}</button>` : '';
+    return `<section class="run-timeline" data-testid="run-overview-timeline"><h3>${t('run.timeline_title')}${more}</h3>${content(run, data)}</section>`;
+  }
+
+  // Keep each event at its recorded time. Stack nearby buttons by actual strip
+  // width, including clamped endpoints. Dense bursts keep the latest three
+  // levels and offer the complete list, rather than growing the chart forever.
+  function arrangeMarkers(strip) {
+    const marks = Array.from(strip.querySelectorAll('.run-timeline-mark')).reverse();
+    const more = strip.parentElement.querySelector('.run-timeline-more');
+    const width = strip.clientWidth;
+    if (!width || !marks.length) return;
+    const ends = [];
+    let overflow = false;
+    for (const mark of marks) {
+      const x = Math.max(13, Math.min(width - 13, parseFloat(mark.style.getPropertyValue('--at')) * width / 100));
+      let row = ends.findIndex(right => right - x >= 32);
+      if (row < 0) row = ends.length;
+      mark.hidden = row >= 3;
+      if (mark.hidden) { overflow = true; continue; }
+      ends[row] = x;
+      mark.style.setProperty('--lift', row * 32 + 'px');
+    }
+    strip.style.setProperty('--extra', (ends.length - 1) * 32 + 'px');
+    if (more) more.hidden = !overflow;
   }
 
   function bind(container, run, { openStep }) {
     const box = container.querySelector('.run-timeline');
     if (!box) return;
+    const strip = box.querySelector?.('.run-timeline-strip');
+    container._timelineSize?.disconnect();
+    if (strip && typeof ResizeObserver !== 'undefined') {
+      container._timelineSize = new ResizeObserver(() => arrangeMarkers(strip));
+      container._timelineSize.observe(strip.querySelector('.run-timeline-bars'));
+    }
+    if (strip) arrangeMarkers(strip);
     box.onclick = (event) => {
       const button = event.target.closest('button');
       if (!button) return;
+      if (button.classList?.contains('run-timeline-more')) {
+        const details = box.querySelector('.run-timeline-events details');
+        details.open = true;
+        const summary = details.querySelector('summary');
+        summary.focus({ preventScroll: true });
+        summary.scrollIntoView?.({ block: 'nearest' });
+        return;
+      }
       const { phase, pass, point } = button.dataset;
       const data = timeline(run);
       if (!data) return;

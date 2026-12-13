@@ -1,8 +1,8 @@
-// Run details show the notice, title and actions, progress and tabs. Chat has the same
-// six tabs at the top of its own header. 3D opens an overlay over either view.
+// Run details show the notice, title and actions, progress and tabs. Activity includes the conversation.
+// 3D opens an overlay over the active tab.
 const { expect } = require('@playwright/test');
 const { When, Then } = require('../../../../features/steps/fixtures');
-const { LOAD_TIMEOUT, escapeRe, runScreenStatus, runTabRow, runTabs, runTab } = require('../../../../features/support/run-screen');
+const { LOAD_TIMEOUT, escapeRe, runScreenStatus, runTabRow, runTabs, runTab, openRunSessions } = require('../../../../features/support/run-screen');
 
 const ROW_TOLERANCE = 2;
 const overlay = (page) => page.getByTestId('run3d');
@@ -12,13 +12,6 @@ const rowButton = (page, name) => runTabRow(page).getByRole('button', { name: ne
 async function expectHeaderOrder(page) {
   const tabs = runTabs(page);
   const row = runTabRow(page);
-  if (await runTab(page, 'Chat').getAttribute('aria-selected') === 'true') {
-    const header = await row.boundingBox();
-    const list = await tabs.boundingBox();
-    expect(list.y).toBeGreaterThanOrEqual(header.y - ROW_TOLERANCE);
-    expect(list.y + list.height).toBeLessThanOrEqual(header.y + header.height + ROW_TOLERANCE);
-    return;
-  }
   const progress = row.getByTestId('run-progress-row');
   const title = row.getByTestId('run-screen-title');
   const gate = page.getByTestId('run-gate').filter({ visible: true }).first();
@@ -34,6 +27,7 @@ async function expectHeaderOrder(page) {
 Then('the {string} tab of the run is selected', async ({ e2e }, name) => {
   const page = e2e.window;
   await expect(runTab(page, name)).toHaveAttribute('aria-selected', 'true', { timeout: LOAD_TIMEOUT });
+  if (name === 'Activity') await expect(page.getByTestId('run-activity')).toBeVisible({ timeout: LOAD_TIMEOUT });
   if (name === 'Overview') {
     const overview = page.getByTestId('run-overview');
     await expect(overview).toBeVisible({ timeout: LOAD_TIMEOUT });
@@ -45,8 +39,12 @@ Then('the {string} tab of the run is selected', async ({ e2e }, name) => {
   }
 });
 
-When(/^I open the run's "([^"]+)" (tab|list)$/, async ({ e2e }, name, kind) => {
+When(/^I open the run's "([^"]+)" (tab|list|dialog)$/, async ({ e2e }, name, kind) => {
   const page = e2e.window;
+  if (kind === 'dialog') {
+    expect(name).toBe('Sessions');
+    return openRunSessions(page);
+  }
   if (kind === 'list') {
     const row = runTabRow(page).getByTestId('run-progress-row');
     const button = row.getByRole('button', { name, exact: true });
@@ -56,7 +54,8 @@ When(/^I open the run's "([^"]+)" (tab|list)$/, async ({ e2e }, name, kind) => {
     await expect(row.getByTestId('run-steps')).toBeVisible();
     return;
   }
-  await runTab(page, name).click();
+  const tab = name === 'Deliveries and comparison' ? runTabs(page).getByTestId('run-tab-artifacts') : runTab(page, name);
+  await tab.click();
   await expect(runTab(page, name)).toHaveAttribute('aria-selected', 'true', { timeout: LOAD_TIMEOUT });
 });
 
@@ -101,9 +100,12 @@ Then('the Run screen has one tab row {string}, each tab controlling its panel', 
   await expect(runTabRow(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(runTabRow(page).getByRole('tablist').filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole('tablist', { name: 'Run details', exact: true }).filter({ visible: true })).toHaveCount(0);
-  const names = (await runTabs(page).getByRole('tab').allInnerTexts()).map((t) => t.trim().split(/\s+/)[0]);
-  expect(names).toEqual(listOf(tabs));
-  for (const tab of await runTabs(page).getByRole('tab').all()) {
+  const expected = listOf(tabs);
+  const row = runTabs(page).getByRole('tab');
+  await expect(row).toHaveCount(expected.length);
+  for (const [i, tab] of (await row.all()).entries()) {
+    const count = expected[i] === 'Deliveries and comparison' ? '(?:\\s+\\d+)?' : '';
+    await expect(tab).toHaveAccessibleName(new RegExp(`^${escapeRe(expected[i])}${count}$`));
     const text = (await tab.innerText()).trim();
     const controls = await tab.getAttribute('aria-controls');
     expect(controls, `the "${text}" tab names its panel`).toBeTruthy();
@@ -123,6 +125,14 @@ When('I open {string} from the run\'s breadcrumb', async ({ e2e }, name) => {
   await crumbs.getByRole('link', { name, exact: true }).or(crumbs.getByRole('button', { name, exact: true })).first().click();
 });
 
+When('I expand {string} in Diagnostics', async ({ e2e }, label) => {
+  const panel = e2e.window.getByRole('tabpanel', { name: 'Diagnostics', exact: true });
+  const events = panel.getByTestId('run-events');
+  await expect(events).toBeHidden();
+  await panel.getByText(label, { exact: true }).click();
+  await expect(events).toBeVisible({ timeout: LOAD_TIMEOUT });
+});
+
 Then('the run\'s events table offers the type chips {string}, a search and how many events it shows, each row with View JSON', async ({ e2e }, chips) => {
   const page = e2e.window;
   const events = page.getByTestId('run-events').filter({ visible: true }).first();
@@ -137,7 +147,7 @@ Then('the run\'s events table offers the type chips {string}, a search and how m
   for (const row of await rows.all()) await expect(row.getByRole('button', { name: 'View JSON', exact: true })).toBeVisible();
 });
 
-// ---- the Events tab (#472) ----------------------------------------------------------------------------
+// ---- technical events in Diagnostics (#472) ----------------------------------------------------------------------------
 
 Then('the run\'s events name the commands it runs from the repository, including {string}', async ({ e2e }, command) => {
   const events = e2e.window.getByTestId('run-events').filter({ visible: true }).first();

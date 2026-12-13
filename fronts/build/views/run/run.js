@@ -12,7 +12,7 @@ function renderRunGates() {
   const answered = [...(v.answered?.values() || [])];
   box.classList.toggle('hidden', !gates.length && !answered.length);
   // the interface language too (#30: translated choices and causes redraw on a language change)
-  const key = JSON.stringify([state.runId, gates.map((g) => [g.run_id, g.approval_id, g.step_id, g.choices, g.approve, g.reject]),
+  const key = JSON.stringify([state.runId, !!v.past, gates.map((g) => [g.run_id, g.approval_id, g.step_id, g.choices, g.approve, g.reject]),
     answered.map((a) => [a.gate.approval_id, a.note]), window.I18n?.getLanguage?.()]);
   // A run's title can arrive between selecting a choice and confirming it. Refresh only
   // the heading so the choice, draft and focus stay with the same approval.
@@ -28,11 +28,10 @@ function renderRunGates() {
   box.dataset.runLabel = label;
   box.dataset.key = key;
   box.innerHTML = gates.map((g) => {
-    // #438: the options as a choice list in the gate's order (Approve first, Stop / Reject last), the recommended one
-    // pre-selected and highlighted, each with its consequence (gateOptionsHtml), then "Interact with Oracle" (#183)
+    const validation = g.step_id === 'developer_check';
     const rows = g.choices ? gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label })) : [{ c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') }, { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') }];
     const buttons = gateOptionsHtml(g, rows, (c) => (typeof c.id === 'boolean' ? `data-testid="run-gate-choice" data-answer="${c.id}"`
-      : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (window.GateOracle?.gateOracleButtonHtml(g) || '');
+      : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (validation ? '' : window.GateOracle?.gateOracleButtonHtml(g) || '');
     // the text field: open when optional; closed until "Ask for changes" (an answer that needs it) is clicked
     const field = gateFeedbackHtml(g, { textareaClass: 'run-gate-feedback', rows: 3, fallback: t('run.instructions_optional') });
     // a report (#290: the release summary), then the release notes (#224: a release's Ship gate) lead, as Markdown, above the rest of the message
@@ -41,14 +40,21 @@ function renderRunGates() {
     // #30: a check_environment gate says its cause in one line, in the interface language, instead of its card
     const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
     // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
-    const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g);
+    const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g, { decisionOnly: validation });
     const analysis = `<div class="small hidden" data-gate-analysis="${esc(g.approval_id)}"><b>${t('run.oracle_gate_analysis')}</b><p class="gate-card-what" data-testid="gate-oracle-analysis"></p></div>`;
-    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
-      ${card}${analysis}${gateToolsHtml(g)}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message })}`;
-    const side = gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
-    return `<div class="run-gate ${gateStatusClass(g)}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
+    const tools = gateToolsHtml(g, { previewOnly: validation });
+    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${validation ? '' : window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
+      ${card}${analysis}${validation ? '' : tools}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, parts.reportHtml + notes.notesHtml, { fullHtml: message, tools: validation ? tools : '' })}`;
+    const side = validation ? '' : gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
+    return `<div class="run-gate ${gateStatusClass(g)}${validation ? ' run-validation' : ''}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
   }).join('') + answered.map(({ gate: g, note }) => `<div class="run-gate run-gate-answered" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"><div class="run-gate-head"><b>${esc(note)}</b><span class="muted small mono">${esc(`step: ${g.step_id}`)}</span></div></div>`).join('');
-  mountGateSides(box);
+  if (v.past) {
+    for (const action of box.querySelectorAll('button, input, textarea, select')) {
+      if (action.hasAttribute('data-gate-oracle')) continue;
+      action.disabled = true;
+      action.title = t('runchat.this_gate_waits_in_another_app');
+    }
+  } else mountGateSides(box);
   paintGateApps();
   paint();
 }
@@ -59,6 +65,7 @@ function renderRunGates() {
 // approval.resolved only confirms it. A choice that needs the feedback text (feedback_required) is
 // not sent without one.
 function onRunGateClick(e) {
+  if (state.runs.get(state.runId)?.past) return;
   const tool = e.target.closest('[data-gate-tool]');
   if (tool) { onGateTool(e, tool.closest('.run-gate')?.dataset.run); return; }
   if (e.target.closest('[data-gate-feedback-cancel]')) { gateCloseFeedback(e.target.closest('.run-gate')); return; }
@@ -96,7 +103,7 @@ function onRunGateClick(e) {
   // (data-recommend on the card: the recommended answer, approve / reject or a choice id)
   const key = typeof answer === 'boolean' ? (answer ? 'approve' : 'reject') : String(answer);
   if (!card.dataset.recommend || key === card.dataset.recommend || b.hasAttribute('data-gate-feedback-send')) { send(); return; }
-  confirmGateAnswer(selectedView().approvals.get(card.dataset.approval), answer).then((ok) => (ok ? send() : buttons.forEach((x) => (x.disabled = false))));
+  confirmRunChoice(card, b, answer).then((ok) => (ok ? send() : buttons.forEach((x) => (x.disabled = false))));
 }
 
 // Brings the Run screen's gate card into view and focuses its first answer.
@@ -114,34 +121,18 @@ function focusRunGate() {
   });
 }
 
-// #407: the Run screen's one tab row. Artifacts, Sessions (the selected session's turns, key 'detail') and Events
-// show in the right panel; Summary hides it and widens the side column (its tabpanel). Only the Run screen's tabs:
-// other screens have .tab[data-tab] too.
 function switchTab(tab) {
+  if (tab !== 'activity') closeRunActivity();
+  if (tab !== 'events') window.RunDiagnostics?.close();
   state.tab = tab;
   $('#view-run').querySelectorAll('.tab[data-tab]').forEach((t) => { t.classList.toggle('active', t.dataset.tab === tab); t.setAttribute('aria-selected', String(t.dataset.tab === tab)); });
-  $('#tab-detail').classList.toggle('hidden', tab !== 'detail');
-  $('#tab-events').classList.toggle('hidden', tab !== 'events');
-  $('#tab-artifacts').classList.toggle('hidden', tab !== 'artifacts');
-  $('#run-layout').classList.toggle('run-layout-detail', tab === 'detail');
+  for (const panel of ['events', 'artifacts']) $('#tab-' + panel).classList.toggle('hidden', tab !== panel);
+  $('#run-activity').classList.toggle('hidden', tab !== 'activity');
   $('#run-layout').classList.toggle('run-layout-summary', tab === 'summary');
   $('#run-layout').classList.toggle('run-layout-events', tab === 'events'); // the table takes the steps' room
   scheduleRender();
 }
 
-// The Run screen's Artifacts tab (#109): the shared panel (artifacts-panel.js), mounted on first
-// use (the component loads after app.js); its count goes on the tab.
-let runArtPanel = null;
-function runArtifactsPanel() {
-  if (!runArtPanel && window.ArtifactsPanel) {
-    runArtPanel = ArtifactsPanel.mount($('#tab-artifacts'), {
-      onCount: (n) => { const c = $('#tab-artifacts-count'); c.textContent = String(n); c.classList.toggle('hidden', !n); },
-    });
-  }
-  return runArtPanel;
-}
-
-// What render() draws while the Run screen shows.
 function renderRunScreen() {
   if ($('#view-run').querySelector('.tab[data-tab].active')?.dataset.tab !== state.tab) switchTab(state.tab); // select the default tab when the run changes
   renderRunTabRow();
@@ -155,9 +146,13 @@ function renderRunScreen() {
   if (state.tab === 'summary') window.RunOverview?.render(selectedView());
   renderSessions();
   // the tab's count follows the selected run even while another tab shows
-  runArtifactsPanel()?.setRun(state.runId);
-  if (state.tab === 'detail') renderDetail();
-  else if (state.tab === 'events') renderEvents();
+  const files = window.RunDeliveries?.filesFor?.(state.runId);
+  if (state.tab === 'activity') renderRunActivity(selectedView());
+  else if (state.tab === 'artifacts') window.RunDeliveries?.render(selectedView(), files);
+  else if (state.tab === 'events') {
+    window.RunDiagnostics?.render(selectedView());
+    renderEvents();
+  }
 }
 
 function liveDuration(s) {
@@ -207,7 +202,7 @@ function suiteCardsHtml(runId, stepNames) {
     // #41: the engine's English "listed by <step>" / "the N test file(s) the step lists" redrawn in the interface language
     const reasons = Object.entries(sel.reasons || {}).map(([f, why]) => { const by = /^listed by (.+)$/.exec(why); return [f, by ? t('run.suite_listed_by', { step: agentLabel(by[1], stepNames) }) : why]; });
     const lists = /^the (\d+) test file\(s\) the step lists(?: \(not found: (.+)\))?$/.exec(sel.why || '');
-    const why = lists ? t('run.suite_listed_why', { count: lists[1] }) + (lists[2] ? ` ${t('run.suite_listed_missing', { files: lists[2] })}` : '') : sel.why;
+    const why = lists ? t('run.suite_listed_why', { count: Number(lists[1]) }) + (lists[2] ? ` ${t('run.suite_listed_missing', { files: lists[2] })}` : '') : sel.why;
     const more = reasons.length - SUITE_REASONS_SHOWN;
     const list = reasons.length
       ? `<ul>${reasons.slice(0, SUITE_REASONS_SHOWN).map(([f, w]) => `<li><span class="mono text-cut" data-testid="run-suite-file" title="${esc(f)}">${esc(f)}</span>: <span class="text-prose">${esc(w)}</span></li>`).join('')}${more > 0 ? `<li class="muted">${t('run.and_more_more', { more })}</li>` : ''}</ul>`
@@ -292,19 +287,25 @@ function renderRunSummary() {
   // the redesign (2026-11-28): the title, its PR and the workflow lead the tab row (renderRunTitle)
   renderRunTitle(r);
   const html = `
-    ${r.project ? `<div class="small">${t('run.project')} <b>${esc(r.project)}</b></div>` : ''}
+    <div class="ro-setup">
+    <h3>${t('run.execution_settings')}</h3>
+    ${r.project ? `<div class="ro-project text-prose">${t('run.project')} <b>${esc(r.project)}</b></div>` : ''}
     ${(r.issueSaves || []).map((s) => `<div class="small" title="${t('run.the_accepted_document_was_saved_to')}">${t('run.saved_to_issue')} <a href="${esc(s.commentUrl || s.url)}" target="_blank" rel="noopener">#${esc(s.number)}</a> · ${s.mode === 'comment' ? t('run.as_a_comment') : t('run.description_replaced')} · ${esc(dateOf(s.at))}</div>`).join('')}
     ${r.gateWaitMs ? `<div class="small" title="${t('run.time_the_run_waited_for_your')}">${t('run.waiting_for_you_at_gates')} <b>${esc(fmtDur(r.gateWaitMs))}</b></div>` : ''}
-    ${testedPillHtml(r)}
-    ${testsPlanHtml(r.testsPlan)}
-    ${suiteCardsHtml(r.id, window.runStepNames?.(r) ?? r.stepNames)}
-    ${typeof securityNotesHtml === 'function' ? securityNotesHtml(r.id) : ''}${[window.flakyTestsHtml?.(r.id)].join('')}
     ${scratchHtml(r.id)}
     ${keyPills ? `<div class="run-input-pills run-key-inputs" data-testid="run-key-inputs">${keyPills}</div>` : ''}
     ${folded ? `<details class="run-inputs-more" data-testid="run-inputs-more"${runInputsOpen ? ' open' : ''}><summary class="small">${t('run.inputs_count', { count: folded })}</summary>
     ${pills ? `<div class="run-input-pills">${pills}</div>` : ''}
     <dl class="kv run-inputs">${inputs.map(([k, v]) => `<dt title="${esc(k)}">${esc(k)}</dt>${inputValueCell(v)}`).join('')}</dl></details>` : ''}
     ${inputImagesHtml()}
+    </div>
+    <div class="ro-tests">
+    <h3>${t('run.execution_checks')}</h3>
+    ${testedPillHtml(r)}
+    ${testsPlanHtml(r.testsPlan)}
+    ${suiteCardsHtml(r.id, window.runStepNames?.(r) ?? r.stepNames)}
+    ${typeof securityNotesHtml === 'function' ? securityNotesHtml(r.id) : ''}${[window.flakyTestsHtml?.(r.id)].join('')}
+    </div>
     ${window.gateScenariosHtml ? window.gateScenariosHtml(r.id) : ''}`.trim();
   // the tab row's actions (run-header.js runActionsHtml: at most two buttons, the rest in its ⋮ menu)
   const actionsHtml = runActionsHtml(r, saveIssue);
@@ -763,7 +764,7 @@ function stepLogs(v) {
 
 function renderSessions() {
   const box = $('#sessions');
-  if (!state.sessions.size) return;
+  if (!state.sessions.size) { box.textContent = t('run.no_sessions_yet_start_a_workflow'); return; }
   const list = [...state.sessions.values()];
   // #233: the part of a cost estimated from attempts stopped before their result, or not recorded
   const estimated = list.reduce((a, s) => a + (Number(s.estimated_cost_usd) || 0), 0);
@@ -801,7 +802,7 @@ function renderSessions() {
   }).join('');
   box.querySelectorAll('.session-card').forEach((el) => (el.onclick = () => {
     state.selected = el.dataset.id;
-    if (state.tab !== 'detail') switchTab('detail'); else scheduleRender();
+    renderDetail();
   }));
   const toggle = box.querySelector('[data-testid="run-cost-detail-toggle"]');
   if (toggle) toggle.onclick = (e) => { e.stopPropagation(); costDetailOpen = !costDetailOpen; renderSessions(); };
@@ -853,7 +854,7 @@ function renderItem(sid, turn, item, i) {
 function renderDetail() {
   const box = $('#tab-detail');
   const s = state.sessions.get(state.selected);
-  if (!s) return;
+  if (!s) { box.textContent = t('run.select_a_session_to_see_prompts'); return; }
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
 
   let html = `
@@ -902,7 +903,13 @@ function renderDetail() {
   box.querySelector('[data-sup]')?.addEventListener('click', () => openSupervisorForCurrent());
   box.querySelectorAll('[data-term]').forEach((b) => (b.onclick = async () => {
     const msg = box.querySelector('[data-term-msg]');
-    const r = await termAction(b, { sessionId: s.id, runId: state.run?.id, label: s.agent });
+    const runId = state.runId;
+    const r = await termAction(b, { sessionId: s.id, runId, label: s.agent });
+    // An embedded terminal needs the dock accessible. Leave external launches and errors in the sheet.
+    if (!b.dataset.ext && !r.error && state.runId === runId && state.selected === s.id) {
+      const dialog = $('#run-session-dialog');
+      if (window.Dialog.isOpen(dialog)) window.Dialog.close(dialog, { restore: false });
+    }
     if (msg) { msg.textContent = r.text; msg.classList.toggle('error', r.error); }
   }));
   if (atBottom) box.scrollTop = box.scrollHeight;
@@ -920,13 +927,11 @@ registerView({
   markup: () => `
       <section id="view-run" class="view hidden">
         <div class="run-tab-row" data-testid="run-tab-row">
-          <!-- #407: the one tab row; Chat opens the run chat (runchat.js), 3D its overlay (run3d.js) -->
           <div class="tabs" role="tablist" aria-label="${t('run.run_view')}">
             <button id="run-tab-summary" class="tab active" type="button" role="tab" aria-selected="true" data-tab="summary" aria-controls="run-panel-summary">${t('run.summary')}</button>
-            <button class="tab" id="run-tab-artifacts" type="button" role="tab" aria-selected="false" data-tab="artifacts" aria-controls="tab-artifacts" data-testid="run-tab-artifacts" title="${t('run.the_files_this_run_produced')}">${t('run.artifacts')} <span id="tab-artifacts-count" class="tab-count hidden"></span></button>
-            <button id="run-tab-detail" class="tab" type="button" role="tab" aria-selected="false" data-tab="detail" aria-controls="tab-detail">${t('run.sessions')}</button>
-            <button id="run-tab-events" class="tab" type="button" role="tab" aria-selected="false" data-tab="events" aria-controls="tab-events">${t('run.events')}</button>
-            <button id="run-mode-chat" class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-runchat" title="${t('run.follow_this_run_as_a_chat')}">${t('run.chat')}</button>
+            <button id="run-tab-activity" class="tab" type="button" role="tab" aria-selected="false" data-tab="activity" aria-controls="run-activity">${t('run.activity_tab')}</button>
+            <button class="tab" id="run-tab-artifacts" type="button" role="tab" aria-selected="false" data-tab="artifacts" aria-controls="tab-artifacts" data-testid="run-tab-artifacts" title="${t('run.the_files_this_run_produced')}">${t('run.deliveries_tab')} <span id="tab-artifacts-count" class="tab-count hidden"></span></button>
+            <button id="run-tab-events" class="tab" type="button" role="tab" aria-selected="false" data-tab="events" aria-controls="tab-events">${t('run.diagnostics_tab')}</button>
             <button id="run-mode-3d" class="tab" type="button" role="tab" aria-selected="false" aria-controls="run-panel-3d" data-run3d="run" data-testid="run-3d" title="${t('run.show_this_run_in_3d')}">3D</button>
           </div>
           <div id="run-screen-title" class="run-screen-title" data-testid="run-screen-title"></div>
@@ -960,32 +965,24 @@ registerView({
             </section>
           </aside>
 
-          <section class="panel sessions-panel">
-            <h2>${t('run.sessions')}</h2>
-            <div id="sessions" class="sessions">
-              <p class="empty muted">${t('run.no_sessions_yet_start_a_workflow')}</p>
-            </div>
-          </section>
-
           <section class="panel detail-panel">
-            <div id="tab-detail" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-detail">
-              <p class="empty muted">${t('run.select_a_session_to_see_prompts')}</p>
-            </div>
+            <div id="run-activity" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-activity" data-testid="run-activity"></div>
             ${runEventsMarkup()}
-            <div id="tab-artifacts" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-artifacts"></div>
+            <div id="tab-artifacts" class="tab-body hidden" role="tabpanel" aria-labelledby="run-tab-artifacts"><div id="run-deliveries"></div><div id="run-artifact-files"></div></div>
           </section>
         </div>
+        ${runSessionDialog()}
         <div id="run-panel-3d" class="hidden" role="tabpanel" aria-labelledby="run-mode-3d"></div>
       </section>`,
   mount() {
     $('#run-gates').onclick = onRunGateClick;
     $('#run-pause-banner').onclick = onPauseBannerClick;
     $('#run-chain').onclick = onChainBannerClick;
-    // #410: the tab row's "+ When it finishes…" opens the same chain editor; #412 Stop
     $('#run-actions').onclick = onChainBannerClick;
     $('#run-actions').addEventListener('click', onRunActionsMoreClick); // the ⋮ menu (redesign 2026-11-28)
     $('#btn-stop').onclick = stopRun;
     $('#view-run').querySelectorAll('.tab[data-tab]').forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
+    $('#run-session-close').onclick = () => window.Dialog.close($('#run-session-dialog'));
     mountRunEvents(); // #407: the Events table (run-events.js)
     $('#tab-detail').addEventListener('toggle', (e) => {
       const key = e.target.dataset?.key;

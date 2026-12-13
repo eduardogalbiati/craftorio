@@ -1,5 +1,5 @@
 // Steps of fronts/build/features/artifacts.feature and features/image-viewer.feature: a finished demo run's
-// artifacts on the Run screen's Artifacts tab and the Artifacts screen, Produced / Show all and the
+// artifacts on the Run screen's Deliveries tab and the Artifacts screen, Produced / Show all and the
 // category and kind chips (#225), the before/after screenshots with a new element (#185), and the
 // image viewer's previous / next navigation with its counter (#182), agent-written forms and local
 // links in a markdown artifact that never take the window off the app's page (#466), the Artifacts
@@ -15,7 +15,7 @@ const { openScreen } = require('../../../../features/support/area-menu');
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// one run's artifact listing (the Run screen's Artifacts tab, a gate's panel, a run group of the
+// one run's artifact listing (the Run screen's Deliveries tab, a gate's panel, a run group of the
 // Artifacts screen): its Produced / Show all switch, its chips, its categories and its items
 const artifacts = (page) => page.getByTestId('artifact-list').filter({ visible: true }).first();
 // one screenshot of the listing (a pair or a single image), by its caption
@@ -50,7 +50,7 @@ When('I open the demo run {string}', async ({ e2e }, fragment) => {
   await page.getByTestId('an-run-header').getByRole('button', { name: 'Open run', exact: true }).click();
 });
 
-When('I open the run\'s Artifacts tab', async ({ e2e }) => {
+When('I open the run\'s artifact list in Deliveries and comparison', async ({ e2e }) => {
   await e2e.window.getByTestId('run-tab-artifacts').click();
   await expect(artifacts(e2e.window)).toBeVisible({ timeout: LOAD_TIMEOUT });
 });

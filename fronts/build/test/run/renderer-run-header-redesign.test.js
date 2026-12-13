@@ -150,6 +150,62 @@ test('a gate only shows ready Oracle advice for an available option', async () =
   assert.equal(advice({ state: 'ready', option: 'approve', reason: 'OK' }).reason, 'OK');
 });
 
+test('#767 late Oracle advice moves the workflow default, preserving a manual choice, feedback and focus', async () => {
+  const { app } = await runScreen({ gate: true });
+  const doc = app.sandbox.document;
+  const card = doc.createElement('div'), field = doc.createElement('textarea'), confirm = doc.createElement('button');
+  card.className = 'run-gate';
+  card.dataset.recommend = 'approve';
+  const options = [{ key: 'approve', label: 'Approve' }, { key: 'change', label: 'Change' }];
+  const rows = options.map(({ key, label }) => {
+    const row = doc.createElement('div'), radio = doc.createElement('input'), button = doc.createElement('button');
+    radio.className = 'gate-option-radio';
+    radio.setAttribute('aria-label', label);
+    button.dataset.choice = key;
+    button.closest = () => row;
+    row.contains = (node) => node === radio;
+    row.querySelector = (sel) => sel === '.gate-option-radio' ? radio : button;
+    return { row, radio, button };
+  });
+  card.querySelector = (sel) => sel === '.run-gate-feedback' ? field : confirm;
+  card.querySelectorAll = (sel) => rows.map(({ row, button }) => sel === '.gate-option' ? row : button);
+  const [approve, change] = rows;
+  // The renderer harness has no native radio-group behaviour.
+  let picked = approve.radio;
+  for (const { radio } of rows) Object.defineProperty(radio, 'checked', {
+    get: () => picked === radio, set(on) { if (on || picked === radio) picked = on ? radio : null; },
+  });
+  const shape = { options, recommend: { key: 'approve' } };
+  const advice = { state: 'ready', option: 'change', reason: 'Missing coverage' };
+  const sync = app.run('syncRunGateAdvice');
+  sync(card, shape, null);
+  assert.equal(card.dataset.recommend, 'approve');
+  assert.equal(sync(card, shape, advice) === change.button, true);
+  assert.equal(card.dataset.recommend, 'change');
+  assert.equal(card._oracleRecommendation.reason, advice.reason);
+  assert.equal(approve.button.getAttribute('aria-checked'), 'false');
+  assert.equal(change.radio.checked, true);
+  assert.equal(change.row.dataset.recommended, 'true');
+  assert.match(confirm.textContent, /Change/);
+  sync(card, shape, null);
+  assert.equal(card.dataset.recommend, 'approve');
+  assert.equal(approve.radio.checked, true);
+  card._manualPick = true;
+  doc.activeElement = approve.radio;
+  sync(card, shape, advice);
+  assert.equal(change.radio.checked, false);
+  assert.equal(doc.activeElement === approve.radio, true);
+  assert.equal(card.dataset.recommend, 'change');
+  assert.match(confirm.textContent, /Approve/);
+  card._manualPick = false;
+  field.value = 'My feedback';
+  doc.activeElement = field;
+  sync(card, shape, advice);
+  assert.equal(change.radio.checked, false);
+  assert.equal(field.value, 'My feedback');
+  assert.equal(doc.activeElement === field, true);
+});
+
 test('Oracle banners only accompany failure, pause and the wait for a failed job log', async () => {
   const { app } = await runScreen();
   const banner = (status, wait) => app.run(`runBannerAdvice({ status: '${status}', oracleAdvice: 'ready' }, { wait: '${wait}' })`);

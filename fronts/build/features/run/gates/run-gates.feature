@@ -41,7 +41,8 @@ Feature: Runs and gates
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
     And the gate card shows its summary and its buttons
-    When I open the run's "Artifacts" tab
+    And the developer check offers only Run App as a tool
+    When I open the run's "Deliveries and comparison" tab
     Then the gate card says "The developer finished" as its title, then offers these options in this order:
       | Approve         |
       | Ask for changes |
@@ -49,28 +50,31 @@ Feature: Runs and gates
     And the gate card has one "Confirm" button, its Details collapsed and no ✖ or ✔ in its text
     And the gate card looks like the baseline "gate-card-run-screen.png"
 
+  # Developer check keeps the technical context and the Oracle drawer in Chat.
   # #221: one journey for #183 (the Oracle opened from a gate, its chip, its answer that never answers
   # the gate) and #320 (the gate card's Continue line, right after the turns). The simulated Oracle
   # answers with a fixed text and never proposes "Ask for changes" text, so the "Use this text" card
   # has no deterministic E2E path: the journey checks the gate stays pending.
   @issue-183 @issue-320 @issue-714
-  Scenario: A human gate's card says what Continue re-reads, opens the Oracle with the gate as context, and asking it never answers the gate
+  Scenario: A human gate in the run chat says what Continue re-reads, opens the Oracle with the gate as context, and asking it never answers the gate
     Given the app is open
     When I open the Start panel
     And I pick "Validated" for "Validation"
     And I start a simulated run with the task "Add a /health endpoint"
     Then a gate card waits for my approval
-    And the gate card's Continue line says "Continue"
+    And the gate card shows the automatic analysis
+    When I open the run's chat
+    Then the gate card's Continue line says "Continue"
     And the gate card's Continue line does not say "cold"
     When I click the gate's "Interact with Oracle" button
     Then the Oracle drawer opens
-    And the Oracle's automatic analysis appears on the gate card and in the Oracle feed
+    And the same automatic analysis appears in the Oracle feed
     And the gate card is still in view with its choices enabled
     And the Oracle's question box shows a context chip naming the gate's run and step
     And the Oracle suggests "What was implemented, in plain words?", "Does it cover every task of the issue?", "What could break?" and "Should I approve or ask for changes?"
     When I ask the Oracle the suggested question "What could break?"
     Then the Oracle shows a simulated answer
-    And a gate card waits for my approval
+    And the chat gate still awaits my approval
     And the gate card is still in view with its choices enabled
     When I remove the Oracle's context chip
     Then the Oracle's question box has no context chip

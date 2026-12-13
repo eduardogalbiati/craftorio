@@ -166,7 +166,7 @@ test('onRunGateClick: a click outside any gate button answers nothing', () => {
 
 function loadGateToolsHtml() {
   const esc = /const esc = \(s\) => [^\n]+/.exec(src)[0];
-  const gateToolsHtml = /function gateToolsHtml\(g, \{ disabled = false, runId = g\.run_id \|\| g\.runId \|\| '' \} = \{\}\) \{[\s\S]*?\n\}/.exec(gateSrc)[0];
+  const gateToolsHtml = /function gateToolsHtml\(g, \{ previewOnly = false, disabled = false, runId = g\.run_id \|\| g\.runId \|\| '' \} = \{\}\) \{[\s\S]*?\n\}/.exec(gateSrc)[0];
   const runAppLabel = /const runAppLabel = [^\n]+/.exec(gateSrc)[0];
   for (const [name, code] of Object.entries({ gateToolsHtml, runAppLabel })) {
     assert.ok(code, `${name} not found in gate-panel.js: the source moved`);
@@ -199,6 +199,11 @@ test('gateToolsHtml: Show the diff only with a diff_base and a work dir; Run App
   const runAppOnly = gateToolsHtml({ approval_id: 'a1', run_app: true, work_dir: '/wt' });
   assert.match(runAppOnly, /data-gate-tool="preview"/);
   assert.match(runAppOnly, /Run App…/);
+
+  const validation = gateToolsHtml({ approval_id: 'a1', run_app: true, work_dir: '/wt', diff_base: 'origin/main' }, { previewOnly: true });
+  assert.match(validation, /data-gate-tool="preview"/);
+  assert.doesNotMatch(validation, /data-gate-real|data-gate-tool="(?:diff|folder|shell)"/);
+  assert.equal(gateToolsHtml({ work_dir: '/wt' }, { previewOnly: true }), '');
 
   // the run chat's own event shape (camelCase) works the same way
   const camel = gateToolsHtml({ approvalId: 'a1', workDir: '/wt', diffBase: 'origin/main', localPreview: { command: 'npm start' } });

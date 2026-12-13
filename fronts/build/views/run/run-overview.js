@@ -113,7 +113,7 @@ window.RunOverview = (() => {
     update('.ro-grid > div:last-child', RunMetrics.agents(run));
     update('.ro-more', info(run));
     const go = (tab) => { switchTab(tab); $('#view-run [data-tab="' + tab + '"]')?.focus({ preventScroll: true }); };
-    RunMetrics.bind(box, run, { openSteps: () => openSteps(), openActivity: () => go('detail') });
+    RunMetrics.bind(box, run, { openSteps: () => openSteps(), openActivity: () => go('activity') });
     box.onclick = (event) => {
       const action = event.target.closest('[data-overview]')?.dataset.overview;
       if (action === 'artifacts') go(action);
@@ -125,5 +125,5 @@ window.RunOverview = (() => {
     const duration = document.querySelector('[data-testid="run-overview-duration"]');
     if (duration && run.startedAt && !run.finishedAt) duration.textContent = RunMetrics.duration(Math.max(0, Date.now() - run.startedAt));
   }
-  return { render, tick };
+  return { render, tick, snapshot };
 })();

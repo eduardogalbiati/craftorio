@@ -56,6 +56,59 @@ function runOracleAdvice(advice, options) {
   return advice;
 }
 
+function confirmRunChoice(card, b, answer) {
+  const oracle = card._oracleRecommendation;
+  const clicked = b.getAttribute('aria-label') || b.textContent;
+  return oracle
+    ? confirmDialog(clicked + '?', t('run.oracle_recommends', { answer: oracle.label, reason: oracle.reason, clicked }), clicked)
+    : confirmGateAnswer(selectedView().approvals.get(card.dataset.approval), answer);
+}
+
+function keepGatePick(parent) {
+  const field = parent.querySelector('.run-gate-feedback');
+  return parent._manualPick || parent._feedbackState?.edited || field?.value || (field && document.activeElement === field);
+}
+
+// #767: the workflow paints the initial default. Advice may arrive later, after
+// the person has picked an option or typed. Keep the live controls in place.
+function syncRunGateAdvice(parent, shape, advice) {
+  const card = parent.closest('.run-gate');
+  const choice = advice && shape.options.find((o) => o.key === advice.option || o.id === advice.option);
+  const recommendation = choice ? { ...choice, reason: advice.reason } : null;
+  const key = recommendation?.key ?? shape.recommend?.key;
+  const previous = card._oracleRecommendation;
+  card._oracleRecommendation = recommendation;
+  if (!previous && !recommendation) return;
+  if (key) card.dataset.recommend = key;
+  else delete card.dataset.recommend;
+  const preserve = keepGatePick(parent);
+  let selected;
+  for (const button of parent.querySelectorAll('.gate-option .gate-choice')) {
+    const option = button.closest('.gate-option');
+    const on = !!key && !button.dataset.intent && (button.dataset.choice ?? gateKeyOf(button.dataset.answer)) === key;
+    option.classList.toggle('recommended', on);
+    button.classList.toggle('primary', on);
+    for (const el of [option, button]) {
+      if (on) el.dataset.recommended = 'true';
+      else delete el.dataset.recommended;
+    }
+    if (on) selected = button;
+  }
+  if (!key && !preserve) {
+    const checked = parent.querySelector('.gate-option-radio:checked');
+    gatePickedButton(parent)?.setAttribute('aria-checked', 'false');
+    if (checked) checked.checked = false;
+    const confirm = parent.querySelector('[data-gate-confirm]');
+    if (confirm) { confirm.disabled = true; confirm.textContent = t('gate_panel.confirm'); }
+  }
+  const radio = selected?.closest('.gate-option').querySelector('.gate-option-radio');
+  if (!preserve && radio && !radio.disabled && !radio.checked) {
+    radio.checked = true;
+    gatePickOption(parent, radio);
+  }
+  return selected;
+}
+
 // Suggest a draft only for the recommended text option. Keep user edits when
 // advice arrives late, changes, or the person switches between options.
 function bindRunOracleDraft(parent, column, advice, recommended) {
@@ -63,14 +116,7 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   const feedback = parent.querySelector('[data-gate-feedback]');
   const confirm = parent.querySelector('[data-gate-confirm]');
   if (!confirm) return () => {};
-  const radio = recommended?.closest('.gate-option')?.querySelector('.gate-option-radio');
-  if (!field) {
-    if (radio && !radio.disabled && !gatePickedButton(parent)) {
-      radio.checked = true;
-      gatePickOption(parent, radio);
-    }
-    return () => {};
-  }
+  if (!field) return () => {};
   const draft = typeof advice.draft === 'string' ? advice.draft.trim() : '';
   const suggestion = document.createElement('aside');
   suggestion.className = 'run-oracle-draft';
@@ -79,7 +125,6 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   suggestion.append(heading, draft);
   const wasHidden = feedback?.classList.contains('hidden');
   const saved = parent._feedbackState ||= { edited: false, value: '', auto: false };
-  const initial = parent.querySelector('.gate-option-radio:checked');
   function edit() {
     saved.edited = true;
     saved.auto = false;
@@ -110,10 +155,6 @@ function bindRunOracleDraft(parent, column, advice, recommended) {
   }
   if (draft) column.append(suggestion);
   if (field.value && !saved.auto) edit();
-  if (!initial && !field.value && !saved.edited && radio && !radio.disabled) {
-    radio.checked = true;
-    gatePickOption(parent, radio);
-  }
   field.addEventListener('input', edit);
   parent.addEventListener('change', sync);
   sync();
@@ -188,7 +229,7 @@ function mountRecoveryChoices(parent, run, advice, steps, badge, added) {
   added.push(list, confirm);
 }
 
-function mountGateColumn(parent, box, hasAdvice) {
+function mountGateColumn(parent, box, hasAdvice, ask) {
   // Keep the same decision column whether advice is ready, pending or unavailable.
   const side = parent.nextElementSibling?.matches('.run-gate-side') ? parent.nextElementSibling : null;
   const actions = parent.querySelector('.run-gate-actions');
@@ -196,11 +237,27 @@ function mountGateColumn(parent, box, hasAdvice) {
   if (launcher && !hasAdvice) box.append(launcher);
   if (side) box.append(side);
   parent.classList.toggle('run-workflow', !hasAdvice);
+  parent.classList.toggle('run-validation-solo', parent.classList.contains('run-validation') && !ask && !hasAdvice);
   return () => {
     if (side) parent.after(side);
     if (launcher && !hasAdvice) actions.append(launcher);
     parent.classList.remove('run-workflow');
   };
+}
+
+function runQuestionHandler(parent, gate, advice, shape, run, id, view) {
+  if (!advice.reason && parent.querySelector('[data-gate-oracle]')) return undefined;
+  const options = shape?.options || [];
+  const title = shape?.what || run.error || $('#run-screen-status').textContent;
+  return typeof api.askOracleQuestion === 'function' && !run.mock ? async (question) => {
+    const answer = await api.askOracleQuestion({
+      screen: gate ? 'gate' : 'run', subject: { id, kind: gate ? 'gate' : 'run' },
+      question, title, lang: window.I18n.getLanguage(),
+      options: options.map(({ id, label }) => ({ id, label })),
+      facts: { step: gate?.step_id || view.trail?.steps?.at(-1)?.step, recommendation: advice.reason },
+    });
+    return answer?.text || window.OracleReadyAnswers.plainAnswer('failed');
+  } : undefined;
 }
 
 function renderRunOracle() {
@@ -224,17 +281,7 @@ function renderRunOracle() {
     parent._oracle?.destroy();
     const chat = document.createElement('div');
     chat.className = 'run-oracle-chat';
-    const options = shape?.options || [];
-    const title = shape?.what || run.error || $('#run-screen-status').textContent;
-    const ask = typeof api.askOracleQuestion === 'function' && !run.mock ? async (question) => {
-      const answer = await api.askOracleQuestion({
-        screen: gate ? 'gate' : 'run', subject: { id, kind: gate ? 'gate' : 'run' },
-        question, title, lang: window.I18n.getLanguage(),
-        options: options.map(({ id, label }) => ({ id, label })),
-        facts: { step: gate?.step_id || view.trail?.steps?.at(-1)?.step, recommendation: advice.reason },
-      });
-      return answer?.text || window.OracleReadyAnswers.plainAnswer('failed');
-    } : undefined;
+    const ask = runQuestionHandler(parent, gate, advice, shape, run, id, view);
     const added = [];
     if (Number.isInteger(level) && level >= 1 && level <= 5) {
       const label = document.createElement('span');
@@ -246,16 +293,10 @@ function renderRunOracle() {
     const badge = document.createElement('span');
     badge.className = 'run-oracle-mark';
     badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
-    let recommended;
-    if (gate && hasAdvice) {
-      const choice = options.find((o) => o.key === advice.option || o.id === advice.option);
-      const button = [...parent.querySelectorAll('.gate-option .gate-choice')].find((b) =>
-        b.dataset.choice !== undefined ? b.dataset.choice === choice.key : b.dataset.answer === String(choice.id));
-      if (button) {
-        recommended = button;
-        button.querySelector('.gate-choice-label')?.after(badge);
-        added.push(badge);
-      }
+    const recommended = gate && syncRunGateAdvice(parent, shape, hasAdvice ? advice : null);
+    if (hasAdvice && recommended) {
+      recommended.querySelector('.gate-choice-label')?.after(badge);
+      added.push(badge);
     } else if (!gate) {
       mountRecoveryChoices(parent, run, advice, view.trail?.steps, badge, added);
     }
@@ -268,7 +309,9 @@ function renderRunOracle() {
       confirm.setAttribute('aria-label', originalLabel || picked);
     }
     function onPick(event) {
-      if (event.target.matches('.gate-option-radio')) queueMicrotask(syncAction);
+      if (!event.target.matches('.gate-option-radio')) return;
+      parent._manualPick = true;
+      queueMicrotask(syncAction);
     }
     // An advised gate is a radio group. Only its explicit confirmation sends the answer.
     function pickChoice(event) {
@@ -281,6 +324,7 @@ function renderRunOracle() {
       syncAction();
     }
     if (confirm) {
+      parent.addEventListener('click', onPick);
       parent.addEventListener('click', pickChoice);
       syncAction();
       parent.addEventListener('change', onPick);
@@ -291,7 +335,7 @@ function renderRunOracle() {
     box.style.setProperty('--oracle-rows', String(Math.max(1, parent.childElementCount)));
     box.append(chat);
     parent.append(box);
-    const restoreColumn = mountGateColumn(parent, box, hasAdvice);
+    const restoreColumn = mountGateColumn(parent, box, hasAdvice, ask);
     const clearDraft = bindRunOracleDraft(parent, box, advice, recommended);
     syncAction();
     const evidence = Array.isArray(advice.evidence) ? advice.evidence.map((item) => item?.label)
@@ -300,6 +344,7 @@ function renderRunOracle() {
     const instance = window.Question.mount(chat, { recommended: hasAdvice ? { reason } : undefined, keepHistory: true, askLabel: t('run.oracle_ask'), ask });
     parent._oracle = { key, intact: () => added.every((el) => parent.contains(el)), destroy() {
       clearDraft();
+      parent.removeEventListener('click', onPick);
       parent.removeEventListener('click', pickChoice);
       parent.removeEventListener('change', onPick);
       if (confirm && originalLabel) {
@@ -311,7 +356,7 @@ function renderRunOracle() {
       restoreColumn();
       box.remove();
       for (const el of added) el.remove();
-      parent.classList.remove('run-advised');
+      parent.classList.remove('run-advised', 'run-validation-solo');
       delete parent._oracle;
     } };
   }
@@ -415,9 +460,8 @@ function runStations(v) {
 function runStationsHtml(v, list = runStations(v)) {
   if (!list.length) return '';
   const stepNames = window.runStepNames?.(v.run) ?? v.run?.stepNames;
-  const nameOf = (st) => (st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, stepNames));
   return list.map((st) => {
-    const name = nameOf(st);
+    const name = RunProgress.stationLabel(st, t, agentLabel, stepNames);
     const tone = runTone(st.state === 'stopped' && v.run.status === 'paused' ? 'paused' : st.state, st.wait);
     const round = st.round > 1 ? ` · ${t('run.round')} ${st.round}` : '';
     const wait = st.state === 'running' && st.wait ? runWaitLabel(st) : '';

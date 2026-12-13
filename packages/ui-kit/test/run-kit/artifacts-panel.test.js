@@ -21,16 +21,25 @@ const html = fs.readFileSync(page('index.html'), 'utf8');
 const appSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
 const runSrc = fs.readFileSync(page('views/run/run.js'), 'utf8');
 
-test('the Run screen starts on Overview and keeps the Artifacts tab and its count badge', () => {
+test('the Run screen starts on Overview and shows the Deliveries tab and its count badge', () => {
   assert.match(runSrc, /<button[^>]*aria-selected="true"[^>]*data-tab="summary"[^>]*aria-controls="run-panel-summary"/);
-  assert.match(runSrc, /<button[^>]*aria-selected="false"[^>]*data-tab="artifacts"[^>]*aria-controls="tab-artifacts"[^>]*>\$\{t\('run\.artifacts'\)\} <span id="tab-artifacts-count"/);
+  assert.match(runSrc, /<button[^>]*aria-selected="false"[^>]*data-tab="artifacts"[^>]*aria-controls="tab-artifacts"[^>]*>\$\{t\('run\.deliveries_tab'\)\} <span id="tab-artifacts-count"/);
   assert.match(runSrc, /id="tab-artifacts" class="tab-body hidden"/);
   assert.match(html, /<script src="[^"]*artifacts-panel\.js"><\/script>/);
 });
 
-test('switchTab toggles #tab-artifacts like the other two tabs', () => {
-  const switchTab = /function switchTab\(tab\) \{[\s\S]*?\n\}/.exec(runSrc)[0];
-  assert.match(switchTab, /\$\('#tab-artifacts'\)\.classList\.toggle\('hidden', tab !== 'artifacts'\)/);
+test('switchTab toggles Artifacts alongside Activity and Events', () => {
+  const fn = /function switchTab\(tab\) \{[\s\S]*?\n\}/.exec(runSrc)[0];
+  const hidden = {};
+  const sandbox = { window: {}, state: {}, closeRunActivity() {}, scheduleRender() {},
+    $: id => ({ querySelectorAll: () => [], classList: { toggle(name, value) { if (name === 'hidden') hidden[id] = value; } } }) };
+  vm.runInNewContext(fn, sandbox);
+  for (const tab of ['artifacts', 'events', 'activity', 'summary']) {
+    sandbox.switchTab(tab);
+    assert.equal(hidden['#tab-artifacts'], tab !== 'artifacts');
+    assert.equal(hidden['#tab-events'], tab !== 'events');
+    assert.equal(hidden['#run-activity'], tab !== 'activity');
+  }
 });
 
 test('ARTIFACT_EVENTS covers what adds a file to a run (handoffs, decisions, saved files, step/workflow finish)', () => {

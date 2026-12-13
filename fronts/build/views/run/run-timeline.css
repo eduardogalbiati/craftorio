@@ -4,7 +4,7 @@
 .run-timeline h4,.run-timeline-sheet h4 { margin:0 0 4px; font-size:13px; }
 .run-timeline button,.run-timeline-sheet button[data-visit] { font:inherit; color:inherit; cursor:pointer; padding:0; background:none; border:0; text-align:left; }
 .run-timeline button:focus-visible,.run-timeline-sheet button[data-visit]:focus-visible { outline:var(--focus-ring); outline-offset:2px; }
-.run-timeline-strip { position:relative; margin-top:8px; padding-top:28px; }
+.run-timeline-strip { position:relative; margin-top:8px; padding-top:calc(28px + var(--extra, 0px)); isolation:isolate; }
 .run-timeline-bars { height:24px; position:relative; }
 .run-timeline-bars::before,.run-timeline-bars span::before { content:''; position:absolute; inset:8px 0; background:var(--border); border-radius:2px; }
 .run-timeline-bars span { position:absolute; height:100%; min-width:1px; container-type:inline-size; }
@@ -14,9 +14,11 @@
 /* Preserve elapsed-time proportions. Narrow segments are display only; the legend opens every visit without overlapping adjacent targets. */
 @container (width < 24px) { .run-timeline-bars button { display:none; } }
 @container (width < 2px) { .run-timeline-bars span::before { box-shadow:none; } }
-.run-timeline .run-timeline-mark { display:grid; place-items:center; position:absolute; top:0; transform:translateX(-50%); width:26px; height:26px; border-radius:50%; background:var(--panel); border:1px solid currentColor; }
-.run-timeline-mark::after { content:''; position:absolute; width:1px; height:11px; top:100%; background:currentColor; }
-.run-timeline-mark:is(:hover,:focus-visible) { z-index:1; box-shadow:0 0 0 3px var(--border); }
+.run-timeline .run-timeline-mark { display:grid; place-items:center; position:absolute; bottom:calc(26px + var(--lift, 0px)); left:clamp(13px, var(--at), 100% - 13px); margin-left:-13px; width:26px; height:26px; border-radius:50%; background:var(--panel); border:1px solid currentColor; }
+.run-timeline-mark::after { content:''; position:absolute; width:1px; height:calc(11px + var(--lift, 0px)); top:100%; background:currentColor; z-index:-1; pointer-events:none; }
+.run-timeline .run-timeline-mark[hidden] { display:none; }
+.run-timeline .run-timeline-more { margin-left:12px; min-height:24px; color:var(--accent); font-size:13px; }
+.run-timeline-mark:is(:hover,:focus-visible) { box-shadow:0 0 0 3px var(--border); }
 .run-timeline-ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; }
 .run-timeline-legend { display:flex; flex-wrap:wrap; gap:4px 20px; margin:8px 0 12px; font-size:13px; }
 .run-timeline-legend button { min-width:24px; display:flex; gap:6px; min-height:24px; align-items:center; }

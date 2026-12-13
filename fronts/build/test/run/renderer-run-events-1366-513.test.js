@@ -135,15 +135,25 @@ function panelColumns(all, sheet) {
 
 test('#513 at 1366 px the Events, Sessions and Summary panels fit their columns (pt-BR)', async () => {
   const page = await openEvents();
-  for (const [tab, names] of [['events', ['detail-panel']], ['detail', ['sessions-panel', 'detail-panel']], ['summary', ['config', 'sessions-panel']]]) {
+  for (const [tab, names] of [['events', ['detail-panel']], ['activity', ['detail-panel']], ['summary', ['config']]]) {
     if (tab !== 'events') {
       page.$('#run-tab-' + tab).click();
       await settle(20);
     }
+    if (tab === 'activity') {
+      page.$('[data-activity-sessions]').click();
+      await settle(20);
+      const { all, L } = measured(page);
+      for (const [id, width] of [['sessions', 372], ['tab-detail', 744]]) {
+        const pane = all.find(e => e.attrs.id === id);
+        assert.deepEqual(L.overflows(pane, width), [], id);
+      }
+      page.$('#run-session-close').click();
+    }
     const { all, sheet, L } = measured(page);
     const { layout, cols } = panelColumns(all, sheet);
     const panels = shown(sheet, layout);
-    assert.equal(cols.length, tab === 'detail' ? 2 : 1, tab + ' grid tracks');
+    assert.equal(cols.length, 1, tab + ' grid tracks');
     assert.equal(panels.length, names.length, tab + ' visible panels');
     for (const [i, panel] of panels.entries()) {
       assert.ok(panel.classes.has(names[i]), tab + ' shows ' + names[i]);
