@@ -532,6 +532,9 @@
       syncPanel(on);
       const finish = $('#docs-read-finish');
       if (!finish) return;
+      // The first draft can become readable without another document load.
+      // Recreate its navigation when it was drawn before the review was available.
+      if (on && !editor.querySelector?.('.docs-review-slot')) renderSections();
       if (on && signedPlan(o)) return showSignedPlan(o, primary, editor, finish);
       const state = active ? receipts(o) : null;
       if (on && leaveEmptyReview(o, primary, state)) return;
