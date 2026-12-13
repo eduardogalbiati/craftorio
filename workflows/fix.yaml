@@ -27,6 +27,13 @@
 #   - Hotfix mode (input `hotfix`): the urgent lane; the fix starts from the last release tag and ships
 #     as a patch (spec R7: with tags, a hotfix branches from the last tag). A two-branch project's hotfix starts
 #     from production and is brought to the work branch (#588 Local: push_main; #611 Remote and Fork: a second PR/MR).
+#     #787 the hotfix lane (fragments/hotfix-lane.yaml, the owner's exception to "only the whole suites green reach
+#     main"): develop ─► checks ─► hotfix_tests (the touched files' tests) ─► hotfix_smoke ─► hotfix_review (one quick
+#     review) ─► clean_history ─► the merge (Local: push_main, pushed at once; Remote: pr_open ─► pr_monitor, no CI
+#     wait) ─► hotfix_verify (the whole suite after the merge) ─┬─ green ─► end (a two-branch Remote hotfix: ─► bring_pr)
+#                                                              └─ red ─► hotfix_red (fix issue filed; Revert the hotfix ─► hotfix_revert)
+#     No code_review, suite, e2e nor verify_change before the merge; the owner's gates stay (breaking:
+#     migration_notes ─► breaking_gate; approve_before_merge: hotfix_validate).
 #   - Approval before merge (input `approve_before_merge`, #634: the Monitor's "Propose fix" sets it):
 #     verify_change ─► validate (your approval) ─► the Local or Remote lane; a rejection goes back to
 #     develop with your note.
@@ -183,7 +190,7 @@ inputs:
     group: How it runs
     type: boolean
     default: false
-    description: "An urgent fix: the smallest change, for a patch release. With a production branch: it starts from that branch and lands on it (Local: merged; Remote and Fork + PR: its pull request goes there), then it is brought to the work branch too (Local: merged; Remote and Fork + PR: a second pull request once the first one is merged; never forced). Otherwise it starts from the base branch."
+    description: "An urgent fix: the smallest change, for a patch release. The hotfix lane (#787): only the tests of the touched files, a smoke test and one quick review run before the merge, which does not wait for the whole CI; the whole suite runs right after the merge, and a red one files a fix issue and offers to revert the hotfix. With a production branch: it starts from that branch and lands on it (Local: merged; Remote and Fork + PR: its pull request goes there), then it is brought to the work branch too (Local: merged; Remote and Fork + PR: a second pull request once the first one is merged; never forced). Otherwise it starts from the base branch."
   # #588: a project with two branches (Project settings). A hotfix starts from the production branch: the run's start
   # (service/seed-runs.js urgentFixBranches) makes base_branch the production branch and moves the work branch to
   # work_branch, the branch the fix is brought to: push_main in Local, #611 bring_pr + bring_monitor (a second PR/MR)
@@ -291,6 +298,14 @@ inputs:
     project: true
     show_if: "e2e_tests == 'write_and_run'"
     description: "The project's E2E command. Empty: the project's own (its run defaults), else npm run test:e2e."
+  # #787: the hotfix lane's smoke test (fragments/hotfix-lane.yaml hotfix_smoke)
+  smoke_command:
+    type: string
+    default: ""
+    label: Smoke command
+    group: Tests
+    project: true
+    description: "The project's smoke test, run by a hotfix before its merge. Empty: the E2E scenarios tagged @smoke (when E2E runs), else no smoke test."
   e2e_selection:
     type: string
     enum: [full, changed, smoke]
@@ -405,6 +420,18 @@ agents:
     system_prompt: |
       You are the code reviewer. Follow the code-review skill; you change nothing. Read the project's
       REVIEW.md (repository root) when it exists and apply its rules (#633).
+  # #787: the hotfix lane's one quick review (fragments/hotfix-lane.yaml hotfix_review): a fast model, blocking only
+  # on correctness and security
+  hotfix_reviewer:
+    provider: claude
+    model: claude-sonnet-5-5
+    effort: low
+    session: ephemeral
+    capabilities: { tools: [read, bash:git], web: false }
+    skills: [code-review, gate-text]
+    system_prompt: |
+      You are the hotfix reviewer: one quick review before an urgent fix merges. You block only on correctness and
+      security; you change nothing.
   verifier:
     provider: claude
     model: claude-sonnet-5-5
@@ -488,6 +515,10 @@ steps:
       - when: "output.status == 'gate'"
         goto: dependency_gate
         set: { dependency_returns: "0" }
+      # #787: the hotfix lane (fragments/hotfix-lane.yaml): the touched files' tests, a smoke test, one quick review
+      - when: "inputs.hotfix"
+        goto: hotfix_tests
+        set: { dependency_returns: "0" }
       - when: "true"
         goto: code_review
         set: { dependency_returns: "0" }
@@ -510,6 +541,8 @@ steps:
     transitions:
       - when: "choice == 'refuse'"
         goto: develop
+      - when: "inputs.hotfix"
+        goto: hotfix_tests
       - when: "true"
         goto: code_review
 
@@ -695,9 +728,11 @@ steps:
   - id: merge_blocked
     fragment: local-merge-pipeline
   # #588: a hotfix merged into the production branch is brought to the work branch too (never forced)
+  # #787: a hotfix is pushed at once (the person's "git pull, it's fixed"), whatever push_after_merge says
   - id: push_main
     fragment: local-merge-pipeline
     bring_to: "{{ inputs.work_branch }}"
+    push: "{{ 'yes' if inputs.hotfix else inputs.push_after_merge }}"
 
   # ============================ REMOTE MODE ==================================
   - id: ci
@@ -725,15 +760,34 @@ steps:
   - id: bring_monitor
     fragment: pr-pipeline
 
+  # ============================ HOTFIX LANE (#787) ===========================
+  # before the merge: the touched files' tests, a smoke test, one quick review; after it: the whole suite on the
+  # merged base, red → the owner (Revert the hotfix, a child revert.yaml run)
+  - id: hotfix_tests
+    fragment: hotfix-lane
+  - id: hotfix_smoke
+    fragment: hotfix-lane
+  - id: hotfix_review
+    fragment: hotfix-lane
+    agent: hotfix_reviewer
+  - id: hotfix_validate
+    fragment: hotfix-lane
+  - id: hotfix_verify
+    fragment: hotfix-lane
+  - id: hotfix_red
+    fragment: hotfix-lane
+  - id: hotfix_revert
+    fragment: hotfix-lane
+
 groups:
   - name: Develop
     steps: [reproduce, develop, rule_check, secret_scan, secret_found, secret_scan_error, dependency_check, dependency_found, dependency_gate]
   - name: Review
-    steps: [code_review]
+    steps: [code_review, hotfix_review]
   - name: Validate
-    steps: [suite, e2e, check_failed, check_environment, verify_change, validate, verify_failed, migration_notes, breaking_gate]
+    steps: [suite, e2e, check_failed, check_environment, verify_change, validate, verify_failed, migration_notes, breaking_gate, hotfix_tests, hotfix_smoke, hotfix_validate]
   - name: Merge
-    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor, bring_pr, bring_monitor]
+    steps: [clean_history, resolve_merge, merge_blocked, push_main, ci, ci_failed, whole_suite, pr_open, stack_follow, pr_monitor, bring_pr, bring_monitor, hotfix_verify, hotfix_red, hotfix_revert]
 
 outputs:
   branch:

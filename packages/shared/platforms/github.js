@@ -142,6 +142,10 @@
     actionsQuota: true,
     // #285: the release flow's pipeline file (packages/engine/domains/releases/release-flow-templates.js)
     releasePipeline: '.github/workflows/release.yml',
+    // #787: the CI file a hotfix's verification starts by hand, whether it allows it, and the argv that starts it
+    ciFile: (/** @type {string} */ workflow) => `.github/workflows/${workflow}`,
+    ciDispatchable: (/** @type {string} */ text) => /\bworkflow_dispatch\b/.test(String(text || '')),
+    ciDispatchArgv: ({ workflow, ref }) => (workflow ? ['gh', 'workflow', 'run', workflow, '--ref', ref] : null),
     // the check conclusions and a PR's card lines (#812: one copy, used by the engine's probes.js and run-pr.js)
     GH_FAILED,
     GH_PASSED,
@@ -288,8 +292,10 @@
     // raw.githubusercontent.com, which needs a token there); GitHub Enterprise on its own host
     evidenceImageUrl: (t, { commit, file }) => `https://${t.host || OWN_HOST}/${t.repo}/blob/${commit}/${file}?raw=true`,
     // #810: the merge from the app is always a merge commit (never --squash / --rebase / --auto); admin ignores
-    // the branch protection (the account's permission is checked before), deleteBranch the project's setting
-    requestMergeCommand: (t, { admin = false, deleteBranch = false } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`, '--merge', ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),
+    // the branch protection (the account's permission is checked before), deleteBranch the project's setting;
+    // #787: method (squash | merge | rebase) only for a hotfix's bypass, which merges with the project's method
+    requestMergeCommand: (t, { admin = false, deleteBranch = false, method = 'merge' } = {}) => cmd(['pr', 'merge', String(t.id), '--repo', `${t.host}/${t.repo}`,
+      `--${MERGE_METHODS.includes(method) ? method : 'merge'}`, ...(admin ? ['--admin'] : []), ...(deleteBranch ? ['--delete-branch'] : [])]),
     // #588: a version's pull request from the work branch to the production branch, run in the clone (its origin)
     // #621: a draft by default (ready once its whole pipeline passed); draft: false where drafts do not exist
     requestCreateCommand: ({ head, base, title, body = '', draft = true }) => cmd(['pr', 'create', '--head', head, '--base', base, '--title', title, '--body', body, ...(draft ? ['--draft'] : [])]),

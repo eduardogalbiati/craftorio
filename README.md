@@ -1577,6 +1577,39 @@ A project works one of two ways, set in Project settings › General › Branch:
       second closed, saying the work branch did not get it.
     - **Fork**: the first one goes to the original's production; the log says so at the start,
       and the run stops when it opens it if the original refuses it.
+- **The hotfix lane** (#787, `fragments/hotfix-lane.yaml`): with `hotfix: true` a fix lands in minutes, not after
+  the whole pipeline.
+  - **The exception**: a hotfix is the only run that reaches the base before its whole suite is green (the owner's
+    decision of 2026-12-13 against `quality-not-negotiable`). The whole suite still runs, right after the merge.
+  - **Rollback first**: the Start panel asks whether a rollback solves it and, when the project has a release,
+    offers a revert of the last one (`start-hotfix-rollback`, `workflows/revert.yaml`) before the hotfix.
+  - **Before the merge**: reproduce, develop (the smallest change with its regression test), the rule, secret
+    and dependency checks, then `hotfix_tests` (the tests of the touched files and their direct dependents,
+    `scope: affected`, no whole-suite fallback), `hotfix_smoke` (the project's `smoke_command`, else the E2E
+    tagged `@smoke`; none configured: the run says so at the start) and `hotfix_review` (one reviewer on a fast
+    model, blocking only on correctness and security). No code review round, whole suite, E2E nor verify step.
+  - **The owner's gates stay**: a breaking change still writes its migration notes and waits at the breaking
+    gate; `approve_before_merge` waits at **Your approval (hotfix)** (`hotfix_validate`) before the merge.
+  - **The merge**: Local mode merges and pushes at once (`push_main`). Remote mode opens the pull request with
+    no CI wait and `pr_monitor` merges it with the owner's bypass (as for factory PRs) when the only thing in the
+    way is the CI still running or the branch protection; never over a check that already failed, a change
+    request or a conflict, with the project's merge method (else a squash). Without the right to bypass, the card
+    says the run waits for the CI. Only the hotfix's own pull request: the second one, to the work branch, follows
+    the project's auto-merge as any other. Fork + PR: the
+    pull request opens with no CI wait and the original's maintainers merge it.
+  - **Right after** (**Verifying after the hotfix**, `hotfix_verify`, `base_check: false`): the whole test command
+    (Local: on the merged base; Remote: on the run's branch as it was merged), and the CI on the base started by
+    hand where the platform allows it (`gh workflow run <ci> --ref <base>`). The run stays open until it ends.
+    Green ends the run and says so; a suite that could not run (no test command, the environment) ends partial
+    with nothing filed.
+  - **Red after the hotfix** (`hotfix_red`, a failed test, not the environment): a fix issue is filed with the
+    failing tests and the hotfix's commit (labels `bug`, `hotfix-followup`), the person is notified (phone push
+    when enabled), and the gate offers **Revert the hotfix** (a child revert run) or keeping it to fix forward.
+  - **On screen**: the run's banner (`run-hotfix-banner`) says it is a hotfix, which tests ran, which were
+    postponed and that the whole suite runs after the merge.
+  - **Brought back**: the two-branch behaviour above (#611) stays; the verification runs right after the merge
+    into production, before the second pull request, whatever it says; not green there, the run ends partial
+    even when the work branch already had the hotfix.
 - **Diverged branches** (somebody changed production by hand): the release run checks right after
   the version step, before the suites, and stops at the **Production changed** gate with the
   commits production has and the work branch has not. **Bring them** merges them into the release's

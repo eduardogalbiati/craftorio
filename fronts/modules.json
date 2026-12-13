@@ -493,6 +493,7 @@
         "listArtifacts",
         "listPipelines",
         "listProjects",
+        "listReleases",
         "listRuns",
         "listWorkflows",
         "localPreviewInfo",

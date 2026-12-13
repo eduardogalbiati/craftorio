@@ -195,6 +195,8 @@
     // whole-suite selection); #324: failed = whole first, then the files that failed in the previous round
     // and the whole suite; #175: module = the changed modules' tests and their direct consumers'; full = every test
     entry('steps[].scope', ['suite'], 'one of', 'scope must be affected, changed, failed, module or full.', { values: ['affected', 'changed', 'failed', 'module', 'full'], template: true, elsewhere: 'skip' }),
+    // #787: `full_fallback: false` never widens an affected round to the whole suite (the hotfix lane's module tests)
+    entry('steps[].full_fallback', ['suite'], 'boolean', 'full_fallback must be true or false.', { elsewhere: 'skip' }),
     // #197: the moved local base is merged into the branch before the round instead of rebasing it (sync-fork.yaml)
     entry('steps[].keep_merges', ['suite'], 'boolean', 'keep_merges must be true or false.', { elsewhere: 'skip' }),
     // #220: given test files only, and `expect: red` for tests written before the code (the red check);

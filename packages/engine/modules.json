@@ -333,6 +333,7 @@
         "service/areas/chat-turns.js",
         "service/areas/conflict-map.js",
         "service/areas/gates.js",
+        "service/areas/hotfix-verify.js",
         "service/areas/insights.js",
         "service/areas/keep-awake.js",
         "service/areas/local-push.js",

@@ -198,6 +198,10 @@
   .fail-banner-text { flex-basis: 100%; }
 }
 /* the run's chain (#134): what follows it, its state and actions; Edit opens the ChainPicker in it */
+/* #787: the hotfix lane's banner (what ran, what waits for after the merge) and its verdict after the merge */
+.run-hotfix-banner { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); font-size: 12px; }
+.run-hotfix-head, .run-hotfix-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.run-hotfix-verdict { margin-top: 6px; }
 .chain-banner { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .chain-banner-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .chain-banner-title { font-weight: 600; font-size: 12px; }

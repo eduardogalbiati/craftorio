@@ -17,6 +17,7 @@
 // the run will use: the Check command field's, else those found in the project; `data-state="off"` when off.
 // #611: #start-hotfix-branches (renderHotfixBranches) says where an urgent fix of a two-branch project goes:
 // from production, then a second pull request (Local: a merge) brings it to the work branch.
+// #787: #start-hotfix-rollback (renderHotfixRollback) asks whether a rollback solves it, offering the last release.
 // #69: #start-real-note, above Start, says a real run uses the CLI subscriptions; hidden while Simulation is checked.
 // #40: a project whose default is a repository workflow awaiting acceptance (awaitsAcceptance, workflows-acceptance.js)
 // opens on the bundled Feature (DefaultWorkflow.LOCAL), not lastWorkflow, and #start-awaiting-note links to Definitions.
@@ -38,6 +39,7 @@ async function openDrawer({ category = null, workflow = null, project = null, in
   // a workflow asked for by name is listed even when the Setup hid it from Start (#319)
   state.drawerForced = workflow;
   WorkflowInputs.forgetHints?.(); // #50: the project's files and settings may have changed since they were read
+  releasesOf.clear(); // #787: a release may have shipped since
   [state.workflows, state.projects, state.settings, state.pipelines] = await Promise.all([
     api.listWorkflows(), api.listProjects(), api.getSettings(),
     (api.listPipelines ? api.listPipelines() : Promise.resolve([])).catch(() => []),
@@ -377,7 +379,7 @@ function applyProjectHints() {
   const keep = window.applyProjectInputs?.(projectId) || [];
   const hinted = state.wf && projectId ? WorkflowInputs.applyHints($('#drawer'), state.wf.inputs, projectId, { keep }) : null;
   // through window: the drawer's unit tests load this function on its own
-  Promise.resolve(hinted).then(() => { window.renderStartChecks?.(); window.renderHotfixBranches?.(); });
+  Promise.resolve(hinted).then(() => { window.renderStartChecks?.(); window.renderHotfixBranches?.(); window.renderHotfixRollback?.(); });
   // #39: an issue run on a project with no repository has no platform to choose (the engine records `local`);
   // another workflow's field is left to its own show_if
   if (!window.DefaultWorkflow?.namesOf('issue.yaml').includes(String(state.wf?.file).replace(/\.yaml$/, ''))) return;
@@ -451,6 +453,35 @@ function renderHotfixBranches() {
   box.innerHTML = `<b>${esc(t('start_drawer.hotfix_branches_title'))}</b> ${esc(t(key, { production, work }))}`;
 }
 window.renderHotfixBranches = renderHotfixBranches;
+
+// #787: rollback first. With the Hotfix switch on, the panel asks whether a rollback solves it and, when the project
+// shipped a release (api.listReleases, newest first), offers to roll back to it: the button opens the Revert
+// workflow with the task prefilled (a revert, never a history rewrite). Without a release: the question alone.
+const releasesOf = new Map();
+async function renderHotfixRollback() {
+  const box = $('#start-hotfix-rollback');
+  if (!box) return;
+  const wf = state.wf;
+  const projectId = $('#project-select').value;
+  const on = !state.pipeline && !!wf?.inputs?.hotfix && !!projectId && RunInputs.isOn(readInputs().hotfix);
+  if (!on) { box.classList.add('hidden'); box.textContent = ''; return; }
+  if (!releasesOf.has(projectId) && api.listReleases) {
+    releasesOf.set(projectId, Promise.resolve().then(() => api.listReleases(projectId)).then((r) => r?.releases || []).catch(() => []));
+  }
+  const releases = await (releasesOf.get(projectId) || []);
+  if (state.wf !== wf || $('#project-select').value !== projectId) return;
+  const release = releases.find((r) => r?.version || r?.tag);
+  const name = release && String(release.version || release.tag);
+  box.innerHTML = `<b>${esc(t('start_drawer.hotfix_rollback_title'))}</b> `
+    + (name
+      ? `${esc(t('start_drawer.hotfix_rollback', { release: name }))} <button type="button" class="btn small" data-testid="start-hotfix-rollback-button">${esc(t('start_drawer.hotfix_rollback_button', { release: name }))}</button>`
+      : esc(t('start_drawer.hotfix_rollback_none')));
+  box.classList.remove('hidden');
+  box.querySelector('button')?.addEventListener('click', () => {
+    openDrawer({ workflow: 'revert.yaml', project: projectId, inputs: { task: t('start_drawer.hotfix_rollback_task', { release: name }) } });
+  });
+}
+window.renderHotfixRollback = renderHotfixRollback;
 
 // #805: what run:start's baseCheck says, in the interface's language
 function baseNoticeText({ base, behind, state: where }) {
@@ -553,6 +584,7 @@ function initStartDrawer() {
   // #611: the Mode pills, the Hotfix switch and the branch fields change where an urgent fix goes
   $('#drawer').addEventListener('change', renderHotfixBranches);
   $('#drawer').addEventListener('input', renderHotfixBranches);
+  $('#drawer').addEventListener('change', renderHotfixRollback);
   $('#btn-drawer-new-project').onclick = () => window.Actions.call('openProjectWizard'); // #741: the project import only
   $('#btn-start').onclick = () => startRun();
   $('#btn-start-another').onclick = () => startRun({ keepOpen: true });

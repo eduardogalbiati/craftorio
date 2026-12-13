@@ -276,3 +276,84 @@ test('#787 a hotfix\'s start says the whole suite runs after the merge and that 
   assert.ok(log.some((l) => /(whole|full) suite/i.test(l) && /after the merge/i.test(l)), `the log says the whole suite runs after the merge: ${log.join(' | ')}`);
   assert.ok(log.some((l) => /smoke/i.test(l) && /\bno\b|not configured|none/i.test(l)), `the log says no smoke test is configured: ${log.join(' | ')}`);
 });
+
+// #787 review round 2: the develop step's second visit tells the developer why the hotfix lane sent it back
+// (fragments/fix-pipeline.yaml develop prompt), rendered with the engine's own templates.
+function developAgain(steps, previous_step, more = {}) {
+  const wf = wfOf();
+  return render(stepOf('develop', wf).prompt, {
+    agent: 'developer', run_dir: 'C:/runs/r1', inputs: inputsOf(wf, { mode: 'local', hotfix: true, ...more }), vars: {},
+    previous_step, steps: { develop: { visits: 2, output: { branch: 'fix/crash' } }, ...steps },
+  });
+}
+const BLOCKER = { cwe: 'CWE-89', severity: 'high', confidence: 'high', file: 'src/db.js', line: 12, exploit: 'a crafted id reads every row', fix: 'bind the parameter' };
+const NOTE = { cwe: 'CWE-200', severity: 'low', confidence: 'medium', file: 'src/log.js', line: 3, exploit: 'logs the path', fix: 'drop it' };
+
+test('#787 develop after red module tests or a red smoke quotes each one\'s message', () => {
+  const p = developAgain({
+    hotfix_tests: { output: { status: 'fail', message: 'test/cart.test.js: totals the cart' } },
+    hotfix_smoke: { output: { status: 'fail', message: 'smoke: the home page returns 500' } },
+  }, 'hotfix_smoke');
+  assert.equal(p.includes('The module tests failed (hotfix): test/cart.test.js: totals the cart'), true, p);
+  assert.equal(p.includes('The smoke test failed (hotfix): smoke: the home page returns 500'), true, p);
+});
+
+test('#787 develop after green or empty module tests and smoke says nothing about them', () => {
+  const p = developAgain({
+    hotfix_tests: { output: { status: 'pass', message: 'ok' } },
+    hotfix_smoke: { output: { status: 'not_run', message: 'nothing selected' } },
+  }, 'hotfix_review');
+  assert.deepEqual([/module tests failed/i.test(p), /smoke test failed/i.test(p)], [false, false]);
+});
+
+test('#787 develop after the quick review asked for changes lists its findings and its blocking security findings', () => {
+  const p = developAgain({ hotfix_review: { output: { approved: false, findings: ['the guard skips an empty cart'], security_findings: [BLOCKER, NOTE] } } }, 'hotfix_review');
+  assert.equal(p.includes('The quick review (hotfix) asked for changes:'), true, p);
+  assert.equal(p.includes('- the guard skips an empty cart'), true, p);
+  assert.equal(p.includes('blocking security findings'), true, p);
+  assert.equal(p.includes('- CWE-89 (high) src/db.js:12: a crafted id reads every row. Fix: bind the parameter'), true, p);
+  assert.equal(p.includes('CWE-200'), false, `a non-blocking note is not sent back: ${p}`);
+});
+
+test('#787 develop after an approved quick review with a blocking security finding names only the finding', () => {
+  const p = developAgain({ hotfix_review: { output: { approved: true, findings: ['a style nit'], security_findings: [BLOCKER] } } }, 'hotfix_review');
+  assert.equal(p.includes('asked for changes'), false, p);
+  assert.equal(p.includes('a style nit'), false, p);
+  assert.equal(p.includes('- CWE-89 (high) src/db.js:12'), true, p);
+});
+
+test('#787 develop quotes the owner\'s note only when it comes back from hotfix_validate', () => {
+  const validate = { hotfix_validate: { output: { approved: false, feedback: 'Keep the old error code' } } };
+  assert.equal(developAgain(validate, 'hotfix_validate').includes('The owner\'s note: Keep the old error code'), true);
+  assert.equal(developAgain(validate, 'hotfix_tests').includes('The owner\'s note'), false);
+});
+
+test('#787 a common fix\'s develop round has none of the hotfix lines', () => {
+  const p = developAgain({ suite: { output: { status: 'fail', message: 'test/a.test.js failed' } } }, 'suite', { hotfix: false });
+  assert.equal(p.includes('The test suite failed: test/a.test.js failed'), true, p);
+  assert.deepEqual([/\(hotfix\)/.test(p), /owner's note/.test(p)], [false, false]);
+});
+
+// #787 review round 2: bring_pr with nothing to bring after a hotfix whose whole suite was not green ends partial
+// (the work branch has the hotfix, the base's suite does not pass); without that note it ends well (#611)
+function bringTaken(vars) {
+  const scope = {
+    output: { pr_url: '', pr_number: 0, conflict: false, detail: 'pull request create failed: No commits between hml and fix/crash' },
+    inputs: { mode: 'remote', hotfix: true, base_branch: 'prod', production_branch: 'prod', work_branch: 'hml' }, steps: {}, vars,
+  };
+  const tr = (stepOf('bring_pr').transitions || []).find((x) => evalExpr(x.when, scope));
+  return { goto: tr.goto, status: tr.status || 'success', message: render(tr.message || '', scope) };
+}
+
+test('#787 bring_pr with nothing to bring after a red whole suite ends partial and names why', () => {
+  const tr = bringTaken({ hotfix_not_green: 'the whole suite is red after the merge: 2 tests failed' });
+  assert.deepEqual([tr.goto, tr.status], ['end', 'partial']);
+  assert.equal(tr.message.includes('the whole suite is red after the merge: 2 tests failed'), true, tr.message);
+  assert.equal(tr.message.includes('hml'), true, tr.message);
+});
+
+test('#787 bring_pr with nothing to bring after a green hotfix still ends well', () => {
+  const tr = bringTaken({});
+  assert.deepEqual([tr.goto, tr.status], ['end', 'success']);
+  assert.equal(/nothing to bring/i.test(tr.message), true, tr.message);
+});
