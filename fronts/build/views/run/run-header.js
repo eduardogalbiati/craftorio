@@ -340,7 +340,10 @@ function mountOracleLevel(parent, chat, level, added) {
   const label = document.createElement('span');
   label.className = 'run-oracle-level';
   label.textContent = t('run.oracle_level', { level });
-  (parent.querySelector('.run-gate-head, .fail-banner-text') || chat).append(label);
+  const head = parent.querySelector('.run-gate-head, .fail-banner-text') || chat;
+  // next to the title, before the run/step line: the step id stays the head's last text
+  const meta = head.querySelector(':scope > .mono');
+  if (meta) meta.before(label); else head.append(label);
   added.push(label);
 }
 
