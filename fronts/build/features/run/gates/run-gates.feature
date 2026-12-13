@@ -8,7 +8,7 @@ Feature: Runs and gates
   # queue, and Runs shows the slots in use against the runs waiting. A simulated run never holds a
   # slot (countSimulations is off by default), so 0 working holds; the run at its gate is the 1 waiting.
   # #424: Runs lists that run under "Waiting" (for a person's answer) with a link to its gate, and the
-  # sidebar's queue indicator next to the Run item counts it ("1 waiting"; nothing is queued).
+  # sidebar's queue indicator counts it ("1 waiting"; nothing is queued).
   # #503: the Run screen draws its icons with the UI kit's icon set
   @issue-222 @issue-759 @smoke @issue-423 @issue-424 @issue-503
   Scenario: A simulated run starts and reaches a gate

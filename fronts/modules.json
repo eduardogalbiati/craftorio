@@ -203,6 +203,7 @@
         "release",
         "release_version",
         "releases",
+        "shell",
         "voice"
       ],
       "entry": "packages/ui-kit/entries/frame.js",
@@ -1778,7 +1779,6 @@
       "namespaces": [
         "connection",
         "nav",
-        "oracle",
         "run_queue",
         "shell"
       ],

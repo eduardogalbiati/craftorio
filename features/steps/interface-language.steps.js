@@ -415,14 +415,8 @@ Then('the confirm dialog offers {string} and {string}', async ({ e2e }, yes, no)
 // ---- #83: the refactor workflow and the sidebar's waiting run in the interface language ---------------
 // Steps of features/83-ptbr-refactor-workflow-and-sidebar-gate.feature. The Start panel's part and its
 // "shows none of these English texts:" are #28's above. The sidebar's runs in progress are
-// data-testid="sidebar-footer" (exists), one button per run, data-gate="1" when it waits at a gate
-// (exists); the row's visible line reads "<Waiting for you> · <step>" in the interface language (the
-// title attribute counts too, with the same rule).
-
-const waitingRunRow = (page) => {
-  const footer = page.getByTestId('sidebar-footer');
-  return footer.getByRole('button').and(footer.locator('[data-gate="1"]')).first();
-};
+// listed as decision entries, with the status and step in the interface language.
+const waitingRunRow = (page) => page.getByTestId('run-queue-sidebar-item').and(page.locator('[data-kind="decision"]')).first();
 
 Then('the run waiting at a gate in the sidebar reads {string} and the step it waits at', async ({ e2e }, words) => {
   const row = waitingRunRow(e2e.window);

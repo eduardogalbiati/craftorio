@@ -75,7 +75,7 @@ Feature: Runs filtered by workflow
   # Concurrent runs is off: one run slot, simulations included, so once A holds it B is queued, waiting
   # for a free run slot (C waits for its stage, not for a slot: it is not in the queue). A simulated run
   # takes some 20 to 60 s at mock delay scale 1, the window in which B stays queued; when A ends, B starts
-  # and leaves the queue while Runs is open (live, no reload), and the sidebar's indicator hides at zero.
+  # and leaves the queue while Runs is open (live, no reload), and the sidebar stops counting a queued item.
   @issue-424 @issue-771
   Scenario: With the only run slot busy, the sidebar counts the queued item, its panel lists it, and Runs shows it in the Queue until it starts
     Given the app is open with simulated turns of a few seconds
@@ -86,7 +86,7 @@ Feature: Runs filtered by workflow
     And I resume the roadmap as a simulation
     Then the roadmap item "Pause item A" has started
     And the sidebar's queue indicator reads "1 queued"
-    When I click the runs shortcut in the left rail
+    When I open Runs from the sidebar queue
     Then the Workflows screen is on its "Runs" tab
     And the Queue above the runs lists "Pause item B" at position 1, with its issue "#3912", why it waits and since when
     When I open the run queue from the sidebar's indicator
@@ -95,4 +95,4 @@ Feature: Runs filtered by workflow
     Then the roadmap item "Pause item B" has not started
     When I open "Runs" in the sidebar
     Then the Queue above the runs empties as "Pause item B" starts, without a reload
-    And the sidebar's queue indicator is hidden
+    And the sidebar queue has no queued or waiting runs

@@ -145,7 +145,7 @@ function oracleUpdates(messages) {
 function oraclePreview(m, body) {
   const clean = body.replace(/[*\x60]/g, '').trim();
   const legacy = clean.match(/^(?:Execução|Run) \S+ (?:de|for) (#\d+) ([^:\n]+):\s*/i);
-  const key = String(m.issueKey || legacy?.[1] || '').replace(/^\d+$/, '#function mountSidebarOracle()');
+  const key = String(m.issueKey || legacy?.[1] || '').replace(/^(\d+)$/, '#$1');
   const name = m.issueTitle || legacy?.[2] || m.action?.title;
   const first = clean.split('\n')[0];
   const title = [key, name].filter(Boolean).join(' – ') || first.replace(/^[# >-]+/, '') || t('nav.oracle_label');
@@ -168,7 +168,7 @@ function mountSidebarOracle() {
     <section id="nav-oracle-panel" class="nav-oracle-panel" role="dialog" aria-labelledby="nav-oracle-title" hidden>
       <div class="nav-oracle-titlebar"><strong id="nav-oracle-title" data-i18n="nav.oracle_news">${t('nav.oracle_news')}</strong>
         <button type="button" data-testid="sidebar-oracle-history"></button>
-        <button type="button" data-testid="sidebar-oracle-close" data-i18n-aria-label="common.close" aria-label="${t('common.close')}">${icon('close')}</button>
+        <button type="button" data-testid="sidebar-oracle-close" aria-label="${t('common.close')}">${icon('close')}</button>
       </div>
       <div class="nav-oracle-feed"></div>
       <button type="button" data-testid="sidebar-oracle-more" data-i18n="nav.oracle_more" hidden>${t('nav.oracle_more')}</button>
@@ -208,7 +208,7 @@ function mountSidebarOracle() {
     const start = feed.children.length;
     limit += 30;
     paint();
-    feed.children[start]?.querySelector('summary')?.focus();
+    feed.children[start]?.querySelector('summary')?.focus({ preventScroll: true });
   };
   function paint(event) {
     const { messages, unread, unavailable } = window.OracleChat.sidebarAnswers(!panel.hidden, event?.detail);
@@ -234,13 +234,13 @@ function mountSidebarOracle() {
       const body = String(m.text || m.action?.change || '').trim();
       const { title, result } = oraclePreview(m, body);
       const glyph = m.action ? 'flow' : m.wake ? 'circle-check' : 'chat';
-      return '<details data-id="' + esc(id) + '"' + (id === expanded ? ' open' : '') + '>' +
-        '<summary data-testid="sidebar-oracle-item">' + icon(glyph) +
-        '<span><b>' + esc(title) + '</b>' +
-        (result && result !== title ? '<small>' + esc(result) + '</small>' : '') + '<small>' + esc(ncAgo(m.ts)) + '</small></span>' +
-        (index < unread ? '<i class="nav-oracle-dot" aria-label="' + t('nav.oracle_unread') + '"></i>' : '') +
-        '</summary><p>' + esc(body || title) + '</p></details>';
-    }).join('') || '<p class="nav-oracle-empty">' + t(unavailable ? 'nav.oracle_unavailable' : history ? 'nav.oracle_empty' : 'nav.oracle_no_news') + '</p>';
+      const detail = result && result !== title ? `<small>${esc(result)}</small>` : '';
+      const unreadMark = index < unread ? `<i class="nav-oracle-dot" aria-label="${t('nav.oracle_unread')}"></i>` : '';
+      return `<details data-id="${esc(id)}"${id === expanded ? ' open' : ''}>
+        <summary data-testid="sidebar-oracle-item">${icon(glyph)}
+          <span><b>${esc(title)}</b>${detail}<small>${esc(ncAgo(m.ts))}</small></span>${unreadMark}
+        </summary><p>${esc(body || title)}</p></details>`;
+    }).join('') || `<p class="nav-oracle-empty">${t(unavailable ? 'nav.oracle_unavailable' : history ? 'nav.oracle_empty' : 'nav.oracle_no_news')}</p>`;
     if (focused) [...feed.children].find(el => el.dataset.id === focused)?.querySelector('summary')?.focus({ preventScroll: true });
     feed.scrollTop = scroll;
   }

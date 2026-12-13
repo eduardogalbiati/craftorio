@@ -181,19 +181,11 @@
           <span data-icon="coffee"></span>
           <span data-i18n="shell.keeping_awake">Keeping awake</span>
         </button>
-        <button id="nav-run" class="nav-item nav-run st-idle hidden" data-view="run" title="No run in progress" data-i18n-title="shell.no_run_in_progress">
-          <span id="nav-run-dot" class="status-dot"></span>
-          <span data-i18n="shell.run">Run</span>
-          <span id="nav-run-count" class="nav-run-count hidden"></span>
-          <span id="nav-run-gates" class="nav-gates hidden" role="button" data-testid="nav-run-gates"></span>
-        </button>
-        <!-- the run queue (#424, run-queue.js): "2 queued · 3 waiting", hidden at zero; a click opens the panel -->
-        <button id="nav-run-queue" class="nav-item nav-run-queue hidden" type="button" data-testid="sidebar-queue-indicator" aria-expanded="false" aria-controls="run-queue-panel">
-          <span data-icon="list"></span>
-          <span class="nrq-text"></span>
-        </button>
-        <div id="run-queue-panel" class="run-queue-panel hidden" data-testid="run-queue-panel" role="dialog" aria-label="Run queue" data-i18n-aria-label="run_queue.panel_title"></div>
-        <div id="nav-runs" class="nav-runs hidden" aria-label="Runs in progress" data-i18n-aria-label="shell.runs_in_progress"></div>
+        <div class="rq-hub">
+          <button id="nav-run-queue" type="button" data-testid="sidebar-queue-indicator" aria-haspopup="dialog" aria-expanded="false" aria-controls="run-queue-panel"></button>
+          <div id="nav-runs"></div>
+          <div id="run-queue-panel" class="run-queue-panel hidden" data-testid="run-queue-panel" role="dialog" aria-label="Run queue" data-i18n-aria-label="run_queue.panel_title"></div>
+        </div>
       </div>
     </nav>
 

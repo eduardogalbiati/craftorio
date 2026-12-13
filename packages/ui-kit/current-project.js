@@ -47,9 +47,9 @@
     const focusedId = focused && document.activeElement.dataset.project;
     listbox().innerHTML = projects.map((p) => {
       const chosen = p.id === current;
-      return '<div class="project-option" role="option" tabindex="' + (chosen ? 0 : -1) +
-        '" data-project="' + esc(p.id) + '" aria-selected="' + chosen + '" title="' + esc(p.name) + '">' +
-        root.Icons.icon('folder') + '<span>' + esc(p.name) + '</span>' + (chosen ? root.Icons.icon('check') : '') + '</div>';
+      return `<div class="project-option" role="option" tabindex="${chosen ? 0 : -1}"
+        data-project="${esc(p.id)}" aria-selected="${chosen}" title="${esc(p.name)}">
+        ${root.Icons.icon('folder')}<span>${esc(p.name)}</span>${chosen ? root.Icons.icon('check') : ''}</div>`;
     }).join('');
     if (focused) focusProject(focusedId);
   }
@@ -62,7 +62,7 @@
     const target = options.find(option => option.dataset.project === id)
       || options.find(option => option.getAttribute('aria-selected') === 'true') || options[0];
     for (const option of options) option.tabIndex = option === target ? 0 : -1;
-    (target || (!add.hidden ? add : close)).focus();
+    (target || (!add.hidden ? add : close)).focus({ preventScroll: true });
   }
   function openPicker(open) {
     picker().setAttribute('aria-expanded', String(open));
@@ -112,7 +112,7 @@
     dismiss();
   };
   function closeOutside(e) {
-    if (!panel.classList.contains('hidden') && !panel.parentElement.contains(e.target)) openPicker(false);
+    if (!panel.classList.contains('hidden') && !panel.parentElement?.contains(e.target)) openPicker(false);
   }
   document.addEventListener('click', closeOutside, true);
   document.addEventListener('focusin', closeOutside);

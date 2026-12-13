@@ -1,28 +1,27 @@
 @screen-shell-and-home
 Feature: Menu by the flow
   A thin bar of areas follows the work's flow: Home on top, then Plan, Build, Understand, Projects and
-  Automation, and at its foot the Oracle, the Terminals, the notices and Settings. Each area opens its
-  menu beside the bar, its screens in order; Plan, Build and Understand also show the one project
-  selector shared by the three. The header holds the app-wide project. The Supervisor has no screen
-  nor header button: its conversation is a drawer of the Workflows screen.
+  Automation, with Terminals and Settings at its foot. Each area opens its menu beside the bar in
+  screen order. The navigation and header share the current project. The Supervisor conversation
+  opens from the Workflows screen.
 
   # #622: the bar replaces the grouped sidebar of #254/#634 (no more folding groups). The screens are
   # checked in order, not as a closed list: Inbox and Discovery are lab screens (#215, off on the demo
   # workspace), Understand also holds the project's tabs, and Automation a Developer-mode group.
   # Assumption: the Settings menu lists the sections of today's Settings menu (App, Factory, System),
-  # by their labels. The bar's foot is checked with no run live (rail-runs shows only while one is).
+  # by their labels. Runs and Oracle have their own sidebar panels.
   @issue-254 @issue-622 @smoke
   Scenario: The bar of areas opens each area's menu with its screens in the order of the flow
     Given the app is open
-    Then the bar of areas holds, top to bottom, "Home, Plan, Build, Understand, Projects, Automation, Oracle, Terminals, Notices, Settings"
-    And each area of the bar opens its menu:
-      | area       | screens                                                                                                  | project selector |
-      | Plan       | Documents, Mockups                                                                                       | yes              |
-      | Build      | Backlog, Roadmap, Pull requests, Releases                                                                | yes              |
-      | Understand | Security, Quality, Tests, Activity, Code map, Reports                                                    | yes              |
-      | Projects   | All projects, How it works, General, Advanced                                                            | no               |
-      | Automation | Runs, Workflows, Agents, Skills, Night watch, Usage                                                      | no               |
-      | Settings   | General, Interface, Notifications, Agents & CLIs, Execution, Backlog and roadmap, Budget, Oracle, Data and cache, Advanced, About | no |
+    Then the bar of areas holds, top to bottom, "Home, Plan, Build, Understand, Projects, Automation, Terminals, Settings"
+    And the navigation offers its shared controls and each area opens its menu:
+      | area       | screens |
+      | Plan       | Documents, Mockups |
+      | Build      | Backlog, Roadmap, Pull requests, Releases |
+      | Understand | Security, Quality, Tests, Activity, Code map, Reports |
+      | Projects   | All projects, How it works, General, Advanced |
+      | Automation | Runs, Workflows, Agents, Skills, Night watch, Usage |
+      | Settings   | General, Interface, Notifications, Agents & CLIs, Execution, Backlog and roadmap, Budget, Oracle, Data and cache, Advanced, About |
     And the Down arrow on the "Plan" area of the bar moves the focus to "Build"
     And the Up arrow on the "Build" area of the bar moves the focus to "Plan"
     And the sidebar does not offer "Dashboard"
@@ -122,7 +121,7 @@ Feature: Menu by the flow
     And the simulated run is paused through the engine
     Then the run's status is "Paused" with the id "paused"
     When I open "Settings" in the sidebar
-    Then the sidebar lists 2 runs, 1 of them waiting at a gate
+    Then the sidebar queue lists 2 runs, 1 of them waiting at a gate
     And the sidebar menu is taller than its space and scrolls
     And the runs in the sidebar are in view without scrolling
     And the runs footer is pinned to the bottom of the sidebar

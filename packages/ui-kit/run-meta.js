@@ -124,7 +124,7 @@ function renderNavRuns() {
     : all.map((v) => ({ v, attempt: 1, earlier: [] }));
   const list = groups.map((g) => g.v);
   askPrStates(list.map((v) => v.run));
-  window.RunQueue?.setActive?.(list);
+  window.RunQueue?.setActive?.(groups);
 }
 
 window.runTitle = runTitle;

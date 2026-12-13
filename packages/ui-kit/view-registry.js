@@ -148,7 +148,7 @@ function railKeys(e) {
   e.preventDefault();
   const step = keys[e.key];
   const next = Number.isFinite(step) ? (at + step + buttons.length) % buttons.length : (step < 0 ? 0 : buttons.length - 1);
-  buttons[next].focus();
+  buttons[next].focus({ preventScroll: true });
 }
 
 // an item's label, tooltip and icon: the item's own (a project's tab, a Settings section), else its view's nav

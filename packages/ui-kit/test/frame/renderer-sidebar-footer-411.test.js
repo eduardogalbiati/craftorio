@@ -20,8 +20,8 @@ const read = (name) => fs.readFileSync(pageFile(path.join(RENDERER, '..', '..', 
 // ---- a tiny HTML reader: the elements inside `<nav class="sidebar">`, each with its attributes
 // and its ancestors' attributes (outermost first) ---------------------------------------------
 const VOID = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'path', 'line', 'circle', 'rect', 'polyline', 'polygon']);
-function sidebarElements() {
-  const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
+function sidebarElements(markup = read('index.html')) {
+  const html = markup.replace(/<!--[\s\S]*?-->/g, '');
   const start = html.search(/<nav\b[^>]*class="[^"]*\bsidebar\b[^"]*"[^>]*>/);
   assert.ok(start >= 0, 'index.html has no <nav class="sidebar">');
   const out = [];
@@ -111,12 +111,15 @@ test('#411 index.html: the sidebar has a menu part, then a footer part after it'
   assert.ok(ids.indexOf('sidebar-menu') < ids.indexOf('sidebar-footer'), 'the footer comes before the menu');
 });
 
-test('#411 index.html: Keeping awake, the Run item and the runs list are in the footer, none in the menu', () => {
-  const els = sidebarElements();
-  for (const id of ['nav-keep-awake', 'nav-run', 'nav-runs']) {
-    const around = testidsAround(els, id);
-    assert.ok(around.includes('sidebar-footer'), `#${id} is not inside the sidebar footer`);
-    assert.ok(!around.includes('sidebar-menu'), `#${id} is inside the sidebar menu`);
+test('#411 desktop and web keep the run queue and list in the footer, outside the menu', () => {
+  const web = fs.readFileSync(path.join(RENDERER, '..', '..', '..', 'apps', 'web', 'renderer', 'index.html'), 'utf8');
+  for (const markup of [read('index.html'), web]) {
+    const els = sidebarElements(markup);
+    for (const id of ['nav-keep-awake', 'nav-run-queue', 'nav-runs', 'run-queue-panel']) {
+      const around = testidsAround(els, id);
+      assert.ok(around.includes('sidebar-footer'), '#' + id + ' is not inside the sidebar footer');
+      assert.ok(!around.includes('sidebar-menu'), '#' + id + ' is inside the sidebar menu');
+    }
   }
 });
 
@@ -163,5 +166,5 @@ test('#411 style.css: the footer has a ceiling of about half the window, and pas
   assert.ok(ceilings.length, 'the sidebar footer has no max-height');
   const near = ceilings.some((v) => [...v.matchAll(/(\d+(?:\.\d+)?)(vh|%)/g)].some((m) => Number(m[1]) >= 40 && Number(m[1]) <= 60));
   assert.ok(near, `the footer's max-height is not about half the window: ${ceilings.join(', ')}`);
-  assert.equal(scrolls(declsFor(rules, ['.nav-runs', '#nav-runs'])), true, 'the runs list does not scroll (overflow auto)');
+  assert.equal(scrolls(declsFor(cssRules(read('run-queue.css')), ['#nav-runs'])), true, 'the runs list scrolls inside the footer');
 });

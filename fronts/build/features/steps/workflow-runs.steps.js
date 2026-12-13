@@ -23,10 +23,6 @@ const { Given, When, Then } = require('../../../../features/steps/fixtures');
 
 const LOAD_TIMEOUT = 30000;
 
-When('I click the runs shortcut in the left rail', async ({ e2e }) => {
-  await e2e.window.getByTestId('rail-runs').click({ timeout: LOAD_TIMEOUT });
-});
-
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "AI development local hero" → matches "AI Development (local hero)", "ai-development-local-hero"…
 const workflowRe = (name, { whole = false } = {}) => {

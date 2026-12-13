@@ -68,34 +68,4 @@
 .rq-phases i.current::after { height: 4px; background: var(--rq-tone, #b4bfd0); }
 .rq-failure .rq-phases i.current::after { height: 5px; }
 @media (max-width: 780px) { .run-queue-panel:not(.hidden) { position: fixed; inset: 0; width: 100%; max-height: 100dvh; border-radius: 0; } }
-
-/* Local simulation controls */
-.rq-simulation { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
-.rq-simulation select { flex: 1; min-width: 0; padding: 4px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px; font: inherit; }
-.rq-list .rq-copy .rq-destination { color: var(--accent); white-space: normal; }
-.rq-list .rq-entry[aria-expanded="true"] { background: var(--panel-2); }
-.rq-hub:has(.rq-simulation) #nav-runs { max-height: min(270px, calc(50vh - 80px)); }
-
-.rq-history-status { padding: 8px 12px; color: var(--muted); font-size: 12px; }
-
-/* Dismissal preview, simulation only */
-.rq-failure-line { position: relative; }
-.rq-failure-line .rq-copy b { padding-right: 74px; }
-#nav-runs .rq-failure-line .rq-copy b { font-size: 14px; line-height: 18px; }
-.rq-list .rq-failure-line .rq-copy b { padding-right: 48px; }
-.rq-hub .rq-failure-line .rq-dismiss {
-  position: absolute; top: 5px; right: 12px; width: auto; min-height: 24px;
-  padding: 0; background: transparent; color: var(--muted);
-  font-size: 12px; font-weight: 400; line-height: 18px; text-underline-offset: 3px;
-}
-.rq-list .rq-failure-line .rq-dismiss { right: 16px; color: var(--rq-dim); }
-.rq-hub .rq-failure-line .rq-dismiss:is(:hover, :focus-visible) {
-  background: transparent; color: var(--rq-dim, var(--muted)); text-decoration: underline;
-}
-.rq-nav,.rq-record,.rq-filters { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border-top: 1px solid var(--rq-line); }
-.rq-nav { font-size: 12px; color: var(--rq-dim); }
-.rq-record { padding-block: 14px; color: var(--rq-dim); }
-.rq-record b { color: var(--text); }
-.rq-hub :is(.rq-nav,.rq-record,.rq-filters) button { width: auto; margin-left: auto; font-size: 13px; padding: 4px 6px; color: #a8bfff; }
-.rq-hub .rq-filters button { margin-left: 0; color: var(--rq-dim); }
-.rq-hub .rq-filters button[aria-pressed=true] { color: #a8bfff; border-bottom: 2px solid var(--accent); }
+#nav-runs .rq-failure .rq-copy b { font-size: 14px; line-height: 18px; }
