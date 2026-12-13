@@ -57,9 +57,9 @@ simulated run.
 ```
 
 **Open decisions** (#808) live at the end of `## Risks`, one `**D<n>.**` label each with its
-`**Recommended:**` line (in a Portuguese document `**Recomendado:**`) and its alternatives: an
-unknown is a risk until someone decides it. Never add an Open questions section (Perguntas em
-aberto) to a plan; the reviewer never asks to move a decision out of Risks.
+`**Recommended:**` line (its label in the document's language) and its alternatives: an unknown
+is a risk until someone decides it. Never add an Open questions section to a plan, in any
+language; the reviewer never asks to move a decision out of Risks.
 
 The plan always ends with `## Progress`: one row per step of the order of work, in the same order,
 Status `not started`, Run, Commit / PR and Issue empty (Issue gets the `#n` when the step names its
