@@ -61,6 +61,8 @@ function openNotificationTarget(t) {
     if (t.openPO) window.BacklogPO?.open();
     return;
   }
+  // #741 a document's reminder opens the document on the Documents screen, not its run
+  if (t.view === 'docs' && window.DocsActions) return window.DocsActions.openDoc(t.item, t.document, { runId: t.runId, projectId: t.projectId || null });
   if (t.runId) showRun(t.runId, { workflow: t.workflow });
 }
 
@@ -73,6 +75,7 @@ function notificationDestination(target) {
   if (tg.view === 'nightwatch') return t('notification_center.open_night_watch');
   if (tg.view === 'roadmap') return t('notification_center.open_roadmap');
   if (tg.view === 'backlog') return t(tg.openPO ? 'notification_center.open_product_owner' : 'notification_center.open_backlog');
+  if (tg.view === 'docs') return t('notification_center.open_document');
   if (tg.runId) return t('notification_center.open_run');
   return '';
 }

@@ -1,5 +1,5 @@
 {
- "hash": "046aeb9d2a46",
+ "hash": "f77d5e65922c",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -18579,6 +18579,12 @@
        "items": {
         "type": "object"
        }
+      },
+      "documents": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
       }
      },
      "required": [
@@ -18587,7 +18593,7 @@
      ]
     }
    },
-   "hash": "bb11666a2c3fb879"
+   "hash": "756708edc4b6b864"
   },
   {
    "channel": "runs:resume",

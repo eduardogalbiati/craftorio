@@ -127,7 +127,7 @@
   // #741 a document on hold opens on the Documents screen, never the run screen
   function openDocument(d) {
     if (!d) return null;
-    return /** @type {any} */ (window).DocsActions?.openDoc(d.item, d.document, { runId: d.runId });
+    return /** @type {any} */ (window).DocsActions?.openDoc(d.item, d.document, { runId: d.runId, projectId: d.projectId || null });
   }
   function go(key) {
     const at = Number(key.slice(1));

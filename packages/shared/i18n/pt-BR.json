@@ -9738,6 +9738,7 @@
   "runsboard.day_yesterday": "Ontem",
   "runsboard.delivered_of": { "one": "{count} de {total} entregue", "other": "{count} de {total} entregues" },
   "runsboard.detail": "Detalhe da execução",
+  "runsboard.documents": "Documentos",
   "runsboard.failed_no_reason": "Falhou",
   "runsboard.finished": "Concluídas",
   "runsboard.fold": "Recolher as filhas",

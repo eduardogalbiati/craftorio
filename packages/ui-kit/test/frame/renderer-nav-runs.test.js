@@ -68,6 +68,7 @@ function load() {
     extract('runSessionStatus', /const runSessionStatus = [^\n]+/),
     extract('statusLabel', /const statusLabel = [^\n]+/),
     extract('pendingGates', /const pendingGates = [^\n]+/),
+    extract('navRunIsDoc', /const navRunIsDoc = [^\n]+/),
     extract('navRunsList', /const navRunsList = [^\n]+/),
     extract('navRunState', /function navRunState\(list\) \{[\s\S]*?\n\}/),
     extract('renderNavRuns', /function renderNavRuns\(\) \{[\s\S]*?\n\}/),

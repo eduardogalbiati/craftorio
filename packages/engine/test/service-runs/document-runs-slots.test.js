@@ -172,3 +172,59 @@ test('#741 leaving a document whose interview is answered sends no notification'
   s.ctx.setUiContext({ focused: true, runId: null });
   assert.equal(shown.length, 0);
 });
+
+// Review round 3 (f4e4268d2): only a Documents screen item's write-doc run (inputs.item) is on hold; a write-doc run
+// without an item (a docs issue from the Backlog or the Roadmap) stays a common run in the queue and on the cards, but
+// its slot is still a document slot. runSlots().waiting leaves out the documents on hold. documentWaits (the interview
+// gate opened) nudges at once when the document is not on screen (the window without focus), and only once.
+const ISSUE_GATE = { approval_id: 'approval:1', step_id: 'approval', message: 'Sign off?', choices: [], requested_at: TS };
+
+test('#741 a write-doc run without an item is a common run: waiting in the queue, not a document, still on a document slot', async (t) => {
+  const s = await setup(t, { max: 1, perProject: 1, documents: 1 });
+  s.doc('w1', { gate: ISSUE_GATE, title: 'Docs issue', item: '' });
+  const q = s.ctx.runQueue();
+  const w1 = s.ctx.activeRuns().find((r) => r.runId === 'w1');
+  assert.deepEqual(
+    [q.waiting.map((w) => w.runId).join(' '), (q.documents || []).map((d) => d.runId).join(' '), w1?.document],
+    ['w1', '', false],
+  );
+  // at work, it takes the only document slot and leaves the only code slot free
+  s.ctx.active.get('w1').approvals = new Map();
+  s.ctx.active.get('w1').pendingGates = () => [];
+  assert.deepEqual(
+    [
+      s.ctx.slotProblem({ mock: false, projectId: s.projectId, file: 'fixture-issue.yaml' }) === '',
+      s.ctx.slotProblem({ mock: false, projectId: s.projectId, file: 'write-doc.yaml' }) === '',
+    ],
+    [true, false],
+  );
+});
+
+test('#741 runSlots().waiting counts the code runs waiting, never a document on hold', async (t) => {
+  const s = await setup(t);
+  s.code('c1', { gate: CODE_GATE });
+  s.doc('d1', { gate: INTERVIEW, item: 'monthly-report' });
+  assert.equal(s.ctx.runSlots(s.projectId).waiting, 1);
+});
+
+test('#741 the interview opened while the window has no focus nudges at once, and leaving the document adds no second nudge', async (t) => {
+  const s = await setup(t);
+  s.doc('d1', { gate: INTERVIEW, title: 'Resumo do mês', item: 'monthly-report' });
+  const shown = [];
+  s.ctx.events.on('notify', (n) => shown.push(n));
+  s.ctx.setUiContext({ focused: false, docRunId: 'd1' });
+  s.ctx.documentWaits(s.ctx.active.get('d1'), INTERVIEW);
+  const first = shown.length;
+  s.ctx.setUiContext({ focused: true, runId: null }); // left the document
+  assert.deepEqual([first, shown.length, shown[0]?.target?.view], [1, 1, 'docs']);
+});
+
+test('#741 the interview opened while its document is on screen (focused) sends no nudge', async (t) => {
+  const s = await setup(t);
+  s.doc('d1', { gate: INTERVIEW, title: 'Resumo do mês', item: 'monthly-report' });
+  const shown = [];
+  s.ctx.events.on('notify', (n) => shown.push(n));
+  s.ctx.setUiContext({ focused: true, docRunId: 'd1' });
+  s.ctx.documentWaits(s.ctx.active.get('d1'), INTERVIEW);
+  assert.equal(shown.length, 0);
+});

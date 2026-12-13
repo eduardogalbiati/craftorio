@@ -273,6 +273,7 @@ async function renderConcurrency() {
   $('#set-cr-enabled').checked = !!c.enabled;
   $('#set-cr-project').value = c.perProject || '';
   $('#set-cr-sims').checked = !!c.countSimulations;
+  $('#set-cr-documents').value = c.documents || 20; // #741 its own limit, kept even with concurrent runs off
   document.querySelectorAll('#set-concurrency .cr-opt').forEach((el) => el.classList.toggle('hidden', !c.enabled));
   const mp = state.machineProfile = await api.machineProfile().catch(() => null);
   $('#set-cr-max').value = mp?.concurrentRuns || c.max || 2;
@@ -301,7 +302,8 @@ async function renderConcurrency() {
 const crInt = (sel, max = 20) => { const n = Math.floor(Number($(sel).value)); return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : null; };
 const crSettings = (patch = {}) => ({
   enabled: $('#set-cr-enabled').checked, max: crInt('#set-cr-max') || 2,
-  perProject: crInt('#set-cr-project'), countSimulations: $('#set-cr-sims').checked, ...patch,
+  perProject: crInt('#set-cr-project'), countSimulations: $('#set-cr-sims').checked,
+  documents: crInt('#set-cr-documents', 100) || 20, ...patch,
 });
 async function saveMachineProfile(patch) {
   state.settings = await api.setSettings(patch);
@@ -915,7 +917,7 @@ registerView({
       state.settings = await api.setSettings({ notificationRetentionDays: Number.isFinite(n) && n >= 0 ? Math.min(n, 3650) : 30 });
       e.target.value = state.settings.notificationRetentionDays;
     };
-    for (const sel of ['#set-cr-enabled', '#set-cr-max', '#set-cr-project', '#set-cr-sims']) $(sel).onchange = saveConcurrency;
+    for (const sel of ['#set-cr-enabled', '#set-cr-max', '#set-cr-project', '#set-cr-sims', '#set-cr-documents']) $(sel).onchange = saveConcurrency;
     $('#set-mp-workers').onchange = saveTestWorkers;
     $('#set-mp-use').onclick = useMachineValues;
     $('#set-mp-auto').onclick = machineProfileToAuto;

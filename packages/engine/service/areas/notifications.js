@@ -43,14 +43,21 @@ module.exports = (ctx) => {
   function leftDocument(prev, next) {
     if (!prev.docRunId || prev.docRunId === next.docRunId) return;
     const run = ctx.active?.get(prev.docRunId);
-    const gate = run?.pendingGates?.()?.find((g) => g.step_id === 'interview_answers');
+    nudgeAnswers(run, run?.pendingGates?.()?.find((g) => g.step_id === 'interview_answers'));
+  }
+  // the one nudge of an open interview gate, in its run's project
+  function nudgeAnswers(run, gate) {
     if (!gate || nudged.has(`${run.runId}:${gate.approval_id}`)) return;
     nudged.add(`${run.runId}:${gate.approval_id}`);
     const { item, document, title } = run.inputs || {};
-    notify(notifier.docAnswersNotice({ runId: run.runId, item, document, title }), { projectId: run.projectId || null });
+    notify(notifier.docAnswersNotice({ runId: run.runId, projectId: run.projectId, item, document, title }), { projectId: run.projectId || null });
   }
 
   return {
+    // #741: a document run's interview gate opened (in place of the run's 'waiting' notice): the nudge now when its
+    // document is not on screen (another one, or the window without focus: minimized, behind), else when the person
+    // leaves it (leftDocument)
+    documentWaits: (run, gate) => { if (!uiContext.focused || uiContext.docRunId !== run?.runId) nudgeAnswers(run, gate); },
     notify,
     setUiContext: (c) => {
       const prev = uiContext;

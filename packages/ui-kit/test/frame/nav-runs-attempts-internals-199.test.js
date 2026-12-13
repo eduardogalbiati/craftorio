@@ -19,7 +19,7 @@ function load() {
     /const issueRefs = [^\n]+/, /const runMetaOf = [^\n]+/, /const runTitle = [^\n]+/, /const runPr = [^\n]+/,
     /const runLabel = \(r\) => \{[\s\S]*?\n\};/, /const prAsked = [^\n]+/, /function askPrStates\(list\) \{[\s\S]*?\n\}/,
     /const prBadge = [^\n]+/, /const runSessionStatus = [^\n]+/, /const statusLabel = [^\n]+/, /const pendingGates = [^\n]+/,
-    /const navRunsList = [^\n]+/, /function navRunState\(list\) \{[\s\S]*?\n\}/, /function renderNavRuns\(\) \{[\s\S]*?\n\}/,
+    /const navRunIsDoc = [^\n]+/, /const navRunsList = [^\n]+/, /function navRunState\(list\) \{[\s\S]*?\n\}/, /function renderNavRuns\(\) \{[\s\S]*?\n\}/,
     /^function fmtRelative\([^\n]*\{[\s\S]*?\n\}/m,
   ].map(take).join('\n');
   const badge = () => { const c = new Set(); return { textContent: '', title: '', classList: { toggle: (k, f) => (f ? c.add(k) : c.delete(k)), contains: (k) => c.has(k) } }; };

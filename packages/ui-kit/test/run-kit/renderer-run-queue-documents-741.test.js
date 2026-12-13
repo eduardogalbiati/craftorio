@@ -41,10 +41,11 @@ test('#741 indicatorText: the documents on hold are not counted among the waitin
 
 async function openPanel(queue, { language = null } = {}) {
   const app = loadApp({ api: { runQueue: async () => queue } });
-  if (language) app.sandbox.I18n.setLanguage(language);
   app.el('#run-queue-panel').classList.add('hidden');
   await app.boot();
   await app.settle(10);
+  // after the boot: it applies the settings' interface language (the harness answers getSettings with {}: English)
+  if (language) app.sandbox.I18n.setLanguage(language);
   app.el('#nav-run-queue').contains = () => true; // a click inside the button is not a click outside the panel
   await app.click('#nav-run-queue');
   return { app, html: String(app.el('#run-queue-panel').innerHTML || '') };
@@ -103,4 +104,16 @@ test('#741 a document run at its interview adds no attention badge; a code run a
   const withCode = [badge.classList.contains('hidden'), String(badge.textContent || '')];
   assert.equal(onlyDoc[0] === true || onlyDoc[1] === '0' || onlyDoc[1] === '', true, `badge with only a document run: ${onlyDoc.join(' ')}`);
   assert.deepEqual(withCode, [false, '1']);
+});
+
+// Review round 3 (f4e4268d2): a write-doc run without an item (a docs issue from the Backlog: no inputs.item,
+// document: false from runs:active) stays a common run: its gate counts in the badge and it keeps its run card.
+test('#741 a write-doc run without an item counts in the attention badge and keeps its run card', async () => {
+  const app = loadApp({ api: { runQueue: async () => ({ queued: [], waiting: [], documents: [] }) } });
+  await app.boot();
+  await app.settle(10);
+  app.run(`${seedRun('w1', 'write-doc.yaml', false, gate('w1', 'approval:1', 'approval'))} renderNavRuns();`);
+  const badge = app.el('#nav-run-gates');
+  const cards = String(app.el('#nav-runs').innerHTML || '');
+  assert.deepEqual([badge.classList.contains('hidden'), String(badge.textContent || ''), cards.includes('data-run="w1"')], [false, '1', true]);
 });

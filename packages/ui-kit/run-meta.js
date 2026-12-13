@@ -100,14 +100,16 @@ function editRunTitle(btn) {
 // The runs the sidebar lists under Run: in progress, or failed/interrupted/paused (they need attention:
 // resume, supervisor, and are otherwise unreachable here), or waiting at a gate. A run that
 // finished leaves the list, even when it is the one shown in the top bar.
-const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size));
+// #741: a document run (write-doc of a Documents item: runs:active `document`, else DocModel's rule) is never a card
+// here while it works or waits: it sits in the run queue's Documents group, on hold; one that failed, was interrupted
+// or paused still shows. A write-doc run without an item is a common run.
+const navRunIsDoc = (v) => !!v?.run && (v.run.document === true || (typeof DocModel === 'object' && !!DocModel?.isDocItemRun?.(v.run)));
+const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size) && !(navRunIsDoc(v) && (v.run.status === 'running' || v.approvals.size)));
 // The Run item's dot (#142): what is in progress across runs, not the run shown in the top bar.
 // A gate wins (it needs the owner), then a running run, then a failed/interrupted one still listed.
 // #741: a document run (write-doc) waiting for the person is on hold, like a pull request: no attention badge nor dot
-const isDocumentRunView = (v) => !!v?.run && (v.run.document === true || !!window.DocModel?.isWriteDocRun(v.run));
-const attentionGates = () => [...state.runs.values()].filter((v) => !isDocumentRunView(v)).flatMap((v) => [...v.approvals.values()]);
 function navRunState(list) {
-  const waiting = list.filter((v) => v.approvals.size && !isDocumentRunView(v)).length;
+  const waiting = list.filter((v) => v.approvals.size && !navRunIsDoc(v)).length;
   const running = list.filter((v) => v.run.status === 'running').length;
   const failed = list.length - list.filter((v) => v.approvals.size || v.run.status === 'running').length;
   if (waiting) return { status: 'waiting', title: t('app.runs_waiting_for_you', { count: waiting }) };
@@ -129,7 +131,8 @@ function navRunState(list) {
 // state.runs (a Retry that ended with success still hides the run it replaced). Moved out of app.js
 // with #199.
 function renderNavRuns() {
-  const gates = attentionGates().length; // #741: never a document run's gate
+  // #741: never a document run's gate
+  const gates = [...state.runs.values()].filter((v) => !navRunIsDoc(v)).reduce((n, v) => n + v.approvals.size, 0);
   const badge = $('#nav-run-gates');
   badge.classList.toggle('hidden', !gates);
   badge.textContent = String(gates);

@@ -7,13 +7,12 @@
 // a gate's answer (first, also in a PR monitor) or a person's merge (PR monitor). "Since": a run going back, when
 // slotAgain queued it (`slotQueuedAt`); a merge, when its PR monitor step began (`prMonitorSince`); the first time
 // the queue saw it (`seen`, in memory) only when neither is set.
-// #741 `documents`: the document runs (write-doc, isDocumentRun) waiting for the person, on hold like a pull request
-// and never among `waiting`: { runId, title (the document's), item, document, waitsFor, questions?, gate, since }.
-// waitsFor: 'interview' (its interview_answers gate, `questions` open), 'review' (edit), 'sign' (approval), 'issues'
-// (issues_blocked), else 'gate'. A failed document run is in neither list: it shows as failed.
+// #741 `documents`: the document runs (write-doc of a Documents item, DocModel.isDocItemRun) waiting for the person, on hold like a pull request
+// and never among `waiting`: { runId, projectId, title (the document's), item, document, waitsFor, questions?, gate,
+// since }. waitsFor (DocModel.gateStop): 'interview' (its interview_answers gate, `questions` asked), 'review' (edit),
+// 'sign' (approval), 'issues' (issues_blocked), else 'gate'. A failed document run is in neither list: it shows as failed.
 
-// #741 the document's stop, per gate of the write-doc workflow
-const DOC_WAITS = Object.freeze({ interview_answers: 'interview', edit: 'review', approval: 'sign', issues_blocked: 'issues' });
+const DocModel = require('@craftorio/shared/doc-model');
 
 /**
  * @typedef {{ file: string, title: string, issue: number | null }} QueueEntry
@@ -92,11 +91,11 @@ function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => fal
   // #741 a document run waiting for the person: the document's title and where it stopped
   function documentOf(/** @type {any} */ r) {
     const gate = r.pendingGates()[0];
-    const waitsFor = /** @type {Record<string, string>} */ (DOC_WAITS)[gate.step_id] || 'gate';
+    const waitsFor = DocModel.gateStop(gate.step_id);
     const asked = r.ctx?.steps?.interview?.output?.questions;
     const title = typeof r.inputs?.title === 'string' && r.inputs.title.trim() ? r.inputs.title.trim() : titleOf(r);
     return {
-      runId: r.runId, title, item: r.inputs?.item || null, document: r.inputs?.document || null, waitsFor,
+      runId: r.runId, projectId: r.projectId || null, title, item: r.inputs?.item || null, document: r.inputs?.document || null, waitsFor,
       ...(waitsFor === 'interview' && Array.isArray(asked) ? { questions: asked.length } : {}),
       gate: gate.approval_id || null, since: gate.requested_at || iso(r.startedAt),
     };

@@ -307,13 +307,13 @@ function shouldNotify(notice, { settings = {}, context } = {}) {
 }
 
 // #741 the person left a document whose writer waits for the interview's answers: one nudge that opens the
-// document on the Documents screen (never the run). `doc`: { runId, item, document, title }
-function docAnswersNotice({ runId, item, document, title } = {}) {
+// document on the Documents screen (never the run), in its own project. `doc`: { runId, projectId, item, document, title }
+function docAnswersNotice({ runId, projectId, item, document, title } = {}) {
   return {
     kind: 'run', event: 'answers',
     title: t('notify.doc_answers_title'),
     body: t('notify.doc_answers_body', { title: clip(title || item || '', 120) }),
-    target: { view: 'docs', item: item || null, document: document || null, runId: runId || null },
+    target: { view: 'docs', item: item || null, document: document || null, runId: runId || null, projectId: projectId || null },
   };
 }
 

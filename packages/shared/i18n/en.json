@@ -9738,6 +9738,7 @@
   "runsboard.day_yesterday": "Yesterday",
   "runsboard.delivered_of": { "one": "{count} of {total} delivered", "other": "{count} of {total} delivered" },
   "runsboard.detail": "Run detail",
+  "runsboard.documents": "Documents",
   "runsboard.failed_no_reason": "Failed",
   "runsboard.finished": "Finished",
   "runsboard.fold": "Fold the child runs",

@@ -128,6 +128,25 @@ test('runs board: Needs you lists a failure of the last 24 h that started before
   assert.equal(b.attention.items.length, 6);
 });
 
+// #741: a Documents screen item's write-doc run (inputs.item) is listed only under its own "Documents" option; a
+// write-doc run without an item (a docs issue from the Backlog) is listed under "all" like any run, Needs you included
+test('#741 runs board: document runs of an item only under their own option; a write-doc run without an item stays in "all"', () => {
+  const doc = { file: 'write-doc.yaml', workflow: 'write-doc', tokens: { total: 10 }, usd: 0.1, status: 'running', startedAt: iso(50), progress: trail(2, 'waiting') };
+  const docItem = { ...doc, runId: 'doc-item', title: 'Monthly report', inputs: { item: 'monthly-report', document: 'intent' }, gates: [{ step_id: 'interview_answers', requested_at: iso(20) }] };
+  const docIssue = { ...doc, runId: 'doc-issue', title: '#9 Docs issue', inputs: {}, gates: [{ step_id: 'approval', requested_at: iso(15) }] };
+  const runs = [RUNS[1], docItem, docIssue];
+  const at = (query) => model.board({ runs, now: NOW, tz: TZ, query: { period: '24h', ...query }, workflowOf: () => WF, roadmapOf: () => null });
+  const listed = (b) => [...b.running.flatMap((l) => l.runs), ...b.done.flatMap((d) => d.runs)].map((r) => r.id).sort();
+  const all = at({});
+  assert.deepEqual(listed(all), ['doc-issue', 'gate']);
+  assert.deepEqual(all.attention.items.map((a) => a.runId).sort(), ['doc-issue', 'gate']);
+  assert.equal(all.summary.waiting.count, 2);
+  assert.equal(listed(at({ workflow: 'write-doc.yaml' })).includes('doc-item'), true);
+  const onlyItem = model.board({ runs: [RUNS[1], docItem], now: NOW, tz: TZ, query: { period: '24h' }, workflowOf: () => WF, roadmapOf: () => null });
+  const option = onlyItem.workflows.find((w) => w.id === 'write-doc.yaml');
+  assert.deepEqual([option?.document, onlyItem.workflows.find((w) => w.id === 'feature.yaml')?.document], [true, undefined]);
+});
+
 test('runs board: an unknown cost is unknown, not $0.00', () => {
   const codex = { ...base, runId: 'cx', status: 'success', title: 'Codex', startedAt: iso(30), finishedAt: iso(10), durationMs: 20 * 60000, progress: trail(4), usd: 0, costUnknown: true };
   assert.equal(model.board({ runs: [codex], now: NOW, tz: TZ, workflowOf: () => WF }).done[0].runs[0].usdUnknown, true);

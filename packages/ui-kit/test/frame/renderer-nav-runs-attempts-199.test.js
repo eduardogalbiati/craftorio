@@ -104,7 +104,7 @@ function fakeRunsBox() {
 }
 
 function load() {
-  const names = ['$', 'esc', 'issuesOfRun', 'issueRefs', 'runMetaOf', 'runTitle', 'runPr', 'runLabel', 'prAsked', 'askPrStates', 'prBadge', 'runSessionStatus', 'statusLabel', 'pendingGates', 'navRunsList', 'navRunState', 'renderNavRuns'];
+  const names = ['$', 'esc', 'issuesOfRun', 'issueRefs', 'runMetaOf', 'runTitle', 'runPr', 'runLabel', 'prAsked', 'askPrStates', 'prBadge', 'runSessionStatus', 'statusLabel', 'pendingGates', 'navRunIsDoc', 'navRunsList', 'navRunState', 'renderNavRuns'];
   const body = [
     extract('$', /const \$ = \(sel\) => document\.querySelector\(sel\);/),
     extract('esc', /const esc = \(s\) => [^\n]+/),
@@ -120,6 +120,7 @@ function load() {
     extract('runSessionStatus', /const runSessionStatus = [^\n]+/),
     extract('statusLabel', /const statusLabel = [^\n]+/),
     extract('pendingGates', /const pendingGates = [^\n]+/),
+    extract('navRunIsDoc', /const navRunIsDoc = [^\n]+/),
     extract('navRunsList', /const navRunsList = [^\n]+/),
     extract('navRunState', /function navRunState\(list\) \{[\s\S]*?\n\}/),
     extract('renderNavRuns', /function renderNavRuns\(\) \{[\s\S]*?\n\}/),

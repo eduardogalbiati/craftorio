@@ -19,3 +19,8 @@
 .run-queue-panel .rqp-title { min-width: 0; }
 .run-queue-panel .rqp-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; font-size: 11px; text-transform: uppercase; }
 .run-queue-panel .rqp-sub .run-pr { position: relative; }
+/* #741 the documents on hold: their own group, a document icon, a reminder of what each waits for (no badge) */
+.run-queue-panel .rqp-docs { border-top: 1px solid var(--border); margin-top: 4px; }
+.run-queue-panel .rqp-doc-icon { flex: none; display: inline-flex; color: var(--muted); }
+.run-queue-panel .rqp-doc-icon svg { width: 14px; height: 14px; }
+.run-queue-panel .rqp-docs .rqp-sub { text-transform: none; }

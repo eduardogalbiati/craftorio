@@ -241,6 +241,10 @@
                   <div class="s-label"><b>${t('settings.concurrency.workers')}</b><span>${t('settings.concurrency.workers_help')}</span></div>
                   <div class="s-ctrl"><input type="number" id="set-mp-workers" data-testid="machine-profile-test-workers" min="1" max="64" step="1" class="s-num" aria-label="${t('settings.concurrency.workers')}" /></div>
                 </div>
+                <div class="s-row">
+                  <div class="s-label"><b>${t('settings.concurrency.documents')}</b><span>${t('settings.concurrency.documents_help')}</span></div>
+                  <div class="s-ctrl"><input type="number" id="set-cr-documents" data-testid="settings-concurrent-documents" min="1" max="100" step="1" class="s-num" aria-label="${t('settings.concurrency.documents')}" /></div>
+                </div>
                 <div class="s-row cr-opt">
                   <div class="s-label"><b>${t('settings.concurrency.per_project')}</b><span>${t('settings.concurrency.per_project_help')}</span></div>
                   <div class="s-ctrl"><input type="number" id="set-cr-project" min="1" max="20" step="1" class="s-num" placeholder="${t('settings.concurrency.no_limit')}" aria-label="${t('settings.concurrency.per_project_label')}" /></div>
