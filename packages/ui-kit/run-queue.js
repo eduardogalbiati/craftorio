@@ -212,6 +212,7 @@
 
   function drawIndicator(btn, { failure, decision, documents, live }, labels, queue) {
     const actions = failure.length + decision.length + documents.length;
+    root.ViewRegistry?.setQueueCount?.(actions);
     const count = actions || live.length || rows.size;
     const name = actions ? decision.length || documents.length ? t('run_queue.sidebar_needs') : labels.failure
       : live.length ? labels.live : rows.size ? t('run_queue.sidebar_waiting') : t('run_queue.sidebar_runs');

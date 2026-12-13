@@ -56,6 +56,8 @@ const markupOf = (markup) => (typeof markup === 'function' ? markup() : markup);
 // (`nav.sidebar .nav-item[data-view="pulls"]`) is there whatever the area. Kept here, not looked up in the page.
 const nav = {
   drawn: false,
+  collapsed: false,
+  pending: 0,
   rail: new Map(), // an area's id → its button in the bar
   lists: new Map(), // an area's id → its list in the menu
   groups: new Map(), // `<area>:<group>` → { el, box, title, label }
@@ -74,6 +76,72 @@ function labelRailButton(btn, area) {
   btn.querySelector('.rail-label').textContent = label;
 }
 
+// The two shell pages share this preference. Storage may be disabled in a private browser.
+const MENU_COLLAPSED = 'craftorio.menu.collapsed';
+function paintMenuControls() {
+  if (!nav.toggle) return;
+  const { toggle, queue, collapsed, pending } = nav;
+  toggle.title = collapsed ? navText('nav.expand_menu', 'Expand menu') : navText('nav.collapse_menu', 'Collapse menu');
+  toggle.setAttribute('aria-label', toggle.title);
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  queue.hidden = !collapsed || !pending;
+  if (queue.hidden) return;
+  queue.querySelector('strong').textContent = String(pending);
+  queue.querySelector('.rail-label').textContent = navText('nav.rail.queue', 'Queue');
+  queue.title = window.I18n.t('nav.open_pending', { count: pending });
+  queue.setAttribute('aria-label', queue.title);
+}
+
+function setMenuCollapsed(value) {
+  if (!nav.toggle || nav.collapsed === value) return;
+  nav.collapsed = value;
+  nav.shell.classList.toggle('menu-collapsed', value);
+  paintMenuControls();
+  try { localStorage.setItem(MENU_COLLAPSED, value ? '1' : '0'); } catch { /* in memory only */ }
+}
+
+function drawMenuControls() {
+  const strip = document.getElementById('area-project');
+  const shell = strip?.closest?.('.shell');
+  if (!shell) return;
+  const sidebar = shell.querySelector('nav.sidebar');
+  const foot = shell.querySelector('.nav-rail-foot');
+  if (!sidebar || !foot) return;
+  sidebar.id = 'area-menu';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'area-menu-toggle';
+  toggle.dataset.testid = 'area-menu-toggle';
+  toggle.setAttribute('aria-controls', sidebar.id);
+  toggle.innerHTML = window.Icons.icon('compare') + window.Icons.icon('chevron-left');
+  toggle.onclick = () => {
+    if (document.getElementById('project-selector')?.getAttribute('aria-expanded') === 'true') {
+      document.getElementById('nav-project-close').click();
+    }
+    setMenuCollapsed(!nav.collapsed);
+    toggle.focus({ preventScroll: true });
+  };
+  strip.append(toggle);
+  const queue = document.createElement('button');
+  queue.type = 'button';
+  queue.className = 'rail-btn rail-queue';
+  queue.dataset.testid = 'rail-queue';
+  queue.setAttribute('aria-haspopup', 'dialog');
+  queue.setAttribute('aria-controls', 'run-queue-panel');
+  queue.innerHTML = window.Icons.icon('circle-alert') + '<strong></strong><span class="rail-label"></span>';
+  queue.onclick = () => {
+    setMenuCollapsed(false);
+    const button = document.getElementById('nav-run-queue');
+    button.focus({ preventScroll: true });
+    button.click();
+  };
+  foot.before(queue);
+  Object.assign(nav, { shell, toggle, queue });
+  try { nav.collapsed = localStorage.getItem(MENU_COLLAPSED) === '1'; } catch { /* open by default */ }
+  shell.classList.toggle('menu-collapsed', nav.collapsed);
+  paintMenuControls();
+}
+
 function railButton(area) {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -83,7 +151,13 @@ function railButton(area) {
   btn.dataset.area = area.id;
   btn.innerHTML = window.Icons.icon(area.icon) + '<span class="rail-label"></span>';
   labelRailButton(btn, area);
-  btn.onclick = () => openArea(area.id);
+  btn.onclick = () => {
+    if (nav.collapsed) {
+      setMenuCollapsed(false);
+      if (area.id === nav.shown) return;
+    }
+    openArea(area.id);
+  };
   return btn;
 }
 
@@ -133,6 +207,7 @@ function drawNav() {
     nav.lists.set(area.id, list);
     for (const id of Object.keys(area.groups || {})) groupBox(list, area, id);
   }
+  drawMenuControls();
   document.getElementById('nav-rail').addEventListener('keydown', railKeys);
   return true;
 }
@@ -330,6 +405,7 @@ function paintLabNav(on) {
 
 /** Repaints the menu's texts in the current interface language (#329): the items, the groups' titles, the bar. */
 function relabelNav() {
+  paintMenuControls();
   for (const n of nav.items) {
     const title = itemTitle(n);
     if (title) n.btn.title = title;
@@ -394,6 +470,11 @@ function redrawMarkup() {
 }
 window.ViewRegistry = {
   available: viewAvailable,
+  setQueueCount(count) {
+    if (nav.pending === count) return;
+    nav.pending = count;
+    paintMenuControls();
+  },
   draw: (container, source) => drawInto(container, source),
   // the registered screens' ids (the smoke checks every screen of the composition registered, scripts/smoke.js)
   has: (id) => viewRegistry.has(id),
