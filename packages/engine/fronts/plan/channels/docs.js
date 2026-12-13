@@ -204,7 +204,7 @@ module.exports = (ctx) => {
   function withSignedOff(projectId, items, synced, onRoadmap) {
     const asked = items.filter((it) => !(Array.isArray(it.issues) && it.issues.length) && (it.docs || []).some((d) => d.doc === 'plan' && DocModel.isAcceptedStatus('plan', d.status)));
     if (!asked.length || !ctx.ws?.runs) return items;
-    const placed = signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: asked.map((it) => it.item) });
+    const placed = signoff.latestPlaced({ runsDir: ctx.ws.runs, runDir, projectId, items: asked.map((it) => it.item), keptDir: ctx.ws.backlog }); // #746 a plan approved with no run too
     if (!placed.size) return items;
     const known = new Map((Array.isArray(synced?.issues) ? synced.issues : []).map((i) => [Number(i?.number), String(i?.state || '').toLowerCase() || null]));
     return signoff.withSignoffIssues(items, placed, { onRoadmap, stateOf: (n) => known.get(n) || null });

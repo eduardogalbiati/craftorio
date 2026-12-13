@@ -844,14 +844,17 @@ shows the port and the file's path.
   - `projects:create` `{ name, folder?, repo? }` imports a folder (the repository is its checkout's
     `origin`) or clones `repo`. It takes the project dialog's fields, the Run App command included.
   - `backlog:sync` `{ projectId }` reads the issues from the platform (`gh` / `glab`) and fetches the base.
-  - `backlog:create-issue` `{ projectId, title, body?, labels?, parent?, stage?, key? }` files an issue in
-    the local backlog of a project with no remote (#35). #746: `parent` an epic's number (the epic itself
-    is created by the same channel, with the `epic` label and no `parent`), kept in the new local issue as
-    its sub-issue link; `stage` a Roadmap stage id, the new issue placed there as a planned item; `key` a
-    stable key (e.g. `<item>/<plan step>`), a second call with the same key answers the issue already
-    created instead of creating another. Without them it behaves as before. With a remote it is refused:
-    file the issue on the platform with your own `gh` / `glab`, when the user asks, then call
-    `backlog:sync`. Under `CRAFTORIO_SIMULATION_ONLY` no call writes to GitHub or GitLab.
+  - `backlog:create-issue` `{ projectId, title, body?, labels?, parent?, stage?, key? }` files an issue
+    in the local backlog of a project with no remote (#35). With a remote it is refused here; the
+    Documents screen's "Create issues" files it on the platform (`gh` / `glab`, #746). #746: `parent` an
+    epic's number (the epic itself is created by the same channel, with the `epic` label and no
+    `parent`): a GitHub sub-issue, the epic's `epic::<slug>` label and a "Part of #n" line on GitLab, the
+    link kept in a local issue; `stage` a Roadmap stage id, the new issue placed there as a planned item;
+    `key` a stable key (e.g. `<item>/<plan step>`), a second call with the same key answers the issue
+    already created instead of creating another. The answer adds `created` (`{ number, title, url,
+    local? }`), the issue made or found by its key. Without them it behaves as before.
+    Under `CRAFTORIO_SIMULATION_ONLY` no call writes to GitHub or GitLab: a project with a remote gets a
+    local issue instead.
 - **A run's agents can read the token**: they run as your user, so they can call the same channels, these
   three included. The allowlist is what limits them (SECURITY.md).
 - **Human gates stay closed**: no gate channel is reachable (`approval:resolve`, `gate:*`,
@@ -1788,8 +1791,13 @@ screen's, with no AI turn:
 3. **Create issues** calls `backlog:create-issue` once per issue: the epic first (the `epic` label, no
    `parent`), then each step with the epic's number as `parent` and a stable `key`
    (`<item>/<step>`), so a second try returns the issues already created instead of duplicating them.
-   With the local backlog they are L-n issues. The done state names each one ("N issues created").
+   With the local backlog they are L-n issues; with a remote they are platform issues, each a
+   sub-issue of the epic (GitHub) or with the epic's `epic::<slug>` label and a "Part of #n" line
+   (GitLab); a link that fails is made again on the next try. Each body carries the plan
+   step's text and its "## Depends on" links, in the language chosen in the preview. The done state
+   names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
 4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
+   A plan approved without a run (or accepted in the repository) works the same way.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was
 started from, when there is one). #648: the former Writer & Reviewer (`writer-reviewer.yaml`) and

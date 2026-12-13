@@ -6,8 +6,10 @@
 // in the workspace, its sync reads nothing; backlog:file-local files them once a repository was added.
 // #38: backlog:clear-simulated removes the simulated local issues (filed in simulation) in one action.
 
+const fs = require('fs');
 const path = require('path');
 const backlog = require('../../domains/backlog/backlog');
+const epics = require('../../domains/backlog/epics');
 const localBacklog = require('../../domains/backlog/local-backlog');
 const refreshes = require('../../domains/backlog/backlog-refresh');
 const simulation = require('../../engine/simulation');
@@ -63,10 +65,42 @@ module.exports = (ctx) => {
   // #746 a new local issue as one planned item at the end of the stage `stageId` (the project's default workflow), the
   // stage's ids and run states kept (roadmap.saveStages, as the Plan sign-off's "next stage" does)
   const placeOnStage = (id, roadmap, stageId, issue) => {
-    const ref = { number: issue.number, title: issue.title, url: null, local: true };
+    const ref = { number: issue.number, title: issue.title, url: issue.url || null, ...(issue.local ? { local: true } : {}) };
     const workflow = projects.projectDefaultWorkflow(projectOf(id) || {});
     const stages = roadmap.stages.map((s) => (s.id === stageId ? { ...s, items: [...s.items, { workflow, issues: [ref] }] } : s));
     roadmaps.saveStages(ctx.ws.backlog, id, stages, { issues: [ref] });
+  };
+  // #746 the platform issues backlog:create-issue made, by their `key` ({ key: { number, title, url } }): a retry
+  // answers the issue already filed instead of a second one
+  const keysFile = (id) => path.join(ctx.ws.backlog, `${id}.created-keys.json`);
+  const readKeys = (id) => { try { return JSON.parse(fs.readFileSync(keysFile(id), 'utf8')) || {}; } catch { return {}; } };
+  const writeKeys = (id, keys) => { fs.mkdirSync(ctx.ws.backlog, { recursive: true }); fs.writeFileSync(keysFile(id), JSON.stringify(keys, null, 2)); };
+  // #746 backlog:create-issue on a project with a remote: the issue goes to its platform (the epic's sub-issue), its
+  // key kept in the workspace as soon as the issue exists: a link that failed (`linkPending`, the epic's number) is
+  // made again on the retry, which never files a second issue. `known`: the issue an earlier call made with that key
+  const createOnPlatform = async (id, { title, body, labels, parent, key }) => {
+    const keys = readKeys(id);
+    const kept = key ? keys[String(key)] || null : null;
+    const keep = (entry) => { if (key) writeKeys(id, { ...readKeys(id), [String(key)]: entry }); };
+    if (kept?.linkPending) {
+      await epics.linkToEpic({ ...platformTarget(id), number: kept.number, parent: kept.linkPending });
+      const created = { number: kept.number, title: kept.title, url: kept.url };
+      keep(created);
+      return { known: null, created };
+    }
+    if (kept) return { known: kept, created: kept };
+    // GitLab's epic label: the epic's title when this channel created it (its key) or the synced backlog has it
+    const epicN = Number(parent) || null;
+    const parentTitle = epicN ? (Object.values(keys).find((k) => k?.number === epicN) || (current(id)?.issues || []).find((i) => i.number === epicN && !i.local))?.title || null : null;
+    let created;
+    try {
+      created = await epics.createIssue({ ...platformTarget(id), title, body: body || '', labels: labels || [], parent, parentTitle, dir: ctx.ws.backlog });
+    } catch (e) {
+      if (e?.created) keep({ ...e.created, linkPending: epicN });
+      throw e;
+    }
+    keep(created);
+    return { known: null, created };
   };
   // #35: which of `numbers` are local issues (archived and restored in the workspace) and which are the platform's.
   // #207: by issue key ("L-<n>" a local issue; a bare number the platform's, else the local one, issueKeyOf)
@@ -333,7 +367,10 @@ module.exports = (ctx) => {
     // `parent` an epic's number (the epic itself: a call with the `epic` label and no parent), kept in the local issue
     // as its sub-issue link; `stage` a Roadmap stage id, the new issue placed there as a planned item (the project's
     // default workflow); `key` a stable key (`<item>/<plan step>`), a second call with it answers the issue already
-    // created and writes nothing. Without them, as before.
+    // created and writes nothing. Without them, as before. A project with a remote (outside simulation) files the issue
+    // on its platform (epics.js createIssue: GitHub's sub-issue link, GitLab's epic::<slug> label and "Part of #n" line; the keys kept in
+    // <backlog>/<project>.created-keys.json); the outside sessions' guard still refuses that (control/index.js).
+    // The answer: the Backlog plus `created` ({ number, title, url, local? }), the issue made or found by its key.
     {
       channel: 'backlog:create-issue',
       method: 'createBacklogIssue',
@@ -345,14 +382,25 @@ module.exports = (ctx) => {
         }, ['projectId', 'title']),
         result: BACKLOG,
       },
-      fn: ({ projectId, title, body, labels, parent, stage, key }) => localChange(projectId, (id) => {
+      fn: async ({ projectId, title, body, labels, parent, stage, key }) => {
+        const id = project(projectId);
+        const proj = projectOf(id);
+        if (!proj) throw clientError(`Project not found: ${projectId}`);
         const before = stage ? roadmaps.readRoadmap(ctx.ws.backlog, id) : null;
         if (stage && !before.stages.some((s) => s.id === stage)) throw clientError(`Roadmap stage not found: ${stage}`);
-        const taken = (backlog.readBacklog(ctx.ws.backlog, id)?.issues || []).map((i) => i.number);
-        const known = key ? (localBacklog.readLocalIssues(ctx.ws.backlog, id) || []).some((i) => i.key === String(key)) : false;
-        const issue = localBacklog.createLocalIssue(ctx.ws.backlog, id, { title, body: body || '', labels: labels || [], taken, parent, key });
-        if (stage && !known) placeOnStage(id, before, stage, issue);
-      }),
+        let known = null;
+        let created;
+        if (proj.repo && !simulation.simulationOnly()) {
+          ({ known, created } = await createOnPlatform(id, { title, body, labels, parent, key }));
+        } else {
+          const taken = (backlog.readBacklog(ctx.ws.backlog, id)?.issues || []).map((i) => i.number);
+          known = key ? (localBacklog.readLocalIssues(ctx.ws.backlog, id) || []).find((i) => i.key === String(key)) || null : null;
+          const issue = localBacklog.createLocalIssue(ctx.ws.backlog, id, { title, body: body || '', labels: labels || [], taken, parent, key });
+          created = { number: issue.number, title: issue.title, url: null, local: true };
+        }
+        if (stage && !known) placeOnStage(id, before, stage, created);
+        return { ...current(id), created };
+      },
     },
     {
       channel: 'backlog:update-issue',

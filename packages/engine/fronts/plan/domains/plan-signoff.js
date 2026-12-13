@@ -17,7 +17,8 @@
 // The record (<runDir>/plan-signoff.json, written by that channel) read back:
 // - latestPlaced({ runsDir, runDir, projectId, items }) → Map item → its latest record with a result (run ids start
 //   with their time, newest first; `runId` added), for the asked items of the project only; #568 `any: true` its
-//   latest record, filed or not;
+//   latest record, filed or not; #746 `keptDir`: else the record of a plan approved with no run (readKept/writeKept,
+//   <keptDir>/<projectId>.plan-signoffs.json, the Documents screen's "Create issues" from the plan's card);
 // - withSignoffIssues(items, placed, { onRoadmap?, stateOf? }): docs:list's rows (channels/docs.js) with the issues
 //   filed at their plan's sign-off as `issues` ([{ number, state, url? }], the synced Backlog's state else open) and
 //   `roadmap` (onRoadmap(number) of one of them, else whether the record placed them on a stage), for a row whose
@@ -85,8 +86,36 @@ async function placePlanIssues({ roadmapDir, projectId, platform, repo, issues =
 
 const FILE = 'plan-signoff.json';
 
+// #746 the sign-offs of plans approved with no run on them (the screen's "Create issues" from the plan's card): one
+// record per item in <keptDir>/<projectId>.plan-signoffs.json ({ item: record }, record.runId null)
+const keptFile = (keptDir, projectId) => path.join(keptDir, `${path.basename(String(projectId))}.plan-signoffs.json`);
+/** @param {string} keptDir @param {string} projectId @returns {Record<string, any>} */
+function readKept(keptDir, projectId) {
+  try { return JSON.parse(fs.readFileSync(keptFile(keptDir, projectId), 'utf8')) || {}; } catch { return {}; }
+}
+/** @param {string} keptDir @param {string} projectId @param {any} record */
+function writeKept(keptDir, projectId, record) {
+  const all = readKept(keptDir, projectId);
+  fs.mkdirSync(keptDir, { recursive: true });
+  fs.writeFileSync(keptFile(keptDir, projectId), JSON.stringify({ ...all, [record.item]: { ...record, runId: null } }, null, 2));
+  return { ...record, runId: null };
+}
+
+/**
+ * #746 `keptDir`: the records kept with no run (writeKept) answer the items no run's record did.
+ * @param {{ runsDir: string, runDir: (runId: string) => string, projectId: string, items: string[], any?: boolean, keptDir?: string | null }} args
+ */
+function latestPlaced({ runsDir, runDir, projectId, items, any = false, keptDir = null }) {
+  const out = latestOfRuns({ runsDir, runDir, projectId, items, any });
+  if (keptDir && out.size < new Set(items || []).size) {
+    const kept = readKept(keptDir, projectId);
+    for (const item of items || []) if (!out.has(item) && kept[item]?.result) out.set(item, kept[item]);
+  }
+  return out;
+}
+
 /** @param {{ runsDir: string, runDir: (runId: string) => string, projectId: string, items: string[], any?: boolean }} args */
-function latestPlaced({ runsDir, runDir, projectId, items, any = false }) {
+function latestOfRuns({ runsDir, runDir, projectId, items, any = false }) {
   const wanted = new Set(items || []);
   /** @type {Map<string, any>} */
   const out = new Map();
@@ -128,6 +157,9 @@ module.exports = {
   latestPlaced,
   placeOnRoadmap,
   placePlanIssues,
+  readKept,
+  refOf,
   STAGES,
   withSignoffIssues,
+  writeKept,
 };

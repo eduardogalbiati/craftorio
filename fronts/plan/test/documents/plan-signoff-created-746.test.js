@@ -42,7 +42,7 @@ function service(t) {
   const created = (args = {}) => call('docs:signoff-created', { projectId: PROJECT, item: ITEM, runId: RUN, created: LOCAL, epic: EPIC, ...args });
   const record = () => call('docs:plan-signoff', { projectId: PROJECT, item: ITEM, runId: RUN });
   const roadmap = () => roadmaps.readRoadmap(ws.backlog, PROJECT);
-  return { call, approve, created, record, roadmap };
+  return { ws, call, approve, created, record, roadmap };
 }
 
 const issuesOf = (stage) => stage.items.flatMap((x) => itemIssues(x)).sort((a, b) => a.number - b.number);
@@ -95,4 +95,52 @@ test('#746 "Put in stage N of the Roadmap" (docs:place-issues) places the local 
   assert.deepEqual(placed.map((i) => i.number), [4, 5, 6]);
   assert.deepEqual(placed.map((i) => i.local === true), [true, true, true]);
   assert.equal(put.result.epic.number, 3); // the epic the screen created, not a second one
+});
+
+// ---- a plan approved with no run on it (its card's "Create issues"): runId null, the record kept by item ----------
+
+const noRun = (s, args = {}) => s.call('docs:signoff-created', { projectId: PROJECT, item: ITEM, runId: null, created: LOCAL, epic: EPIC, ...args });
+
+test('#746 with no run, docs:signoff-created keeps the issues by item in <backlog>/<project>.plan-signoffs.json', async (t) => {
+  const s = service(t);
+  await noRun(s);
+  const file = path.join(s.ws.backlog, `${PROJECT}.plan-signoffs.json`);
+  assert.equal(fs.existsSync(file), true);
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'))[ITEM];
+  assert.deepEqual(kept.result.created.map((c) => c.number), [4, 5, 6]);
+  assert.equal(kept.result.epic.number, 3);
+  assert.equal(kept.result.stage, null);
+  assert.equal(kept.runId, null);
+  const rec = await s.call('docs:plan-signoff', { projectId: PROJECT, item: ITEM, runId: null });
+  assert.deepEqual(rec.result.created.map((c) => c.number), [4, 5, 6]);
+  assert.equal(s.roadmap().stages.length, 0);
+});
+
+test('#746 with no run, docs:signoff-created writes once: a second call keeps the first issues', async (t) => {
+  const s = service(t);
+  await noRun(s);
+  await noRun(s, { created: [{ number: 9, title: 'Another', url: null, local: true }] });
+  const rec = await s.call('docs:plan-signoff', { projectId: PROJECT, item: ITEM, runId: null });
+  assert.deepEqual(rec.result.created.map((c) => c.number), [4, 5, 6]);
+});
+
+test('#746 with no run, "Put in stage N of the Roadmap" (docs:place-issues with the item) places the kept issues once', async (t) => {
+  const s = service(t);
+  await noRun(s);
+  const put = await s.call('docs:place-issues', { projectId: PROJECT, runId: null, item: ITEM });
+  assert.equal(put.result.stage.number, 1);
+  const placed = issuesOf(s.roadmap().stages[0]);
+  assert.deepEqual(placed.map((i) => i.number), [4, 5, 6]);
+  assert.deepEqual(placed.map((i) => i.local === true), [true, true, true]);
+  const again = await s.call('docs:place-issues', { projectId: PROJECT, runId: null, item: ITEM });
+  assert.equal(again.result.stage.number, 1);
+  assert.equal(s.roadmap().stages.length, 1); // placed once
+  const rec = await s.call('docs:plan-signoff', { projectId: PROJECT, item: ITEM, runId: null });
+  assert.equal(rec.result.stage.number, 1);
+});
+
+test('#746 with no run, docs:place-issues refuses an item whose issues were not created', async (t) => {
+  const s = service(t);
+  await assert.rejects(async () => s.call('docs:place-issues', { projectId: PROJECT, runId: null, item: ITEM }));
+  assert.equal(s.roadmap().stages.length, 0);
 });

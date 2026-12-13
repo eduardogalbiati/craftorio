@@ -23,6 +23,7 @@ const path = require('path');
 const {
   ARCHIVED_COLOR,
   execCli,
+  filedIssue, // #746 moved to issues.js (epics.js createIssue reads it too); still exported from here
   issueCreateCommand,
   isPrivateSecurityIssue,
   sameLabel,
@@ -230,14 +231,6 @@ function markLocalRefs(refs, issues) {
   const mark = typeof issues === 'function' ? issues : localRefMarker(issues);
   const out = refs.map(mark);
   return out.some((r, n) => r !== refs[n]) ? out : refs;
-}
-
-/** What an issue-create command answered: { url, number } (the number in the platform's URL, or the local backlog's). */
-function filedIssue(out, command = {}) {
-  const text = String(out || '');
-  const url = text.match(/https?:\/\/\S+/)?.[0] || null;
-  const number = Number(url?.match(/\/(\d+)\/?$/)?.[1]) || (command.local && Number(text)) || null;
-  return { url, number };
 }
 
 /**

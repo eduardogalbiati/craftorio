@@ -373,9 +373,11 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then stage K of the roadmap holds the issues created
 
   # #568's "the plan's issues cannot be created because the GitHub CLI is signed out" scenario: dropped (#746). Signing
-  # the plan only saves it (write-doc no longer reaches file_issues), and "Create issues" calls backlog:create-issue,
-  # which writes the local backlog and never runs the GitHub CLI: the run's signed-out failure and its "Try again" no
-  # longer exist on this path.
+  # the plan only saves it (write-doc no longer reaches file_issues), and "Create issues" calls backlog:create-issue
+  # from the screen, one call per issue: with a remote (outside simulation) it runs gh/glab itself and a failure shows
+  # as the screen's error, with no run, no issues_blocked gate and no run's "Try again". This suite runs in simulation
+  # (the local backlog, no CLI), so it cannot sign the GitHub CLI out; epics.createIssue's platform calls are checked
+  # with a fake CLI (packages/engine/test/backlog/epics-create-issue-746.test.js).
 
   # #647 "Undoing a change in the unreviewed queue brings the previous text back" (was @quarantine):
   # dropped (#220). Run out of quarantine on 2026-12-02, the change row has no "Undo this change"

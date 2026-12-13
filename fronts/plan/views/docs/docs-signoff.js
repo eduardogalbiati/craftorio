@@ -32,7 +32,9 @@
 // (docs:signoff-choose, stage none) and creates nothing; the approved plan then shows the preview under "These issues
 // will be created", its main button "Create issues" (createIssues(o): backlog:create-issue once per issue, the epic
 // first, each step with `parent` and a stable `key`; "Creating the issues…" counts them), the done state naming each
-// issue ("#n", or "L-n" in the local backlog) and kept in the approve's record (docs:signoff-created).
+// issue ("#n", or "L-n" in the local backlog) and kept in the approve's record (docs:signoff-created; a plan approved
+// with no run: kept by its item, "Put in stage N" places them). issueBody(o): each issue's body in the chosen language
+// (the step's number and text, `## Depends on` its earlier steps' issues, #381).
 // Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), click(el), createIssues(o), creates(o), filed(o), nothingToFile(o),
 // render(o, textLeft, kept) (the box and the document's body), replaces(o, textLeft?, kept?), resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
@@ -104,7 +106,7 @@
   function steps({ source, translation, title }) {
     const en = orderSteps(source);
     const pt = orderSteps(translation);
-    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, labels: DEFAULT_LABELS }];
+    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, labels: DEFAULT_LABELS }];
     const done = doneSteps(source);
     const named = (s) => (title ? `${title}: ${stepName(s)}` : stepName(s)); // i18n-ignore
     return en.map((s, k) => {
@@ -113,7 +115,7 @@
       let skip = null;
       if (ref) skip = t('docs.signoff_already', { ref: ref[0] });
       else if (finished) skip = t('docs.signoff_step_done');
-      return { titles: { en: named(s), 'pt-BR': named(pt[k] || s) }, labels: DEFAULT_LABELS, ...(skip ? { skip } : {}) };
+      return { titles: { en: named(s), 'pt-BR': named(pt[k] || s) }, texts: { en: s, 'pt-BR': pt[k] || s }, labels: DEFAULT_LABELS, ...(skip ? { skip } : {}) };
     });
   }
 
@@ -126,9 +128,25 @@
     return { isNew: true, title: item?.title || item?.item || '' };
   }
 
-  // #746 an issue's number as the screen shows it: "L-<n>" for the local backlog's, "#<n>" for the platform's
-  const issueRef = (i) => (i?.local ? `L-${i.number}` : `#${i?.number}`); // i18n-ignore
+  // #746 an issue's number as the screen shows it: "L-<n>" for the local backlog's, "#<n>" for the platform's (#207)
+  const issueRef = (i) => g.RoadmapModel.issueLabel(i);
   const epicRef = (e) => `${issueRef(e)} · ${e.title}`; // i18n-ignore
+
+  // #746 a created issue's body, in the issues' language: the plan's step (its number and text) and where it comes
+  // from; `dependsOn` (the issues of the steps it comes after, IssueLinks.planIssueLinks) as the `## Depends on`
+  // section the Roadmap reads (#381). A plan with no numbered steps: `n` null, the plan named only
+  // (the issues' language, not the interface's: no catalog key)
+  const BODY = {
+    en: { step: (n, plan) => `Step ${n} of the plan \`${plan}\`.`, from: (plan) => `From the plan \`${plan}\`.`, epic: (plan) => `Epic of the plan \`${plan}\`.` }, // i18n-ignore
+    'pt-BR': { step: (n, plan) => `Passo ${n} do plano \`${plan}\`.`, from: (plan) => `Do plano \`${plan}\`.`, epic: (plan) => `Épico do plano \`${plan}\`.` }, // i18n-ignore
+  };
+  function issueBody({ text, n, plan, language, dependsOn = [] }) {
+    const w = BODY[language] || BODY.en;
+    const body = [String(text || '').trim(), n ? w.step(n, plan) : w.from(plan)].filter(Boolean).join('\n\n');
+    const links = g.IssueLinks;
+    return links && dependsOn.length ? links.withIssueLinks(body, { dependsOn }) : body;
+  }
+  const epicBody = (plan, language) => (BODY[language] || BODY.en).epic(plan);
 
   // the roadmap's stage options: a new stage, the next open stage after the current one (when there is one), none
   function stageOptions(roadmap, stage) {
@@ -325,7 +343,9 @@
     const v = done(record.result, next);
     const off = busy ? ' disabled' : '';
     const button = (a, testid, cls = 'btn sm') => `<button type="button" class="${cls}"${testid ? ` data-testid="${testid}"` : ''} data-docs-signoff-action="${a.id}"${off}>${esc(a.label)}</button>`; // i18n-ignore
-    const epic = v.epicLabel ? `<span data-testid="signoff-epic"><a href="${esc(v.epicUrl || '#')}" target="_blank" rel="noreferrer">${esc(v.epicLabel)}</a></span>` : ''; // i18n-ignore
+    // #746 a local epic (L-n) has no page: its name, not a link to nowhere
+    const epicName = v.epicUrl ? `<a href="${esc(v.epicUrl)}" target="_blank" rel="noreferrer">${esc(v.epicLabel)}</a>` : esc(v.epicLabel); // i18n-ignore
+    const epic = v.epicLabel ? `<span data-testid="signoff-epic">${epicName}</span>` : ''; // i18n-ignore
     const place = v.action.id === 'put-on-roadmap'
       ? `${button({ id: 'later', label: t('docs.roadmap_later') }, 'docs-roadmap-later', 'btn ghost')}${button(v.action, 'docs-put-in-stage', 'btn primary')}`
       : button(v.action); // i18n-ignore
@@ -411,8 +431,7 @@
       if (!o || o.doc !== 'plan') return null;
       const run = o.runId || null;
       // #369 the plan's data read since (its status): the preview of a plan to create replaces the record-only state
-      const kept = s?.item === o.item && (s.openRun === run || (!run && s.record)) && (s.preview === shown(o) || !!s.record?.result);
-      if (!kept && !creatingNow(o)) {
+      const kept = s?.item === o.item && (s.openRun === run || (!run && s.record)) && (s.preview === shown(o) || !!s.record?.result);      if (!kept && !creatingNow(o)) {
         if (shown(o)) load(o);
         else if (!run) loadRecord(o);
         else return null;
@@ -436,7 +455,9 @@
         return creatingHtml(v, repoName(ctx.repo?.()));
       }
       const v = current(o);
-      return v ? previewHtml(v, st, o.score) : '';
+      // #746 "Create issues" failed: why and what to do in plain words above the preview (gh signed out said so, #568)
+      const failed = st?.failed != null ? failedHtml(st.failed) : '';
+      return v ? `${failed}${previewHtml(v, st, o.score)}` : '';
     }
 
     // the record read again until file_issues filed the issues (or failed placing them); stops when the run
@@ -452,6 +473,9 @@
         try { mine.record = await api.planSignoff(docs.projectId, mine.item, mine.runId); } catch { /* read again */ }
         if (s !== mine) return;
         if (mine.record?.result) {
+          // #746 the Roadmap names the stage "Put in stage N" offers (a state followed from a gate never read it)
+          if (!mine.roadmap) mine.roadmap = (await Promise.resolve().then(() => api.getRoadmap?.(docs.projectId)).catch(() => null)) || null;
+          if (s !== mine) return;
           ctx.render();
           ctx.refresh?.(); // the list reads the filed issues (docs:list), the card stops offering to create them
         } else if (mine.record?.live !== false) poll(tries + 1);
@@ -474,44 +498,64 @@
     // call (`<item>/epic`, `<item>/<step>`) so a second try never duplicates. "Creating the issues…" counts them; the
     // done state follows, off the Roadmap, kept in the approve's record (docs:signoff-created) when there is one
     const keyOf = (o, part) => `${o.item}/${part}`; // i18n-ignore
-    const issueOf = (b, key, title) => (b?.issues || []).find((i) => i.key === key) || (b?.issues || []).filter((i) => i.title === title).pop() || null;
+    // the issue the channel answers (`created`), else the one the answered Backlog holds with that key or title
+    const issueOf = (b, key, title) => b?.created || (b?.issues || []).find((i) => i.key === key) || (b?.issues || []).filter((i) => i.title === title).pop() || null;
     const briefOf = (i) => (i ? { number: i.number, title: i.title, url: i.url || null, ...(i.local ? { local: true } : {}) } : null);
+    // the issues of the earlier steps step `k` comes after ("after step 1", IssueLinks.planIssueLinks; -1 stands for it)
+    const dependsOn = (texts, numbers, k) => {
+      const links = g.IssueLinks?.planIssueLinks?.(texts.slice(0, k + 1), [...numbers.slice(0, k), -1]);
+      return links?.[-1]?.dependsOn || [];
+    };
     async function createIssues(o) {
       const st = stateOf(o);
       const v = current(o);
       if (!st || st.making || st.record?.result || !v?.count) return;
-      const rows = v.rows.map((r, k) => ({ ...r, key: keyOf(o, k + 1) })).filter((r) => !r.skipped);
+      const all = issuesOf(o);
+      const numbered = all.length > 1 || !!all[0]?.texts?.en; // a plan with no numbered steps files one issue named after it
+      const texts = all.map((x) => x.texts?.en || '');
+      const rows = v.rows.map((r, k) => ({ ...r, k, key: keyOf(o, k + 1), text: all[k]?.texts?.[st.language] || texts[k] })).filter((r) => !r.skipped);
       const plan = o.data?.source?.file || `${o.item}/plan.md`; // i18n-ignore
       st.making = { created: 0 };
+      st.failed = null;
       ctx.render();
       try {
         let epic = st.epic?.isNew === false ? briefOf(st.epic) : null;
         if (!epic) {
           const title = st.epic?.title || titleOf(o);
           const key = keyOf(o, 'epic');
-          epic = briefOf(issueOf(await api.createBacklogIssue(docs.projectId, title, `Epic of the plan ${plan}.`, ['epic'], null, null, key), key, title)); // i18n-ignore
+          epic = briefOf(issueOf(await api.createBacklogIssue(docs.projectId, title, epicBody(plan, st.language), ['epic'], null, null, key), key, title)); // i18n-ignore
         }
         const created = [];
+        const numbers = all.map(() => 0);
         for (const r of rows) {
-          const b = await api.createBacklogIssue(docs.projectId, r.title, `Step of the plan ${plan}.`, r.labels, epic?.number ?? null, null, r.key); // i18n-ignore
-          created.push(briefOf(issueOf(b, r.key, r.title)) || { number: null, title: r.title });
+          const body = issueBody({ text: r.text, n: numbered ? r.k + 1 : null, plan, language: st.language, dependsOn: dependsOn(texts, numbers, r.k) });
+          const b = await api.createBacklogIssue(docs.projectId, r.title, body, r.labels, epic?.number ?? null, null, r.key);
+          const made = briefOf(issueOf(b, r.key, r.title)) || { number: null, title: r.title };
+          created.push(made);
+          numbers[r.k] = Number(made.number) || 0;
           if (s !== st) return;
           st.making.created = created.length;
           ctx.render();
         }
         const result = { created, epic, stage: null };
         const runId = st.recordRun || null;
-        st.record = runId ? await api.recordPlanIssues(docs.projectId, o.item, runId, created, epic).catch(() => ({ runId, result })) : { result };
+        // kept in the approve's run record, else by item (a plan approved with no run): the card stops offering them
+        // a failed or missing record keeps the done state on screen (the list reads the backlog's issues anyway)
+        const kept = await Promise.resolve().then(() => api.recordPlanIssues(docs.projectId, o.item, runId, created, epic)).catch(() => null);
+        st.record = kept?.result ? kept : { runId, result };
         st.runId = runId; // the Roadmap step's "Put in stage N" (docs:place-issues) places the record's issues
-      } catch (e) { ctx.error(errMsg(e)); }
+      } catch (e) { st.failed = errMsg(e) || ''; } // shown by html (failedHtml); "Create issues" stays to try again
       st.making = null;
       ctx.render();
       ctx.refresh?.(); // the list reads the issues created, the card stops offering to create them
     }
 
     // #569 "Try again" at issues_blocked: the issues are on their way again, the record read again
+    // #746 the accept no longer keeps the run (choose only saves): the gate's run is the one to follow
     function resume(o) {
-      if (!s || s.item !== o?.item || s.runId !== o?.runId || s.record?.result) return;
+      if (!s || s.item !== o?.item || !o?.runId || (s.runId && s.runId !== o.runId) || s.record?.result) return;
+      s.runId = o.runId;
+      s.openRun = o.runId; // stateOf keeps this state for the run's plan: its done state once the record has the issues
       s.stopped = false;
       poll();
     }
@@ -549,16 +593,17 @@
 
     // Open the Roadmap; Put on the roadmap (issues left out); Try again (a failed placement); #568 Leave it for later
     // (ctx.later: the editor closes, nothing placed; the same button when the plan is opened again)
-    // #746 issues created with no run's record to place them from (a plan approved without a run): the Roadmap opens
+    // #746 issues created with no run on the plan: docs:place-issues places the record kept by its item
     async function act(id) {
-      if (id === 'open-roadmap' || (id === 'put-on-roadmap' && s && !s.runId)) return ctx.showView('roadmap');
+      if (id === 'open-roadmap') return ctx.showView('roadmap');
       if (id === 'later') return ctx.later?.();
       const mine = s;
-      if (!['put-on-roadmap', 'retry'].includes(id) || !mine?.runId || mine.busy) return undefined;
+      if (!['put-on-roadmap', 'retry'].includes(id) || !mine || (!mine.runId && id === 'retry') || mine.busy) return undefined;
       mine.busy = true;
       ctx.render();
       try {
-        mine.record = await api.placePlanOnRoadmap(docs.projectId, mine.runId);
+        // a run's record by its run; a plan approved with no run by its item
+        mine.record = mine.runId ? await api.placePlanOnRoadmap(docs.projectId, mine.runId) : await api.placePlanOnRoadmap(docs.projectId, null, mine.item);
         ctx.refresh?.(); // the card's Roadmap place
       } catch (e) { ctx.error(errMsg(e)); }
       mine.busy = false;
@@ -615,6 +660,7 @@
     done,
     executionMode,
     failedHtml,
+    issueBody,
     preview,
     repoName,
     scoreBand,

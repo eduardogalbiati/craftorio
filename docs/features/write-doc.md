@@ -47,8 +47,13 @@ screen's, with no AI turn:
 3. **Create issues** calls `backlog:create-issue` once per issue: the epic first (the `epic` label, no
    `parent`), then each step with the epic's number as `parent` and a stable `key`
    (`<item>/<step>`), so a second try returns the issues already created instead of duplicating them.
-   With the local backlog they are L-n issues. The done state names each one ("N issues created").
+   With the local backlog they are L-n issues; with a remote they are platform issues, each a
+   sub-issue of the epic (GitHub) or with the epic's `epic::<slug>` label and a "Part of #n" line
+   (GitLab); a link that fails is made again on the next try. Each body carries the plan
+   step's text and its "## Depends on" links, in the language chosen in the preview. The done state
+   names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
 4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
+   A plan approved without a run (or accepted in the repository) works the same way.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was
 started from, when there is one). #648: the former Writer & Reviewer (`writer-reviewer.yaml`) and

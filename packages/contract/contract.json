@@ -1,5 +1,5 @@
 {
- "hash": "ff03b7a5e3fb",
+ "hash": "046aeb9d2a46",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -6542,7 +6542,8 @@
    "method": "placePlanOnRoadmap",
    "params": [
     "projectId",
-    "runId"
+    "runId",
+    "item"
    ],
    "schema": {
     "params": {
@@ -6557,24 +6558,41 @@
        "description": "A project id (projects/<projectId>.json)."
       },
       "runId": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 200,
-       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
-       "title": "run id",
-       "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+       "oneOf": [
+        {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200,
+         "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+         "title": "run id",
+         "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "item": {
+       "oneOf": [
+        {
+         "type": "string",
+         "maxLength": 100
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
-      "projectId",
-      "runId"
+      "projectId"
      ]
     },
     "result": {
      "type": "object"
     }
    },
-   "hash": "fada73f9e8b2638c"
+   "hash": "27f998069a1c537a"
   },
   {
    "channel": "docs:plan-signoff",
@@ -6961,12 +6979,19 @@
        "maxLength": 100
       },
       "runId": {
-       "type": "string",
-       "minLength": 1,
-       "maxLength": 200,
-       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
-       "title": "run id",
-       "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+       "oneOf": [
+        {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 200,
+         "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+         "title": "run id",
+         "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
+        },
+        {
+         "type": "null"
+        }
+       ]
       },
       "created": {
        "type": "array",
@@ -6988,7 +7013,6 @@
      "required": [
       "projectId",
       "item",
-      "runId",
       "created"
      ]
     },
@@ -6996,7 +7020,7 @@
      "type": "object"
     }
    },
-   "hash": "fdf45d3799e0bf18"
+   "hash": "a88f91fc0edc1bb3"
   },
   {
    "channel": "docs:sync",
