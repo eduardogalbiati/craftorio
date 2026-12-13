@@ -236,6 +236,10 @@ function simulated({ sequences = null } = {}) {
   const probeCalls = {}; // step -> probes answered
   const transitionCalls = {}; // step -> transition actions/merges run (sequences.action_errors)
   let acted = null; // #810: the simulated PR merged or closed from the app
+  // #787: the pr_monitor step that read the PR last: a merge or close only answers that step's reads (a hotfix's
+  // pr_monitor merges its PR itself; the second PR's bring_monitor keeps its own scripted states)
+  let actedStep = null;
+  let monitorStep = null;
   let ready = false; // #621: the simulated PR opens as a draft, until the run marks it ready
   return {
     simulated: true,
@@ -265,11 +269,16 @@ function simulated({ sequences = null } = {}) {
       const later = (args || []).some((a) => ['--auto', '--auto-merge', '--disable-auto', '--ready'].includes(a))
         || args?.[0] === 'api' || ['ready', 'update'].includes(args?.[1]);
       if (args?.[1] === 'ready' || (args || []).includes('--ready')) ready = true;
-      if (['pr', 'mr'].includes(args?.[0]) && !later) acted = args?.[1] === 'close' ? 'closed' : 'merged';
+      if (['pr', 'mr'].includes(args?.[0]) && !later) {
+        acted = args?.[1] === 'close' ? 'closed' : 'merged';
+        actedStep = monitorStep;
+      }
       return Promise.resolve({ skipped: true, exit_code: 0, output: `[mock] ${(args || []).slice(0, 2).join(' ')} not executed` });
     },
     probe({ probe, stepId, baseline }) {
       if (baseline) return Promise.resolve({});
+      if (probe === 'pr_monitor' && acted && actedStep && actedStep !== stepId) acted = null;
+      if (probe === 'pr_monitor') monitorStep = stepId;
       if (probe === 'pr_monitor' && acted) return Promise.resolve({ state: acted, detail: `(simulated) ${probe}: ${acted} from the app` });
       const seq = sequences?.probes?.[stepId] || MOCK_PROBES[probe];
       const n = (probeCalls[stepId] = (probeCalls[stepId] || 0) + 1);

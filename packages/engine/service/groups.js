@@ -55,6 +55,7 @@ const GROUPS = {
       'chat-turns',
       'conflict-map',
       'gates',
+      'hotfix-verify',
       'insights',
       'keep-awake',
       'local-push',

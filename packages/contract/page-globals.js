@@ -44,6 +44,8 @@ var Providers;
 var RoadmapModel;
 /** @type {typeof import('../shared/roadmap-summary')} */
 var RoadmapSummary;
+/** @type {typeof import('../shared/run-inputs')} */
+var RunInputs;
 /** @type {typeof import('../shared/run-progress-model')} */
 var RunProgress;
 /** @type {typeof import('../shared/security-review')} */

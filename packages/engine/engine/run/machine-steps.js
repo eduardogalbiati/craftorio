@@ -432,6 +432,8 @@ const methods = {
     const selection = this.affectedRoundSelection(whole, red, scope);
     this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${selectionLines(selection).slice(0, 6).join('\n')}` });
     const listed = selection.mode !== 'all';
+    // #787 `full_fallback: false` (fix.yaml's hotfix_tests): a whole-suite selection never widens (affected-round.js)
+    if (!listed && step.full_fallback === false) return this.noWideningRound(step, st, once, selection);
     const crates = listed ? null : await this.cratesFirstRound(step, st, once, selection); // #200
     if (crates && !crates.affected) return crates;
     // #521: the selected files are the gate; a whole-suite selection of an affected step runs its whole_command (T6)

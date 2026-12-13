@@ -192,9 +192,15 @@ Feature: Projects, a screen of the menu with a page per project
   # +1 reused, new to the suite ("I pick {string} for {string}", the Start panel's Mode), +2 phrases no existing one
   # says (turning a yes/no input on in the Start panel; what the Start panel says of the urgent fix's two branches).
   # Scenarios stay 8: this scenario was extended, none added.
-  @issue-267 @issue-433 @issue-573 @issue-588 @issue-611
+  # #787: rollback first. The project shipped "v0.9" (its release history, seeded at the start: the seed reloads the
+  # app), so the urgent fix's Start panel asks whether a rollback solves it and offers to roll back to v0.9, above
+  # the Start button, before the hotfix. Budget (build/projects): within it, none raised: +1 reused, new to the
+  # suite (the shipped release of the Releases screen), +1 phrase no existing one says (the rollback offer).
+  # Scenarios stay 6: this scenario was extended, none added.
+  @issue-267 @issue-433 @issue-573 @issue-588 @issue-611 @issue-787
   Scenario: A project's workflow parameter shows where its value comes from and only when it applies, and once saved is what the Start panel opens with
     Given the app is open in a 1100x800 window
+    And the project shipped the release "v0.9" with the issue "Export a run report as Markdown"
     When I open "Projects" in the sidebar
     And I open the settings of the project "demo-app" from the Projects screen
     Then the project settings' sections are pills above the open section
@@ -225,6 +231,7 @@ Feature: Projects, a screen of the menu with a page per project
     And I pick "Remote (pull request)" for "Mode"
     And I turn on "Hotfix" in the Start panel
     Then the Start panel says the urgent fix starts from "prod" with a pull request there, and a second pull request brings it to "hml"
+    And the Start panel asks whether a rollback solves it, offering to roll back to "v0.9" before the hotfix
 
   # #742: the Remove project dialog offers "Also delete the folder <path>", unticked. Unticked, Remove only takes
   # the project off the list (the folder stays, as before); ticked, it deletes the folder too. The demo project's

@@ -23,7 +23,8 @@ function prMonitorProbe(ctx, getRun) {
     const card = simulated ? await run.machine.probe(a) : await runPr.fetchPrMonitor({ url: a.target }, reader ? { reader } : {});
     const rights = await prRights(ctx, run, a.target);
     // #422: native_auto_merge, the repository has the platform's own auto-merge on (the same read as the rights)
-    return { ...card, merge_options: runPr.mergeOptions(card, { ...rights, fork: run.ctx?.inputs?.mode === 'fork' }), ...(rights.nativeAutoMerge ? { native_auto_merge: true } : {}) };
+    // #787: can_bypass, the account may merge ignoring the protection (a hotfix's auto-merge, engine/run/pr-auto-merge.js)
+    return { ...card, merge_options: runPr.mergeOptions(card, { ...rights, fork: run.ctx?.inputs?.mode === 'fork' }), ...(rights.nativeAutoMerge ? { native_auto_merge: true } : {}), ...(rights.canBypass ? { can_bypass: true } : {}) };
   };
 }
 

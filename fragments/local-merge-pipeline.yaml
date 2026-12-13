@@ -154,5 +154,9 @@ steps:
         goto: end
         status: failed
         message: "{{ output.summary }}"
+      # #787: a pushed hotfix runs the whole suite on the base right after (fix.yaml, fragments/hotfix-lane.yaml)
+      - when: "inputs.hotfix"
+        if_step: hotfix_verify
+        goto: hotfix_verify
       - when: "true"
         goto: end

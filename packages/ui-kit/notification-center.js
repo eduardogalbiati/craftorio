@@ -8,6 +8,7 @@
 // calls it too). Uses app.js globals ($, esc, showRun, showView).
 // #417: one item per run (the engine updates it with the run's final state); each item shows its issue's key as
 // the Backlog does (L-1, notification-issue-key) and where a click leads (notification-destination).
+// #776: a notice with its catalog keys (target.text) is said in the interface language (noticeText).
 
 const notificationCenter = { open: false, unread: 0 };
 
@@ -25,6 +26,15 @@ function renderNotificationCount(unread) {
   if (rail) { rail.textContent = badge.textContent; rail.classList.toggle('hidden', !notificationCenter.unread); }
 }
 
+// #776: a notice that carries its catalog keys (target.text, notifications.js) is said in the interface language of now,
+// whatever the engine's language was when it was written; another one as it was written
+function noticeText(n, part) {
+  const k = n?.target?.text?.[part];
+  if (!k?.key) return n?.[part] || '';
+  const said = t(k.key, k.params || {});
+  return said === k.key ? n[part] || '' : said;
+}
+
 async function renderNotificationPanel() {
   const list = $('#nc-list');
   try {
@@ -34,8 +44,8 @@ async function renderNotificationPanel() {
       <button type="button" class="nc-item${n.readAt ? '' : ' unread'}" data-id="${n.id}" data-testid="notification-item">
         <span class="nc-dot" aria-hidden="true"></span>
         <span class="nc-text">
-          <b>${esc(n.title)}</b>
-          ${n.body ? `<span class="nc-body">${esc(n.body)}</span>` : ''}
+          <b>${esc(noticeText(n, 'title'))}</b>
+          ${n.body ? `<span class="nc-body">${esc(noticeText(n, 'body'))}</span>` : ''}
           <span class="nc-meta muted small">${n.issue ? `<span class="nc-key" data-testid="notification-issue-key">${esc(n.issue)}</span> · ` : ''}${esc(ncAgo(n.createdAt))}${notificationDestination(n.target) ? ` · <span class="nc-dest" data-testid="notification-destination">${esc(notificationDestination(n.target))}</span>` : ''}</span>
         </span>
       </button>`).join('') : `<p class="muted small nc-empty">${t('notification_center.no_notifications_yet')}</p>`;

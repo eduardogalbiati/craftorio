@@ -17,6 +17,7 @@
 // (#267): the project's workflow of each Settings kind, what projects:update cleans `workflowInputs` against.
 // projectRunMode (#687): the mode the project's runs take (its Feature / Fix parameters, the repository's kinds, then
 // the run defaults), which its release takes too.
+// A hotfix run's start (#787, hotfixLaneNotice) logs what its lane runs and postpones, and a missing smoke test.
 // productOwnerWorkflows (#790, #791): what the Product Owner may plan on for a project (the channel
 // po:ask, the chains, the live roadmap and the Oracle give it the same).
 
@@ -273,6 +274,24 @@ function urgentFixBranches(read, inputs, notices) {
   return { ...inputs, base_branch: from, work_branch: bringTo };
 }
 
+// #787: a hotfix run of a workflow with the hotfix lane (fix.yaml: input `smoke_command`) says at its start what
+// the lane runs before the merge (the module tests and a smoke test) and what it postpones (the whole suite and the
+// E2E, run after the merge), and when no smoke test is configured (no smoke command and no E2E: hotfix_smoke skips)
+// Read after overlayParams (the project's saved values in), an input left empty taking the workflow's default.
+function hotfixLaneNotice(read, inputs, notices) {
+  if (!Array.isArray(notices) || !read.wf.inputs?.smoke_command || !isOn(inputs.hotfix)) return;
+  const val = (k) => String((inputs[k] ?? '') === '' ? (read.wf.inputs[k]?.default ?? '') : inputs[k]).trim();
+  // what runs after the merge: the test command; the E2E only in the base's CI, which a Local run never starts
+  const after = val('mode') === 'local'
+    ? 'the whole suite (the test command) runs right after the merge; the E2E are not run after it (run them yourself or in your CI).'
+    : 'the whole suite (the test command) runs right after the merge, and the CI on the base is started by hand when it allows it (the E2E run there).';
+  notices.push({ level: 'info', message: `Hotfix lane: the run tests the files the change touches and a smoke test, has one quick review and merges; ${after}` });
+  const e2eOn = read.wf.inputs.e2e_tests ? val('e2e_tests') === 'write_and_run' : !!val('e2e_command');
+  if (!val('smoke_command') && !e2eOn) {
+    notices.push({ level: 'warn', message: 'No smoke test configured (no smoke command, no E2E): the hotfix merges on its module tests and review only. Set the project\'s smoke command to add one.' });
+  }
+}
+
 // #579: the run's log tells the person when its workflow starts from a base branch nobody set or detected
 function warnNoBase(read, inputs, detected, notices) {
   if (!Array.isArray(notices) || !read.wf.inputs?.base_branch || inputs.base_branch || detected?.base_branch) return;
@@ -301,7 +320,9 @@ function withProjectDefaults(ctx, { file, inputs, projectId, notices = null }) {
   const out = { ...inputs };
   for (const [k, v] of Object.entries(values)) if (sources[k] === 'project') out[k] = v;
   warnNoBase(read, out, detected, notices);
-  return urgentFixBranches(read, overlayParams(read, { file, inputs: out, typed, detected, notices }), notices);
+  const overlaid = overlayParams(read, { file, inputs: out, typed, detected, notices });
+  hotfixLaneNotice(read, overlaid, notices);
+  return urgentFixBranches(read, overlaid, notices);
 }
 
 /**

@@ -710,6 +710,8 @@ module.exports = (ctx) => {
         if (ev.type === 'step.finished') ctx.afterStepFinished(run, ev).catch((e) => console.error('base health:', e.message));
         if (ev.type === 'worktree.merged') ctx.afterBaseMerge(run, ev);
       } catch (e) { console.error('base health:', e.message); }
+      // #787: the whole suite after a hotfix ended: a red one files the fix issue, notifies and starts the base's CI
+      if (ev.type === 'step.finished' && ctx.afterHotfixStep) ctx.afterHotfixStep(run, ev).catch((e) => console.error('hotfix verify:', e.message));
       if (ev.type === 'workflow.started' || ev.type === 'run.then') ctx.recordChain?.(run, ev);
       noteAdvice(run, ev);
       events.emit('run:event', ev);

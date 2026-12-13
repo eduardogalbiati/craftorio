@@ -149,6 +149,7 @@ function renderRunScreen() {
   renderRunTabRow();
   renderRunBanner();
   renderPauseBanner();
+  renderHotfixBanner();
   renderChainBanner();
   renderRunGates();
   window.PrMonitorCard?.renderRun(selectedView()); // #809: the PR monitor's card, while the run waits for its merge
@@ -951,6 +952,7 @@ registerView({
         </div>
         <div id="run-fail-banner" class="fail-banner hidden" data-testid="run-fail-banner"></div>
         <div id="run-pause-banner" class="run-pause-banner hidden" aria-live="polite"></div>
+        <div id="run-hotfix-banner" class="run-hotfix-banner hidden" data-testid="run-hotfix-banner" aria-live="polite"></div>
         <div id="run-chain" class="chain-banner hidden" aria-live="polite" data-testid="run-chain-banner"></div>
         <div id="run-gates" class="run-gates hidden" aria-live="polite"></div>
         <div id="run-pr-monitor" class="run-pr-monitor hidden" aria-live="polite"></div>
@@ -981,6 +983,7 @@ registerView({
     $('#run-gates').onclick = onRunGateClick;
     $('#run-step-details').ontoggle = function () { if (!this.open) this.hidden = true; };
     $('#run-pause-banner').onclick = onPauseBannerClick;
+    $('#run-hotfix-banner').onclick = onHotfixBannerClick;
     $('#run-chain').onclick = onChainBannerClick;
     $('#run-actions').onclick = onChainBannerClick;
     $('#run-actions').addEventListener('click', onRunActionsMoreClick); // the ⋮ menu (redesign 2026-11-28)

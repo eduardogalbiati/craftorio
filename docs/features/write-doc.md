@@ -21,6 +21,7 @@ repository and merges into its default branch at the accept. The writer and the 
 project, the accepted plan's issues are still filed in the project's repository, and nothing is pushed:
 you push the documents repository yourself. The run gets `docs_repo`, `docs_folder` and `docs_branch`
 from the project when it starts; without the setting they are empty and `docs/work`, as before.
+The document is written in the language the project declares (`.craftorio/project.yaml` `language:`), and every prompt of the run (the writer's, the reviewer's, the `[Language]` line and the JSON instruction) says that same language (#795), even when the documents live in another repository.
 **Local only** (#304) keeps the documents in a git folder of the workspace that is never pushed nor part
 of any repository; the Documents screen and the runs work the same. The project wizard asks where the
 documents live when a project is created or imported (#475: local only by default on an import, so
