@@ -33,8 +33,10 @@ for (const mode of QUESTIONS) {
 
 test('the import\'s screens are modes of the view', () => {
   const { IMPORT_STEPS } = require('@craftorio/shared/onboarding-model');
-  // source is asked only of a folder with an address of its own
-  assert.deepEqual(IMPORT_STEPS.filter((step) => step !== 'source' && !view.modes.includes(step)), []);
+  // source is asked only of a folder with an address of its own; push only with a remote server's address (a file://
+  // import has none)
+  const unreachable = ['push', 'source'];
+  assert.deepEqual(IMPORT_STEPS.filter((step) => !unreachable.includes(step) && !view.modes.includes(step)), []);
 });
 
 test('the onboarding views drive controls the app has, none of the dialog before the import', () => {

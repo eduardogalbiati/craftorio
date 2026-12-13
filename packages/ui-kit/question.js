@@ -13,8 +13,8 @@
 //     recommended: { id, reason, mark, selected, proof, proofFrom }: `mark` is the text at the end of its line
 //       ("Recommended", "What I read"; default the catalog's "Recommended"), `selected: true` comes with it already
 //       marked (one click per screen when the person agrees; without it nothing is marked); #720 `proof`: what proves
-//       it, a line in the recommended card (question-proof, data-from = proofFrom: 'reading' by default, or
-//       'correction');
+//       it, a line under the list that describes the recommended card (question-proof, data-from = proofFrom:
+//       'reading' by default, or 'correction'), never inside it: every card of a list keeps its height;
 //     chosen: the id of the person's own earlier answer, marked when drawn instead of the recommended one (#607);
 //     heading: { level, id }: the title as another heading than an h3 (a screen whose title the question is: level 1
 //       and the screen's id), which can then take the focus (tabindex -1) (#607);
@@ -149,8 +149,8 @@
       + (o.usualName ? `<span class="question-usual-name" data-testid="question-usual-name">${esc(o.usualName)}</span>` : '')
       + how;
     // the radio's name is its label only, not its "How it works" nor the opened explanation; its
-    // description is the recommended mark and its one line
-    const described = [recommended && recId, o.line && lineId].filter(Boolean).join(' ');
+    // description is the recommended mark, its one line and (#720) the proof under the list
+    const described = [recommended && recId, o.line && lineId, recommended && spec.recommended.proof && `${uid}-proof`].filter(Boolean).join(' ');
     // `name`: the radio's name when the label is not what it is known by (a branch's card: the branch)
     const named = o.name ? `aria-label="${esc(o.name)}"` : `aria-labelledby="${labelId}"`;
     return `<div class="question-option${recommended ? ' is-recommended' : ''}" role="radio" aria-checked="${String(on)}" ${named}`
@@ -163,7 +163,6 @@
       + lineHtml(o, uid, i, on, lineId)
       + (o.howItWorks ? `<p class="question-how-body" id="${bodyId}" data-testid="question-how-body" hidden>${prose(o.howItWorks)}</p>` : '')
       + (o.howItWorks && typeof o.drawHow === 'function' ? '<span class="question-how-slot" data-testid="question-how-slot" hidden></span>' : '')
-      + (recommended && spec.recommended.proof ? `<p class="question-proof" data-testid="question-proof" data-from="${esc(spec.recommended.proofFrom || 'reading')}">${icon(spec.recommended.proofFrom === 'correction' ? 'pencil' : 'search')}<span>${prose(spec.recommended.proof)}</span></p>` : '')
       + (o.warning ? `<p class="question-warning" data-testid="question-warning" role="status">${icon('circle-alert')}<span>${prose(o.warning)}</span></p>` : '')
       + (o.field ? fieldHtml(o.field) : '')
       + '</div>';
@@ -202,6 +201,15 @@
     return (chosen != null && rec != null && chosen !== rec && mb.labelOther) || mb.label || t('question.continue');
   }
 
+  // #720: the recommended option's proof, under the list and not in its card: a card only grows when it opens something
+  // (craftorio-docs assets/issues/project-import/layout.md, section 6), and every card of a list keeps its height
+  function proofHtml(spec, uid) {
+    const rec = spec.recommended;
+    if (!rec?.proof || recommendedId(spec) == null) return '';
+    const from = rec.proofFrom || 'reading';
+    return `<p class="question-proof" id="${uid}-proof" data-testid="question-proof" data-from="${esc(from)}">${icon(from === 'correction' ? 'pencil' : 'search')}<span>${prose(rec.proof)}</span></p>`;
+  }
+
   function footHtml(spec) {
     if (!spec.mainButton && !spec.ownAnswer) return '';
     const chosen = preselected(spec);
@@ -238,6 +246,7 @@
       + `<div class="question-body${hasOracle(spec) ? '' : ' no-oracle'}">`
       + '<div class="question-col">'
       + `<div class="question-options" role="radiogroup"${title ? ` aria-labelledby="${titleId}"` : ''}>${options.map((o, i) => optionHtml(o, i, full, uid)).join('')}</div>`
+      + proofHtml(full, uid)
       + footHtml(spec)
       + '</div>'
       + oracleHtml(spec)
