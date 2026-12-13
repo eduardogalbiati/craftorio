@@ -119,15 +119,16 @@ test('The delivery receipt uses the last developer summary and the recorded PR, 
 });
 
 test('Areas combine nested folders, preserve paths with the same basename and retain unknown files', async () => {
-  const paths = ['packages/engine/core/main.js', 'packages/engine/service/main.js', 'fronts/build/views/main.js',
-    'packages/ui-kit/main.js', 'scripts/main.js', 'other/main.js', 'README.md'];
+  const paths = ['src/core/main.js', 'src/service/main.js', 'lib/views/main.js',
+    'src/app.ts', 'scripts/main.js', 'other/main.js', 'README.md'];
   const { $, render, opened } = deliveries(() => ({ files: paths.map(file => ({ file, added: 2, deleted: 1 })) }));
   render();
   await settle();
   const details = $('.rd-files').querySelectorAll('details');
   assert.equal(details.length, 5);
-  assert.match(textOf(details[0]), /Engine/);
-  assert.match(textOf(details[0].querySelector('.rd-count')), /\+4\s*−2/);
+  assert.match(textOf(details[0]), /src/);
+  assert.ok([...details].some(item => textOf(item.querySelector('summary')).includes('lib')));
+  assert.match(textOf(details[0].querySelector('.rd-count')), /\+6\s*−3/);
   for (const path of paths) {
     const button = $('[data-rd-file="' + path + '"]');
     assert.ok(textOf(button).includes(path));

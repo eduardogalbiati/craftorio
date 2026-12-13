@@ -127,6 +127,8 @@ const RunKitEntry = {
   openResumeDialog,
   /** Opens the Supervisor on the shown run. */
   openSupervisorForCurrent,
+  /** Opens an interactive terminal in the worktree of a pending developer check. */
+  openWorktreeTerminal,
   /** Run App's state on every gate shown. */
   paintGateApps,
   /** Parses an amount: "12.5", "12,5", "$50", "1.5M", "200k" (empty → null, invalid → NaN). */
@@ -137,6 +139,8 @@ const RunKitEntry = {
   prBadge,
   /** The avatar of a run's progress chip. */
   progressAvatar,
+  /** Closes a run reader and clears buffered events, even if the pane closed before its id arrived. */
+  releaseRunTerminal,
   /** A CSV or TSV text as a table. */
   renderDelimited,
   /** A JSON text, highlighted. */
@@ -165,6 +169,8 @@ const RunKitEntry = {
   runPriceHtml,
   /** "title · workflow · project" of a run, for toasts, dialogs and tooltips. */
   runLabel,
+  /** The pull request currently associated with a run, including refreshed PR metadata. */
+  runPr,
   /** A run's pull request badge, as HTML: prBadge, set as `window.runPrBadge` (run-meta.js). */
   runPrBadge: prBadge,
   /** A run's title. */

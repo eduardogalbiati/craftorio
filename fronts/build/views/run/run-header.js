@@ -589,6 +589,15 @@ const RUN_STATION_GLYPH = {
   waiting: 'user', failed: 'alert', stopped: 'pause', back: 'undo',
   gate: 'user', skipped: 'minus', na: 'minus',
 };
+function runStationProgress(v, status) {
+  const progress = v.trail?.steps || [];
+  const last = progress.at(-1);
+  const ciEvent = last?.step === 'ci' && status === 'running' && !v.past &&
+    v.events?.findLast(e => e.type === 'step.started' || (e.step_id === 'ci' && ['step.waiting', 'step.finished', 'step.probe'].includes(e.type)));
+  const polling = ciEvent?.type === 'step.waiting' && ciEvent.step_id === 'ci';
+  return polling ? [...progress.slice(0, -1), { ...last, status: 'running', wait: last.wait || 'run.timeline_ci_wait' }] : progress;
+}
+
 function runStations(v) {
   const r = v?.run;
   if (!r || typeof RunProgress?.pipeline !== 'function') return [];
@@ -602,12 +611,7 @@ function runStations(v) {
   const groups = wf?.groups?.length ? wf.groups : v.groups || [];
   const mode = r.inputs?.validation ?? r.inputs?.mode ?? null;
   const status = r.status === 'running' || r.status === 'pending' ? 'running' : r.status;
-  const progress = v.trail?.steps || [];
-  const last = progress.at(-1);
-  const ciEvent = last?.step === 'ci' && status === 'running' && !v.past &&
-    v.events?.findLast(e => e.type === 'step.started' || (e.step_id === 'ci' && ['step.waiting', 'step.finished', 'step.probe'].includes(e.type)));
-  const polling = ciEvent?.type === 'step.waiting' && ciEvent.step_id === 'ci';
-  const visibleProgress = polling ? [...progress.slice(0, -1), { ...last, status: 'running', wait: last.wait || 'run.timeline_ci_wait' }] : progress;
+  const visibleProgress = runStationProgress(v, status);
   const list = RunProgress.pipeline({ steps, groups, mode, values: r.inputs || null, start: RunProgress.startStep({ steps, inputs: wf?.inputs || {}, values: r.inputs || {} }), progress: visibleProgress, status, merged: r.mergedCommit || null });
   return v.approvals?.size && !v.past ? list.map((st) => (st.state === 'running' ? { ...st, state: 'waiting' } : st)) : list;
 }
@@ -628,14 +632,12 @@ function runStationsHtml(v, list = runStations(v)) {
       StatusPill.statusLabel(st.state === 'gate' ? 'todo' : st.state);
     const hint = names[i] + round + ' · ' + detail;
     const glyph = RUN_STATION_GLYPH[st.state] || (st.gate ? 'user' : RUN_PHASE_ICONS.get(String(st.name).toLowerCase()) || 'layers');
-    const tip = '<span class="rp-card run-st-tip" role="tooltip"><span>' + window.Icons.icon(glyph) +
-      '<b>' + esc(names[i]) + '</b></span><span class="muted">' + esc(detail + round) + '</span></span>';
+    const tip = `<span class="rp-card run-st-tip" role="tooltip"><span>${window.Icons.icon(glyph)}<b>${esc(names[i])}</b></span><span class="muted">${esc(detail + round)}</span></span>`;
     const active = i === index;
-    const label = active ? '<span class="run-st-name" aria-hidden="true">' + esc(names[i]) + (st.round > 1 ? ' ×' + st.round : '') + '</span>' : '';
-    return '<li data-tone="' + tone + '" class="run-station st-' + esc(st.state) + (live ? ' run-st-live' : '') + (i < start || i >= end ? ' sr-only' : '') +
-      '" data-testid="run-station" data-step="' + esc(st.name) + '" data-state="' + esc(st.state) + '"' + (i >= start && i < end ? ' tabindex="0"' : '') +
-      (active && at >= 0 ? ' aria-current="step"' : '') + '><span class="run-st-glyph" aria-hidden="true">' +
-      (glyph ? window.Icons.icon(glyph) : '') + '</span>' + (i >= start && i < end ? tip : '') + '<span class="sr-only">' + esc(hint) + '</span>' + label + '</li>';
+    const label = active ? `<span class="run-st-name" aria-hidden="true">${esc(names[i])}${st.round > 1 ? ' ×' + st.round : ''}</span>` : '';
+    const visible = i >= start && i < end;
+    return `<li data-tone="${tone}" class="run-station st-${esc(st.state)}${live ? ' run-st-live' : ''}${visible ? '' : ' sr-only'}"
+      data-testid="run-station" data-step="${esc(st.name)}" data-state="${esc(st.state)}"${visible ? ' tabindex="0"' : ''}${active && at >= 0 ? ' aria-current="step"' : ''}><span class="run-st-glyph" aria-hidden="true">${glyph ? window.Icons.icon(glyph) : ''}</span>${visible ? tip : ''}<span class="sr-only">${esc(hint)}</span>${label}</li>`;
   }).join('');
 }
 // Move the original nodes once so that gate feedback, log buttons and keyboard focus survive live updates.
@@ -773,7 +775,7 @@ function openRunOracle() {
   switchTab('events');
   requestAnimationFrame(() => {
     if (state.view !== 'run' || state.runId !== id || state.tab !== 'events') return;
-    $('#run-diagnostics .run-oracle-chat .question-ask-input')?.focus();
+    $('#run-diagnostics .run-oracle-chat .question-ask-input')?.focus({ preventScroll: true });
   });
 }
 
@@ -832,4 +834,22 @@ function renderRunBanner() {
     <div class="fail-banner-text" role="alert"><b data-testid="run-fail-where">${esc(where)}</b>${r.error ? `<span class="mono small" title="${esc(r.error)}">${esc(r.error)}</span>` : ''}</div>
     ${resume ? `<button type="button" class="btn sm primary" id="btn-banner-resume" data-testid="run-fail-resume" title="${t('run.start_a_new_run_from_a')}">${t('run.resume_from_step')}</button>` : ''}`;
   if (resume) $('#btn-banner-resume').onclick = () => openResumeDialog(r.id);
+}
+
+// #368: the run's pause line, while it pauses after the current turn (who or what it waits for, and
+// Cancel pause) and once it paused (where, whose turn comes next, when, and Resume, which continues
+// there). RunProgress.pauseLabel says it; `r.pause` comes from runs:active and the run's events.
+function renderPauseBanner() {
+  const r = selectedView().run;
+  const box = $('#run-pause-banner');
+  const p = r && ((r.status === 'running' && r.pause?.state === 'pausing') || (r.status === 'paused' && r.pause)) ? r.pause : null;
+  box.classList.toggle('hidden', !p);
+  const key = JSON.stringify([r?.id, p]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  if (!p) { box.innerHTML = ''; return; }
+  const action = p.state === 'pausing'
+    ? `<button type="button" class="btn sm ghost" data-pause-act="cancel" data-testid="run-cancel-pause" title="${t('run.take_the_pause_back_the_run')}">${t('run.cancel_pause')}</button>`
+    : `<button type="button" class="btn sm primary" data-pause-act="resume" data-testid="run-resume" title="${t('run.continue_this_run_where_it_paused')}">${t('run.resume')}</button>`;
+  box.innerHTML = `<div class="run-pause-state" data-testid="run-pause-state" data-state="${esc(p.state)}"><span class="run-pause-text">${esc(RunProgress.pauseLabel(p))}</span>${action}</div>`;
 }

@@ -117,6 +117,37 @@
   // One read per engine poll, only for the displayed run. Never create a
   // pr.monitor event: that event also enables actions and releases a run slot.
   let preview;
+  function ciTarget(view) {
+    const { run, prMonitor: monitor } = view;
+    const events = view.events || [];
+    const probe = events.findLast(e => e.type === 'step.probe' && e.step_id === 'ci' && e.probe === 'pr_checks');
+    const output = events.findLast(e => e.type === 'step.finished' && e.step_id === 'ci' && e.output?.pr_url);
+    const pr = typeof runPr === 'function' ? runPr(run) : run.pr;
+    const url = monitor?.url || (probe?.seq > (output?.seq || 0) && /^https?:/.test(probe.target) && probe.target) || output?.output.pr_url || pr?.url || probe?.target;
+    return { probe, output, pr, url };
+  }
+
+  function refreshChecks(view, ctx, tick) {
+    const { run, prMonitor: monitor } = view;
+    if (!run.projectId || run.mock || state.simulationOnly || view.past || ctx.loading ||
+        run.status !== 'running' || view.prMerge?.merged || root.PrCard.ended(monitor?.state)) return;
+    if (!monitor) {
+      if (ctx.tick === tick || typeof api.listPullRequests !== 'function') return;
+      ctx.tick = tick;
+      ctx.loading = true;
+      readCi(ctx, run.projectId);
+      return;
+    }
+    const result = monitor.ci?.status;
+    const stamp = JSON.stringify([monitor.head, result, monitor.ci?.failed, monitor.ci?.running]);
+    if (monitor.ci?.total || !['passed', 'running', 'failed'].includes(result) ||
+        typeof api.pullRequestDetail !== 'function' || ctx.stamp === stamp) return;
+    ctx.stamp = stamp;
+    ctx.counts = null;
+    ctx.loading = true;
+    readMonitorChecks(ctx, run.projectId, result);
+  }
+
   function ciPreview(view, gate) {
     const run = view?.run;
     const last = view?.trail?.steps?.at(-1);
@@ -126,11 +157,7 @@
       preview = null;
       return null;
     }
-    const events = view.events || [];
-    const probe = events.findLast(e => e.type === 'step.probe' && e.step_id === 'ci' && e.probe === 'pr_checks');
-    const output = events.findLast(e => e.type === 'step.finished' && e.step_id === 'ci' && e.output?.pr_url);
-    const pr = typeof runPr === 'function' ? runPr(run) : run.pr;
-    const url = monitor?.url || (probe?.seq > (output?.seq || 0) && /^https?:/.test(probe.target) && probe.target) || output?.output.pr_url || pr?.url || probe?.target;
+    const { probe, output, pr, url } = ciTarget(view);
     const match = typeof url === 'string' && url.match(/^https?:\/\/[^\s]+\/(?:pull|merge_requests)\/(\d+)\/?$/);
     if (!match) { preview = null; return null; }
     const number = Number(match[1]);
@@ -138,20 +165,7 @@
     if (preview?.id !== id) preview = { id, number, url, revision: 0 };
     const ctx = preview;
     const tick = [monitor?.checked_at, monitor?.seq, probe?.seq || probe?.ts, output?.seq || output?.ts].join('/');
-    const canRead = run.projectId && !run.mock && !state.simulationOnly && !view.past && !ctx.loading;
-    const result = monitor?.ci?.status;
-    const stamp = JSON.stringify([monitor?.head, result, monitor?.ci?.failed, monitor?.ci?.running]);
-    if (monitor && canRead && !monitor.ci?.total && ['passed', 'running', 'failed'].includes(result) &&
-        typeof api.pullRequestDetail === 'function' && ctx.stamp !== stamp && run.status === 'running' && !view.prMerge?.merged && !root.PrCard.ended(monitor.state)) {
-      ctx.stamp = stamp;
-      ctx.counts = null;
-      ctx.loading = true;
-      readMonitorChecks(ctx, run.projectId, result);
-    } else if (!monitor && run.status === 'running' && !view.past && !view.prMerge?.merged && !root.PrCard.ended(monitor?.state) && !ctx.loading && ctx.tick !== tick && run.projectId && !run.mock && !state.simulationOnly && typeof api.listPullRequests === 'function') {
-      ctx.tick = tick;
-      ctx.loading = true;
-      readCi(ctx, run.projectId);
-    }
+    refreshChecks(view, ctx, tick);
     return { ...ctx, draft: ctx.pull?.draft ?? (last?.draft || pr?.state === 'draft' || probe?.draft === true),
       wait: last?.wait, since: last?.waitSince, seq: tick, status: output?.output?.ci_status };
   }
@@ -211,19 +225,7 @@
   }
 
   const label = (key, params) => t(`run.banner_${key}`, params);
-  const bannerGlyphs = {
-    'pull-request': '<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 8v8M12 6h3a3 3 0 013 3v3M15 3l-3 3 3 3"/><circle cx="18" cy="19" r="2.5"/>',
-    'git-merge': '<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 8v8m0-9q0 5 7 5t5 4"/>',
-    'user': '<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 4 5v2m0-10 2 2 5-5"/>',
-    'chat': '<path d="M20 16a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>',
-    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
-    'draft': '<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M6 8v8M13 5h.01M18 7h.01M18 12h.01"/>',
-  };
-  function icon(name) {
-    if (!bannerGlyphs[name]) return root.Icons?.icon(name) || '';
-    const size = name === 'chevron-down' ? 14 : ['pull-request', 'draft'].includes(name) ? 18 : 16;
-    return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${bannerGlyphs[name]}</svg>`;
-  }
+  const icon = name => root.Icons?.icon(name) || '';
 
   function ciTime(events, since, finished) {
     const start = events.find(e => e.step_id === 'ci' && e.type === 'step.started')?.ts || since;
@@ -234,67 +236,97 @@
     return label(end ? 'end' : 'since', { time: timeOf(end || start) }) + minutes;
   }
 
-  function bannerModel(view, ctx, card, gate, runId) {
+  function initialBanner(view, ctx, card, gate) {
     const events = view.events || [];
     const pr = card.pr;
     const ci = pr.ci || {};
     const merged = card.state === 'merged';
     const draft = !merged && (pr.state === 'draft' || pr.draft === true || ['draft', 'testing'].includes(pr.draft?.state));
-    const failed = ci.status === 'failed' || !!ci.failed?.length;
     const passed = ci.status === 'passed';
-    const fixing = view.prFixes?.at(-1)?.status === 'requested';
-    const conflict = pr.conflicts?.status === 'base';
-    const review = !draft && pr.review?.status === 'required';
-    const changes = pr.review?.status === 'changes_requested';
     const base = view.run.inputs?.base_branch || pr.baseBranch || label('base');
-    const automatic = ['requested', 'waiting_checks'].includes(card.autoMerge?.state);
     const good = passed ? t('run.pr_ci_passed') : '';
     const b = { base, draft, tone: 'blue', pill: draft ? label('draft') : label('waiting'),
       text: draft ? t('run.pr_ci_draft') + '.' : '', emphasis: '', gate, ci,
       heading: good || (ci.status === 'none' ? card.lines.find(l => l.key === 'ci')?.text : label('working')),
       time: ciTime(events, ctx?.since, passed || merged || !!gate || !!view.prMonitor) };
     if (ctx?.wait === 'run.waiting_pr_checks_none' && !view.prMonitor && !passed) b.heading = t(ctx.wait);
-    if (merged) {
-      const commit = view.prMerge?.commit || view.run.mergedCommit ||
-        events.findLast(e => e.type === 'step.finished' && e.step_id === 'pr_monitor' && e.output?.commit)?.output.commit ||
-        events.findLast(e => e.type === 'worktree.merged')?.commit;
-      b.commit = /^[a-f0-9]{7,64}$/i.test(commit || '') ? commit : '';
-      b.tone = 'green';
-      b.pill = t('pr_card.title_merged');
-      b.text = label('merged');
-      b.emphasis = base;
-      if (!passed) b.heading = card.lines.find(l => l.key === 'ci')?.text || t('pr_card.ci');
-    } else if (gate?.step_id === 'ci_failed') {
-      const count = events.filter(e => e.type === 'step.finished' && e.step_id === 'ci' && e.output?.ci_status === 'failed').length;
-      b.tone = 'red';
-      b.pill = label('decision');
-      b.heading = failed ? label('failed') : t('pr_card.ci');
-      b.text = failed ? (count > 1 ? label('failures', { count }) : label('failed') + '.') : label('check_ci');
-      b.emphasis = failed ? label('stopped') : '';
-      b.action = label('decide');
-    } else if (gate || (conflict && view.prMonitor && !fixing && !draft)) {
-      b.tone = 'red';
-      b.pill = label('blocked');
-      b.text = conflict ? label('conflict', { base }) : card.blocked || label('decision');
-      b.emphasis = conflict ? label('continue') : '';
-      b.action = conflict ? label('resolve') : label('decide');
-    } else if (failed || fixing) {
-      if (view.prMonitor && !fixing && !automatic) {
-        b.tone = 'yellow';
-        b.pill = label('decision');
-        b.text = label('check_ci');
-        b.heading = label('failed');
-        b.detailsAction = true;
-        b.action = t('run.pr_controls');
-      } else b.text = label('treating');
-    } else if (view.prMonitor && !draft && (changes || review || (runId && card.buttons.some(x => x.id === 'merge') && !automatic))) {
+    return b;
+  }
+
+  function mergedBanner(b, view, card, events) {
+    const { base } = b;
+    const commit = view.prMerge?.commit || view.run.mergedCommit ||
+      events.findLast(e => e.type === 'step.finished' && e.step_id === 'pr_monitor' && e.output?.commit)?.output.commit ||
+      events.findLast(e => e.type === 'worktree.merged')?.commit;
+    b.commit = /^[a-f0-9]{7,64}$/i.test(commit || '') ? commit : '';
+    b.tone = 'green';
+    b.pill = t('pr_card.title_merged');
+    b.text = label('merged');
+    b.emphasis = base;
+    if (b.ci.status !== 'passed') b.heading = card.lines.find(l => l.key === 'ci')?.text || t('pr_card.ci');
+  }
+
+  function stoppedBanner(b, events, failed) {
+    const count = events.filter(e => e.type === 'step.finished' && e.step_id === 'ci' && e.output?.ci_status === 'failed').length;
+    b.tone = 'red';
+    b.pill = label('decision');
+    b.heading = failed ? label('failed') : t('pr_card.ci');
+    b.text = failed ? (count > 1 ? label('failures', { count }) : label('failed') + '.') : label('check_ci');
+    b.emphasis = failed ? label('stopped') : '';
+    b.action = label('decide');
+  }
+
+  function blockedBanner(b, card, conflict) {
+    b.tone = 'red';
+    b.pill = label('blocked');
+    b.text = conflict ? label('conflict', { base: b.base }) : card.blocked || label('decision');
+    b.emphasis = conflict ? label('continue') : '';
+    b.action = conflict ? label('resolve') : label('decide');
+  }
+
+  function failedBanner(b, needsDecision) {
+    if (needsDecision) {
       b.tone = 'yellow';
-      b.pill = root.PrCard.title(card.state, { release: !!card.release });
-      b.merge = !changes && !review;
-      b.text = changes ? label('changes') : passed ? label('green') : '';
-      b.emphasis = changes ? '' : review ? label('approval') : label('ready');
-      b.action = b.merge ? label('merge') : label('review');
-    } else if (automatic) b.text = label('automatic');
+      b.pill = label('decision');
+      b.text = label('check_ci');
+      b.heading = label('failed');
+      b.detailsAction = true;
+      b.action = t('run.pr_controls');
+    } else b.text = label('treating');
+  }
+
+  function reviewBanner(b, card, changes, review) {
+    b.tone = 'yellow';
+    b.pill = root.PrCard.title(card.state, { release: !!card.release });
+    b.merge = !changes && !review;
+    b.text = changes ? label('changes') : b.ci.status === 'passed' ? label('green') : '';
+    b.emphasis = changes ? '' : review ? label('approval') : label('ready');
+    b.action = b.merge ? label('merge') : label('review');
+  }
+
+  function bannerModel(view, ctx, card, gate, runId) {
+    const b = initialBanner(view, ctx, card, gate);
+    const { ci, draft } = b;
+    const events = view.events || [];
+    const pr = card.pr;
+    const failed = ci.status === 'failed' || !!ci.failed?.length;
+    const fixing = view.prFixes?.at(-1)?.status === 'requested';
+    const conflict = pr.conflicts?.status === 'base';
+    const review = !draft && pr.review?.status === 'required';
+    const changes = pr.review?.status === 'changes_requested';
+    const automatic = ['requested', 'waiting_checks'].includes(card.autoMerge?.state);
+    const canMerge = runId && !automatic && card.buttons.some(x => x.id === 'merge');
+    if (card.state === 'merged') mergedBanner(b, view, card, events);
+    else if (gate?.step_id === 'ci_failed') stoppedBanner(b, events, failed);
+    else if (gate || (conflict && view.prMonitor && !fixing && !draft)) blockedBanner(b, card, conflict);
+    else if (failed || fixing) failedBanner(b, view.prMonitor && !fixing && !automatic);
+    else if (view.prMonitor && !draft && (changes || review || canMerge)) reviewBanner(b, card, changes, review);
+    else if (automatic) b.text = label('automatic');
+    return finishBanner(b, view, card, ctx);
+  }
+
+  function finishBanner(b, view, card, ctx) {
+    if (card.release && b.tone === 'blue' && !b.draft && view.prMonitor) b.pill = t('pr_card.title_release');
     if (b.tone === 'blue' && !card.error && !ctx?.stale) b.emphasis = label('hands_off');
     if (ctx?.stale && !view.prMonitor) b.emphasis = t('run.pr_ci_stale');
     return b;
@@ -311,13 +343,21 @@
       [skipped, 'rb-skip', label('skip', { count: skipped })],
     ].filter(([count]) => count > 0);
     const aggregate = !parts.length && ci.status === 'passed';
-    const bars = aggregate ? '<i class="rb-pass"></i>' : parts.map(([n, cls]) => n > 64 || ci.total > 100 ? `<i class="${cls}" style="flex:${Number(n)}"></i>` : `<i class="${cls}"></i>`.repeat(n)).join('');
+    const passedBar = '<i class="rb-pass"></i>';
+    const bars = aggregate ? passedBar : parts.map(([n, cls]) => n > 64 || ci.total > 100 ? `<i class="${cls}" style="flex:${Number(n)}"></i>` : `<i class="${cls}"></i>`.repeat(n)).join('');
     const counts = aggregate ? `<span class="rb-check-dot rb-pass">${esc(label('all_passed'))}</span>` : parts.map(([, cls, text]) => `<span class="rb-check-dot ${cls}">${esc(text)}</span>`).join('');
     return `<div><div class="rb-inline"><b data-testid="pr-monitor-ci">${esc(b.heading)}</b><span>${esc(b.time)}</span></div>
       <div class="rb-bars" aria-hidden="true">${bars}</div><div class="rb-count">${counts}</div></div>`;
   }
 
-  function bannerHtml(card, runId, n, error) {
+  function badgeCount(pr, key, later) {
+    if (later) return 0;
+    if (key === 'comments') return Number(pr.comments?.unanswered);
+    if (key === 'conflicts') return Number(pr.conflicts?.status === 'base');
+    return Number(['required', 'changes_requested'].includes(pr.review?.status));
+  }
+
+  function bannerIndicators(card) {
     const b = card.banner;
     const keys = [['conflicts', 'git-merge'], ['review', 'user'], ['comments', 'chat']];
     let icons = '', data = '';
@@ -326,9 +366,7 @@
       const later = key === 'review' && b.draft && card.pr.review?.status !== 'changes_requested';
       const text = later ? label('after') : card.pr[key] && line?.text || label('unknown');
       const title = t('pr_card.' + key);
-      const count = later ? 0 : key === 'comments' ? Number(card.pr.comments?.unanswered) :
-        key === 'conflicts' ? Number(card.pr.conflicts?.status === 'base') :
-        Number(['required', 'changes_requested'].includes(card.pr.review?.status));
+      const count = badgeCount(card.pr, key, later);
       const cls = !count ? '' : key === 'conflicts' ? 'rb-alert' : 'rb-warn';
       const clear = key === 'conflicts' && card.pr.conflicts?.status === 'none';
       const tip = esc(clear ? label('no_conflicts') : title + ' · ' + text);
@@ -338,24 +376,19 @@
         ? label('rule', { base: b.base }) : text;
       data += `<div class="rb-key" data-testid="pr-monitor-${key}">${icon(glyph)}${esc(title)} <b>${esc(reason)}</b></div>`;
     }
-    const stateLine = card.lines.find(line => line.key === 'state');
-    if (stateLine && card.pr.draft?.state === 'ready' && !root.PrCard.ended(card.state)) {
-      data += `<div class="rb-key" data-testid="pr-ready-detail">${esc(stateLine.text)}</div>`;
-    }
-    const copy = b.commit ? ` · <button type="button" class="rb-copy" data-testid="pr-copy-commit" data-sha="${esc(b.commit)}" aria-label="${esc(label('copy'))}" title="${esc(label('copy'))}">${esc(b.commit.slice(0, 7))} ${icon('copy')}</button>` : '';
-    const pull = b.tone === 'green' ? `${copy} · ${esc(label('pull'))} <code>git pull</code>` : '';
+    return { icons, data };
+  }
+
+  function primaryAction(card, runId) {
+    const b = card.banner;
     const attrs = b.gate ? 'data-pr-gate-open aria-controls="run-gates"' : b.merge ?
       `data-pr-action="merge" data-run="${esc(runId)}" data-confirm="${esc(label('confirm'))}"` :
       b.detailsAction ? 'data-show-details' : `data-pr-open="${esc(card.url)}"`;
-    const primary = b.action ? `<button type="button" class="btn sm rb-primary" data-testid="${b.merge ? 'pr-merge' : b.gate || b.detailsAction ? 'pr-banner-action' : 'pr-open-pulls'}" ${attrs}>${esc(b.action)}</button>` : root.PrCard.openLinkHtml(card.url);
-    // A fix round still links back to the PR discussion. Reuse its number
-    // rather than duplicating the review button or adding another action.
-    const number = card.fixes?.length && !b.draft && !root.PrCard.ended(card.state) &&
-      (!b.action || b.merge || b.detailsAction || b.gate)
-      ? `<button type="button" class="rb-number" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}" title="${esc(t('pr_card.open_in_pulls'))}">${esc(n)}</button>`
-      : `<span class="rb-number">${esc(n)}</span>`;
-    const updated = card.checkedAt ? label('updated', { time: timeOf(card.checkedAt) }) : '';
-    const external = b.action ? root.PrCard.openLinkHtml(card.url) : '';
+    return b.action ? `<button type="button" class="btn sm rb-primary" data-testid="${b.merge ? 'pr-merge' : b.gate || b.detailsAction ? 'pr-banner-action' : 'pr-open-pulls'}" ${attrs}>${esc(b.action)}</button>` : root.PrCard.openLinkHtml(card.url);
+  }
+
+  function otherActions(card, runId) {
+    const b = card.banner;
     const options = card.pr.merge_options;
     const buttons = card.buttons.filter(x => {
       if (x.id === 'merge_admin') return options?.bypass === true && !card.fork;
@@ -368,6 +401,29 @@
       ? '' : card.blocked;
     const feedback = root.PrCard.actionsHtml({ blocked, mergeError: card.mergeError,
       closeError: card.closeError, autoMerge: card.autoMerge }, { runId });
+    return { other, feedback };
+  }
+
+  function bannerHtml(card, runId, n, error) {
+    let { icons, data } = bannerIndicators(card);
+    const primary = primaryAction(card, runId);
+    const { other, feedback } = otherActions(card, runId);
+    const b = card.banner;
+    const stateLine = card.lines.find(line => line.key === 'state');
+    if (stateLine && card.pr.draft?.state === 'ready' && !root.PrCard.ended(card.state)) {
+      data += `<div class="rb-key" data-testid="pr-ready-detail">${esc(stateLine.text)}</div>`;
+    }
+    const copy = b.commit ? ` · <button type="button" class="rb-copy" data-testid="pr-copy-commit" data-sha="${esc(b.commit)}" aria-label="${esc(label('copy'))}" title="${esc(label('copy'))}">${esc(b.commit.slice(0, 7))} ${icon('copy')}</button>` : '';
+    const command = 'git pull';
+    const pull = b.tone === 'green' ? `${copy} · ${esc(label('pull'))} <code>${command}</code>` : '';
+    // A fix round still links back to the PR discussion. Reuse its number
+    // rather than duplicating the review button or adding another action.
+    const number = card.fixes?.length && !b.draft && !root.PrCard.ended(card.state) &&
+      (!b.action || b.merge || b.detailsAction || b.gate)
+      ? `<button type="button" class="rb-number" data-testid="pr-open-pulls" data-pr-open="${esc(card.url)}" title="${esc(t('pr_card.open_in_pulls'))}">${esc(n)}</button>`
+      : `<span class="rb-number">${esc(n)}</span>`;
+    const updated = card.checkedAt ? label('updated', { time: timeOf(card.checkedAt) }) : '';
+    const external = b.action ? root.PrCard.openLinkHtml(card.url) : '';
     const log = (b.ci.failed || []).map(name => {
       const url = b.logs?.find(check => check.name === name)?.url;
       const more = /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label('log'))} ↗</a>` : '';
@@ -375,7 +431,7 @@
     }).join('');
     return `<div class="pr-monitor rb-card" data-testid="pr-monitor-card">
       <div class="rb-banner">
-        <div><div class="rb-head">${icon(b.draft ? 'draft' : 'pull-request')} <span data-testid="pr-banner-number">${number}</span><span class="rb-pill" data-testid="pr-monitor-state">${esc(b.pill)}</span>${updated ? `<span class="rb-updated" data-testid="pr-monitor-read-at">${esc(updated)}</span>` : ''}</div>
+        <div><div class="rb-head">${icon('pull-request')} <span data-testid="pr-banner-number">${number}</span><span class="rb-pill" data-testid="pr-monitor-state">${esc(b.pill)}</span>${updated ? `<span class="rb-updated" data-testid="pr-monitor-read-at">${esc(updated)}</span>` : ''}</div>
         <div class="rb-brief" data-testid="pr-monitor-result">${esc(b.text)} <b>${esc(b.emphasis)}</b>${pull}</div></div>
         ${checksHtml(b)}
         <div class="rb-act"><div class="rb-icons">${icons}</div>
@@ -389,9 +445,7 @@
       </div></div>`;
   }
 
-  function renderRun(v) {
-    const box = document.getElementById('run-pr-monitor');
-    if (!box) return;
+  function monitorLayout(v) {
     const only = !v?.past && v?.approvals?.size === 1 && [...v.approvals.values()][0];
     const gate = ['ci_failed', 'merge_blocked'].includes(only?.step_id) ? only : null;
     const ctx = ciPreview(v, gate);
@@ -406,6 +460,10 @@
     const visible = !!(monitor || ctx);
     const banner = visible && notice && layout && (!v.approvals?.size || gate) && !v.answered?.size &&
       ((state === 'merged' && ['success', 'running'].includes(v.run.status)) || (live && !ended));
+    return { gate, ctx, monitor, merge, state, ended, notice, layout, live, runId, visible, banner };
+  }
+
+  function positionBanner(box, { visible, banner, layout, notice, gate }) {
     box.classList.toggle('hidden', !visible);
     if (banner && box.parentElement !== notice) notice.append(box);
     if (!banner && layout && box.parentElement === notice) layout.before(box);
@@ -413,14 +471,9 @@
     if (notice && (!gate || !banner)) delete notice.dataset.prGate;
     else if (notice && box.dataset.gate !== gate.approval_id) notice.dataset.prGate = 'closed';
     box.dataset.gate = banner && gate ? gate.approval_id : '';
-    const fixEvents = v?.prFixes || [];
-    const minute = visible && live && !monitor && !gate ? Math.floor(Date.now() / 60000) : null;
-    const key = visible ? JSON.stringify([v.run.id, minute, !!banner, ctx?.id, ctx?.revision, ctx?.wait, ctx?.seq, ctx?.draft,
-      monitor?.seq, monitor?.ts, monitor?.checked_at, monitor?.error, merge?.ts, gate?.approval_id,
-      v.run.status, v.run.mergedCommit, fixEvents.length, root.I18n?.getLanguage?.()]) : '';
-    if (box.dataset.key === key) return;
-    box.dataset.key = key;
-    if (!visible) { box.innerHTML = ''; box.dataset.run = ''; return; }
+  }
+
+  function monitorData(monitor, ctx) {
     const fallback = ctx?.status === 'success' ? 'passed' : ctx?.status === 'failed' ? 'failed' :
       ['run.watcher_failed_log', 'run.watcher_failed_running'].includes(ctx?.wait) ? 'failed' : 'running';
     const ev = monitor ? { ...monitor } : { ...ctx.pull, url: ctx.url, number: ctx.number, draft: ctx.draft,
@@ -430,6 +483,11 @@
     if (monitor?.ci && counts?.total && counts.status === monitor.ci.status && !monitor.ci.total) {
       ev.ci = { ...monitor.ci, ...counts };
     }
+    return ev;
+  }
+
+  function monitorCard(v, box, { state, ended, merge, monitor, ctx }, fixEvents) {
+    const ev = monitorData(monitor, ctx);
     const requests = root.PrCard.requests(ev.requests);
     const fixes = fixEvents.reduce((list, f) => root.PrCard.foldFix(list, f), []);
     const card = {
@@ -444,11 +502,10 @@
       closeError: ended ? null : ev.close_error || null,
       autoMerge: ended ? null : ev.auto_merge || null,
     };
-    if (banner) {
-      card.banner = bannerModel(v, ctx, card, gate, runId);
-      card.banner.logs = ctx?.logs;
-      notice.dataset.prTone = card.banner.tone;
-    }
+    return card;
+  }
+
+  function drawMonitor(v, box, card, runId) {
     const moreOpen = box.dataset.run === v.run.id && !!box.querySelector('.rb-more[open]');
     const focus = box.contains(document.activeElement) && document.activeElement.dataset.testid;
     const selection = focus === 'pr-fix-note' && [document.activeElement.selectionStart, document.activeElement.selectionEnd];
@@ -457,6 +514,29 @@
     box.dataset.run = v.run.id;
     if (focus) box.querySelector('[data-testid="' + CSS.escape(focus) + '"]')?.focus({ preventScroll: true });
     if (selection) box.querySelector('.pr-fix-note')?.setSelectionRange(...selection);
+  }
+
+  function renderRun(v) {
+    const box = document.getElementById('run-pr-monitor');
+    if (!box) return;
+    const layout = monitorLayout(v);
+    const { gate, ctx, monitor, merge, notice, live, runId, visible, banner } = layout;
+    positionBanner(box, layout);
+    const fixEvents = v?.prFixes || [];
+    const minute = visible && live && !monitor && !gate ? Math.floor(Date.now() / 60000) : null;
+    const key = visible ? JSON.stringify([v.run.id, minute, !!banner, ctx?.id, ctx?.revision, ctx?.wait, ctx?.seq, ctx?.draft,
+      monitor?.seq, monitor?.ts, monitor?.checked_at, monitor?.error, merge?.ts, gate?.approval_id,
+      v.run.status, v.run.mergedCommit, fixEvents.length, root.I18n?.getLanguage?.()]) : '';
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    if (!visible) { box.innerHTML = ''; box.dataset.run = ''; return; }
+    const card = monitorCard(v, box, layout, fixEvents);
+    if (banner) {
+      card.banner = bannerModel(v, ctx, card, gate, runId);
+      card.banner.logs = ctx?.logs;
+      notice.dataset.prTone = card.banner.tone;
+    }
+    drawMonitor(v, box, card, runId);
   }
 
   function onBannerClick(button) {

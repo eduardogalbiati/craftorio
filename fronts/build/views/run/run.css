@@ -426,6 +426,8 @@
 .rb-banner b, .rb-expanded b { font-weight: 600; }
 .rb-head { gap: 10px; font-size: 15px; font-weight: 600; }
 .rb-head svg, .rb-brief b { color: var(--run-tone); }
+.rb-head .ui-icon { width: 18px; height: 18px; }
+.rb-trigger .ui-icon, .rb-more summary .ui-icon { width: 14px; height: 14px; }
 button.rb-number { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .rb-updated { color: var(--rb-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .rb-more > summary.btn {

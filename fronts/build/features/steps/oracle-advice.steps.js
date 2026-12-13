@@ -18,7 +18,7 @@
 //                                           "nothing to decide yet: …")
 //     data-testid="oracle-advice-evidence"  one per evidence item ({ kind, label, ref }), its label as text
 // - data-testid="run-fail-banner": the Run screen's failure notice ("Stopped at …", index.html
-//   #run-fail-banner), which already holds run-fail-where, Resume from step… and Ask the supervisor.
+//   #run-fail-banner), which holds run-fail-where and the Resume from step action.
 // The gate's "Interact with Oracle" button (gate-oracle) opens the chat, secondary: it sits below the advice.
 
 const { expect } = require('@playwright/test');
@@ -80,7 +80,11 @@ Then('the failure banner shows the Oracle\'s advice to resume from {string} with
   await expect(advice.getByTestId('oracle-advice-option')).toHaveText(step);
 });
 
-// the Oracle only advises: the banner's own buttons stay (Ask the supervisor, Resume from step…)
+// The Oracle advises in place. Recovery stays in the banner, without a second assistant shortcut.
+Then('the failure banner no longer offers {string}', async ({ e2e }, name) => {
+  await expect(failBanner(e2e.window).getByRole('button', { name, exact: true })).toHaveCount(0);
+});
+
 Then('the failure banner still offers {string}', async ({ e2e }, name) => {
   const button = failBanner(e2e.window).getByRole('button', { name: new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
   await expect(button).toBeVisible();

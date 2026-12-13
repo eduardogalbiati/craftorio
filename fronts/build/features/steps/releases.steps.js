@@ -656,7 +656,12 @@ Then('the run says {string} with the link to the version\'s pull request, not {s
   const page = e2e.window;
   const line = page.getByText(new RegExp(escapeRe(waiting), 'i')).filter({ visible: true }).first();
   await expect(line, `the run says "${waiting}"`).toBeVisible({ timeout: SHIP_TIMEOUT });
-  await expect(page.getByRole('link', { name: /pull|PR|#\d+/i }).filter({ visible: true }).first(), 'the link to the version\'s pull request').toBeVisible();
+  // The merged Run banner offers one external link. If approval is the main action, it lives in Details.
+  const banner = page.getByTestId('pr-monitor-card').filter({ visible: true }).first();
+  const link = banner.getByTestId('pr-open-link');
+  if (!await link.isVisible()) await banner.getByTestId('pr-banner-details').click();
+  await expect(link, "the link to the version's pull request").toBeVisible();
+  await expect(link).toHaveAttribute('href', /^https?:\/\/.+\/(?:pull|merge_requests)\/\d+\/?$/);
   await expect(runScreenStatus(page)).not.toHaveAttribute('data-status', 'failed');
   await expect(page.getByText(failed).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: retry, exact: true }).filter({ visible: true })).toHaveCount(0);

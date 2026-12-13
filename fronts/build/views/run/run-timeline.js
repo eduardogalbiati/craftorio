@@ -27,21 +27,7 @@
     return { phases, visits };
   }
 
-  function timeline(run) {
-    const { phases, visits } = phasesOf(run);
-    const live = run.status === 'running' && !run.finishedAt;
-    const now = live ? Date.now() : stamp(run.finishedAt);
-    const steps = [];
-    (run.steps || []).forEach((s, i) => {
-      const start = stamp(s.ts ?? s.startedAt);
-      const open = s.status === 'running' || s.status === 'waiting';
-      const finish = open ? now : s.finishedAt ? stamp(s.finishedAt) : start + s.durationMs;
-      if (!Number.isFinite(start) || !Number.isFinite(finish) || finish < start) return;
-      const { phase, round } = visits.get(s);
-      steps.push({ i, start, end: finish, phase, round, s, name: agentLabel(s.step, run.stepNames) });
-    });
-    if (!steps.length) return null;
-    steps.sort((a, b) => a.start - b.start);
+  function spansWithCiWaits(run, steps, now) {
     // Keep the original visit index for the drawer. Additional poll intervals
     // contribute time, never another visit, retry, failure or human decision.
     const spans = [...steps];
@@ -64,6 +50,25 @@
       }
     }
     spans.sort((a, b) => a.start - b.start);
+    return spans;
+  }
+
+  function timeline(run) {
+    const { phases, visits } = phasesOf(run);
+    const live = run.status === 'running' && !run.finishedAt;
+    const now = live ? Date.now() : stamp(run.finishedAt);
+    const steps = [];
+    (run.steps || []).forEach((s, i) => {
+      const start = stamp(s.ts ?? s.startedAt);
+      const open = s.status === 'running' || s.status === 'waiting';
+      const finish = open ? now : s.finishedAt ? stamp(s.finishedAt) : start + s.durationMs;
+      if (!Number.isFinite(start) || !Number.isFinite(finish) || finish < start) return;
+      const { phase, round } = visits.get(s);
+      steps.push({ i, start, end: finish, phase, round, s, name: agentLabel(s.step, run.stepNames) });
+    });
+    if (!steps.length) return null;
+    steps.sort((a, b) => a.start - b.start);
+    const spans = spansWithCiWaits(run, steps, now);
     const origin = stamp(run.startedAt);
     const start = Number.isFinite(origin) ? Math.min(origin, steps[0].start) : steps[0].start;
     let end = Number.isFinite(now) ? now : start;

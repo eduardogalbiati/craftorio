@@ -100,8 +100,9 @@ Then('the major upgrade gate shows none of these English texts:', async ({ e2e }
 
 // the Run screen's steps, the ones that did not run too (its "Show all steps (n not run)" button)
 When("I show all the run's steps", async ({ e2e }) => {
-  const progress = visibleTestId(e2e.window, 'run-progress-row');
-  await progress.getByRole('button', { name: ptBR['run.steps_2'], exact: true }).click();
+  const tabs = e2e.window.getByRole('tablist', { name: ptBR['run.run_view'], exact: true });
+  await tabs.getByRole('tab', { name: ptBR['run.summary'], exact: true }).click();
+  await visibleTestId(e2e.window, 'run-overview-steps').click();
   const box = visibleTestId(e2e.window, 'run-steps');
   await expect(box.getByTestId('run-step-card').first()).toBeVisible({ timeout: LOAD_TIMEOUT });
   const showAll = box.getByRole('button', { name: /\(\d+\s/ });

@@ -27,9 +27,16 @@ function renderRunGates() {
   }
   box.dataset.runLabel = label;
   box.dataset.key = key;
+  function choiceRows(g) {
+    if (g.choices) return gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label }));
+    return [
+      { c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') },
+      { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') },
+    ];
+  }
   box.innerHTML = gates.map((g) => {
     const validation = g.step_id === 'developer_check';
-    const rows = g.choices ? gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label })) : [{ c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') }, { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') }];
+    const rows = choiceRows(g);
     const buttons = gateOptionsHtml(g, rows, (c) => (typeof c.id === 'boolean' ? `data-testid="run-gate-choice" data-answer="${c.id}"`
       : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (validation ? '' : window.GateOracle?.gateOracleButtonHtml(g) || '');
     // the text field: open when optional; closed until "Ask for changes" (an answer that needs it) is clicked
@@ -467,24 +474,6 @@ function pipelineRunOf(r, pipe) {
   chainUi.pipes.set(pipe.id, { key, info: got?.info || null });
   api.pipelineRun(pipe.id).then((info) => { chainUi.pipes.set(pipe.id, { key, info }); renderChainBanner(); }).catch(() => {});
   return got?.info || null;
-}
-
-// #368: the run's pause line, while it pauses after the current turn (who or what it waits for, and
-// Cancel pause) and once it paused (where, whose turn comes next, when, and Resume, which continues
-// there). RunProgress.pauseLabel says it; `r.pause` comes from runs:active and the run's events.
-function renderPauseBanner() {
-  const r = selectedView().run;
-  const box = $('#run-pause-banner');
-  const p = r && ((r.status === 'running' && r.pause?.state === 'pausing') || (r.status === 'paused' && r.pause)) ? r.pause : null;
-  box.classList.toggle('hidden', !p);
-  const key = JSON.stringify([r?.id, p]);
-  if (box.dataset.key === key) return;
-  box.dataset.key = key;
-  if (!p) { box.innerHTML = ''; return; }
-  const action = p.state === 'pausing'
-    ? `<button type="button" class="btn sm ghost" data-pause-act="cancel" data-testid="run-cancel-pause" title="${t('run.take_the_pause_back_the_run')}">${t('run.cancel_pause')}</button>`
-    : `<button type="button" class="btn sm primary" data-pause-act="resume" data-testid="run-resume" title="${t('run.continue_this_run_where_it_paused')}">${t('run.resume')}</button>`;
-  box.innerHTML = `<div class="run-pause-state" data-testid="run-pause-state" data-state="${esc(p.state)}"><span class="run-pause-text">${esc(RunProgress.pauseLabel(p))}</span>${action}</div>`;
 }
 
 async function onPauseBannerClick(e) {

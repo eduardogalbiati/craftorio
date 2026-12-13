@@ -58,6 +58,12 @@ const dock = {
   pending: new Map(),  // backend id -> [{ data } | { exitCode }] received before term:open resolved
 };
 
+function releaseRunTerminal(id) {
+  if (id == null) return;
+  dock.pending.delete(id);
+  api.termKill(id).catch(() => {}).finally(() => dock.pending.delete(id));
+}
+
 function initTerminalDock() {
   let h = 280;
   try { h = Number(localStorage.getItem(TERM_HEIGHT_KEY)) || h; } catch { /* ignore */ }

@@ -85,11 +85,7 @@ window.RunDeliveries = (() => {
   function byArea(files) {
     const areas = new Map();
     for (const { folder, files: items } of window.DiffViewerModel.groupByFolder(files)) {
-      const [root, sub] = folder.split('/');
-      const key = root === 'packages'
-        ? ({ engine: 'engine', shared: 'shared', 'ui-kit': 'kit' })[sub]
-        : ({ apps: 'apps', fronts: 'views', test: 'test', tests: 'test', scripts: 'scripts' })[root];
-      const area = typeof key === 'string' ? key : 'other';
+      const [area] = folder.split('/');
       if (!areas.has(area)) areas.set(area, []);
       areas.get(area).push(...items);
     }
@@ -106,7 +102,7 @@ window.RunDeliveries = (() => {
     const rows = groups.map(group => {
       const lines = group.files.map(item => `<button type="button" data-rd-file="${esc(item.file)}" title="${esc(item.file)}">
         <span class="text-prose">${esc(item.file)}</span>${counts([item])}</button>`);
-      return `<details><summary><span class="text-prose">${esc(t(`run.delivery_area_${group.area}`))}</span> <small>${lines.length}</small>${counts(group.files)}</summary>${lines.join('')}</details>`;
+      return `<details><summary><span class="text-prose">${esc(group.area || t('run.delivery_area_other'))}</span> <small>${lines.length}</small>${counts(group.files)}</summary>${lines.join('')}</details>`;
     });
     const info = entry.loading ? note(t('run.delivery_loading')) : entry.error || diff?.unavailable
       ? note(t('run.delivery_unavailable')) + `<button type="button" data-rd-retry class="btn sm ghost">${t('run.delivery_retry')}</button>`

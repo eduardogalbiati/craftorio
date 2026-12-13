@@ -141,7 +141,7 @@ function activityMachine(dialog, item) {
 }
 
 // Read-only session followers. Each pane owns its stream, never the running agent.
-window.RunTerminals = (() => {
+Object.assign(window, { RunTerminals: (() => {
   let current;
   const panes = new Map();
   const text = key => window.I18n.t(key);
@@ -156,18 +156,13 @@ window.RunTerminals = (() => {
     if (caption) el.append(label);
     return el;
   }
-  function forget(id) {
-    if (id == null) return;
-    dock.pending.delete(id);
-    api.termKill(id).catch(() => {}).finally(() => dock.pending.delete(id));
-  }
   function release(pane) {
     const tab = pane.tab;
     if (!tab) return;
     pane.tab = null;
     tab.resize?.disconnect();
     tab.unwire?.();
-    if (!tab.exited) forget(tab.id);
+    if (!tab.exited) releaseRunTerminal(tab.id);
     tab.id = null;
     tab.term?.dispose();
     pane.body.replaceChildren();
@@ -227,16 +222,18 @@ window.RunTerminals = (() => {
   async function connect(pane) {
     release(pane);
     const runId = current.runId;
-    const tab = pane.tab = { kind: 'live', pane: pane.body, id: null, exited: false,
-      lastPaste: 0, sent: 0, onFocus: () => tab.term.focus(),
-      flash: msg => { pane.message.textContent = msg; },
-      onChange: () => { if (pane.tab === tab) showSourceState(pane); } };
-    pane.message.textContent = '';
-    pane.size.textContent = '';
-    pane.failed = false;
-    showSourceState(pane);
+    let tab;
     try {
-      Object.assign(tab, createXterm('live'));
+      tab = pane.tab = { ...createXterm('live'), kind: 'live', pane: pane.body, id: null, exited: false,
+        resize: /** @type {ResizeObserver | null} */ (null),
+        unwire: /** @type {(() => void) | null} */ (null),
+        lastPaste: 0, sent: 0, onFocus: () => tab.term.focus(),
+        flash: msg => { pane.message.textContent = msg; },
+        onChange: () => { if (pane.tab === tab) showSourceState(pane); } };
+      pane.message.textContent = '';
+      pane.size.textContent = '';
+      pane.failed = false;
+      showSourceState(pane);
       tab.term.options.disableStdin = true;
       const surface = document.createElement('div');
       surface.className = 'rt-surface';
@@ -253,11 +250,11 @@ window.RunTerminals = (() => {
       tab.resize.observe(tab.pane);
       fit();
       const result = await api.termOpen({ kind: 'live', runId, sessionId: pane.id, cols: tab.term.cols, rows: tab.term.rows });
-      if (pane.tab !== tab) { forget(result.id); return; }
+      if (pane.tab !== tab) { releaseRunTerminal(result.id); return; }
       tab.id = result.id;
       replayPending(tab);
     } catch (error) {
-      if (pane.tab !== tab) return;
+      if (tab && pane.tab !== tab) return;
       release(pane);
       pane.message.textContent = errMsg(error);
       pane.failed = true;
@@ -326,7 +323,7 @@ window.RunTerminals = (() => {
     const key = JSON.stringify([ctx.key, ctx.group?.agent, ctx.group?.main, ctx.engine, [...ctx.closed], [...ctx.live], [...panes.keys()], ctx.big?.id]);
     if (ctx.railKey === key) return;
     ctx.railKey = key;
-    const focused = rail.contains(document.activeElement) ? document.activeElement.dataset.source : null;
+    const focused = rail.contains(document.activeElement) ? document.activeElement?.getAttribute('data-source') : null;
     const top = rail.scrollTop;
     const clock = new Intl.DateTimeFormat(uiLocale(), { timeZone: TimeZone.current(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     rail.replaceChildren();
@@ -406,7 +403,7 @@ window.RunTerminals = (() => {
         group.dataset.testid = 'run-terminal-group';
         group.setAttribute('aria-expanded', String(expanded));
         const count = window.I18n.t('run.terminal_count', { count: members.length });
-        group.innerHTML = window.Icons.icon('bot') + '<span>' + esc(agentLabel(key, ctx.names)) + '</span><small>' + esc(count) + '</small>' + window.Icons.icon(expanded ? 'chevron-down' : 'chevron-right');
+        group.innerHTML = `${window.Icons.icon('bot')}<span>${esc(agentLabel(key, ctx.names))}</span><small>${esc(count)}</small>${window.Icons.icon(expanded ? 'chevron-down' : 'chevron-right')}`;
         group.onclick = () => expanded ? leaveGroup() : openGroup(key, members);
         rail.append(group);
         if (expanded) {
@@ -556,11 +553,12 @@ window.RunTerminals = (() => {
     const remove = action(text('common.close'), 'close', 'run-terminal-close');
     const badge = document.createElement('span');
     badge.className = 'rt-source-state';
-    node.firstChild.append(select, badge, retry, zoom, remove);
+    const header = node.children[0];
+    header.append(select, badge, retry, zoom, remove);
     const pane = { id, node, select, badge, retry, zoom, remove, body: node.lastChild, message: node.children[1] };
     pane.back = action(text('run.terminal_back'), 'arrow-left', 'rt-back');
     pane.back.onclick = () => leaveGroup();
-    node.firstChild.prepend(pane.back);
+    header.prepend(pane.back);
     pane.promote = action(text('run.terminal_session'), 'expand', 'rt-promote');
     pane.promote.classList.add('rt-promote');
     pane.promote.tabIndex = 0;
@@ -600,6 +598,11 @@ window.RunTerminals = (() => {
     const screen = document.getElementById('view-run');
     if (!root || !screen || screen.classList.contains('hidden') || root.classList.contains('hidden')) return close();
     if (current && (current.runId !== run.id || current.lang !== lang || current.root !== root)) close();
+    const data = terminalSources(view, run);
+    if (current) return refreshPanes(data);
+    mountPanes(root, screen, lang, data);
+  }
+  function terminalSources(view, run) {
     const sessions = [...(view.sessions?.values() || [])].reverse().filter(s => s.id && s.id !== 'orchestrator');
     const live = new Set(sessions.filter(s => !view.past && !run.finishedAt && run.status === 'running' && s.status === 'active').map(s => s.id));
     const finished = !!(view.past || run.finishedAt);
@@ -615,28 +618,30 @@ window.RunTerminals = (() => {
       const agent = agentLabel(s.agent, run.agentNames);
       sources.set(s.id, [agent, s.model, s.id].filter(Boolean).join(' · '));
     }
-    if (current) {
-      for (const id of panes.keys()) if (!sources.has(id)) sources.set(id, current.sources.get(id));
-      const same = current.key === JSON.stringify([...sources]) && JSON.stringify([...live]) === JSON.stringify([...current.live]);
-      if (same && current.finished === finished && JSON.stringify([...current.closed]) === JSON.stringify([...closed]) && engine.idle === current.engine.idle && engine.detail === current.engine.detail) {
-        for (const pane of panes.values()) footerAction(pane);
-        return;
-      }
-      Object.assign(current, { finished, closed, engine, live, sessions, names: run.agentNames });
-      current.sources = sources;
-      current.key = JSON.stringify([...sources]);
-      if (current.group) {
-        const group = current.group;
-        for (const session of sessions) {
-          if (session.agent === group.agent && !group.ids.includes(session.id)) group.ids.push(session.id);
-        }
-        showGroup();
-        return;
-      }
-      if (!current.manual && panes.size === 1 && live.size) add([...live][0]);
-      layout();
+    return { runId: run.id, names: run.agentNames, sessions, finished, closed, engine, live, sources };
+  }
+  function refreshPanes(data) {
+    const { sessions, finished, closed, engine, live, sources } = data;
+    for (const id of panes.keys()) if (!sources.has(id)) sources.set(id, current.sources.get(id));
+    const same = current.key === JSON.stringify([...sources]) && JSON.stringify([...live]) === JSON.stringify([...current.live]);
+    if (same && current.finished === finished && JSON.stringify([...current.closed]) === JSON.stringify([...closed]) && engine.idle === current.engine.idle && engine.detail === current.engine.detail) {
+      for (const pane of panes.values()) footerAction(pane);
       return;
     }
+    Object.assign(current, data);
+    current.key = JSON.stringify([...sources]);
+    if (current.group) {
+      const group = current.group;
+      for (const session of sessions) {
+        if (session.agent === group.agent && !group.ids.includes(session.id)) group.ids.push(session.id);
+      }
+      showGroup();
+      return;
+    }
+    if (!current.manual && panes.size === 1 && live.size) add([...live][0]);
+    layout();
+  }
+  function mountPanes(root, screen, lang, data) {
     root.innerHTML = '<div class="rt-work"><aside class="rt-rail" id="run-terminal-agents"></aside><div class="rt-grid"></div></div>';
     const rail = root.querySelector('.rt-rail');
     rail.setAttribute('aria-label', text('run.terminal_agents'));
@@ -645,13 +650,13 @@ window.RunTerminals = (() => {
       if (current?.root === root && (!root.isConnected || screen.classList.contains('hidden') || root.classList.contains('hidden'))) close();
     });
     observer.observe(root, { attributes: true, attributeFilter: ['class'] });
-    observer.observe(screen.parentElement, { childList: true });
+    if (screen.parentElement) observer.observe(screen.parentElement, { childList: true });
     observer.observe(screen, { attributes: true, attributeFilter: ['class'] });
-    current = { runId: run.id, lang, root, observer, rail, sessions, finished, closed, engine, live, names: run.agentNames, grid: root.querySelector('.rt-grid'), sources, key: JSON.stringify([...sources]) };
+    current = { ...data, lang, root, observer, rail, grid: root.querySelector('.rt-grid'), key: JSON.stringify([...data.sources]) };
     current.grid.dataset.empty = text('run.terminal_empty');
-    syncPanes(['orchestrator', ...[...live].slice(0, 1)]);
+    syncPanes(['orchestrator', ...[...data.live].slice(0, 1)]);
   }
   return { render, close, findTab: id => {
     for (const pane of panes.values()) if (id != null && pane.tab?.id === id) return pane.tab;
   } };
-})();
+})() });
