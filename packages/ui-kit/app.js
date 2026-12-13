@@ -262,6 +262,8 @@ function reportNotifyContext() {
       terminalId: state.view === 'sessions' ? window.SessionsView?.shownTerminalId() || null : null,
       // #149: the Product Owner's answers are not notified while its drawer shows them
       poProjectId: ['backlog', 'roadmap'].includes(state.view) ? window.BacklogPO?.openProjectId() || null : null,
+      // #741: the write-doc run whose interview the Documents screen shows (leaving it nudges once)
+      docRunId: state.view === 'docs' ? window.DocsInterview?.shownRunId?.() || null : null,
     });
   }, 0);
 }
@@ -699,6 +701,7 @@ function runInfo(x) {
   const project = state.projects.find((p) => p.id === (x.project_id || x.projectId)) || state.projects.find((p) => Object.values(inputs).includes(p.folder));
   return {
     id: x.run_id || x.runId, startedAt: Date.parse(x.ts || x.startedAt) || Date.now(), mock: !!x.mock, workflow: x.workflow,
+    document: !!x.document, // #741: a document run (write-doc), on hold without an attention badge
     version: x.version, inputs, issues: Actions.call('issuesOfRun', x), project: project?.name || null, projectId: project?.id || null,
     // agent key → name: the YAML's display (#245), the Agents menu's own names winning
     agentNames: x.display?.agents || x.agent_names ? { ...x.display?.agents, ...x.agent_names } : null,

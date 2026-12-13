@@ -162,12 +162,13 @@ module.exports = (ctx) => [
     schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ used: NUMBER, max: NUMBER, waiting: NUMBER, onCi: NUMBER }, ['used', 'max', 'waiting']) },
     fn: (opts) => ctx.runSlots(opts?.projectId || null),
   },
-  // #424: the run queue (who waits for a free slot, in order) and the runs that only wait, of one project or all
+  // #424: the run queue (who waits for a free slot, in order) and the runs that only wait, of one project or all;
+  // #741 documents: the document runs on hold, waiting for the person
   {
     channel: 'runs:queue',
     method: 'runQueue',
     params: ['projectId'],
-    schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ queued: listOf(OBJECT), waiting: listOf(OBJECT) }, ['queued', 'waiting']) },
+    schema: { params: args({ projectId: orNone(PROJECT_ID) }), result: shape({ queued: listOf(OBJECT), waiting: listOf(OBJECT), documents: listOf(OBJECT) }, ['queued', 'waiting']) },
     fn: (opts) => ctx.runQueue(opts?.projectId || null),
   },
   // #596: every project's runs in one summary (waiting with the question, live, the last ended, each run's PR) and its

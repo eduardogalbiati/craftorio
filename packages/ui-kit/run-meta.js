@@ -103,8 +103,11 @@ function editRunTitle(btn) {
 const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size));
 // The Run item's dot (#142): what is in progress across runs, not the run shown in the top bar.
 // A gate wins (it needs the owner), then a running run, then a failed/interrupted one still listed.
+// #741: a document run (write-doc) waiting for the person is on hold, like a pull request: no attention badge nor dot
+const isDocumentRunView = (v) => !!v?.run && (v.run.document === true || !!window.DocModel?.isWriteDocRun(v.run));
+const attentionGates = () => [...state.runs.values()].filter((v) => !isDocumentRunView(v)).flatMap((v) => [...v.approvals.values()]);
 function navRunState(list) {
-  const waiting = list.filter((v) => v.approvals.size).length;
+  const waiting = list.filter((v) => v.approvals.size && !isDocumentRunView(v)).length;
   const running = list.filter((v) => v.run.status === 'running').length;
   const failed = list.length - list.filter((v) => v.approvals.size || v.run.status === 'running').length;
   if (waiting) return { status: 'waiting', title: t('app.runs_waiting_for_you', { count: waiting }) };
@@ -126,7 +129,7 @@ function navRunState(list) {
 // state.runs (a Retry that ended with success still hides the run it replaced). Moved out of app.js
 // with #199.
 function renderNavRuns() {
-  const gates = pendingGates().length;
+  const gates = attentionGates().length; // #741: never a document run's gate
   const badge = $('#nav-run-gates');
   badge.classList.toggle('hidden', !gates);
   badge.textContent = String(gates);

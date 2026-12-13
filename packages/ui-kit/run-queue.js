@@ -6,19 +6,35 @@
 // Reads the engine's runs:queue (api.runQueue, areas/runs.js runQueue): on every run event (at most once a second) and
 // every 5 s. The Runs screen's Queue and Waiting sections (fronts/build/views/workflows/workflows-runs.js) share
 // reasonText and waitsText. Browser: window.RunQueue; Node: module.exports (the model, tested).
+// #741: the document runs on hold (runs:queue `documents`) sit in their own group "Documents · N", never among the
+// waiting runs: each row the document's title and where it stopped (docWaitsText); a click opens the document on the
+// Documents screen (DocsActions.openDoc), never the run screen.
 (function (root) {
   const t = (...a) => (typeof module === 'object' && module.exports ? require('@craftorio/shared/i18n') : root.I18n)?.t(...a) ?? a[0];
   const REFRESH_MS = 5000;
   const SOON_MS = 1000;
 
-  /** "1 queued · 2 waiting" (a part at zero left out); '' when nothing is queued nor waiting. */
+  /**
+   * "1 queued · 2 waiting · 3 documents" (a part at zero left out); '' when nothing is queued, waiting nor on hold.
+   * #741: the documents on hold are their own part, never counted among the waiting runs.
+   */
   function indicatorText(q) {
     const queued = q?.queued?.length || 0;
     const waiting = q?.waiting?.length || 0;
+    const documents = q?.documents?.length || 0;
     return [
       queued ? t('run_queue.indicator_queued', { count: queued }) : '',
       waiting ? t('run_queue.indicator_waiting', { count: waiting }) : '',
+      documents ? t('run_queue.indicator_documents', { count: documents }) : '',
     ].filter(Boolean).join(' · ');
+  }
+  /** #741 where a document on hold stopped: "3 interview questions", "review to read", "ready to sign", "Create issues". */
+  function docWaitsText(d) {
+    if (d?.waitsFor === 'interview') return Number(d.questions) > 0 ? t('run_queue.doc_waits_interview', { count: Number(d.questions) }) : t('run_queue.doc_waits_interview_open');
+    if (d?.waitsFor === 'review') return t('run_queue.doc_waits_review');
+    if (d?.waitsFor === 'sign') return t('run_queue.doc_waits_sign');
+    if (d?.waitsFor === 'issues') return t('run_queue.doc_waits_issues');
+    return t('run_queue.doc_waits_you');
   }
   /** Why a queued entry waits: a returning run (going back to fix its PR, or to work) or a new one waiting for a slot. */
   function reasonText(e) {
@@ -28,14 +44,19 @@
   /** What a waiting run waits for: a person's merge or a person's answer at a gate. */
   const waitsText = (w) => t(w?.waits === 'merge' ? 'run_queue.waits_merge' : 'run_queue.waits_gate');
 
-  const api$ = { indicatorText, reasonText, waitsText };
+  const api$ = {
+    docWaitsText,
+    indicatorText,
+    reasonText,
+    waitsText,
+  };
   if (typeof module === 'object' && module.exports) { module.exports = api$; return; }
   root.RunQueue = api$;
 
   const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c);
   let timer = null;
   let pending = null;
-  let last = { queued: [], waiting: [] };
+  let last = { queued: [], waiting: [], documents: [] };
   const button = () => document.getElementById('nav-run-queue');
   const panel = () => document.getElementById('run-queue-panel');
 
@@ -67,10 +88,17 @@
     };
     const queued = last.queued.map((e, i) => entry(e, `q${i}`, `<span class="rqp-pos">${e.position}</span>`, reasonText({ reason: e.reason }), 'run-queue-panel-item'));
     const waiting = last.waiting.map((w, i) => entry(w, `w${i}`, '', waitsText(w), 'run-queue-panel-waiting'));
+    // #741 the documents on hold: a reminder of where each one stopped, the document's title (never the workflow's)
+    const docIcon = root.Icons?.icon?.('document') || '';
+    const documents = last.documents.map((d, i) => `<li class="rqp-item" data-testid="run-queue-panel-item">
+        <button type="button" class="rqp-link" id="rq-entry-d${i}" data-rq="d${i}"><span class="rqp-doc-icon" aria-hidden="true">${docIcon}</span><span class="rqp-title text-cut" title="${escHtml(d.title)}">${escHtml(d.title)}</span></button>
+        <span class="rqp-sub muted"><span>${escHtml(docWaitsText(d))}</span></span>
+      </li>`);
     box.innerHTML = `<div class="rqp-head">${escHtml(t('run_queue.panel_title'))}</div>
       ${queued.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.title'))}</div><ol class="rqp-list">${queued.join('')}</ol>` : ''}
       ${waiting.length ? `<div class="rqp-lbl">${escHtml(t('run_queue.waiting_title'))}</div><ul class="rqp-list">${waiting.join('')}</ul>` : ''}
-      ${queued.length || waiting.length ? '' : `<p class="muted small">${escHtml(t('run_queue.panel_empty'))}</p>`}`;
+      ${documents.length ? `<div class="rqp-docs" data-testid="run-queue-panel-documents"><div class="rqp-lbl" title="${escHtml(t('run_queue.documents_hint'))}">${escHtml(t('run_queue.documents_title', { count: documents.length }))}</div><ul class="rqp-list">${documents.join('')}</ul></div>` : ''}
+      ${queued.length || waiting.length || documents.length ? '' : `<p class="muted small">${escHtml(t('run_queue.panel_empty'))}</p>`}`;
   }
   function open() {
     const box = panel();
@@ -96,10 +124,16 @@
     if (e.projectId) w.BacklogActions?.focusProject(e.projectId);
     return e.stage ? w.BacklogActions?.openStage(e.stage) : w.BacklogActions?.showRoadmap();
   }
+  // #741 a document on hold opens on the Documents screen, never the run screen
+  function openDocument(d) {
+    if (!d) return null;
+    return /** @type {any} */ (window).DocsActions?.openDoc(d.item, d.document, { runId: d.runId });
+  }
   function go(key) {
-    const e = key[0] === 'q' ? last.queued[Number(key.slice(1))] : last.waiting[Number(key.slice(1))];
+    const at = Number(key.slice(1));
     close();
-    return openEntry(e);
+    if (key[0] === 'd') return openDocument(last.documents[at]);
+    return openEntry(key[0] === 'q' ? last.queued[at] : last.waiting[at]);
   }
 
   async function refresh() {
@@ -107,11 +141,12 @@
     try {
       // runs:queue takes a positional projectId (none: every project), never an options object
       const q = await api.runQueue();
-      last = { queued: Array.isArray(q?.queued) ? q.queued : [], waiting: Array.isArray(q?.waiting) ? q.waiting : [] };
+      const list = (v) => (Array.isArray(v) ? v : []);
+      last = { queued: list(q?.queued), waiting: list(q?.waiting), documents: list(q?.documents) };
     } catch (err) {
       // no workspace yet: read again at the next tick
       console.warn('run queue: read failed', err);
-      last = { queued: [], waiting: [] };
+      last = { queued: [], waiting: [], documents: [] };
     }
     draw();
   }
