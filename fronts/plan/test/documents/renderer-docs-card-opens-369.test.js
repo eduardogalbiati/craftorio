@@ -144,8 +144,9 @@ test('#369 an accepted plan\'s card has one filled button and it opens the plan 
   assert.equal(card.text.includes('Criar épico e issues das fases'), false, `card text: ${card.text}`);
   assert.equal(card.buttons.length, 1, `buttons: ${card.buttons.map((b) => b.label).join(' | ')}`);
   assert.equal(card.primary?.label || '', card.buttons[0]?.label || '', 'the only button is not the filled one');
-  assert.match(card.primary?.label || '', /^Abrir\b/, `primary label: ${card.primary?.label}`);
-  assert.match(card.primary?.label || '', /plano/i, `primary label: ${card.primary?.label}`);
+  assert.equal(card.primary?.label, 'Abrir');
+  assert.equal(card.primary?.attrs.title, 'Abrir o plano');
+  assert.equal(card.primary?.attrs['aria-label'], 'Abrir o plano · Offline mode');
 });
 
 test('#369 an accepted plan\'s card in English: its one button reads Open…, no Create epic and phase issues', async () => {
@@ -153,7 +154,9 @@ test('#369 an accepted plan\'s card in English: its one button reads Open…, no
   const card = cardOf(app, PLANNED);
   assert.equal(card.text.includes('Create epic and phase issues'), false, `card text: ${card.text}`);
   assert.equal(card.buttons.length, 1, `buttons: ${card.buttons.map((b) => b.label).join(' | ')}`);
-  assert.match(card.primary?.label || '', /^Open\b/, `primary label: ${card.primary?.label}`);
+  assert.equal(card.primary?.label, 'Open');
+  assert.equal(card.primary?.attrs.title, 'Open the plan');
+  assert.equal(card.primary?.attrs['aria-label'], 'Open the plan · Offline mode');
 });
 
 test('#369 the accepted plan\'s card opens the plan in the editor and starts nothing (no PO request, no run)', async () => {
