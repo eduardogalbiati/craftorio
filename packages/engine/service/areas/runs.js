@@ -384,6 +384,9 @@ module.exports = (ctx) => {
     const holders = new Set(slotHolders([...active.values()], { countSimulations: concurrency().countSimulations }));
     return [...active.values()].map((r) => {
       let gates = openGates(r);
+      // #729: each gate with the Oracle's latest advice (it only recommends; the owner answers)
+      const advice = r.oracleAdvice;
+      if (advice?.size) gates = gates.map((g) => advice.has(g.approval_id) ? { ...g, oracleAdvice: advice.get(g.approval_id) } : g);
       // while Phone gates is on, each gate with its phone page link (#226; Home's "What needs you", #255)
       const phoneLink = ctx.phoneGateLink?.();
       if (phoneLink) gates = gates.map((g) => ({ ...g, phoneUrl: phoneLink(r.runId, g.approval_id) }));
@@ -396,6 +399,8 @@ module.exports = (ctx) => {
         status: r.status, waiting: gates.length, gates, holdsSlot: holders.has(r), inputs: r.inputs, agent_names: r.agentNames(), display: r.displayNames(),
         // #368: pausing after the current turn ({ state: 'pausing', step, agents?, command?, at }), else null
         pause: r.pauseState(),
+        // #729: the Oracle's latest advice of a waiting state (key wait), null when none
+        oracleAdvice: r.oracleAdvice?.get('wait') || null,
         ...ctx.liveTitle(r), pr: ctx.withPrState(r.pr, r.mock), passedGates: passedGates(r),
         // what happens with its result when it finishes, and the run whose chain started it (#134)
         chain: r.then || r.from ? { then: r.then, from: r.from, state: r.then ? 'waiting' : undefined } : null,
@@ -683,6 +688,8 @@ module.exports = (ctx) => {
         if (ev.type === 'worktree.merged') ctx.afterBaseMerge(run, ev);
       } catch (e) { console.error('base health:', e.message); }
       if (ev.type === 'workflow.started' || ev.type === 'run.then') ctx.recordChain?.(run, ev);
+      // #729: the Oracle's latest advice per gate (approval_id) and for the run (banner / wait), for activeRuns
+      if (ev.type === 'oracle.advice' && ev.oracleAdvice) (run.oracleAdvice ||= new Map()).set(ev.approval_id || ev.key || 'run', ev.oracleAdvice);
       events.emit('run:event', ev);
       prCardChanged(ctx, run, ev);
       replyPrFix(run, ev); // #811: a fixed round answers its threads

@@ -818,7 +818,7 @@ ${partial}` : ''}`, error: true });
       }
       const end = begin('wake');
       try {
-        await analyzeGates(approvals, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
+        await analyzeGates(approvals, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
           turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, startReason: 'gate', wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
         const afterGates = refusal();
         if (afterGates && (asked.length || list.length)) {

@@ -62,6 +62,12 @@ function ciOf(snap) {
   return { jobs, running, failed, noLog: failed.filter((j) => !j.log_available) };
 }
 
+// #729: the waiting states that carry the Oracle's advice ("nothing to decide yet", wait-probe.js noteWaitAdvice)
+const WAIT_ADVICE_KEYS = [
+  'run.watcher_checks_running',
+  'run.watcher_failed_log',
+];
+
 // the CI part of a poll with no event of its own → { status, reason, reason_key }
 /** @param {ReturnType<typeof ciOf>} ci @param {boolean} newHead */
 function ciWaiting(ci, newHead) {
@@ -415,6 +421,7 @@ const prWatchMethods = {
 };
 
 module.exports = {
+  WAIT_ADVICE_KEYS,
   classifyFailure,
   failedJob,
   githubSnapshot,

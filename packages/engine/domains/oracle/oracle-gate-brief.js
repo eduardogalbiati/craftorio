@@ -159,6 +159,30 @@ function gateLines(gate) {
   ];
 }
 
+// #729: the gate's real options for the Oracle's advice ([{ id, label, consequence, landsRed }]), the same
+// sources gateLines reads (shape.options, else choices, else approve/reject). landsRed marks the choice that
+// goes on with a red suite (its consequence says it is not tested green) while the run has failures.
+const RED_LANDING = /not tested green|red suite|failing tests?|tests? (?:still )?fail/i;
+/** @param {any} gate @param {any[]} failures */
+function gateOptions(gate, failures) {
+  const shape = gate.shape || gate.gate || {};
+  const list = shape.options?.length ? shape.options
+    : gate.choices?.length ? gate.choices.map((c) => typeof c === 'string' ? { id: c, label: c } : { ...c, id: c?.id ?? c?.key })
+      : [{ id: 'approve', label: gate.approve?.label || 'Approve' }, { id: 'reject', label: gate.reject?.label || 'Reject' }];
+  return list.filter((o) => o && o.id != null && o.id !== '').map((o) => {
+    const consequence = String(o.consequence || o.description || o.help || '');
+    return {
+      id: String(o.id), label: String(o.label || o.id), consequence,
+      ...(failures.length && RED_LANDING.test(consequence) ? { landsRed: true } : {}),
+    };
+  });
+}
+
+// #729: a gate's decision level (1-5, #730 sets it on the gate); until then a gate without one is level 2,
+// so its advice keeps the cheaper gate model (oracle-advice.js adviceModel)
+/** @param {any} gate */
+const gateLevel = (gate) => [gate.level, gate.shape?.level].map(Number).find((n) => Number.isInteger(n) && n >= 1 && n <= 5) ?? 2;
+
 /** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean}} input */
 async function gateEvidence({ runDir, approvalId, issues, restored }) {
   const events = readEvents(runDir);
@@ -222,8 +246,11 @@ async function gateEvidence({ runDir, approvalId, issues, restored }) {
     ['Latest suite failures', 1400, failures.map((f) => `${f.test} — ${f.file}: ${f.error.split('\n')[0]}`)],
     ['Branch diff and base', 1150, [base ? `Base ${motion} (${base.ref})` : 'Base status unavailable', stat]],
   ];
-  return { failures, brief: sections.map(([label, max, lines]) =>
-    clipBytes(`## ${label}\n${lines.filter(Boolean).join('\n') || 'None recorded'}`, max)).join('\n\n') };
+  return {
+    failures, options: gateOptions(gate, failures), level: gateLevel(gate), recommend: gate.shape?.recommend || null,
+    brief: sections.map(([label, max, lines]) =>
+      clipBytes(`## ${label}\n${lines.filter(Boolean).join('\n') || 'None recorded'}`, max)).join('\n\n'),
+  };
 }
 
 /** @param {Parameters<typeof gateEvidence>[0]} input */
@@ -235,6 +262,7 @@ module.exports = {
   buildGateBrief,
   clipBytes,
   gateEvidence,
+  gateOptions,
   latestSuite,
   latestSuiteFailures,
   openGateIndex,

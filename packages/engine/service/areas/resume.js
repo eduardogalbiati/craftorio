@@ -17,6 +17,7 @@ const sessionCache = require('@craftorio/shared/session-cache');
 const { issueKeyOf } = require('@craftorio/shared/roadmap-model');
 const { sameWork } = require('../../engine/work-item');
 const supervisor = require('../../domains/supervisor/supervisor');
+const { normalizeAdvice } = require('../../domains/oracle/oracle-advice');
 const { gitOut } = require('../common');
 
 // #799: the inputs a resume may change, when the workflow declares them. No other: an input like
@@ -489,9 +490,12 @@ module.exports = (ctx) => {
     const visits = {};
     let stoppedAt = null;
     let failedStep = null;
+    let bannerAdvice = null;
     for (const ev of supervisor.readEvents(runDir)) {
       if (ev.type === 'step.started') { visits[ev.step_id] = (visits[ev.step_id] || 0) + 1; stoppedAt = ev.step_id; }
       if (ev.type === 'step.finished' && ev.error) failedStep = ev.step_id;
+      // #729: the Oracle's latest advice about where to resume (the failure banner's)
+      if (ev.type === 'oracle.advice' && ev.key === 'banner' && ev.oracleAdvice) bannerAdvice = ev.oracleAdvice;
     }
     const status = ctx.runIsLive(id) ? 'running' : runs.readRun(ctx.ws.runs, id)?.status || 'interrupted';
     // a limit that stopped it (#288): the dialog says the resumed run counts it from zero, or (#799,
@@ -518,9 +522,12 @@ module.exports = (ctx) => {
     const suggested = [paused?.step, spec.stoppedAt, stoppedAt, failedStep, before].find(allowed) || steps.find((s) => !s.blockedBy)?.id || null;
     const wt = spec.worktree;
     const offered = offeredInputs(wf);
+    // #729: re-checked against the steps the selector allows now (a step a gate blocks is no option)
+    const oracleAdvice = bannerAdvice && status !== 'running'
+      ? normalizeAdvice(bannerAdvice, { options: steps.filter((s) => allowed(s.id)), level: bannerAdvice.level }) : null;
     return {
       runId: id, workflow: wf.metadata?.name || spec.file, file: spec.file, status, active: status === 'running', mock: spec.mock,
-      steps, stoppedAt, failedStep, suggested, limit: status === 'running' ? null : limit, providerLimit: status !== 'running' && providerLimit,
+      steps, stoppedAt, failedStep, suggested, oracleAdvice, limit: status === 'running' ? null : limit, providerLimit: status !== 'running' && providerLimit,
       worktree: wt ? { dir: wt.dir, branch: wt.branch, exists: fs.existsSync(wt.dir) } : null,
       sessions: Object.keys(spec.sessions), handoffs: Object.keys(spec.handoffs),
       inputs: Object.fromEntries(offered.map((k) => [k, inputInEffect(spec, wf, k)])),

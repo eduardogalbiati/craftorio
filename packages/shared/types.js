@@ -145,6 +145,8 @@
  * @typedef {EventEnvelope & { type: 'approval.requested', approval_id: string, step_id: string, message: string, choices: object[] | null, feedback: object | null, brief: any, approve?: { label: string, help: string }, reject?: { label: string, help: string }, report?: string, work_dir?: string, run_app?: true, local_preview?: object, diff_base?: string, supervisor?: object, raw?: true, shape?: { what: string, recommend: { option: string, reason: string } | null, no_recommendation?: string, options: { id: string, label?: string, consequence: string }[], before?: string, details: string[], status: string }, save_to_issue?: { choice: string, issue: object } }} ApprovalRequestedEvent
  * @typedef {EventEnvelope & { type: 'approval.resolved', approval_id: string, step_id?: string, approved?: boolean, choice?: string, by: string, wait_ms?: number, withdrawn?: true, reason?: string, intent?: string, answered_by?: string, via?: string, device?: string, commit?: string, feedback?: string, attachments?: object[], confirmed_at_resume?: true, note?: string }} ApprovalResolvedEvent
  * @typedef {EventEnvelope & { type: 'oracle.gate_analysis', runId: string, approvalId: string, text: string, baseProof: { verdict: 'inconclusive on base' | 'green on base' | 'red on base', command?: string | null, output: string } | null, model: string, costUsd: number | null, durationMs: number, sessionId?: string, simulated?: boolean, tokens?: object }} OracleGateAnalysisEvent
+ * @typedef {{ state: 'thinking' | 'ready' | 'none' | 'failed', option?: string, reason: string, evidence: { kind: string, label: string, ref?: string }[], level: number | null, confidence: 'high' | 'medium' | 'low', at: string, dropped?: { option: string, why: string } }} OracleAdvice
+ * @typedef {EventEnvelope & { type: 'oracle.advice', approval_id?: string, key?: 'banner' | 'wait', step_id?: string, reason_key?: string, oracleAdvice: OracleAdvice, model?: string, costUsd?: number | null, durationMs?: number, sessionId?: string, simulated?: boolean }} OracleAdviceEvent
  * @typedef {EventEnvelope & { type: 'file.saved', step_id: string, path: string, agent?: string }} FileSavedEvent
  * @typedef {EventEnvelope & { type: 'decision.logged', agent: string, step_id: string, count: number, path: string }} DecisionLoggedEvent
  * @typedef {EventEnvelope & { type: 'screenshots.waiting', step_id: string, holder_pid: number | null, holder: string | null }} ScreenshotsWaitingEvent
@@ -178,7 +180,7 @@
  *   | StepFinishedEvent | StepTransitionEvent | StepGoalEvent | StepProbeEvent | StepWaitingEvent
  *   | ActionExecutedEvent | ReleaseShippedEvent | WorktreeMergedEvent | WorktreeHistoryCleanedEvent | WorktreeReadyEvent | WorktreeRebasedEvent | DepsReadyEvent
  *   | WorktreeRemovedEvent | WorktreeKeptEvent | WorktreeProcessesStoppedEvent | LimitExceededEvent
- *   | LimitsExpandedEvent | BudgetExceededEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | OracleGateAnalysisEvent
+ *   | LimitsExpandedEvent | BudgetExceededEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | OracleAdviceEvent | OracleGateAnalysisEvent
  *   | FileSavedEvent | DecisionLoggedEvent | ScreenshotsWaitingEvent | MemoryHoldEvent | ChildStartedEvent
  *   | ChildFinishedEvent | SessionOpenedEvent | SessionStatusEvent | SessionClosedEvent | SessionUpdatedEvent
  *   | MessageSentEvent | SessionStreamEvent | MessageReceivedEvent | AttemptStoppedEvent | ProcessKilledEvent
@@ -422,6 +424,7 @@
     'local_preview.stopped',
     'log',
     'memory.hold',
+    'oracle.advice',
     'oracle.gate_analysis',
     'process.killed',
     'release.shipped',
