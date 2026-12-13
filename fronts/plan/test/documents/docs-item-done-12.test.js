@@ -90,6 +90,22 @@ function loadDocsList() {
   return sandbox.DocsList;
 }
 
+test('#829 the Documents card shows progress during automatic application and offers editing at the owner gate', () => {
+  const list = loadDocsList();
+  const draft = {
+    item: 'csv', title: 'Export CSV', docs: [{ doc: 'intent', status: 'draft' }],
+    runId: 'run-csv', runDoc: 'intent',
+  };
+  const active = list.itemsHtml([{ ...draft, runStatus: 'running', runStep: 'automatic_apply' }], 'p1');
+  assert.match(active, /data-state="in-review"/);
+  assert.match(active, /data-action="view-progress"/);
+  assert.doesNotMatch(active, /data-action="edit"/);
+  const ready = list.itemsHtml([{ ...draft, runStatus: 'waiting', runStep: 'edit', gate: { step: 'edit', signoff: true } }], 'p1');
+  assert.match(ready, /data-state="draft-reviewed"/);
+  assert.match(ready, /data-action="edit"/);
+  assert.doesNotMatch(ready, /data-action="view-progress"/);
+});
+
 // the Items tab's HTML for the fixture folders
 function render(t) {
   const { listItems } = require('@craftorio/engine/fronts/plan/domains/docs');

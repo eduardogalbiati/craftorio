@@ -246,6 +246,7 @@ module.exports = (ctx) => [
         ? typeof answer === 'string' && gate.choices.some((c) => c.id === answer)
         : typeof answer === 'boolean';
       if (!offered) throw clientError(`Invalid answer for gate ${id}: ${gate.choices ? 'one of its choices' : 'true or false'}.`);
+      ctx.verifyDocumentApproval?.(run, gate, answer);
       return run.resolveApproval(id, answer, 'user', feedback, intent || null, Array.isArray(images) ? images : []);
     },
   },

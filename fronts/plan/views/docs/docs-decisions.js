@@ -106,7 +106,8 @@
     return { id: 'N' + numbered[1], question, extra: '', options: parts.map((text) => optionOf(text, false)) };
   }
 
-  // the decisions of the open-questions sections: the open ones and (#374) the recorded ones ({ id, section })
+  // #829 Match DocModel.decisionCount's explicit D labels anywhere, including Plan risks.
+  // Older numbered questions are only decisions in an Open questions section.
   /** @param {string | undefined | null} markdown @returns {{ open: Decision[], history: Array<Decision & { choice: string }>, decided: Array<{ id: string, section: string }> }} */
   function scan(markdown) {
     const rows = String(markdown || '').split('\n').map((r) => r.replace(/\r$/, ''));
@@ -117,7 +118,7 @@
     /** @type {Array<Decision & { choice: string }>} */
     const history = [];
     for (const s of sections().split(markdown || '')) {
-      if (!OPEN_SECTION.test(s.id)) continue;
+      const numbered = OPEN_SECTION.test(s.id);
       let fenced = false;
       /** @type {(Decision & { chosen?: string }) | null} */
       let cur = null;
@@ -136,7 +137,7 @@
         if (fence) fenced = !fenced;
         if (fence || fenced) continue;
         const d = questionRow(row);
-        if (d) {
+        if (d && (numbered || d.id.startsWith('D'))) {
           close();
           cur = { id: d.id, question: d.question, section: s.id, line: n, options: d.options };
           inAlts = false;
@@ -293,6 +294,7 @@
         <li class="docs-answer docs-decision-card" data-testid="docs-decision-card" data-docs-decision="${id}">${meta}
           <p id="${qid}" class="docs-decision-question"><span class="mono docs-decision-id">${id}</span> ${esc(d.question)}</p>
           <div class="docs-decision-options" role="group" aria-labelledby="${qid}">${d.options.map(option).join('')}
+            <button type="button" class="docs-decision-option" data-docs-decision="${id}" data-docs-option="unknown"${off}>${esc(t('docs.read_unknown'))}</button>
             <button type="button" class="docs-decision-option docs-decision-other" data-testid="docs-decision-other" data-docs-decision="${id}" data-docs-option="other" aria-expanded="${open}"${off}><span class="docs-decision-text">${t('docs.decision_other')}</span></button>${field}
           </div>
         </li>`; // i18n-ignore
@@ -428,6 +430,7 @@
       const opt = el('[data-docs-option]');
       const id = opt?.dataset?.docsDecision;
       if (!id) return false;
+      if (opt.dataset.docsOption === 'unknown') { give(o, { [id]: { other: t('docs.read_unknown') } }); return true; }
       if (opt.dataset.docsOption !== 'other') { give(o, { [id]: { option: Number(opt.dataset.docsOption) } }); return true; }
       if (!o.drafts?.[id]) o.drafts = { ...(o.drafts || {}), [id]: { other: '' } };
       ctx.changed();

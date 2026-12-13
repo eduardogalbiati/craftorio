@@ -38,12 +38,33 @@
       return source.some(question) && !source.some((s) => /^(areas-of-concern|points-of-attention|risks|pontos-de-atencao)$/.test(s.id));
     }
 
+    function decisionRows(o, list, source) {
+      // A Plan can carry product questions alongside risk mitigations. Keep the
+      // original section readable and give each mandatory answer its own row.
+      if (!o.original && !DocsPrimary.isAccepted(o) && !legacySpec(o)) {
+        const open = pending(o);
+        const grouped = o.doc === 'intent' && source.some(outcome) && open.every((d) => d.section === source.find(question)?.id);
+        if (open.length && !grouped) {
+          return list.flatMap((s) => {
+            const section = source[s.index];
+            const rows = open.filter((d) => d.section === section.id).map((d) => ({
+              ...s, id: s.id + '-' + d.id, decisionId: d.id, pending: true, title: t('docs.decision_to_decide', { id: d.id }),
+            }));
+            return rows.length && question(section) ? rows : [s, ...rows];
+          });
+        }
+      }
+      return null;
+    }
+
     function sectionsOf(o) {
       const list = DocsSections.split(ctx.shownMarkdown(o));
       if (list.length < 2 || !['intent', 'spec', 'plan'].includes(o.doc) || o.source || o.tab !== 'edit') return list;
       const source = DocsSections.split(o.data?.source?.markdown);
       if (source.length !== list.length) return list;
       if (emptyQuestions(list.at(-1)) && emptyQuestions(source.at(-1))) list.pop();
+      const rows = decisionRows(o, list, source);
+      if (rows) return rows;
       if (o.doc === 'spec' || o.doc === 'plan') {
         const last = list.at(-1);
         if (!last || legacySpec(o) || !question(source[last.index]) || o.original || DocsPrimary.isAccepted(o)) return list;
@@ -191,7 +212,7 @@
       docs.chat?.refresh?.();
     }
 
-    const answerFirst = (o) => t(o.doc === 'plan' ? 'docs.plan_answer_first' : o.doc === 'spec' ? 'docs.spec_answer_first' : 'docs.read_answer_first');
+    const answerFirst = DocsPrimary.answerFirst;
 
     function showPendingAnswer(o) {
       const q = sectionsOf(o).find((s) => s.pending);
@@ -201,6 +222,7 @@
       if ((o.pendingPick && !send.disabled) || send.getAttribute('aria-busy') === 'true') return send.focus({ preventScroll: true });
       const hint = $('#docs-answer-required');
       hint.textContent = answerFirst(o);
+      send.title = hint.textContent;
       hint.hidden = false;
       send.setAttribute('aria-describedby', hint.id);
       hint.scrollIntoView?.({ block: 'nearest' });
@@ -215,7 +237,7 @@
     async function confirmReading(o, only) {
       if (pending(o).length) return showPendingAnswer(o);
       const p = DocsPrimary.primaryAction(o, docs.items);
-      if (reviewing(o) || !approving(p) || p.disabled || !receipts(o).complete || o.confirming) return;
+      if (reviewing(o) || !approving(p) || p.disabled || o.confirming) return;
       const stage = ctx.stage(o.doc);
       const nextDoc = DocsPrimary.NEXT_DOC[o.doc];
       const planAction = t(o.nothingToFile ? 'docs.plan_sign' : 'docs.plan_sign_continue');
@@ -228,7 +250,7 @@
         if (!await confirmDialog(o.doc === 'plan' ? t('docs.plan_sign_question') : t('docs.read_confirm', { stage }), [body, p.status].filter(Boolean).join(' '), action, { tone: 'primary' })) return;
         if (docs.open !== o) return;
         const now = DocsPrimary.primaryAction(o, docs.items);
-        if (pending(o).length || gate !== o.gate || version !== o.data || !tracksReading(o) || !receipts(o).complete || now?.action !== p.action || now.disabled) {
+        if (pending(o).length || gate !== o.gate || version !== o.data || !tracksReading(o) || now?.action !== p.action || now.disabled) {
           ctx.editorError(t('docs.read_changed'));
           return;
         }
@@ -290,7 +312,8 @@
         return s.id;
       });
       const complete = list.length > 0 && o.reviewed.length === list.length;
-      if (restoring || !complete) o.finishedReading = complete;
+      if (restoring) o.finishedReading = complete;
+      if (list.some((s) => s.pending)) o.finishedReading = false;
       return { list, read, stamp, complete, at: sectionAt(o, list) };
     }
 
@@ -300,12 +323,12 @@
 
     // The draft can already be read between writing and the approval gate.
     function reviewing(o) {
-      if (!o.runId || o.gate) return false;
+      if (!DocsPrimary.MANUAL_REVIEW || !o.runId || o.gate) return false;
       const last = o.events?.findLast((e) => ['step.started', 'step.finished', 'step.failed', 'workflow.finished', 'approval.resolved'].includes(e.type));
       return last?.step_id === 'review' || (last?.step_id === 'draft' && last.type === 'step.finished' && !last.error);
     }
 
-    // Only these drafts require a receipt for every section before approval. Older
+    // Reading progress is optional and independent of signing. Older
     // templates keep their inline questions and their original approval rules.
     function tracksReading(o) {
       if (!o?.data?.source?.markdown || !['intent', 'spec', 'plan'].includes(o.doc)
@@ -313,7 +336,10 @@
       if (o.runId && !o.gate?.edit && !DocsPrimary.signoffGate(o.gate) && !reviewing(o)) return false;
       const sections = DocsSections.split(o.data.source.markdown);
       if (o.doc === 'plan' && (!sections.some((s) => s.id === 'order-of-work') || !sections.some((s) => s.id === 'proof'))) return false;
-      return !!sectionsOf(o).length;
+      const list = sectionsOf(o);
+      // Fall back to the inline question cards when a legacy layout or a
+      // mismatched translation prevents the guided reader from placing them.
+      return !!list.length && (!pending(o).length || list.some((s) => s.pending));
     }
 
     const planPage = (o, primary) => o.doc === 'plan' && !o.original && !o.interview
@@ -323,6 +349,7 @@
     const approving = (p) => ['accept', 'accept_without_run'].includes(p?.action);
 
     function reviewList(o) {
+      if (!DocsPrimary.MANUAL_REVIEW) return [];
       return (ctx.reviewEntries?.(o) || []).filter((e) => e.kind === 'note');
     }
 
@@ -614,8 +641,8 @@
       editor.classList.toggle('docs-compare-visible', !on || !!o.showChanges);
       if (reading && planPage(o, primary)) return showSignedPlan(o, primary, editor, finish);
       const state = active ? receipts(o) : null;
-      if (on && leaveEmptyReview(o, primary, state)) return;
-      const ready = on && !pending(o).length && state.complete && o.finishedReading && !o.showNotes;
+      if (DocsPrimary.MANUAL_REVIEW && on && leaveEmptyReview(o, primary, state)) return;
+      const ready = on && !pending(o).length && o.finishedReading && !o.showNotes;
       finish.hidden = !ready;
       editor.classList.toggle('docs-read-complete', !!ready);
       if (active && approving(primary)) {
@@ -660,14 +687,16 @@
       if (ready) slot.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
 
-    function drawFinish(o, primary, finish, count, approve, notes, r) {
+    function drawFinish(o, primary, finish, approve, notes, r) {
       const canApprove = approving(primary) && !primary.disabled && !reviewing(o);
       const needsReview = primary?.action === 'apply_recommended' && notes;
-      const message = reviewing(o) && primary?.action !== 'review_again' ? t('docs.review_locked') : canApprove ? [finalMessage(o), window.DocsReview.reviewCounts(0, r.optional)].filter(Boolean).join(' ')
+      const message = !DocsPrimary.MANUAL_REVIEW ? (canApprove ? finalMessage(o) : primary?.why || primary?.status || t('docs.primary_wait_request'))
+        : reviewing(o) && primary?.action !== 'review_again' ? t('docs.review_locked') : canApprove ? [finalMessage(o), window.DocsReview.reviewCounts(0, r.optional)].filter(Boolean).join(' ')
         : needsReview ? window.DocsReview.reviewCounts(r.majors.length, r.optional) + '. ' + t('docs.read_review_needed')
         : primary?.why || primary?.status || t('docs.read_review_wait');
       const proceed = canApprove ? approve : needsReview ? action('notes', esc(t('docs.read_review')), true) : '';
-      finish.innerHTML = face('done') + '<strong>✓ ' + esc(count) + '</strong><h2 tabindex="-1">' + esc(t('docs.read_done')) + '</h2><p>' // i18n-ignore
+      const title = canApprove ? t('docs.sign_ready') : t('docs.read_final');
+      finish.innerHTML = face(canApprove ? 'done' : 'thinking') + '<h2 tabindex="-1">' + esc(title) + '</h2><p>' // i18n-ignore
         + esc(message) + '</p>' + proceed // i18n-ignore
         + action('revisit', '← ' + esc(t('docs.read_again')));
     }
@@ -723,7 +752,7 @@
       const src = DocsSections.split(o.data?.source?.markdown || '');
       const adjusting = new Set(reviewList(o).filter((e) => e.state === 'pending').map((e) => e.place.id));
       const stage = ctx.stage(o.doc);
-      const count = t('docs.read_count', { n: o.reviewed.length, total: list.filter((s) => !s.decisionId).length });
+      const count = t('docs.read_count', { n: o.reviewed.length, total: list.filter((s) => !s.pending).length });
       const head = $('#docs-section-items .docs-kicker');
       if (head) head.innerHTML = '<b>' + esc(ctx.kicker(o)) + '</b><span>' + esc(count) + '</span>'; // i18n-ignore
       editor.querySelectorAll('.docs-section-item').forEach((item, i) => {
@@ -736,7 +765,7 @@
         markSection(item, list[i], done, adjusting.has(src[list[i].index]?.id), i, o);
       });
       const r = DocsPrimary.toResolve(o);
-      renderReviewStep(o, primary, state, editor);
+      if (DocsPrimary.MANUAL_REVIEW) renderReviewStep(o, primary, state, editor);
       const tools = $('#docs-reading-tools');
       const notes = !$('#docs-notes').classList.contains('hidden') || !$('#docs-verdict').classList.contains('hidden');
       editor.classList.toggle('docs-review-actions', primary?.action === 'apply_recommended');
@@ -749,7 +778,7 @@
       }
       const nav = $('#docs-section-nav');
       const approve = action('approve', esc(o.doc === 'plan' ? t('docs.plan_sign') : t('docs.read_approve', { stage })), true);
-      const enabled = open || complete;
+      const enabled = open || approving(primary);
       renderFinalLink(editor, enabled, ready);
       const next = readingNext(o, state, ready, enabled);
       nav.innerHTML = list[at].pending && !complete ? '' : next
@@ -757,7 +786,7 @@
         + '<p class="muted small">' + esc(t('docs.read_prompt')) + '</p>'; // i18n-ignore
       if (!ready) finish.innerHTML = '';
       if (ready) {
-        drawFinish(o, primary, finish, count, approve, notes, r);
+        drawFinish(o, primary, finish, approve, notes, r);
       }
     }
 
@@ -770,7 +799,7 @@
         return ctx.renderReview();
       }
       if (!tracksReading(o)) return;
-      const { list, at, read, stamp, complete } = receipts(o);
+      const { list, at, read, stamp } = receipts(o);
       if (id === 'writer') {
         if (list[at]?.pending) { o.selection = null; ctx.renderChip(); }
         o.showNotes = false;
@@ -779,13 +808,13 @@
         $('#docs-chat textarea')?.focus({ preventScroll: true });
         return;
       }
-      if (id === 'read-change' || id === 'notes' || id.startsWith('point-') || id.startsWith('version-') || id.startsWith('review-')) return reviewClick(o, id);
+      if (id === 'read-change' || id === 'notes' || id.startsWith('point-') || id.startsWith('version-') || id.startsWith('review-')) return DocsPrimary.MANUAL_REVIEW && reviewClick(o, id);
       if (id === 'compare') o.showChanges = !o.showChanges;
       if ((id === 'finish' || (id === 'mark' && list[at]?.pending)) && pending(o).length) {
         return showPendingAnswer(o);
       }
       if (id === 'revisit') { o.finishedReading = false; o.showNotes = false; }
-      if (id === 'finish' && complete) {
+      if (id === 'finish') {
         o.finishedReading = true;
         o.showNotes = false;
         setDrawer(false);

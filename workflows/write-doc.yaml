@@ -1,9 +1,9 @@
 # =============================================================================
 # Workflow: Write doc (#647, craftorio-docs intents/2026-10-31-write-doc/spec.md R5, R6, R10)
 # -----------------------------------------------------------------------------
-#   scope ──► evidence ──► (interview ⇄ interview_answers, an intent with the interview on) ──► draft ──► review ──► edit (you + the writer, with the notes) ──► accept (you) ──► merge, end
-#                                      ▲                   │ review again
-#                                      └───────────────────┘
+#   scope -> evidence -> optional interview -> draft -> automatic_review -> optional automatic_apply
+#          -> edit (you + the writer) -> accept (you) -> local merge
+#
 #
 # One run per stage document of a work item (docs/work/<item>/intent.md, spec.md or plan.md, and the
 # translation next to it when the project keeps one: #580 `docs.translation` of its manifest, or the item has one). The `document` input picks the stage; the writer loads the
@@ -20,15 +20,10 @@
 #              (the answers, the skipped questions becoming open decisions with the writer's recommendation).
 # 3. draft:    the writer writes the first draft (and its translation, in a project that keeps one), in the
 #              project's declared language (#580), else the [Language] line's.
-# 4. review:   #366 right after the draft (the owner's decision: the draft comes out already reviewed), the
-#              reviewer anchors its notes to the sections (`anchor`), scored on the skill's rubric.
-# 5. edit:     a human_edit gate, opened with the verdict and the notes. Each request of the Documents screen
-#              (a selection, its text and pasted images, a note's Apply) is a writer turn that answers with
-#              the replaced lines; the service swaps them in both files and makes one commit per request.
-#              #327 the chosen options of the open decisions (the option cards, "Record N decisions") are
-#              ONE request: its `decisions_prompt` lists every decision. Only the person ends it: Review
-#              again (the reviewer once more, back here) or the sign-off (Accept intent / Sign off spec /
-#              Accept plan on the Documents screen: the front matter, then the local merge).
+# 4. automatic_review: the reviewer identifies safe corrections. The writer applies them when
+#                      supported by the evidence. If the review or edit fails, the original stays.
+# 5. edit: a human_edit gate where the owner reads and edits with the writer. The owner records
+#          answers to the product decisions and signs the document off once they are answered.
 # 6. approval: kept for the runs started before #366 (their edit gate went to the review, then here).
 # #746 (the owner's decision, 2026-12-12): signing the Plan only saves it (merge, end), like an intent or a spec;
 #              its issues are a separate step of the Documents screen, a preview then "Create issues", one
@@ -67,7 +62,7 @@ kind: Workflow
 metadata:
   name: write-doc
   version: 0.2.0
-  description: A writer drafts a work item's intent, spec or plan and a reviewer notes its sections at once; you edit it with the writer and the notes, then sign it off.
+  description: A writer drafts a work item's intent, spec or plan, applies safe review corrections, and leaves the document for you to edit and sign off.
   tags: [writing, review, documents, sdlc]
   category: plan
 
@@ -505,10 +500,72 @@ steps:
         translation_text: { type: string }
         reply:            { type: string }
 
-  # #366 right after the draft (and again on the edit gate's Review again): the editor opens on the
-  # reviewed draft, the verdict and the notes pinned to the sections
-  # #566 a failed review never ends the run: the edit gate opens on the whole draft (output { error }),
-  # the screen offers Review again and, quietly, going on without a review (the gate's accept)
+    transitions:
+      - when: "inputs.item and (inputs.project_path or inputs.docs_repo)"
+        goto: automatic_review
+      - when: "true"
+        goto: review
+
+  # #829 A single internal review before the document opens. This produces only suggestions
+  # the writer can apply from evidence already in the project and the document.
+  - id: automatic_review
+    agent: reviewer
+    on_error: edit
+    supervise: false
+    prompt: |
+      Read the current {{ inputs.docs_folder or 'docs/work' }}/{{ inputs.item }}/{{ inputs.document }}.md
+      {% if inputs | doc_translation(worktree_dir) %}and its translation{% endif %} against the skill's rubric.
+      {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% if language %}The document is written in {{ language }}. Review it in this language.{% endif %}
+      Suggest only clearly safe fixes, such as a factual inconsistency with the confirmed evidence,
+      duplicated prose, or unclear wording that can be clarified without changing its meaning.
+      Anchor each fix to its section. Preserve product decisions, requirements, scope, approval
+      and any unresolved question and answer. Never create a question or suggest a default
+      answer. When the evidence is ambiguous, omit the suggestion. Return an empty fixes list
+      if there is nothing safe to change.
+    output_schema:
+      type: object
+      required: [fixes]
+      properties:
+        fixes:
+          type: array
+          items:
+            type: object
+            required: [anchor, text]
+            properties:
+              anchor: { type: string }
+              text: { type: string }
+    transitions:
+      - when: "(output.fixes or []) | length > 0"
+        goto: automatic_apply
+      - when: "true"
+        goto: edit
+
+  - id: automatic_apply
+    agent: writer
+    on_error: edit
+    supervise: false
+    prompt: |
+      Read the current {{ inputs.docs_folder or 'docs/work' }}/{{ inputs.item }}/{{ inputs.document }}.md
+      {% if inputs | doc_translation(worktree_dir) %}and its translation{% endif %}.
+      Apply only the following suggestions you can independently verify against the document and
+      existing evidence. Leave the original passage if any suggestion is uncertain.
+      {{ steps.automatic_review.output.fixes | to_json }}
+      Keep front matter, headings, requirements, decision blocks (including answers), and plan risks
+      intact. Do not add any new product decision, approval, question, or answer.
+      {% set language = (inputs.project_path or worktree_dir) | declared_language %}{% if language %}The document is written in {{ language }}. Keep this language in source_text.{% endif %}
+      Return the whole document in source_text and, when present, the whole matching translation
+      in translation_text. Return the original text if no suggestion qualifies.
+    output_schema:
+      type: object
+      required: [source_text]
+      properties:
+        source_text: { type: string }
+        translation_text: { type: string }
+    transitions:
+      - when: "true"
+        goto: edit
+
+  # The manual review remains available to older definitions and the prompt-only path.
   - id: review
     agent: reviewer
     on_error: edit
@@ -542,14 +599,12 @@ steps:
   # payload (file, anchor, lines, passage, context, version) and the person's text. The answer's
   # lines replace the selected section in the source and in its translation, one commit per request.
   # #366 the SDLC gate too: Accept intent / Sign off spec / Accept plan on the Documents screen change the
-  # front matter and commit (the service, docs:accept), then answer accept here; Review again runs the
-  # reviewer on the current text and comes back. The message reads in the interface language.
+  # front matter and commit (the service, docs:accept), then answer accept here.
   - id: edit
     type: human_edit
     agent: writer
-    # #566 a failed review leaves { error } as its output: no score, the message says the draft is whole
     message: |
-      {% if steps.review.output.score is not defined %}{% filter translated('engine.write_doc_edit_message_unreviewed', { document: inputs.document, item: inputs.item }) %}The review of the {{ inputs.document }} of `{{ inputs.item }}` did not finish. The draft is whole: review it again, or go on without a review and approve it.{% endfilter %}{% else %}{% filter translated('engine.write_doc_edit_message', { document: inputs.document, item: inputs.item, score: steps.review.output.score if steps.review.output else '', summary: steps.review.output.summary if steps.review.output else '' }) %}The reviewer scored the {{ inputs.document }} of `{{ inputs.item }}` {{ steps.review.output.score if steps.review.output else '' }}/10: {{ steps.review.output.summary if steps.review.output else '' }} Edit it with the writer (select a passage, ask for a change, apply a note, undo what you do not want), review it again after your changes, then sign it off.{% endfilter %}{% endif %}
+      {% filter translated('engine.write_doc_read_and_sign') %}Read the document, edit it with the writer if needed, and answer its required questions before signing off.{% endfilter %}
     # #327 "Record N decisions": the chosen option of each open decision, every one in this ONE request
     # (requestEdit's opts.decisions, rendered after the request's text)
     decisions_prompt: |
@@ -559,7 +614,8 @@ steps:
       {% endfor %}
       {% set language = (inputs.project_path or worktree_dir) | declared_language %}For each decision, replace its Recommended and Alternatives lines with one {% if language == 'Português (Brasil)' %}`**Escolhido:**`{% else %}`**Chosen:**`{% endif %} line holding
       the chosen option{% if inputs | doc_translation(worktree_dir) %} (`**Escolhido:**` in the translation){% endif %}, keep its label and question, and change
-      nothing else in the section.
+      nothing else in the section. Record "I don't know" or "Não sei" as a complete answer if chosen.
+      Do not ask the question again or replace that answer with a recommendation.
     # #580 translation_text only for a document with a translation
     output_schema:
       type: object
@@ -574,7 +630,6 @@ steps:
     choices:
       # #165: the label_key template picks the document's key (its base, engine.write_doc_approval_accept, is the intent's)
       - { id: accept, label: "{% if inputs.document == 'spec' %}Sign off spec{% elif inputs.document == 'plan' %}Accept plan{% else %}Accept intent{% endif %}", label_key: "engine.write_doc_approval_accept{{ '_spec' if inputs.document == 'spec' else ('_plan' if inputs.document == 'plan' else '') }}", help: "Changes the front matter and merges the run's branch into the local base branch.", help_key: engine.write_doc_edit_accept_help }
-      - { id: review_again, label: "Review again", label_key: docs.review_again, help: "The reviewer reads the current text and anchors new notes to the sections.", help_key: engine.write_doc_edit_review_again_help }
       - { id: stop, label: "Stop without accepting", label_key: engine.write_doc_approval_stop, help: "Ends the run; its commits stay on the run's branch, not merged.", help_key: engine.write_doc_approval_stop_help }
     transitions:
       # #746: an accepted plan only merges and ends (its issues are the Documents screen's separate step)

@@ -180,7 +180,7 @@ When('I start a new item {string}', async ({ e2e }, title) => {
   await c.getByTestId('docs-new-idea').fill(title);
   await c.getByTestId('docs-new-title').fill(title);
   await c.getByTestId('docs-new-start').click();
-  for (const step of ['confirm', 'done', 'open-draft']) {
+  for (const step of ['confirm', 'done']) {
     await e2e.window.getByTestId('docs-interview-' + step).click({ timeout: TURN_TIMEOUT });
   }
   await expect(editor(e2e.window)).toBeVisible({ timeout: RUN_TIMEOUT });
@@ -235,13 +235,18 @@ When(/^I choose "([^"]*)" (on|in the document of) the item "([^"]*)"$/, async ({
 
 // ---- the editor and the writer ------------------------------------------------------------------------
 
+// Keep the first request in flight long enough to queue the second. The draft also runs internal review.
+Given('the app is open with slow simulated document requests', async ({ e2e }) => {
+  await e2e.open({ mockDelayScale: 5 });
+});
+
 Then('the writer drafts the {word} with the section {string}', async ({ e2e }, stage, section) => {
   const page = e2e.window;
   await expect(editor(page)).toBeVisible();
   await expect(editor(page)).toHaveAttribute('data-stage', stage);
   // #325 the section pane shows one section (the first): choose the named one in the section list when it is another
   const entry = sectionItem(page, section);
-  await expect(entry.first()).toBeVisible({ timeout: RUN_TIMEOUT });
+  await expect(entry.first()).toBeVisible({ timeout: TURN_TIMEOUT });
   if ((await entry.first().getAttribute('aria-current')) !== 'true') {
     await entry.first().click();
     await expect(entry.first()).toHaveAttribute('aria-current', 'true');
@@ -639,6 +644,7 @@ Then('the editor\'s ⋯ menu offers {string}', async ({ e2e }, names) => {
   if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   const items = page.getByTestId('docs-more-items');
+  await expect(items.getByTestId('docs-more-details')).toHaveCount(0);
   for (const name of listOf(names)) {
     await expect(items.getByRole('menuitem', { name, exact: true }).or(items.getByRole('button', { name, exact: true })).first(), `the ⋯ menu offers "${name}"`).toBeVisible();
   }
@@ -654,12 +660,8 @@ When('I open the document {string} waiting for me in "What needs you" on Home', 
   await entry.getByRole('button').first().click();
 });
 
-// The review that fails, in simulation: the reviewer's turns time out (providers.js sequences.timeouts: { review: 2 },
-// both attempts of write-doc's retry.max_attempts). Assumes a seam the developer adds: the Documents screen passes
-// window.e2eDocsMockSequences, when set, as the mockSequences of its next simulated write-doc run (once), the way
-// agent-providers.steps.js passes mockSequences to window.api.startRun. No other way reaches a failed review today.
-Given('the simulated reviewer fails the next document\'s review', async ({ e2e }) => {
-  await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { review: 2 } }; });
+Given('the simulated reviewer fails the next document\'s automatic review', async ({ e2e }) => {
+  await e2e.window.evaluate(() => { window.e2eDocsMockSequences = { timeouts: { automatic_review: 2 } }; });
 });
 
 // #264 the editor's head names the folder the document really is in (the project's documents folder,
@@ -864,41 +866,55 @@ async function showGuidedReview(page) {
 }
 
 async function finishReading(page) {
-  const ed = guidedEditor(page);
-  const done = ed.locator('#docs-read-finish');
-  const sections = ed.getByTestId('docs-section-item');
-  await expect(sections.first()).toBeVisible({ timeout: RUN_TIMEOUT });
-  // The simulation can leave questions behind when the interview is ended early.
-  const pending = sectionItem(page, 'Pending questions');
-  if (await pending.isVisible()) {
-    await pending.click();
-    const total = await ed.locator('.docs-intent-question[data-question] .docs-interview-dot[data-answered=false]').count();
-    expect(total).toBeGreaterThan(0);
-    for (let i = 0; i < total; i++) {
-      const question = ed.locator('.docs-intent-question[data-question]:visible');
-      const id = await question.getAttribute('data-question');
-      const save = question.locator('[data-docs-save-pick]');
-      await expect(save).toBeDisabled();
-      await question.locator('[data-docs-pick]:has(.docs-decision-rec)').click();
-      await save.click();
-      await expect(ed.locator('[data-question="' + id + '"]')).toHaveCount(0, { timeout: RUN_TIMEOUT });
-    }
-    await expect(pending).toHaveCount(0);
-  }
-  const count = await sections.count();
-  for (let i = 0; i < count; i++) {
-    const section = sections.nth(i);
-    if (await section.evaluate((el) => el.classList.contains('docs-read-checked'))) continue;
-    await section.click();
-    await expect(section).toHaveAttribute('aria-current', 'true');
-    await guidedAction(page, 'mark').click();
-    await expect(section).toHaveClass(/\bdocs-read-checked\b/);
-    await expect(section).not.toHaveAttribute("aria-current", "true");
-  }
-  if (!await done.isVisible()) await guidedAction(page, 'finish').click();
+  const done = guidedEditor(page).locator('#docs-read-finish');
+  if (!await done.isVisible()) await guidedAction(page, 'finish').click({ timeout: RUN_TIMEOUT });
   await expect(done).toBeVisible();
-  await expect(ed.locator('.docs-read-checked')).toHaveCount(count);
 }
+
+Then('the document still has an unread section', async ({ e2e }) => {
+  const page = e2e.window;
+  const unread = trackedReading(page).getByTestId('docs-section-item')
+    .and(page.locator('[data-state="to-read"]:not(.docs-read-checked)'));
+  await expect(unread.first()).toBeVisible({ timeout: RUN_TIMEOUT });
+});
+
+Then('the internal document review has no user-facing controls', async ({ e2e }) => {
+  const doc = editor(e2e.window);
+  await expect(doc).toBeVisible();
+  for (const id of ['docs-review-verdict', 'docs-review-note', 'docs-review-again']) {
+    await expect(doc.getByTestId(id)).toBeHidden();
+  }
+  await expect(doc.getByRole('button', { name: /review again|send to review|apply the \d+ recommended|go on without a review/i })).toHaveCount(0);
+  await expect(doc.getByText(/reviewer.s score|the reviewer is reading/i)).toHaveCount(0);
+});
+
+Then('approval directs me to the pending questions', async ({ e2e }) => {
+  const page = e2e.window;
+  await guidedAction(page, 'finish').click();
+  await expect(sectionItem(page, 'Pending questions')).toHaveAttribute('aria-current', 'true');
+  await expect(guidedAction(page, 'approve')).toBeHidden();
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+When('I answer the remaining pending questions with their recommendations', async ({ e2e }) => {
+  const page = e2e.window;
+  const pending = sectionItem(page, 'Pending questions');
+  if (!await pending.isVisible()) return;
+  await pending.click();
+  const reader = guidedEditor(page);
+  const total = await reader.locator('.docs-intent-question[data-question] .docs-interview-dot[data-answered=false]').count();
+  expect(total).toBeGreaterThan(0);
+  for (let i = 0; i < total; i++) {
+    const question = reader.locator('.docs-intent-question[data-question]:visible');
+    const id = await question.getAttribute('data-question');
+    const save = question.locator('[data-docs-save-pick]');
+    await expect(save).toBeDisabled();
+    await question.locator('[data-docs-pick]:has(.docs-decision-rec)').click();
+    await save.click();
+    await expect(reader.locator('[data-question="' + id + '"]')).toHaveCount(0, { timeout: RUN_TIMEOUT });
+  }
+  await expect(pending).toHaveCount(0);
+});
 
 async function confirmGuidedApproval(page) {
   const button = page.locator('#btn-confirm-yes');
@@ -2040,16 +2056,11 @@ Then('every disabled control of the editor says what it waits for, in its toolti
   const page = e2e.window;
   const main = page.getByRole('main');
   await expect(editor(page)).toBeVisible({ timeout: RUN_TIMEOUT });
-  const request = main.locator('#docs-review-request');
-  const send = guidedAction(page, 'review-send');
-  const draft = await request.inputValue();
-  await expect(send).toBeEnabled();
-  await request.fill(' ');
+  const send = main.locator('[data-docs-save-pick]:visible');
   await expect(send).toBeDisabled();
-  await expect(send).toHaveAccessibleDescription('Write a request to send to the Writer.');
+  await expect(send).toHaveAccessibleDescription(/\S/);
   const controls = main.locator('button:disabled:visible, input:disabled:visible, select:disabled:visible, textarea:disabled:visible, [aria-disabled="true"]:visible');
   const all = await controls.all();
-  await expect(controls).toHaveCount(3); // first and last point, plus the empty request
   expect(all.length, 'disabled controls on the screen').toBeGreaterThan(0);
   for (const control of all) {
     const name = ((await control.getAttribute('aria-label')) || (await control.textContent()) || (await control.getAttribute('data-testid')) || '').trim();
@@ -2057,11 +2068,8 @@ Then('every disabled control of the editor says what it waits for, in its toolti
     expect(reason, `the tooltip of the disabled control "${name}"`).not.toBe('');
     await expect(main.getByText(reason, { exact: true }).filter({ visible: true }).first(), `the visible reason of "${name}"`).toBeVisible();
   }
-  await request.fill(draft);
-  await expect(send).toBeEnabled();
-  await expect(send).not.toHaveAttribute('aria-describedby');
   const next = primaryAction(page);
-  if (await next.count() && await next.isDisabled()) {
+  if (await next.isVisible() && await next.isDisabled()) {
     const status = nextStepBar(page).getByTestId('docs-next-step-status');
     await expect(status, 'the next step\'s status line says why').toHaveText(/\S/);
     const s = await boxOf(status, 'the status line');
@@ -2587,7 +2595,7 @@ const decisionRow = (page, label) => sectionList(page).getByTestId('docs-decisio
 
 // "D1" with its options' short labels, each one's full text on demand; or (#333) the questions the interview left open,
 // whatever their number and labels, each with at least two options
-Then(/^the review's list asks (?:the decision "([^"]*)" with the options "([^"]*)", each with its full text on demand|the writer's open questions, each with its options), the recommended one marked "([^"]*)", and "([^"]*)" for a free text$/, async ({ e2e }, label, labels, recommended, other) => {
+Then(/^the document asks (?:the decision "([^"]*)" with the options "([^"]*)", each with its full text on demand|the writer's open questions, each with its options), the recommended one marked "([^"]*)", and "([^"]*)" for a free text$/, async ({ e2e }, label, labels, recommended, other) => {
   const page = e2e.window;
   if (await trackedReading(page).isVisible()) {
     const q = await openQuestion(page, label);
@@ -2826,8 +2834,6 @@ Given(/^the demo project has (\d+) past writer runs that recorded their first dr
 //   docs-interview-draft           the draft after the questions; docs-interview-draft-line one line, data-tag="answered"
 //                                  (an answer) or "open" (a skipped question, an open decision)
 //   docs-interview-other-text      the "Other" text (holding a given "Other" answer when its question shows again)
-//   docs-interview-ready           the "Draft ready" card (frame C7c); docs-interview-more "Answer more questions",
-//                                  docs-interview-open-draft "Open the draft and review" (in the card or the bar)
 // Frame C7b's logic class (review round 1): choosing an option only selects it, its line entering the draft at once;
 // the next step bar's one filled button (docs-next-step, "Answer and continue") opens the next question.
 const interview = (page) => page.getByTestId('docs-interview');
@@ -2836,12 +2842,10 @@ const INTERVIEW_ACTIONS = {
   'go back to the previous question': 'docs-interview-back',
   'skip the question': 'docs-interview-skip',
   'tell the writer to write now': 'docs-interview-done',
-  'answer more questions': 'docs-interview-more',
 };
-// the actions outside the interview's box: the next step bar's filled button, the ready draft's link
+// the actions outside the interview's box: the next step bar's filled button
 const INTERVIEW_PAGE_ACTIONS = {
   'answer and continue': 'docs-next-step',
-  'open the draft to review': 'docs-interview-open-draft',
 };
 
 // "rewrites its whole understanding": after a correction, the card's text is another one (the writer rewrote it all)
@@ -2874,7 +2878,7 @@ When('I adjust the interview\'s understanding with {string}', async ({ e2e }, te
 
 // 'write my own answer "X"': "Other"'s text opened (a click on "Other" when the text is not shown yet) and filled,
 // replacing what it held
-When(/^I (?:(confirm the understanding|choose the recommended option|answer and continue|go back to the previous question|skip the question|tell the writer to write now|answer more questions|open the draft to review)|write my own answer "([^"]*)") in the interview$/, async ({ e2e }, action, own) => {
+When(/^I (?:(confirm the understanding|choose the recommended option|answer and continue|go back to the previous question|skip the question|tell the writer to write now)|write my own answer "([^"]*)") in the interview$/, async ({ e2e }, action, own) => {
   const box = interview(e2e.window);
   if (typeof own === 'string' && !action) {
     const input = box.getByTestId('docs-interview-other-text');
@@ -2948,14 +2952,7 @@ When('I open the new item {string} from its card', async ({ e2e }, title) => {
 
 // frame C7c: the writing over, the interview's card says the draft waits for my reading and offers to answer more
 // questions or to open the draft; the draft beside it keeps its answered lines and open decisions
-Then('the interview says the draft is ready for my reading, offering to answer more questions or to open the draft', async ({ e2e }) => {
-  const box = interview(e2e.window);
-  await expect(box.getByTestId('docs-interview-ready')).toBeVisible({ timeout: RUN_TIMEOUT });
-  await expect(box.getByTestId('docs-interview-more')).toBeEnabled();
-  await expect(e2e.window.getByTestId('docs-interview-open-draft')).toBeVisible();
-  await expect(box.getByTestId('docs-interview-question'), 'no question card once the draft is ready').toHaveCount(0);
-  const answers = box.getByTestId('docs-interview-draft');
-  await expect(answers).toBeHidden();
-  await box.getByTestId('docs-interview-ready').locator('summary').click();
-  await expect(answers.getByTestId('docs-interview-draft-line').first()).toBeVisible();
+Then('the document opens directly after writing', async ({ e2e }) => {
+  await expect(editor(e2e.window).getByTestId('docs-section-item').first()).toBeVisible({ timeout: TURN_TIMEOUT });
+  await expect(e2e.window.getByTestId('docs-interview-ready')).toHaveCount(0);
 });

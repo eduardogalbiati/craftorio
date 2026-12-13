@@ -9,9 +9,7 @@ Plan & Design. One run per stage document of a work item (`docs/work/<item>/inte
 or `plan.md`, with its pt-BR translation next to it), started from the **New item** composer at
 the top of the **Documents** screen (#319): the idea, a suggested title with its dated folder, where
 to start (Intent, Spec or Plan), a reference screen and several writers (AI Arena), with the time and
-cost estimate. While the writer works the composer shows the run's four steps and Stop; when the draft
-is ready, **Open and review**. The writer drafts the document, you edit it with the writer by
-selection, a reviewer anchors notes to its sections and you sign it off.
+cost estimate. While the writer works the composer shows the run's four steps and Stop; when the document is ready, you can read it, select a passage to ask for a change, answer outstanding product questions and sign off.
 
 Where the documents live (#259): by default in the project's own repository, `docs/work/`. A project's
 Settings › **Documents live in** can name another project instead, a documents repository such as
@@ -36,8 +34,9 @@ what to do (create it on the platform, add it to the workspace, pick it in Setti
 | evidence | the screenshot command | Captures those screens (never blocks) |
 | compete | up to 5 writers **in parallel** (`writers` 2-5 only) | **Arena mode** ("Several writers", #648): each writer drafts the document on its own; at least one must answer |
 | draft | writer | Writes the first draft and its translation (`document.md` in the run folder); in Arena mode it merges the best of the drafts into one |
-| review | reviewer | Runs right after the draft (#366): notes anchored to the sections, scored on the document skill's rubric |
-| edit | you + the writer | You read the draft with the score and the notes; each request of the Documents screen (a selection, its text, pasted images) is a writer turn, one commit per request. **Review again** runs the reviewer on the changed text; **Accept intent** / **Sign off spec** / **Accept plan** ends it |
+| automatic_review | reviewer | Checks the draft for corrections supported by the available evidence. Uncertain suggestions are omitted. |
+| automatic_apply | writer | Applies verified changes before the document opens, preserving decisions and their answers. This step is skipped when there are no suggestions. |
+| edit | you + the writer | Ask for changes to a selection or section without restarting review. Answer required questions, then sign off. **I don't know** is a valid answer. |
 
 From the Plan to the Roadmap (#746): signing the Plan only saves it. The run merges and records the
 plan and ends; it never creates issues, also when it is resumed. The steps after it are the Documents

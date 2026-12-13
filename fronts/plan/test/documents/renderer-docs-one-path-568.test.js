@@ -539,8 +539,9 @@ async function back(app) {
 }
 const openRun = async (app) => { await app.run(`DocsActions.openDoc('${ITEM}', 'intent', { runId: 'r1' })`); await app.settle(30); };
 
-for (const [notes, label] of [[[], 'Approve the intention and write the spec'], [NOTES, 'Apply the 2 recommended']]) {
-  test(`#568 leaving the editor and coming back lands on the same main button ("${label}")`, async () => {
+for (const notes of [[], NOTES]) {
+  test(`#829 leaving the editor and coming back preserves sign-off with ${notes.length ? 'legacy notes' : 'no notes'}`, async () => {
+    const label = 'Approve the intention and write the spec';
     const app = await editorApp({ api: atGate(notes) });
     await openRun(app);
     const before = mainButtons(app);

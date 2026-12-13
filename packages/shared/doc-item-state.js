@@ -87,17 +87,17 @@
     const doc = it.runDoc;
     if (it.runStatus === 'stopped') return result('stopped', track(it, at, stage('waiting', 'stopped')), 'stopped', ['resume', 'archive']);
     if (it.runStatus === 'running') {
-      if (it.runStep === 'review') return result('in-review', track(it, at, stage('running', 'in_review')), 'running', ['view-draft']);
+      if (['review', 'automatic_review', 'automatic_apply'].includes(it.runStep)) return result('in-review', track(it, at, stage('running', 'in_review')), 'running', ['view-progress']);
       return result(`${doc}-writing`, track(it, at, stage('running', 'writing')), 'running', ['view-progress']);
     }
     if (it.runStatus !== 'waiting') return undefined;
     const gate = it.gate?.step || it.runStep;
     if (gate === 'interview_answers') return result('interview', track(it, at, stage('waiting', 'interview')), 'you', ['open-intent']);
     if (gate === 'edit') {
-      // #366 the edit gate opens after the review: the person edits with the notes, then signs off inside the
+      // #366 the edit gate opens after the review: the person reads and edits, then signs off inside the
       // document; #369 the card only opens it
       if (it.gate?.signoff) return result('draft-reviewed', track(it, at, stage('waiting', 'draft_reviewed')), 'you', ['edit', ...(doc === 'spec' && it.mockups > 0 ? ['view-mockup'] : [])]);
-      if (it.review) return result('sent-back', track(it, at, stage('waiting', 'sent_back')), 'you', ['open-notes']);
+      if (it.review) return result('sent-back', track(it, at, stage('waiting', 'sent_back')), 'you', ['edit']);
       // #369 the card opens the draft; Send for review runs inside the document
       return result('draft-ready', track(it, at, stage('waiting', 'draft_ready')), 'you', ['edit']);
     }

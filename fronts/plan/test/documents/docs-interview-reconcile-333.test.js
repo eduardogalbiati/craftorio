@@ -34,10 +34,10 @@ const tick = () => new Promise((r) => setImmediate(r));
 const doc = (extra = {}) => ({ runId: 'r1', item: 'i1', doc: 'intent', data: { source: { markdown: '# x\n' } }, events: [], messages: [], problems: [], gate: null, ...extra });
 
 // the interview asked, then the document opened again (another object, as docs.js's openDoc builds) after `left`
-async function reopened(api, left) {
+async function reopened(api, left, reload = async () => {}) {
   const m = page(api);
   const docs = { open: null, projectId: 'p' };
-  const c = m.controller({ docs, renderGate() {}, error() {}, reload: async () => {} });
+  const c = m.controller({ docs, renderGate() {}, error() {}, reload });
   const first = doc();
   docs.open = first;
   c.event(first, { type: 'step.finished', step_id: 'interview', output: { understanding: 'U1', questions: QUESTIONS } });
@@ -48,18 +48,23 @@ async function reopened(api, left) {
   return { m, c, again };
 }
 
-test('#333 reopened after the draft finished while left: the ready card, not "Writing the draft"', async () => {
+test('#333 the completed interview defers to the document when reopened after drafting', async () => {
   const events = [
     { type: 'approval.requested', step_id: 'interview_answers', approval_id: 'a1' },
     { type: 'approval.resolved', approval_id: 'a1' },
     { type: 'step.started', step_id: 'draft', ts: '2026-12-07T10:00:00.000Z' },
     { type: 'step.finished', step_id: 'draft', ts: '2026-12-07T10:01:48.000Z' },
   ];
-  const { c, again } = await reopened({ runEvents: async () => events }, (iv, m) => { iv.s = m.finish(m.confirm(iv.s)); });
+  let reloads = 0;
+  const { c, again } = await reopened(
+    { runEvents: async () => events },
+    (iv, m) => { iv.s = m.finish(m.confirm(iv.s)); },
+    async () => { reloads++; },
+  );
   c.render(again);
   await tick();
-  assert.equal(again.interview.s.phase, 'ready');
-  assert.equal(again.interview.ui.tookMs, 108000);
+  assert.equal(again.interview, null);
+  assert.equal(reloads, 1);
 });
 
 test('#333 reopened while the draft is still being written: the writing card stays', async () => {
@@ -324,7 +329,7 @@ test('#333 ready card in pt-BR, one answer and one open question: both counts si
 
 test('#333 ready card in pt-BR, every question answered: the plural answers and no open part', () => {
   const html = readyCard('pt-BR', ['a', 'b']);
-  assert.match(html, /2 respostas suas já estão no texto\. Daqui em diante/);
+  assert.match(html, /2 respostas suas já estão no texto\. Você pode ler cada seção e pedir mudanças/);
   assert.doesNotMatch(html, /decis(ão|ões) em aberto/);
 });
 

@@ -126,6 +126,7 @@ async function reviewed({ notes = NOTES, score = 5.5, markdown = INTENT, lang = 
       ...api,
     },
   });
+  app.sandbox.DocsPrimary.MANUAL_REVIEW = true; // Exercise the dormant review controls.
   await app.boot();
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
   app.run("showView('docs')");

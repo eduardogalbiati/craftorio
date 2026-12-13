@@ -19,7 +19,7 @@ const { root, until } = require('../engine-helpers');
 
 const FILE = path.join(root, 'workflows', 'write-doc.yaml');
 const MANIFEST = 'version: 1\nlanguage: pt-BR\nworkflows:\n  - name: feature\n    category: feature\n';
-const STEPS = ['scope', 'draft', 'review', 'edit'];
+const STEPS = ['scope', 'draft', 'automatic_review', 'automatic_apply', 'edit'];
 const ENGLISH_DOCS = ['documents in English', 'documents (their source file) in English', 'string values included'];
 // the document named in Português (Brasil): the [Language] line's documents, or the draft's / review's own words
 const PORTUGUESE_DOC = /\bdocuments?\b[^.;\n]*\bin Português \(Brasil\)|\bwritten in Português \(Brasil\)/;
@@ -80,7 +80,7 @@ for (const ui of ['en', 'pt-BR']) {
       const prompts = await promptsOf(t, { ui, docsRepo });
       const missing = STEPS.filter((id) => !PORTUGUESE_DOC.test(prompts[id] || ''));
       assert.deepEqual(missing, [], missing.map((id) => `${id}: ${(prompts[id] || '').split('\n').find((l) => l.startsWith('[Language]')) || ''}`).join('\n'));
-      assert.match(prompts.review, /written in Português \(Brasil\)/, 'the reviewer is told the document\'s language');
+      assert.match(prompts.automatic_review, /written in Português \(Brasil\)/, 'the reviewer is told the document\'s language');
     });
   }
 }

@@ -154,7 +154,7 @@
     const $ = (/** @type {string} */ s) => document.querySelector(s);
     // what the waiting requests wait for, in words
     /** @param {any} o */
-    const whyOf = (o) => ctx.readOnly?.(o) || t(ctx.moment(o)?.id === 'reviewing' ? 'docs.queue_wait_review' : 'docs.queue_wait'); // #332
+    const whyOf = (o) => ctx.readOnly?.(o) || t(g.DocsPrimary?.MANUAL_REVIEW && ctx.moment(o)?.id === 'reviewing' ? 'docs.queue_wait_review' : 'docs.queue_wait'); // #332
     function render() {
       const o = ctx.docs.open;
       if (!o) return;

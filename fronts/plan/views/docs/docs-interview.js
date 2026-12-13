@@ -277,9 +277,9 @@
   /** @param {State | null} s @param {any} [ui] @param {string} [clock] */
   function writingHtml(s, ui = {}, clock = '') {
     const staged = ui.doc === 'spec' || ui.doc === 'plan';
-    const title = ui.title || (staged ? 'docs.' + ui.doc + '_writing' : ui.sending ? 'docs.intent_updating' : ui.waiting ? 'docs.intent_wait_review' : 'docs.intent_writing');
-    const detail = staged ? t(ui.detail || 'docs.' + ui.doc + '_writing_detail') : ui.waiting ? t('docs.interview_more_wait') : s ? countsText(s, false) : t('docs.intent_writing_detail');
-    return `<div class="docs-intent-wait docs-interview-writing" role="status">
+    const title = ui.preparing ? 'docs.preparing_document' : ui.title || (staged ? 'docs.' + ui.doc + '_writing' : ui.sending ? 'docs.intent_updating' : ui.waiting ? 'docs.intent_wait_review' : 'docs.intent_writing');
+    const detail = ui.preparing ? t('docs.preparing_document_hint') : staged ? t(ui.detail || 'docs.' + ui.doc + '_writing_detail') : ui.waiting ? t('docs.interview_more_wait') : s ? countsText(s, false) : t('docs.intent_writing_detail');
+    return `<div class="docs-intent-wait docs-interview-writing" role="status"${ui.preparing ? ' data-preparing="true"' : ''}>
       ${writerFace('thinking')}
       <h2>${esc(t(title))}</h2>
       <p>${esc(detail)}</p>
@@ -631,6 +631,7 @@
       if (answered === -1 || done < answered) return;
       const out = events[done].output || {};
       if (phase === 'rewriting') iv.s = rewritten(iv.s, out.understanding, out.questions);
+      else if (!g.DocsPrimary?.MANUAL_REVIEW) { drop(o); await ctx.reload?.(); return; }
       else { iv.s = ready(iv.s); iv.ui.tookMs = took(events, events[done]); }
       render(o);
     }
@@ -678,7 +679,7 @@
       if (ev.type === 'approval.requested' && ev.step_id === 'edit' && iv.more) sendMore(o, ev);
       if (ev.type === 'step.started' && ['draft', 'compete'].includes(ev.step_id) && iv.s) { if (iv.s.phase !== 'writing') iv.s = finish(iv.s); render(o); }
       if (ev.type === 'step.finished' && ev.step_id === 'draft') {
-        if (!iv.s) { drop(o); return false; }
+        if (!iv.s || !g.DocsPrimary?.MANUAL_REVIEW) { drop(o); return false; }
         iv.s = ready(iv.s);
         iv.ui.tookMs = took(o.events, ev);
         render(o);

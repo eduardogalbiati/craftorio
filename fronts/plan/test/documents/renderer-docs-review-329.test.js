@@ -113,6 +113,7 @@ async function editorApp({ lang = 'en', api = {} } = {}) {
       ...api,
     },
   });
+  app.sandbox.DocsPrimary.MANUAL_REVIEW = true; // Exercise the dormant review controls.
   await app.boot();
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
   app.run("showView('docs')");

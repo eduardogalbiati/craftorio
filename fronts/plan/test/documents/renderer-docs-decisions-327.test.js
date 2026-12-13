@@ -12,7 +12,7 @@
 //   the writer starts first, and an answer whose writer does not come is a question again;
 // - the section list has one `docs-decision-row` per question ("D1 · to decide") and the collapsed
 //   `docs-decisions-decided` group ("Decided · N");
-// - "Apply the N recommended" answers every question with its recommended option, in one turn.
+// - sign-off waits while any product question remains, and "I don’t know" is an explicit answer.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp, text } = require('@craftorio/ui-kit/test/renderer-app-harness');
@@ -140,12 +140,6 @@ const nextStep = (app) => {
   };
 };
 const liveText = (app, id) => String(app.el(`#${id}`).textContent || '').trim() || text(fragment(editorHtml(app), `data-testid="${id}"`));
-const remaining = (app) => {
-  const bar = fragment(editorHtml(app), 'data-testid="docs-next-step-bar"');
-  return text(fragment(bar, 'data-testid="docs-changes-remaining"')) || String(app.el('#docs-changes-remaining').textContent || '').trim();
-};
-const count = (s) => (s === '' ? 0 : Number((/\d+/.exec(s) || ['NaN'])[0]));
-
 // ---- driving the page -----------------------------------------------------------------------------------
 let clicks = 0;
 // a click on the drawn element `html`: a fresh element carrying every data-* attribute it has
@@ -164,8 +158,6 @@ async function chooseSection(app, id) {
   await app.click(`#t-section-${clicks}`, { dataset: { docsSection: id, testid: 'docs-section-item' }, attrs: { 'data-docs-section': id, 'data-testid': 'docs-section-item' }, within: ['#docs-section-list', '#docs-editor'] });
   await app.settle(10);
 }
-// #567 the main button: every question answered with its recommended option
-const acceptAll = (app) => pressHtml(app, nextStep(app).html, PANE);
 // D1 answered with its recommended option (its first)
 const acceptD1 = (app) => pressHtml(app, option(app, 'D1', 0), PANE);
 
@@ -234,13 +226,13 @@ test('#567 every open decision is a question of the list, with its options, the 
   assert.equal(leftText(app), '2 of 2 left');
 });
 
-test('#567 in pt-BR: "Recomendado", "Outro", "Faltam 2 de 2", and the main button "Aplicar as 2 recomendadas"', async () => {
+test('#567 in pt-BR: "Recomendado", "Outro", "Faltam 2 de 2", and sign-off is unavailable until both questions are answered', async () => {
   const app = await withDecisions({ lang: 'pt-BR' });
   assert.equal(text(option(app, 'D1', 0)).includes('Recomendado'), true, text(option(app, 'D1', 0)));
   assert.deepEqual(byTestid(app, 'docs-decision-other').map((h) => text(h)), ['Outro', 'Outro']);
   assert.equal(leftText(app), 'Faltam 2 de 2');
-  assert.deepEqual([nextStep(app).text, nextStep(app).disabled], ['Aplicar as 2 recomendadas', false]);
-  assert.equal(liveText(app, 'docs-next-step-status'), 'Faltam 2');
+  assert.deepEqual([nextStep(app).text, nextStep(app).disabled], ['Aprovar a spec e escrever o plano', true]);
+  assert.match(nextStep(app).title, /2 decisões ainda sem resposta/);
 });
 
 test('#567 "Other" opens its text: the Answer is off while it is blank, then sends what was typed', async () => {
@@ -285,17 +277,21 @@ test('#374 the "Decided · N" group counts the recorded decisions (en)', async (
 // ---- an answer ----------------------------------------------------------------------------------------------
 test('#567 an option\'s click is the answer: one writer turn with that decision only, the rest still asked', async () => {
   const app = await withDecisions();
-  assert.deepEqual([nextStep(app).text, nextStep(app).disabled, nextStep(app).primary], ['Apply the 2 recommended', false, true]);
+  assert.deepEqual([nextStep(app).text, nextStep(app).disabled, nextStep(app).primary], ['Approve the spec and write the plan', true, true]);
   await acceptD1(app);
   assert.deepEqual(sentIds(app), [['D1']]);
-  assert.equal(app.callsTo('applyDocRequest').length, 1);
+  const commits = app.callsTo('applyDocRequest');
+  assert.equal(commits.length, 1);
+  assert.match(commits[0][4], /^Record the chosen option for /);
+  assert.equal(commits[0][6]?.lines?.start, 9);
+  assert.equal(commits[0][6]?.text, WRITER_TURN.output.translation_text);
   assert.deepEqual(cards(app).map((c) => c.id), ['D2']);
   assert.deepEqual(rows(app).map((r) => r.id), ['D2']);
   assert.equal(text(decided(app)).includes('Decided · 1'), true, text(decided(app)) || 'no decided group');
   assert.equal(answered(app).length, 1);
   assert.equal(answered(app)[0].includes('Answered') && answered(app)[0].includes('D1'), true, answered(app)[0]);
   assert.equal(leftText(app), '1 of 2 left');
-  assert.deepEqual([nextStep(app).text, liveText(app, 'docs-next-step-status')], ['Apply the 1 recommended', '1 left']);
+  assert.deepEqual([nextStep(app).text, nextStep(app).disabled], ['Approve the spec and write the plan', true]);
 });
 
 for (const tab of ['preview', 'diff']) {
@@ -351,24 +347,25 @@ test('#567 Undo of an answered question takes its change back', async () => {
   assert.equal(answered(app).length, 0);
 });
 
-// ---- the main button ---------------------------------------------------------------------------------------
-test('#327 "Apply the 2 recommended" sends every answer in ONE writer turn and ONE commit, a chosen option that enters reviewed', async () => {
+test('#829 a Spec decision accepts "I don’t know" explicitly and records it through the writer', async () => {
   const app = await withDecisions();
-  await acceptAll(app);
+  const unknown = fragment(editorHtml(app), 'data-docs-decision="D1" data-docs-option="unknown"');
+  assert.match(text(unknown), /I don't know/);
+  await pressHtml(app, unknown, PANE);
   const turns = app.callsTo('requestEdit');
-  assert.equal(turns.length, 1, `writer turns: ${turns.length}`);
-  assert.deepEqual([turns[0][0], turns[0][1]], ['r1', 'a3']);
-  const sent = JSON.stringify(Array.from(turns[0]));
-  assert.deepEqual(['D1', 'yes', 'D2', 'a button on the list'].filter((w) => !sent.includes(w)), [], sent);
-  const commits = app.callsTo('applyDocRequest');
-  assert.equal(commits.length, 1, `commits: ${commits.length}`);
-  assert.equal(String(commits[0][4]).startsWith('Record the chosen option for '), true, String(commits[0][4]));
-  // the translation's lines replaced: from D1 to the end of "Decisões em aberto" (lines 9-15 of SPEC_PT, its
-  // trailing blank line 16 allowed), not only D1's block
-  const tr = commits[0][6];
-  assert.deepEqual([tr?.lines?.start, tr?.lines?.end >= 15 && tr?.lines?.end <= 16], [9, true], JSON.stringify(tr?.lines ?? null));
-  assert.equal(String(tr?.text ?? ''), WRITER_TURN.output.translation_text);
-  assert.equal(count(remaining(app)), 0, `remaining "${remaining(app)}"`);
+  assert.equal(turns.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(turns[0][4])).map((d) => [d.id, d.choice, d.other]), [['D1', "I don't know", true]]);
+  assert.equal(app.callsTo('applyDocRequest').length, 1);
+  assert.deepEqual(cards(app).map((c) => c.id), ['D2']);
+  assert.equal(nextStep(app).disabled, true);
+});
+test('#829 signing cannot apply all the recommended options implicitly', async () => {
+  const app = await withDecisions();
+  const step = nextStep(app);
+  assert.equal(step.disabled, true);
+  assert.equal(step.text, 'Approve the spec and write the plan');
+  assert.equal(app.callsTo('requestEdit').length, 0);
+  assert.equal(app.callsTo('acceptDoc').length, 0);
 });
 
 // ---- a document no run is writing --------------------------------------------------------------------------
@@ -388,12 +385,12 @@ const NO_WRITER = [
 for (const [what, api, event] of NO_WRITER) {
   test(`#327 with no run, a writer that ${what} leaves the questions to answer again, not "The writer is working"`, async () => {
     const app = await withDecisions({ run: false, api });
-    await acceptAll(app);
+    await acceptD1(app);
     if (event) await app.run(`DocsActions.follow('r9', ${JSON.stringify([event])})`);
     await app.settle(20);
     assert.deepEqual([app.callsTo('startRun').length, app.callsTo('requestEdit').length], [1, 0]);
     assert.deepEqual(cards(app).map((c) => c.id), ['D1', 'D2']);
-    assert.deepEqual([nextStep(app).text, nextStep(app).disabled], ['Apply the 2 recommended', false]);
+    assert.deepEqual([nextStep(app).text, nextStep(app).disabled], ['Approve the spec and write the plan', true]);
     assert.equal(liveText(app, 'docs-next-step-status').includes('The writer is working'), false, liveText(app, 'docs-next-step-status'));
   });
 }

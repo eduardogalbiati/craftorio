@@ -34,6 +34,7 @@ async function editor({ notes = [STAGE, DESIGN, SMALL], api = {}, documents, eve
       ...api,
     },
   });
+  app.sandbox.DocsPrimary.MANUAL_REVIEW = true; // Exercise the dormant review controls.
   await app.boot();
   app.run("showView('docs')");
   await app.settle(10);

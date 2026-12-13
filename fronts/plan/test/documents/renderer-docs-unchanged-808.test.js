@@ -4,7 +4,7 @@
 // texto: <reply>") and its two answers (Enviar de novo / Deixar como está); never "Aplicada", "Revisão concluída" nor
 // the "already covered" toast. A note that names another section ("Mover P1 para Riscos") asks for the whole sections
 // from its own to the named one, and a change in which the named section did not change leaves it open; the move done is
-// "Aplicada" with its commit, as any other. The plan-writing skill and the write-doc prompts give the plan's open
+// "Aplicada" with its commit, as any other. The plan-writing skill gives the plan's open
 // decisions one place its required structure accepts (Risks), and the rubric's structure check (DocModel.lintDoc) passes.
 // The real page in the renderer harness (packages/ui-kit/test/renderer-app-harness.js) with a fake window.api.
 const test = require('node:test');
@@ -59,6 +59,7 @@ async function editor(api, { doc = 'spec', file = SPEC, md = MD } = {}) {
       ...api,
     },
   });
+  app.sandbox.DocsPrimary.MANUAL_REVIEW = true; // Exercise the dormant review controls.
   await app.boot();
   app.sandbox.I18n.setLanguage('pt-BR');
   app.run("showView('docs')");
@@ -151,13 +152,8 @@ test('#808 one rule for a plan\'s open decisions: the skill\'s structure keeps t
   assert.equal(/## Open questions/.test(plan), false);
   const lint = DocModel.lintDoc({ kind: 'plan', markdown: plan, translated: false });
   assert.deepEqual(lint.problems, [], 'a plan drafted with an open decision fails the structure check');
-  // the writer's and the reviewer's prompts say the same for a plan
-  const yaml = fs.readFileSync(path.join(ROOT, 'workflows', 'write-doc.yaml'), 'utf8');
-  const agent = (name) => new RegExp(`\\n  ${name}:\\n([^]*?)\\n  [a-z_0-9]+:\\n`).exec(yaml)?.[1] || '';
-  for (const name of ['writer', 'reviewer']) {
-    assert.match(agent(name), /\{% if inputs\.document == 'plan' %\}[^{]*open decisions[^{]*inside (its )?Risks/, `the ${name}'s prompt does not keep a plan's open decisions in Risks`);
-  }
-  assert.equal(/to Open questions as a decision/.test(yaml), false, 'the draft still sends a plan\'s decisions to Open questions');
+  const { parse } = require(path.join(ROOT, 'fronts/plan/views/docs/docs-decisions.js'));
+  assert.ok(parse(plan).some((decision) => decision.id === 'D1' && decision.section === 'risks'), 'the reader does not surface the Plan’s open decision');
 });
 
 test('#808 DocsSections.span covers whole sections from the first to the last id named, in either order', () => {

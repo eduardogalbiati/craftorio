@@ -1,59 +1,18 @@
 /* global api */
-// Documents screen (#647, Plan & Design › Documents, craftorio-docs intents/2026-10-31-write-doc/spec.md R1, R8-R13): the work
-// items of the header's project, read from its repository's docs/work/ (the docs: channels,
-// packages/engine/fronts/plan/channels/docs.js), each with its stage and its documents' status (and the
-// write-doc runs in progress, reopened with their gate). New item starts the write-doc workflow
-// (workflows/write-doc.yaml), whose worktree the service writes: the skeleton, the writer's draft,
-// each request (the docs: channels take the runId); an accepted intent offers Write the spec. The editor draws the document
-// in a sandboxed iframe without scripts (each block tagged with its source lines, data-src); a
-// selection on the page becomes the chip above the writer's chat (AgentChat, agent-chat.js, pasted
-// images too), and each request is a writer turn of the run's human_edit gate (run:request-edit)
-// whose answer the service swaps into the source and its translation, one commit per request
-// (docs:apply-request). The changes by request list those commits with their unreviewed queue (Mark
-// reviewed, Undo this change); #366 the edit gate opens after the review (verdict "before your changes" once the text changed, Review again beside the sign-off), whose Accept intent / Sign off spec commits the front matter (docs:accept) before it answers the gate.
-// The Plan's last page owns its preview, creation progress and result. A Discovery card's Write a document (#649) and a Backlog issue's Enrich (#648) start their writer here too (writeDocForCard).
-// #182 a new item (New item, writeDocForCard) is docs/work/<today>-<name>/ (DocModel.datedItem); docs-sort orders the list.
-// #671 the screens follow the spec's mockups (craftorio-docs intents/2026-10-31-write-doc/images/): the list rows show their
-// SDLC stage chain (#319: one centred column, the New item composer on top, docs-new-item.js (DocsNewItem), and the
-// items as cards with their five-stage track, state badge, actions (docs-card-actions.js) and filters, DocModel.itemState); the
-// editor has the item's four steps, the contents with each requirement, the toolbar (Edit / Diff /
-// Preview, Versions; #332 no EN / PT switch: the document shows in Settings' documents language, the other following
-// unseen, the English original read-only behind the toolbar's More menu, a lag line when the translation is behind: docs-language.js, DocsLanguage) and the writer panel (Apply now or Queue, Attach image)
-// (living-doc, mock-2); each change by request is a versioned card whose detail holds Undo this change
-// and Mark reviewed (mock-3); the review shows its score, its rubric checks and the anchored notes with
-// Apply / Edit / Dismiss (mock-4); the approval gate is the sign-off panel (mock-5). Several writers is
-// write-doc's Arena mode (#648); a reference screen (captures, phase 3) is shown disabled. The toolbar, the review and the sign-off markup live in docs-panels.js (DocsPanels); the Diff tab's page of a
-// change (its touched sections, docs:read-at) in docs-diff.js (DocsDiff); the sections with their
-// anchors and the reader's page in docs-page.js (DocsPage); the SDLC steps and the list's rows in
-// docs-list.js (DocsList); #263 the toolbar's one primary action by the document's state in docs-primary.js (DocsPrimary); #308 a missing documents repository (docs:location) and its Add in docs-add-repo.js (DocsAddRepo).
-// #650 (spec R16) the list has two tabs: Items and Intents (docs:intents, every docs/work/<item>/intent.md
-// with its status and its link back to the maintain.md that opened it). The Maintain step reads the item's maintain.md (the incidents the Monitor and the Night watch
-// record, the post-mortems) and never starts a writer; the document's mocks run in an opaque-origin
-// iframe (DocsPage.mockFrame: sandbox allow-scripts, a CSP without network).
-// #325 (model C, "review by sections") the editor fits the window: the document's `##` sections with their review
-// state on the left (docs-sections.js, DocsSections; drawn with the writer's drawer by docs-section-view.js; the changes to review read from the unreviewed changes'
-// touched sections), the chosen section on the right with its previous / next links, the person's one next step in
-// the bottom bar (DocsPanels.nextStepBar, a status line saying why it is off) and the writer's chat in a drawer,
-// closed until its button or a selected passage (the English or, #321, the pt-BR text) opens it; #322 every
-// disabled control has a title saying what it waits for. #326 the writer's changes reviewed one at a time in the section pane (docs-changes.js, DocsChanges).
-// #362 frame C1: the tabs One at a time / Whole document / Compare versions (the git view, with the changes by request),
-// #566 (craftorio-docs assets/issues/documents-simple-flow) one flow: the steps on top (Intention, Spec, Plan, Roadmap;
-// an approved one only shown), one main button per state (docs-primary.js), approving marks the writer's changes
-// reviewed and writes the next document when the run ends, a failed review offers Review again / Go on without a
-// review, the quiet actions in the ⋯ menu (Pause this document, Details), the writer's requests wait on their own.
-// #327 the writer's open decisions, answered by a click on an option (docs-decisions.js, DocsDecisions); #374 their rows in the section list.
-// #567 (craftorio-docs assets/issues/documents-simple-flow) after the review one list to answer beside the document: each note a question with two answers,
-// the writer's questions with them, "N of M left", an Undo each (docs-notes.js, docs-answers.js); the score in one line, never a lock; what is asked of the writer goes one at a time, by itself (docs-requests.js, DocsRequests).
-// #331 a plan's sign-off previews its issues, epic and roadmap stage, then shows them created (docs-signoff.js, DocsSignoff). #369 a card only opens its document (docs-card-actions.js); the next step is in front here.
-// #364 an item started from the composer opens in the editor at once (unless its "Create another" is checked); the list
-// shown, its items' runs redraw their cards (onRunEvent).
-// #329 the review's score coloured by quality above the document, its notes pinned to their sections (counted in the
-// section list, "General": the whole document; docs-review.js, DocsReview); an intent's or a spec's approval gate
-// has no sign-off panel over the document any more (DocsPanels.gateAnswers).
-// #652 the documents live on the remote: opening the screen, a document and every few minutes bring them first (docs:sync),
-// what arrived in one line (#docs-remote-news), an act kept here "Not published" with its reason, the same section
-// changed on both sides over the document (docs-conflict.js, DocsConflict).
-// #328 the drawer's header (×, Esc) and the requests waiting in context (docs-writer.js, DocsWriter); the run's moments in the next step bar (docs-run.js, DocsRun). #333 an intent's interview before its draft (docs-interview.js, DocsInterview: its step, gate and bar).
+// Documents (#829). The list (DocsList, DocModel.itemState) opens a document in
+// the four-step reader (DocsSectionView). A new item starts write-doc.yaml, as
+// do Discovery and Backlog cards (writeDocForCard). The optional interview
+// (DocsInterview) and the writer's progress (DocsRun) precede the edit gate.
+// Open the finished source and translation together. The document is read in
+// a sandboxed iframe (DocsPage). A passage selection or a section can be sent
+// to the writer through DocsRequests, with one commit per change. Product
+// questions (DocsDecisions) require an explicit answer before signing.
+// Manual review remains dormant behind DocsPrimary.MANUAL_REVIEW. Requests
+// still have their own comparisons and undo (DocsChanges, DocsDiff).
+// Signing commits the front matter (docs:accept) before answering the gate.
+// A plan's last page owns its issue preview, creation and result (DocsSignoff).
+// DocsLanguage controls the read-only original. Remote updates, publishing
+// and conflicts use docs:sync and DocsConflict. Maintain has no writer.
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, openModal, closeModal, showToast, showView, confirmDialog), markdownHtml (artifact-render.js),
 // DocModel (packages/shared/doc-model.js), CurrentProject and AgentChat.
@@ -225,7 +184,8 @@
       // #369 any document opened from its card keeps its item's title (its sign-off, its epic)
       title: title || (docs.intents || []).find((i) => i.item === item)?.title || docs.items.find((i) => i.item === item)?.title || undefined,
     };
-    notes.restore(docs.open); requests.restore(docs.open); // #329, #567 the notes and requests not sent when this document was left
+    if (DocsPrimary.MANUAL_REVIEW) notes.restore(docs.open);
+    requests.restore(docs.open); // #329, #567 the notes and requests not sent when this document was left
     $('#docs-list-area').classList.add('hidden');
     const opening = docs.open, area = $('#docs-editor-area'); if (!creating || !area.querySelector?.('.docs-run-band .docs-interview-writing')) area.setAttribute('aria-busy', 'true'); area.classList.remove('hidden');
     setDrawer(false); interview.clear(runId || null); // #333 never the last document's interview on this one (#741 same run: no nudge)
@@ -307,6 +267,7 @@
   async function reload() {
     const o = docs.open;
     if (!o) return;
+    const read = o.latestRead = Symbol();
     try {
       const [data, ch] = await Promise.all([
         api.readDoc(docs.projectId, o.item, o.doc, o.runId).catch((e) => {
@@ -316,16 +277,19 @@
         }),
         api.listDocChanges(docs.projectId, o.item, o.doc, o.base, o.runId),
       ]);
-      if (docs.open !== o) return;
+      if (docs.open !== o || read !== o.latestRead) return;
       editorError('');
       o.data = data;
       o.changes = ch.changes || [];
       o.unreviewed = ch.unreviewed || [];
       o.base = o.base || ch.base || null;
-      const rec = DocsChanges.recorded(o.reviewVisit, ch); // #366 the verdict kept (a document opened after its review), the commits it read
+      const rec = DocsPrimary.MANUAL_REVIEW ? DocsChanges.recorded(o.reviewVisit, ch) : {}; // #366 the verdict kept (a document opened after its review), the commits it read
       if (rec.show) { o.reviewVisit = rec.show.visit; showReview(o, rec.show.output); } if (rec.reviewed) { o.reviewedChanges = rec.reviewed; if (rec.show) notes.recall(o); }
       if (!o.original || !language.more(o)) { o.original = false; o.lang = o.data?.translation ? language.preferred() : 'en'; } // #332 no pt-BR text yet: the English one; the preference changed, no original to show
-    } catch (e) { editorError(errMsg(e)); }
+    } catch (e) {
+      if (docs.open !== o || read !== o.latestRead) return;
+      editorError(errMsg(e));
+    }
     renderEditor(); renderRemote(); // #652 Not published, with the reason
   }
 
@@ -441,7 +405,7 @@
     renderMore();
   }
   // #568 and "Approve … without writing … now" while the main button approves an intent or a spec
-  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate), approveOnly: tracksReading(docs.open) && !receipts(docs.open).complete ? null : DocsPrimary.approveOnlyLabel(docs.open, docs.items) });
+  const renderMore = () => docs.open && language.renderMore($('#docs-more-box'), docs.open, { pause: !!docs.open.runId, details: DocsPrimary.MANUAL_REVIEW && !!docs.open.gate && !DocsPrimary.yesNoGate(docs.open.gate), approveOnly: DocsPrimary.approveOnlyLabel(docs.open, docs.items) });
 
   // the reader's page (docs-page.js), in a sandboxed iframe without scripts: #325 the chosen section only (the
   // whole file in Markdown source), the blocks changes still to review touched marked
@@ -644,7 +608,7 @@
     const o = docs.open;
     const g = o?.gate;
     if (!g || DocsPrimary.isBusy(o)) return;
-    if (choice === 'accept' && ['intent', 'spec'].includes(o.doc) && DocsDecisions.parse(o.data?.source?.markdown).length) return editorError(t(o.doc === 'spec' ? 'docs.spec_answer_first' : 'docs.read_answer_first'));
+    if (choice === 'accept' && DocsPrimary.toResolve(o).holding) return editorError(DocsPrimary.answerFirst(o));
     o.answering = true; o.detailsOpen = false;
     if (choice === 'accept' && drawerOpen()) setDrawer(false); // (review of #376) any accept closes the writer's drawer (a plan's: "Creating the issues…" in view)
     renderGate(); // #322 its answers off, with the reason, while this one is on its way
@@ -798,13 +762,19 @@
       // the draft is in the run's worktree (channels/docs.js): read it again; #327 a run started for the person's answers replies once, when they are sent
       if (ev.output?.reply && !Object.keys(o.answers).length) o.messages = [...o.messages, { role: 'agent', text: ev.output.reply }];
       docs.chat?.setMessages(o.messages);
-      await reload();
-    } else if (ev.step_id === 'review' && ev.output) {
+      if (DocsPrimary.MANUAL_REVIEW) await reload();
+      else renderGate();
+    } else if (DocsPrimary.MANUAL_REVIEW && ev.step_id === 'review' && ev.output) {
       o.reviewVisit = ev.visit; showReview(o, ev.output); await reload(); // #366 shown once; reload: the commits it read
     }
   }
 
   async function onApprovalRequested(o, ev) {
+    // #829 Read the finished document before exposing the edit gate.
+    if (ev.step_id === 'edit' && !DocsPrimary.MANUAL_REVIEW) {
+      await reload();
+      if (docs.open !== o || ev.run_id !== o.runId) return;
+    }
     o.gate = ev;
     if (tracksReading(o)) receipts(o);
     renderSections(); renderReader();

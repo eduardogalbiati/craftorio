@@ -33,7 +33,7 @@ const DOCS = ['intent', 'spec', 'plan'];
 function scope(wf, { document = 'intent', choice, reviewVisits = 1 } = {}) {
   const review = { visits: reviewVisits, output: { score: 8, summary: 'Clear; R2 is vague.', notes: [] } };
   return {
-    inputs: { ...inputDefaults(wf), item: '2026-12-06-export-csv', document },
+    inputs: { ...inputDefaults(wf), item: '2026-12-06-export-csv', project_path: 'sample-project', document },
     steps: { review, draft: { visits: 1, output: {} }, edit: { visits: 1, output: {} } },
     choice,
   };
@@ -50,29 +50,26 @@ function nextOf(wf, id, ctx) {
 const choiceOf = (wf, stepId, id) => (wf.steps.find((s) => s.id === stepId)?.choices || []).find((c) => c.id === id);
 
 // ---- the workflow's graph -------------------------------------------------------------------------
-test('#366 write-doc: after the draft the run goes to the review, not to the edit gate', () => {
-  const wf = load();
-  assert.equal(nextOf(wf, 'draft', scope(wf)).to, 'review');
-});
-
-test('#366 write-doc: Arena mode reaches the draft, which goes to the review', () => {
+test('#829 document drafts go to an internal review before the writer gate', () => {
   const wf = load();
   const ctx = scope(wf);
-  ctx.inputs.writers = '3';
+  assert.equal(nextOf(wf, 'draft', ctx).to, 'automatic_review');
   assert.equal(nextOf(wf, 'compete', ctx).to, 'draft');
-  assert.equal(nextOf(wf, 'draft', ctx).to, 'review');
+  assert.equal(nextOf(wf, 'automatic_review', { ...ctx, output: { fixes: [] } }).to, 'edit');
+  const fixes = [{ anchor: 'problem', text: 'Clarify the evidence already cited.' }];
+  assert.equal(nextOf(wf, 'automatic_review', { ...ctx, output: { fixes } }).to, 'automatic_apply');
+  assert.equal(nextOf(wf, 'automatic_apply', ctx).to, 'edit');
+  for (const id of ['automatic_review', 'automatic_apply']) {
+    const step = wf.steps.find((s) => s.id === id);
+    assert.equal(step.on_error, 'edit');
+    assert.equal(step.supervise, false);
+  }
 });
 
-test('#366 write-doc: the review\'s first visit opens the edit gate', () => {
+test('#829 the writer gate does not offer manual review and the legacy review still leads back to the edit', () => {
   const wf = load();
-  assert.equal(nextOf(wf, 'review', scope(wf, { reviewVisits: 1 })).to, 'edit');
-});
-
-test('#366 write-doc: the edit gate offers review_again, which runs the review again, and that review comes back to the edit gate', () => {
-  const wf = load();
-  assert.ok(choiceOf(wf, 'edit', 'review_again'), `edit choices: ${(wf.steps.find((s) => s.id === 'edit')?.choices || []).map((c) => c.id).join(', ')}`);
-  assert.equal(nextOf(wf, 'edit', scope(wf, { choice: 'review_again' })).to, 'review');
-  assert.equal(nextOf(wf, 'review', scope(wf, { reviewVisits: 2 })).to, 'edit');
+  assert.equal(choiceOf(wf, 'edit', 'review_again'), undefined);
+  assert.equal(nextOf(wf, 'review', scope(wf)).to, 'edit');
 });
 
 test('#366 write-doc: accept at the edit gate goes to the sign-off or the merge, never to a new review', () => {
@@ -111,15 +108,7 @@ test('#366 every choice of the edit gate has a label_key and a help_key found in
     }
   }
   assert.deepEqual([...new Set(missing)], []);
-  assert.deepEqual(['review_again', 'accept'].filter((id) => !(edit.choices || []).some((c) => c.id === id)), []);
-});
-
-test('#366 the edit gate\'s review_again reads "Review again" in English and "Revisar de novo" in pt-BR', () => {
-  const wf = load();
-  const c = choiceOf(wf, 'edit', 'review_again');
-  assert.ok(c?.label_key, 'review_again has no label_key');
-  const key = render(c.label_key, scope(wf)).trim();
-  assert.deepEqual([catalog('en')[key], catalog('pt-BR')[key]], ['Review again', 'Revisar de novo']);
+  assert.deepEqual((edit.choices || []).map((c) => c.id), ['accept', 'stop']);
 });
 
 test('#366 the edit gate\'s message is rendered in pt-BR when the interface is in pt-BR, and no longer asks for Send to review', () => {

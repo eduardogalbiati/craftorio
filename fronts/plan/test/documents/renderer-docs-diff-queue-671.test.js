@@ -61,6 +61,7 @@ async function editorApp(api = {}) {
       ...api,
     },
   });
+  app.sandbox.DocsPrimary.MANUAL_REVIEW = true; // Exercise the dormant review controls.
   await app.boot();
   app.run("showView('docs')");
   await app.settle(10);

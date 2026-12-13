@@ -237,9 +237,10 @@ test('#319 each card has the actions of its state, none twice, and the title als
   assert.match(cardOf(app, '2026-12-01-grafico-semana')?.text || '', /Tentar de novo/);
 });
 
-test('#319 badges say the real data: the reviewer\'s score, the PR and its CI; no CI word when CI is unknown', async () => {
+test('#319 badges say the real data: readiness for approval, the PR and its CI; no review score or unknown CI', async () => {
   const app = await documents();
-  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.badge || '', /Aguarda sua aprovação[\s\S]*8,5/); // #566: "aceite" became "aprovação"
+  assert.match(cardOf(app, '2026-12-01-importar-extrato')?.badge || '', /Aguarda sua aprovação|Documento pronto/);
+  assert.doesNotMatch(cardOf(app, '2026-12-01-importar-extrato')?.badge || '', /8,5/);
   assert.match(cardOf(app, '2026-12-01-orcamento')?.badge || '', /PR #12 aguarda merge[\s\S]*CI verde/);
   assert.doesNotMatch(cardOf(app, '2026-12-01-orcamento-sem-ci')?.badge || '', /CI/);
 });

@@ -310,7 +310,7 @@ test('#328 i18n: "Fechar (Esc)" / "Close (Esc)", "Editar" / "Edit", the review h
   const pt = catalog('pt-BR');
   assert.deepEqual([en['docs.writer_close_tooltip'], pt['docs.writer_close_tooltip']], ['Close (Esc)', 'Fechar (Esc)']);
   assert.deepEqual([en['docs.queue_edit'], pt['docs.queue_edit']], ['Edit', 'Editar']);
-  assert.match(String(en['docs.queue_wait_review']), /review/i);
-  assert.match(String(pt['docs.queue_wait_review']), /revis/i);
+  assert.match(String(en['docs.queue_wait_review']), /document is ready/i);
+  assert.match(String(pt['docs.queue_wait_review']), /documento estiver pronto/i);
   assert.deepEqual([pt['docs.queue'], pt['docs.writer_open']], ['Seus pedidos', 'Pedir uma mudança']); // #566: the queue is "Seus pedidos"
 });

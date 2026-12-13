@@ -338,7 +338,7 @@
     for (let j = i + 1; j < body.length; j += 1) {
       const next = body[j];
       if (!next.fenced && (HEADING.test(next.text) || LABEL.test(next.text))) break;
-      out.push(next.text);
+      if (!next.fenced) out.push(next.text);
     }
     return out;
   }
@@ -639,7 +639,23 @@
   function decisionCount(markdown) {
     if (typeof markdown !== 'string') return null;
     const body = bodyRows(markdown);
-    return body.filter((row, i) => isDecisionRow(row) && !decisionTexts(body, i).some(isChosenLine)).length;
+    return body.filter((row, i) => isDecisionRow(row)
+      && !decisionTexts(body, i).some((text) => isChosenLine(text) && text.split(CHOSEN).at(-1).trim())).length;
+  }
+
+  // #829 Keep document metadata, section order, product decisions and plan risks through the
+  // automatic review. Compare these parts independently in the source and its translation.
+  function automaticReviewSignature(markdown) {
+    const all = lines(markdown);
+    const body = bodyRows(markdown);
+    const protectedRows = [];
+    let inRisks = false;
+    for (const [i, row] of body.entries()) {
+      if (!row.fenced && /^#{1,2} /.test(row.text)) inRisks = /^## (Risks|Riscos)\s*$/i.test(row.text);
+      if (inRisks || row.fenced || HEADING.test(row.text) || LABEL.test(row.text)) protectedRows.push(row.text);
+      if (isDecisionRow(row)) protectedRows.push(...decisionTexts(body, i));
+    }
+    return JSON.stringify([all.slice(0, frontMatterEnd(all)).map((row) => row.text), protectedRows]);
   }
 
   // #319 an item card's one-line summary: the first paragraph under the document's first H2, '' without one
@@ -693,6 +709,7 @@
     VERDICT_KEYS,
     addTableRow,
     alignedLines,
+    automaticReviewSignature,
     blocks,
     datedItem,
     decisionCount,

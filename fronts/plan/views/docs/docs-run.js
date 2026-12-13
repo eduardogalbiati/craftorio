@@ -34,6 +34,8 @@
     evidence: 'reading',
     compete: 'first-draft',
     draft: 'first-draft',
+    automatic_review: 'reviewing',
+    automatic_apply: 'reviewing',
     review: 'reviewing',
     file_issues: 'filing-issues',
   };
@@ -244,6 +246,21 @@
     /** @type {string | null} */
     let shownId = null;
     const momentOf = (/** @type {any} */ o) => (o?.runId ? current(o.events, Date.now()) : null);
+    // #829 Keep the writer's waiting card through the final preparation steps,
+    // including the gaps between events, until the document can be edited.
+    /** @param {any} o @param {any} m @param {boolean} preparing */
+    function preparationCard(o, m, preparing) {
+      if (preparing && o.runId && !g.DocsPrimary?.MANUAL_REVIEW && g.DocsInterview?.writingHtml) {
+        const last = o.events?.findLast((/** @type {any} */ e) =>
+          ENDED.has(e.type) || e.type === 'approval.resolved' || e.type === 'step.finished' && e.step_id === 'draft'
+          || e.type === 'step.started' && STEP_MOMENTS[e.step_id] === 'reviewing');
+        if (m?.id === 'reviewing' || (last?.type?.startsWith('step.') && !last.error)) {
+          return { band: g.DocsInterview.writingHtml(null, { preparing: true }), clock: '', hint: '' };
+        }
+      }
+      return null;
+    }
+
     // the band's markup and the bar's hint of the moment now ('' / '' without one)
     /** @param {any} o */
     function html(o) {
@@ -256,6 +273,8 @@
       const clock = m ? momentHtml({ ...args, usualMs: args.usualMs ?? TYPICAL_MS[m.id] }) : '';
       const closing = closingPlan(o, m?.id === 'merging' ? clock : '');
       if (closing) return { band: closing, clock, hint: '' };
+      const waiting = preparationCard(o, m, preparing);
+      if (waiting) return waiting;
       let band = bandHtml(args);
       const interim = preparing && !m && betweenSteps(o);
       if (interim && g.DocsInterview?.waitingHtml) band = g.DocsInterview.waitingHtml('', interim.reading, o.doc);
@@ -344,7 +363,7 @@
         const field = current.querySelector(selector);
         const value = next.content.querySelector(selector);
         if (!field || !value || field.innerHTML === value.innerHTML) continue;
-        if (selector === '.docs-intent-clock' && !value.innerHTML) continue;
+        if (selector === '.docs-intent-clock' && !value.innerHTML && !next.content.querySelector('[data-preparing]')) continue;
         field.innerHTML = value.innerHTML;
       }
     }

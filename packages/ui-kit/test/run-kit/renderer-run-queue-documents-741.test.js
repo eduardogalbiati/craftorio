@@ -60,7 +60,7 @@ test('#741 pt-BR: the panel groups the documents under "Documentos · 4", each w
         html.includes('Documentos · 4'),
         DOCS.every((d) => html.includes(d.title)),
         html.includes('3 perguntas da entrevista'),
-        html.includes('revisão para ler'),
+        html.includes('documento pronto'),
         html.includes('pronto para assinar'),
         html.includes('Criar issues'),
         html.includes('write-doc'),

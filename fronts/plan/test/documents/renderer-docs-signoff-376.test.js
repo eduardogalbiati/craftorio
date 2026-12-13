@@ -284,24 +284,17 @@ test('#376 (edit gate) open decisions and no open note: their cards stay in view
   assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document (#docs-editor-body) is hidden while decisions are open');
 });
 
-// #567 an optional note with no answer holds nothing: the issues the accept creates are in view at once, the list to
-// answer (out of the document's body) beside them; an important one keeps the document in view until it is answered
 for (const [where, gate] of [['approval gate', APPROVAL], ['edit gate', EDIT]]) {
-  const noted = (severity) => ({ ...REVIEW, output: { ...REVIEW.output, score: 8, notes: [{ severity, text: 'Name the changelog.' }] } });
-  test(`#567 #746 (${where}) an open optional note: the document in view with the note beside it, the accept on, the bar saying it stays as it is`, async () => {
+  test(`#829 at the ${where}, the Plan remains visible and ready to sign after internal review`, async () => {
     const app = await documents('en');
-    await open(app, PLANNED, 'plan', [noted('minor'), gate]);
-    assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document is out of view at the gate (#746: no preview there)');
-    assert.equal(isHidden(app.el('#docs-notes')), false, 'the note is out of view');
+    const reviewed = { ...REVIEW, output: { ...REVIEW.output, score: 6, notes: [{ severity: 'major', text: 'Name the changelog.' }] } };
+    await open(app, PLANNED, 'plan', [reviewed, gate]);
+    assert.equal(isHidden(app.el('#docs-editor-body')), false);
     const bar = pageHtml(app);
-    assert.match(fragment(bar, 'data-testid="docs-next-step"'), /data-docs-gate="accept"/);
-    assert.equal(text(fragment(bar, 'data-testid="docs-next-step-status"')), '1 optional note with no answer stays as it is');
-  });
-  test(`#567 (${where}) an open important note: the document stays in view, "Apply the 1 recommended" the next step`, async () => {
-    const app = await documents('en');
-    await open(app, PLANNED, 'plan', [noted('major'), gate]);
-    assert.equal(isHidden(app.el('#docs-editor-body')), false, 'the document is hidden behind the sign-off while an important note is open');
-    assert.equal(text(fragment(pageHtml(app), 'data-testid="docs-next-step"')), 'Apply the 1 recommended');
+    const step = fragment(bar, 'data-testid="docs-next-step"');
+    assert.match(step, /data-docs-gate="accept"/);
+    assert.doesNotMatch(step, /\sdisabled\b/);
+    assert.doesNotMatch(text(bar), /Name the changelog|Apply the .*recommended|Review again/i);
   });
 }
 

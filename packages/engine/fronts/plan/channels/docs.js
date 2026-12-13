@@ -41,6 +41,7 @@
 
 const fs = require('fs');
 const os = require('os');
+const { createHash } = require('crypto');
 const path = require('path');
 const docs = require('../domains/docs');
 const joiner = require('../domains/docs-join'); // #652 Join both
@@ -64,6 +65,7 @@ const { args, INT, listOf, nullable, OBJECT, PROJECT_ID, RUN_ID, shape, STRING, 
 const WORKFLOW = 'write-doc';
 const BASE_FILE = 'docs-base.json';
 const REVIEW_FILE = 'docs-review.json';
+const AUTOMATIC_REVIEW_BASE = 'docs-automatic-review-base.json';
 const ITEM = text(100);
 const DOC = text(20);
 const SHA = text(64);
@@ -270,6 +272,32 @@ module.exports = (ctx) => {
     if (problems?.length) console.error(`Documents: the draft of ${r.inputs.item} was not written: ${problems.join(' ')}`);
   }
 
+  // Tie the automatic changes to the reviewed text, including its translation. If either
+  // changed while the agents were working, keep the current version.
+  function automaticReviewContext(r) {
+    const dir = runFolderOf(r);
+    const target = { item: r.inputs.item, doc: r.inputs.document || 'intent', folder: runDocsFolder(r) };
+    const current = docs.readDoc(dir, target);
+    const original = [current.source.markdown, current.translation?.markdown ?? null];
+    const revision = createHash('sha256').update(JSON.stringify(original)).digest('hex');
+    return { dir, target, original, revision };
+  }
+
+  function applyAutomaticReview(r, output) {
+    const file = path.join(runDir(r.runId), AUTOMATIC_REVIEW_BASE);
+    if (!fs.existsSync(file) || typeof output?.source_text !== 'string') return;
+    const { dir, target, original, revision } = automaticReviewContext(r);
+    if (fs.readFileSync(file, 'utf8') !== revision) return;
+    const proposed = [output.source_text, output.translation_text || null];
+    if (proposed.some((value, i) => {
+      const before = original[i];
+      if (before === null || value === null) return value !== before;
+      return DocModel.automaticReviewSignature(value) !== DocModel.automaticReviewSignature(before);
+    })) return;
+    if (proposed.every((value, i) => value === original[i])) return;
+    docs.applyDraft(dir, { ...target, source: proposed[0], translation: proposed[1] });
+  }
+
   // #366 the reviewer's verdict kept with the commits it read (the document's live changes when it finished, one undone
   // before is not in its text): the editor shows it when the document is opened later and tells the changes made
   // after it (docs:changes' `review`)
@@ -292,6 +320,10 @@ module.exports = (ctx) => {
     try {
       if (ev.type === 'step.started' && !savedBase(r.runId)) prepareRun(r);
       else if (ev.type === 'step.finished' && ev.step_id === 'draft' && typeof ev.output?.source_text === 'string') writeDraft(r, ev.output);
+      else if (ev.type === 'step.started' && ev.step_id === 'automatic_review') {
+        fs.writeFileSync(path.join(runDir(r.runId), AUTOMATIC_REVIEW_BASE), automaticReviewContext(r).revision);
+      }
+      else if (ev.type === 'step.finished' && ev.step_id === 'automatic_apply' && !ev.error) applyAutomaticReview(r, ev.output);
       else if (ev.type === 'step.finished' && ev.step_id === 'review' && ev.output && !ev.error) writeReview(r, ev);
       else if (ev.type === 'workflow.finished') publishRun(r);
     } catch (e) { console.error('Documents:', e.message); }
@@ -306,6 +338,24 @@ module.exports = (ctx) => {
     }, (e) => console.error('Documents:', e.message));
   }
   ctx.events?.on?.('run:event', onRunEvent);
+
+  function needsSignoff(run) {
+    return DocModel.isDocItemRun(run) && run.wf?.steps?.some((step) => step.id === 'automatic_review');
+  }
+
+  function requireAnswers(current) {
+    if (DocModel.decisionCount(current.source.markdown) || DocModel.decisionCount(current.translation?.markdown)) {
+      throw clientError('Answer all required product questions before signing off.');
+    }
+  }
+
+  ctx.verifyDocumentApproval = (run, gate, answer) => {
+    if (answer !== 'accept' || gate.step_id !== 'edit' || !needsSignoff(run)) return;
+    const { item, document: doc = 'intent' } = run.inputs;
+    const current = docs.readDoc(runFolderOf(run), { item, doc, folder: runDocsFolder(run) });
+    requireAnswers(current);
+    if (!DocModel.isAcceptedStatus(doc, current.status)) throw clientError('Sign off the document in Documents.');
+  };
 
   return [
     // the project's work items with their documents' status and stage, and the runs writing them
@@ -433,7 +483,13 @@ module.exports = (ctx) => {
       // the approver: the repository's git identity, else the person at this machine
       fn: ({ projectId, item, doc, runId }) => {
         const dir = dirOf(projectId, runId);
-        return published(projectId, runId, docs.acceptDoc(dir, { item, doc, approver: gitName(dir) || owner(), folder: folderOf(projectId, runId) }));
+        const target = { item, doc, folder: folderOf(projectId, runId) };
+        const run = runId ? liveRun(runId) : null;
+        if (needsSignoff(run) && ![...run.approvals.values()].some(({ gate }) => gate.step_id === 'edit')) {
+          throw clientError('Wait for the document to be ready before signing off.');
+        }
+        requireAnswers(docs.readDoc(dir, target));
+        return published(projectId, runId, docs.acceptDoc(dir, { ...target, approver: gitName(dir) || owner() }));
       },
     },
     // #652 what the others published, brought (fetched, the copy moved forward) and the acts waiting published: the

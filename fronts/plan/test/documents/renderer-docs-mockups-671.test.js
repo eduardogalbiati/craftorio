@@ -286,33 +286,16 @@ test('#671 the detail of the first unreviewed change shows its versions, file, U
 // ---- mock-4: review with anchored notes ----------------------------------------------------------
 // #329 the score is the verdict (coloured by quality, in words) and the notes are grouped by section, an
 // anchor matching no section under General
-test('#671 the review shows its score, its rubric checks and each note anchored with its quote and actions', async () => {
+test('#829 a legacy verdict event leaves the rubric, quotes and review actions invisible', async () => {
   const app = await editorApp();
   await openSpec(app, [REVIEW]);
   const html = allMarkup(app);
-  const verdict = fragment(html, 'docs-review-verdict');
-  assert.equal(verdict.slice(0, verdict.indexOf('>')).includes('data-quality="acceptable"'), true, verdict.slice(0, 200));
-  assert.match(text(verdict), /Reviewer's score: 8\.4 of 10\s*Good · with caveats.*does not block/); // #567 one line, what is left is the list's
-  const checks = fragments(html, 'doc-review-check').map(text);
-  assert.equal(checks.length, 2, 'not two rubric checks');
-  assert.equal(checks[0].includes('Every decision has options and a recommendation') && /\bpass\b/.test(checks[0]), true, checks[0]);
-  assert.equal(checks[1].includes('Costs say what is estimated') && /\bnote\b/.test(checks[1]), true, checks[1]);
-  const notes = fragment(html, 'docs-review-notes');
-  assert.equal(text(notes).includes('General'), true, text(notes));
-  const note = fragment(notes, 'docs-review-note');
-  const nt = text(note);
-  for (const s of ['about $1–2', 'Say which figures come from the estimate.']) {
-    assert.equal(nt.includes(s), true, `the note has no "${s}": ${nt}`);
-  }
-  assert.equal(text(fragment(note, 'docs-note-apply')), 'Apply');
-  assert.equal(text(fragment(note, 'docs-note-edit')), 'Edit');
-  assert.equal(/^<[^>]*\shidden\b/.test(fragment(note, 'docs-note-edit')), true, 'Edit is not behind the note\'s ⋯'); // #566: a note's Edit is in its ⋯ (closed)
-  assert.equal(fragments(note, 'docs-note-more').length, 1, 'the note has no ⋯'); // #566: the note's ⋯
-  assert.equal(text(fragment(note, 'docs-note-discard')), 'Leave as it is'); // #566: "Discard" renamed "Leave as it is"
+  assert.equal(fragment(html, 'docs-review-verdict'), '');
+  assert.deepEqual(fragments(html, 'doc-review-check'), []);
+  assert.equal(fragment(html, 'docs-review-note'), '');
+  assert.doesNotMatch(text(html), /Say which figures come from the estimate/);
 });
 
-// ---- mock-5: the sign-off gate; #329 (frame C5a) no panel over the document ------------------------
-// #566: Back to editing and Stop left the bar (the writer's drawer, ⋯ › Pause this document); Details is in the ⋯, closed by default
 test('#671 the sign-off gate: the accept is the next step, no Back to editing / Stop in the bar, the front matter in ⋯ › Details', async () => {
   const app = await editorApp({ listDocChanges: async () => ({ ...CHANGES, unreviewed: ['c1aaaaaaaa', 'c2bbbbbbbb'] }) });
   await openSpec(app, [REVIEW, APPROVAL_GATE]);
