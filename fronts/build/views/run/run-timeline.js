@@ -2,24 +2,35 @@
 // The Overview timeline uses the same visit trail for live and replayed runs.
 // Never infer a pause or a CI wait from a gap between recorded visits.
 (() => {
-  /** @type {Array<[string, () => string, string]>} */
-  const phases = [
-    ['info', () => t('run.timeline_preparation'), 'acceptance_tests red_check warm_up'],
-    ['accent', () => t('run.timeline_development'), 'develop testid_check developer_screenshots'],
-    ['purple', () => t('run.timeline_review'), 'code_review rule_check secret_scan commit_check dependency_check docs_check'],
-    ['green', () => t('run.timeline_validation'), 'test suite e2e build evidence verify_change'],
-    ['amber', () => t('run.timeline_integration'), 'clean_history push_main resolve_merge ci pr_monitor'],
-    ['yellow', () => t('run.timeline_human'), ''],
-    ['muted', () => t('run.timeline_other'), ''],
-  ];
-  const phaseByStep = new Map();
-  phases.forEach(([, , ids], i) => { if (ids) for (const id of ids.split(' ')) phaseByStep.set(id, i); });
+  const palette = ['info', 'accent', 'purple', 'green', 'amber', 'orange', 'muted'];
   const stamp = (value) => typeof value === 'number' ? value : Date.parse(value);
   const icon = (name) => window.Icons.icon(name);
-  const duration = (ms) => ms > 0 && ms < 1000 ? `${Math.round(ms)} ms` : fmtDur(ms);
+  const duration = (ms) => RunMetrics.duration(ms);
   const interval = (s) => `${timeOf(s.start)} – ${timeOf(s.end)} · ${duration(s.end - s.start)}`;
 
+  // Match the header's station keys and its loose-step and gate round rules (#209).
+  // Older recordings without a pipeline still have their workflow groups or individual visits.
+  function phasesOf(run) {
+    const stations = new Map((run.pipeline || []).map(st => [st.key, st]));
+    const groups = stations.size ? run.pipeline.map(st => ({
+      name: st.key, steps: st.steps, grouped: st.grouped || !!st.gate,
+    })) : run.groups;
+    const phases = [], index = new Map(), visits = new Map();
+    for (const chip of RunProgress.progressGroups(run.steps, groups, run.status)) {
+      if (!index.has(chip.key)) {
+        const st = chip.grouped && stations.get(chip.name) || chip;
+        const title = st.gate ? t('run.your_check') : st.grouped ? RunProgress.groupName(st.name, t) : agentLabel(st.name, run.stepNames);
+        const color = st.gate || st.human ? 'yellow' : palette[phases.length % palette.length];
+        index.set(chip.key, phases.length);
+        phases.push({ color, title });
+      }
+      for (const visit of chip.steps) visits.set(visit, { phase: index.get(chip.key), round: chip.round });
+    }
+    return { phases, visits };
+  }
+
   function timeline(run) {
+    const { phases, visits } = phasesOf(run);
     const live = run.status === 'running' && !run.finishedAt;
     const now = live ? Date.now() : stamp(run.finishedAt);
     const steps = [];
@@ -28,57 +39,59 @@
       const open = s.status === 'running' || s.status === 'waiting';
       const finish = open ? now : s.finishedAt ? stamp(s.finishedAt) : start + s.durationMs;
       if (!Number.isFinite(start) || !Number.isFinite(finish) || finish < start) return;
-      const phase = s.type === 'human_approval' ? 5 : phaseByStep.get(s.step) ?? 6;
-      steps.push({ i, start, end: finish, phase, s, name: agentLabel(s.step, run.stepNames) });
+      const { phase, round } = visits.get(s);
+      steps.push({ i, start, end: finish, phase, round, s, name: agentLabel(s.step, run.stepNames) });
     });
     if (!steps.length) return null;
     steps.sort((a, b) => a.start - b.start);
     const origin = stamp(run.startedAt);
     const start = Number.isFinite(origin) ? Math.min(origin, steps[0].start) : steps[0].start;
     let end = Number.isFinite(now) ? now : start;
-    let cursor = start, covered = 0, developmentVisits = 0;
+    let cursor = start, covered = 0;
     const passes = [], points = [], failed = new Set(), counts = Array(phases.length).fill(0);
     for (const item of steps) {
-      const { phase, s, name } = item;
+      const { phase, round, s, name } = item;
       const prev = passes.at(-1);
       const mark = (at, label, color, symbol) => points.push({ at, label, color, symbol, item });
       end = Math.max(end, item.end);
       covered += Math.max(0, item.end - Math.max(cursor, item.start));
       cursor = Math.max(cursor, item.end);
-      if (prev && prev.phase === phase && item.start <= prev.end + 2000) {
+      if (prev && prev.phase === phase && prev.round === round && item.start <= prev.end + 2000) {
         prev.end = Math.max(prev.end, item.end);
         prev.items.push(item);
       } else {
-        const [color, title] = phases[phase];
-        const label = t('run.timeline_pass', { name: title(), number: ++counts[phase] });
-        passes.push({ phase, color, label, start: item.start, end: item.end, items: [item] });
+        const { color, title } = phases[phase];
+        const label = t('run.timeline_pass', { name: title, number: round });
+        passes.push({ phase, round, color, label, start: item.start, end: item.end, items: [item] });
       }
-      if (s.step === 'develop') developmentVisits++;
-      if (phase === 5) mark(item.start, s.status === 'waiting' ? t('run.timeline_waiting') : name, 'yellow', 'user');
-      // A check or screenshot can split a phase without another developer turn.
-      else if (s.step === 'develop' && developmentVisits > 1) mark(item.start, t('run.timeline_back'), 'accent', 'refresh');
-      else if (failed.has(s.step)) mark(item.start, t('run.timeline_retry', { name }), 'accent', 'refresh');
-      if (s.status === 'failed' || s.status === 'fail') mark(item.end, t('run.timeline_failure', { name }), 'red', 'circle-alert');
-      if (s.status === 'failed' || s.status === 'fail') failed.add(s.step);
-      else failed.delete(s.step);
+      // Returning via a loose step does not count as a new visit to the group.
+      if (s.status !== 'skipped') {
+        if (failed.delete(s.step)) mark(item.start, t('run.timeline_retry', { name }), 'accent', 'refresh');
+        else if (s.type === 'human_approval') mark(item.start, s.status === 'waiting' ? t('run.timeline_waiting') : name, 'yellow', 'user');
+        else if (round > 1 && round > counts[phase]) mark(item.start, t('run.timeline_return', { name: phases[phase].title }), 'accent', 'refresh');
+        if (s.status === 'failed') {
+          mark(item.end, t('run.timeline_failure', { name }), 'red', 'circle-alert');
+          failed.add(s.step);
+        }
+      }
+      counts[phase] = round;
     }
     points.sort((a, b) => a.at - b.at);
     if (run.status === 'success') points.push({ at: end, label: t('run.timeline_complete'), color: 'green', symbol: 'circle-check', item: steps.at(-1) });
-    return { steps, start, elapsed: end - start, covered, passes, points, counts };
+    return { steps, start, elapsed: end - start, covered, passes, points, counts, phases };
   }
 
   function content(run, data) {
     if (!data) return `<p class="small muted">${run.steps?.length ? t('run.timeline_missing') : t('run.timeline_empty')}</p>`;
-    const { elapsed, start, passes, points, counts, covered, steps } = data;
+    const { elapsed, start, passes, points, counts, covered, steps, phases } = data;
     const pct = (ms) => (100 * ms / Math.max(1, elapsed)).toFixed(4) + '%';
     const bars = passes.map((p, i) => {
       const label = esc(p.label + ' · ' + interval(p));
       return `<span style="left:${pct(p.start - start)};width:${pct(p.end - p.start)};--phase:var(--${p.color})" title="${label}">
         <button type="button" data-testid="run-timeline-pass" data-pass="${i}" aria-label="${label}"></button></span>`;
     }).join('');
-    const legend = phases.map(([color, name], i) => counts[i] ? `<button type="button" data-testid="run-timeline-phase" data-phase="${i}"><i style="background:var(--${color})"></i>${esc(name())}</button>` : '').join('');
-    const tick = (ms) => elapsed < 10000 && ms >= 1000 ? fmtNum(Math.round(ms / 100) / 10) + 's' : duration(ms);
-    const ticks = elapsed ? [0, 1, 2, 3, 4].map(i => `<span>${tick(elapsed * i / 4)}</span>`).join('') : '';
+    const legend = phases.map(({ color, title }, i) => counts[i] ? `<button type="button" data-testid="run-timeline-phase" data-phase="${i}"><i style="background:var(--${color})"></i>${esc(title)}</button>` : '').join('');
+    const ticks = elapsed ? [0, 1, 2, 3, 4].map(i => `<span>${duration(elapsed * i / 4)}</span>`).join('') : '';
     // Make room for adjacent markers, without moving events to invented times.
     // At 320px this separation leaves at least one button width. Every event
     // remains accessible in the list, including coincident visits.
@@ -106,13 +119,24 @@
           ${steps.length !== run.steps.length ? `<p class="muted small">${t('run.timeline_missing')}</p>` : ''}</div>
         <dl>${metric(t('run.timeline_steps'), duration(covered))}
           ${metric(t('run.timeline_between'), duration(elapsed - covered))}
-          ${metric(t('run.timeline_humans'), steps.filter(s => s.phase === 5).length)}
+          ${metric(t('run.timeline_humans'), steps.filter(({ s }) => s.type === 'human_approval' && s.status !== 'skipped').length)}
           ${location === 'ci' || location === 'local' ? metric(t('run.timeline_suites'), location === 'ci' ? t('run.timeline_ci') : t('run.timeline_local'))
             : metric(t('run.timeline_longest'), duration(longest.end - longest.start))}</dl>
       </div>`;
   }
 
+  /** @type {{ el: HTMLDivElement, runId: string } | null} */
+  let sheet = null;
+
+  function close(restore = false) {
+    if (!sheet) return;
+    window.Dialog.close(sheet.el, { restore });
+    sheet.el.remove();
+    sheet = null;
+  }
+
   function render(run) {
+    if (sheet && sheet.runId !== run.id) close();
     return `<section class="run-timeline" data-testid="run-overview-timeline"><h3>${t('run.timeline_title')}</h3>${content(run, timeline(run))}</section>`;
   }
 
@@ -125,34 +149,39 @@
       const { phase, pass, point } = button.dataset;
       const data = timeline(run);
       if (!data) return;
-      const { passes, points } = data;
+      const { passes, points, phases } = data;
       const selected = points[point];
       const spans = selected ? [] : pass != null ? [passes[pass]] : passes.filter(p => p.phase === Number(phase));
       if (!selected && !spans[0]) return;
-      const title = selected ? selected.label : pass != null ? spans[0].label : phases[phase][1]();
+      const title = selected ? selected.label : pass != null ? spans[0].label : phases[phase].title;
       const visit = ({ s, i, name, start, end }) => {
         const label = t('run.timeline_visit', { name, number: s.visit || 1 });
         const agents = (s.agents || []).map(a => agentLabel(a.agent, run.agentNames)).join(' · ');
         return `<button type="button" data-testid="run-timeline-visit" data-visit="${i}"><span class="text-prose">${esc(label)}
           <small>${esc(interval({ start, end }))}</small>${agents ? `<small>${esc(agents)}</small>` : ''}</span>${icon('chevron-right')}</button>`;
       };
-      const dialog = document.createElement('dialog');
-      dialog.className = 'run-timeline-sheet';
+      if (!sheet) {
+        const el = document.createElement('div');
+        el.className = 'modal hidden';
+        el.setAttribute('role', 'dialog');
+        el.setAttribute('aria-modal', 'true');
+        document.body.appendChild(el);
+        sheet = { el, runId: run.id };
+      }
+      const dialog = sheet.el;
       dialog.setAttribute('aria-label', title);
-      dialog.innerHTML = `<header><h3 class="text-prose">${esc(title)}</h3>
-        <button class="btn ghost sm" type="button" data-testid="run-timeline-close" data-close aria-label="${t('common.close')}">${icon('close')}</button></header>
-        ${selected ? visit(selected.item) : spans.map(p => `<h4>${esc(interval(p))}</h4>${p.items.map(visit).join('')}`).join('')}`;
+      dialog.innerHTML = `<section class="run-timeline-sheet"><header><h3 class="text-prose">${esc(title)}</h3>
+        <button class="btn ghost sm" type="button" data-testid="run-timeline-close" data-dialog-cancel aria-label="${t('common.close')}">${icon('close')}</button></header>
+        ${selected ? visit(selected.item) : spans.map(p => `<h4>${esc(interval(p))}</h4>${p.items.map(visit).join('')}`).join('')}</section>`;
       dialog.onclick = (e) => {
         const target = /** @type {Element | null} */ (e.target)?.closest('button');
-        if (!target) return;
-        dialog.close();
-        if (target.dataset.visit != null) openStep(Number(target.dataset.visit));
+        if ((!target && e.target !== dialog) || sheet?.el !== dialog) return;
+        close(true);
+        if (target?.dataset.visit != null) openStep(Number(target.dataset.visit));
       };
-      dialog.onclose = () => dialog.remove();
-      document.body.appendChild(dialog);
-      dialog.showModal();
+      window.Dialog.open(dialog, { opener: button });
     };
   }
 
-  window.RunTimeline = { render, bind };
+  window.RunTimeline = { render, bind, close };
 })();

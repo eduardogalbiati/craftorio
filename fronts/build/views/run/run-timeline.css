@@ -30,8 +30,7 @@
 .run-timeline-info dd { margin:2px 0 0; font-weight:600; }
 .run-timeline-info:not(:has(.run-timeline-events>*)) { display:block; }
 .run-timeline-info:not(:has(.run-timeline-events>*)) dl { grid-template-columns:repeat(4,minmax(0,1fr)); }
-.run-timeline-sheet { margin:0 0 0 auto; position:fixed; inset:0; max-width:100%; width:430px; height:100dvh; max-height:100dvh; padding:20px; color:var(--text); background:var(--panel); border:0; border-left:1px solid var(--border); overflow:auto; box-sizing:border-box; }
-.run-timeline-sheet::backdrop { background:rgb(0 0 0 / 45%); }
+.run-timeline-sheet { margin:0 0 0 auto; max-width:100%; width:430px; height:100dvh; max-height:100dvh; padding:20px; color:var(--text); background:var(--panel); border:0; border-left:1px solid var(--border); overflow:auto; box-sizing:border-box; }
 .run-timeline-sheet header,.run-timeline-sheet button[data-visit] { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; }
 .run-timeline-sheet header { margin-bottom:16px; }
 .run-timeline-sheet h4 { margin-top:16px; }

@@ -21,10 +21,10 @@ const html = fs.readFileSync(page('index.html'), 'utf8');
 const appSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'app.js'), 'utf8');
 const runSrc = fs.readFileSync(page('views/run/run.js'), 'utf8');
 
-test('the Run screen has an Artifacts tab next to Session and Events, with a count badge', () => {
-  // #410: Artifacts is the first tab and a run opens on it
-  assert.match(runSrc, /<button class="tab active"[^>]*data-tab="artifacts"[^>]*>\$\{t\('run\.artifacts'\)\} <span id="tab-artifacts-count"/);
-  assert.match(runSrc, /id="tab-artifacts" class="tab-body"/);
+test('the Run screen starts on Overview and keeps the Artifacts tab and its count badge', () => {
+  assert.match(runSrc, /<button[^>]*aria-selected="true"[^>]*data-tab="summary"[^>]*aria-controls="run-panel-summary"/);
+  assert.match(runSrc, /<button[^>]*aria-selected="false"[^>]*data-tab="artifacts"[^>]*aria-controls="tab-artifacts"[^>]*>\$\{t\('run\.artifacts'\)\} <span id="tab-artifacts-count"/);
+  assert.match(runSrc, /id="tab-artifacts" class="tab-body hidden"/);
   assert.match(html, /<script src="[^"]*artifacts-panel\.js"><\/script>/);
 });
 

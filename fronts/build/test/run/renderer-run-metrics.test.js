@@ -10,10 +10,12 @@ const { esc, agentLabel, findEl } = require('@craftorio/ui-kit/test/page-pieces'
 
 function overview() {
   const sandbox = withI18n({
-    window: {}, state: { usage: { prices: {} } }, SessionCost, esc, agentLabel,
+    PageBoot: { register() {} }, Actions: { register() {} }, document: { addEventListener() {} },
+    window: { Icons: { icon: () => '' }, ProviderCodex: require('@craftorio/shared/providers/codex.js') }, state: { usage: { prices: {} } }, SessionCost, esc, agentLabel,
     cliName: (k) => k, fmtDur: (ms) => ms + 'ms',
     fmtNum: (n) => sandbox.I18n.formatNumber(n), fmtUsd: (n) => sandbox.I18n.formatCost(n),
   });
+  vm.runInNewContext(fs.readFileSync(require.resolve('@craftorio/ui-kit/run-list.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../views/run/run-metrics.js'), 'utf8'), sandbox);
   return sandbox.window.RunMetrics;
 }
@@ -38,11 +40,11 @@ test('Overview totals exclude cached and duplicate reasoning tokens while exposi
   assert.equal(value(html, 'agents'), '2');
   assert.equal(value(html, 'cache-read'), '8,000');
   assert.equal(value(html, 'cache-write'), '400');
-  assert.equal(value(html, 'cost'), '$1.50');
-  assert.match(html, /Partial cost/);
+  assert.match(value(html, 'cost'), /\$1\.50.*partial/);
+
   const ranking = metrics.agents(run);
   assert.ok(ranking.indexOf('1,400') < ranking.indexOf('1,300'));
-  assert.match(ranking, /codex Not reported/);
+  assert.match(ranking, /codex .*unknown/);
   assert.equal(ranking.match(/>custom-model<\/small>/g).length, 1);
   assert.match(html, /Cache writes \(partial\)/);
 });
@@ -51,7 +53,7 @@ test('An unpriced or not-yet-started run never looks free and session metadata i
   const metrics = overview();
   for (const sessions of [[], [{ ...unpriced, model: '<img src=x>' }]]) {
     const run = { id: 'test', sessions };
-    assert.equal(value(metrics.summary(run), 'cost'), 'Not reported');
+    assert.match(value(metrics.summary(run), 'cost'), /unknown/);
     if (sessions.length) assert.equal(value(metrics.summary(run), 'cache-write'), 'Not reported');
     assert.doesNotMatch(metrics.agents(run), /\$0\.00|<img|NaN/);
   }

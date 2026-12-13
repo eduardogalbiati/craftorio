@@ -7,15 +7,26 @@ const { withI18n } = require('@craftorio/shared/test/i18n-sandbox.js');
 const { esc, agentLabel, installClock, NOW, iso } = require('@craftorio/ui-kit/test/page-pieces.js');
 
 function timeline() {
+  const classes = new Set();
   const dialog = {
-    setAttribute() {}, showModal() { this.open = true; },
-    close() { this.open = false; this.onclose(); }, remove() {},
+    classList: { add: v => classes.add(v), remove: v => classes.delete(v), contains: v => classes.has(v) },
+    setAttribute() {}, querySelectorAll: () => [], querySelector: () => null, remove() { this.removed = true; },
   };
-  const document = { createElement: () => dialog, body: { appendChild() {} } };
-  const sandbox = vm.createContext(withI18n({ window: {}, esc, agentLabel, document, timeOf: iso, fmtNum: String, fmtDur: (ms) => ms / 1000 + 's' }));
+  const document = {
+    createElement: () => dialog, body: { appendChild() {} }, getElementById: () => null,
+    querySelectorAll: () => [], addEventListener() {},
+  };
+  const sandbox = vm.createContext(withI18n({
+    window: { addEventListener() {} }, esc, agentLabel, document, timeOf: iso, fmtNum: String, fmtDur: (ms) => ms / 1000 + 's',
+    RunProgress: require('@craftorio/shared/run-progress-model.js'),
+  }));
   installClock(sandbox);
-  vm.runInContext(fs.readFileSync(require.resolve('../../views/run/run-timeline.js'), 'utf8'), sandbox);
-  return { ...sandbox.window.RunTimeline, dialog };
+  const load = path => vm.runInContext(fs.readFileSync(require.resolve(path), 'utf8'), sandbox);
+  load('@craftorio/ui-kit/dialog.js');
+  load('../../views/run/run-metrics.js');
+  sandbox.RunMetrics = sandbox.window.RunMetrics;
+  load('../../views/run/run-timeline.js');
+  return { ...sandbox.window.RunTimeline, dialog, isOpen: () => sandbox.window.Dialog.isOpen(dialog) };
 }
 
 test('A missing visit is not invented; overlapping steps count once and gaps are not called pauses', () => {
@@ -43,39 +54,70 @@ test('A live human gate ends at now, and a run with no visits does not draw a fi
 });
 
 test('The phase drawer opens the selected original visit after a skipped time and retry', () => {
-  const { render, bind, dialog } = timeline();
+  const { render, bind, dialog, isOpen } = timeline();
   const run = { status: 'success', steps: [
     { step: 'ci', ts: null },
     { step: 'suite', ts: iso(NOW - 4000), durationMs: 2000, visit: 1, status: 'failed' },
     { step: 'suite', ts: iso(NOW - 2000), durationMs: 2000, visit: 2, status: 'done' },
   ] };
   const html = render(run);
+  assert.match(html, / failed<\/span>/);
+  assert.match(html, / ran again<\/span>/);
   const phase = html.match(/data-phase="(\d+)"/)[1];
   const box = {};
   const click = (dataset) => ({ target: { closest: () => ({ dataset }) } });
   let index;
   bind({ querySelector: () => box }, run, { openStep: (i) => { index = i; } });
   box.onclick(click({ phase }));
-  assert.ok(dialog.open);
+  assert.ok(isOpen());
   assert.match(dialog.innerHTML, /data-visit="2"/);
   dialog.onclick(click({ visit: '2' }));
   assert.equal(index, 2);
-  assert.equal(dialog.open, false);
+  assert.equal(isOpen(), false);
 });
 
-test('Only a developer revisit marks a return, and the marker opens that visit rather than its screenshots', () => {
+test('The header pipeline defines visits and check grouping, even when recorded groups differ', () => {
   const { render, bind, dialog } = timeline();
-  const order = ['develop', 'testid_check', 'developer_screenshots', 'code_review'];
+  const order = ['develop', 'secret_scan', 'developer_screenshots', 'code_review'];
+  const pipeline = [
+    { key: 'group:Code', name: 'Code', grouped: true, steps: order.slice(0, 3) },
+    { key: 'group:Review', name: 'Review', grouped: true, steps: order.slice(3) },
+  ];
+  const groups = [{ name: 'Original', steps: order }];
   const steps = order.concat(order).map((step, i) => ({
     step, visit: i < order.length ? 1 : 2, durationMs: 200, ts: iso(NOW + i * 200), status: 'done',
   }));
-  const run = { status: 'success', startedAt: NOW, finishedAt: NOW + 5400, steps };
+  const run = { status: 'success', startedAt: NOW, finishedAt: NOW + 5400, steps, pipeline, groups };
   const html = render(run);
-  assert.equal(html.match(/<span class="text-prose">Back to development<\/span>/g)?.length, 1);
+  assert.equal(html.match(/<span class="text-prose">Back to Code<\/span>/g)?.length, 1);
   assert.match(html, /<span>2\.7s<\/span>/);
   const box = {};
   bind({ querySelector: () => box }, run, { openStep: () => {} });
   box.onclick({ target: { closest: () => ({ dataset: { point: '0' } }) } });
   assert.match(dialog.innerHTML, /data-visit="4"/);
   assert.match(dialog.innerHTML, /visit 2/);
+  assert.equal(html.match(/data-phase=/g).length, 2);
+  assert.equal(html.match(/data-pass=/g).length, 4);
+  assert.doesNotMatch(html, /Original/);
+});
+
+test('Recorded custom groups keep their names and changing runs dismisses the shared sheet', () => {
+  const { render, bind, dialog, isOpen } = timeline();
+  const run = {
+    id: 'one', status: 'running', groups: [{ name: 'Read & map', steps: ['foo', 'bar'] }],
+    steps: ['foo', 'loose', 'bar'].map((step, i) => ({ step, ts: iso(NOW - 3000 + i * 1000), durationMs: 500 })),
+  };
+  const html = render(run);
+  assert.match(html, /Read &amp; map/);
+  assert.doesNotMatch(html, /pass 2|Back to/);
+  const box = {};
+  bind({ querySelector: () => box }, run, { openStep: () => {} });
+  box.onclick({ target: { closest: () => ({ dataset: { phase: '0' } }) } });
+  assert.ok(isOpen());
+  assert.match(dialog.innerHTML, /data-visit="2"/);
+  render(run);
+  assert.ok(isOpen());
+  render({ ...run, id: 'two' });
+  assert.equal(isOpen(), false);
+  assert.ok(dialog.removed);
 });

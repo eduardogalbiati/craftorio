@@ -368,3 +368,24 @@ test('Overview follows visit outcomes and only shows a merge when it was recorde
   assert.match(flat(panel.querySelector('[data-overview="1"]')), /Succeeded/);
   assert.equal(page.run('selectedView().trail.steps[0].status'), 'done', 'the shared trail stays intact');
 });
+
+test('Overview reports failed checks, retries and hung suites without an error field', { timeout: 60000 }, async () => {
+  const page = await openRun('en', { [RUN_ID]: [
+    EVENTS[0],
+    ev(2, 'step.started', { step_id: 'develop', visit: 1, step_type: 'check' }),
+    ev(3, 'step.finished', { step_id: 'develop', visit: 1, output: { status: 'fail' }, duration_ms: 800 }),
+    ev(4, 'step.started', { step_id: 'develop', visit: 2, step_type: 'check' }),
+    ev(5, 'step.finished', { step_id: 'develop', visit: 2, output: { status: 'pass' }, duration_ms: 900 }),
+    ev(6, 'step.started', { step_id: 'review', visit: 1, step_type: 'suite' }),
+    ev(7, 'step.finished', { step_id: 'review', visit: 1, output: { kind: 'suite', status: 'hang' }, duration_ms: 900 }),
+    ev(8, 'workflow.finished', { status: 'failed' }),
+  ] });
+  const panel = page.$('#run-overview');
+  assert.match(flat(panel.querySelector('[data-overview="0"]')), /Failed/);
+  assert.match(flat(panel.querySelector('[data-overview="1"]')), /Succeeded/);
+  assert.match(flat(panel.querySelector('[data-overview="2"]')), /Failed/);
+  assert.match(flat(panel), /ran again/);
+  panel.querySelector('[data-overview="1"]').focus();
+  page.run("selectedView().trail.steps.push({step:'publish',visit:1,status:'running'});RunOverview.render(selectedView())");
+  assert.equal(page.run('document.activeElement.dataset.overview'), '1');
+});

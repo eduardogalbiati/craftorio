@@ -31,15 +31,16 @@ window.RunOverview = (() => {
       const out = e.output;
       if (out?.kind === 'suite') suite = out;
       const status = out?.status;
-      if (status === 'skipped' || status === 'not_run' || status === 'failed') {
-        outcomes.set(e.step_id + ':' + (e.visit || 1), status === 'failed' ? 'failed' : 'skipped');
+      const failed = ['fail', 'failed', 'hang'].includes(status);
+      if (failed || status === 'skipped' || status === 'not_run') {
+        outcomes.set(e.step_id + ':' + (e.visit || 1), failed ? 'failed' : 'skipped');
       }
     }
     const steps = (view.trail?.steps || []).map(s => {
       const status = outcomes.get(s.step + ':' + (s.visit || 1));
       return status && s.status === 'done' ? { ...s, status } : s;
     });
-    return { ...r, mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
+    return { ...r, groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
   }
 
   function quality(run) {
@@ -58,7 +59,7 @@ window.RunOverview = (() => {
       const glyph = { done: 'circle-check', failed: 'circle-alert', waiting: 'user' }[s.status] || 'clock';
       return `<li><time>${clock(Date.parse(s.ts) + (s.durationMs || 0))}</time>
         <button type="button" data-overview="${run.steps.length - 1 - i}" class="ro-item text-prose" data-testid="run-overview-recent-step">
-        ${icon(glyph)}${esc(label)}<small>${s.status === 'skipped' ? t('runchat.orch_skipped') : esc(StatusPill.statusLabel(s.status === 'done' ? 'success' : s.status))}</small></button></li>`;
+        ${icon(glyph)}${esc(label)}${StatusPill.statusPill(s.status === 'done' ? 'success' : s.status)}</button></li>`;
     });
     if (run.status === 'success') rows.unshift(`<li><time>${clock(run.finishedAt)}</time><span>${icon('circle-check')}${t('run.timeline_complete')}</span></li>`);
     return `<section class="ro-recent"><header><h3>${t('run.overview_recent')}</h3>${run.steps.length ? link('steps', t('run.overview_steps')) : ''}</header>
@@ -68,7 +69,7 @@ window.RunOverview = (() => {
   function info(run) {
     const longest = run.steps.reduce((best, s) => s.durationMs > (best?.durationMs || 0) ? s : best, null);
     const when = run.startedAt ? dateOf(run.startedAt) : '';
-    const step = longest ? `<p>${t('run.timeline_longest')} · ${esc(agentLabel(longest.step, run.stepNames))} · ${fmtDur(longest.durationMs)}</p>` : '';
+    const step = longest ? `<p>${t('run.timeline_longest')} · ${esc(agentLabel(longest.step, run.stepNames))} · ${RunMetrics.duration(longest.durationMs)}</p>` : '';
     return `<details class="ro-info"><summary data-testid="run-overview-info">${t('run.overview_info')}</summary>${step}
       <p class="text-prose">${esc([run.workflow, when, run.id].filter(Boolean).join(' · '))}</p></details>`;
   }
@@ -77,12 +78,14 @@ window.RunOverview = (() => {
     const box = $('#run-overview');
     const r = view?.run;
     if (!box || !r || r.status === 'loading') {
+      window.RunTimeline?.close?.();
       if (box) { box.replaceChildren(); box._run = null; }
       return;
     }
     const run = snapshot(view);
     const openStep = (index) => openSteps(run.steps[index]?.step);
     if (box._run !== run.id) {
+      window.RunTimeline?.close?.();
       box._run = run.id;
       box.innerHTML = '<div class="ro-result"></div><div class="ro-stats"></div><div class="ro-time"></div><div class="ro-grid"><div></div><div></div></div><div class="ro-more"></div>';
       $('#run-layout').scrollTop = 0;
@@ -92,12 +95,16 @@ window.RunOverview = (() => {
       const el = box.querySelector(selector);
       if (el._html === html) return false;
       const active = document.activeElement;
-      const buttons = Array.from(el.querySelectorAll('button, summary'));
-      const index = buttons.indexOf(active);
+      const focused = Array.from(el.querySelectorAll('button, summary')).find(node => node === active);
       const expanded = el.querySelector('details')?.open;
       el.innerHTML = el._html = html;
       if (expanded && el.querySelector('details')) el.querySelector('details').open = true;
-      if (index !== -1) el.querySelectorAll('button, summary')[index]?.focus({ preventScroll: true });
+      if (focused) {
+        const keys = ['data-overview', 'data-point', 'data-phase', 'data-pass', 'data-testid', 'aria-label'];
+        const replacement = Array.from(el.querySelectorAll('button, summary')).find(node =>
+          node.tagName === focused.tagName && keys.every(key => node.getAttribute(key) === focused.getAttribute(key)));
+        replacement?.focus({ preventScroll: true });
+      }
       return true;
     }
     const merged = run.mergedCommit ? t('run.overview_commit', { sha: String(run.mergedCommit).slice(0, 9) }) : '';

@@ -8,6 +8,9 @@ appears once, in its latest form, naming what it replaced. The hard rules of
 [AGENTS.md](../../AGENTS.md) are not repeated here. This is not the `decision-log` skill (a run's
 own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 
+- **2026-12-13** (#410, PR #770): opening another run in Details selects Overview, replacing
+  the Artifacts default, because progress and consumption are useful before any files exist.
+  Keep the selected tab for the same run.
 
 - **2026-12-11** (#619): every workflow that changes code (feature, fix, chore, refactor, perf, deps,
   security) runs the project's E2E suite, whole by default, before the merge. Why: "only what has its
@@ -189,7 +192,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   instead of skipping the capture. Why: #638-#644 shipped a wizard that did not look like its
   approved mockups, and in auto mode nothing compared them before the merge.
 
-- **2026-10-31** (#647, #636, write doc phase 1): the stage documents of a work item
+  (#647, #636, write doc phase 1, same day): the stage documents of a work item
   (`docs/work/<item>/intent.md`, then `spec.md`, each with its `pt-BR` translation, the playbook's
   sections) are written in Plan & Design › Documents with one writer (`workflows/write-doc.yaml`, the
   `intent-writing` / `spec-writing` skills). The agents only read: the Documents service

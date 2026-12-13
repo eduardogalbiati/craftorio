@@ -18,7 +18,10 @@ Artifact previews and the image viewer, the Run screen's tabs, the gate layout, 
   Users today: the Artifacts panel (its screenshot cards and image files), the Artifacts screen
   (`ArtifactsPanel.openImage({ files })`: the run group's images), the gate's E2E scenario
   screenshots, the diff viewer (the changed images), the run's input images and pasted images.
-- **The Run screen's tabs** (#109): the Details panel has Session, Events and Artifacts
+- **Overview** (#410, PR #770) opens first in Details. The summary tab combines recorded visits,
+  the header pipeline, recent activity and usage. Its links open step cards, Sessions and Artifacts.
+  Returning to the same run keeps its active tab.
+- **The Run screen's tabs** (#109): the Details panel also has Sessions, Events and Artifacts
   (`switchTab`, `#tab-artifacts`, with a count on the tab). The Artifacts tab and the approval
   gate's side panel are one component, `artifacts-panel.js` (`ArtifactsPanel.mount(root, { runId,
   flat, extras })`): the run's files from `artifacts:list { runId }`, what the run produced first
