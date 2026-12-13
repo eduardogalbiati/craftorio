@@ -686,9 +686,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # developer (its plan is approved already: only the issues are left to create)
   # #568: the card leads to the same place as the editor, at the same step: the plan opens on its approve with the
   # editor's main button. #746: the plan is approved already, so its main button is the preview's "Create issues" (the
-  # act that creates them), not clicked here: the Português (Brasil) part reads the same plan still previewing its
-  # issues (the plan scenario above walks "Create issues"). In Português (Brasil) the plan's screen holds none of the
-  # flow's English words.
+  # act that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words.
   @issue-12 @issue-369 @issue-376 @issue-566 @issue-568
   Scenario: An item whose plan is accepted with no issue opens the plan on its approve from its card, and no card creates issues itself
     Given the app is open
@@ -705,6 +703,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the sign-off lists the issues the accept will create, each with its title and its labels
     And the sign-off links the issues to "new epic: Export runs as CSV"
     And the sign-off's accept reads "Create issues"
+    When I reach the document's primary action with Tab and press Enter
+    Then the sign-off shows the issues created, each with its number, and the link to their epic
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open
