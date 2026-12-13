@@ -182,18 +182,18 @@ test('#671 the editor title bar names the item and the document version, and the
   const app = await editorApp();
   await openSpec(app);
   const html = allMarkup(app);
-  assert.match(text(fragment(html, 'doc-titlebar')), /Documents\s*·\s*write-doc/);
+  assert.match(text(fragment(html, 'doc-titlebar')), /Documents\s+write-doc/);
   assert.match(text(fragment(html, 'doc-version')), /spec\.md\s*·\s*v\d+/);
   assert.equal(text(html).includes('docs/work/write-doc/'), true, 'no folder line');
 });
 
 // #325 the section list took the contents' place; the Markdown source is the toolbar's
-test('#671 the section list shows the stage and file kicker and the headings; the toolbar keeps the markdown source', async () => {
+test('#671 the section list shows the stage and the headings; the toolbar keeps the markdown source', async () => {
   const app = await editorApp();
   await openSpec(app);
   const html = allMarkup(app);
   const list = text(String(app.el('#docs-section-items').innerHTML || ''));
-  for (const s of ['Spec · spec.md', 'Requirements']) {
+  for (const s of ['Spec sections', 'Requirements']) {
     assert.equal(list.includes(s), true, `the section list has no "${s}": ${list}`);
   }
   assert.equal(text(fragment(html, 'doc-source')), 'Markdown source');

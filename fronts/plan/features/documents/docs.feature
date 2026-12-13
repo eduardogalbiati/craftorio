@@ -135,6 +135,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Intent" open, each with its state
     And the document is shown as "Approved"
     And the document offers no main button, the screen saying "Intent approved"
+    When I open the section "Problem" from the section list
+    Then the section pane shows the section "Problem" with its previous and next section links
     And the editor fits a 1024×768 window, the page not scrolling as a whole and each panel scrolling inside
     And the Documents screen shows none of the words "sign-off, Sign off, Accept intent, Sign off spec, Queue, verdict"
 
@@ -287,6 +289,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I open the "Spec" step on top
     Then the document is shown as "Approved"
     And the document offers no main button, the screen saying "Spec approved"
+    When I open the section "Requirements" from the section list
+    Then the section pane shows the section "Requirements" with its previous and next section links
 
   # #331: a plan's sign-off finishes the job (frozen design frame assets/issues/editor-redesign/C5b, intent
   # 2026-12-06-documents-screens C5). Before the click it lists the issues the accept creates (title, labels, their
@@ -360,6 +364,12 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
     And the sign-off's done state says "N issues created" and offers "Put in stage K of the Roadmap"
     And the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
+    When I open the "Plan" step on top
+    And I open the section "Order of work" from the section list
+    Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Plan" open, each with its state
+    And the document is shown as "Approved"
+    When I open the "Roadmap" step on top
+    Then the sign-off's done state says "Ready for the Roadmap" and offers "Put in stage K of the Roadmap"
     When I open "Home" in the sidebar
     And I open the document "Export runs as CSV" waiting for me in "What needs you" on Home
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state

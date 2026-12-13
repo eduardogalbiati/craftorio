@@ -96,7 +96,6 @@
     // #182 the folder is today's date and the name; an item of the same name, whatever its date, exists already
     if ((hooks.items() || []).some((it) => model().itemLabel(it.item) === name)) { c.error = t('docs.an_item_with_this_name_exists', { item: name }); sync(); return; }
     const req = { item: model().datedItem(name), doc: 'intent', title: title(), prompt: c.idea.trim(), interview: true };
-    c.ideas[req.item] = req.prompt; // #333 the interview shows the idea
     c.busy = true;
     c.error = '';
     c.early = [];
@@ -112,9 +111,9 @@
     c.busy = false;
     const events = c.early.splice(0).filter((x) => x.run_id === out?.runId);
     if (!out?.runId) { sync(); return; } // refused, or the owner kept an ended run's work
-    window.PasteImage?.clear($('#docs-new-idea'));
-    Object.assign(c, { idea: '', title: '', titleEdited: false, pinned: req.item });
-    root()?.close?.();
+    c.ideas[req.item] = req.prompt; // Only a started interview keeps its idea.
+    c.pinned = req.item;
+    resetForm();
     try { await hooks.open(req.item, req.doc, out.runId, { creating: true, title: req.title, events }); }
     finally { render(); }
   }
@@ -124,10 +123,27 @@
     if (ev && c.busy) c.early.push(ev);
   }
 
+  function resetForm(discard = false) {
+    const idea = $('#docs-new-idea');
+    // Pending saves discard themselves when their chip has been cleared.
+    if (discard) {
+      for (const image of window.PasteImage?.attachments?.(idea) || []) {
+        api.clipboardDiscardImage(image.path).catch(() => {});
+      }
+    }
+    window.PasteImage?.clear(idea);
+    Object.assign(c, { idea: '', title: '', titleEdited: false, error: '' });
+    idea.value = '';
+    $('#docs-new-files').value = '';
+    sync();
+    root().close();
+    if (discard) render();
+  }
+
   async function onClick(e) {
     const at = (sel) => e.target?.closest?.(sel) || null;
     if (c.busy) return;
-    if (at('[data-new-cancel]')) return root().close();
+    if (at('[data-new-cancel]')) return resetForm(true);
     if (at('#docs-new-attach')) return $('#docs-new-files').click();
     if (at('#docs-new-start')) return start();
   }
@@ -141,7 +157,10 @@
       el.showModal();
       $('#docs-new-idea')?.focus?.();
     };
-    el.addEventListener('cancel', (e) => { if (c.busy) e.preventDefault(); });
+    el.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      if (!c.busy) resetForm(true);
+    });
     el.addEventListener('change', (e) => {
       if (e.target.id !== 'docs-new-files' || c.busy) return;
       window.PasteImage?.add($('#docs-new-idea'), Array.from(e.target.files || []));

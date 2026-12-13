@@ -1431,6 +1431,7 @@
         "acceptDoc",
         "applyDocRequest",
         "choosePlanSignoff",
+        "clipboardDiscardImage",
         "clipboardSaveImage",
         "createBacklogIssue",
         "createProject",

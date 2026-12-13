@@ -95,6 +95,10 @@ async function editorApp({ doc = 'intent', lang = 'en', api = {}, statuses = nul
   if (lang !== 'en') app.sandbox.I18n.setLanguage(lang);
   app.run("showView('docs')");
   await app.settle(10);
+  // The harness does not parse static markup. Seed the editor's actual classes
+  // so removing one during a transition is observable, just as in the browser.
+  const tag = /<[^>]+id="docs-editor"[^>]*>/.exec(staticMarkup(app))[0];
+  app.el('#docs-editor').className = attrsOf(tag).class;
   app.ctx = ctx;
   return app;
 }
@@ -158,7 +162,7 @@ function buttonsIn(html) {
 }
 const buttons = (app) => buttonsIn(editorHtml(app));
 let clicks = 0;
-async function clickButton(app, button, within = ['#docs-toolbar-box', '#docs-gate', '#docs-signoff-box', '#docs-editor-head', '#docs-editor']) {
+async function clickButton(app, button, within = ['#docs-toolbar-box', '#docs-gate', '#docs-read-finish', '#docs-editor-head', '#docs-editor']) {
   assert.equal(!!button, true, 'no such button drawn');
   clicks += 1;
   const dataset = {};
@@ -202,6 +206,51 @@ async function clickMain(app, label) {
   } else await clickButton(app, main[0]);
 }
 
+function assertReading(app, doc) {
+  const editor = app.el('#docs-editor');
+  assert.equal(editor.dataset.stage, doc);
+  assert.ok(editor.classList.contains('docs-reading'), doc + ' lost its reading layout');
+  assert.equal(app.el('#docs-editor-area').classList.contains('hidden'), false);
+}
+
+test('#568 the reading layout is present before the first document arrives', async () => {
+  const requested = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  const app = await editorApp({ api: {
+    listDocItems: async () => [{ item: ITEM, title: 'Move documents', stage: 'intent', docs: [] }],
+    readDoc: () => { requested.resolve(); return response.promise; },
+  } });
+  const opening = open(app, 'intent');
+  await Promise.race([requested.promise, opening]);
+  assert.match(text(app.el('#docs-editor-head').innerHTML), /Move documents/);
+  assertReading(app, 'intent');
+  assert.equal(app.el('#docs-editor-area').getAttribute('aria-busy'), 'true');
+  response.resolve({ item: ITEM, doc: 'intent', status: 'draft', source: { file: 'intent.md', markdown: MD.intent } });
+  await opening;
+  assertReading(app, 'intent');
+  assert.equal(app.el('#docs-editor-area').getAttribute('aria-busy'), null);
+  assert.match(app.el('#docs-section-nav').innerHTML, /data-docs-read="mark"/);
+  assert.match(text(app.el('#docs-editor-head').innerHTML), /Move documents/);
+});
+
+for (const doc of ['intent', 'spec']) {
+  test('#568 signed ' + doc + ' allows free reading without approving it again', async () => {
+    const app = await editorApp({ doc, statuses: ACCEPTED, stage: 'build' });
+    await open(app, doc);
+    assertReading(app, doc);
+    const nav = () => app.el('#docs-section-nav').innerHTML;
+    const next = buttonsIn(nav()).find((b) => b.attrs['data-testid'] === 'docs-section-next');
+    const first = app.el('#docs-reader').srcdoc;
+    await clickButton(app, next, ['#docs-section-nav', '#docs-editor']);
+    assertReading(app, doc);
+    assert.notEqual(app.el('#docs-reader').srcdoc, first);
+    assert.match(nav(), /data-testid="docs-section-prev"/);
+    assert.doesNotMatch(nav() + app.el('#docs-read-finish').innerHTML, /data-docs-read="(?:mark|approve)"/);
+    assert.equal(app.callsTo('acceptDoc').length, 0);
+    assert.equal(app.callsTo('startRun').length, 0);
+  });
+}
+
 // ---- 1. approve and go on ------------------------------------------------------------------------------------
 for (const [doc, label, next] of [
   ['intent', 'Approve the intention and write the spec', 'spec'],
@@ -211,8 +260,11 @@ for (const [doc, label, next] of [
     const app = await editorApp({ doc });
     await open(app, doc, [review([]), EDIT_GATE]);
     stubConfirm(app, true);
+    assertReading(app, doc);
     await clickMain(app, label);
+    assertReading(app, doc);
     await follow(app, [runEnded('success')]);
+    assertReading(app, next);
     assert.deepEqual(startedDocs(app), [next]);
   });
 }
@@ -294,6 +346,18 @@ test('#568 approving marks each change not yet reviewed as reviewed before docs:
 
 // ---- 3. the plan: approve and create the issues, then the Roadmap step -------------------------------------
 // the plan approved at its edit gate; planSignoff answers `record` for the run (the issues filed, or not)
+test('#756 selecting Plan from a signed Spec opens its text before its issues', async () => {
+  const app = await editorApp({ doc: 'plan', statuses: ACCEPTED, stage: 'build' });
+  await open(app, 'spec');
+  const plan = buttons(app).find((b) => b.attrs['data-docs-step-open'] === 'plan');
+  await clickButton(app, plan);
+  await app.settle(30);
+  assertReading(app, 'plan');
+  assert.equal(app.el('#docs-read-finish').hidden, true);
+  assert.match(app.el('#docs-reader').srcdoc, /Summary calculations/);
+  assert.equal(app.callsTo('createBacklogIssue').length, 0);
+});
+
 async function approvePlan({ lang = 'en', label = 'Approve the plan', api = {} } = {}) {
   const app = await editorApp({ doc: 'plan', lang, api });
   await open(app, 'plan', [review([]), EDIT_GATE]);
@@ -308,6 +372,7 @@ async function issuesCreated(lang = 'en') {
     doc: 'plan', lang, stage: 'build', statuses: ACCEPTED,
     api: {
       createBacklogIssue: async (_p, title, _body, labels, parent, _stage, key) => {
+        app.ctx.progress ??= app.el('#docs-read-finish').innerHTML;
         const issue = { number: next++, title, labels, parent, key, url: `https://github.com/o/r/issues/${next - 1}` };
         if (parent) app.ctx.issues.push(issue);
         return { issues: [issue] };
@@ -337,12 +402,27 @@ test('#746 "Create issues" creates the epic, then each step with the epic as par
 
 test('#568 once the plan\'s issues are created the one main button is "Put in stage 3 of the Roadmap"', async () => {
   const app = await issuesCreated();
+  assertReading(app, 'plan');
+  assert.match(app.ctx.progress, /data-testid="signoff-creating"/);
+  const finish = app.el('#docs-read-finish');
+  assert.equal(finish.hidden, false);
+  assert.match(finish.innerHTML, /data-testid="signoff-done"/);
   assert.deepEqual(mainButtons(app), ['Put in stage 3 of the Roadmap'], `the screen: ${editorText(app).slice(0, 500)}`);
 });
 
 test('#568 in pt-BR once the plan\'s issues are created the one main button is "Colocar na etapa 3 do Roadmap"', async () => {
   const app = await issuesCreated('pt-BR');
   assert.deepEqual(mainButtons(app), ['Colocar na etapa 3 do Roadmap'], `a tela: ${editorText(app).slice(0, 500)}`);
+});
+
+test('#568 reading the plan again after creating issues never files or places them twice', async () => {
+  const app = await issuesCreated();
+  await require('./reading-steps.js').pressReading(app, 'revisit');
+  assertReading(app, 'plan');
+  assert.equal(app.el('#docs-read-finish').hidden, true);
+  assert.match(app.el('#docs-reader').srcdoc, /Summary calculations/);
+  assert.equal(app.callsTo('createBacklogIssue').length, 5);
+  assert.equal(app.callsTo('placePlanOnRoadmap').length, 0);
 });
 
 // the plan approved earlier, its issues created and off the Roadmap; opened again with no run on it
@@ -362,6 +442,8 @@ async function plannedApp({ lang = 'en', api = {} } = {}) {
 
 test('#568 "Put in stage 3 of the Roadmap" places the plan\'s issues (docs:place-issues for its run)', async () => {
   const app = await plannedApp();
+  assertReading(app, 'plan');
+  assert.match(app.el('#docs-read-finish').innerHTML, /data-testid="signoff-done"/);
   await clickMain(app, 'Put in stage 3 of the Roadmap');
   assert.deepEqual(app.callsTo('placePlanOnRoadmap').map(([p, runId]) => `${p}:${runId}`), ['p1:r1']);
 });

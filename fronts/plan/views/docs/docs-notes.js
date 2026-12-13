@@ -34,6 +34,42 @@
     const leftTexts = new Map();
     const reviewOf = (o) => `${keyOf(o)}/${o.runId || ''}/${o.reviewVisit ?? ''}`;
 
+    // #762 drafts stay in this renderer. Only a commit id and an opaque note
+    // fingerprint may survive it. A later review must never inherit an answer.
+    const edits = new Map();
+    const editKey = (o, n) => 'docs.note.v1:' + root.DocModel.version(JSON.stringify([
+      docs.projectId, reviewOf(o), o.notes.indexOf(n), n.anchor, n.severity, n.text, n.quote,
+    ]));
+
+    function saveDraft(o, n, value) {
+      n.reviewDraft = value;
+      const key = editKey(o, n);
+      if (value === n.text) edits.delete(key);
+      else edits.set(key, { value });
+    }
+
+    function rememberApplied(o, n) {
+      const key = editKey(o, n);
+      edits.delete(key);
+      if (!n.commit || !n.reviewRequest || n.reviewRequest === n.text) return;
+      edits.set(key, { value: n.reviewRequest, commit: n.commit });
+      try { root.localStorage.setItem(key, n.commit); } catch { /* session only */ }
+    }
+
+    // #768 an edited request has a different commit subject. Match the exact
+    // live commit after this review, never just an anchor or a draft's text.
+    function editedChange(o, n, since) {
+      const key = editKey(o, n);
+      const edit = edits.get(key);
+      if (edit) n.reviewDraft = edit.value;
+      let commit = edit?.commit;
+      try { commit ||= root.localStorage.getItem(key); } catch { /* session only */ }
+      if (!commit) return null;
+      const change = since.find((c) => c.commit === commit);
+      if (change && edit?.commit === commit) n.reviewRequest = edit.value;
+      return change;
+    }
+
     function bySection(o, list) {
       const src = sourceSections(o);
       const counts = root.DocsReview.counts(root.DocsReview.group(openNotes(o), src, o.doc));
@@ -229,7 +265,7 @@
       o.pendingNotes = (o.pendingNotes || []).filter((x) => x !== n);
       if (o.editing?.note === n) o.editing = null;
       n.error = res?.ok === false ? res.error || '' : '';
-      if (res?.ok !== false) { n.answer = 'applied'; n.commit = res?.commit || null; }
+      if (res?.ok !== false) { n.answer = 'applied'; n.commit = res?.commit || null; rememberApplied(o, n); }
       if (docs.open !== o) return;
       // #569 a change that left the text as it was closes the note as already covered, and the person is told
       if (res?.covered) showToast(t('docs.note_already_covered'), n.text);
@@ -278,6 +314,7 @@
       o.noteMore = null;
       if (action === 'apply') return o.runId && o.gate ? give(o, [n]) : undefined;
       if (action === 'dismiss') {
+        edits.delete(editKey(o, n));
         n.answer = 'left';
         n.error = '';
         leftTexts.set(reviewOf(o), new Set([...(leftTexts.get(reviewOf(o)) || []), n.text]));
@@ -342,7 +379,7 @@
       const texts = leftTexts.get(reviewOf(o));
       for (const n of o.notes) {
         if (!isOpen(n)) continue;
-        const c = since.find((x) => String(x.subject || '').trim() === subjectOf(n).trim());
+        const c = editedChange(o, n, since) || since.find((x) => String(x.subject || '').trim() === subjectOf(n).trim());
         if (c) { n.answer = 'applied'; n.commit = c.commit; } else if (texts?.has(n.text)) n.answer = 'left';
       }
     }
@@ -383,6 +420,7 @@
       next,
       onNote,
       recall,
+      saveDraft,
       render,
       reopen,
       restore,

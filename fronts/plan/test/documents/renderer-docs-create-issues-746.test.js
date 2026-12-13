@@ -151,7 +151,7 @@ function buttonsIn(html) {
 }
 const buttons = (app) => buttonsIn(editorHtml(app));
 let clicks = 0;
-async function clickButton(app, button, within = ['#docs-toolbar-box', '#docs-gate', '#docs-signoff-box', '#docs-editor-head', '#docs-editor']) {
+async function clickButton(app, button, within = ['#docs-toolbar-box', '#docs-gate', '#docs-read-finish', '#docs-editor-head', '#docs-editor']) {
   assert.equal(!!button, true, 'no such button drawn');
   clicks += 1;
   const dataset = {};
