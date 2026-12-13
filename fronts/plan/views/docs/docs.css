@@ -162,14 +162,15 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 .docs-head-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-more-box { flex-shrink: 0; }
 .docs-stepper {
+  --docs-step-size: 20px;
   list-style: none; margin: 0; display: flex; align-items: center; justify-content: safe center;
   padding: 6px 12px 14px; min-width: 0; overflow-x: auto; gap: 12px; border-bottom: 1px solid var(--border);
 }
-.docs-step { display: flex; align-items: center; gap: 6px; flex-basis: max-content; min-width: 0; overflow: hidden; color: var(--intent-quiet); font-size: 13px; }
+.docs-step { display: flex; align-items: center; gap: 6px; flex-basis: max-content; min-width: 0; overflow: hidden; color: var(--muted); font-size: 13px; }
 .docs-step:not(.current) b { font-weight: 400; }
 .docs-step.current { color: var(--accent); }
 .docs-step-arrow { font-size: 0; height: 1px; flex: 1; max-width: 110px; background: var(--border); }
-.docs-step-num { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); font-size: 11px; flex-shrink: 0; }
+.docs-step-num { display: inline-grid; place-items: center; width: var(--docs-step-size); height: var(--docs-step-size); border-radius: 50%; border: 1px solid var(--border); font-size: 11px; flex-shrink: 0; }
 .docs-step-text { display: flex; min-width: 0; line-height: 1.2; }
 .docs-step-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-step-open { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; min-height: 24px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
@@ -199,7 +200,7 @@ dialog.docs-new-item::backdrop { background: rgba(4,6,11,.78); }
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden)) .toast { bottom: 96px; }
 /* #753 Keep the live approval notice clear of the writer, including its bottom sheet. */
 body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-drawer:not([hidden])) .toast {
-  top: 12px; bottom: auto; max-height: 25dvh; overflow: auto;
+  top: 12px; bottom: auto; max-height: min(25dvh, 128px); overflow: auto;
 }
 
 /* #325 section list | section pane (toolbar, the section, its mocks, previous / next); in Diff the changes take the reader's place */
@@ -491,7 +492,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-plan-signoff { width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 12px; text-align: left; overflow-wrap: anywhere; }
 .docs-plan-signoff-head, .docs-plan-signoff-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
 .docs-plan-signoff-rows { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--border); }
-.docs-plan-signoff-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; padding: 15px 2px; border-top: 1px solid var(--border); }
+.docs-plan-signoff-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; padding: 16px 2px; border-top: 1px solid var(--border); }
 .docs-plan-signoff-row.skipped .docs-plan-signoff-title { color: var(--muted); text-decoration: line-through; }
 .docs-plan-signoff-title { flex: 1 1 65%; min-width: 0; font-size: 14px; line-height: 1.5; }
 .docs-plan-signoff-repo { flex-shrink: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -555,7 +556,6 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-intent-confirm .docs-interview-note { margin-top: 15px; font-size: 13px; color: var(--intent-quiet); }
 .docs-intent-confirm .docs-decision-other-field { margin-top: 16px; }
 @container (max-width: 560px) {
-  .docs-reading .docs-step-arrow { margin-top: -22px; }
   .docs-interview:has(.docs-intent-wait, .docs-intent-confirm) { padding-bottom: 18vh; }
   .docs-intent-confirm .docs-interview-understanding { font-size: 15px; }
 }
@@ -701,7 +701,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-issue-list { width: 100%; max-width: 640px; text-align: left; margin-bottom: 12px; overflow-wrap: anywhere; container-type: inline-size; }
 .docs-issue-group { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; font-size: 14px; }
 .docs-issue-list ol { padding: 0; margin: 0; list-style: none; border-bottom: 1px solid var(--border); }
-.docs-issue-line { display: grid; grid-template-columns: minmax(30px, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 15px 2px; border-top: 1px solid var(--border); }
+.docs-issue-line { display: grid; grid-template-columns: minmax(30px, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; padding: 16px 2px; border-top: 1px solid var(--border); }
 .docs-issue-number, .docs-issue-refs { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .docs-issue-number.saved { color: var(--green); }
 .docs-issue-detail { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; color: var(--muted); }
@@ -754,6 +754,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-reading .docs-read-forward:hover { filter: brightness(1.08); }
 @container (max-width: 620px) {
   .docs-reading .docs-stepper { gap: 5px; padding-bottom: 8px; }
+  .docs-reading .docs-step-arrow { align-self: flex-start; margin-block-start: calc(var(--docs-step-size) / 2); }
   .docs-reading .docs-step, .docs-reading .docs-step-open { flex-direction: column; gap: 3px; }
   .docs-reading .docs-section-list { max-height: 100px; }
   .docs-reading .docs-section-items { flex-direction: row; flex-wrap: nowrap; }
@@ -846,8 +847,7 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-reading .docs-next-step-bar .btn { max-width: 100%; white-space: normal; }
 .docs-reading .docs-editor-foot:has(.docs-writer-toggle[hidden]):has(.docs-gate-panel:empty):not(:has(.docs-next-step-status:not(:empty),.docs-changes-remaining,#docs-gate button:not([hidden]))) { display: none; }
 .docs-reading .docs-editor-body { padding-left: var(--docs-inset); }
-.docs-reading .docs-step.done .docs-step-num::before { content: "✓"; font-size: 12px; }
-.docs-reading .docs-step.done .docs-step-num { font-size: 0; color: var(--bg); background: var(--green); border-color: var(--green); font-weight: 700; }
+.docs-reading .docs-step.done .docs-step-num { font-size: 12px; color: var(--bg); background: var(--green); border-color: var(--green); font-weight: 700; }
 .docs-reading .docs-step.current .docs-step-num { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
 .docs-reading .docs-section-pane { padding-bottom: 16px; }
 @container (max-width: 1000px) {

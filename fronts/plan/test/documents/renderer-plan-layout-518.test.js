@@ -65,7 +65,7 @@ test('#753 the active approval toast moves above the writer instead of covering 
   const toast = 'body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-drawer:not([hidden])) .toast';
   assert.equal(docsDecl(toast, 'bottom'), 'auto');
   assert.match(docsDecl(toast, 'top'), /^\d+px$/);
-  assert.ok(parseFloat(docsDecl(toast, 'max-height')) <= 25);
+  assert.equal(docsDecl(toast, 'max-height'), 'min(25dvh, 128px)');
   assert.equal(docsDecl(toast, 'overflow'), 'auto');
 });
 

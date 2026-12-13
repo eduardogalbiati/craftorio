@@ -1899,12 +1899,25 @@ Then(/^the writer's (?:drawer|request editor) is (open|closed)(?:( with the pass
     expect(box.y + box.height, 'the text box sits in the window').toBeLessThanOrEqual(view.height + 1);
     const overlaps = box.x < bar.x + bar.width && bar.x < box.x + box.width && box.y < bar.y + bar.height && bar.y < box.y + box.height;
     expect(overlaps, 'the next step bar covers the drawer\'s text box').toBe(false);
-    // A slow machine may have outlasted the approval toast. Exercise the same toast in either case.
+    // #753 A short toast clears the input but a long approval can cover the writer's header.
+    // Use the app's 15-second approval notice, even when the original has already timed out.
+    await page.evaluate(() => {
+      const run = {
+        title: 'Write the specification for the notification center and review all pending issues in the current backlog',
+        workflow: 'write-doc', project: 'pre-production-operations-and-delivery-services',
+      };
+      const what = 'The reviewer scored the intent of 2026-12-13-export-runs-as-csv 6.5/10: Check scope. Edit it with the writer (select a passage, ask for a change, apply a note, undo what you do not want).';
+      showGateToast({ run }, { run_id: 'demo-docs', shape: { what } });
+    });
     const toast = page.getByTestId('toast');
-    if (!await toast.isVisible()) await page.evaluate(() => showToast('Approval waiting', 'Export runs as CSV'));
+    await expect(toast).toContainText('notification center');
     const notice = await boxOf(toast, 'the approval toast');
-    const covers = box.x < notice.x + notice.width && notice.x < box.x + box.width && box.y < notice.y + notice.height && notice.y < box.y + box.height;
-    expect(covers, 'the approval toast covers the request box').toBe(false);
+    for (const control of ['docs-writer-head', 'docs-writer-close', 'agent-chat-input', 'agent-chat-send']) {
+      const target = await boxOf(drawer(page).getByTestId(control), control);
+      const covers = target.x < notice.x + notice.width && notice.x < target.x + target.width
+        && target.y < notice.y + notice.height && notice.y < target.y + target.height;
+      expect(covers, 'the approval toast covers ' + control).toBe(false);
+    }
     // the box is the one on top where its middle is: nothing (the bar, a toast) drawn over it
     const onTop = await input.evaluate((el) => {
       const r = el.getBoundingClientRect();

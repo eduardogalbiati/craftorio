@@ -286,7 +286,11 @@
       o.signoffFiled = filed; o.offRoadmap = offRoadmap; renderHead();
     } // #568 the step on top follows (DocsPrimary.shownStep)
     const nothing = signoff.nothingToFile(o); // #568 nothing left to create: no dead "Approve the plan" main button
-    if (nothing !== !!o.nothingToFile) { o.nothingToFile = nothing; renderHead(); }
+    if (nothing !== !!o.nothingToFile) {
+      o.nothingToFile = nothing;
+      if (nothing) o.showPlanIssues = undefined; // The pending preview had selected Roadmap before the steps were read.
+      renderHead();
+    }
     o.creatingIssues = signoff.creatingNow(o);
     if (DocsPrimary.followRoadmap(o, o.creatingIssues)) { o.showPlanIssues = true; renderHead(); } // #566 the issues just created: the Roadmap step opens
   }
@@ -357,7 +361,7 @@
     const title = it?.title || o.title || window.DocModel.itemLabel(o.item);
     const docOf = (doc) => (it?.docs || []).find((d) => d.doc === doc);
     const status = o.data?.status || docOf(o.doc)?.status || 'draft';
-    const roadmapDone = o.signoffFiled ? !signoff.offRoadmap(o) : DocsPrimary.hasIssues(it) && it.roadmap !== false;
+    const roadmapDone = o.signoffFiled ? !o.offRoadmap : window.DocModel.itemState(it).state === 'plan-on-roadmap';
     const current = DocsPrimary.shownStep(o, it);
     const state = { [o.doc]: () => DocsPrimary.stepState(o, run.moment(o)), roadmap: () => roadmapDone ? 'roadmap-done' : 'pending' }[current]?.() || 'pending';
     const steps = DocsPanels.stepper({
@@ -403,7 +407,7 @@
   }
   const { changeRanges, chooseSection, drawerOpen, loadDiff, renderSections, sectionAt, markdownAt, sectionsOf, setDrawer: showDrawer, tracksReading, receipts, syncReading, readingClick, clearPassage, confirmReading, onReaderSelect, sectionSelection } = DocsSectionView.create({
     docs, renderHead, projectRepo, canAsk: (o) => requests.canAsk(o), planPreview: (o) => signoff.html(o), reviewEntries: (o) => notes.entriesOf(o), saveReviewDraft: (o, n, value) => notes.saveDraft(o, n, value), onReviewNote: (kind, i) => notes.onNote(kind, i), shownMarkdown, liveChanges, stage: stepName, renderChip, editorError,
-    accept: (o, only) => o.gate ? answerGate('accept', { next: !only }) : DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: only ? undefined : next(o) }),
+    accept: (o, only) => o.gate ? answerGate('accept', { next: !only }) : DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError, next: only ? undefined : next(o) }),
     kicker: (o) => o.doc === 'spec' ? t('docs.spec_sections') : o.doc === 'intent' || o.doc === 'plan' ? t('docs.read_sections', { stage: stepName(o.doc) }) : t('docs.sections'), renderDiff, renderReader, renderToolbar,
     pendingBySection: (o) => review.pendingBySection(o), notesBySection: (o, list) => notes.bySection(o, list), renderReview: () => { review.render(); renderGate(); } });
   const review = DocsChanges.create({ docs, liveChanges, shownMarkdown, sectionAt: markdownAt, renderChip, setDrawer, accept: (c) => markReviewed(c), reload: () => reload(), editorError: (m) => editorError(m), showTab: (tab) => showTab(tab) }); // #326 one change at a time
@@ -648,7 +652,7 @@
     try {
       // the SDLC gate: the front matter changes and commits before the run hears accept; #331 a plan's sign-off choices first
       // #566 approving marks the writer's changes left reviewed, and the next document is written once this run ends
-      if (choice === 'accept' && !yesNo) { for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
+      if (choice === 'accept' && !yesNo) { const accepted = notes.onAccepted(o); for (const c of toReviewIds(o)) await api.markDocReviewed(o.runId, c); await signoff.choose(o).then(() => api.acceptDoc(docs.projectId, o.item, o.doc, o.runId)).then((out) => published(out?.publish)); accepted(); o.writeNext = (next && DocsPrimary.NEXT_DOC[o.doc]) || null; }
       await api.resolveApproval(g.approval_id, yesNo ? choice === 'yes' : choice, '', o.runId);
       if (g.step_id === 'issues_blocked' && choice === 'yes') signoff.resume(o); // #569 the issues tried again: creating once more
       if (o.gate === g) o.gate = null;
@@ -668,7 +672,7 @@
   // #568 Try again after a run that ended failed while filing the plan's issues: filed again without a run (fileIssues)
   const retryIssues = (o) => { o.issuesFailed = null; return fileIssues(o); };
   const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), retryIssues: () => retryIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
-    applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
+    applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
   // #671 ⋯ › Pause this document: the run stops after a confirmation (nothing is approved); #566 one word: pause
   async function stopRun() {
@@ -703,7 +707,7 @@
     if (act === 'approve-only') {
       if (tracksReading(o)) { confirmReading(o, true); return true; }
       if (o.gate) answerGate('accept', { next: false });
-      else DocsPrimary.acceptWithoutRun(o, docs.projectId, { refresh, reload, render: renderGate, error: editorError });
+      else DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError });
     } else if (act === 'versions') showTab('diff');
     else if (act === 'stop') { renderToolbar(); stopRun(); } else { o.detailsOpen = !o.detailsOpen; renderGate(); }
     return true;

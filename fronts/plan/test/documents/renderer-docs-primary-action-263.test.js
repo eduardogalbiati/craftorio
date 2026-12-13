@@ -307,6 +307,17 @@ test('#755 the original issue leaves the Roadmap pending on a signed Spec', asyn
   assert.deepEqual(enabledPrimaries(app).map((p) => p.label), ['Write the plan']);
 });
 
+test('#755 the editor marks Roadmap done only for a confirmed placement', async () => {
+  for (const roadmap of [undefined, false, true]) {
+    const item = { issues: [{ number: 19 }], ...(roadmap == null ? {} : { roadmap }) };
+    const app = await editorApp({ statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item });
+    await open(app, 'spec');
+    const step = elementsWith(editorMarkup(app), 'data-testid="doc-step"').at(-1);
+    assert.equal(step.includes('data-state="roadmap-done"'), roadmap === true);
+    assert.equal(step.includes('✓'), roadmap === true);
+  }
+});
+
 test('#755 the original issue leaves both steps of an accepted Plan to create', async () => {
   const markdown = '# Plan\n\n## Order of work\n\n1. Export runs\n2. Test the export\n';
   const app = await editorApp({

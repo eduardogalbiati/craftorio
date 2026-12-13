@@ -286,10 +286,11 @@
       const cur = i === at;
       const st = stateAt(s, i);
       const words = `<span class="muted small docs-step-state" data-testid="doc-step-state">${esc(t(STEP_WORDS[st] || STEP_WORDS.draft))}</span>`;
-      const name = `<span class="docs-step-num">${i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
+      const done = st === 'done' || st === 'roadmap-done';
+      const name = `<span class="docs-step-num" aria-hidden="true">${done ? '✓' : i + 1}</span><span class="docs-step-text"><b>${s.name()}</b>${words}</span>`;
       const open = !cur && (s.id === 'roadmap' ? roadmapDone || preview : has(s.id));
       const inner = open ? `<button type="button" class="docs-step-open" data-docs-step-open="${s.id}" title="${esc(s.file || s.name())}">${name}</button>` : name;
-      const doneClass = ['done', 'roadmap-done'].includes(st) ? ' done' : '';
+      const doneClass = done ? ' done' : '';
       const skippedClass = st === 'skipped' ? ' skipped' : '';
       return `<li class="docs-step${cur ? ' current' : ''}${doneClass}${skippedClass}" data-testid="doc-step" data-state="${st}"${cur ? ' aria-current="step"' : ''}>${inner}</li>`;
     }).join('<li class="docs-step-arrow" aria-hidden="true">→</li>'); // i18n-ignore

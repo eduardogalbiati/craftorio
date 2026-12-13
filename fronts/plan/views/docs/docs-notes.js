@@ -48,8 +48,9 @@
       else edits.set(key, { value });
     }
 
-    function forgetEdit(o, n) {
-      const key = editKey(o, n);
+    function forgetEdit(o, n) { clearKey(editKey(o, n)); }
+
+    function clearKey(key) {
       edits.delete(key);
       try { root.localStorage.removeItem(key); } catch { /* session only */ }
     }
@@ -423,6 +424,11 @@
     }
 
     return {
+      // Capture this review before acceptance can change the open document.
+      onAccepted(o) {
+        const keys = (o.notes || []).map(n => editKey(o, n));
+        return () => keys.forEach(clearKey);
+      },
       answered,
       applyAll,
       entriesOf,

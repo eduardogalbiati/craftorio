@@ -86,6 +86,11 @@ test('Edited review requests survive navigation and only the live answer clears 
   await notes.undo('note:0');
   assert.equal(store.size, 0);
   assert.equal(reopen().answer, undefined);
+  notes.answered(current, current.notes[0], { ok: true, commit: change.commit });
+  assert.equal(store.size, 1);
+  const accepted = notes.onAccepted(current);
   docs.projectId = 'other';
+  accepted();
+  assert.equal(store.size, 0);
   assert.equal(reopen().reviewDraft, undefined);
 });

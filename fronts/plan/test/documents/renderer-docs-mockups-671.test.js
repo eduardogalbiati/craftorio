@@ -167,7 +167,7 @@ test('#671 the editor stepper shows the four document steps in order with the op
   assert.equal(steps.length, 4, 'not four steps'); // #566: four steps
   expected.forEach((name, i) => {
     const st = text(steps[i]);
-    assert.equal(st.includes(String(i + 1)) && st.includes(name), true, `step ${i + 1} is not ${name}: ${st}`);
+    assert.equal(st.includes(i === 0 ? '✓' : String(i + 1)) && st.includes(name), true, `step ${i + 1} is not ${name}: ${st}`);
   });
   assert.equal(text(steps[0]).includes('intent.md'), false, 'the file name is shown'); // #566: the file name only in the title
   assert.equal(steps[0].includes('title="intent.md"'), true, 'the Intent step button has no title with its file'); // #566: the file name in the step button's title

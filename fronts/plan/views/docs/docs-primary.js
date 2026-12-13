@@ -193,13 +193,14 @@
   // date, both languages) and commits in the documents repository; #652 then publishes it (one push). #566 no confirmation (the button
   // says what it does). Then { refresh, reload } read the list (the steps on top) and the document again, `next` writes
   // the next document; `render` redraws the bar, `error` shows a failure
-  async function acceptWithoutRun(o, projectId, { refresh, reload, render, error, next }) {
+  async function acceptWithoutRun(o, projectId, { accepted, refresh, reload, render, error, next }) {
     if (!o || o.gate || o.runId || o.starting || o.answering) return;
     if (['intent', 'spec'].includes(o.doc) && window.DocsDecisions?.parse(o.data?.source?.markdown).length) return error(t(o.doc === 'spec' ? 'docs.spec_answer_first' : 'docs.read_answer_first'));
     o.answering = true;
     render();
     try {
       const out = await api.acceptDoc(projectId, o.item, o.doc);
+      accepted?.();
       await window.DocsActions?.published?.(out?.publish); // #652 the approval published: what arrived, a conflict
     } catch (e) {
       error(errMsg(e));
