@@ -2,7 +2,8 @@
 // and session metrics over a date range, packages/engine/domains/analytics/analytics.js), with the supervisor's report on it, and
 // Analytics' Repository performance tab (packages/engine/domains/project/repo-performance.js, #159) and Agents tab (#280,
 // packages/engine/domains/agents/agents-usage.js: what the Oracle, the Product Owner and the Supervisor chat cost).
-// `agentUsageRuns` is the spend that is in no run folder, for Usage and every monthly budget check.
+// `agentUsageRuns` is the spend that is in no run folder, for Usage and every monthly budget check; #721:
+// `agentUsageTurns`, the same spend per turn, for the day's and the night's budget (areas/budget.js budgetNow).
 
 const path = require('path');
 const {
@@ -47,6 +48,11 @@ module.exports = (ctx) => {
       ...productOwner.usageRuns(ctx.ws.backlog, timeZone),
       ...supervisorChat.usageRuns(supervisorDir(), timeZone),
     ];
+  }
+
+  // #721: the same spend, one line per real turn (the day's budget counts each at its own time: agents-usage.js agentTurnRuns)
+  function agentUsageTurns() {
+    return [...oracle.usageLines(oracleDir()), ...productOwner.usageLines(ctx.ws.backlog), ...supervisorChat.usageTurns(supervisorDir())];
   }
 
   // Analytics' Agents tab (#280): the three agents' totals, days and sessions in a range of the
@@ -167,6 +173,7 @@ module.exports = (ctx) => {
   return {
     agentsSnapshot,
     agentUsageRuns,
+    agentUsageTurns,
     analyticsSnapshot,
     analyzeAnalytics,
     localUsage,

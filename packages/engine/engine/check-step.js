@@ -45,6 +45,7 @@ const {
   identityArgs,
 } = require('./git-exec');
 const { localChanges } = require('./test-paths');
+const { packageManagerOf } = require('./test-commands');
 const {
   checkoutEnv,
   runCommand,
@@ -65,7 +66,7 @@ function checkCommand(dir, command) {
   if (!dir) return null;
   try {
     const check = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts?.check;
-    if (typeof check === 'string' && check.trim()) return 'npm run check';
+    if (typeof check === 'string' && check.trim()) return `${packageManagerOf(dir) || 'npm'} run check`;
   } catch { /* no package.json */ }
   return null;
 }

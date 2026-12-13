@@ -97,6 +97,10 @@ const mrRule = (/** @type {any} */ rules) => Array.isArray(rules) && rules.some(
 const onlyRefs = (/** @type {any} */ only) => list(Array.isArray(only) || typeof only === 'string' ? only : only?.refs);
 const mrOnly = (/** @type {any} */ only) => onlyRefs(only).includes('merge_requests');
 
+const disabled = (/** @type {any} */ job) => /^\s*(?:\$\{\{\s*)?false(?:\s*\}\})?\s*$/i.test(String(job?.if ?? ''));
+const gitlabDisabled = (/** @type {any} */ job) => disabled(job) || (Array.isArray(job?.rules) && job.rules.length > 0
+  && job.rules.every((r) => disabled(r) || r?.when === 'never'));
+
 // top-level keys of a .gitlab-ci.yml that are not jobs
 const GITLAB_GLOBAL_KEYS = [
   'after_script',
@@ -176,16 +180,50 @@ function gitlabRunsOnMr(/** @type {any} */ doc, /** @type {string} */ branch = '
 // the CI files of the folder: [{ runsOnPr, doc, text, file }], each with the reader of its own format (no platform
 // literal, #351); `file` the path relative to the folder (also read by domains/releases/release-analysis.js, #286)
 const GITLAB_CI_FILE = '.gitlab-ci.yml';
+
+/** Blank disabled jobs in the YAML source so release evidence retains its original line numbers. */
+function withoutJobs(/** @type {string} */ text, /** @type {Set<string>} */ names, /** @type {boolean} */ github) {
+  let inJobs = !github;
+  let jobIndent = github ? null : 0;
+  let omit = false;
+  return text.split(/\r?\n/).map((line) => {
+    const key = /^( *)([\w.-]+|"[^"]+"|'[^']+')\s*:/.exec(line);
+    if (!key) return omit ? '' : line;
+    const indent = key[1].length;
+    const name = key[2].replace(/^["']|["']$/g, '');
+    if (github && indent === 0) { inJobs = name === 'jobs'; jobIndent = null; omit = false; return line; }
+    if (!inJobs) return line;
+    jobIndent ??= indent;
+    if (indent === jobIndent) omit = names.has(name);
+    return omit ? '' : line;
+  }).join('\n');
+}
+
+/** The parsed configuration and source of the jobs that can run, or null for a disabled workflow. */
+function activeCi(/** @type {any} */ doc, /** @type {string} */ text, /** @type {boolean} */ github) {
+  if (!doc || doc === INVALID) return { doc, text };
+  if (github ? disabled(doc) : gitlabDisabled(doc.workflow)) return null;
+  const jobs = Object.entries(github ? doc.jobs || {} : doc).filter(([name, job]) => job && typeof job === 'object'
+    && (github || (!name.startsWith('.') && !GITLAB_GLOBAL_KEYS.includes(name))));
+  const off = new Set(jobs.filter(([, job]) => github ? disabled(job) : gitlabDisabled(job)).map(([name]) => name));
+  if (!off.size) return { doc, text };
+  if (off.size === jobs.length && (github || !doc.include)) return null;
+  return { doc: github ? { ...doc, jobs: Object.fromEntries(jobs.filter(([name]) => !off.has(name))) }
+    : Object.fromEntries(Object.entries(doc).filter(([name]) => !off.has(name))), text: withoutJobs(text, off, github) };
+}
+
 function ciFiles(/** @type {string} */ folder) {
   const out = [];
   const mrFile = readText(path.join(folder, GITLAB_CI_FILE));
-  if (mrFile) out.push({ runsOnPr: gitlabRunsOnMr, doc: load(mrFile), text: mrFile, file: GITLAB_CI_FILE });
+  const mr = mrFile && activeCi(load(mrFile), mrFile, false);
+  if (mr) out.push({ runsOnPr: gitlabRunsOnMr, ...mr, file: GITLAB_CI_FILE });
   const dir = path.join(folder, '.github', 'workflows');
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => /\.ya?ml$/i.test(f)).sort(); } catch { /* no GitHub workflows */ }
   for (const f of names) {
     const text = readText(path.join(dir, f));
-    out.push({ runsOnPr: githubRunsOnPr, doc: load(text), text, file: `.github/workflows/${f}` });
+    const active = activeCi(load(text), text, true);
+    if (active) out.push({ runsOnPr: githubRunsOnPr, ...active, file: `.github/workflows/${f}` });
   }
   return out;
 }
@@ -237,6 +275,7 @@ const ciTriggerMethods = {
 };
 
 module.exports = {
+  activeCi,
   BASE_BRANCHES,
   ciFiles,
   ciKindOf,

@@ -61,6 +61,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { LOCKFILES, lockfileOf } = require('@craftorio/shared/project-toolchains.cjs');
 const { killTree, OWN_GROUP, resolveCommand } = require('./providers');
 const { samePath: platformSamePath } = require('../domains/machine/platform-paths');
 const { lockEntries } = require('../domains/project/lock-entries');
@@ -71,13 +72,12 @@ const { AGENT_ENV } = require('./capabilities');
 const { engineGitEnv, withSafeGit } = require('./engine-git');
 const { ensurePythonDeps, pythonDepsLines } = require('./python-deps'); // #575, pythonDepsLines for checkout.js
 
-// First match wins (npm uses npm-shrinkwrap.json over package-lock.json)
-const MANAGERS = [
-  { lockfile: 'npm-shrinkwrap.json', manager: 'npm', args: ['ci', '--no-audit', '--no-fund'], sentinel: '.package-lock.json' },
-  { lockfile: 'package-lock.json', manager: 'npm', args: ['ci', '--no-audit', '--no-fund'], sentinel: '.package-lock.json' },
-  { lockfile: 'pnpm-lock.yaml', manager: 'pnpm', args: ['install', '--frozen-lockfile'], sentinel: '.modules.yaml' },
-  { lockfile: 'yarn.lock', manager: 'yarn', args: ['install', '--frozen-lockfile'], sentinel: '.yarn-integrity' },
-];
+const CACHE = {
+  npm: { args: ['ci', '--no-audit', '--no-fund'], sentinel: '.package-lock.json' },
+  pnpm: { args: ['install', '--frozen-lockfile'], sentinel: '.modules.yaml' },
+  yarn: { args: ['install', '--frozen-lockfile'], sentinel: '.yarn-integrity' },
+};
+const MANAGERS = LOCKFILES.filter(({ manager }) => CACHE[manager]).map((lock) => ({ ...lock, ...CACHE[lock.manager] }));
 
 // Lockfiles of the other language skills: the agents install them as before
 const NOT_CACHED = {
@@ -164,8 +164,11 @@ function npmWorkspaces(dir, pkg, text) {
  */
 function detect(dir) {
   const has = (f) => fs.existsSync(path.join(dir, f));
-  const m = MANAGERS.find((x) => has(x.lockfile));
-  if (m) {
+  const lock = lockfileOf(has);
+  if (lock) {
+    const cached = CACHE[lock.manager];
+    if (!cached) return { notCached: 'Bun dependencies are not cached yet', lockfile: lock.lockfile };
+    const m = { ...lock, ...cached };
     const pkg = readJson(path.join(dir, 'package.json')) || {};
     let text = '';
     try { text = fs.readFileSync(path.join(dir, m.lockfile), 'utf8'); } catch { /* unreadable: checked by the install */ }
@@ -201,8 +204,10 @@ function subprojects(dir) {
 function missingDeps(dir) {
   if (!dir) return null;
   const has = (f) => fs.existsSync(path.join(dir, f));
-  const m = MANAGERS.find((x) => has(x.lockfile));
-  if (!m) return null;
+  const lock = lockfileOf(has);
+  const cached = lock && CACHE[lock.manager];
+  if (!cached) return null;
+  const m = { ...lock, ...cached };
   const marks = m.manager === 'yarn' ? [`node_modules/${m.sentinel}`, 'node_modules/.yarn-state.yml', '.pnp.cjs'] : [`node_modules/${m.sentinel}`];
   if (marks.some(has)) return null;
   return { lockfile: m.lockfile, manager: m.manager, install: [m.manager, ...m.args].join(' ') };

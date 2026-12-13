@@ -28,10 +28,14 @@ const DEVELOP = { ...ALONE, testBranch: 'yes', baseBranch: 'develop', tests: 'un
 const READING_OF = {
   baseBranch: 'branches', releaseBranch: 'branches', releaseBranches: 'branches', testBranch: 'branches', testBranchPublishes: 'branches',
   history: 'history', landing: 'history', people: 'history', sensitive: 'sensitive', tests: 'tests',
+  build_command: 'tests', near_empty: 'tests', tests_pass_empty: 'tests',
 };
 function readingsOf(facts) {
   const out = Object.fromEntries(['history', 'branches', 'ci', 'tests', 'docs', 'sensitive'].map((id) => [id, { status: 'done', facts: [] }]));
-  for (const [key, value] of Object.entries(facts)) out[READING_OF[key] || 'ci'].facts.push({ key, value, where: 'package.json' });
+  for (const [key, value] of Object.entries(facts)) {
+    const found = key === 'sensitive' && Array.isArray(value) ? value.map((where) => ({ key, value: 'found', where })) : [{ key, value, where: 'package.json' }];
+    out[READING_OF[key] || 'ci'].facts.push(...found);
+  }
   return out;
 }
 
@@ -48,7 +52,7 @@ const HINTS = {
  * and picks; `project`: more of the project's record (null: no project yet); `manifest`, `hints`, `lang`, `settings`;
  * `api`: more window.api methods, over these. page.record: the fake engine's { project, wizard }.
  */
-async function importPage({ facts = ALONE, access = { push: true }, wizard = UNDERSTOOD, project = {}, manifest = null, hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
+async function importPage({ facts = ALONE, access = { push: true }, wizard = UNDERSTOOD, project = {}, manifest = null, repoWorkflows = [], hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
   const record = {
     wizard: clone(wizard),
     project: project && { id: PID, name: 'Web Shop', repo: REPO, folder: '/ws/repos/web-shop', status: 'ready', exists: true, active: false, onboarding: { ...clone(wizard), finished: false }, ...clone(project) },
@@ -58,7 +62,7 @@ async function importPage({ facts = ALONE, access = { push: true }, wizard = UND
     api: {
       getSettings: async () => ({ setupDone: true, language: { interface: lang }, ...settings }),
       listProjects: async () => (record.project ? [clone(record.project)] : []),
-      listWorkflows: async (opts) => (opts?.repositoryOnly ? [] : clone(WORKFLOWS)),
+      listWorkflows: async (opts) => clone(opts?.repositoryOnly ? repoWorkflows : WORKFLOWS),
       onboardingAccounts: async () => [],
       onboardingRepos: async () => [],
       onboardingStatus: async () => state(),
@@ -125,7 +129,9 @@ async function toQuestions(opts) {
   await open(page);
   onScreen(page, 'understood');
   await press(page, 'import-confirm');
-  onScreen(page, 'changes', 'the first question, after "What I understood"');
+  // #720: every question is asked; the ones before "changes" (tasks) are agreed with
+  for (let i = 0; i < 3 && screen(page) !== 'changes' && part(page, 'question-main'); i++) await press(page, 'question-main');
+  onScreen(page, 'changes', 'the first question about how changes land, after "What I understood"');
   return page;
 }
 
@@ -142,7 +148,7 @@ async function answer(page, id = null) {
 async function agree(page) {
   const seen = [];
   while (screen(page) !== 'summary') {
-    assert.equal(seen.length < 9, true, `"All right?" comes after the questions (seen: ${seen.join(', ')})`);
+    assert.equal(seen.length < 25, true, `the end comes after the questions (seen: ${seen.join(', ')})`);
     seen.push(screen(page));
     await answer(page);
   }

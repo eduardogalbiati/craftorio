@@ -222,7 +222,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   step 2 names the cause in the interface language, git's line as the detail.
   The free analyses (facts, what git tells of the Ways of working profile) run after the clone; the paid ones
   (the project map and, #74, the Oracle's turn on the profile fields git leaves open) only on the owner's
-  click (since #607 Activate, on "All right?"), their cost shown before it. The progress tray stays when the import closes; Activate never waits for
+  click (since #607 Activate, on the end), their cost shown before it. The progress tray stays when the import closes; Activate never waits for
   an analysis (one still running notifies when it ends). The project page leads with a "Next steps"
   card (the refactors to the roadmap, the first idea, the refactor cadence; release CI and
   screenshots come in a later phase). Setup loses its Workflows step. Phase 1 covers spec R1, R2,

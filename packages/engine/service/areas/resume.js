@@ -439,6 +439,7 @@ module.exports = (ctx) => {
     const { agentOverrides, sessions, notices } = withChangedInputs(spec, wf, inputs);
     return ctx.startWorkflowRun({
       file: spec.file, inputs: { ...spec.inputs, ...(inputs || {}) }, attachments: spec.attachments, mock: spec.mock || mock === true, projectId: spec.projectId, issues: spec.issues, agentOverrides,
+      issueTasks: spec.issueTasks,
       // orchestrator (#97): the resumed run stays on the orchestrator AI the run recorded
       resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true } : {}), ...landed.seed },
       ...(notices.length ? { notices } : {}),

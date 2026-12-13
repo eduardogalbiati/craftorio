@@ -2,7 +2,8 @@
 Feature: Exploratory battery: the eight whole paths, from the Setup to the project's page and a first simulated run
   The battery's paths P1 to P8 (docs/agents/testing/exploratory.md, part 2): each starts on a real first start
   (an empty workspace and data folder), skips the Setup, creates the project from Home through the full-screen
-  import (#606, #607: choose, the reading, "What I understood", the questions, "All right?", Activate), then starts a
+  import (#606, #607: choose, the reading, "What I understood", the questions, #720: each on its own screen, then only
+  Activate), then starts a
   first simulated run where the path has one. Every import is a local repository built by the scenario
   (features/support/import-repositories.js): nothing leaves the machine. Simulation only.
 
@@ -43,9 +44,10 @@ Feature: Exploratory battery: the eight whole paths, from the Setup to the proje
     When I name the project "Blank Slate" in the import
     And I create the empty project in the import
     And I confirm what the import understood
+    And I accept the marked answers up to the "changes" import question
     And I mark "In a team" in the import
     And I go on with every answer already marked in the import
-    Then the import's line for "alone or in a team" reads "In a team"
+    Then the import ends with nothing left unanswered and only the Activate button, with no "All right?" review
     When I activate the project in the import
     Then the project page of "Blank Slate" is open
 
@@ -60,7 +62,7 @@ Feature: Exploratory battery: the eight whole paths, from the Setup to the proje
     When I go on to what the import understood
     And I confirm what the import understood
     And I go on with every answer already marked in the import
-    Then every line of the import's "All right?" is filled in, with a reason for what I did not answer and what the analyses may cost
+    Then the import ends with nothing left unanswered and only the Activate button, with no "All right?" review
     When I activate the project in the import
     Then the progress tray shows the project "calendar-app" as analyzed
     And the project page of "Calendar App" is open
@@ -100,9 +102,10 @@ Feature: Exploratory battery: the eight whole paths, from the Setup to the proje
     When I go on from the folder in the import
     And I go on to what the import understood
     And I confirm what the import understood
-    And I go on with every answer already marked in the import
-    Then the import's line for "alone or in a team" reads "In a team"
-    When I activate the project in the import
+    And I accept the marked answers up to the "changes" import question
+    Then the import recommends "In a team", already marked
+    When I go on with every answer already marked in the import
+    And I activate the project in the import
     Then the project page of "web-shop" is open
     When I choose Start workflow on the project page
     And I choose the workflow "Feature" in the Start panel
@@ -122,8 +125,9 @@ Feature: Exploratory battery: the eight whole paths, from the Setup to the proje
     And I go on from the folder in the import
     And I go on to what the import understood
     And I confirm what the import understood
+    And I accept the marked answers up to the "ai_merge" import question
+    And I mark "Yes, always" in the import
     And I go on with every answer already marked in the import
-    And I change the import's line for "the AI's merge" to "Yes, always"
     And I activate the project in the import
     Then the project "my-site" is saved as "local", working on "main" with "main" in production, and the AI merges by itself
     When I choose Start workflow on the project page

@@ -9,6 +9,8 @@
 //   suspected); plannableOutside: whether a group may hold an issue;
 // - mockReviews: the simulated review, by rule (no model): structure for "well written", patterns for an injection.
 
+const { neutralizeMarker } = require('../../engine/untrusted');
+
 const MARKER = 'untrusted-issue';
 const REVIEW_LIST_MAX = 5;
 const REVIEW_TEXT_MAX = 300;
@@ -37,7 +39,7 @@ const OUTSIDE_RULES = [
 ].join('\n');
 
 // a marker in an issue's text can neither open nor close a block
-const neutralize = (s) => String(s ?? '').replace(new RegExp(`<(\\s*/?\\s*)${MARKER}`, 'gi'), '‹$1' + MARKER);
+const neutralize = (s) => neutralizeMarker(s, MARKER);
 const attr = (s) => String(s ?? '').replace(/["<>&\s]/g, '');
 
 /** An issue's text (title, labels, body…) inside its untrusted-data block. */

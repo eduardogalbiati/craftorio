@@ -426,7 +426,7 @@ steps:
       {% endif %}
       {% if previous_step == 'green_check' %}
       The orchestrator ran your tests on the UNCHANGED code and they do not pass:
-      {{ steps.green_check.output | suite_failures }}
+      {{ steps.green_check.output | suite_failures | untrusted('suite-output') }}
       They must describe what the code does today: fix the tests (never the production code) so
       they pass on the unchanged code, commit them on the same branch, and answer again in full.
       {% else %}
@@ -726,7 +726,7 @@ steps:
           agent: developer
           prompt: |
             The project's test suite fails after the optimization on branch `{{ steps.optimize.output.branch }}`:
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
             The tests pin the behaviour: a failure means the optimization changed it. Fix the production
             code only (never a test), keeping the gain, run only the failing tests, commit and report
@@ -759,7 +759,7 @@ steps:
           agent: developer
           prompt: |
             The project's E2E suite fails after the optimization on branch `{{ steps.optimize.output.branch }}`:
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing scenarios' part).
             The scenarios pin the behaviour: a failure means the optimization changed it. Fix the production
             code only (never a scenario), keeping the gain, run only the failing scenarios, commit and report

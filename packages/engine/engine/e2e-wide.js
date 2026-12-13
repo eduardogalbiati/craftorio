@@ -28,7 +28,7 @@ const {
   globToRegExp,
 } = require('@craftorio/shared/globs');
 const { changedFiles } = require('./affected-tests');
-const { MANAGERS } = require('./deps-cache');
+const { LOCKFILES } = require('@craftorio/shared/project-toolchains.cjs');
 const { MANIFESTS } = require('./manifests');
 const {
   MAKEFILES,
@@ -67,7 +67,7 @@ function wideChange(root, base) {
 // #578: the files a project is built and its dependencies installed from, by name
 const BUILD_FILES = new Set([
   ...MAKEFILES,
-  ...MANAGERS.map((m) => m.lockfile),
+  ...LOCKFILES.map((m) => m.lockfile),
   ...MANIFESTS,
   ...PYTHON_PROJECT_FILES,
   'build.rs',

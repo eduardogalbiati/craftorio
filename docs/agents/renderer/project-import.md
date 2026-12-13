@@ -1,7 +1,7 @@
 # The full-screen project import
 
-The one way a project enters Craftorio (#606, #607): choosing it, the reading, what was understood, the four questions,
-"All right?" and Activate. It took the place of the old New project dialog (`project-wizard*.js`, #629) for everybody,
+The one way a project enters Craftorio (#606, #607): choosing it, the reading, what was understood, every question of
+the rules (#720), the end and Activate. It took the place of the old New project dialog (`project-wizard*.js`, #629) for everybody,
 from every door; there is no switch any more.
 
 ## Where it lives
@@ -9,8 +9,8 @@ from every door; there is no switch any more.
 - **Files** (`fronts/build/views/projects/`): `project-import.js` (`window.ProjectImport = { open({ projectId?,
   questions? }), close, isOpen, projectId }`, the `openProjectWizard` action), its markup in `project-import-screens.js`,
   the questions in `project-import-questions.js` (the kit's `Question` component, `packages/ui-kit/question.js`, #591),
-  the answers and what they recommend in `project-import-answers.js` (`packages/shared/import-rules.js`, #595), "All
-  right?" in `project-import-summary.js`, with `project-import-docs.js`, `-workflows.js`, `-costs.js` and the drawings of
+  the answers and what they recommend in `project-import-answers.js` (`packages/shared/import-rules.js`, #595), the
+  end in `project-import-summary.js`, with `project-import-docs.js`, `-workflows.js`, `-costs.js` and the drawings of
   "How it works" in `project-import-diagrams.js`; the parts kept from the old dialog: `-repos.js`, `-folder.js`,
   `-new-folder.js`, `-terminal.js` and the progress tray `-tray.js`. Layout: `project-import.css` (measures from
   craftorio-docs `assets/issues/project-import/layout.md`). Shared rules (steps, jobs, fork, job failure) live in
@@ -23,7 +23,7 @@ from every door; there is no switch any more.
 
 - The root `#project-import` (`data-testid="project-import"`) takes the whole window: not a dialog, `data-screen` =
   `choose | folder | reading | understood | <question> | summary`, one `h1` that takes the focus, Escape does not close
-  it; `import-back` goes one screen back (from a question reached by Change, back to "All right?"), `import-later`
+  it; `import-back` goes one screen back (from a question reached from the end, back to the end), `import-later`
   (from the reading on) closes it while the import goes on in the progress tray.
 - choose: provider pills (`import-provider-github` first), `#import-repo-filter` (a pasted address keeps that repository),
   `import-repo` (`data-taken="true"` when already in Craftorio), `#import-url` + `import-url-continue`, `import-use-folder`,
@@ -31,26 +31,72 @@ from every door; there is no switch any more.
 - folder: `#import-folder-path`, `import-folder-state` `data-state` git | no-git | missing (missing cannot continue).
 - reading: `import-oracle`, one `import-fact` per fact of a #599 reading `done`, `import-reading-progress`,
   `import-clone-progress` with `import-terminal`, `import-fork`, `import-push-warning` + `import-switch-ssh`, `import-no-ai`.
-- understood: `import-understood-line` with `import-correct` → `import-correct-input`; corrections saved as
+- understood (#720): short sentences in the interface language, in two blocks, "The project" and "The team"; repeated
+  facts merged, internal facts (`INTERNAL_FACTS`) left out, no raw key nor English value in pt-BR. Each sentence is an
+  `import-understood-line` with `import-correct` → `import-correct-input`; corrections saved as
   `saveOnboardingWizard({ step, picks: { corrections } })`; `import-confirm` opens the first question.
-- the questions (`changes`, `test_environment` or, for a project that is not online, `delivery`, `when_release`,
-  `ai_merge`, as `ImportRules.recommend` asks them): the recommended option marked with its reason, the Oracle's ready
-  answers and the typed question (`askOracleQuestion`, #602); one click goes on when the person agrees. The test branch
-  is picked in its card from the project's `branchList` (engine `projectInputHints`), an idle branch or production's
-  warned about and allowed. Only what differs from the recommendation is kept (`picks.answers`).
-- summary ("All right?"): `import-summary-line[data-key]` for every other choice, each with `import-summary-value`,
-  `-reason` and `-change` (the same cards; `data-changed` and its note when an answer changed it), the line
-  `tests_where` (this computer, or the pull request when the project works with pull requests and its CI runs on
-  them, #614), the kind, the language, the commands, the documents, the workflow of each kind of issue
-  (`import-workflow[data-type]`), what the paid analyses may cost (`import-summary-cost`), then `import-activate`.
-  The language is read from the files and has nothing to change. Not shown: the rules' `ask_first` (where the AI asks
-  first) and `promote`, because the project's record has no setting a run reads for their answers yet.
+- the questions (#720): every item of `packages/shared/import-rules-data.js` has its own screen, the approved
+  question card (icon, "Recommended", "How it works", the Oracle beside it, "Use the recommended").
+  - The order: `source` (a folder with an address), `tasks`, `changes`, `test_environment`, `delivery`,
+    `production_branch`, `work_branch`, `when_release`, `promote`, `release_candidate`, `release`, `publisher`,
+    `test_order`, `ask_first`, `push`, `ai_merge`.
+  - Then `tests_where` (this computer, or the pull request), only when the CI runs on pull requests (#614).
+  - No fact hides a question (`notAskedWhen` is gone): a wrong reading is corrected by the answer.
+  - The recommendation: `ImportRules.recommend`; its proof is the reading (e.g. 37 publications from main), the
+    manifest, or the person's correction on "What I understood".
+  - A correction counts only when it changed a fact the rule follows; then the reason says so, never "That is what
+    I read". With no evidence it is the rules' default and says so.
+  - The Oracle: its ready answers and the typed question (`askOracleQuestion`, #602) receive that proof.
+  - The branches (`production_branch`, `work_branch`, the test branch): picked in their card from `branchList`
+    (engine `projectInputHints`). The card suggests the branch read; a branch picked is said as the person's own.
+  - What is saved: only what differs from the recommendation (`picks.answers`), and the questions seen (`picks.seen`).
+  - Sensitive paths are marked in `ask_first` (#723); the record keeps them in `sensitivePaths`, and a run asks the
+    owner before any work when this list is set.
+- the end (`summary`, #720): no review of the answers ("All right?" is gone; commands, kind, documents and workflows are
+  edited in Project settings). It says everything was answered, or lists each question left unseen as an
+  `import-unanswered` button that opens it, then the warnings, what the paid analyses may cost
+  (`import-summary-cost`) and `import-activate`.
 - Activate saves the settings (`updateProject`), then `finishOnboarding` makes the project active (#599) and its page
-  opens with the Next steps card (#629). A failure stays on "All right?" with its reason and Activate again. Once active,
+  opens with the Next steps card (#629). A failure stays on the end with its reason and Activate again. Once active,
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
   in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
   rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
-- A manifest (`.craftorio/project.yaml`) that declares the way of working wins over what the history says.
+- #721, a restart: the project's record keeps that the analysis was asked for (`importAnalysis: analyzing`). An
+  analysis queued or running when the engine stops is resumed when the workspace opens again: the free part first (a
+  profile the Oracle already answered is not paid twice, a saved project map is done), then the paid part. The engine
+  log says `onboarding <id>: the analysis cut by a restart goes on`, then that it ended or failed. A job that fails says
+  why, with Retry. The tray reads each import it shows as analysing again when the engine is back (`api.onReconnect`).
+  The deep analysis's map waits for the project map, and fails when it failed, so its notice never says "Finished
+  reading" over a lost analysis. With nothing found, the notice says "Nothing needs you".
+- #721, the cost: the analyses are the Oracle's turns, so their cost is in its `usage.jsonl`, which the top bar's
+  "today" counts (`docs/features/cost-budget.md`). Once they end, the tray and the "imported" toast say what they cost
+  (the jobs' `costUsd`). Before Activate, `import-summary-cost` estimates them from earlier analyses, in the cost unit
+  of Settings › Show costs in.
+- #721, the engine not reached: a save that fails shows `import-save-lost` (not saved, `import-save-again`), sent again
+  at the next change and when the engine is back. Activate without the engine says the project was not activated
+  (`data-lost="true"`), never that the answers are kept, and no raw "Failed to fetch" reaches the screen. A folder
+  holding other git repositories is refused under a folder's title, naming them in the interface language.
+- The import marks valid manifest declarations for `auto_merge.enabled` and the `kinds.feature` or `kinds.fix`
+  inputs `mode` and `test_order` with the manifest as the reason. Errors in other fields leave these answers usable.
+  An `upstream` remote or the hosting platform's repository metadata identifies an existing fork and its original.
+  Fork + PR targets the original and leaves the merge to its maintainers. To use a hosted fork as the push origin,
+  the account must have push permission on it. The import can offer to create or reuse the account's own fork of the
+  original. Otherwise, a human merge rule in `AGENTS.md`, `CLAUDE.md` or `CONTRIBUTING.md`, or repeated merges by one
+  person in a team's first-parent history, recommends waiting for a person. The reading shows and quotes instructions
+  aimed at the AI and treats the excerpts as information only. The merge policy excerpt and deployment evidence are
+  kept when an import is resumed.
+- Publishing evidence combines enabled CI jobs, stable and candidate tags, `release/` branches, and the repository's
+  GitHub or GitLab deployments. CI can show publication from a branch or tag, or that a job cuts versions on a
+  schedule. Stable tags include short forms such as `v1`; candidates count when repeated and followed by a stable
+  tag. A `release/` branch is evidence of a test version. The reading counts successful deployments from the
+  production branch and uses successful preview and review deployments as evidence of a test environment per pull
+  request. Platform deployments supply a per-change cadence when each of the three most recent commits on the
+  production branch was deployed successfully and there is no local version cadence. The deployment lookup has an
+  eight-second budget and checks the status of at most 100 GitHub records. A partial count is labeled as a sample.
+  A separate, five-second fallback uses successful Vercel or Netlify checks for production and PR checks or
+  preview comments for previews. Each fallback runs when its environment lacks confirmed deployment evidence.
+  The publishing question is always asked (#720); with no versions and no production deployment its recommendation
+  says nothing was seen.
 
 ## What left with the old dialog (#607)
 

@@ -163,6 +163,7 @@ const methods = {
   // or without accounts), unless out of credits with no reset time in the future; each repeats the
   // turn in a fresh session (from the agent's handoff note). Anything else fails the turn as before.
   async recoverTurn(err, t) {
+    if (this.retrospectiveTrigger) throw err;
     const { session, persistent, agentName, agent, def, providerType, stepId } = t;
     const quota = !this.abort.signal.aborted && isQuotaError(providerType, err.message);
     const moved = quota && (!!this.nextAccount(agentName, agent, session, providerType, err) || this.takeFallback(agentName, agent, def, stepId, err));

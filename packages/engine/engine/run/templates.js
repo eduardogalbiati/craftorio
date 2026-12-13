@@ -43,6 +43,7 @@ const { repositoryLanguage } = require('../repository-language');
 const scenarios = require('../scenarios');
 const secretScan = require('../secret-scan');
 const suiteStep = require('../suite-step');
+const { untrustedBlock } = require('../untrusted');
 const {
   openTasks,
   tasksNotDone,
@@ -295,6 +296,9 @@ tpl.addFilter('e2e_scenarios', (output) => scenarios.scenariosMessage(output));
 // per failing test; '' when the output is not a suite's (packages/engine/engine/suite-step.js).
 //   {{ steps.suite.output | suite_failures }}
 tpl.addFilter('suite_failures', (output) => suiteStep.suiteMessage(output));
+
+// #727: external reports in prompts. This filter does not quote a shell argument.
+tpl.addFilter('untrusted', untrustedBlock);
 // How one round of a suite step ran (#324), for a release summary: focused on some files (then the
 // whole suite) or whole, with its tests and minutes; '' when the output is not a suite's.
 //   {% for o in steps.e2e.outputs %}{{ o | suite_scope('scenario') }}{% endfor %}

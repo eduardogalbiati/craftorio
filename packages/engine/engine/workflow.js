@@ -129,7 +129,6 @@ const missingTasksOf = (status, endStatus) => (status === 'partial' && endStatus
 class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** @type {unknown} */ (EventEmitter)) {
   // budget: { [provider id]: { name, limitUsd, limitTokens, blockOnLimit, usedUsd, usedTokens } }
   // (this month's usage before this run, see packages/engine/domains/usage/usage.js); prices: USD per 1M tokens by model.
-  // projectId: the project the run belongs to (recorded in workflow.started and summary.json).
   // issues: [{ number, url, title }] the run implements (Backlog screen; several when a group of issues
   //   goes as one run), recorded the same way. `issue` (one issue, the option before groups) is still accepted.
   // resume: { runId, fromStep, steps: { id: { output, visits } }, sessions: { agent: providerSessionId }, handoffs: { agent: note },
@@ -202,7 +201,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, issues, issue, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, sensitivePaths, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs, retrospectiveTrigger, admitRetrospective, retrospectiveEvidence }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -220,8 +219,10 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.runDir = path.join(runsDir, this.runId);
     this.skillsDirs = [...(skillsDirs || []), BUNDLED_SKILLS];
     this.projectId = projectId || null;
+    this.seedSensitivePaths(sensitivePaths, recover);
     this.ignoreInstallScripts = ignoreInstallScripts !== false; // #472: the cache install runs with --ignore-scripts; #166: on unless false
     this.issues = issues?.length ? issues : issue ? [issue] : null;
+    this.issueTasks = issueTasks;
     // #290 the project's separate documents repository ({ repo, folder }), where the item of the run's issue is found
     this.docs = docs?.repo ? { repo: String(docs.repo), folder: String(docs.folder || DOCS_FOLDER) } : null;
     this.then = chain.normalizeThen(then);
@@ -334,7 +335,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.trail = new StepTrail(); // step visits with their agents, for the progress views (summary.progress)
     // #290: the same visits for templates ({ step, visit, type, status, cost, durationMs, ts }, oldest first)
     this.ctx.trail = this.trail.steps;
-    this.setupSupervisor();
+    this.retrospectiveTrigger = this.setupRetrospective(retrospectiveTrigger, admitRetrospective, recover);
+    this.ctx.retrospective_evidence = retrospectiveEvidence;
 
     this.sessions = new Map();      // local id -> session
     this.agentSessions = new Map(); // persistent agent -> local id
@@ -417,8 +419,9 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.emitEvent('workflow.started', {
       workflow: this.wf.metadata?.name, version: this.wf.metadata?.version, project_id: this.projectId,
       issues: this.issues || undefined, breaking: this.ctx.breaking || undefined, // #288 the run screens' badge (app.js runInfo)
+      issue_tasks: this.issueTasks, // #714: the checklist read at dispatch, separate from issue metadata
       contract: shownContract(this.ctx.contract), // #495 a move or change refactor
-      file: path.basename(this.file), inputs: this.inputs, mock: this.mock, run_dir: this.runDir,
+      file: path.basename(this.file), inputs: this.inputs, mock: this.mock, run_dir: this.runDir, retrospective_trigger: this.retrospectiveTrigger,
       run_settings: Object.keys(this.runSettings).length ? this.runSettings : undefined, // #439: resumeSpec gives them back
       // #233: each turn's cost_usd is its own (runs without it recorded Claude's cumulative totals)
       cost_accounting: 'per_turn',
@@ -472,10 +475,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     let status = 'success';
     let error = null;
     try {
-      await this.setupWorktree();
-      current = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy
-      if (await this.startResumed() === 'end') current = 'end'; // #691 a resumed run whose change already landed
-      else if (await this.checkIssueContract?.() === 'stop') current = 'end'; // #609 the issue's design is a precondition
+      current = await this.prepareFirstStep(current);
       while (current !== 'end') {
         if (current === 'fail') throw new Error('Workflow routed to "fail" (retry limit reached).');
         if (++guard > 500) throw new Error('Limit of 500 transitions reached.');
@@ -867,7 +867,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     if (!found) throw new Error(`Workflow not found: "${file}" (searched in ${dirs.join(', ')})`);
     const child = new WorkflowRun({
       file: found, inputs, mock: this.mock, runsDir: this.ctx.runs_dir, skillsDirs: this.skillsDirs.filter((d) => d !== BUNDLED_SKILLS),
-      budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent,
+      budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent, sensitivePaths: this.sensitivePaths,
       accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, accountsOutFile: this.accountsOutFile, orchestrator: this.orchestratorAI, // #97
       contextGuardRail: this.contextGuardRail, // #309: the child pauses at the parent's guard rail
       ...(this.stopProcesses === null ? { stopProcesses: null } : {}), idleWarnMs: this.idleWarnMs, serverForegroundMs: this.serverForegroundMs, testWorkers: this.workers?.testWorkers, suiteWorkers: this.workers?.suite,
@@ -941,6 +941,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     };
     // #225: result.md, the run's first artifact, written before the event that refreshes the lists
     writeResultSummary(this.runDir, { ...summary, ui_files: uiFiles, error: err?.message || null });
+    this.finishRetrospective(status, outputs);
     this.emitEvent('workflow.finished', {
       status, error: err?.message || null,
       ...missing,
@@ -952,7 +953,6 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     });
   }
 }
-
 // The areas' methods join the class here (#250): defined like class methods (not enumerable), so
 // tests can still patch an instance's method and `Object.create(WorkflowRun.prototype)` keeps working.
 // A name two modules (or a module and this class) both define is a mistake, not an override.

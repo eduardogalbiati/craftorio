@@ -23,13 +23,18 @@
 const path = require('path');
 const fs = require('fs');
 const { countsNote } = require('./suite-counts'); // #578
-const { detectTestCommands, joinTestCommands, splitTestCommands } = require('./test-commands');
+const {
+  joinTestCommands,
+  prefixed,
+  splitTestCommands,
+  underFolder,
+} = require('./suite-command-parts');
+const { detectTestCommands } = require('./test-commands');
 
 // quoted from an import ("No module named 'fastapi'"), bare from `python -m pytest` ("No module named pytest")
 const MISSING_MODULE = /No module named ['"]?([\w.]*\w)['"]?/g;
 const PYTHON_COMMAND = /\b(pytest|python3?|py)\b/;
 const isPython = (command) => PYTHON_COMMAND.test(String(command || ''));
-const prefixed = (folder, file) => (file && folder !== '.' && !path.isAbsolute(file) ? `${folder}/${file}` : file);
 
 function detectedEntries(command, cwd) {
   const typed = String(command || '').trim();
@@ -41,9 +46,6 @@ function detectedEntries(command, cwd) {
   // not keep a `cd` inside them
   return splitTestCommands(typed);
 }
-
-// repository paths → the ones under `folder`, relative to it (the root's: all of them)
-const underFolder = (folder, files) => (folder === '.' ? files : files.filter((f) => String(f).startsWith(`${folder}/`)).map((f) => String(f).slice(folder.length + 1)));
 
 // the files of a files round that belong to an entry, relative to its folder; null: the round is not a files round
 function filesFor(entry, files) {
@@ -98,9 +100,12 @@ async function runEach(entries, args, runSuite) {
       base: inFolder(base, entry.folder),
       lastGreenBase: inFolder(lastGreenBase, entry.folder),
     });
-    for (const k of ['failures', 'flaky', 'preexisting', 'preexisting_failures']) o[k] = (o[k] || []).map((f) => (f && typeof f === 'object' ? { ...f, file: prefixed(entry.folder, f.file) } : f));
+    for (const k of ['failures', 'flaky', 'preexisting', 'preexisting_failures']) o[k] = (o[k] || []).map((f) => (f && typeof f === 'object' ? {
+      ...f, file: prefixed(entry.folder, f.file), ...(k === 'failures' && o.log ? { suiteLog: o.log } : {}),
+    } : f));
     outs.push(o);
-    commands.push({ folder: entry.folder, command: o.command || entry.command, status: o.status, log: o.log, note: countsNote(o) });
+    commands.push({ folder: entry.folder, command: o.command || entry.command, step_command: entry.command,
+      status: o.status, log: o.log, human_log: o.human_log, note: countsNote(o) });
   }
   if (!outs.length) return runSuite({ ...args, command: entries[0].command, files: [] });
   const status = ['fail', 'blocked', 'pass'].find((s) => outs.some((o) => o.status === s)) || 'not_run';
@@ -157,6 +162,7 @@ function missingPythonDeps(command, text, code, cwd) {
 
 module.exports = {
   detectedEntries,
+  filesFor,
   missingPythonDeps,
   runEach,
 };

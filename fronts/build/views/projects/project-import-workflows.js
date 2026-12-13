@@ -1,6 +1,6 @@
 /* global state */
 // @ts-check
-// #291, #607: the workflow each kind of issue runs, as the import's "All right?" shows, changes and saves it.
+// #291, #607: the workflow each kind of issue runs, as the import's end saves it.
 // window.ProjectImportWorkflows({ cur, project }) gives the import, over its state (`cur()`: types, the person's picks
 // { <issue type>: { name, inputs } }; manifest; repoWorkflows; onboarding):
 // - rows(set) → DefaultWorkflow.typeRows with the choices over the project's set ({ workflows, defaultWorkflow }), one per

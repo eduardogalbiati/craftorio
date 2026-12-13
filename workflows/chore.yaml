@@ -613,7 +613,7 @@ steps:
           agent: developer
           prompt: |
             The repository has no draft pull requests, so the project's whole suite ran on this computer before the pull request opens; it fails on branch `{{ steps.develop.output.branch }}`:
-            {{ output | suite_failures }}
+            {{ output | suite_failures | untrusted('suite-output') }}
             The whole log: {{ run_dir }}/{{ output.log }} (read only the failing tests' part).
             Fix it on the branch, run only the failing tests, commit without pushing, and report the commit hash.
         goto: whole_suite

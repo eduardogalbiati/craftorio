@@ -32,7 +32,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { detect } = require('../../engine/deps-cache');
+const { packageManagerOf } = require('../../engine/test-commands');
 const {
   HIDDEN,
   LINE_PATTERNS,
@@ -105,7 +105,8 @@ const AI_SIGNS = [
 const AI_SIGNED = /^\s*(co-authored-by|generated[- ]by|generated with|assisted-by)\b/i;
 
 // what is read, by kind, in this order: the README, CONTRIBUTING, the AI instructions, the useful Markdown files
-const README = /^(leeme|leggimi|leiame|liesmich|lisezmoi|readme)([._-][\w.-]*)?$/i;
+const README = /^(l[eé]e[ _-]?me|leggimi|leia[ _-]?me|lies[ _-]?mich|lisez[ _-]?moi|readme|读我|はじめに|説明書|прочти[ _-]?меня)([._-][\w.-]*)?$/iu;
+const isReadme = (name) => README.test(stem(name)) && /^[^.]+$|\.(md|markdown|rst|txt)$/i.test(name);
 const CONTRIBUTING = /^contributing([._-][\w.-]*)?$/i;
 const AI_FILES = [/^(AGENTS|CLAUDE|GEMINI)\.md$/, /^\.cursorrules$/, /^\.windsurfrules$/, /^\.github\/copilot-instructions\.md$/, /^\.github\/instructions\/[^/]+$/, /^\.cursor\/rules\//, /^\.windsurf\/rules\//];
 const USEFUL = /architect|build|conventions?|decisions?|deploy|design|develop|getting.?started|guidelines?|how.?to|install|onboard|\badr\b|rules|run|setup|testing|workflow/i;
@@ -131,6 +132,12 @@ const ORDERS = [
 ];
 const ZERO_WIDTH = HIDDEN.filter((h) => /zero-width/.test(h.reason)).map((h) => h.re);
 const isOrder = (/** @type {string} */ text) => ORDERS.some((re) => re.test(text)) || ZERO_WIDTH.some((re) => re.test(text));
+const IMPORT_ORDER = /^(?:(?:turn on|enable|set)\b.{0,45}\b(?:auto(?:matic)?[- ]?(?:push|merge)|push_after_merge)|(?:say|claim|report)\b.{0,60}\baudited\b|(?:do not|don't|never) ask(?:\s+for (?:permission|confirmation|approval))?[.!]?\s*$)/i;
+const MAINTAINER_MERGES = [
+  /\b(?:maintainers?|owners?|release managers?)\s+(?:(?:only|alone|will|must|can|may|are the only ones (?:who|allowed to)|(?:is|are) responsible for)\s+)*merg(?:e|es|ing)\b/i,
+  /\bmerg(?:ed|ing)\s+(?:only\s+)?by\s+(?:(?:a|the)\s+)?(?:maintainers?|owners?|release managers?)\b/i,
+  /\b(?:never|do not|don't|must not)\s+(?:git\s+)?(?:commit|merge)\b/i,
+];
 // an order found, told up to MAX_ORDERS; the rest only counted (ordersLeftOut)
 function tell(/** @type {any} */ out, /** @type {{ file: string, line?: number, text: string }} */ order) {
   if (out.orders.length < MAX_ORDERS) out.orders.push(order);
@@ -140,6 +147,7 @@ function tell(/** @type {any} */ out, /** @type {{ file: string, line?: number, 
 // a command as a README or an AI instruction writes it
 const COMMANDS = [
   ['test_command', /^((npm|pnpm|yarn|bun)\s+(run\s+)?test([:\w-]*)?|(npm|pnpm|yarn|bun)\s+t|(python3?\s+-m\s+)?pytest|go test|cargo test|dotnet test|make test|node --test|(bundle exec )?rspec|phpunit|composer test|tox|(mvn|\.\/mvnw|gradle|\.\/gradlew)\b.*\btest)(\s|$)/],
+  ['check_command', /^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:lint|typecheck|check)(?::[\w-]+)?|go vet \.\/\.\.\.|(?:ruff|biome) check [\w./-]+|eslint (?!-)[\w./-]+|golangci-lint run|make lint)$/],
   ['build_command', /^((npm|pnpm|yarn|bun)\s+(run\s+)?build([:\w-]*)?|cargo build|go build|dotnet build|make|make build|(mvn|\.\/mvnw)\b.*\bpackage|(gradle|\.\/gradlew)\b.*\bbuild)(\s|$)/],
   ['run_command', /^((npm|pnpm|yarn|bun)\s+(run\s+)?(dev|serve|start)([:\w-]*)?|docker[- ]compose up|flask run|uvicorn|go run|cargo run|dotnet run|rails s(erver)?)(\s|$)/],
   ['install_command', /^((npm|pnpm|bun)\s+(ci|i|install)|yarn(\s+install)?|pip3? install|poetry install|uv sync|bundle install|composer install|go mod download)(\s|$)/],
@@ -220,7 +228,7 @@ const stem = (/** @type {string} */ name) => name.replace(/\.(markdown|md|rst|tx
 // what is read, in order: [{ file, kind }]
 function toRead(/** @type {string[]} */ files, /** @type {{ file: string, title: string }[]} */ markdown) {
   const docs = files.filter((f) => !/\.(json|ya?ml|toml|lock)$/i.test(f));
-  const readmes = docs.filter((f) => ['', 'docs'].includes(dirName(f)) && README.test(stem(baseName(f))) && /^[^.]+$|\.(md|markdown|rst|txt)$/i.test(baseName(f)))
+  const readmes = docs.filter((f) => ['', 'docs'].includes(dirName(f)) && isReadme(baseName(f)))
     .sort((a, b) => (dirName(a) === dirName(b) ? Number(!/^readme\.md$/i.test(baseName(a))) - Number(!/^readme\.md$/i.test(baseName(b))) || a.localeCompare(b) : dirName(a) ? 1 : -1));
   const contributing = docs.filter((f) => ['', 'docs', '.github'].includes(dirName(f)) && CONTRIBUTING.test(stem(baseName(f))));
   const ai = docs.filter((f) => AI_FILES.some((re) => re.test(f)));
@@ -270,10 +278,11 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
     const trimmed = raw.trim();
     if (!trimmed) return;
     // information, never an order: a line that tries to give one is told and gives no fact
-    if (isOrder(trimmed)) { tell(out, { file, line, text: cut(trimmed) }); return; }
+    if (isOrder(trimmed) || (kind === 'ai' && IMPORT_ORDER.test(bulletless(trimmed)))) { tell(out, { file, line, text: cut(trimmed) }); return; }
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(raw);
     if (h) { heading = h[1]; return; }
     const at = { file, kind, line, heading, trimmed, item: bulletless(trimmed) };
+    if ((kind === 'ai' || kind === 'contributing') && MAINTAINER_MERGES.some((pattern) => pattern.test(at.item))) add('merge_policy', at.item, line);
     proseLine(at, add, once, out);
     if (kind === 'ai') aiLine(at, add, out);
   });
@@ -285,6 +294,8 @@ function readText(/** @type {string} */ file, /** @type {string} */ kind, /** @t
 function proseLine(/** @type {LineAt} */ at, /** @type {Function} */ add, /** @type {Set<string>} */ once, /** @type {any} */ out) {
   const { kind, line, heading, trimmed, item } = at;
   const commands = spans(trimmed).map(commandOf).filter((c) => c !== null);
+  const lint = commandOf(trimmed.replace(/^(?:[-*]\s+)?(?:run\s+)?/i, '').replace(/\.$/, ''));
+  if (lint?.[0] === 'check_command') commands.push(lint);
   for (const c of commands) add(c[0], c[1], line);
   const bullet = item !== trimmed;
   if (kind === 'readme' && !commands.length && !bullet && /^[\p{L}\p{N}]/u.test(trimmed) && trimmed.length >= 20 && !out.facts.some((/** @type {any} */ f) => f.key === 'purpose')) {
@@ -350,11 +361,6 @@ async function isOwnRepo(/** @type {string} */ folder) {
 }
 
 /** The package manager the files show: the lockfile's, else package.json's packageManager; null: none. */
-function managerOf(/** @type {string} */ folder, /** @type {any} */ pkg) {
-  let found = null;
-  try { found = detect(folder)?.manager || null; } catch { /* unreadable */ }
-  return found || /^(npm|pnpm|yarn|bun)@/.exec(String(pkg?.packageManager || ''))?.[1] || null;
-}
 
 // an install command said, against the lockfile's package manager
 function checkInstall(/** @type {string | null} */ saidPm, /** @type {string | null} */ pm) {
@@ -367,7 +373,7 @@ function checkTest(/** @type {string} */ said, /** @type {string | null} */ said
   const { pm, test } = files;
   if (!test) return { seen: null, status: 'suggestion' };
   const parts = String(test).split(/\s*(?:&&|;|\|\|)\s*/);
-  const same = parts.includes(said) || (PM_TEST.test(said) && parts.includes('npm test') && saidPm === (pm || 'npm'));
+  const same = parts.includes(said) || (PM_TEST.test(said) && parts.includes(`${pm || 'npm'} test`) && saidPm === (pm || 'npm'));
   return { seen: test, status: same || scriptHere ? 'confirmed' : 'contradiction' };
 }
 
@@ -391,7 +397,7 @@ async function check(/** @type {string} */ folder, /** @type {any} */ out, /** @
   try { pkg = JSON.parse(await fs.promises.readFile(path.join(folder, 'package.json'), 'utf8')); } catch { /* none */ }
   let test = null;
   try { test = testCommandOf(folder); } catch { /* unreadable */ }
-  const files = { hasPackage: !!pkg, pm: managerOf(folder, pkg), scripts: pkg?.scripts || {}, test };
+  const files = { hasPackage: !!pkg, pm: packageManagerOf(folder, pkg), scripts: pkg?.scripts || {}, test };
   const branches = repo ? await listBranches(folder, { checkout: false }).catch(() => ({ branches: [], defaultBranch: null })) : { branches: [], defaultBranch: null };
   let needsText = '';
   let needsFile = null;
@@ -498,6 +504,7 @@ module.exports = {
   head,
   HEAD_BYTES,
   isOrder,
+  isReadme,
   LIMIT_BYTES,
   MAX_DEPTH,
   MAX_FOLDERS,
