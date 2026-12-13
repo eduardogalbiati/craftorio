@@ -84,6 +84,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the review verdict is on the current text
     And the review shows 1 open note under "General", "1 of 1 left" on top of its list
     And a review note offers "Apply" and "Leave as it is"
+    And every disabled control of the editor says what it waits for, in its tooltip and in a visible line
     And the document's primary action reads "Apply the N recommended", its status "1 left", no toast over it
     And the Documents screen shows none of the words "sign-off, Sign off, Accept intent, Sign off spec, Queue, verdict"
     And the editor's ⋯ menu offers "Pause this document, Details"
@@ -102,7 +103,6 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I open the writer's drawer
     Then the writer's drawer is open, its close control an × at the top right of its header with the tooltip "Close (Esc)"
     And the writer's drawer is open, its text box clear of the next step bar
-    And every disabled control of the editor says what it waits for, in its tooltip and in a visible line
     When I close the writer's drawer
     Then the writer's drawer is closed
     When I select a passage of the "Problem" section
@@ -337,7 +337,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the review shows no open note
     And the changes by request show the change "Simulated note on the draft."
     And the sign-off lists the issues the accept will create, each with its title and its labels
-    And the sign-off shows in place of the document, under the heading "When you approve, these issues will be created", its band reading "score 5.5 · Needs changes"
+    And the completion page shows the preview "Issues of the plan" and explains "Check which issues will be created when you approve the Plan."
     And the sign-off uses the project language without asking for it
     And the sign-off links the issues to "new epic: Export runs as CSV"
     And the sign-off's accept reads "Approve the plan and create N issues"

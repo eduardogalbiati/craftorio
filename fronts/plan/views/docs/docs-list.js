@@ -221,7 +221,7 @@
         <div class="docs-situation">${badgeHtml(it, s) || statusLabel(it.docs.at(-1)?.status)}</div>
         <div class="docs-created">${dateHtml(it) || '—'}</div>
         <div class="docs-row-open${direct ? ' docs-item-actions' : ''}">
-          <button type="button" class="btn sm btn-icon primary" data-testid="docs-row-open" ${open}${direct ? ` data-action="${direct}"` : ''} aria-label="${esc(openLabel + ' · ' + title)}">${esc(openLabel)}${window.Icons.icon('open')}</button>
+          <button type="button" class="btn sm btn-icon primary" data-testid="docs-row-open" ${open}${direct ? ` data-action="${direct}"` : ''} aria-label="${esc(openLabel + ' · ' + title)}" title="${esc(openLabel)}">${esc(t('docs.home_open'))}${window.Icons.icon('open')}</button>
         </div>
         <details class="docs-row-extras">
           <summary aria-label="${esc(t('docs.home_details', { title }))}" title="${esc(t('docs.home_details', { title }))}">${esc(t('docs.signoff_details'))}${window.Icons.icon('chevron-right')}</summary>
