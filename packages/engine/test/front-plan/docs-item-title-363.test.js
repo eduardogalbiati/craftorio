@@ -37,3 +37,22 @@ test('#363 docs:list: the item a write-doc run is starting carries the title the
   assert.equal(it.runId, 'r9');
   assert.equal(it.title, 'Resumo do mês', `the card would show the slug: ${JSON.stringify(it)}`);
 });
+
+// #806 a pt-BR item's title has no document prefix: "# Intenção: Carrinho salvo" and the plan's
+// "# Plano: Intenção: Carrinho salvo" both give "Carrinho salvo" (the plan's epic and "<title>: <step>" issues read it)
+test('#806 docs:list: the title of a pt-BR item drops "Intenção: " and "Plano: ", however many', (t) => {
+  const item = '2026-12-13-carrinho-salvo';
+  const doc = (stage, heading) => `---\nitem: ${item}\nstage: ${stage}\nstatus: draft\n---\n\n# ${heading}\n\n## Problema\n\nA.\n`;
+  const cases = [
+    [{ [`docs/work/${item}/intent.md`]: doc('intent', 'Intenção: Carrinho salvo') }, 'intent'],
+    [{ [`docs/work/${item}/intent.md`]: doc('intent', 'Intenção: Carrinho salvo'), [`docs/work/${item}/plan.md`]: doc('plan', 'Plano: Intenção: Carrinho salvo') }, 'plan'],
+    [{ [`docs/work/${item}/intent.md`]: doc('intent', 'Intent: Saved cart'), [`docs/work/${item}/plan.md`]: doc('plan', 'Plan: Intent: Saved cart') }, 'plan (English)'],
+  ];
+  for (const [files, name] of cases) {
+    const repo = makeRepo(t, { 'README.md': '# app\n', ...files });
+    const dir = projectsDir(t, [{ id: 'app', name: 'App', folder: repo.dir }]);
+    const channels = require('../../fronts/plan/channels/docs')({ ws: { projects: dir }, active: new Map() });
+    const it = channels.find((c) => c.channel === 'docs:list').fn({ projectId: 'app' }).find((i) => i.item === item);
+    assert.equal(it?.title, name.includes('English') ? 'Saved cart' : 'Carrinho salvo', `${name}: ${JSON.stringify(it)}`);
+  }
+});

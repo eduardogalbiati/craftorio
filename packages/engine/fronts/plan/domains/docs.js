@@ -145,9 +145,10 @@ function files(dir, asked, doc, allowed = DOCS, folder = DOCS_FOLDER) {
   return { item, source, translation, full };
 }
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
-// #670: the item's title, what the owner named it: the document's heading without "Intent: " / "Spec: "
+// #670: the item's title, what the owner named it: the document's heading without "Intent: " / "Spec: " / "Plan: ",
+// #806 nor the pt-BR "Intenção: " / "Plano: ", however many ("# Plano: Intenção: Carrinho salvo" → "Carrinho salvo")
 const titleOf = (text) => {
-  const heading = /^# (?:(?:Intent|Spec|Plan): )?(.+)$/m.exec(text);
+  const heading = /^# (?:(?:Intent|Spec|Plan|Intenção|Plano): )*(.+)$/m.exec(text);
   return heading ? heading[1].trim() : null;
 };
 
