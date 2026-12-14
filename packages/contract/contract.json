@@ -1,5 +1,5 @@
 {
- "hash": "d547deea326d",
+ "hash": "efa293a46307",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -17044,7 +17044,8 @@
     "itemId",
     "action",
     "confirmed",
-    "keepPaused"
+    "keepPaused",
+    "answer"
    ],
    "schema": {
     "params": {
@@ -17080,6 +17081,10 @@
         "boolean",
         "null"
        ]
+      },
+      "answer": {
+       "type": "string",
+       "maxLength": 4000
       }
      },
      "required": [
@@ -17094,7 +17099,7 @@
      "description": "The Backlog: issues with their runs, the queue, the roadmap (null before the first sync)."
     }
    },
-   "hash": "bfcd0bb14aa41d01"
+   "hash": "73dc4725efabee85"
   },
   {
    "channel": "roadmap:live",

@@ -44,7 +44,7 @@
 // (well written, injection suspected, the lines), recorded with the backlog; a suspected one is in no group.
 // Registering an issue (#117, mode 'issue'): the same conversation drafts an issue with the owner,
 // like the issue-tracker workflow's analyze + write steps in one turn (skills issue-triage and
-// issue-writing, the code analyzer's cheaper model: ISSUE_AGENT); the draft carries its clarity score
+// issue-writing, the issue refinement model: ISSUE_AGENT); the draft carries its clarity score
 // (#166, skill clarity-score) with each gap as an open question. It may ask at most two short
 // questions over the whole thread; each new message revises the whole draft (ISSUE_SCHEMA). The
 // owner files it with a click (fileDraft: a new issue, or the addition appended to an existing
@@ -261,6 +261,7 @@ const ANSWER_SCHEMA = {
 };
 
 const RULES = [
+  'For each issue proposed from a spec, apply issue-writing and issue-triage, verify files and use the actual base commit for the final Refined against the code on YYYY-MM-DD (base sha) line. Put ## Technical part after owner decisions.',
   'You are the Product Owner of this project\'s backlog, inside the orchestrator\'s Backlog screen. The owner asks you a question; answer it from the backlog report below and, when you need to, from the project\'s code (your working directory, read-only: the code map the project\'s instructions name when it has one, grep).',
   'Propose groups of issues to implement in one run (same files, same feature, one reuses the other), pairs or sets that must not run in parallel (overlapping files, a repo-wide refactor or reformat), the order to run the groups in (`stage`: 1 first; groups of one stage may run in parallel), and the issues too vague to implement that should be enriched first. The report\'s Dependencies section (the issues\' `## Depends on` links) is the order: an issue goes to a later stage than what it depends on, or into its group; a spec issue that needs another one names its number in `dependsOn`.',
   'Use only issue numbers and workflow files listed in the report. Leave a list empty when the question is not about it.',
@@ -857,9 +858,8 @@ function previousExchanges(messages) {
   return `## Earlier in this conversation\n${recent.map((m) => (m.role === 'user' ? `Owner: ${clip(m.text, 500)}${m.issues?.length ? ` (attached ${m.issues.map((n) => `#${n}`).join(', ')})` : ''}` : `You: ${clip(m.answer?.summary || m.text, 1500)}`)).join('\n')}`;
 }
 
-// ---- registering an issue (#117) ---------------------------------------------------------------------
-// The issue tracker's code analyzer (workflows/issue-tracker.yaml): cheaper than the planner's model.
-const ISSUE_AGENT = { model: 'claude-sonnet-5-5', effort: 'medium' };
+const refinement = require('./issue-refresh');
+const { ISSUE_AGENT } = refinement;
 const MAX_QUESTIONS = 2;
 const MAX_ATTACHMENT = 10 * 1024 * 1024;
 const CLOSED_TITLES = 300;
@@ -901,6 +901,7 @@ const ISSUE_SCHEMA = {
 };
 
 const ISSUE_RULES = [
+  'Follow issue-writing and issue-triage. Verify the base with git. End each draft with Refined against the code on YYYY-MM-DD (base sha), using the actual base and revision. Begin its technical section with ## Technical part after all product decisions.',
   'You are the Product Owner of this project, registering an issue with its owner in a conversation inside the orchestrator\'s Backlog screen. The owner describes it in a few words (typed, dictated, sometimes with screenshots); you draft the issue; the owner reviews the draft and files it with a click.',
   poOutside.UNTRUSTED_RULE,
   'Analyse the request with the issue-triage skill, in the project\'s code (your working directory, read-only: the code map the project\'s instructions name when it has one, grep): the code involved with evidence (file:line, today\'s behaviour), the files likely to change, impact and complexity, duplicates and overlapping issues from the backlog report (open and closed), open pull requests that already cover part of it, and the grouping advice.',
@@ -1452,12 +1453,11 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
       checkBudget(budget);
       let tokens;
       let sessionId;
-      // #150 / #526: the saved conflict map, a few seconds' wait at most; built in the background when missing
       const mapOf = ['issue', 'reorganize'].includes(turnMode) ? null : { backlogDir, projectId, runs, repo: folder, store: storeFor(runsDir) };
       ({ raw, costUsd, model, invalid, tokens, sessionId, text: analysis } = await withConflictMap(mapOf, (conflictMap) => callAgent({
         mode: turnMode, question: q, report: reportOf(turnMode)({ data, activeRuns, history, workflows, question: q, selection: selected, conflictMap, defaultWorkflow: byDefault, workflow: chosen }),
         // #160: a reorganize turn's report names the attached issues itself (no "these issues only" rules)
-        previous, attachments: files, selection: reorganizeMode ? [] : selected, folder, agent: issueMode ? ISSUE_AGENT : agent, skillsDirs, resolveCommand, onItem: seen, signal, calibration: level, cost: costLevel, workflow: chosen, costOff, timeZone, language, runDefaults, workflowKinds,
+        previous, attachments: files, selection: reorganizeMode ? [] : selected, folder, agent: refinement.issueModel(issueMode, poMockups.itemOf(q), agent), skillsDirs, resolveCommand, onItem: seen, signal, calibration: level, cost: costLevel, workflow: chosen, costOff, timeZone, language, runDefaults, workflowKinds,
       })));
       recordUsage(backlogDir, { projectId, model, tokens, costUsd, sessionId });
     }
@@ -1478,8 +1478,8 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
   let message;
   if (issueMode) {
     const issue = normalizeIssueAnswer(raw, { issues: data?.issues, maxQuestions: questionsLeft, epics: data?.epics });
+    refinement.stampDraft(issue.draft, folder, mock);
     message = recordIssueMessage(where, { role: 'po', ...tag, text: issue.reply, issue, model, costUsd, ...(invalid ? { invalid } : {}) });
-    // the turn's whole answer (code evidence, triage) next to the thread
     const dir = path.join(threadDir(where, thread), 'analysis');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${message.ts.replace(/[:.]/g, '-')}.md`), `${String(analysis || '').trim()}\n\n\`\`\`json\n${JSON.stringify(raw, null, 2)}\n\`\`\`\n`);
@@ -1490,6 +1490,7 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
     // #670: a question naming a spec: its issues (the model's, or one per phase when simulated) and their mockup coverage
     const spec = poMockups.specProposal({ folder, question: q, issues: raw?.spec?.issues, mock: !!mock });
     const answer = normalizeAnswer(raw, { issues: data?.issues, history, workflows, epics: data?.epics, selection: selected, mock: !!mock, calibration: level, defaultWorkflow: byDefault, cost: costLevel, runs: (runs || []).filter((r) => !r.mock), prices, workflow: chosen, inputs, spec, runDefaults, workflowKinds, contextGuardRail });
+    refinement.stampSpec(spec, folder, mock);
     backlog.recordReviews(backlogDir, projectId, answer.reviews); // #90: the verdicts the Backlog shows
     message = appendMessage(backlogDir, projectId, {
       role: 'po', ...tag, text: answer.summary, answer, model, costUsd, ...calib, ...(invalid ? { invalid } : {}),
@@ -1498,7 +1499,6 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
   return { message, messages: readConversation(backlogDir, projectId) };
 }
 
-// The report a turn's prompt carries, by mode (#160: the roadmap by stage for a reorganize turn).
 const reportOf = (mode) => ({ plan: backlogReport, reorganize: poReorganize.report })[mode] || issueReport;
 
 // A simulated turn's answer and analysis (ask): a reorganize turn's (also when nothing is planned), a
@@ -1572,20 +1572,20 @@ async function proposeCommit({ backlogDir, projectId, card, workflows, defaultWo
   if (mock) return { split: discoveryCommit.proposeSplit(card, { workflow }), model: 'simulated', costUsd: 0 };
   checkBudget(budget);
   const report = commitReport({ card, tasks: discoveryCommit.cardTasks(card), workflows, workflow });
-  const { raw, costUsd, model, invalid, tokens, sessionId } = await callAgent({ mode: 'commit', report, folder, agent, skillsDirs, resolveCommand, language });
+  const { raw, costUsd, model, invalid, tokens, sessionId } = await callAgent({ mode: 'commit', report, folder, agent: ISSUE_AGENT, skillsDirs, resolveCommand, language });
   recordUsage(backlogDir, { projectId, model, tokens, costUsd, sessionId });
   return { split: discoveryCommit.normalizeSplit(raw, card, { workflow, workflows: files }), model, costUsd, ...(invalid ? { invalid } : {}) };
 }
 
 // What each mode of a Product Owner turn brings: its skills, rules, answer schema and step id.
 const TURNS = {
-  commit: { skills: ['issue-writing'], rules: COMMIT_RULES, schema: COMMIT_SCHEMA, stepId: 'product-owner-commit', fallback: () => ({ issues: [] }) },
+  commit: { skills: ['issue-writing', 'issue-triage'], rules: COMMIT_RULES, schema: COMMIT_SCHEMA, stepId: 'product-owner-commit', fallback: () => ({ issues: [] }) },
   issue: {
     skills: ['issue-triage', 'issue-writing', 'clarity-score'], rules: ISSUE_RULES, schema: ISSUE_SCHEMA, stepId: 'product-owner-issue',
     fallback: (prose) => ({ reply: prose, questions: [], draft: { title: '', body: '', labels: [], related: [] }, duplicates: [], existing_issue: 0, addition: '', assumptions: [] }),
   },
   plan: {
-    skills: ['backlog-product-owner'], rules: RULES, schema: ANSWER_SCHEMA, stepId: 'product-owner',
+    skills: ['backlog-product-owner', 'issue-writing', 'issue-triage'], rules: RULES, schema: ANSWER_SCHEMA, stepId: 'product-owner',
     fallback: (prose) => ({ summary: prose, groups: [], conflicts: [], enrich: [], splits: [], epics: {} }),
   },
 };

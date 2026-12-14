@@ -257,6 +257,18 @@ function checkExpectedDocs({ text = '', changed = [], leftOut = [] } = {}) {
   return { status: 'missing', expected, touched, declared: excused, missing, message: lines.join('\n') };
 }
 
+/** Whether `entry` (a file, a folder with its slash, a glob) is in `tree`. */
+function present(entry, tree) {
+  if (/[*?]/.test(entry)) {
+    // the glob comes from an issue's text: globMatcher never backtracks, a RegExp could stall the dispatch
+    const matcher = globMatcher(entry.replace(/\/$/, '/**'));
+    return [...tree].some((f) => matcher.test(f));
+  }
+  if (tree.has(entry)) return true;
+  const dir = entry.endsWith('/') ? entry : `${entry}/`;
+  return [...tree].some((f) => f.startsWith(dir));
+}
+
 module.exports = {
   checkExpectedDocs,
   docsEntries,
@@ -264,6 +276,7 @@ module.exports = {
   expectedEntries,
   norm,
   parseExpectedFiles,
+  present,
   textEntries,
   touches,
 };

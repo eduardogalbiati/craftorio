@@ -96,16 +96,16 @@ test('#56 the built-in agents run on models the providers offer', (t) => {
   assert.deepEqual(notOffered(models), []);
 });
 
-test('#56 the Product Owner registers an issue on Sonnet 5.5', () => {
+test('#56 the Product Owner registers an issue on Fable 5.2', () => {
   const { ISSUE_AGENT } = require('../../domains/po/product-owner');
-  assert.equal(ISSUE_AGENT.model, SONNET);
+  assert.equal(ISSUE_AGENT.model, FABLE);
 });
 
 test('#56 the Product Owner\'s instructions name the model it registers an issue on', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-models-56-po-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { prompt } = require('../../domains/agents/agents').readAgent(dir, 'product-owner');
-  assert.deepEqual([...new Set(idsIn(prompt))], [SONNET]);
+  assert.deepEqual([...new Set(idsIn(prompt))], [FABLE]);
 });
 
 test('#56 the supervisor of a run whose workflow names no model runs on Sonnet 5.5', (t) => {

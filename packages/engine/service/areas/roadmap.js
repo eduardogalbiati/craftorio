@@ -90,6 +90,16 @@ module.exports = (ctx) => {
     redispatch: () => dispatchRoadmaps(),
   });
 
+  const refreshHold = require('../issue-refresh').createRefresh(ctx, {
+    baseCommit: fileCheck.baseCommit, runOf: (id) => {
+      const r = findRun(id);
+      const status = roadmapRun(id);
+      const pr = status?.pr || r?.pr;
+      return { ...status, pr, mergedAt: pr?.mergedAt || r?.finishedAt,
+        mergedCommit: status?.mergedCommit || pr?.mergedCommit || r?.localMerge?.commit };
+    }, redispatch: () => dispatchRoadmaps(),
+  });
+
   // #208: a planned Security item whose package a later scan found fixed on the base is skipped before the
   // roadmap is read or its stage starts (ctx.finishFixedSecurityPackages of fronts/analyser/channels/security.js)
   const skipFixedSecurity = (projectId) => {
@@ -652,6 +662,7 @@ module.exports = (ctx) => {
           roadmapAgain = true;
           continue;
         }
+        if (await refreshHold({ projectId, project, platform, item, open, roadmap, mock: mockOf(item), warnings })) continue;
         // #640: the last look: the item's files (its issues just read) against the base now and what is at work
         const hold = await fileCheck.startHold(projectId, { ...item, issues: open }, [...atWork, ...startedNow]);
         if (hold) { console.log(`roadmap: ${projectId} item ${item.id} does not start: ${hold}`); continue; }

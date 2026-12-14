@@ -58,17 +58,17 @@ const issuesData = (/** @type {Array<{ number?: number, title?: string, body?: s
  * #698 The Product Owner's one read-only turn about a roadmap item's files (this file's split path, po-item-files.js's
  * item that names no file): refused past its budget, recorded with its usage; the answer's JSON when it is valid
  * against `schema`, else null (`mock`: null, no call, no cost).
- * @param {{ data: string, rules: string, schema: object, stepId: string, mock?: boolean, backlogDir?: string,
+ * @param {{ data: string, rules: string, schema: object, stepId: string, skills?: string[], mock?: boolean, backlogDir?: string,
  *   projectId?: string, folder?: string, agent?: any, skillsDirs?: string[], resolveCommand?: (c: string) => any,
  *   budget?: any, language?: string | null }} options
  * @returns {Promise<any>}
  */
-async function poFileTurn({ data, rules, schema, stepId, mock, backlogDir, projectId, folder, agent, skillsDirs, resolveCommand, budget, language = null }) {
+async function poFileTurn({ data, rules, schema, stepId, skills = SKILLS, mock, backlogDir, projectId, folder, agent, skillsDirs, resolveCommand, budget, language = null }) {
   if (mock) return null;
   const productOwner = require('./product-owner');
   productOwner.checkBudget(budget);
   const { readOnlyTurn } = require('../refactor/refactor-priority');
-  const res = await readOnlyTurn({ data, folder, agent, skillsDirs, resolveCommand, language, skills: SKILLS, rules, schema, stepId, timeoutMs: 10 * 60e3 });
+  const res = await readOnlyTurn({ data, folder, agent, skillsDirs, resolveCommand, language, skills, rules, schema, stepId, timeoutMs: 10 * 60e3 });
   productOwner.recordUsage(backlogDir, { projectId, model: agent.model, tokens: res.usage, costUsd: res.costUsd || 0, sessionId: res.providerSessionId || null });
   const { extractJson, validateSchema } = require('../../engine/run/outputs');
   try {

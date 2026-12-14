@@ -18,14 +18,29 @@
   }
 
   function itemHtml(x) {
+    const detail = refreshHtml(x);
     const map = x?.fileMap;
-    if (!map) return '';
+    if (!map) return detail;
     const changes = (map.changes || []).filter((c) => (c.to || []).length);
     const moved = changes.length ? `<div class="small muted rm-files" data-testid="roadmap-item-files-changed" title="${esc(t('backlog_roadmap.files.changed_hint'))}">
       <span>${esc(t('backlog_roadmap.files.changed'))}</span><ul class="rm-files-list">${changes.map(changeHtml).join('')}</ul></div>` : '';
     const review = (map.review || []).length ? `<div class="small warn-text rm-files" data-testid="roadmap-item-files-review" title="${esc(t('backlog_roadmap.files.review_hint'))}">
       <span class="badge warn">${esc(t('backlog_roadmap.files.review'))}</span> ${map.review.map(code).join(', ')}</div>` : '';
-    return moved + review + questionHtml(map.question);
+    return detail + moved + review + questionHtml(map.question);
+  }
+
+  function refreshHtml(x) {
+    const r = x?.issueRefresh;
+    const tagged = (x?.issues || [x]).some(i => i?.labels?.some(l => (l.name || l) === 'refine-on-pull'));
+    const hint = (key) => `<span class="badge">${esc(t('backlog_roadmap.refresh.' + key))}</span>`;
+    if (r?.state === 'refreshing') return hint('busy');
+    if (!['failed', 'question'].includes(r?.state)) return tagged ? hint('needed') : '';
+    const btn = (action) => `<button type="button" class="btn sm" data-testid="rm-refresh-${action}" data-rm-refresh="${action}" data-item="${esc(x.id)}">${esc(t('backlog_roadmap.refresh.' + action))}</button>`;
+    const content = r.state === 'failed'
+      ? esc(r.error) + ' ' + btn('retry') + ' ' + btn('as_is')
+      : `<b>${esc(r.question)}</b> <p>${esc(t('backlog_roadmap.refresh.suggestion'))} ${esc(r.recommendation)}</p>
+        <input data-testid="rm-refresh-choice" aria-label="${esc(r.question)}" maxlength="4000"> ${btn('answer')}`;
+    return `<div class="rm-files small" data-rm-refresh-gate>${content}</div>`;
   }
 
   // #698: an item that names no file: the Product Owner's one question ("Which files will this change?") and its answer
@@ -59,5 +74,11 @@
 
   const orderHtml = (r) => (r ? fileOrderHtml(r.fileOrder) + freeLaneHtml(r.freeLane) : '');
 
-  window.RoadmapFiles = { itemHtml, orderHtml };
+  async function refreshClick({ ctx }, el) {
+    const field = el.closest('[data-rm-refresh-gate]')?.querySelector('input');
+    if (field && !field.value.trim()) return field.focus({ preventScroll: true });
+    const args = field ? [false, false, field.value.trim()] : [];
+    ctx.setData(await api.roadmapItem(ctx.projectId, el.dataset.item, 'refresh_' + el.dataset.rmRefresh, ...args));
+  }
+  window.RoadmapFiles = { itemHtml, orderHtml, refreshClick };
 })();

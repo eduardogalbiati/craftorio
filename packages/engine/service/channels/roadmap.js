@@ -370,12 +370,17 @@ module.exports = (ctx) => {
     {
       channel: 'roadmap:item',
       method: 'roadmapItem',
-      params: ['projectId', 'itemId', 'action', 'confirmed', 'keepPaused'],
-      schema: { params: args({ projectId: PROJECT_ID, itemId: ITEM_ID, action: ACTION, confirmed: FLAG, keepPaused: FLAG }, ['projectId']), result: BACKLOG },
-      fn: async ({ projectId, itemId, action, confirmed, keepPaused }) => {
+      params: ['projectId', 'itemId', 'action', 'confirmed', 'keepPaused', 'answer'],
+      schema: { params: args({ projectId: PROJECT_ID, itemId: ITEM_ID, action: ACTION, confirmed: FLAG, keepPaused: FLAG, answer: text(4000) }, ['projectId']), result: BACKLOG },
+      fn: async ({ projectId, itemId, action, confirmed, keepPaused, answer }) => {
         requireText(action, 'roadmap item action', 40);
         const id = project(projectId);
         const item = roadmaps.findItem(roadmaps.readRoadmap(ctx.ws.backlog, id), String(itemId));
+        if (action.startsWith('refresh_')) {
+          require('../issue-refresh').resolve(ctx.ws.backlog, id, item, action, answer);
+          await ctx.dispatchRoadmaps();
+          return current(projectId);
+        }
         // #702 Start Test: the sdlc-test workflow on a built work item (areas/roadmap.js startTest)
         if (action === 'start_test') {
           await ctx.startTest(id, String(itemId));

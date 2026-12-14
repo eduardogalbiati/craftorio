@@ -1459,8 +1459,7 @@
     return out;
   }
 
-  // #395 Move on (the card's button, the paused roadmap's alert): asks first, then parks the item; its
-  // gate keeps waiting for the owner, and Undo in the toast puts it back in its stage
+  // #395 Move on (the card's button, the paused roadmap's alert): asks first, then parks the item; its   // gate keeps waiting for the owner, and Undo in the toast puts it back in its stage
   async function moveOn(ctx, x) {
     if (!x) return;
     const gate = x.run?.gate ? ` ("${brief(x.run.gate, 60)}")` : '';
@@ -1675,6 +1674,7 @@
     { selector: '[data-rm-goto]', run: (c, el) => showItem(el.dataset.rmGoto) },
     { selector: '[data-rm-release-run]', run: (c, el) => window.showRun(el.dataset.rmReleaseRun) }, // #260: a cut line's release run (#291: the release block's Open run)
     { selector: '[data-rm-open-releases]', run: () => showView('releases') }, // #291: a shipped release on the Releases screen
+    { selector: '[data-rm-refresh]', run: (state, el) => window.RoadmapFiles.refreshClick(state, el) },
     { selector: '[data-rm-merge-wait]', run: ({ ctx, r }, el) => itemAction(ctx, el.dataset.item, el.dataset.rmMergeWait, r) }, // #807: the merge notice's Move on / Stack
     // #288: an item's ended run, resumed from a step (Resume from step…, resume-dialog.js)
     { selector: '[data-rm-resume]', run: (c, el) => { if (typeof openResumeDialog === 'function') openResumeDialog(el.dataset.rmResume); } },

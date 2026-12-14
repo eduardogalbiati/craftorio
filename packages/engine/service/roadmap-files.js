@@ -222,6 +222,7 @@ module.exports = (ctx, { readProject, runEvents, redispatch }) => {
   }
 
   return {
+    baseCommit,
     baseMoved,
     changedOf,
     checkRoadmap,

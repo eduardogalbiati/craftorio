@@ -343,6 +343,7 @@ module.exports = {
   localRefMarker,
   localSaveCommand,
   markLocalRefs,
+  patchLocalIssue,
   readLocalIssues,
   removeLocalIssues,
   renumberedFrom,

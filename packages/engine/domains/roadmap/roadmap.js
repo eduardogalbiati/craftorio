@@ -885,7 +885,7 @@ function markStarted(dir, projectId, itemId, { runId = null, error = null }) {
     stages: r.stages.map((s) => ({
       ...s,
       // statuses are derived (withStatus): no run and an error reads as failed, a run as its run's status
-      items: s.items.map((x) => (x.id !== itemId ? x : error ? { ...x, status: 'planned', runId: null, error } : { ...x, status: 'planned', runId, runs: [...(x.runs || []), runId], error: null })),
+      items: s.items.map((x) => (x.id !== itemId ? x : error ? { ...x, status: 'planned', runId: null, error } : { ...x, issueRefresh: undefined, status: 'planned', runId, runs: [...(x.runs || []), runId], error: null })),
     })),
   }));
 }

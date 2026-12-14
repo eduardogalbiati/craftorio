@@ -22,7 +22,7 @@ const createBody = (draft, issuesLanguage) => (draft.related.length && !Language
 // the platform refuses, e.g. no right to add labels, leaves it skipped like any other).
 async function createCommand({ issue, preview, platform, repo, backlogDir, projectId, dir, stamp, issuesLanguage, exec }) {
   if (!issue.draft) throw new Error('There is no draft to file yet.');
-  const body = createBody(issue.draft, issuesLanguage);
+  const body = require('./issue-refresh').stampLast(createBody(issue.draft, issuesLanguage));
   let names = preview || !repo ? null : await backlog.repoLabels({ platform, repo, exec });
   // #580: a repository that uses no `type:` label gets none (the local backlog and a preview keep it)
   const typeLabel = names && !IssueTypes.usesTypeLabels(names) ? null : IssueTypes.labelOf(issue.draft.type);

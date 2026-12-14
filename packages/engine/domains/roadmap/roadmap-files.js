@@ -22,7 +22,7 @@
 'use strict';
 
 const path = require('path');
-const { globMatcher } = require('@craftorio/shared/globs');
+const { present } = require('../../engine/expected-files');
 const { LOG_ARGS, parseLog } = require('@craftorio/shared/architecture-model');
 const { gitSync } = require('../../engine/engine-git');
 const { expectedEntries, textEntries } = require('../../engine/expected-files');
@@ -67,17 +67,7 @@ const historyOf = (repo, commit) => remembered(`log|${repo}|${commit}`, async ()
 const dirOf = (p) => { const d = path.posix.dirname(p); return d === '.' ? '' : `${d}/`; };
 const isGlob = (p) => /[*?]/.test(p);
 
-/** Whether `entry` (a file, a folder with its slash, a glob) is in `tree`. */
-function present(entry, tree) {
-  if (isGlob(entry)) {
-    // the glob comes from an issue's text: globMatcher never backtracks, a RegExp could stall the dispatch
-    const matcher = globMatcher(entry.replace(/\/$/, '/**'));
-    return [...tree].some((f) => matcher.test(f));
-  }
-  if (tree.has(entry)) return true;
-  const dir = entry.endsWith('/') ? entry : `${entry}/`;
-  return [...tree].some((f) => f.startsWith(dir));
-}
+
 
 /**
  * Where each of `starts` went, through the commits (oldest first): Map today's path → its first path, for the paths
