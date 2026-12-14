@@ -262,7 +262,6 @@ agents:
     provider: "{{ inputs.writer_provider }}"
     model: >-
       {% if inputs.writer_model %}{{ inputs.writer_model }}
-      {% elif inputs.writer_provider == 'codex' %}gpt-6.2-sol
       {% elif inputs.writer_provider == 'grok' %}grok-4.7
       {% elif inputs.document == 'intent' %}claude-opus-5-5
       {% else %}claude-fable-5-2{% endif %}
