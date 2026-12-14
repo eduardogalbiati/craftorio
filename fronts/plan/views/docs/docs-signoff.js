@@ -32,6 +32,9 @@
 // issue ("#n", or "L-n" in the local backlog) and kept in the approve's record (docs:signoff-created; a plan approved
 // with no run: kept by its item, "Put in stage N" places them). issueBody(o): each issue's body in the chosen language
 // (the step's number and text, `## Depends on` its earlier steps' issues, #381).
+// #833 each step's issue is sized (PlanStepSize, packages/shared/plan-step-size.js): the preview shows the complexity
+// and impact it is filed with (`complexity:n`, `impact:n`, the project's `area:*` its files fall in), − / + change the
+// complexity before "Create issues"; the created issues keep it (`complexity`) for docs:place-issues' bundling.
 // Page part: create(ctx) → { html(o), acceptLabel(o), choose(o), cancel(o), click(el), createIssues(o), creates(o), filed(o), nothingToFile(o),
 // resume(o) (#569
 // Try again at issues_blocked, whose gate stops the creating state: the record polled again) };
@@ -116,11 +119,38 @@
     };
   }
 
-  function steps({ source, translation, title }) {
+  // #833 a step's size (PlanStepSize.sizeStep: its files, the new ones among them, its requirements and tasks) and
+  // the labels its issue is filed with: the filer's, `complexity:n`, `impact:n` and the project's `area:*` its files
+  // fall in. `whole`: the step stands for the whole plan (the only step, or no numbered steps): every file is its own
+  function sizing(source, translation, areas) {
+    const M = g.DocModel;
+    const S = g.PlanStepSize;
+    if (!S || !M?.planFiles) return () => ({ labels: DEFAULT_LABELS });
+    const files = M.planFiles(source).length ? M.planFiles(source) : M.planFiles(translation);
+    const created = [...S.newFiles(source), ...S.newFiles(translation)];
+    return (body, whole) => {
+      const named = M.stepFiles(files, body);
+      const own = named.length || !whole ? named : files;
+      const size = S.sizeStep({ text: body, files: own, created, refs: String(body).match(/\bR\d+\b/g) || [] });
+      return { size, labels: [...DEFAULT_LABELS, ...S.stepLabels(size, S.areasOf(own, areas))] };
+    };
+  }
+
+  // #833 an issue resized by the person before "Create issues" (`complexity` 1–5): its size and its label follow
+  function withComplexity(issue, complexity) {
+    const S = g.PlanStepSize;
+    if (!S || !issue?.size || !complexity || complexity === issue.size.complexity) return issue;
+    const size = { ...issue.size, complexity, level: S.levelOf(complexity) };
+    return { ...issue, size, labels: (issue.labels || []).map((l) => (/^complexity:\d+$/.test(l) ? `complexity:${complexity}` : l)) };
+  }
+
+  // `areas`: the project's `area:*` label names (#833: an issue gets the ones its files fall in)
+  function steps({ source, translation, title, areas = [] }) {
     const en = orderSteps(source);
     const pt = orderSteps(translation);
     const plan = planParts(source, translation);
-    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, labels: DEFAULT_LABELS, ...plan('') }];
+    const size = sizing(source, translation, areas);
+    if (!en.length) return [{ titles: { en: title, 'pt-BR': title }, texts: { en: '', 'pt-BR': '' }, ...size('', true), ...plan('') }];
     const done = doneSteps(source);
     const named = (s) => (title ? `${title}: ${stepName(s)}` : stepName(s)); // i18n-ignore
     return en.map(({ lead: s, body }, k) => {
@@ -129,7 +159,7 @@
       let skip = null;
       if (ref) skip = t('docs.signoff_already', { ref: ref[0] });
       else if (finished) skip = t('docs.signoff_step_done');
-      return { titles: { en: named(s), 'pt-BR': named(pt[k]?.lead || s) }, texts: { en: body.trim(), 'pt-BR': (pt[k]?.body || body).trim() }, labels: DEFAULT_LABELS, ...plan(body), ...(skip ? { skip } : {}) };
+      return { titles: { en: named(s), 'pt-BR': named(pt[k]?.lead || s) }, texts: { en: body.trim(), 'pt-BR': (pt[k]?.body || body).trim() }, ...size(body, en.length === 1), ...plan(body), ...(skip ? { skip } : {}) };
     });
   }
 
@@ -206,7 +236,7 @@
 
   // #376 a step's row: its title in the chosen language, whether it will be created (a skipped one says why)
   const rowsOf = (issues, language) => (issues || []).map((s) => ({
-    title: s.titles?.[language] || s.titles?.en || '', labels: s.labels || [], skipped: !!s.skip, skip: s.skip || '',
+    title: s.titles?.[language] || s.titles?.en || '', labels: s.labels || [], size: s.size || null, skipped: !!s.skip, skip: s.skip || '',
     status: s.skip ? t('docs.signoff_row_wont', { why: s.skip }) : t('docs.signoff_row_will'),
   }));
 
@@ -349,11 +379,15 @@
     })) };
   }
 
-  function sizeHtml(count, refs) {
-    const scope = Math.max(count, refs.length);
-    if (!scope) return '';
-    const size = scope >= 4 ? t('docs.plan_large') : scope >= 2 ? t('docs.plan_medium') : t('docs.plan_small');
-    return `<span title="${esc(t('docs.plan_size_hint'))}">${esc(size)}</span>`;
+  // #833 the size the issue is filed with (row `k`'s `complexity:n` and `impact:n`), its word and numbers, and − / +
+  // to change the complexity before "Create issues"
+  const LEVEL_KEYS = { low: 'docs.plan_small', medium: 'docs.plan_medium', high: 'docs.plan_large' };
+  function sizeHtml(size, k) {
+    if (!size) return '';
+    const step = (delta, key, glyph, off) => `<button type="button" class="btn ghost sm docs-issue-size-step" data-docs-signoff-action="size" data-docs-signoff-step="${k}" data-docs-signoff-delta="${delta}" aria-label="${esc(t(key))}" title="${esc(t(key))}"${off ? ' disabled' : ''}>${glyph}</button>`; // i18n-ignore
+    const numbers = t('docs.plan_size_numbers', { complexity: size.complexity, impact: size.impact });
+    return `<span class="docs-issue-size" data-testid="signoff-issue-size" data-complexity="${size.complexity}" data-impact="${size.impact}" title="${esc(t('docs.plan_size_hint'))}">${esc(t(LEVEL_KEYS[size.level] || LEVEL_KEYS.medium))} · ${esc(numbers)}</span>`
+      + step(-1, 'docs.plan_size_down', '−', size.complexity <= 1) + step(1, 'docs.plan_size_up', '+', size.complexity >= 5); // i18n-ignore
   }
 
   function requirementHtml(ref, texts) {
@@ -379,7 +413,7 @@
       const task = tasks[i];
       const codes = [...new Set([...(refs?.[1].match(/R\d+/g) || []), ...(task?.refs || [])])];
       const count = task?.count || 0;
-      const detail = [sizeHtml(count, codes), count ? esc(t(count === 1 ? 'docs.plan_step_file' : 'docs.plan_step_files', { count })) : ''].filter(Boolean).join(' · ');
+      const detail = [sizeHtml(r.size, i), count ? esc(t(count === 1 ? 'docs.plan_step_file' : 'docs.plan_step_files', { count })) : ''].filter(Boolean).join(' · ');
       const number = r.created ? r.status : String(i + 1).padStart(2, '0');
       return `<li class="docs-issue-line"${r.skipped ? '' : ' data-testid="signoff-issue"'}>
         <span class="docs-issue-number${r.created ? ' saved' : ''}">${esc(number)}</span>
@@ -483,6 +517,8 @@
       Promise.all([api.getBacklog(docs.projectId).catch(() => null), api.getRoadmap(docs.projectId).catch(() => null)]).then(([b, r]) => {
         if (s !== mine) return;
         s.epics = b?.epics || [];
+        // #833 the project's `area:*` labels (its Backlog's issues carry them): a plan's issue gets the ones its files fall in
+        s.areas = [...new Set((b?.issues || []).flatMap((i) => i?.labels || []).map((l) => String(l?.name ?? l)).filter((l) => /^area:/i.test(l)))];
         s.roadmap = r || { state: 'planned', stages: [] };
         s.epic = suggestEpic({ item: it, epics: s.epics });
         s.ready = true;
@@ -513,7 +549,20 @@
       return s;
     }
 
-    const issuesOf = (o) => steps({ source: o.data?.source?.markdown, translation: o.data?.translation?.markdown, title: titleOf(o) });
+    // #833 with the project's areas and the sizes the person changed (s.sizes: step index → complexity)
+    const issuesOf = (o) => {
+      const mine = s?.item === o?.item ? s : null;
+      const all = steps({ source: o.data?.source?.markdown, translation: o.data?.translation?.markdown, title: titleOf(o), areas: mine?.areas || [] });
+      return all.map((x, k) => withComplexity(x, mine?.sizes?.[k]));
+    };
+    // #833 − / + on a row: its complexity one step down or up (1–5), the preview and the filed label follow
+    function resizeStep(k, delta) {
+      if (!s || s.making || s.record?.result || !g.PlanStepSize) return;
+      const now = s.sizes?.[k] ?? s.shownSizes?.[k];
+      if (!now) return;
+      s.sizes = { ...s.sizes, [k]: g.PlanStepSize.resize(now, delta) };
+      ctx.render();
+    }
     // #797 step `k`'s body, the one the preview shows and "Create issues" files (`dependsOn` known once created)
     const planFileOf = (o) => o.data?.source?.file || `${o.item}/plan.md`; // i18n-ignore
     const numberedOf = (all) => all.length > 1 || !!all[0]?.texts?.en; // a plan with no numbered steps files one issue named after it
@@ -549,6 +598,7 @@
       const local = !ctx.repo?.() && !v.repo;
       const destination = local ? '<p data-testid="signoff-local">' + esc(t('docs.plan_local_intro')) + '</p>' : ''; // i18n-ignore
       const all = issuesOf(o);
+      st.shownSizes = all.map((x) => x.size?.complexity || null); // what − / + change (resizeStep)
       const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec, all.map((_, k) => bodyOf(o, all, k, st.language)));
       return failed + destination + preview + (v.count ? '<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">' + esc(t('docs.signoff_create')) + '</button>' : ''); // i18n-ignore
     }
@@ -623,7 +673,8 @@
           const body = bodyOf(o, all, r.k, st.language, dependsOn(texts, numbers, r.k));
           const b = await api.createBacklogIssue(docs.projectId, r.title, body, r.labels, epic?.number ?? null, null, r.key);
           const made = briefOf(issueOf(b, r.key, r.title)) || { number: null, title: r.title };
-          created.push(made);
+          // #833 its complexity kept with it: docs:place-issues bundles the small ones (domains/plan-signoff.js)
+          created.push(r.size?.complexity ? { ...made, complexity: r.size.complexity } : made);
           numbers[r.k] = Number(made.number) || 0;
           if (s !== st) return;
           st.making.created = created.length;
@@ -684,7 +735,8 @@
       if (!s) return false;
       const action = el('[data-docs-signoff-action]');
       if (!action) return false;
-      act(action.dataset.docsSignoffAction);
+      if (action.dataset.docsSignoffAction === 'size') resizeStep(Number(action.dataset.docsSignoffStep), Number(action.dataset.docsSignoffDelta));
+      else act(action.dataset.docsSignoffAction);
       return true;
     }
 

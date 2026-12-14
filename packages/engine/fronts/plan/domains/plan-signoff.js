@@ -9,7 +9,8 @@
 //   goes on and the new items wait their turn); 'next': the issues join the next open stage after the current one
 //   (RoadmapModel.openStageAfterCurrent, roadmap.saveStages: ids and run states kept), a new stage when there is
 //   none; 'none': the roadmap is not touched (nor created). One item holding every issue, running `workflow` once (one PR);
-//   #376 execution 'each' (the plan does not recommend one PR for all): one item per issue; an unknown mode is refused.
+//   #376 execution 'each' (the plan does not recommend one PR for all): one item per issue; an unknown mode is refused;
+//   #833 there the small issues next to each other share an item (the PO's rule: their complexity summing ≤ 6).
 // - no issue filed: nothing is done (no empty epic), { epic: null, linked: [], stage: null };
 // - the epic created and a sub-issue link or the roadmap failing: the error carries `epic` (a retry places them
 //   without a second epic).
@@ -37,15 +38,40 @@ const EXECUTIONS = ['each', 'together']; // #376 one execution per issue, or one
 // Backlog's "Uma execução para todas" does (an item with several issues runs them as a group, backlog.js groupTask);
 // #376 'each': one item per issue, so each step of the plan runs on its own.
 // #746 a local issue (created by the Documents screen in the local backlog) keeps `local: true` (shown "L-<n>")
-const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}) });
+// #833 and the complexity "Create issues" filed it with (`complexity`, its `complexity:n` label), kept in the record
+// only: the roadmap's issue refs never carry it (roadmapRef)
+const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}), ...(Number(i.complexity) > 0 ? { complexity: Number(i.complexity) } : {}) });
+const roadmapRef = ({ complexity, ...ref }) => ref;
+// #833 the Product Owner's bundling (#162, #205): small issues (complexity 1–2, PlanStepSize's low) of one plan, next
+// to each other, share one run while the sum of their complexity stays within PACK_CAP; an issue of unknown size
+// runs alone
+const PACK_CAP = 6;
+const SMALL = 2;
 function itemsOf(issues, workflow, execution = 'together') {
   const refs = issues.map(refOf);
-  return execution === 'together' ? [{ workflow, issues: refs }] : refs.map((ref) => ({ workflow, issues: [ref] }));
+  if (execution === 'together') return [{ workflow, issues: refs.map(roadmapRef) }];
+  const items = [];
+  let open = null;
+  let sum = 0;
+  for (const ref of refs) {
+    const size = ref.complexity || 0;
+    const small = size > 0 && size <= SMALL;
+    if (small && open && sum + size <= PACK_CAP) {
+      open.issues.push(roadmapRef(ref));
+      sum += size;
+      continue;
+    }
+    const item = { workflow, issues: [roadmapRef(ref)] };
+    items.push(item);
+    open = small ? item : null;
+    sum = small ? size : 0;
+  }
+  return items;
 }
 
 // Puts the issues on the roadmap; returns the stage's { id, number }.
 function placeOnRoadmap({ roadmapDir, projectId, issues, stage, workflow, execution = 'together' }) {
-  const known = issues.map(refOf);
+  const known = issues.map(refOf).map(roadmapRef);
   const before = roadmaps.readRoadmap(roadmapDir, projectId);
   const at = stage === 'next' ? RoadmapModel.openStageAfterCurrent(before) : -1;
   if (at >= 0) {

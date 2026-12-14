@@ -707,6 +707,8 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-issue-number.saved { color: var(--green); }
 .docs-issue-detail { display: block; font-size: 12px; line-height: 1.5; margin-top: 3px; color: var(--muted); }
 .docs-issue-group .docs-issue-detail { flex-basis: 100%; margin-top: -5px; }
+/* #833 the size an issue is filed with, and − / + to change its complexity */
+.docs-issue-detail .docs-issue-size-step { min-height: 0; padding: 0 6px; margin-left: 4px; line-height: 1.4; font-size: 12px; }
 .docs-issue-refs { max-width: 10ch; }
 .docs-issue-refs [title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 .docs-issue-po small { font-weight: 400; }

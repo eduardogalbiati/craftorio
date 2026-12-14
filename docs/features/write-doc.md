@@ -59,11 +59,27 @@ screen's, with no AI turn:
      that list in the plan;
    - `## Tasks` (`## Tarefas`): the step as a checkable item and, last, "Proof: …" ("Prova: …"),
      the parts of the plan's Proof that name the step's files or requirements, else all of it;
-   - `## Depends on`: the issues of the earlier steps it comes after.
+   - `## Depends on`: the issues of the earlier steps it comes after ("after step 1", "after steps
+     1 and 2", "depends on step 1", or in a Portuguese plan "depois do passo 1", "depois dos passos
+     1 e 2", "depende do passo 1"; "in parallel with" / "em paralelo com" links nothing).
+
+   Each step's issue is sized (#833): besides `enhancement` it gets `complexity:n` and `impact:n`
+   (1–5) and the project's `area:*` labels whose name is a folder of the step's files. The size
+   reads the step's files (a new one, from the plan's **New** files, counts twice), its
+   requirements, its tasks and what it builds (a client, a server, a test suite, a module…); a step
+   that creates a file or builds one of those is never low. Impact follows its requirements (none 2,
+   one 3, two or more 4). The preview shows each row's size as it is filed ("High estimated
+   complexity · complexity 4 · impact 3"; low is 1–2, medium 3, high 4–5) and its − / + buttons
+   change the complexity before **Create issues**. A label the repository lacks is created first
+   with its color (the Product Owner's complexity labels use the same ones); the run's context
+   allowance, the light path and the Roadmap's estimates then read each issue's own complexity.
+   The second try's issues, found by their `key`, keep their labels.
 
    The done state
    names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
 4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
+   When the plan asks for one run per issue, its small issues next to each other (complexity 1–2)
+   share one run while their complexity sums to 6 at most, the Product Owner's bundling rule.
    A plan approved without a run (or accepted in the repository) works the same way.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was

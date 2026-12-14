@@ -5,6 +5,7 @@
 //   the body's `## Depends on` / `## Blocks`, packages/shared/issue-links.js); a repository
 //   with Issues turned off rejects with `issuesDisabled: true` on the error (#845, the adapter's issuesDisabled);
 // - issueCreateCommand, repoLabels, ensureLabel (a missing label created first): filing or labelling an issue;
+//   #833 triageLabel(name): the color and description a missing complexity:n / impact:n / area:* label gets;
 //   #90: each synced issue carries its author's association and `outside` (issue-author.js withAuthors);
 // - issueFields, itemIssues, withSyncedText: the read-only copies queue and roadmap items keep (#168);
 // - ARCHIVED_COLOR, sameLabel: the `archived` label of the synced and the local archive (#238, #35);
@@ -223,6 +224,19 @@ async function ensureLabel({ platform, repo, label, exec = execCli, known = unde
   return [...(names || []), label.name];
 }
 
+// #833 the triage labels' look when a repository lacks them (ensureLabel creates them first): `complexity:n` (the
+// Product Owner's size, #162; a plan's issue, docs-signoff.js), `impact:n` and `area:<name>`; any other name bare
+const TRIAGE_LABELS = [
+  { test: /^complexity:\d+$/i, color: 'c5def5', description: 'Size of the issue (the Product Owner sizes groups with it)' },
+  { test: /^impact:\d+$/i, color: 'fbca04', description: 'How much the issue matters to the people who use the product' },
+  { test: /^area:.+$/i, color: 'bfd4f2', description: 'The part of the product the issue changes' },
+];
+/** The label to ensure for `name`: a triage label with its color and description, else the name only. @param {string} name */
+function triageLabel(name) {
+  const spec = TRIAGE_LABELS.find((l) => l.test.test(String(name)));
+  return spec ? { name: String(name), color: spec.color, description: spec.description } : { name: String(name) };
+}
+
 /** One issue, read again from the platform (same shape as fetchIssues). */
 async function fetchIssue({ platform, repo, number, exec = execCli }) {
   const target = cliTargetOrName(platform, repo); // #381: an owner/name too (issue-links.js)
@@ -288,5 +302,6 @@ module.exports = {
   runCommand,
   sameLabel,
   taskProgress,
+  triageLabel,
   withSyncedText,
 };
