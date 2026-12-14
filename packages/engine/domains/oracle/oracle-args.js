@@ -22,10 +22,13 @@ function bareArgs() {
   return require('../../engine/capabilities').bareClaudeArgs().args;
 }
 
-/** #714: share the gate output budget across the maximum number of tool turns. */
+/** #714: the gate's tool turns are limited by --max-turns. #860: Claude Code applies
+ * CLAUDE_CODE_MAX_OUTPUT_TOKENS to EACH response, so it is never a fraction of the budget
+ * (1024 / 5 = 204 failed every analysis): at least GATE_MIN_RESPONSE_TOKENS per response. */
+const GATE_MIN_RESPONSE_TOKENS = 1024;
 function gateTokenArgs(args, maxTokens) {
   const turns = Math.min(maxTokens, 5);
-  const env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.floor(maxTokens / turns)) };
+  const env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.max(GATE_MIN_RESPONSE_TOKENS, Math.floor(maxTokens))) };
   const flags = [...args];
   const settingsAt = flags.indexOf('--settings') + 1;
   if (settingsAt) {
