@@ -124,7 +124,7 @@ function cardStore() {
 module.exports = (ctx) => {
   const idOf = (projectId) => path.basename(String(projectId));
   const isReleaseRun = (r) => path.basename(String(r?.file || '')) === RELEASE_WORKFLOW;
-  const projectRuns = (project) => runs.runsForProject(runs.listRuns(ctx.ws.runs), project);
+  const projectRuns = (project) => runs.runsForProject(runs.listRuns(ctx.ws.runs), project).map((r) => (r.pr && ctx.withPrState ? { ...r, pr: ctx.withPrState(r.pr, r.mock) } : r)); // PR read state (run-meta.js withPrState): merged by PR counts
   // the roadmap's first release entry (#555) that has not shipped: { stage (its id), ...the entry }, or null
   function waitingLine(projectId) {
     const entry = roadmaps.readRoadmap(ctx.ws.backlog, projectId).stages.find((s) => isRelease(s) && s.status !== 'shipped');
@@ -344,9 +344,10 @@ module.exports = (ctx) => {
       if (fetch) lastFetch.set(id, Date.now());
       await ctx.refreshLocal(id, { fetch }).catch(() => null);
     }
-    // #274: the project's existing releases (tags, platform) read again; a Refresh reads the platform at once
+    // #274: the project's existing releases (tags, platform) read again; a Refresh reads the platform at once; its runs' unread PRs first (PLATFORM_WAIT_MS at most; failed: as before)
     if (projectId) {
       const one = (() => { try { return projects.readProject(ctx.ws.projects, idOf(projectId)); } catch { return null; } })();
+      if (one && ctx.refreshPr) await withTimeout(Promise.all(projectRuns(one).filter((r) => r.pr?.url && r.pr.state == null).map((r) => ctx.refreshPr(r.pr).catch(() => null))), PLATFORM_WAIT_MS).catch(() => null);
       await refreshImport(one, { force: !!refresh }).catch((e) => console.error('releases import:', projectId, e.message));
     }
     const list = listReleases({ projectId });
