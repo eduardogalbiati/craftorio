@@ -148,7 +148,7 @@ test('#808 one rule for a plan\'s open decisions: the skill\'s structure keeps t
   assert.ok(example, 'no example plan in the required structure');
   const plan = ['---', 'item: x', 'stage: plan', 'status: draft', 'date: 2026-12-13', '---', '', example[1]].join('\n');
   const risks = /## Risks\n([^]*?)\n## /.exec(plan)?.[1] || '';
-  assert.match(risks, /\*\*D1\.[^\n]*\n\*\*Recommended:\*\*/, 'the structure gives open decisions no place in Risks');
+  assert.match(risks, /\*\*D1\.[^\n]*\n\n?\*\*Recommended:\*\*/, 'the structure gives open decisions no place in Risks'); // #806 a blank line between
   assert.equal(/## Open questions/.test(plan), false);
   const lint = DocModel.lintDoc({ kind: 'plan', markdown: plan, translated: false });
   assert.deepEqual(lint.problems, [], 'a plan drafted with an open decision fails the structure check');

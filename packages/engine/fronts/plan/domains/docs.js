@@ -76,7 +76,7 @@ const REVIEWED_FILE = 'docs-reviewed.json';
 // the playbook's sections per document, English then Português (Brasil), in the same order (DocModel's lint reads them)
 const SKELETON = DocModel.SECTION_NAMES;
 const TITLE = { intent: ['Intent', 'Intenção'], spec: ['Spec', 'Spec'], plan: ['Plan', 'Plano'] };
-const TO_WRITE = ['To be written with the writer.', 'A escrever com o writer.'];
+const TO_WRITE = ['To be written with the writer.', 'A escrever com o Escritor.']; // #806 the pt-BR screen's word
 // #259 the folder of the documents (repository-relative, `/`) and its full path
 const docsFolder = (folder) => String(folder || DOCS_FOLDER).replace(/\/+$/, '');
 const workDir = (dir, folder) => path.join(dir, ...docsFolder(folder).split('/'));
@@ -146,9 +146,11 @@ function files(dir, asked, doc, allowed = DOCS, folder = DOCS_FOLDER) {
 }
 const readText = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 // #670: the item's title, what the owner named it: the document's heading without "Intent: " / "Spec: " / "Plan: ",
-// #806 nor the pt-BR "Intenção: " / "Plano: ", however many ("# Plano: Intenção: Carrinho salvo" → "Carrinho salvo")
+// #806 nor the pt-BR "Intenção: " / "Plano: " (TITLE's every prefix), however many ("# Plano: Intenção: Carrinho salvo" → "Carrinho salvo")
+const PREFIXES = [...new Set(Object.values(TITLE).flat())].map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const HEADING = new RegExp(`^# (?:(?:${PREFIXES}): )*(.+)$`, 'm');
 const titleOf = (text) => {
-  const heading = /^# (?:(?:Intent|Spec|Plan|Intenção|Plano): )*(.+)$/m.exec(text);
+  const heading = HEADING.exec(text);
   return heading ? heading[1].trim() : null;
 };
 

@@ -251,6 +251,17 @@ test('#806 the reader does not mark an answered decision whose question, recomme
   assert.deepEqual(decMarks(md), [13]);
 });
 
+// #806 the reader and recordChoices read the same rows of a decision (DocModel.decisionEnd): an older Intent's
+// numbered question ends the D decision above it in both, so the **Escolhido:** line under the question is not D1's
+test('#806 the reader and recordChoices end a decision at the same row, a numbered question too', () => {
+  const md = ['# Intenção: Carrinho', '', '## Decisões em aberto', '',
+    '**D1. Manter?**', '', '**Recomendado:** sim', '', //  5-7
+    '1. Onde fica o botão: no menu ou na lista?', '', '**Escolhido:** no menu', ''].join('\n'); //  9-11
+  assert.deepEqual(decMarks(md), [5], 'D1 has no chosen line of its own: it is still open');
+  const rows = recorded(md, [{ id: 'D1', choice: 'sim' }]).filter((r) => r.trim());
+  assert.equal(rows[rows.indexOf('**Escolhido:** sim') + 1], '1. Onde fica o botão: no menu ou na lista?', rows.join(' | '));
+});
+
 // ---- the cards (the page part) --------------------------------------------------------------------------
 const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 function page(lang = 'en') {

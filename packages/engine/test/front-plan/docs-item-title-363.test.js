@@ -56,3 +56,22 @@ test('#806 docs:list: the title of a pt-BR item drops "Intenção: " and "Plano:
     assert.equal(it?.title, name.includes('English') ? 'Saved cart' : 'Carrinho salvo', `${name}: ${JSON.stringify(it)}`);
   }
 });
+
+// #806 the skeleton createDoc writes, in either language and for every document, gives back the title it was named
+// with (titleOf drops each of the skeleton's own prefixes), and the pt-BR one calls the writer "Escritor"
+test('#806 createDoc: each skeleton heading lists under its title, the pt-BR one says "A escrever com o Escritor."', (t) => {
+  const docs = require('../../fronts/plan/domains/docs');
+  for (const lang of ['en', 'pt-BR']) {
+    for (const doc of ['intent', 'spec', 'plan']) {
+      const repo = makeRepo(t, { 'README.md': '# app\n' });
+      const { item } = docs.createDoc(repo.dir, { item: 'carrinho', doc, title: 'Carrinho salvo', date: '2026-12-13', translated: false, lang });
+      const text = fs.readFileSync(path.join(repo.dir, 'docs', 'work', item, `${doc}.md`), 'utf8');
+      const listed = docs.listItems(repo.dir).find((i) => i.item === item);
+      assert.equal(listed?.title, 'Carrinho salvo', `${lang} ${doc}: ${text.split('\n').find((r) => r.startsWith('# '))}`);
+      if (lang === 'pt-BR') {
+        assert.match(text, /A escrever com o Escritor\./, text);
+        assert.doesNotMatch(text, /writer/i, text);
+      }
+    }
+  }
+});

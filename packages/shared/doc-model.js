@@ -24,6 +24,8 @@
 //   **Escolhido:** line, isChosenLine), image (a missing file).
 //   #299 the document's stage is `stage:` or, in a documents repository (craftorio-docs, where `stage` is the
 //   initiative's stage of the lead file), `doc_stage:`, one of DOC_STAGES (wins over `stage` when both are set).
+// - decisionEnd(rows, at) (#806): the index after a decision's rows (rows[at] its row), up to the next heading or
+//   decision (a **D3.** row or a NUMBERED_QUESTION, an older Intent's `1. <question>?`).
 // - lintTranslation(sourceMd, translationMd): [{ rule: 'translation', message }] when the headings or
 //   the labels of the pair differ.
 // - frontMatter(markdown): { key: value } of the front matter.
@@ -325,6 +327,18 @@
   // the lint's Recommended rule and decisionCount (#319) read the same rows
   function isDecisionRow(row) {
     return !row.fenced && /^\*\*D\d+\./.test(row.text);
+  }
+
+  // an older Intent's numbered question (`1. <question>?`, its alternatives in it): a decision in an Open questions section
+  const NUMBERED_QUESTION = /^\s*(\d+)[.)]\s+([^~].*\?)\s*$/;
+
+  // #806 where a decision's rows end, in plain lines (`rows`, the decision's row at index `at`): the index of the next
+  // heading or the next decision (a `**D<n>.` row or a numbered question), rows.length at the end; the reader's open
+  // decision (docs-page.js) and a recorded choice's place (docs-decisions.js) read the same rows
+  function decisionEnd(rows, at) {
+    let end = at + 1;
+    while (end < rows.length && !HEADING.test(rows[end]) && !/^\*\*D\d+\./.test(rows[end]) && !NUMBERED_QUESTION.test(rows[end])) end += 1;
+    return end;
   }
 
   // #327 a line that records a decision's answer (the decision cards' "Record N decisions" writes it)
@@ -706,6 +720,7 @@
 
   const api = {
     ACCEPTED,
+    NUMBERED_QUESTION,
     VERDICT_KEYS,
     addTableRow,
     alignedLines,
@@ -713,6 +728,7 @@
     blocks,
     datedItem,
     decisionCount,
+    decisionEnd,
     frontMatter,
     isChosenLine,
     isDecisionRow,

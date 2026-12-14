@@ -47,13 +47,11 @@
     const ids = new Map(outline(md || '', doc).map((s) => [s.first.start, s]));
     // a block belongs to the section its first line is in (an unclosed fence may run past the section's end)
     const inRange = (b) => !range || (b.start >= range.start && b.start <= range.end);
-    // an open decision's block: its decision row, no **Chosen:** line in the decision's rows up to the next decision or
-    // heading (#327, an answered one is not marked; #806 its recommendation and alternatives may be paragraphs of their own)
+    // an open decision's block: its decision row, no **Chosen:** line in the decision's rows (DocModel.decisionEnd: up to
+    // the next decision or heading; #327, an answered one is not marked; #806 its recommendation and alternatives may be
+    // paragraphs of their own)
     const isRow = (/** @type {string} */ r) => !!window.DocModel?.isDecisionRow({ fenced: false, text: r || '' });
-    const decisionRows = (b) => {
-      const next = rows.findIndex((r, i) => i >= b.start && (/^#{1,6} /.test(r) || isRow(r)));
-      return rows.slice(b.start - 1, next < 0 ? rows.length : next);
-    };
+    const decisionRows = (b) => rows.slice(b.start - 1, window.DocModel.decisionEnd(rows, b.start - 1));
     const isDecision = (b) => isRow(rows[b.start - 1]) && !decisionRows(b).some((r) => window.DocModel.isChosenLine?.(r));
     const marks = (b) => `${changed.some((r) => r.start <= b.end && r.end >= b.start) ? ' chg' : ''}${isDecision(b) ? ' dec' : ''}`;
     const body = source ? `<pre class="src">${esc(md || '')}</pre>` : (window.DocModel ? window.DocModel.blocks(md || '') : []).filter(inRange).map((b) => {

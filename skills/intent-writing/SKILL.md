@@ -49,8 +49,8 @@ What must not change or break, budgets, deadlines, dependencies.
 ```
 
 A decision is three paragraphs (a blank line between the question, the recommendation and the
-alternatives), so the reader shows them apart. Its labels are in the document's language: in a
-Portuguese document (or translation) `**Recomendado:**` and `- Alternativas:`.
+alternatives), so the reader shows them apart. Its labels are in the document's language (each
+file's own: the source's and the translation's), as your prompt names them.
 
 ## Scoring rubric (0–10 each)
 

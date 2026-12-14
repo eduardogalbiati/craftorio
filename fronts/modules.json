@@ -339,6 +339,7 @@
         "term_dock",
         "usage_widget",
         "workflow_inputs",
+        "workflow_names",
         "workflow_texts"
       ],
       "entry": "packages/ui-kit/entries/run-kit.js",

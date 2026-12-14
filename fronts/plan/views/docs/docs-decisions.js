@@ -30,6 +30,7 @@
   /** @type {Record<string, any>} */
   const g = /** @type {Record<string, any>} */ (/** @type {unknown} */ (root)); // the page's window or Node's globalThis
   const sections = () => (typeof module === 'object' && module.exports ? require('./docs-sections.js') : g.DocsSections);
+  const model = () => (typeof module === 'object' && module.exports ? require('@craftorio/shared/doc-model') : g.DocModel);
 
   const FENCE = /^\s*(```|~~~)/; // DocModel's FENCE
   const DECISION = /^\*\*(D\d+)\.\s*(.*?)\*\*(.*)$/; // DocModel's isDecisionRow (`**D<n>.`), with its question
@@ -100,7 +101,7 @@
   function questionRow(row) {
     const standard = DECISION.exec(row);
     if (standard) return { id: standard[1], question: plain(standard[2] || standard[3]), extra: standard[3], options: [] };
-    const numbered = /^\s*(\d+)[.)]\s+([^~].*\?)\s*$/.exec(row);
+    const numbered = model().NUMBERED_QUESTION.exec(row);
     if (!numbered) return null;
     const question = plain(numbered[2]);
     const tail = /^[^:]+:\s+([^:;()?]+)\?$/.exec(question)?.[1];
@@ -264,7 +265,8 @@
   }
 
   // a choice is a receipt: each answered decision of `range` (the lines from the first decision to the end of its
-  // section) gets its chosen line in the file's language (chosenLine), after the decision's last non-blank row (#806:
+  // section) gets its chosen line in the file's language (chosenLine), after the decision's last non-blank row (its rows
+  // DocModel.decisionEnd's, the reader's open-decision rule; #806:
   // its question, recommendation and alternatives may be paragraphs of their own), the alternatives kept verbatim;
   // → the range's lines as they become
   /** @param {string} markdown @param {{ start: number, end: number }} range @param {Array<{ id: string, choice: string }>} answers */
@@ -274,8 +276,7 @@
       const answer = (answers || []).find((a) => a.id === d.id);
       if (!answer || d.line < range.start || d.line > range.end) continue;
       const at = d.line - range.start;
-      let end = at + 1;
-      while (end < rows.length && !questionRow(rows[end]) && !/^#{1,6} /.test(rows[end])) end++;
+      let end = model().decisionEnd(rows, at);
       while (end > at + 1 && !rows[end - 1].trim()) end--;
       rows.splice(end, 0, chosenLine(rows.slice(at, end), markdown, answer.choice));
     }
