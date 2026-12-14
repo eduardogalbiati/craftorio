@@ -56,6 +56,9 @@
 // `scripts` facet; the ones still not allowed are named in the log. #232: `allowScript` also allows what the
 // project's base branch approves (package.json allowScripts, run/checkout.js); the ones still blocked are in
 // every keyed result and in entry.json as `scripts_blocked` (the ones that ran: the `scripts` facet).
+// #869: a lockfile out of sync with package.json (the frozen install refuses it) is installed again with the install
+// that neither enforces nor writes it (deps-install.js installWithFallback): the result is `local` (kept in the
+// worktree, never cached: it does not match the lockfile's key) with `fallback`, the command that ran.
 
 const fs = require('fs');
 const os = require('os');
@@ -76,6 +79,8 @@ const {
   CACHE,
   dependencyInstallCommand,
   installArgs,
+  installFailureReason,
+  installWithFallback,
   missingDeps,
   missingPackageDeps,
 } = require('./deps-install');
@@ -92,6 +97,9 @@ const NOT_CACHED = {
 };
 
 const INSTALL_TIMEOUT_MS = 20 * 60e3;
+// runCommand's kept output (#869): its start (where npm says why it failed) and its end
+const OUTPUT_HEAD = 2000;
+const OUTPUT_TAIL = 4000;
 const LOCK_WAIT_MS = 30 * 60e3;
 const LOCK_STALE_MS = 60 * 60e3;
 const MAX_AGE_DAYS = 14;
@@ -199,7 +207,8 @@ function subprojects(dir) {
 
 // Runs `cmd args` (a .cmd shim through the shell on Windows) → { code, output, timedOut }; never rejects.
 // Its environment: the app's reduced to the allowlist (child-env.js, with a workflow's `passthrough`
-// names), the engine's AGENT_ENV, then `env` on top.
+// names), the engine's AGENT_ENV, then `env` on top. `output`: its first OUTPUT_HEAD characters, then its last
+// OUTPUT_TAIL ones (#869: npm prints why it failed first, then its usage and its log's path).
 function runCommand(cmd, args, /** @type {{ cwd?: string, env?: any, timeoutMs?: number, signal?: AbortSignal, passthrough?: string[] }} */ { cwd, env, timeoutMs = INSTALL_TIMEOUT_MS, signal, passthrough = [] } = {}) {
   const exe = resolveCommand(cmd);
   if (!exe) return Promise.resolve({ code: null, output: `${cmd} not found in PATH`, timedOut: false });
@@ -213,9 +222,19 @@ function runCommand(cmd, args, /** @type {{ cwd?: string, env?: any, timeoutMs?:
       resolve({ code: null, output: e.message, timedOut: false });
       return;
     }
-    let output = '';
+    let head = '';
+    let tail = '';
+    let cut = false;
     let timedOut = false;
-    const keep = (d) => { output = (output + d).slice(-4000); };
+    const keep = (d) => {
+      const s = String(d);
+      const room = OUTPUT_HEAD - head.length;
+      head += s.slice(0, Math.max(0, room));
+      const rest = room > 0 ? s.slice(room) : s;
+      if (!rest) return;
+      tail += rest;
+      if (tail.length > OUTPUT_TAIL) { cut = true; tail = tail.slice(-OUTPUT_TAIL); }
+    };
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     const stop = () => killTree(child);
@@ -224,6 +243,7 @@ function runCommand(cmd, args, /** @type {{ cwd?: string, env?: any, timeoutMs?:
     const done = (code, err) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
+      const output = `${head}${cut ? '\n…\n' : ''}${tail}`;
       resolve({ code, output: err ? `${output}${err.message}` : output, timedOut });
     };
     child.on('error', (e) => done(null, e));
@@ -707,6 +727,31 @@ async function ensureProjectDeps(opts) {
   return { ...node, python: py };
 }
 
+/**
+ * ensureDeps' install of a cache miss in the worktree, then the allowed install scripts (#166, once per entry: the key
+ * carries them) → null when node_modules may go into the cache, else why it stays out: { status: 'failed', reason } or
+ * { status: 'local', reason }. #869: a lockfile out of sync with package.json falls back to the install that does not
+ * write it (deps-install.js installWithFallback); what it installed does not match the lockfile's key: kept in the
+ * worktree (`local`, with `fallback`), never cached.
+ * @param {{ manager: string, lockfile: string, args: string[] }} d
+ * @param {{ workDir: string, ignoreScripts: boolean, scripts: any, env: any, passthrough: string[], signal?: AbortSignal, log: Function, run: typeof runCommand }} o
+ */
+async function installInWorktree(d, { workDir, ignoreScripts, scripts, env, passthrough, signal, log, run }) {
+  const args = installArgs(d, ignoreScripts);
+  const r = await installWithFallback(run, { manager: d.manager, args, lockfile: d.lockfile, ignoreScripts }, { cwd: workDir, env, passthrough, signal });
+  const fallback = r.fallback ? { fallback: r.fallback } : {};
+  if (r.fallback) log('warn', `dependency cache: ${r.outOfSync}; installing with ${r.fallback} (the lockfile is not written)`);
+  if (r.code !== 0) {
+    const reason = r.timedOut ? 'the install timed out' : `${r.fallback || `${d.manager} ${d.args[0]}`} exited ${r.code ?? '?'}: ${r.reason}`;
+    return { status: 'failed', reason, ...fallback };
+  }
+  const rebuildFailed = await runAllowedScripts(workDir, scripts, { env, passthrough, signal, log, run });
+  if (r.fallback) return { status: 'local', ...fallback, reason: `${r.outOfSync}: installed in the worktree with ${r.fallback}, not cached${rebuildFailed ? `; ${rebuildFailed}` : ''}` };
+  if (!rebuildFailed) return null;
+  log('warn', `dependency cache: ${rebuildFailed}; kept in the worktree, not cached`);
+  return { status: 'local', reason: `installed in the worktree; ${rebuildFailed}` };
+}
+
 async function ensureDeps({ workDir, cacheDir, project, env, signal, previous = null, log = () => {}, run = runCommand, waitMs = LOCK_WAIT_MS, ignoreScripts = true, allowScript = /** @type {((name: string, version: string) => boolean) | null} */ (null), passthrough = [] }) {
   const t0 = Date.now();
   const d = workDir && fs.existsSync(workDir) ? detect(workDir) : null;
@@ -789,19 +834,9 @@ async function ensureDeps({ workDir, cacheDir, project, env, signal, previous = 
     entry = taken.length ? path.join(projectDir, `${key}.${Date.now()}`) : path.join(projectDir, key);
 
     if (!clearNodeModules(nm)) return { status: 'failed', ...base, key, reason: `${nm} is in use by a program and could not be replaced` };
-    const args = installArgs(d, ignoreScripts);
-    log('info', `dependency cache: installing ${d.lockfile} (${d.manager} ${args.join(' ')}) for key ${key}`);
-    const r = await run(d.manager, args, { cwd: workDir, env, passthrough, signal });
-    if (r.code !== 0) {
-      const reason = r.timedOut ? 'the install timed out' : `${d.manager} ${d.args[0]} exited ${r.code ?? '?'}: ${lastLines(r.output)}`;
-      return { status: 'failed', ...base, key, reason, seconds: (Date.now() - t0) / 1000 };
-    }
-    // #166: the install scripts the owner allowed, once per entry (the key carries them)
-    const rebuildFailed = await runAllowedScripts(workDir, scripts, { env, passthrough, signal, log, run });
-    if (rebuildFailed) {
-      log('warn', `dependency cache: ${rebuildFailed}; kept in the worktree, not cached`);
-      return { status: 'local', ...base, key, reason: `installed in the worktree; ${rebuildFailed}`, seconds: (Date.now() - t0) / 1000 };
-    }
+    log('info', `dependency cache: installing ${d.lockfile} (${d.manager} ${installArgs(d, ignoreScripts).join(' ')}) for key ${key}`);
+    const stopped = await installInWorktree(d, { workDir, ignoreScripts, scripts, env, passthrough, signal, log, run });
+    if (stopped) return { ...base, key, ...stopped, seconds: (Date.now() - t0) / 1000 };
     // into the cache: node_modules moves (same volume: a rename), entry.json is written last; a
     // lockfile without dependencies may leave no node_modules: an empty one is cached
     fs.mkdirSync(nm, { recursive: true });
@@ -927,6 +962,8 @@ module.exports = {
   entryUsable,
   excludeDepsLink,
   installArgs,
+  installFailureReason,
+  installWithFallback,
   keyEntries,
   linkedBy,
   linkTarget,

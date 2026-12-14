@@ -39,7 +39,7 @@
 // - notReady() (on the reading, "What I understood" and the end): #719 import-missing-tools, one import-missing-tool per
 //   tool the machine lacks (data-tool); #773: with the folder of the project's copy (import-tool-folder), a language
 //   runtime named with the project's setup command, the dependencies' install (import-install-deps, its command
-//   import-deps-command, import-deps-failed) and import-recheck-tools.
+//   import-deps-command, import-deps-failed; #869 import-deps-lockfile, import-deps-fallback) and import-recheck-tools.
 // Uses app.js globals (esc, t), window.OnboardingModel, window.Platforms, window.Robots and window.Icons.
 
 (function () {
@@ -592,13 +592,18 @@
     }
 
     // #773: the dependencies' install in the project's copy (api.installOnboardingDeps): its command and folder, while it
-    // runs a spinner, a failed one's reason
+    // runs a spinner, a failed one's reason; #869: the newer lockfiles passed over (their manager is not installed,
+    // import-deps-lockfile) and the install that ran when the lockfile was out of sync with package.json
+    // (import-deps-fallback, after a successful install too)
     /** @param {any} deps */
     function depsOffer(deps) {
-      if (!deps || !['missing', 'installing', 'failed'].includes(deps.status)) return '';
+      if (!deps) return '';
+      const fallback = deps.fallback ? `<p class="small" data-testid="import-deps-fallback">${esc(t('project_import.deps_fallback', { reason: deps.outOfSync || '' }))} <code>${esc(deps.fallback)}</code></p>` : '';
+      if (!['missing', 'installing', 'failed'].includes(deps.status)) return fallback;
       const running = deps.status === 'installing';
+      const skipped = (deps.skipped || []).map((/** @type {any} */ s) => `<p class="small" data-testid="import-deps-lockfile">${esc(t('project_import.deps_lockfile_skipped', { skipped: s.lockfile, skippedManager: s.manager, lockfile: deps.lockfile || '', manager: deps.manager || '' }))}</p>`).join('');
       const failed = deps.status === 'failed' ? `<p class="small warn-text" data-testid="import-deps-failed">${esc(t('onboarding.deps_failed', { reason: deps.reason || '' }))}</p>` : '';
-      return `<p class="small">${esc(t('project_import.deps_where'))} <code>${esc(deps.folder || '')}</code> <code data-testid="import-deps-command">${esc(deps.command || '')}</code></p>${failed}
+      return `<p class="small">${esc(t('project_import.deps_where'))} <code>${esc(deps.folder || '')}</code> <code data-testid="import-deps-command">${esc(deps.command || '')}</code></p>${skipped}${fallback}${failed}
           <button type="button" class="btn sm" data-act="install-deps" data-testid="import-install-deps"${running ? ' disabled' : ''}>${running ? SPINNER : ''}${esc(t(running ? 'onboarding.deps_installing' : 'project_import.deps_install'))}</button>`;
     }
 

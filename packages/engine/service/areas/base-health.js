@@ -12,7 +12,8 @@
 // or failed check is a notice. #598: the check's checkout gets its dependencies before the suite (the
 // shared cache, else the project's own install, both in the check's log); a check that could not run
 // (`error`: the install failed, no test command, the runner crashed) is one engine log line naming the
-// reason and the log, and a "Base check could not run" notice, never an issue or a fix item; #71: with no
+// reason and the log, and a "Base check could not run" notice, never an issue or a fix item (#869: the reason is the
+// install's own line, and a lockfile out of sync with package.json falls back to the install that does not write it); #71: with no
 // test file either it ends `no_tests`, without a notice. The fix item runs the project's default development workflow
 // (#413; #790: projects.projectDefaultWorkflow, the project's own, its manifest's or its first build
 // workflow, read each time, never a setting). A simulated run
@@ -125,10 +126,12 @@ module.exports = (ctx) => {
     if (m) {
       const args = depsCache.installArgs(m, ignoreScripts);
       write(`dependencies (${r.lockfile}): not cached (${r.reason}); $ ${m.manager} ${args.join(' ')}`);
-      const i = await depsCache.runCommand(m.manager, args, { cwd, env });
+      // #869: an out-of-sync lockfile falls back to the install that does not write it; a failure names its reason
+      const i = await depsCache.installWithFallback((c, a, o) => depsCache.runCommand(c, a, o), { manager: m.manager, args, lockfile: r.lockfile, ignoreScripts }, { cwd, env });
       if (i.output) write(String(i.output).trimEnd());
+      if (i.fallback) write(`dependencies: ${i.outOfSync}; installed with ${i.fallback} (the lockfile is not written)`);
       if (i.code !== 0) {
-        const why = i.timedOut ? 'the install timed out' : `${m.manager} ${args[0]} exited ${i.code ?? '?'}`;
+        const why = i.timedOut ? 'the install timed out' : `${i.fallback || `${m.manager} ${args[0]}`} exited ${i.code ?? '?'}: ${i.reason}`;
         write(`dependencies: ${why} ${took()}`);
         return `dependencies: ${why} (see the check's log)`;
       }

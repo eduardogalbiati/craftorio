@@ -43,6 +43,8 @@
 // npm ci with an npm lockfile, npm install without one, pnpm / yarn / bun install by theirs; with --ignore-scripts
 // under the project's setting, #472)
 // in the clone, the project's copy (`folder`), through `install` (default: deps-cache.js runCommand).
+// #869: an out-of-sync lockfile still installs (deps-install.js installWithFallback: deps.fallback, deps.outOfSync),
+// `reason` is the install's own line, and deps.skipped lists newer lockfiles whose manager is not installed.
 // #105: a folder imported by its file:// URL (the project's `source`): gh / glab follow its real remote (`repo`),
 // no push permission or push check is read (its runs push to the folder), and with no remote the profile is local.
 // #98: a plain file:// folder (or a repository without a commit) imports as a copy of its files with one first commit
@@ -248,14 +250,15 @@ const GITIGNORE = folderImport.NEW_PROJECT_GITIGNORE;
  * deepRuns: the deep analyses running, shared by the onboardings of one service (default: its own); isOpen: whether
  * this onboarding's workspace is still the open one (default: always), else its deep analysis stops until it is again.
  * #721: log(line), the engine log's line when a restart cut the paid part (default: console.log).
+ * #869: managerInstalled(manager) → whether a package manager is on this machine (default: its command on the PATH).
  * @param {{ projectsDir: string, reposDir: string, git?: typeof execGit, cli?: typeof machineCli, jobs: any, slotsDir?: string,
  *   emit?: (event: string, state: any) => void, pollMs?: number, remote?: (provider: string, spec: { name: string, folder: string }) => Promise<RemoteAnswer>,
  *   platformCli?: typeof machinePlatformCli, install?: typeof depsCache.runCommand, savedMap?: (project: any) => any,
  *   pushCheck?: typeof onboardingPush.machinePushCheck, folderLimitBytes?: number, readings?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>>,
  *   analyses?: Record<string, (input: { projectId: string, folder: string }) => Promise<any>> | null, notify?: (notice: any, extra: { projectId: string }) => void, deepRuns?: Map<string, Set<Function>>, isOpen?: () => boolean,
- *   log?: (line: string) => void }} options
+ *   log?: (line: string) => void, managerInstalled?: (manager: string) => boolean }} options
  */
-function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = onboardingPush.machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true, log = (line) => console.log(line) }) {
+function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineCli, jobs, slotsDir, emit = () => {}, pollMs, remote = machineRemote, platformCli = machinePlatformCli, install = (cmd, args, opts) => depsCache.runCommand(cmd, args, opts), savedMap = () => null, pushCheck = onboardingPush.machinePushCheck, folderLimitBytes = projects.FOLDER_IMPORT_LIMIT_BYTES, readings = onboardingReadings.codeReadings(), analyses = null, notify = () => {}, deepRuns = new Map(), isOpen = () => true, log = (line) => console.log(line), managerInstalled = undefined }) {
   const states = new Map();
   // per project: { wanted (analyze was asked during the clone), asked (the paid part was started), facts (the
   // facts job's promise), free, paid (the running parts), resuming (#721: the paid part a restart cut, until it starts again), cli }
@@ -447,10 +450,10 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
   // else undefined (not a Node project, installed); `folder` the project's copy the install runs in; the command
   // follows the project's setting (#472)
   function depsOf(p) {
-    const d = p?.folder ? depsCache.missingPackageDeps(p.folder) : null;
+    const d = p?.folder ? depsCache.missingPackageDeps(p.folder, managerInstalled ? { installed: managerInstalled } : undefined) : null;
     if (!d) return undefined;
     const command = depsCache.dependencyInstallCommand(d.manager, { lockfile: d.lockfile, ignoreScripts: p.ignoreInstallScripts !== false });
-    return { status: 'missing', manager: d.manager, lockfile: d.lockfile, folder: p.folder, command };
+    return { status: 'missing', manager: d.manager, lockfile: d.lockfile, folder: p.folder, command, ...(d.skipped ? { skipped: d.skipped } : {}) };
   }
 
   // #30: runs the offered install in the clone → the state; never rejects (a failed install is deps.status failed)
@@ -461,11 +464,12 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const deps = states.get(projectId)?.deps;
     if (!p || !deps || deps.status === 'installing' || deps.status === 'installed') return status(projectId);
     const [cmd, ...args] = deps.command.split(' ');
-    change(projectId, { deps: { ...deps, status: 'installing', reason: undefined } });
-    let r;
-    try { r = await install(cmd, args, { cwd: p.folder }); } catch (e) { r = { code: null, output: String(e?.message || e) }; }
-    const last = String(r?.output || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() || `${deps.command} exited with code ${r?.code}`;
-    change(projectId, { deps: { ...deps, ...(r?.code === 0 ? { status: 'installed', reason: undefined } : { status: 'failed', reason: oneLine(last, 160) }) } });
+    change(projectId, { deps: { ...deps, status: 'installing', reason: undefined, fallback: undefined, outOfSync: undefined } });
+    const guarded = (/** @type {string} */ c, /** @type {string[]} */ a, /** @type {any} */ o) => Promise.resolve().then(() => install(c, a, o)).catch((e) => ({ code: null, output: String(e?.message || e) }));
+    const r = await depsCache.installWithFallback(guarded, { manager: cmd, args, lockfile: deps.lockfile }, { cwd: p.folder });
+    const tried = r?.fallback ? { fallback: r.fallback, outOfSync: oneLine(r.outOfSync || '', 160) } : {};
+    const why = r?.reason || `${r?.fallback || deps.command} exited with code ${r?.code}`;
+    change(projectId, { deps: { ...deps, ...tried, ...(r?.code === 0 ? { status: 'installed', reason: undefined } : { status: 'failed', reason: oneLine(why, 160) }) } });
     return status(projectId);
   }
 
