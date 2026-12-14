@@ -75,9 +75,10 @@
  * @property {string} run_id
  * @property {string} [workflow] the workflow's metadata.name
  * @property {string | null} project_id
- * @property {'success' | 'failed' | 'cancelled' | 'paused' | 'partial'} status
+ * @property {'success' | 'failed' | 'cancelled' | 'paused' | 'resumed' | 'partial'} status
  * @property {string[]} [missing_tasks] a partial run's tasks not done (issue 548)
  * @property {{ step: string, next: string | null, at: string }} [paused] where a paused run stopped, Resume continues there (issue 368)
+ * @property {{ run_id: string, at: string }} [resumed_by] the run that continued this one, and when (issue 789; status `resumed` when it had paused)
  * @property {string} started_at
  * @property {string} finished_at
  * @property {number} duration_ms
@@ -121,6 +122,7 @@
 /**
  * @typedef {EventEnvelope & { type: 'workflow.started', workflow: string, version: any, project_id: string | null, file: string, inputs: Record<string, any>, mock: boolean, run_dir: string, cost_accounting: 'per_turn', agent_names: object, agents: Record<string, { provider: string, model: string, effort: string | null }>, display: object, steps: { id: string, type: string, agent: string | null }[], groups: any, issues?: object[], issue_tasks?: IssueTasks, tests_plan?: object[], attachments?: object[], resumed_from?: { run_id: string, step: string }, carried_steps?: Record<string, { output: any, visits: number }>, then?: object, from?: object, parent_run?: object, personas?: object, agent_overrides?: object, run_settings?: { auto_merge?: object } }} WorkflowStartedEvent
  * @typedef {EventEnvelope & { type: 'workflow.finished', status: RunSummary['status'], error: string | null, summary: RunSummary, outputs?: Record<string, any>, then?: object, missing_tasks?: string[] }} WorkflowFinishedEvent
+ * @typedef {EventEnvelope & { type: 'workflow.resumed', resumed_by: { run_id: string, at: string } }} WorkflowResumedEvent issue 789: a later run continued this one
  * @typedef {EventEnvelope & { type: 'run.then', then: object, by: string }} RunThenEvent
  * @typedef {EventEnvelope & { type: 'log', level: string, message: string, kind?: string, step_id?: string, agent?: string, [field: string]: any }} LogEvent
  * @typedef {EventEnvelope & { type: 'step.started', step_id: string, visit: number, iteration: number, step_type: string, agent: string | null }} StepStartedEvent
@@ -176,7 +178,7 @@
 
 /**
  * A line of events.jsonl: one of the event types above, told apart by `type`.
- * @typedef {WorkflowStartedEvent | WorkflowFinishedEvent | RunThenEvent | LogEvent | StepStartedEvent
+ * @typedef {WorkflowStartedEvent | WorkflowFinishedEvent | WorkflowResumedEvent | RunThenEvent | LogEvent | StepStartedEvent
  *   | StepFinishedEvent | StepTransitionEvent | StepGoalEvent | StepProbeEvent | StepWaitingEvent
  *   | ActionExecutedEvent | ReleaseShippedEvent | WorktreeMergedEvent | WorktreeHistoryCleanedEvent | WorktreeReadyEvent | WorktreeRebasedEvent | DepsReadyEvent
  *   | WorktreeRemovedEvent | WorktreeKeptEvent | WorktreeProcessesStoppedEvent | LimitExceededEvent
@@ -453,6 +455,7 @@
     'workflow.child_finished',
     'workflow.child_started',
     'workflow.finished',
+    'workflow.resumed',
     'workflow.started',
     'worktree.history_cleaned',
     'worktree.kept',

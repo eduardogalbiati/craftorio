@@ -7,7 +7,8 @@
 //
 // Each run also has a display title and the PR it opened (#84, packages/engine/domains/run/run-pr.js): the owner's title is
 // in runs/<id>/meta.json, and a resumed run inherits both from the run it resumes. The other way
-// (#384), a run that a later run resumed carries `resumedBy: { runId, status }`, derived as it is listed.
+// (#384), a run that a later run resumed carries `resumedBy: { runId, status }`, derived as it is listed;
+// #789: markResumed also records it on the resumed run (a paused one then lists as `resumed`).
 //
 // With the service's index open (packages/engine/domains/workspace/store.js) listRuns reads unchanged runs from it (`indexRun`,
 // `rebuildIndex`, `runSummaries` for Usage and Analytics); deleting index.db loses nothing.
@@ -400,6 +401,27 @@ function withResumedBy(list) {
   return list.map((r) => (latest.has(r.runId) ? { ...r, resumedBy: resumeLink(latest.get(r.runId)) } : r));
 }
 
+// #789: a paused run that a later run resumed records it once that run started: the event
+// `workflow.resumed` { resumed_by: { run_id, at } } at the end of its events.jsonl and the same
+// `resumed_by` in its summary.json, whose status turns from `paused` to `resumed` (continued, no longer
+// waiting for the person). Returns the event written, null for any other run: a failed or interrupted
+// one keeps its files as they are (#799: the run resumed from is only read), its resumer derived as
+// it is listed (#384 resumedBy).
+function markResumed(runsDir, runId, byRunId, at = new Date().toISOString()) {
+  const dir = path.join(runsDir, path.basename(String(runId)));
+  const file = path.join(dir, 'summary.json');
+  let summary;
+  try { summary = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  if (summary?.status !== 'paused') return null;
+  const resumedBy = { run_id: String(byRunId), at };
+  const next = { ...summary, status: 'resumed', resumed_by: resumedBy };
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2));
+  fs.renameSync(`${file}.tmp`, file);
+  const event = { ts: at, run_id: path.basename(dir), type: 'workflow.resumed', resumed_by: resumedBy };
+  fs.appendFileSync(path.join(dir, 'events.jsonl'), `${JSON.stringify(event)}\n`);
+  return event;
+}
+
 function findOne(runsDir, id, live) {
   const store = storeFor(runsDir);
   const row = currentRow(runsDir, id, store?.runEntry(id), runSignature(path.join(runsDir, id)), live);
@@ -629,6 +651,7 @@ module.exports = {
   kindOf,
   listRuns,
   listRunsAsync,
+  markResumed,
   projectOf,
   readChain,
   readRun,

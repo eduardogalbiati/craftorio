@@ -29,6 +29,8 @@ const RESUME_INPUTS = [
   'developer_effort',
   'developer_model',
 ];
+// #368 a run that ended paused; #789 `resumed`: a paused run a later run continued
+const PAUSED_ENDS = new Set(['paused', 'resumed']);
 const offeredInputs = (wf) => Object.keys(wf.inputs || {}).filter((k) => RESUME_INPUTS.includes(k));
 
 // #799: whether a workflow's agent setting (its model, its effort) reads one of these inputs
@@ -441,14 +443,28 @@ module.exports = (ctx) => {
     const steps = pausedAt ? pausedAt.steps : supervisor.withoutGateDecisions(wf, spec.steps);
     if (confirmedGate) steps[gate] = spec.steps[gate];
     const { agentOverrides, sessions, notices } = withChangedInputs(spec, wf, inputs);
-    return ctx.startWorkflowRun({
+    return Promise.resolve(ctx.startWorkflowRun({
       file: spec.file, inputs: { ...spec.inputs, ...(inputs || {}) }, attachments: spec.attachments, mock: spec.mock || mock === true, projectId: spec.projectId, issues: spec.issues, agentOverrides,
       issueTasks: spec.issueTasks,
       // orchestrator (#97): the resumed run stays on the orchestrator AI the run recorded
       resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true } : {}), ...landed.seed },
       ...(notices.length ? { notices } : {}),
       ...(child ? { parent: child.parent, onFinished: child.onFinished, notices: child.notices, signal: child.signal, onSlotWait: child.onSlotWait } : {}),
+    })).then((started) => {
+      markContinued(path.basename(runDir), started?.runId);
+      return started;
     });
+  }
+
+  // #789: a paused run just resumed says so (runs.markResumed: its event, its summary `resumed`; any
+  // other run is only read), and the windows hear it as one of its events: the queue no longer lists it.
+  // A failure to write it never stops the run that started.
+  function markContinued(runId, byRunId) {
+    if (!byRunId) return;
+    try {
+      const ev = runs.markResumed(ctx.ws.runs, runId, byRunId);
+      if (ev) ctx.events.emit('run:event', ev);
+    } catch (e) { console.error(`resume: run ${runId} not marked as resumed by ${byRunId}:`, e.message); }
   }
 
   const readSummary = (runDir) => {
@@ -464,9 +480,11 @@ module.exports = (ctx) => {
   // not end paused. The summary, not the step.finished events resumeSpec reads: it carries the
   // engine's visit counters after endOfError uncounted the visit the pause left unfinished, and each
   // step's last output, an on_error one included, exactly as the paused run would have routed it.
+  // #789: a paused run another run already resumed (`resumed`) keeps its resume point: the owner may
+  // confirm resuming it again (#691).
   function pausedStep(runDir) {
     const summary = readSummary(runDir);
-    if (summary?.status !== 'paused' || !summary.paused?.step) return null;
+    if (!PAUSED_ENDS.has(summary?.status) || !summary.paused?.step) return null;
     const steps = Object.fromEntries(Object.entries(summary.steps || {}).filter(([, v]) => v?.visits > 0).map(([id, v]) => [id, { output: v.output ?? null, visits: v.visits }]));
     return { ...summary.paused, steps, turns: nextTurns(summary) };
   }
@@ -533,7 +551,7 @@ module.exports = (ctx) => {
     // where the run stopped, else the nearest allowed step before it; never the first step by default
     const stoppedIdx = steps.findIndex((s) => s.id === stoppedAt);
     const before = stoppedIdx > 0 ? steps.slice(0, stoppedIdx).reverse().find((s) => allowed(s.id))?.id : null;
-    const paused = status === 'paused' ? pausedStep(runDir) : null;
+    const paused = PAUSED_ENDS.has(status) ? pausedStep(runDir) : null;
     const suggested = [paused?.step, spec.stoppedAt, stoppedAt, failedStep, before].find(allowed) || steps.find((s) => !s.blockedBy)?.id || null;
     const wt = spec.worktree;
     const offered = offeredInputs(wf);

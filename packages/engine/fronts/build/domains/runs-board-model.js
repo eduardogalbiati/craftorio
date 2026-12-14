@@ -183,6 +183,8 @@ function contextOf({ runs = [], now = Date.now(), tz = null, query = {}, workflo
     if (p && p !== r.runId && c.rows.has(p)) (c.childrenOf.get(p) || c.childrenOf.set(p, []).get(p)).push(r.runId);
   }
   c.isChild = (r) => !!(r.parentRun?.run_id && c.rows.has(r.parentRun.run_id));
+  // #789: a paused run a listed run continued (status resumed) is that run's history, never a row of its own
+  c.superseded = (r) => r.status === 'resumed' && !!(r.resumedBy?.runId && c.rows.has(r.resumedBy.runId));
   c.visibleIds = new Set(visible.map((r) => r.runId));
   return c;
 }
@@ -271,13 +273,13 @@ function matches(c, row, { status = true } = {}) {
 }
 // a parent stays when one of its children matches the filters
 const keep = (c, row) => matches(c, row) || (c.childrenOf.get(row.r.runId) || []).some((k) => matches(c, c.rows.get(k)));
-const tops = (c) => [...c.rows.values()].filter((row) => !c.isChild(row.r) && keep(c, row));
+const tops = (c) => [...c.rows.values()].filter((row) => !c.isChild(row.r) && !c.superseded(row.r) && keep(c, row));
 
 /** The status chips: what the other filters keep, by chip. */
 function countsOf(c) {
   const counts = { all: 0, running: 0, waiting: 0, success: 0, failed: 0 };
   for (const row of c.rows.values()) {
-    if (!matches(c, row, { status: false })) continue;
+    if (c.superseded(row.r) || !matches(c, row, { status: false })) continue;
     counts.all += 1;
     if (counts[row.chip] != null) counts[row.chip] += 1;
   }

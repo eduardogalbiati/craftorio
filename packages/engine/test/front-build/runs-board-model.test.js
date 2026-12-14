@@ -121,6 +121,16 @@ test('runs board: a paused run is Waiting and in Needs you; a null in the query 
   assert.deepEqual(b.attention.items.map((a) => a.reason), ['paused']);
 });
 
+// #789: the paused run a listed run continued (status resumed) is that run's history: no row, no count, not in Needs you
+test('#789 runs board: a resumed paused run lists once, as the run that continued it', () => {
+  const old = { ...base, runId: 'p', status: 'resumed', title: 'Paused', startedAt: iso(50), finishedAt: iso(40), durationMs: 10 * 60000, progress: trail(2), resumedBy: { runId: 'n', status: 'success' } };
+  const next = { ...base, runId: 'n', status: 'success', title: 'Paused', startedAt: iso(30), finishedAt: iso(10), durationMs: 20 * 60000, progress: trail(4), resumedFrom: 'p' };
+  const b = model.board({ runs: [old, next], now: NOW, tz: TZ, workflowOf: () => WF });
+  assert.deepEqual(b.done.flatMap((d) => d.runs.map((r) => r.id)), ['n']);
+  assert.equal(b.counts.all, 1);
+  assert.deepEqual(b.attention.items, []);
+});
+
 test('runs board: Needs you lists a failure of the last 24 h that started before the period, with the total apart from the cut list', () => {
   const runs = Array.from({ length: 8 }, (_, i) => ({ ...base, runId: `f${i}`, status: 'failed', title: `F${i}`, startedAt: iso(30 * 60), finishedAt: iso(60 + i), durationMs: 60000, progress: trail(1, 'failed') }));
   const b = model.board({ runs, now: NOW, tz: TZ, workflowOf: () => WF });

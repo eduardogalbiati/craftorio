@@ -37,7 +37,7 @@ function itemStatus(item, runOf) {
     const parked = item.parked || { at: null, gate: null };
     const run = item.runId ? runOf(item.runId) : null;
     if (!run) return { status: 'failed', error: `Run ${item.runId} no longer exists.`, parked };
-    if (['interrupted', 'paused', 'pending', 'running'].includes(run.status)) return { status: 'parked', error: null, parked };
+    if (['interrupted', 'paused', 'pending', 'resumed', 'running'].includes(run.status)) return { status: 'parked', error: null, parked };
     if (run.status === 'success' && run.merged) return { status: 'done', error: null, parked, ...mergedOf(run) };
     if (waitsForMerge(run)) return { status: 'parked', error: null, parked, pr: run.pr };
     if (run.status === 'partial') return { ...partialOf(run), parked };
@@ -51,7 +51,8 @@ function itemStatus(item, runOf) {
   if (['pending', 'running'].includes(run.status) && run.atMergeGate && run.pr) return { status: 'waiting_merge', error: null, pr: run.pr, waiting: true };
   // #640: what the run really changed (the service's roadmapRun), for the schedule's shared files
   if (['pending', 'running'].includes(run.status)) return runningOf(run);
-  if (run.status === 'paused') return { status: 'paused', error: null };
+  // #789: a paused run already continued (resumed) the item follows through its resumedBy; read alone it stays paused
+  if (run.status === 'paused' || run.status === 'resumed') return { status: 'paused', error: null };
   if (run.status === 'success' && run.merged) return { status: 'done', error: null, ...mergedOf(run) };
   if (waitsForMerge(run)) return { status: 'waiting_merge', error: null, pr: run.pr };
   if (run.status === 'partial') return partialOf(run);

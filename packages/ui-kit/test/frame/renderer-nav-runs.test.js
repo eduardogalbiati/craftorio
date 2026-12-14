@@ -34,7 +34,7 @@ function fakeRunsBox() {
   };
 }
 
-function load() {
+function load(extra = {}) {
   const body = [
     extract('$', /const \$ = \(sel\) => document\.querySelector\(sel\);/),
     extract('esc', /const esc = \(s\) => [^\n]+/),
@@ -76,6 +76,7 @@ function load() {
       getElementById: (id) => ({ 'nav-run-queue': item, 'nav-runs': box, 'run-queue-panel': panel }[id] || null),
     },
   };
+  Object.assign(sandbox, extra);
   sandbox.window = sandbox;
   vm.createContext(withI18n(sandbox));
   vm.runInContext(`${body}\nthis.runTitle = runTitle; this.helpers = { navRunsList, navRunState, renderNavRuns, statusLabel, runLabel };`, sandbox);
@@ -312,4 +313,25 @@ test('statusLabel: a finished run still reads as ended, "Succeeded" (#266: the t
   renderNavRuns();
   assert.doesNotMatch(elements.box.innerHTML, /data-rq=/);
   assert.equal(elements.item.title, 'Runs');
+});
+
+// #789: a paused run another run continued (its `resumed` status, workflow.resumed) is no queue entry of its
+// own: the run that resumed it (resumedFrom) is the one entry, the old one folded under it as an earlier attempt
+test('#789 renderNavRuns: a paused run and the run that resumed it make one queue entry; a paused run nobody resumed stays', () => {
+  const { navRunsList, renderNavRuns, state, elements } = load({ RunAttempts: require('@craftorio/shared/run-attempts'), fmtRelative: () => 'just now' });
+  elements.panel.classList.toggle('hidden', false); // the whole queue (the sidebar's box shows only what needs an action)
+  const at = Date.now();
+  state.runs.set('p1', runView(makeRun({ id: 'p1', status: 'resumed', startedAt: at - 60000, finishedAt: at - 30000 })));
+  state.runs.set('p2', runView(makeRun({ id: 'p2', status: 'running', startedAt: at, resumedFrom: 'p1' }), { approvals: new Map([['a1', { step_id: 'approve' }]]) }));
+  state.runs.set('q1', runView(makeRun({ id: 'q1', status: 'paused', startedAt: at - 90000, finishedAt: at - 80000 })));
+  assert.deepEqual(Array.from(navRunsList(), (v) => v.run.id), ['p2', 'q1'], 'the resumed run is not waiting for the person');
+  renderNavRuns();
+  const entries = () => (elements.list.innerHTML.match(/data-rq="[^"]+"/g) || []).sort();
+  assert.deepEqual(entries(), ['data-rq="p2"', 'data-rq="q1"']);
+  assert.match(elements.list.innerHTML, /data-rq-earlier="p1"/, 'the old run is reachable from the run that continued it');
+
+  // still paused in this window (its workflow.resumed not read yet): folded all the same, never a second entry
+  state.runs.get('p1').run.status = 'paused';
+  renderNavRuns();
+  assert.deepEqual(entries(), ['data-rq="p2"', 'data-rq="q1"']);
 });

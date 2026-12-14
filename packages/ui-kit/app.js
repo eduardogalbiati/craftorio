@@ -424,6 +424,8 @@ const hydrating = new Map(); // run id -> live events held back while hydrateRun
 function reduceEvent(ev, live) {
   if (ev.type === 'workflow.started' || ev.type === 'workflow.finished') reportNotifyContext();
   if (live) scheduleActiveSync();
+  // #789: the mark of an ended run this window does not hold: nothing to update (its row reads it from disk)
+  if (ev.type === 'workflow.resumed' && !state.runs.has(ev.run_id)) return null;
   const v = viewOf(ev);
   if (live && hydrating.has(ev.run_id)) { hydrating.get(ev.run_id).push(ev); return null; }
   const effects = applyRunEvent(v, ev);
@@ -510,6 +512,13 @@ const RUN_EVENT_REDUCERS = {
     if (liveRuns().length) effects.push({ toast: [`${Actions.call('runLabel', v.run)}: ${statusLabel(v.run)}`, ev.error, ev.run_id] });
     if (v.saveToIssue) effects.push({ openSaveToIssue: true });
     effects.push({ loadUsage: true });
+  },
+  // #789: a later run continued this paused one: it no longer waits for the person, so the sidebar's
+  // queue drops it; the run that continued it lists it as an earlier attempt
+  'workflow.resumed': (v, ev) => {
+    if (!v.run || !ev.resumed_by?.run_id) return;
+    if (v.run.status === 'paused') Object.assign(v.run, { status: 'resumed', pause: null });
+    v.run.resumedBy = { runId: ev.resumed_by.run_id, status: state.runs.get(ev.resumed_by.run_id)?.run?.status || 'running' };
   },
   'session.opened': (v, ev) => {
     v.sessions.set(ev.session_id, { ...ev.session, turnLog: new Map(), localOpenedAt: Date.parse(ev.ts) });
@@ -722,6 +731,8 @@ function runInfo(x) {
     parentRun: x.parent_run || x.parentRun || null, childRuns: [...(x.childRuns || [])],
     // the run a roadmap Retry replaced (#112), when the source carries it (#199, RunAttempts)
     retryOf: x.retryOf || x.retry_of || null,
+    // #789: the run this one resumes (workflow.started resumed_from): RunAttempts folds it under this one
+    resumedFrom: x.resumed_from?.run_id || x.resumedFrom || null,
     breaking: !!x.breaking, // a breaking change (#288): the run title's badge
     contract: x.contract || null, // a Refactor run's move or change kind (#495): the run title's badge
   };
