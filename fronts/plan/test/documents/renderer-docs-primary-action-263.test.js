@@ -328,7 +328,12 @@ test('#755 the original issue leaves both steps of an accepted Plan to create', 
   const markdown = '# Plan\n\n## Order of work\n\n1. Export runs\n2. Test the export\n';
   const app = await editorApp({
     statuses: { intent: 'accepted', spec: 'signed off', plan: 'accepted' }, item: { issue: '#1' },
-    api: { readDoc: async () => ({ status: 'accepted', source: { file: 'plan.md', markdown } }) },
+    api: {
+      // The mechanical preview must keep both steps when the plan links to the original issue.
+      refinePlanIssues: undefined,
+      planIssueProgress: undefined,
+      readDoc: async () => ({ status: 'accepted', source: { file: 'plan.md', markdown } }),
+    },
   });
   await open(app, 'plan');
   assert.doesNotMatch(editorMarkup(app), /data-testid="doc-last-stage"/);

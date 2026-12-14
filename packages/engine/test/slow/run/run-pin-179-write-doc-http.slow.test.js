@@ -93,7 +93,7 @@ test('#179 a mock write-doc run walks scope, evidence, draft and review, then wa
     assert.deepEqual(events[0].steps.map((s) => `${s.id}:${s.type}`), [
       'scope:agent', 'evidence:screenshots', 'interview:agent', 'interview_answers:human_approval', 'compete:agent',
       'draft:agent', 'automatic_review:agent', 'automatic_apply:agent', 'review:agent', 'edit:human_edit', 'approval:human_approval', 'merge_blocked:human_approval',
-      'file_issues:agent', 'issues_blocked:human_approval',
+      'plan_to_issues:agent', 'file_issues:agent', 'issues_blocked:human_approval',
     ]);
     assert.deepEqual(stepPath(events), ['scope', 'evidence', 'draft', 'review', 'edit']);
     assert.deepEqual(transitions(events), ['scope>evidence', 'evidence>draft', 'draft>review', 'review>edit']);

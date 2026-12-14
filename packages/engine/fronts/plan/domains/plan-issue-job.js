@@ -22,7 +22,7 @@ const runFiles = require('./run-files');
 const signoff = require('./plan-signoff');
 
 const activeStates = ['starting', 'refining', 'filing'];
-/** @typedef {{ status: string, error?: string | null, outputs?: Record<string, unknown>, summary?: Record<string, any> }} Finished */
+/** @typedef {{ status: string, error?: string | null, summary?: Record<string, any> }} Finished */
 
 function create(ctx, { location, projectFolderOf }) {
   const pending = new Map();
@@ -108,7 +108,7 @@ function create(ctx, { location, projectFolderOf }) {
             try { previous = readRunSummary(runFiles.runDir(ctx, refinement.refineRunId)); } catch { /* the run was removed */ }
           }
           /** @type {Finished | null} */
-          let event = previous?.status === 'success' ? { status: previous.status, outputs: previous.outputs, summary: previous } : null;
+          let event = previous?.status === 'success' ? { status: previous.status, summary: previous } : null;
           if (!event) {
             let end;
             /** @type {Promise<Finished>} */
@@ -121,7 +121,7 @@ function create(ctx, { location, projectFolderOf }) {
             event = await finished;
           }
           if (event.status !== 'success') throw new Error(event.error || 'The plan-to-issues run did not finish.');
-          result = event.outputs?.refined_issues;
+          result = event.summary?.steps?.plan_to_issues?.output;
           refinement.draft = draft.normalizeDraft(result, {
             requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage,
             stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha: event.summary?.worktree?.commit || actualSha },

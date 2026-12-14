@@ -881,10 +881,6 @@ steps:
 # #648: what a pipeline or a chain maps from this run (spec-to-issues gives `document` to issue's
 # `spec`, enrich-issue gives `document` and `issue` to feature), like writer-reviewer's outputs.
 outputs:
-  refined_issues:
-    type: object
-    description: "The staged issue draft, when this run refines a signed plan."
-    value: "{{ (steps.plan_to_issues.output or {}) | to_json }}"
   document:
     type: string
     description: The accepted document's path in the project (docs/work/<item>/<document>.md), merged into the base branch; the issue and feature workflows read it. #259 absolute in a separate documents repository.

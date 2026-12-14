@@ -29,6 +29,14 @@ async function project(client) {
   return { projectId: p.id };
 }
 
+// A filed plan lets the suite verify the start channel's idempotent answer without a model turn.
+async function filedPlan(client) {
+  const { projectId } = await project(client);
+  const item = 'contract-plan';
+  await client.call('docs:signoff-created', { projectId, item, created: [{ number: 1, title: 'A contract issue' }], epic: null });
+  return { projectId, item };
+}
+
 // a project with one discovery card
 async function card(client) {
   const { projectId } = await project(client);
@@ -216,6 +224,8 @@ module.exports = {
   // #650/#774: a fresh project has no docs/work yet, so no item has an intent (it only reads the folder)
   'docs:intents': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   'docs:location': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
+  'docs:plan-issue-progress': { setup: project, arg: ({ projectId }) => ({ projectId, item: 'contract-plan' }), invalid: BAD_PROJECT },
+  'docs:refine-plan-issues': { setup: filedPlan, arg: (state) => state, invalid: BAD_PROJECT },
   // #746: a plan approved with no run keeps the issues "Create issues" made by item in the workspace (no git, no run)
   'docs:signoff-created': {
     setup: project,

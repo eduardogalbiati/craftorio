@@ -504,6 +504,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     Then the sign-off offers unrefined issues
     And the sign-off uses the project language without asking for it
     And the completion page shows the preview "Issues do plano" and names the repository "example/demo-app"
+    And the sign-off lists the issues to create with their titles and no label chips
     And the sign-off skips row 1 as "não será criada: já feito" and will create row 2
     And the sign-off's accept reads "Criar issues sem refinamento"
     And the Documents screen shows none of the words "Approve, Create, Write, Apply, Leave as it is, Ask for a change, Pause, Details, Try again, Put in stage, Ready for the Roadmap"
