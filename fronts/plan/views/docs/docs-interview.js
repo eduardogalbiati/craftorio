@@ -17,6 +17,8 @@
 // "Done, go ahead and write" (choice write, feedback) answer the gate; confirming, answering, skipping and going back
 // stay on the screen (controller(ctx)). Uses app.js globals (esc, t, api) and DocsPanels.nextStepBar.
 // #741: shownRunId() is the run whose interview is on screen; a change reports it (reportNotifyContext, docRunId).
+// #857: an option row's text sits outside its control (the radio button) so it can be selected and copied into
+// "Other"; selecting(e) says a click ended a text selection inside an option row (it selects, it does not choose).
 // Browser: window.DocsInterview; Node: module.exports (HOW, howDefault, nextStep, create, confirm, adjust, rewritten,
 // answer, skip, back, finish, resume, draftLines, progress, feedback).
 (function (root) {
@@ -166,9 +168,28 @@
   /** @param {string} why */
   const off = (why) => ` disabled title="${esc(why)}"`; // i18n-ignore
 
-  // an option row of the frames (radio, label, the "Recommended" badge): the understanding's and the question's
-  /** @param {string} attrs @param {boolean} on @param {string} label @param {string} [extra] */
-  const row = (attrs, on, label, extra = '') => `<button type="button" class="docs-decision-option" ${attrs} aria-pressed="${on}"><span class="docs-decision-radio" aria-hidden="true"></span><span class="docs-decision-text">${esc(label)}</span>${extra}</button>`; // i18n-ignore
+  // an option row of the frames (radio, label, the "Recommended" badge): the understanding's and the question's.
+  // #857 the row is not a button: its control is the radio (a button named by the label), so the label's text can be
+  // selected and copied; a click anywhere on the row still reaches the row's data attributes (closest)
+  /** @param {string} attrs @param {boolean} on @param {string} label @param {string} [extra] @param {string} [control] the radio's own attributes @param {string} [name] the radio's accessible name (default: the label) */
+  const row = (attrs, on, label, extra = '', control = '', name = label) => `<div class="docs-decision-option" ${attrs}><button type="button" class="docs-decision-radio" aria-pressed="${on}" aria-label="${esc(name)}"${control}></button><span class="docs-decision-text">${esc(label)}</span>${extra}</div>`; // i18n-ignore
+  // #857 a recommended option's row: the badge, and the radio named "label, Recommended" as the old button read
+  /** @param {string} attrs @param {boolean} on @param {string} label @param {boolean} recommended */
+  const optionRow = (attrs, on, label, recommended) =>
+    recommended ? row(attrs, on, label, recBadge(), '', `${label}, ${t('docs.interview_recommended')}`) : row(attrs, on, label);
+  // #857 a click that ends a text selection inside the clicked option row: the person selected its text (to copy it),
+  // not chose it; the click is prevented and nothing is chosen. A click on the row's own radio (keyboard Enter/Space,
+  // or the mouse on the radio) always chooses: it selects no text.
+  /** @param {Event} e */
+  function selecting(e) {
+    if (/** @type {HTMLElement} */ (e.target)?.closest?.('.docs-decision-radio')) return false;
+    const at = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target)?.closest?.('.docs-decision-option') || null);
+    const sel = g.getSelection?.() || g.document?.getSelection?.();
+    if (!at || !sel || sel.isCollapsed || !String(sel).trim()) return false;
+    if (![sel.anchorNode, sel.focusNode].some((n) => n && at.contains(n))) return false;
+    e.preventDefault?.();
+    return true;
+  }
   const recBadge = () => `<span class="badge docs-decision-rec">${writerFace('idle')}${esc(t('docs.interview_recommended'))}</span>`; // i18n-ignore
 
   /** @param {string} state */
@@ -222,7 +243,7 @@
     const p = progress(s);
     const chosen = s.answers[q.id];
     const isOther = !!chosen && typeof chosen === 'object';
-    const opt = (/** @type {Option} */ o) => row(`data-testid="docs-interview-option" data-docs-interview-option="${esc(o.id)}"${o.recommended ? ' data-recommended="true"' : ''}`, chosen === o.id, o.label, o.recommended ? recBadge() : ''); // i18n-ignore
+    const opt = (/** @type {Option} */ o) => optionRow(`data-testid="docs-interview-option" data-docs-interview-option="${esc(o.id)}"${o.recommended ? ' data-recommended="true"' : ''}`, chosen === o.id, o.label, !!o.recommended); // i18n-ignore
     const dots = s.questions.map((x, i) => {
       const label = t(x.id in s.answers ? 'docs.interview_dot_answered' : 'docs.interview_dot', { num: i + 1 });
       return `<button type="button" class="docs-interview-dot" data-docs-interview-go="${i}" data-answered="${x.id in s.answers}"${i === s.index ? ' aria-current="true"' : ''} aria-label="${esc(label)}" title="${esc(label)}"></button>`; // i18n-ignore
@@ -239,7 +260,7 @@
         ${q.why ? `<p class="muted small docs-interview-why">${esc(q.why)}</p>` : ''}
         <div class="docs-decision-options">
           ${(q.options || []).map(opt).join('')}
-          ${row(`data-testid="docs-interview-other" data-docs-interview="other" aria-expanded="${!!ui.otherOpen || isOther}"`, !!ui.otherOpen || isOther, t('docs.interview_other'))}
+          ${row('data-testid="docs-interview-other" data-docs-interview="other"', !!ui.otherOpen || isOther, t('docs.interview_other'), '', ` aria-expanded="${!!ui.otherOpen || isOther}"`)}
           ${ui.otherOpen || isOther ? `<label class="docs-decision-other-field"><span class="muted small">${esc(t('docs.interview_your_answer'))}</span>
             <textarea rows="2" class="docs-decision-other-text" data-testid="docs-interview-other-text" data-docs-interview-text="other" placeholder="${esc(t('docs.interview_in_your_words'))}">${esc(otherText)}</textarea></label>` : ''}
         </div>
@@ -762,7 +783,7 @@
       const at = (/** @type {string} */ sel) => /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target)?.closest?.(sel) || null);
       const o = ctx.docs.open;
       const iv = o?.interview;
-      if (!iv?.s) return;
+      if (!iv?.s || selecting(e)) return;
       const option = at('[data-docs-interview-option]');
       const go = at('[data-docs-interview-go]');
       if (option) { iv.s = answer(iv.s, option.dataset.docsInterviewOption || ''); freshOther(iv.ui); render(o); }
@@ -806,7 +827,7 @@
     const other = pick === 'other';
     const why = !pick ? t('docs.read_pick') : other && !draft.text.trim() ? t('docs.decision_write_answer') : '';
     const option = (/** @type {string} */ key, /** @type {string} */ label, recommended = false) =>
-      row(`data-docs-pick="${key}"`, pick === key, label, recommended ? recBadge() : '');
+      optionRow(`data-docs-pick="${key}"`, pick === key, label, recommended);
     const dots = Array.from({ length: total }, (_, i) =>
       `<span class="docs-interview-dot" data-answered="${i < done}" aria-current="${i === done}"></span>`).join('');
     return `<article class="docs-intent-confirm docs-intent-question" data-question="${esc(q.id)}">
@@ -838,5 +859,5 @@
   }
 
   const shownRunId = () => shown;
-  g.DocsInterview = { ...pure, planSavingHtml, row, pendingHtml, boxHtml, controller, draftHtml, hint, shownRunId, waitingHtml, writingHtml };
+  g.DocsInterview = { ...pure, planSavingHtml, row, pendingHtml, selecting, boxHtml, controller, draftHtml, hint, shownRunId, waitingHtml, writingHtml };
 })(typeof window !== 'undefined' ? window : globalThis);

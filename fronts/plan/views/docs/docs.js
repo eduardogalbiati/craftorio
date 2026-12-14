@@ -703,7 +703,7 @@
     if (reviewed) return markReviewed(reviewed.dataset.docsReviewed);
     const adjust = el('[data-docs-adjust]'); // #326 Ask for an adjustment
     if (adjust) return review.adjust(adjust.dataset.docsAdjust);
-    if (decisions.click(el)) return undefined; // #327 an option, "Other", a question's row
+    if (DocsInterview.selecting?.(e) || decisions.click(el)) return undefined; // #857 a text selection chooses nothing; #327 an option, "Other", a question's row
     return onEditorAction(el, o);
   }
 

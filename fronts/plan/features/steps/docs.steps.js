@@ -715,8 +715,10 @@ Then('the document offers neither {string} nor {string}', async ({ e2e }, first,
 const listOf = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 // a toggle is on: a checkbox checked, or a button aria-pressed / a radio aria-checked
+// a control, or an option row whose control (a radio, a pressed button) is inside it (#857: the row is not a button)
 const isOn = (control) => control.evaluate((el) => (el.matches('input') ? el.checked
-  : el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true'));
+  : el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true'
+    || !!el.querySelector('input:checked, [aria-checked="true"], [aria-pressed="true"]')));
 
 Then('the Documents screen looks like the baseline {string}', async ({ e2e }, name) => {
   await expect(e2e.window).toHaveScreenshot(name);
@@ -1877,7 +1879,7 @@ When(/^I (?:open the section "([^"]*)" (from the section list|with the next sect
     const pick = label ? q.locator('[data-docs-pick]').filter({ hasText: label }) : q.locator('[data-docs-pick]:has(.docs-decision-rec)');
     await expect(q.locator('[data-docs-save-pick]')).toBeDisabled();
     await pick.click();
-    await expect(pick).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => isOn(pick), { message: 'the option is chosen (its row or its control)' }).toBe(true);
     await q.locator('[data-docs-save-pick]').click();
     await expect(q).toBeHidden({ timeout: RUN_TIMEOUT });
     return;
@@ -2830,7 +2832,8 @@ Given(/^the demo project has (\d+) past writer runs that recorded their first dr
 //   docs-interview-confirm         "It's right" (opens the questions); docs-interview-adjust "Adjust"
 //   docs-interview-correction      the textarea "What did I get wrong?", docs-interview-correction-send its send
 //   docs-interview-question        the question card's question; docs-interview-progress "Question N of ~6"
-//   docs-interview-option          an option (aria-pressed / aria-checked once chosen), data-recommended="true" on the
+//   docs-interview-option          an option row (its control, a radio or a button inside the row since #857, is
+//                                  aria-pressed / aria-checked / checked once chosen), data-recommended="true" on the
 //                                  recommended one; docs-interview-other "Other"
 //   docs-interview-back, docs-interview-skip, docs-interview-done   "← Back", "Skip this one", "Done, go ahead and write"
 //   docs-interview-draft           the draft after the questions; docs-interview-draft-line one line, data-tag="answered"
@@ -2930,6 +2933,82 @@ Then(/^the interview asks the question (\d+) of about (\d+), with its options, t
     await expect(input).toBeVisible({ timeout: TURN_TIMEOUT });
     await expect(input).toHaveValue(own);
   }
+});
+
+// #857: an option's text can be selected and copied (to paste part of it into "Other" and adjust it, or to combine two
+// options). The option row keeps its test id (docs-interview-option) and its label element (.docs-decision-text), the
+// row a button or a radio with its label. A mouse drag over the label selects its text and chooses nothing.
+const interviewOptionText = (box, n) => box.getByTestId('docs-interview-option').nth(Number(n) - 1).locator('.docs-decision-text');
+const selectWithMouse = async (page, target) => {
+  await target.scrollIntoViewIfNeeded();
+  const b = await target.boundingBox();
+  expect(b, 'the option text is shown').toBeTruthy();
+  const dy = Math.min(4, b.height / 2);
+  await page.mouse.move(b.x + 1, b.y + dy);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 1, b.y + b.height - dy, { steps: 8 });
+  await page.mouse.up();
+};
+const chosenOptions = (box) => box.getByTestId('docs-interview-option').evaluateAll((els) => els.filter((el) => (el.matches('input') && el.checked)
+  || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true'
+  || !!el.querySelector('input:checked, [aria-checked="true"], [aria-pressed="true"]')).length);
+
+// 'copy the text of ... options N and M into my own answer': each option's text selected with the mouse and copied
+// (Ctrl / Cmd+C, the system clipboard: the scenario is @serial), pasted into "Other"'s text (Ctrl / Cmd+V), joined
+// by "; " (the two options combined in my own words)
+When(/^I (?:select the text of the interview's option (\d+) with the mouse|copy the text of the interview's options (\d+) and (\d+) into my own answer)$/, async ({ e2e }, one, first, second) => {
+  const page = e2e.window;
+  const box = interview(page);
+  if (one) {
+    await selectWithMouse(page, interviewOptionText(box, one));
+    return;
+  }
+  const input = box.getByTestId('docs-interview-other-text');
+  const copied = [];
+  for (const n of [first, second]) {
+    const label = interviewOptionText(box, n);
+    const text = normalised(await label.textContent());
+    await e2e.app.evaluate(({ clipboard }) => clipboard.writeText(''));
+    await selectWithMouse(page, label);
+    await page.keyboard.press('ControlOrMeta+C');
+    await expect.poll(async () => normalised(await e2e.app.evaluate(({ clipboard }) => clipboard.readText())),
+      { message: `option ${n}'s text is copied` }).toBe(text);
+    if (!(await input.isVisible())) await box.getByTestId('docs-interview-other').click();
+    await expect(input).toBeVisible({ timeout: TURN_TIMEOUT });
+    await input.click();
+    await input.press('ControlOrMeta+End');
+    if (copied.length) await input.pressSequentially('; ');
+    await input.press('ControlOrMeta+V');
+    copied.push(text);
+  }
+  e2e.interviewCopiedOptions = copied;
+});
+
+// 'option N text is selected, under a text cursor': the page's selection holds the option's whole text, the pointer over
+// it a text cursor; ', and no option is chosen': no option row pressed or checked (the drag chose nothing)
+Then(/^the interview's (?:option (\d+) text is selected, under a text cursor|own answer holds the text of its options (\d+) and (\d+)), and no option is chosen$/, async ({ e2e }, one, first, second) => {
+  const page = e2e.window;
+  const box = interview(page);
+  if (one) {
+    const label = interviewOptionText(box, one);
+    const text = normalised(await label.textContent());
+    expect(text, `option ${one} has a text`).not.toBe('');
+    expect(normalised(await page.evaluate(() => String(window.getSelection()))), `option ${one}'s text is selected`).toContain(text);
+    const style = await label.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { cursor: cs.cursor, select: cs.userSelect || cs.webkitUserSelect };
+    });
+    expect(style.cursor, 'a text cursor over the option text').toBe('text');
+    expect(style.select, 'the option text can be selected').not.toBe('none');
+  } else {
+    const texts = [first, second].map((n) => interviewOptionText(box, n));
+    const want = await Promise.all(texts.map(async (l) => normalised(await l.textContent())));
+    expect(e2e.interviewCopiedOptions, 'the options copied are the ones asked').toEqual(want);
+    const input = box.getByTestId('docs-interview-other-text');
+    await expect(input).toBeVisible();
+    await expect.poll(async () => normalised(await input.inputValue()), { message: 'my own answer holds both options\' text' }).toBe(want.join('; '));
+  }
+  expect(await chosenOptions(box), 'no option is chosen').toBe(0);
 });
 
 Then(/^the interview shows (\d+) answered questions? without a running summary$/, async ({ e2e }, answered) => {

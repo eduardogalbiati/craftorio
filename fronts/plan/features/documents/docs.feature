@@ -595,7 +595,11 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # decision card at a time" is its own definition again: #374 had rewritten the decision-card step for a known label and
   # its short option labels, which the interview's writer-made decisions do not have (the shared checks are one helper)
   # #567: the questions left open are asked in the review's list, all of them at once (no card at a time)
-  @issue-333 @issue-567 @timeout:120000
+  # #857: an option's text can be selected with the mouse (a text cursor over it) and copied, the drag choosing nothing;
+  # two options' texts copied (Ctrl / Cmd+C) and pasted into "Other" combine into my own answer; choosing an option
+  # afterwards (a plain click) still chooses it and drops that text. @serial: the copy goes through the machine's
+  # clipboard. Budget (#857): step definitions 133 → 135, within the budget (the selection / copy action, and its check)
+  @issue-333 @issue-567 @issue-857 @serial @timeout:120000
   Scenario: A new intent started with the interview has its understanding adjusted and confirmed, asks one question per card while the answers form the draft beside it, a skipped question becoming an open decision, until I tell the writer to write
     Given the app is open
     And the demo project's repository has the item "Keyboard shortcuts" with a draft intent
@@ -610,6 +614,10 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     When I confirm the understanding in the interview
     Then the interview asks the question 1 of about 6, with its options, the recommended one marked, and a free answer
     And the interview shows 0 answered questions without a running summary
+    When I select the text of the interview's option 1 with the mouse
+    Then the interview's option 1 text is selected, under a text cursor, and no option is chosen
+    When I copy the text of the interview's options 1 and 2 into my own answer
+    Then the interview's own answer holds the text of its options 1 and 2, and no option is chosen
     When I choose the recommended option in the interview
     Then the interview asks the question 1 of about 6, with its options, the recommended one marked, and a free answer, its answer chosen
     And the interview shows 1 answered question without a running summary
