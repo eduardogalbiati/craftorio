@@ -253,6 +253,7 @@ const CHECKED = [
   'packages/engine/engine/measure-step.js',
   'packages/engine/engine/mock-interview.js',
   'packages/engine/engine/mock-plan.js',
+  'packages/engine/engine/mock-spec.js',
   'packages/engine/engine/mock-tasks.js',
   'packages/engine/engine/output-lines.js',
   'packages/engine/engine/package-script.js',

@@ -31,6 +31,7 @@ const { AGENT_ENV } = require('./capabilities');
 const { childEnv } = require('./child-env');
 const { applyMockInterview } = require('./mock-interview');
 const { applyMockPlan } = require('./mock-plan');
+const { applyMockSpec } = require('./mock-spec');
 const { applyMockTasks } = require('./mock-tasks');
 const { runShim } = require('../domains/machine/shell');
 const { setBrewLookup } = require('../domains/machine/install-commands');
@@ -783,7 +784,7 @@ const MOCK_CITY_PLAN = {
 };
 
 // A schema's mock answer; its `city_plan` (#372) is mockSequences.city_plan[visit - 1] (the last
-// one repeats), else MOCK_CITY_PLAN; a plan's draft and filed issues come from mock-plan.js (#331)
+// one repeats), else MOCK_CITY_PLAN; a plan's draft and filed issues come from mock-plan.js (#331), a spec's draft from mock-spec.js (#800)
 // #568 mockSequences.answers: { <step>: [answer, ...] }: that step's n-th visit answers the n-th answer given, the
 // usual mock answer past the end (an E2E's issue filer that fails once: the GitHub CLI signed out)
 function mockAnswer(h) {
@@ -796,6 +797,7 @@ function mockAnswer(h) {
   if (noPr) return noPr;
   const out = mockValue(h.schema, '', h);
   applyMockPlan(out, h.prompt);
+  applyMockSpec(out, h.prompt); // #800
   applyMockInterview(out, h.prompt, h.visit); // #333
   applyMockTasks(out, h.prompt); // #548
   if (!out || typeof out !== 'object' || !('city_plan' in out)) return out;
