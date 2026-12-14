@@ -373,6 +373,12 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-decision-option[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .docs-decision-radio { flex: none; width: 14px; height: 14px; border: 2px solid var(--muted); border-radius: 50%; }
 .docs-decision-option[aria-pressed="true"] .docs-decision-radio { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--panel-2); }
+/* #857 the interview's option row is a div whose control is its radio (a button): chosen and focus shown on the row */
+button.docs-decision-radio { appearance: none; padding: 0; background: transparent; cursor: pointer; }
+button.docs-decision-radio:focus-visible { outline: none; }
+.docs-decision-option:has(> .docs-decision-radio:focus-visible) { box-shadow: var(--focus-ring); }
+.docs-decision-option:has(> .docs-decision-radio[aria-pressed="true"]) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
+.docs-decision-radio[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 2px var(--panel-2); }
 /* #374 an option is a short label (one line, cut with an ellipsis); the whole text is its tooltip */
 .docs-decision-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-answers .docs-decision-options { gap: 6px; }
@@ -599,7 +605,10 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-intent-question .docs-decision-option + .docs-decision-option { border-top: 1px solid var(--border); }
 .docs-intent-question .docs-decision-option:hover { background: var(--panel); }
 .docs-intent-question .docs-decision-option[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.docs-intent-question .docs-decision-option:has(> .docs-decision-radio[aria-pressed="true"]) { border-color: var(--border); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .docs-intent-question .docs-decision-text { white-space: normal; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+/* #857 an option's text can be selected and copied (into "Other", or two options combined) */
+.docs-intent-question .docs-decision-text { user-select: text; cursor: text; }
 .docs-intent-question .docs-decision-rec { display: inline-flex; align-items: center; margin-left: auto; gap: 5px; color: color-mix(in srgb, #0f9f8f 64%, var(--text)); font: inherit; font-size: 12px; font-weight: 500; padding: 0; border: 0; background: transparent; }
 .docs-intent-question .docs-decision-rec .docs-writer-face { width: 23px; height: 23px; margin: 0; }
 .docs-intent-question .docs-interview-foot { justify-content: start; border: 0; gap: 4px 8px; padding-top: 20px; }
