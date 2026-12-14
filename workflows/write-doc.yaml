@@ -722,6 +722,11 @@ steps:
 
       {{ inputs.plan_issue_context }}
 
+      First try to disprove each signed no-change constraint. Search all tests, including unrelated
+      suites, for the affected symbols, selectors and current literal values. Read exact expectations
+      and snapshots as well as dynamic checks. Compare the proposed behavior to each fixed expectation.
+      If a required change breaks a test that must stay unchanged, return a conflict with both
+      requirements and the file and line of the assertion. Stop before drafting stages or an epic.
       Cut the work into independent issues of complexity 1 to 3. Order stages by construction:
       base, behaviour, surfaces, integration, cleanup. Split a phase into ordered waves as needed.
       Use settings.language for issue titles, bodies, stage names and summary prose. Preserve IDs,

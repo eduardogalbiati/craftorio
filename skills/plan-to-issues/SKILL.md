@@ -21,6 +21,13 @@ reading; an issue fixed in a run costs a review round, a CI round or a gate.
 - **The code on the current base**, for every file the plan names and every file its steps
   imply (the `issue-writing` skill, "Refine against the code"): the plan was written before the
   code was read this closely, and the base may have moved since it was signed.
+- **Check what must stay unchanged before you split the work.** For each shared contract that
+  changes, search the whole test tree for consumers by symbol, selector and old literal values.
+  Read the matching assertions, including those in other features. A test deriving its expected
+  values from the implementation can pass while a fixed list, count, snapshot or exact comparison
+  elsewhere fails. Check the proposed result against each fixed expectation. If changing a protected
+  test or file is the only way to satisfy another requirement, report a conflict before filing.
+  Cite the specific assertion, both constraints and the smallest possible reconciliation.
 - **The open issues and the runs in flight** that touch the same files (the `issue-triage`
   skill, sections 5 and 6), so the new issues do not collide with work already going.
 - **The project's settings**: how many runs may go in parallel, whether the owner wants the
