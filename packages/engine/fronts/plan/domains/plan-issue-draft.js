@@ -1,6 +1,7 @@
 // @ts-check
 // Validates the plan-to-issues turn before any write and materializes bodies with real issue numbers.
 const { withIssueLinks } = require('@craftorio/shared/issue-links');
+const { deliveryNote, normalizeEpic } = require('./plan-issue-epic');
 
 const PHASES = ['base', 'behaviour', 'surfaces', 'integration', 'cleanup'];
 const clean = (value) => typeof value === 'string' ? value.trim() : '';
@@ -66,7 +67,7 @@ function assertReconciliations(value, conflictBases, current) {
   if (verified.size !== conflictBases.length) throw new Error('Provide new evidence that resolves each previously reported signed-plan conflict.');
 }
 
-function normalizeDraft(value, { requirements, stamp, language }) {
+function normalizeDraft(value, { requirements, stamp, language, plan = '' }) {
   const fail = (reason) => { throw new Error(`Invalid plan-to-issues output: ${reason}`); };
   const stages = list(value?.stages);
   const positions = new Map();
@@ -124,7 +125,8 @@ function normalizeDraft(value, { requirements, stamp, language }) {
     return { question, assumption, alternatives, issues, source: lines(item?.source) };
   });
   const suggestions = unique(list(value.suggestions).map(lines).filter(Boolean));
-  return { stages: cooked, requirements, questions, stamp, language, suggestions };
+  const epic = normalizeEpic(value.epic, plan, positions);
+  return { stages: cooked, requirements, questions, stamp, language, suggestions, epic };
 }
 
 const footerOf = ({ stamp }) => `Refined against the code on ${stamp.date} (${stamp.base} ${stamp.sha})`;
@@ -134,8 +136,14 @@ function issueBody(draft, issue, numbers, blocks = []) {
   const assumptions = draft.questions.filter((item) => item.issues.includes(issue.key));
   const assumptionsHeading = draft.language === 'pt-BR' ? 'Suposições' : 'Assumptions';
   const assumptionsText = assumptions.length ? `\n\n## ${assumptionsHeading}\n\n${assumptions.map(({ assumption, source }) => `- ${assumption}${source ? ` (${source})` : ''}`).join('\n')}` : '';
-  const note = issue.provisional ? `Technical part provisional: refine when #${reference(issue.provisional.dependency)} lands (it creates ${issue.provisional.creates}).\n\n` : '';
-  return withIssueLinks(`${note}${issue.body}${assumptionsText}`, { dependsOn: issue.dependsOn.map(reference), blocks });
+  const delivery = deliveryNote(draft, issue);
+  const sharedDependency = draft.epic?.singlePr?.issues.includes(issue.provisional?.dependency);
+  const provisional = issue.provisional
+    ? delivery && sharedDependency
+      ? `Technical part provisional: refine against #${reference(issue.provisional.dependency)} in the shared branch (it creates ${issue.provisional.creates}).`
+      : `Technical part provisional: refine when #${reference(issue.provisional.dependency)} lands (it creates ${issue.provisional.creates}).`
+    : '';
+  return withIssueLinks([provisional, delivery, `${issue.body}${assumptionsText}`].filter(Boolean).join('\n\n'), { dependsOn: issue.dependsOn.map(reference), blocks });
 }
 
 module.exports = {

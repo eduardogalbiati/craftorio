@@ -348,6 +348,7 @@ const CHECKED = [
   'packages/engine/fronts/plan/domains/kit-fonts.js',
   'packages/engine/fronts/plan/domains/mockup-links.js',
   'packages/engine/fronts/plan/domains/plan-issue-draft.js',
+  'packages/engine/fronts/plan/domains/plan-issue-epic.js',
   'packages/engine/fronts/plan/domains/plan-issue-job.js',
   'packages/engine/fronts/plan/domains/plan-signoff.js',
   'packages/engine/fronts/plan/domains/run-files.js',

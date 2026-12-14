@@ -738,6 +738,14 @@ steps:
       Give each issue a stable short lowercase kebab-case key. Dependencies use these keys and must
       be in earlier stages. Respect already-completed or already-filed work named in the documents.
 
+      Return an epic with an outcome title, a short objective grounded in the signed intent and spec,
+      and checkable criteria grounded in the signed spec and plan. Write them in settings.language.
+      The service adds the stages, dependencies and issue numbers. Keep them out of epic prose.
+      When a plan decision explicitly chooses one pull request for several of these issues,
+      return single_pr with the signed decision ID, the full text after its Chosen/Escolhido
+      marker and all affected issue keys. The service adds that delivery note to the epic and
+      affected issues. Omit this metadata for recommendations, proposals and per-step PRs.
+
       Include ## Expected files in the body. Supply its paths in expected_files: existing for a
       verified path on the base, certain for a new path fixed by the design. Omit uncertain paths.
       If a dependency creates what a later issue needs, set provisional with that dependency key
@@ -764,6 +772,20 @@ steps:
       type: object
       required: [stages, questions]
       properties:
+        epic:
+          type: object
+          required: [title, objective, criteria]
+          properties:
+            title: { type: string }
+            objective: { type: string }
+            criteria: { type: array, minItems: 1, items: { type: string } }
+            single_pr:
+              type: object
+              required: [decision, chosen, issues]
+              properties:
+                decision: { type: string }
+                chosen: { type: string }
+                issues: { type: array, minItems: 2, items: { type: string } }
         stages:
           type: array
           items:

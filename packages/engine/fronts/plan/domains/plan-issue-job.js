@@ -19,6 +19,7 @@ const {
 } = require('@craftorio/engine/service/common');
 const docs = require('./docs');
 const draft = require('./plan-issue-draft');
+const { epicBody, legacyEpic } = require('./plan-issue-epic');
 const runFiles = require('./run-files');
 const signoff = require('./plan-signoff');
 
@@ -97,6 +98,30 @@ function create(ctx, { location, projectFolderOf }) {
     };
     update(refinement.draft ? 'filing' : 'starting');
 
+    async function createEpic(data, createIssue, footer) {
+      if (refinement.epic) return;
+      if (!refinement.epicDraft) {
+        let intent = null;
+        if (!data.epic) {
+          try { intent = docs.readDoc(loc.repo, { item, doc: 'intent', folder: loc.folder }); }
+          catch { /* A saved draft can outlive its intent document. */ }
+        }
+        refinement.epicDraft = data.epic || legacyEpic({ title, intent, plan, language: data.language });
+        save();
+      }
+      const body = epicBody({ epic: refinement.epicDraft, draft: data, file: plan.source.file, numbers: null });
+      refinement.epic = await createIssue({ title: refinement.epicDraft.title, body, labels: ['epic'], key: `${item}/epic`, footer });
+      save();
+    }
+
+    async function finalizeEpic(data, numbers, footer) {
+      if (!refinement.epicDraft || refinement.epicFinalized) return;
+      const body = epicBody({ epic: refinement.epicDraft, draft: data, file: plan.source.file, numbers });
+      await issueFiling.replaceBody({ dir, projectId, target, issue: refinement.epic, body, parent: null, footer });
+      refinement.epicFinalized = true;
+      save();
+    }
+
     const runRefinement = async (input, base) => {
       let previous = null;
       if (refinement.refineRunId && !refinement.conflicts) {
@@ -162,7 +187,7 @@ function create(ctx, { location, projectFolderOf }) {
           readCode: (commit, file) => gitOut(folder, ['show', commit + ':' + file]),
         });
         refinement.draft = draft.normalizeDraft(result, {
-          requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage,
+          requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage, plan: plan.source.markdown,
           stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha },
         });
         delete refinement.conflicts;
@@ -183,13 +208,9 @@ function create(ctx, { location, projectFolderOf }) {
       if (!refinement.draft && !await refine()) return;
       update('filing');
       const createIssue = async (values) => (await issueFiling.create({ dir, projectId, target, remote, requireLabels: true, ...values })).created;
-      const footer = draft.footerOf(refinement.draft);
-      if (!refinement.epic) {
-        const epicBody = issuesLanguage === 'pt-BR' ? 'Épico do plano' : 'Epic of the plan';
-        refinement.epic = await createIssue({ title, body: `${epicBody} \`${plan.source.file}\`.`, labels: ['epic'], key: `${item}/epic`, footer });
-        save();
-      }
       const data = refinement.draft;
+      const footer = draft.footerOf(data);
+      await createEpic(data, createIssue, footer);
       const { numbers } = refinement;
       const parent = refinement.epic.number;
       const ordered = data.stages.flatMap((stage) => stage.issues);
@@ -206,6 +227,7 @@ function create(ctx, { location, projectFolderOf }) {
         refinement.finalized.push(issue.key);
         save();
       }
+      await finalizeEpic(data, numbers, footer);
       const stages = data.stages.map(({ phase, name, issues }) => ({ phase, name, issues: issues.map((issue) => ({
         ...numbers[issue.key], complexity: issue.complexity, impact: issue.impact, provisional: !!issue.provisional,
         dependsOn: issue.dependsOn.map((key) => numbers[key].number),
