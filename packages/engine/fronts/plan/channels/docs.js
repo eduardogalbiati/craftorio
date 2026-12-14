@@ -40,6 +40,9 @@
 // the item, runStatus `paused`) and the editor's reads and writes go to that worktree; docs:accept waits for its Resume.
 // #366 at the end of the `review` step the reviewer's output and the commits it read (<runDir>/docs-review.json):
 // docs:changes returns it as `review` ({ visit, output, reviewed }), the verdict of a document opened later.
+// #800 a writer's draft the lint refused is kept with its problems' messages (<runDir>/docs-draft.json): docs:list's item
+// and docs:read of the run's document carry `draftRefused: { problems, at }` until a draft is written (docs:apply-draft
+// with the run, the editor's Write the draft again), and the engine log names the problems.
 
 const fs = require('fs');
 const os = require('os');
@@ -69,6 +72,7 @@ const { args, INT, listOf, nullable, OBJECT, PROJECT_ID, RUN_ID, shape, STRING, 
 const WORKFLOW = 'write-doc';
 const BASE_FILE = 'docs-base.json';
 const REVIEW_FILE = 'docs-review.json';
+const DRAFT_FILE = 'docs-draft.json'; // #800 a refused draft
 const AUTOMATIC_REVIEW_BASE = 'docs-automatic-review-base.json';
 const ITEM = text(100);
 const DOC = text(20);
@@ -223,7 +227,7 @@ module.exports = (ctx) => {
       const there = run.dir ? docs.listItems(run.dir, { folder: run.folder }).find((it) => it.item === run.item) : null;
       const date = DocModel.itemDate(run.item);
       const it = there || items.get(run.item) || { item: run.item, name: DocModel.itemLabel(run.item), ...(date ? { date } : {}), stage: run.doc, docs: [] };
-      items.set(run.item, { ...it, ...(!it.title && run.title ? { title: run.title } : {}), runId: run.runId, runDoc: run.doc, ...run.state });
+      items.set(run.item, { ...it, ...(!it.title && run.title ? { title: run.title } : {}), runId: run.runId, runDoc: run.doc, ...run.state, ...refusedDraft(run.runId, run.doc) });
     }
     const synced = syncedBacklog(projectId);
     const listed = docs.withIssueStates([...items.values()].sort((a, b) => a.item.localeCompare(b.item)), synced);
@@ -297,10 +301,33 @@ module.exports = (ctx) => {
   function writeDraft(r, output) {
     if (!savedBase(r.runId)?.fresh) return;
     const dir = runFolderOf(r);
-    const { problems } = docs.applyDraft(dir, { item: r.inputs.item, doc: r.inputs.document || 'intent', source: output.source_text, translation: output.translation_text || null, folder: runDocsFolder(r) });
-    // #580 a draft refused (e.g. no translation for a document that keeps one) is said, not dropped in silence
-    if (problems?.length) console.error(`Documents: the draft of ${r.inputs.item} was not written: ${problems.join(' ')}`);
+    const doc = r.inputs.document || 'intent';
+    const { problems } = docs.applyDraft(dir, { item: r.inputs.item, doc, source: output.source_text, translation: output.translation_text || null, folder: runDocsFolder(r) });
+    // #580 a draft refused (e.g. no translation for a document that keeps one) is said, not dropped in silence;
+    // #800 with the problems' words, and kept for docs:list / docs:read (the editor says it, Write the draft again)
+    const refusal = recordDraft(r.runId, doc, problems);
+    if (refusal) console.error(`Documents: the draft of ${r.inputs.item} was not written: ${refusal.problems.join(' ')}`);
   }
+
+  // #800 a refused draft of a run's document (<runDir>/docs-draft.json: { doc, problems: [their messages], at }), the
+  // lint's problems ({ rule, message, line }) or applyDraft's own words; a draft written later removes it.
+  // → the refusal kept, null when the draft was written
+  function recordDraft(runId, doc, problems) {
+    const file = path.join(runDir(runId), DRAFT_FILE);
+    if (!problems?.length) { fs.rmSync(file, { force: true }); return null; }
+    const refusal = { doc, problems: problems.map((p) => String(typeof p === 'string' ? p : p?.message || JSON.stringify(p))), at: new Date().toISOString() };
+    fs.mkdirSync(runDir(runId), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(refusal, null, 2));
+    return refusal;
+  }
+  // #800 what docs:list and docs:read add to a run's document: `draftRefused: { problems, at }` while its draft is refused
+  const refusedDraft = (runId, doc) => {
+    if (!runId) return {};
+    try {
+      const r = JSON.parse(fs.readFileSync(path.join(runDir(runId), DRAFT_FILE), 'utf8'));
+      return r?.doc === doc && Array.isArray(r.problems) ? { draftRefused: { problems: r.problems, at: r.at || null } } : {};
+    } catch { return {}; }
+  };
 
   // Tie the automatic changes to the reviewed text, including its translation. If either
   // changed while the agents were working, keep the current version.
@@ -456,7 +483,8 @@ module.exports = (ctx) => {
       fn: ({ projectId, item, doc, runId }) => {
         const read = docs.readDoc(dirOf(projectId, runId), { item, doc, folder: folderOf(projectId, runId) });
         const waits = inWorktree(runId) ? null : unpublishedOf(location(projectId)).get(`${read.item}|${doc}`); // #652
-        return waits ? { ...read, unpublished: waits } : read;
+        const said = { ...read, ...refusedDraft(runId, doc) }; // #800 the run's draft refused
+        return waits ? { ...said, unpublished: waits } : said;
       },
     },
     // a new document from the playbook's skeleton (a new item: its intent), one commit
@@ -477,7 +505,11 @@ module.exports = (ctx) => {
       method: 'applyDocDraft',
       params: ['projectId', 'item', 'doc', 'source', 'translation', 'runId'],
       schema: { params: onDoc({ source: STRING, translation: nullable(STRING) }, ['source']), result: OBJECT },
-      fn: ({ projectId, item, doc, source, translation, runId }) => published(projectId, runId, docs.applyDraft(dirOf(projectId, runId), { item, doc, source, translation, folder: folderOf(projectId, runId) })),
+      fn: ({ projectId, item, doc, source, translation, runId }) => {
+        const result = docs.applyDraft(dirOf(projectId, runId), { item, doc, source, translation, folder: folderOf(projectId, runId) });
+        if (runId) recordDraft(runId, doc, result.problems); // #800 Write the draft again: written, or refused again
+        return published(projectId, runId, result);
+      },
     },
     // one request: the lines swapped in the source and its translation, one commit
     {

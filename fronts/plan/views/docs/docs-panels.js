@@ -211,6 +211,7 @@
       <div id="docs-editor" class="docs-editor docs-reading" data-testid="doc-editor" data-stage="intent">
         <div id="docs-editor-head" class="docs-editor-head"></div>
         <p id="docs-editor-error" class="error small"></p>
+        <div id="docs-draft-refused" class="docs-draft-refused" data-testid="docs-draft-refused" role="alert" hidden></div>
         <div id="docs-remote-box" class="docs-remote-box" role="status"></div>
         <div id="docs-conflict-box" class="docs-conflict-box" hidden></div>
         <div id="docs-run-band" class="docs-run-band" data-testid="docs-run-band" role="status" hidden></div>

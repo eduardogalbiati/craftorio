@@ -395,6 +395,7 @@
   const language = DocsLanguage.create({ docs, liveChanges, renderToolbar, settings: () => (typeof state !== 'undefined' ? state.settings : null), // #332
     redraw: (on) => { if (on && docs.open) writer.closeDrawer(docs.open); else if (on) setDrawer(false); renderSections(); /* #567 the original ends a queue edit too */ review.render(); renderChip(); renderReader(); renderDiff(); renderGate(); if (!on) requests.pump(); } });
   const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, retry: (o, id) => requests.retry(o, id), wake: (o) => requests.wake(o), reopenNote: (o, n) => notes.answered(o, n, { ok: false }), readOnly: (o) => language.readOnly(o), undo: (c) => review.undo(c) }); // #328; #332 readOnly; #858 the last request's Undo
+  const draftRefused = DocsDraftRefused.create({ docs, reload: () => reload(), editorError: (m) => editorError(m) }); // #800
   const interview = DocsInterview.controller({ docs, renderGate: () => renderGate(), error: (m) => editorError(m), reload: () => reload() }); // #333
 
   // #671 the toolbar of mock-2: the view tabs, the Markdown source and Versions; #332 the More menu with the original,
@@ -563,6 +564,7 @@
 
   function renderGate() {
     const o = docs.open;
+    draftRefused.render(o); // #800 the writer's draft the check refused, said with its problems; Write it again at the gate
     const box = $('#docs-gate');
     if (!o || !box) return;
     const status = o.data?.status;
@@ -722,7 +724,7 @@
     if (el('[data-docs-toc]')?.dataset.docsToc === 'source') return toggleSource();
     const step = el('[data-docs-step-open]'); // #566 a step on top only shows its document (the Roadmap: the plan's issues)
     if (step) return sectionsStep(step.dataset.docsStepOpen, o);
-    if (onWriterClick(el, o)) return undefined;
+    if (onWriterClick(el, o) || draftRefused.click(el, o)) return undefined; // #800 Write the draft again
     const change = el('[data-docs-change]');
     if (change) { o.changeOpen = change.dataset.docsChange; return showTab('diff'); }
     return undefined;
