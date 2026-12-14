@@ -36,6 +36,7 @@
 // A version's pull request merged with a squash counts as landed (landedAt: one commit on what production had, with
 // exactly the tested commit's files).
 
+const { runsOnPullRequests } = require('../../engine/ci-triggers');
 const { git, identityArgs, tryGit } = require('../../engine/git-exec');
 const { runText } = require('../../engine/probes');
 const { issueList } = require('../../engine/closing-trailer');
@@ -148,12 +149,24 @@ async function releaseNotesExcerpt(repo, commit, tag, language) {
   return '';
 }
 
+// Only point to checks if the CI files we can read agree with the tested revision.
+/** @param {string} repo @param {string} commit @param {string} branch @param {string} base */
+async function releasePrHasChecks(repo, commit, branch, base) {
+  if (!repo || !branch || !/^[0-9a-f]{40,64}$/i.test(commit) || !runsOnPullRequests(repo, { branch, base })) return false;
+  const paths = ['.github/workflows', '.gitlab-ci.yml'];
+  const [changed, untracked] = await Promise.all([
+    tryGit(['diff', '--quiet', commit, '--', ...paths], repo, { timeout: 5000 }),
+    tryGit(['ls-files', '--others', '--', ...paths], repo, { timeout: 5000 }),
+  ]);
+  return changed === '' && untracked === '';
+}
+
 /**
  * #613 #846 The description of a version's PR: its user-facing notes, changes, issues and recorded tests.
  * @param {{ repo: string, commit: string, tag: string, commits: { sha: string, subject: string }[],
- *   issues: number[], tests?: any, language?: string }} o
+ *   branch?: string, base?: string, issues: number[], tests?: any, language?: string }} o
  */
-async function releaseBody({ repo, commit, tag, commits, issues, tests = null, language = 'en' }) {
+async function releaseBody({ repo, commit, tag, commits, issues, branch = '', base = '', tests = null, language = 'en' }) {
   const h = prHeadings(language);
   const t = (key) => I18n.t(key, null, language);
   const summary = await releaseNotesExcerpt(repo, commit, tag, language) || h.noNotes;
@@ -162,13 +175,15 @@ async function releaseBody({ repo, commit, tag, commits, issues, tests = null, l
   const suites = Object.entries(tests || {}).filter(([, r]) => r && (r.passed != null || r.failed != null));
   const results = suites.map(([suite, r]) => '- ' + I18n.t('engine.release_pr_body_suite',
     { suite, passed: r.passed ?? 0, failed: r.failed ?? 0 }, language)).join('\n') || h.noTests;
+  const checks = await releasePrHasChecks(repo, commit, branch, base);
   const template = prTemplate(repo);
-  if (template) return filledTemplate(template, { summary, changes, tests: results + '\n\n' + h.checks, care: [], closing }, h);
+  if (template) return filledTemplate(template, { summary, changes, tests: checks ? results + '\n\n' + h.checks : results, care: [], closing }, h);
 
   const blocks = [h.summary + '\n\n' + summary];
   if (changes.length) blocks.push('## ' + t('engine.release_pr_body_changes') + '\n\n' + changes.map((line) => '- ' + line).join('\n'));
   if (closing.length) blocks.push('## ' + t('engine.release_pr_body_issues') + '\n\n' + closing.join('\n'));
-  blocks.push('## ' + t('engine.release_pr_body_tests') + '\n\n' + results, h.ci + '\n\n' + h.checks);
+  blocks.push('## ' + t('engine.release_pr_body_tests') + '\n\n' + results);
+  if (checks) blocks.push(h.ci + '\n\n' + h.checks);
   return blocks.join('\n\n');
 }
 
@@ -389,7 +404,7 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
   if (!pushed.pushed && pushed.commands?.length) throw new Error(`${pushed.reason} Nothing was tagged.`);
   const method = landingMethod({ byPullRequest: landing === 'pull_request' });
   const goes = await whatGoesUp({ repo, work: base, production, commit: local, fetch: false }).catch(() => null);
-  const body = goes ? await releaseBody({ repo, commit: local, tag: name, commits: goes.commits, issues: goes.issues, tests, language }) : '';
+  const body = goes ? await releaseBody({ repo, commit: local, tag: name, branch: base, base: production, commits: goes.commits, issues: goes.issues, tests, language }) : '';
   const out = await shipToProduction({ repo, work: base, production, tag, expect: local, method, openPullRequest, body });
   if (out.pullRequest) {
     const url = out.pullRequest.url || '';
@@ -430,7 +445,7 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
   // branch of its own
   const prHead = workAt !== commit && byPullRequest ? `release/${name}` : base;
   if (prHead !== base && !landed) await pushRef(repo, commit, prHead, `origin/${prHead} exists at another commit: delete it, then ship again. ${production} and the tag were not touched.`);
-  const body = await releaseBody({ repo, commit, tag: name, commits: goes.commits, issues: goes.issues, tests, language });
+  const body = await releaseBody({ repo, commit, tag: name, branch: prHead, base: production, commits: goes.commits, issues: goes.issues, tests, language });
   const out = await shipToProduction({ repo, work: base, production, tag, expect: commit, method: landingMethod({ byPullRequest }), openPullRequest, body, head: prHead, workAhead: true });
   // the person's local <base>: a fast-forward only when it has nothing of its own; none: none is created
   const local = await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }));
@@ -502,7 +517,7 @@ async function shipRemoteByRequest({ repo, base, name, head, commit, openPullReq
   const branch = `release/${name}`;
   await pushRef(repo, commit, branch, `origin/${branch} exists at another commit: delete it, then ship again. ${base} and the tag were not touched.`);
   if (!openPullRequest) throw new Error(`No way to open a pull request from ${branch} to ${base}.`);
-  const body = await releaseBody({ repo, commit, tag: name, commits, issues, tests, language });
+  const body = await releaseBody({ repo, commit, tag: name, branch, base, commits, issues, tests, language });
   const pr = await openPullRequest({ repo, head: branch, base, title: `Release ${name}`, body });
   return { tag: name, base, commit, pushed: true, localMoved: false, commits, issues, waiting: 'pull_request', url: String(pr?.url || ''), landed: false, tagged: false, resumed: false };
 }

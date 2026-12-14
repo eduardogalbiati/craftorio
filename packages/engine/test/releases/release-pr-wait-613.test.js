@@ -221,9 +221,30 @@ test('#846 a release request describes the tested version in the repository lang
   const [{ body }] = asked;
   assert.match(body, /^## Descrição do pacote\n\n- Relatórios semanais no menu lateral\./);
   assert.match(body, /## Testes do projeto\n\n- unit: 33 passaram, 0 falharam/);
-  assert.match(body, /Consulte as checagens deste PR\/MR/);
+  assert.doesNotMatch(body, /Consulte as checagens deste PR\/MR/);
   assert.match(body, /- \[ \] Conferência manual/);
   assert.doesNotMatch(body, /Versão anterior|Edit outside|The weekly report|Closes #/);
   assert.equal(fs.readFileSync(path.join(f.repo, 'pull_request_template.md'), 'utf8'), template);
   assert.equal(remoteTag(f, 'v1.1.0'), '');
+});
+
+test('#846 a version description only points to checks when its tested CI files support them', async (t) => {
+  const { releaseBody } = require('../../domains/releases/release-production');
+  const f = twoBranchRepo(t);
+  if (!f) return;
+  const file = '.github/workflows/test.yml';
+  fs.mkdirSync(path.join(f.repo, '.github', 'workflows'), { recursive: true });
+  const tagOnly = 'on:\n  push:\n    tags: ["v*"]\n';
+  const withoutPrCi = commit(f.repo, file, tagOnly, 'ci: test version tags');
+  const args = {
+    repo: f.repo, tag: 'v1.1.0', branch: 'release/v1.1.0', base: f.production,
+    commits: [], issues: [], tests: { unit: { passed: 33, failed: 0 } },
+  };
+  const noChecks = await releaseBody({ ...args, commit: withoutPrCi });
+  assert.match(noChecks, /unit: 33 passed, 0 failed/);
+  assert.doesNotMatch(noChecks, /CI checks|See this request’s checks/);
+
+  const withPrCi = commit(f.repo, file, 'on: pull_request\n', 'ci: test pull requests');
+  assert.match(await releaseBody({ ...args, commit: withPrCi }), /See this request’s checks/);
+  assert.doesNotMatch(await releaseBody({ ...args, commit: withoutPrCi }), /See this request’s checks/);
 });

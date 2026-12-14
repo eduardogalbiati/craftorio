@@ -210,12 +210,15 @@ function runPrBody(run, output, issues, refs) {
   if (!parts || typeof parts !== 'object' || !String(parts.summary || '').trim()) return null;
   const footer = run.ctx?.pr_footer || { enabled: true };
   const on = footer.enabled !== false;
+  const ci = run.ctx?.inputs?.ci ?? run.inputs?.ci;
+  const ciOnPrs = ci !== 'none' && ci !== 'release' && output.ci_status !== 'untested';
   let costUsd = null;
   try { costUsd = on && footer.cost === true ? run.runCostUsd() : null; } catch { costUsd = null; }
   return buildPrBody({
     parts,
     issues,
     refs,
+    ciOnPrs,
     language: Language.issuesLanguage({ language: run.languageSetting?.() || null }),
     template: prTemplate(run.worktree?.dir || run.ctx?.worktree_dir),
     runId: on ? run.runId : '',

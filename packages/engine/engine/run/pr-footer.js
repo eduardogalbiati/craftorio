@@ -81,10 +81,15 @@ function costLabel(usd) {
 /** @param {string} tests */
 function localTestNotes(tests) {
   const status = /^(?:(?:ci\s*[:—-]?\s*(?:pending|pendiente|pendente|running|passed|failed|green|success|em andamento))|(?:pending ci)|(?:not tested (?:on ci|at this (?:step|stage)))|(?:nao testad[oa] (?:no ci|nesta etapa))|(?:no probad[oa] (?:en ci|en esta etapa)))\b/i;
-  return tests.split('\n').filter((line) => {
-    const text = line.trimStart().replace(/^[-*]\s+/, '').replace(/\*\*/g, '').normalize('NFD').replace(/\p{M}/gu, '');
-    return !status.test(text);
-  }).join('\n').trim();
+  return tests.split('\n').map((line) => {
+    const prefix = line.match(/^[ \t]*(?:[-*+][ \t]+)?/)?.[0] || '';
+    const note = line.slice(prefix.length);
+    const text = note.replace(/\*\*/g, '').normalize('NFD').replace(/\p{M}/gu, '');
+    if (!status.test(text)) return line;
+    const boundary = note.search(/[.!?;](?=(?:\*\*)?(?:[ \t]|$))/);
+    const rest = boundary < 0 ? '' : note.slice(boundary + 1).replace(/^\*\*(?=[ \t]|$)/, '').trimStart();
+    return rest ? prefix + rest : null;
+  }).filter((line) => line !== null).join('\n').trim();
 }
 
 /** @param {*} value */
@@ -97,8 +102,10 @@ const tableCell = (value) => redactBaseline(String(value ?? '')).trim().replace(
  */
 function acceptanceTable(coverage, h) {
   if (!Array.isArray(coverage) || !coverage.length) return '';
-  const rows = coverage.filter((row) => row && tableCell(row.criterion)).map((row) =>
-    '| ' + tableCell(row.criterion) + ' | ' + tableCell(row.gap || row.evidence || h.unverified) + ' |');
+  const rows = coverage.filter((row) => row && tableCell(row.criterion)).map((row) => {
+    const results = [tableCell(row.evidence), tableCell(row.gap)].filter(Boolean).join('<br>');
+    return '| ' + tableCell(row.criterion) + ' | ' + (results || h.unverified) + ' |';
+  });
   return rows.length ? ['| ' + h.criterion + ' | ' + h.evidence + ' |', '| --- | --- |', ...rows].join('\n') : '';
 }
 
@@ -164,15 +171,15 @@ function filledTemplate(template, { summary, changes, tests, care, closing }, h)
 /**
  * @param {{ parts: { summary?: string, changes?: string[], tests?: string, care?: string[], coverage?: { criterion: string, evidence?: string, gap?: string }[] }, issues?: number[],
  *   platform?: string, language?: string|null, template?: string|null, runId?: string, showCost?: boolean,
- *   costUsd?: number|null, footerText?: string, refs?: number[] }} o
+ *   costUsd?: number|null, footerText?: string, refs?: number[], ciOnPrs?: boolean }} o
  * @returns {string}
  */
-function buildPrBody({ parts, issues = [], language = null, template = null, runId = '', showCost = false, costUsd = null, footerText = '', refs = [] }) {
+function buildPrBody({ parts, issues = [], language = null, template = null, runId = '', showCost = false, costUsd = null, footerText = '', refs = [], ciOnPrs = true }) {
   const h = prHeadings(language);
   const summary = String(parts?.summary ?? '').replace(/\r\n/g, '\n').trim();
   const changes = textList(parts?.changes);
   const local = localTestNotes(String(parts?.tests ?? '').replace(/\r\n/g, '\n'));
-  const tests = [local || h.noTests, acceptanceTable(parts?.coverage, h)].filter(Boolean).join('\n\n');
+  const tests = [local || h.noTests, acceptanceTable(parts?.coverage, h), ciOnPrs ? '' : h.noCi].filter(Boolean).join('\n\n');
   const care = textList(parts?.care);
   // the English keyword on every platform and language: GitHub and GitLab close on it; an issue the run keeps open
   // (`refs`) is linked without closing it
@@ -181,13 +188,13 @@ function buildPrBody({ parts, issues = [], language = null, template = null, run
   /** @type {string[]} */
   let blocks;
   if (template && String(template).trim()) {
-    blocks = [filledTemplate(template, { summary, changes, tests: tests + '\n\n' + h.checks, care, closing }, h)];
+    blocks = [filledTemplate(template, { summary, changes, tests: ciOnPrs ? tests + '\n\n' + h.checks : tests, care, closing }, h)];
   } else {
     blocks = [
       summary ? `${h.summary}\n\n${summary}` : '',
       changes.length ? `${h.changes}\n\n${changes.map((c) => `- ${c}`).join('\n')}` : '',
       `${h.tests}\n\n${tests}`,
-      `${h.ci}\n\n${h.checks}`,
+      ciOnPrs ? `${h.ci}\n\n${h.checks}` : '',
       care.length ? `${h.care}\n\n${care.map((c) => `- ${c}`).join('\n')}` : '',
       closing.join('\n'),
     ];

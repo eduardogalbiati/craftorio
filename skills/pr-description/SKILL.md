@@ -33,14 +33,15 @@ answer the parts as data, in the step's `pr_text` output:
   collect evidence or to verify the change. Leave the live CI state to the platform's checks.
 - `coverage`: when an issue asks for a requirements table, give one row per required criterion.
   Keep the original ID in `criterion` and use `evidence` for the recorded test, result or
-  observation. Use `gap` for a missing result or a check that remains manual.
+  observation. Add `gap` when a result is missing or a check remains manual, including when
+  the criterion already has partial evidence.
 - `care`: what a reviewer should look at with care (a data migration, a changed public API or
   event format, a removed behaviour, an external side effect). An empty list when there is
   nothing: the engine leaves the section out.
 
 The engine fills the repository's own PR/MR template when it has one (its headings, in their
-order) or uses an in-memory template. It points readers to the platform's current checks, adds
-one `Closes #n` line per issue of the run, and saves the body through the platform's REST API.
+order) or uses an in-memory template. It points to current checks when the repository runs CI
+on the request and otherwise states that CI does not run on requests. It adds one `Closes #n` line per issue of the run, and saves the body through the platform's REST API.
 
 The engine also writes the run's evidence section (#616) from the evidence step's manifest:
 the screens before and after, the commands and requests with their output. Never paste an

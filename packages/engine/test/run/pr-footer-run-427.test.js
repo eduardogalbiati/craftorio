@@ -138,16 +138,16 @@ test('#846 a project without a template gets the localized default in memory', (
     issues: [90, 91, 92],
     parts: {
       summary: 'O menu ganha relatórios semanais.',
-      tests: '33 testes de evidência passaram.\nCI pendente\nNão testado nesta etapa.',
+      tests: 'CI pendente. 33 testes de evidência passaram.\nNão testado nesta etapa.',
       coverage: Array.from({ length: 10 }, (_, i) => i === 9
-        ? { criterion: 'R10', gap: 'Conferir a captura em 1366 px' }
+        ? { criterion: 'R10', evidence: 'O teste de leitura passou', gap: 'Conferir a captura em 1366 px' }
         : { criterion: 'R' + (i + 1), evidence: 'reports.test.js verifica o critério' }),
     },
   });
   assert.match(body, /^## O que muda para quem usa/m);
   assert.match(body, /33 testes de evidência passaram/);
   for (let i = 1; i <= 9; i++) assert.ok(body.includes('| R' + i + ' | reports.test.js verifica o critério |'));
-  assert.match(body, /\| R10 \| Conferir a captura em 1366 px \|/);
+  assert.match(body, /\| R10 \| O teste de leitura passou<br>Conferir a captura em 1366 px \|/);
   assert.match(body, /Consulte as checagens deste PR\/MR/);
   assert.doesNotMatch(body, /CI pendente|Não testado nesta etapa/);
   for (const number of [90, 91, 92]) assert.ok(body.includes('Closes #' + number));
@@ -184,5 +184,7 @@ test('#846 PR writers are given the recorded evidence and avoid live CI state in
     assert.match(prompt, /The route opens from the menu/);
     assert.match(prompt, /one\s+coverage row per required criterion/);
     assert.match(prompt, /Leave live CI state\s+to the platform's checks/);
+    if (ci === 'none') assert.match(prompt, /it does not run CI on\s+pull or merge requests/);
+    else assert.doesNotMatch(prompt, /it does not run CI on\s+pull or merge requests/);
   }
 });
