@@ -1,16 +1,16 @@
 .sidebar .sidebar-footer { padding: 0; gap: 0; }
 .rq-hub { position: relative; min-height: 0; border-top: 1px solid var(--border); font-size: 13px; }
-.rq-hub button, .rq-hub summary {
+:is(.rq-hub, .rq-floating) button, :is(.rq-hub, .rq-floating) summary {
   display: flex; align-items: center; gap: 8px; width: 100%; border: none; border-radius: 0; padding: 6px 12px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 32px;
 }
-.rq-hub button:hover, .rq-hub summary:hover { background: var(--panel-2); }
-.rq-hub :is(button, summary):focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-.rq-hub svg { flex: none; width: 15px; height: 15px; }
-.rq-hub #nav-run-queue { min-height: 36px; font-weight: 600; }
-.rq-hub #nav-run-queue span { border-radius: 5px; padding: 1px 6px; font-size: 12px; background: var(--border); }
-.rq-hub :is(#nav-run-queue, summary, .rq-entry) > svg { margin-left: auto; color: var(--muted); }
-.rq-hub .rq-entry { min-height: 54px; border-top: 1px solid var(--border); }
+:is(.rq-hub, .rq-floating) button:hover, :is(.rq-hub, .rq-floating) summary:hover { background: var(--panel-2); }
+:is(.rq-hub, .rq-floating) :is(button, summary):focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+:is(.rq-hub, .rq-floating) svg { flex: none; width: 15px; height: 15px; }
+:is(.rq-hub, .rq-floating) #nav-run-queue { min-height: 36px; font-weight: 600; }
+:is(.rq-hub, .rq-floating) #nav-run-queue span { border-radius: 5px; padding: 1px 6px; font-size: 12px; background: var(--border); }
+:is(.rq-hub, .rq-floating) :is(#nav-run-queue, summary, .rq-entry) > svg { margin-left: auto; color: var(--muted); }
+:is(.rq-hub, .rq-floating) .rq-entry { min-height: 54px; border-top: 1px solid var(--border); }
 .rq-copy { flex: 1; min-width: 0; }
 .rq-copy b, .rq-copy small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-copy b { font-size: 13px; font-weight: 600; }
@@ -73,3 +73,7 @@
 .rq-failure .rq-phases i.current::after { height: 5px; }
 @media (max-width: 780px) { .run-queue-panel:not(.hidden) { position: fixed; inset: 0; width: 100%; max-height: 100dvh; border-radius: 0; } }
 #nav-runs .rq-failure .rq-copy b { font-size: 14px; line-height: 18px; }
+
+@media (min-width: 781px) {
+  .run-queue-panel.rq-floating:not(.hidden) { position: fixed; left: calc(var(--rail-width, 72px) + 12px); bottom: 16px; }
+}

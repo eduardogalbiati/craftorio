@@ -84,11 +84,11 @@ function paintMenuControls() {
   toggle.title = collapsed ? navText('nav.expand_menu', 'Expand menu') : navText('nav.collapse_menu', 'Collapse menu');
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-expanded', String(!collapsed));
-  queue.hidden = !collapsed || !pending;
+  queue.hidden = !collapsed;
   if (queue.hidden) return;
-  queue.querySelector('strong').textContent = String(pending);
-  queue.querySelector('.rail-label').textContent = navText('nav.rail.queue', 'Queue');
-  queue.title = window.I18n.t('nav.open_pending', { count: pending });
+  queue.querySelector('strong').textContent = pending ? String(pending) : '';
+  queue.querySelector('.rail-label').textContent = navText('nav.rail.queue', 'Runs');
+  queue.title = pending ? window.I18n.t('nav.open_pending', { count: pending }) : navText('nav.rail.queue', 'Runs');
   queue.setAttribute('aria-label', queue.title);
 }
 
@@ -128,14 +128,9 @@ function drawMenuControls() {
   queue.dataset.testid = 'rail-queue';
   queue.setAttribute('aria-haspopup', 'dialog');
   queue.setAttribute('aria-controls', 'run-queue-panel');
-  queue.innerHTML = window.Icons.icon('circle-alert') + '<strong></strong><span class="rail-label"></span>';
-  queue.onclick = () => {
-    setMenuCollapsed(false);
-    const button = document.getElementById('nav-run-queue');
-    button.focus({ preventScroll: true });
-    button.click();
-  };
-  foot.before(queue);
+  queue.innerHTML = window.Icons.icon('circle-play') + '<strong></strong><span class="rail-label"></span>';
+  queue.onclick = () => window.RunQueue?.toggleRail?.(queue);
+  foot.prepend(queue);
   Object.assign(nav, { shell, toggle, queue });
   try { nav.collapsed = localStorage.getItem(MENU_COLLAPSED) === '1'; } catch { /* open by default */ }
   shell.classList.toggle('menu-collapsed', nav.collapsed);
@@ -152,10 +147,8 @@ function railButton(area) {
   btn.innerHTML = window.Icons.icon(area.icon) + '<span class="rail-label"></span>';
   labelRailButton(btn, area);
   btn.onclick = () => {
-    if (nav.collapsed) {
-      setMenuCollapsed(false);
-      if (area.id === nav.shown) return;
-    }
+    // Changing areas keeps the compact rail. Re-select the current area to see its submenu.
+    if (nav.collapsed && area.id === nav.shown) return setMenuCollapsed(false);
     openArea(area.id);
   };
   return btn;
@@ -508,6 +501,7 @@ function showView(view, opts) {
   window.LabPanel?.toggle(locked ? view : null);
   if (!locked) def?.show?.(opts);
   paintNav();
+  window.dispatchEvent?.(new Event('navigation-view-shown'));
   window.reportNotifyContext?.(); // the frame tells the engine what the window shows (app.js)
 }
 // #622 the open screen's item in the menu (a screen without one names the view whose item it lights in `menu`),

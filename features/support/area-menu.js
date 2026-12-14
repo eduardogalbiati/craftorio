@@ -36,6 +36,7 @@ const areaScreens = (page) => menuList(page).locator('button:not([data-testid="f
 // - { item, tab }: the Workflows screen, then its tab (Definitions, Builder and Pipelines were entries of
 //   the old Workflows group; Runs is a screen of Automation by that name).
 const SIDEBAR_ALIASES = {
+  Dashboard: { area: 'home' },
   Home: { area: 'home' },
   'Início': { area: 'home' },
   Projects: { area: 'projects', first: true },

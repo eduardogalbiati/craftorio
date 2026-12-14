@@ -1,8 +1,8 @@
 // #254 Menu by the flow, the top bar: one project for the whole app, chosen in the header's project
 // selector (remembered; by default the last used, else the first with a repository; "New project…"
 // with none); Backlog, Roadmap, Analytics and the Product Owner read it, and switching it re-renders
-// the current screen. The notifications bell (count + centre) and the Oracle button move to the top
-// right of the header; the sidebar keeps the runs-in-progress indicator.
+// the current screen. The notifications bell opens from the header, while the sidebar and
+// compact rail open Oracle chat.
 // The app's project is packages/ui-kit/current-project.js (window.CurrentProject in the page,
 // module.exports in Node for its pure pickDefault), required inside each test so this file loads
 // before it exists. The screens are the real page (test/renderer-app-harness.js).
@@ -75,16 +75,24 @@ test('the notifications bell in the header opens the notification centre', async
   assert.equal(app.el('#notification-center').classList.contains('hidden'), false);
 });
 
-test('the header opens Oracle chat and the sidebar offers Oracle updates', async () => {
-  const app = page();
-  await app.boot();
-  // #411: the sidebar's entries go to its menu part (nav.sidebar .sidebar-menu), so every sidebar node counts
-  const sidebarNodes = [...app.elements.entries()].filter(([sel]) => /sidebar/.test(sel)).flatMap(([, el]) => el.appended || []);
-  assert.ok(sidebarNodes.length > 0, 'nothing was placed in the sidebar: the check would prove nothing');
-  assert.ok(sidebarNodes.some((n) => n.classList.contains('nav-oracle-hub') && n.innerHTML.includes('data-testid="sidebar-oracle"')), 'the sidebar offers Oracle updates');
-  const inHeaderMarkup = /id="nav-oracle"/.test(between(html(), '<header class="topbar">', '</header>'));
-  const addedToHeader = [...app.elements.entries()].some(([sel, el]) => /topbar|header/.test(sel) && el.appended.some((n) => n.id === 'nav-oracle'));
-  assert.ok(inHeaderMarkup || addedToHeader, 'the Oracle button is not in the header');
+test('both menu layouts open Oracle chat while the header holds the notification bell', async () => {
+  const { loadPage } = require('../agent-chat-page-harness');
+  const page = await loadPage();
+  const sidebar = page.$('nav.sidebar [data-testid="sidebar-oracle"]');
+  const rail = page.$('nav.nav-rail [data-testid="rail-oracle"]');
+  assert.equal(page.$('header [data-testid="sidebar-oracle"], header [data-testid="rail-oracle"], header #nav-oracle'), null);
+  page.run("showView('workflows')");
+  const drawer = page.$('#oracle-drawer');
+  sidebar.click();
+  assert.equal(drawer.classList.contains('open'), true);
+  sidebar.click();
+  assert.equal(drawer.classList.contains('open'), false);
+
+  const toggle = page.$('[data-testid="area-menu-toggle"]');
+  toggle.click();
+  rail.click();
+  assert.equal(drawer.classList.contains('open'), true);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
 });
 
 test('the header selector lists the projects and selects the default one (the last used)', async () => {

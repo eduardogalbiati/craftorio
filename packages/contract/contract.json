@@ -1,5 +1,5 @@
 {
- "hash": "a0b2854dc7b8",
+ "hash": "bfdad0d6f69a",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -18365,6 +18365,42 @@
         "title": "run id",
         "description": "A run id, its folder under runs/ (e.g. 20261013-000930-076152f0)."
        }
+      },
+      "homeDay": {
+       "type": "object",
+       "properties": {
+        "projectId": {
+         "oneOf": [
+          {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 200,
+           "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+           "title": "project id",
+           "description": "A project id (projects/<projectId>.json)."
+          },
+          {
+           "type": "string",
+           "maxLength": 0
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "today": {
+         "type": "string",
+         "maxLength": 10
+        },
+        "zone": {
+         "type": "string",
+         "maxLength": 128
+        }
+       },
+       "required": [
+        "today",
+        "zone"
+       ]
       }
      }
     },
@@ -18372,7 +18408,7 @@
      "type": "object"
     }
    },
-   "hash": "e61529fefcb3641a"
+   "hash": "395bb5ffc73bcd07"
   },
   {
    "channel": "runs:logTail",

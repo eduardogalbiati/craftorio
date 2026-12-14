@@ -312,3 +312,17 @@ test('each area\'s button in the bar has a name (aria-label) and a tooltip (titl
     assert.ok(title.length > 0, `rail-${id} has no title`);
   }
 });
+
+test('the collapsed rail stays compact when switching areas and reopens on reselect', async () => {
+  const { loadPage } = require('../agent-chat-page-harness');
+  const page = await loadPage();
+  const toggle = page.$('[data-testid="area-menu-toggle"]');
+  const plan = page.$('[data-testid="rail-plan"]');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  plan.click();
+  assert.equal(plan.getAttribute('aria-current'), 'true');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  plan.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+});

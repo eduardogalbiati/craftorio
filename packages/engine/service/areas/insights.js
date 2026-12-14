@@ -139,7 +139,7 @@ module.exports = (ctx) => {
     // the app wrote its heartbeat log only since this version: before, "app closed" is unknown
     const partialSince = appSessions && Date.parse(appSessions[0].start) > from ? appSessions[0].start : null;
     if (summary) {
-      const value = { empty: last24h.empty, occupancy: last24h.occupancy, activeHours: last24h.activeHours, idleNowMinutes: last24h.idleNowMinutes, running: last24h.running, at: new Date(now).toISOString() };
+      const value = { rollingHours: last24h.rollingHours, empty: last24h.empty, occupancy: last24h.occupancy, activeHours: last24h.activeHours, idleNowMinutes: last24h.idleNowMinutes, running: last24h.running, at: new Date(now).toISOString() };
       snapshotCache = { key, at: now, value };
       return value;
     }

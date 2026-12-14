@@ -213,6 +213,16 @@ module.exports = (ctx) => {
     }
     const all = await runs.listRunsAsync(ctx.ws.runs, { live: liveIds() });
     const { page, ...rest } = pageOf(all, opts, projectFor);
+    // Home needs the whole day, without loading sessions and artifact indexes for every page.
+    if (opts.homeDay?.projectId) {
+      const { projectId, today, zone } = opts.homeDay;
+      const calendar = require('../../domains/analytics/time-zone');
+      rest.homeDay = all.filter((r) => (opts.showSim !== false || !r.mock) && r.startedAt &&
+        Math.abs(Date.parse(r.startedAt) - Date.parse(today)) < 2 * 86400000 &&
+        calendar.dayKey(Date.parse(r.startedAt), zone) === today && projectFor(r)?.id === projectId)
+        .map((r) => ({ projectId, startedAt: r.startedAt, pr: ctx.withPrState(r.pr, r.mock),
+          tokens: r.tokens, costUsd: r.costUsd, costUnknown: r.costUnknown, costPartial: r.costPartial, costApprox: r.costApprox }));
+    }
     return { ...rest, runs: await Promise.all(page.map((x) => runListItem(x.r, x.project))) };
   }
 

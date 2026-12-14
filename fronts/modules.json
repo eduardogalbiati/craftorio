@@ -203,7 +203,6 @@
         "release",
         "release_version",
         "releases",
-        "shell",
         "voice"
       ],
       "entry": "packages/ui-kit/entries/frame.js",
@@ -491,6 +490,7 @@
         "dismissAppUpdate",
         "envDetails",
         "gateChanges",
+        "getAnalytics",
         "getOccupancy",
         "getRoadmap",
         "getSettings",
@@ -626,7 +626,6 @@
         "oracleWatch",
         "removeAgent",
         "removeSkill",
-        "resetOracle",
         "saveAgent",
         "saveOracleMemory",
         "saveSkill",
@@ -1726,35 +1725,29 @@
         "shell/shell-and-home"
       ],
       "tests": "packages/ui-kit/test/shell-and-home",
-      "namespaces": [
-        "occupancy_chip"
-      ],
+      "namespaces": [],
       "files": [
         "packages/ui-kit/views/dashboard/**"
       ],
       "globals": [
         "HOME_ACTIONS",
-        "HOME_DAY_MS",
-        "HOME_FAILED",
-        "HOME_FAILS",
+        "HOME_ICONS",
         "HOME_REFRESH_MS",
-        "HOME_ROBOT",
         "HOME_RUNS",
-        "HOME_STAGE_STATE",
-        "HOME_WAITS",
         "homeActionAttrs",
         "homeAge",
-        "homeBadge",
         "homeBlocksHtml",
         "homeCards",
+        "homeDestination",
+        "homeDocument",
         "homeEmptyHtml",
-        "homeLast24Html",
+        "homeGlyph",
         "homeList",
         "homeNeedButton",
         "homeNeeds",
         "homeNeedsHtml",
+        "homePreview",
         "homeProject",
-        "homeRobot",
         "homeStages",
         "homeStripHtml",
         "homeView",
@@ -1768,7 +1761,6 @@
         "renderDashboard"
       ],
       "channels": [
-        "getOccupancy",
         "listActiveRuns",
         "listRuns"
       ]
