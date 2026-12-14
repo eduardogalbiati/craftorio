@@ -14,7 +14,9 @@
 // else its first clause, capitalised, ≤ 60 characters; labels(options): two equal ones get their whole text, cut);
 // subject is cut at a word boundary (≤ 119, the engine keeps 120), the writer's prompt keeps the whole request; decided(markdown) → the recorded decisions ({ id, section }, "Decided · N");
 // keepDecisions(text, rows, start, decisions, sent) → the writer's text with each decision it dropped back (an answered
-// one with its **Chosen:** line), applied by the one writer turn.
+// one with its **Chosen:** line), applied by the one writer turn; recordChoices(markdown, range, answers) → the range's
+// lines with each answered decision's chosen line after its last non-blank row (a guided choice, no writer turn). #806
+// both write **Escolhido:** when the decision's own rows use the Portuguese labels, **Chosen:** otherwise.
 // Page part: cardHtml({ decision, other, meta, off }) → a question of the list (one button per option, the recommended one
 // badged, recommendedHtml() the badge, "Other" opening a text and its Answer); create(ctx) → { acceptRecommended, click, entries, next, onInput,
 // reopen, undone }: o.answers the answers on their way to the writer (sent in ONE turn, the next job of DocsRequests; a
@@ -243,12 +245,41 @@
       const block = clean.slice(d.line - start, stop - start + 1);
       while (block.length && !block[block.length - 1].trim()) block.pop();
       const answer = (sent || []).find((x) => x.id === d.id);
-      if (answer) block.push(`**${block.some((r) => /\*\*Recomendado:\*\*/.test(r)) ? 'Escolhido' : 'Chosen'}:** ${answer.choice.replace(/\s+/g, ' ')}`);
+      if (answer) block.push(chosenLine(block, clean.join('\n'), answer.choice));
       blocks.push(block.join('\n'));
     }
     if (!blocks.length) return text;
     const tail = clean.length && !clean[clean.length - 1].trim() ? '\n' : '';
     return `${String(text || '').replace(/\s+$/, '')}\n\n${blocks.join('\n\n')}${tail}`;
+  }
+
+  // #806 a recorded choice in the file's language: **Escolhido:** when the decision's own rows use the Portuguese
+  // labels (else, with no label of either language there, the file's), **Chosen:** otherwise
+  const PT_LABEL = /\*\*(Recomendado|Escolhido):\*\*|^\s*-\s*Alternativas?:/;
+  const EN_LABEL = /\*\*(Recommended|Chosen):\*\*|^\s*-\s*Alternatives?:/;
+  /** @param {string[]} rows @param {string} markdown @param {string} choice */
+  function chosenLine(rows, markdown, choice) {
+    const own = rows.some((r) => PT_LABEL.test(r)) ? true : rows.some((r) => EN_LABEL.test(r)) ? false : String(markdown || '').split('\n').some((r) => PT_LABEL.test(r));
+    return `**${own ? 'Escolhido' : 'Chosen'}:** ${String(choice).replace(/\s+/g, ' ')}`;
+  }
+
+  // a choice is a receipt: each answered decision of `range` (the lines from the first decision to the end of its
+  // section) gets its chosen line in the file's language (chosenLine), after the decision's last non-blank row (#806:
+  // its question, recommendation and alternatives may be paragraphs of their own), the alternatives kept verbatim;
+  // → the range's lines as they become
+  /** @param {string} markdown @param {{ start: number, end: number }} range @param {Array<{ id: string, choice: string }>} answers */
+  function recordChoices(markdown, range, answers) {
+    const rows = String(markdown || '').split('\n').slice(range.start - 1, range.end);
+    for (const d of parse(markdown).slice().reverse()) {
+      const answer = (answers || []).find((a) => a.id === d.id);
+      if (!answer || d.line < range.start || d.line > range.end) continue;
+      const at = d.line - range.start;
+      let end = at + 1;
+      while (end < rows.length && !questionRow(rows[end]) && !/^#{1,6} /.test(rows[end])) end++;
+      while (end > at + 1 && !rows[end - 1].trim()) end--;
+      rows.splice(end, 0, chosenLine(rows.slice(at, end), markdown, answer.choice));
+    }
+    return rows.join('\n');
   }
 
   // the pure part: Node's exports, and the page's DocsDecisions with it (below)
@@ -262,6 +293,7 @@
     labels,
     openBySection,
     parse,
+    recordChoices,
     subject,
     valid,
   };
@@ -438,23 +470,6 @@
       return true;
     }
 
-    // A choice in an Intent is a receipt. Keep the original alternatives verbatim
-    // even when the writer summarises them in its reply.
-    /** @param {string} markdown @param {{start:number,end:number}} range @param {Array<{id:string,choice:string}>} answers @param {boolean} translated */
-    function recordChoices(markdown, range, answers, translated) {
-      const rows = markdown.split('\n').slice(range.start - 1, range.end);
-      const list = parse(markdown);
-      for (const d of list.slice().reverse()) {
-        const answer = answers.find((a) => a.id === d.id);
-        if (!answer || d.line < range.start || d.line > range.end) continue;
-        const at = d.line - range.start;
-        let end = at + 1;
-        while (end < rows.length && !questionRow(rows[end]) && rows[end].trim() && !/^## /.test(rows[end])) end++;
-        rows.splice(end, 0, (translated ? '**Escolhido:** ' : '**Chosen:** ') + answer.choice.replace(/\s+/g, ' '));
-      }
-      return rows.join('\n');
-    }
-
     // Guided choices are already explicit. No writer run or generated replacement is needed.
     /** @param {any} o @param {any} lines @param {any} b @param {any} list @param {any} answers */
     async function saveChoice(o, lines, b, list, answers) {
@@ -469,9 +484,9 @@
         tr.start = first.line;
       }
       const translated = batch(readable({ ...o, lang: 'pt' }, list), answers);
-      const text = recordChoices(md, lines, b, false);
+      const text = recordChoices(md, lines, b);
       return api.applyDocRequest(docs.projectId, o.item, o.doc, `req-${Date.now()}`, subject(list, answers), { lines, text },
-        tr ? { lines: tr, text: recordChoices(pt, tr, translated, true) } : null, o.runId);
+        tr ? { lines: tr, text: recordChoices(pt, tr, translated) } : null, o.runId);
     }
 
     // the ONE writer turn of the answers given: the lines from the first decision to the end of its section replaced,

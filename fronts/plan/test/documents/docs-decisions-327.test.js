@@ -226,18 +226,29 @@ test('#327 lintDoc: a recorded decision (its **Chosen:** / **Escolhido:** answer
   assert.deepEqual(flagged(recorded(['**D1. Offline?** Should the list work offline?'])), [11], 'an open decision with no recommendation is still flagged');
 });
 
-test('#327 the reader marks only the open decisions\' blocks (.dec), not an answered one', () => {
+// the lines of the reader's blocks marked .dec (an open decision)
+function decMarks(md) {
   const sandbox = { console, esc: escHtml, t: (k) => k };
   sandbox.window = sandbox;
   for (const f of [path.join(ROOT, 'packages', 'shared', 'doc-model.js'), path.join(DIR, 'docs-page.js')]) {
     vm.runInNewContext(fs.readFileSync(f, 'utf8'), sandbox, { filename: path.basename(f) });
   }
-  const html = String(sandbox.DocsPage.html(DOC, { doc: 'spec' }));
-  const marked = [...html.matchAll(/<[a-zA-Z][^>]*class="([^"]*)"[^>]*data-src="(\d+)-\d+"|<[a-zA-Z][^>]*data-src="(\d+)-\d+"[^>]*class="([^"]*)"/g)]
+  const html = String(sandbox.DocsPage.html(md, { doc: 'spec' }));
+  return [...html.matchAll(/<[a-zA-Z][^>]*class="([^"]*)"[^>]*data-src="(\d+)-\d+"|<[a-zA-Z][^>]*data-src="(\d+)-\d+"[^>]*class="([^"]*)"/g)]
     .map((m) => ({ cls: m[1] ?? m[4], start: Number(m[2] ?? m[3]) }))
     .filter((b) => b.cls.split(/\s+/).includes('dec'))
     .map((b) => b.start);
-  assert.deepEqual(marked, [14, 16, 22], html.slice(html.indexOf('Open questions'), html.indexOf('Open questions') + 1500));
+}
+
+test('#327 the reader marks only the open decisions\' blocks (.dec), not an answered one', () => {
+  assert.deepEqual(decMarks(DOC), [14, 16, 22]);
+});
+
+test('#806 the reader does not mark an answered decision whose question, recommendation and alternatives are paragraphs', () => {
+  const md = ['# Intenção: Carrinho', '', '## Decisões em aberto', '',
+    '**D1. Manter?**', '', '**Recomendado:** sim', '', '- Alternativas: não', '', '**Escolhido:** sim', '', //  5-11
+    '**D2. Onde?**', '', '**Recomendado:** no menu', ''].join('\n'); //                                   13
+  assert.deepEqual(decMarks(md), [13]);
 });
 
 // ---- the cards (the page part) --------------------------------------------------------------------------
@@ -358,6 +369,44 @@ test('#374 the v-change card of a recorded decision shows its request in the int
   const card = textOf(html.slice(html.indexOf('data-testid="doc-change"')));
   assert.equal(card.includes('Record the chosen option'), false, card);
   assert.deepEqual(['D1', 'sim', 'D2', 'um botão na lista'].filter((w) => !card.includes(w)), [], card);
+});
+
+// ---- the chosen line in the file's language (#806) -----------------------------------------------------
+const OPEN_PT = (blank) => ['# Intenção: Carrinho', '', '## Decisões em aberto', '',
+  '**D1. Manter o carrinho?**', ...(blank ? [''] : []), '**Recomendado:** sim', ...(blank ? [''] : []), '- Alternativas: não; talvez', '',
+  '**D2. Onde?**', ...(blank ? [''] : []), '- Alternativa: no menu', ''].join('\n');
+const recorded = (md, answers) => {
+  const { parse, recordChoices } = load();
+  const start = parse(md)[0].line;
+  return recordChoices(md, { start, end: md.split('\n').length }, answers).split('\n');
+};
+
+test('#806 recordChoices: a pt-BR decision gets **Escolhido:**, an English one **Chosen:**, whatever file it is', () => {
+  const rows = recorded(OPEN_PT(true), [{ id: 'D1', choice: 'sim' }, { id: 'D2', choice: 'no menu' }]);
+  assert.deepEqual(rows.filter((r) => /Chosen|Escolhido/.test(r)), ['**Escolhido:** sim', '**Escolhido:** no menu']);
+  const en = recorded(DOC, [{ id: 'D1', choice: 'yes' }]);
+  assert.deepEqual(en.filter((r) => /Chosen|Escolhido/.test(r)), ['**Chosen:** yes', '- **Chosen:** blue.']); // D4 was already chosen
+});
+
+test('#806 recordChoices: the chosen line follows the alternatives of a decision in three paragraphs, and of one in one block', () => {
+  for (const blank of [true, false]) {
+    const rows = recorded(OPEN_PT(blank), [{ id: 'D1', choice: 'sim' }]).filter((r) => r.trim());
+    const at = rows.indexOf('**Escolhido:** sim');
+    assert.equal(rows[at - 1], '- Alternativas: não; talvez', `${blank ? 'blank lines' : 'one block'}: ${rows.join(' | ')}`);
+    assert.equal(rows[at + 1], '**D2. Onde?**');
+  }
+  const { parse } = load();
+  assert.deepEqual(parse(OPEN_PT(false)).map((d) => [d.id, d.options.length]), parse(OPEN_PT(true)).map((d) => [d.id, d.options.length]));
+  assert.deepEqual(parse(OPEN_PT(true))[0].options.map((o) => o.text), ['sim', 'não', 'talvez']);
+});
+
+test('#806 keepDecisions: a decision the writer dropped comes back with **Escolhido:** when it reads "- Alternativas:"', () => {
+  const { parse, keepDecisions } = load();
+  const md = ['## Decisões em aberto', '', '**D1. Manter?**', '', '- Alternativas: não', ''].join('\n');
+  const rows = md.split('\n');
+  const text = keepDecisions('Texto.', rows, 1, parse(md), [{ id: 'D1', choice: 'não' }]);
+  assert.match(text, /\*\*Escolhido:\*\* não/);
+  assert.doesNotMatch(text, /Chosen/);
 });
 
 // ---- i18n ---------------------------------------------------------------------------------------------

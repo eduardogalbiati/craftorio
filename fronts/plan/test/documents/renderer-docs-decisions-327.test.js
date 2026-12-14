@@ -405,3 +405,26 @@ test('#327 read in PT, the questions show the translation\'s texts; the writer s
   assert.equal(turns.length, 1, `writer turns: ${turns.length}`);
   assert.equal(JSON.stringify(turns[0][4] ?? null).includes('A menu entry'), true, JSON.stringify(turns[0][4] ?? null));
 });
+
+// #806 a pt-BR source (no translation) records its choice as **Escolhido:**, after the decision's last non-blank row
+// (the draft format of #806: question, recommendation and alternatives as three paragraphs).
+test('#806 a choice recorded in a pt-BR intent says **Escolhido:**, after the alternatives line', async () => {
+  let md = ['## Problema', '', 'A', '', '## Decisões em aberto', '', '**D1. Manter o alerta?**', '', '**Recomendado:** manter', '', '- Alternativas: remover', ''].join('\n');
+  const intent = await withDecisions({ lang: 'pt-BR', doc: 'intent', api: {
+    readDoc: async () => ({ item: ITEM, doc: 'intent', status: 'draft', source: { file: 'intent.md', markdown: md } }),
+    applyDocRequest: async (_project, _item, _doc, _msg, _subject, change) => {
+      md = md.split('\n').slice(0, change.lines.start - 1).concat(change.text.split('\n')).join('\n');
+      return { commit: 'abc' };
+    },
+  } });
+  await intent.click('#finish', { dataset: { docsRead: 'finish' }, within: PANE }); // to the open question
+  const pick = (attr) => pressHtml(intent, fragment(intent.el('#docs-intent-decisions').innerHTML, attr), PANE);
+  await pick('data-docs-pick="0"');
+  await pick('data-docs-save-pick="D1"');
+  await intent.settle(20);
+  assert.equal(intent.callsTo('applyDocRequest').length, 1, 'the choice was not recorded');
+  assert.doesNotMatch(md, /Chosen:/, md);
+  assert.match(md, /\*\*Escolhido:\*\* manter/, md);
+  const rows = md.split('\n').filter((r) => r.trim());
+  assert.ok(rows.findIndex((r) => r.includes('Escolhido')) > rows.findIndex((r) => r.startsWith('- Alternativas:')), md);
+});
