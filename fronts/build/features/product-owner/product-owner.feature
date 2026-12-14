@@ -161,7 +161,7 @@ Feature: Backlog Product Owner
     Given the app is open
     And the workspace has a backend fork project "ai-memory" whose backlog has the open issue "Expose the cache metrics"
     When I open "Backlog" in the sidebar
-    And I choose the project "ai-memory" in the header
+    And I choose the project "ai-memory" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers
@@ -199,7 +199,7 @@ Feature: Backlog Product Owner
     Given the app is open
     And the workspace has a backend fork project "ai-memory" whose backlog has the open issue "Expose the cache metrics"
     When I open "Backlog" in the sidebar
-    And I choose the project "ai-memory" in the header
+    And I choose the project "ai-memory" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers
@@ -241,7 +241,7 @@ Feature: Backlog Product Owner
       | Fix the footer alignment    | open  | ui     |
       | Show the loading icon       | open  | ui     |
     When I open "Backlog" in the sidebar
-    And I choose the project "recipes" in the header
+    And I choose the project "recipes" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers
@@ -261,7 +261,7 @@ Feature: Backlog Product Owner
       | title                     | state | labels       |
       | Rewrite the recipe search | open  | complexity:8 |
     When I open "Backlog" in the sidebar
-    And I choose the project "recipes" in the header
+    And I choose the project "recipes" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers
@@ -281,11 +281,11 @@ Feature: Backlog Product Owner
     Given the app is open
     And the workspace has a second project "billing-service" whose backlog has the open issue "Refund a failed payment"
     When I open "Backlog" in the sidebar
-    And I choose the project "demo-app" in the header
+    And I choose the project "demo-app" beside the menu
     And I open the Product Owner
     And I type "Página inicial com o ingrediente" in the Product Owner's question box
     And I close the Product Owner
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Product Owner
     Then the Product Owner's question box is empty
     When I type "Mostrar o feedback do reembolso" in the Product Owner's question box

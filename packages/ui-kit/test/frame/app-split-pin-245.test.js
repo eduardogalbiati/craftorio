@@ -114,7 +114,7 @@ test('#245 pin: an active run at a gate is listed in the sidebar, counted, and s
   assert.match(app.el('#nav-runs').innerHTML, /data-rq="r-1" data-kind="decision"/);
   assert.match(text(app.el('#nav-run-queue').innerHTML), /^Needs you\s*1$/);
   const home = text(app.el('#home-body').innerHTML);
-  assert.match(home, /^What needs you 1 waiting for you/);
+  assert.match(home, /^What needs you 1\b/);
   assert.match(home, /Approve plan Open run/);
   assert.equal(app.el('#btn-start').textContent, 'A workflow is already running');
 
@@ -158,6 +158,6 @@ test('#245 pin: navigating to Settings and back to Home repaints Home', async ()
   app.run("showView('dashboard')");
   await app.settle(30);
   assert.equal(app.state().view, 'dashboard');
-  assert.match(text(app.el('#home-body').innerHTML), /^What needs you 1 waiting for you/);
+  assert.match(text(app.el('#home-body').innerHTML), /^What needs you 1\b/);
   assert.deepEqual(scriptErrors(app), []);
 });

@@ -61,7 +61,7 @@ Feature: Exploratory battery: after the onboarding, in simulation
     Then the Product Owner says the issue was filed in the local backlog
     When I close the Product Owner
     And I open "Backlog" in the sidebar
-    And I choose the project "Garden Log" in the header
+    And I choose the project "Garden Log" beside the menu
     Then the local backlog lists 1 issue, marked as simulated
     When I open the Roadmap
     Then the roadmap has one stage, whose one item is marked as simulated

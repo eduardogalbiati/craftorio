@@ -45,7 +45,7 @@ Feature: The project decides which workflow runs, by default and for each kind o
     And the workspace has a project "shop-api" whose repository declares its own workflow "shop-triage", with "feature" for Features and "fix" in Remote mode for Fixes
     And the backlog of "shop-api" has the open bug "Checkout crashes on an empty cart" and the open issue "Export orders as CSV"
     When I open "Backlog" in the sidebar
-    And I choose the project "shop-api" in the header
+    And I choose the project "shop-api" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers
@@ -84,7 +84,7 @@ Feature: The project decides which workflow runs, by default and for each kind o
     And the project's "Fix" workflow is "fix"
     When I change the project's "Fix" workflow to "Test backfill"
     And I open "Backlog" in the sidebar
-    And I choose the project "shop-api" in the header
+    And I choose the project "shop-api" beside the menu
     And I open the Product Owner
     And I click the suggested question "Analyze the backlog and propose runs"
     Then the Product Owner answers

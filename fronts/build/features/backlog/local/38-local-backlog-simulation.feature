@@ -28,7 +28,7 @@ Feature: In simulation, a project with no repository gets its first issue in its
     Then the Product Owner says the issue was filed in the local backlog
     When I close the Product Owner
     And I open "Backlog" in the sidebar
-    And I choose the project "Garden Log" in the header
+    And I choose the project "Garden Log" beside the menu
     Then the local backlog lists 1 issue, marked as simulated
     When I open the Roadmap
     Then the roadmap has one stage, whose one item is marked as simulated
@@ -47,7 +47,7 @@ Feature: In simulation, a project with no repository gets its first issue in its
     Given the app is open
     And the workspace has a project "garden-log" with no repository and the open local issue "Export the harvest"
     When I open "Backlog" in the sidebar
-    And I choose the project "garden-log" in the header
+    And I choose the project "garden-log" beside the menu
     And I choose "New issue" on the Backlog
     Then the "New issue" drawer opens, naming "in garden-log · local backlog"
     And the "New issue" drawer has a single primary button "Create issue"
@@ -57,7 +57,7 @@ Feature: In simulation, a project with no repository gets its first issue in its
     When I choose to create the issue at the review
     Then the run ends successfully
     When I open "Backlog" in the sidebar
-    And I choose the project "garden-log" in the header
+    And I choose the project "garden-log" beside the menu
     Then the local backlog lists the issue "Export the harvest"
     And the local backlog lists 1 simulated issue
     And the local backlog's issue "Export the harvest" is not marked as simulated
@@ -71,7 +71,7 @@ Feature: In simulation, a project with no repository gets its first issue in its
     Given the app is open
     And the workspace has a project "garden-log" with no repository and the open local issue "Export the harvest"
     When I open "Backlog" in the sidebar
-    And I choose the project "garden-log" in the header
+    And I choose the project "garden-log" beside the menu
     And I choose "New issue" on the Backlog
     And I write "Let gardeners print their planting log from the log screen" in the "What needs to be done?" field of the "New issue" drawer
     And I click "Create issue" in the "New issue" drawer
@@ -79,7 +79,7 @@ Feature: In simulation, a project with no repository gets its first issue in its
     When I choose to create and plan the issue at the review
     Then the run ends successfully
     When I open "Backlog" in the sidebar
-    And I choose the project "garden-log" in the header
+    And I choose the project "garden-log" beside the menu
     Then the local backlog lists 1 simulated issue
     When I open the Roadmap
     Then the roadmap has one stage, whose one item is marked as simulated

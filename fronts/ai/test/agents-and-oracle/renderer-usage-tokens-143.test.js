@@ -90,9 +90,10 @@ test('#143 Usage: a model\'s row has its tokens (input + output) with its US$ be
   assert.match(x.model, /\$0\.93/);
 });
 
-test('#143 Usage with Dollars: the month cost, the run\'s row and the counter read in US$ as today', async (t) => {
+test('#143 Usage with Dollars: the month cost and run\'s row read in US$ while the header shows today\'s tokens', async (t) => {
   const x = await usageTexts(t, { costUnit: 'dollars' });
-  for (const key of ['claude', 'runRow', 'counter']) {
+  assert.match(x.counter, /Today\s+1[.,]2M\s*tok.*1 run/);
+  for (const key of ['claude', 'runRow']) {
     assert.match(x[key], /\$0\.93/, key);
     assert.doesNotMatch(x[key], /tokens/, key);
   }

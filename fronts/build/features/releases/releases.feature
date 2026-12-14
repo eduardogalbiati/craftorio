@@ -123,7 +123,7 @@ Feature: Releases
     Given the app is open
     And the workspace has a git project "shop" tagged "1.1.0", "1.1.1" and "1.1.2" that shipped the release "1.1.2" with the issues "#12" and "#13"
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     Then the city opens in a modal over the "Releases" screen
     And the city release header compares "1.1.1" to "1.1.2"
@@ -139,7 +139,7 @@ Feature: Releases
     Given the app is open
     And the workspace has a git project "shop" tagged "1.1.0", "1.1.1" and "1.1.2" that shipped the release "1.1.2" with the issues "#12" and "#13"
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     And I pick the issue "#12" in the release's issue filter
     Then the city release header compares "1.1.1" to "1.1.2"
@@ -150,7 +150,7 @@ Feature: Releases
     Given the app is open
     And the workspace has a git project "shop" tagged "1.1.0", "1.1.1" and "1.1.2" that shipped the release "1.1.2" with the issues "#12" and "#13"
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     And I pick "1.1.0" as the earlier tag of the release comparison
     Then the city release header compares "1.1.0" to "1.1.2"

@@ -156,3 +156,26 @@ test('#424 the sidebar offers history when nothing is queued nor waiting', async
   assert.doesNotMatch(app.el('#nav-runs').innerHTML, /data-testid="run-queue-sidebar-item"/);
   assert.match(app.el('#nav-runs').innerHTML, /data-all>History/);
 });
+
+test('the collapsed rail opens the empty queue in a floating panel and restores focus when closed', async () => {
+  const { loadPage } = require('../agent-chat-page-harness');
+  const page = await loadPage({ modules: [], api: { runQueue: async () => ({ queued: [], waiting: [] }) } });
+  const toggle = page.$('[data-testid="area-menu-toggle"]');
+  const rail = page.$('[data-testid="rail-queue"]');
+  const panel = page.$('#run-queue-panel');
+  const originalParent = panel.parentElement;
+  assert.equal(rail.hidden, true);
+  toggle.click();
+  assert.equal(rail.hidden, false);
+  assert.equal(rail.querySelector('strong').textContent, '');
+  rail.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(rail.getAttribute('aria-expanded'), 'true');
+  assert.equal(panel.parentElement, page.sandbox.document.body);
+  assert.equal(panel.classList.contains('hidden'), false);
+  rail.click();
+  assert.equal(rail.getAttribute('aria-expanded'), 'false');
+  assert.equal(panel.parentElement, originalParent);
+  assert.equal(panel.classList.contains('hidden'), true);
+  assert.equal(page.sandbox.document.activeElement, rail);
+});

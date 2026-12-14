@@ -301,6 +301,11 @@
 
   function open(from) {
     origin = from;
+    if (from.classList.contains('rail-queue')) {
+      document.body.append(panel());
+      panel().classList.add('rq-floating');
+      from.setAttribute('aria-expanded', 'true');
+    }
     const box = panel();
     box.dataset.scope = from.dataset.panel || 'all';
     box.innerHTML = `<div class="rq-head"><b>${escHtml(t('run_queue.sidebar_runs'))}</b>
@@ -314,6 +319,11 @@
   }
   function close(restore = false) {
     panel().classList.add('hidden');
+    if (panel().classList.contains('rq-floating')) {
+      panel().classList.remove('rq-floating');
+      button().parentElement.append(panel());
+      origin?.setAttribute('aria-expanded', 'false');
+    }
     button().setAttribute('aria-expanded','false');
     if (restore) (origin?.isConnected ? origin : button()).focus({ preventScroll: true });
   }
@@ -379,7 +389,7 @@
     btn.dataset.wired = '1';
     for (const el of [btn, box, queuePanel]) el.addEventListener('click', onQueueClick);
     const outside = e => {
-      if (!queuePanel.classList.contains('hidden') && ![btn, box, queuePanel].some(el => el === e.target || el === e.currentTarget || el.contains(e.target))) close();
+      if (!queuePanel.classList.contains('hidden') && !e.target.closest?.(".rail-queue") && ![btn, box, queuePanel].some(el => el === e.target || el === e.currentTarget || el.contains(e.target))) close();
     };
     document.addEventListener('click', outside, true);
     document.addEventListener('focusin', outside);
@@ -390,6 +400,7 @@
     timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
     refresh();
   }
+  root.RunQueue.toggleRail = (from) => panel().classList.contains('hidden') ? open(from) : close(true);
   root.RunQueue.openEntry = openEntry;
   root.RunQueue.refresh = refresh;
   root.RunQueue.soon = soon;

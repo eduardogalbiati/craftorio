@@ -19,7 +19,7 @@ Feature: A just-onboarded project's Backlog does not ask for a Backlog Refresh
     And I activate the project in the import
     Then the project page of "Sample Repo" is open
     When I open "Backlog" in the sidebar
-    And I choose the project "Sample Repo" in the header
+    And I choose the project "Sample Repo" beside the menu
     Then the Backlog shows no Backlog Refresh banner
 
   # The project is written as the onboarding leaves it, added 3 days ago; its base got 2 commits since.
@@ -29,6 +29,6 @@ Feature: A just-onboarded project's Backlog does not ask for a Backlog Refresh
     And the workspace has a project "older-784" added 3 days ago whose base branch got 2 merges since
     And the backlog of "older-784" has the open issue "Keep the city in sync"
     When I open "Backlog" in the sidebar
-    And I choose the project "older-784" in the header
+    And I choose the project "older-784" beside the menu
     Then the Backlog Refresh banner counts "2 merges since" the project was added, without saying "never refreshed"
     And the Backlog Refresh banner offers "Refresh now" and "Dismiss for today"

@@ -85,13 +85,13 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     And a finished run of "billing-service" for the issue "Round the export totals" changed "src/billing.js"
     And a finished run of "billing-service" for the issue "Change the discount rule" changed "src/billing.js"
     When I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Round the export totals"
     Then the city impact card shows the hit rate of the run
     When I close the city modal
     And I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Change the discount rule"
     Then the city impact card credits the hit "src/billing.js" to "Expected files"
@@ -105,7 +105,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     And the workspace has a git project "billing-service" with a JavaScript and a Python file and a city plan
     And the backlog of "billing-service" has the open issue "Change the discount rule" whose body cites "src/billing.js"
     When I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Change the discount rule"
     Then the city is in the "Issue impact" mode titled "Issue #1"
@@ -130,7 +130,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     Given the app is open
     And the workspace has a git project "shop" tagged "1.1.0", "1.1.1" and "1.1.2" that shipped the release "1.1.2" with the issues "#12" and "#13"
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     And I pick the issue "#12" in the release's issue filter
     Then the city release header counts 1 added, 0 changed and 0 removed
@@ -147,7 +147,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     Given the app is open
     And the workspace has a git project "shop" tagged "1.1.0", "1.1.1" and "1.1.2" that shipped the release "1.1.2" with the issues "#12" and "#13"
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     And I minimize the city's "Release" panel
     And I close the city's mode
@@ -158,7 +158,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     Then the city is in the "Explore" mode titled "shop"
     And the city's "Most connected" panel is expanded
     When I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     Then the city is in the "Release" mode titled "Release 1.1.1 → 1.1.2"
     And the city's "Release" panel shows only its title row
@@ -261,7 +261,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     When I move the pointer off the city
     Then the city shows no building or district labels
     When I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Change the discount rule"
     Then the city opens in a modal over the "Backlog" screen
@@ -355,7 +355,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     And the backlog of "shop" has the open issue "Add the new module" whose body cites "src/new.js"
     And a run in progress of "shop" where the "developer" agent of step "implement" edits "src/edit.js"
     When I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Change the discount rule"
     Then the city opens in a modal over the "Backlog" screen
@@ -371,14 +371,14 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     And the city impact header counts 2 files, in the districts "Billing" and "Export" and the zones "Backend" and "Tooling"
     And the city lists no new file for the issue
     When I close the city modal
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I open the Board as a list
     And I click "Show on the map" on the Backlog issue "Add the new module"
     Then the city is in the "Issue impact" mode titled "Issue #1"
     And the city legend has the "Cited in the issue" row
     When I close the city modal
     And I open "Releases" in the sidebar
-    And I choose the project "shop" in the header
+    And I choose the project "shop" beside the menu
     And I click "Show on the map" on the release "1.1.2"
     Then the city opens in a modal over the "Releases" screen
     And the city is in the "Release" mode titled "Release 1.1.1 → 1.1.2"
@@ -399,7 +399,7 @@ Feature: A project's City draws its code as a city, with its analysis, its modes
     And the backlog of "billing-service" has the open issue "Round the export totals" whose body cites "src/billing.js:40–52" and "tools/export.py"
     And the roadmap of "billing-service" has the planned stage "Billing fixes" with the items "Change the discount rule" and "Round the export totals"
     When I open "Backlog" in the sidebar
-    And I choose the project "billing-service" in the header
+    And I choose the project "billing-service" beside the menu
     And I open the Roadmap
     And I click "Show the stage on the map" on the roadmap stage "Billing fixes"
     Then the city opens in a modal over the "Roadmap" screen

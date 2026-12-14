@@ -99,6 +99,7 @@ function setUsageScope(scope) {
   if (scope !== 'machine') scope = 'orchestrator';
   if (scope === state.usageScope) return;
   state.usageScope = scope;
+  if (!$('#usage-pop').classList.contains('hidden')) loadUsageReport();
   try { localStorage.setItem(USAGE_SCOPE_KEY, scope); } catch { /* ignore */ }
   state.usageError = null;
   renderUsageAll();
@@ -139,21 +140,31 @@ function renderUsageWidget() {
   if (!u) {
     $('#usage-widget-text').textContent = state.usageError ? t('usage_widget.usage_unavailable') : '—';
     $('#usage-widget-dot').className = 'u-dot';
+    $('#usage-widget-today').classList.add('hidden');
     $('#usage-widget-scope').classList.add('hidden');
     return;
   }
   const m = u.totals?.month || {};
   const worst = worstStatus(u.providers);
   const machine = u.scope === 'machine';
-  const tokens = ioTok(m.tokens);
-  // #778: money spent with no token count known at all (an agent's turn that told only its cost: no input, output or total)
-  // is said in dollars, never "0 tokens"; a usage that knows its tokens keeps the token figure the setting asks for
-  const noTokens = !(tokens > 0) && !(Number(m.tokens?.total) > 0);
-  $('#usage-widget-text').textContent = costInTokens() && noTokens && m.costUsd > 0 ? fmtUsd(m.costUsd, m.costApprox) : fmtCostOf(tokens, m.costUsd, m.costApprox);
+  const today = u.totals?.today;
+  const period = today || m;
+  const tokens = ioTok(period.tokens) || Number(period.tokens?.total) || 0;
+  const amount = !tokens && period.costUsd > 0 ? fmtUsd(period.costUsd, period.costApprox) : fmtTokCost(tokens);
+  const label = today ? t('usage_widget.header_today', { amount }) : t('usage_widget.this_month') + ' · ' + amount;
+  const runs = !machine && today?.runs > 0 ? t(today.runs === 1 ? 'usage_widget.header_run' : 'usage_widget.header_runs', { count: today.runs }) : '';
+  const display = $('#usage-widget-text');
+  if (today) {
+    display.innerHTML = `<span class="muted">${t('usage_widget.day_label')}</span> <b>${esc(amount)}</b>${runs ? ` <span class="muted">·</span> ${esc(runs)}` : ''}`;
+  } else display.textContent = label;
+  if (!btn.querySelector('.ui-icon')) btn.insertAdjacentHTML('beforeend', window.Icons.icon('chevron-down'));
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
-  const params = { month: monthLabel(u.month), total: fmtNum(m.tokens?.total), costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst] };
-  btn.title = [machine ? t('usage_widget.machine_usage_in_month', params) : t('usage_widget.orchestrator_usage_in_month', params), m.costApprox ? t('run_list.cost_approx_tip') : ''].filter(Boolean).join('\n');
+  const usageTitle = t(machine ? 'usage_widget.machine_usage_in_month' : 'usage_widget.orchestrator_usage_in_month', {
+    month: monthLabel(u.month), total: I18n.formatTokens(ioTok(m.tokens) || Number(m.tokens?.total) || 0),
+    costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst],
+  });
+  btn.title = [usageTitle, today ? label : '', runs, period.costApprox ? t('run_list.cost_approx_tip') : ''].filter(Boolean).join(' · ');
   renderSpending(u.spending);
 }
 
@@ -166,7 +177,7 @@ const capShare = (p) => Math.max(p.limitUsd ? p.spentUsd / p.limitUsd : 0, p.lim
 function renderSpending(sp) {
   const el = $('#usage-widget-today');
   const p = hasCap(sp?.night) ? sp.night : sp?.day;
-  const show = !!p && (hasCap(p) || p.spentUsd > 0 || p.spentTokens > 0);
+  const show = !!p && hasCap(p) && capShare(p) >= 0.8;
   el.classList.toggle('hidden', !show);
   if (!show) return;
   const pct = capShare(p);
@@ -190,6 +201,7 @@ function toggleUsagePopover() {
 function openUsagePopover() {
   $('#usage-pop').classList.remove('hidden');
   $('#usage-widget').setAttribute('aria-expanded', 'true');
+  loadUsageReport();
   renderUsagePopover();
   loadUsage();
 }
@@ -213,16 +225,53 @@ function meterRaw(label, pct, detail, compact = false) {
   </div>`;
 }
 
+let usageReport = null;
+async function loadUsageReport() {
+  const scope = state.usageScope;
+  const to = window.TimeZone.dayKey(Date.now(), window.TimeZone.current());
+  const from = window.TimeZone.shiftDay(to, -29);
+  if (usageReport?.scope === scope && usageReport.to === to && Date.now() - usageReport.at < 60000) return;
+  const request = { scope, to, at: Date.now(), loading: true };
+  usageReport = request;
+  try {
+    const [today, period] = await Promise.all([api.getAnalytics({ scope, from: to, to }), api.getAnalytics({ scope, from, to })]);
+    request.days = period.byDay;
+    request.models = today.byModel.filter((m) => m.tokens > 0);
+  } catch {
+    request.at = 0;
+  }
+  request.loading = false;
+  if (request === usageReport && !$('#usage-pop').classList.contains('hidden')) renderUsagePopover();
+}
+
+function usageModelChart(report) {
+  if (!report?.days) return `<p class="muted small">${t(report?.loading ? 'usage_widget.loading' : 'usage_widget.usage_unavailable')}</p>`;
+  const total = report.models.reduce((sum, m) => sum + m.tokens, 0);
+  const largest = Math.max(1, ...report.days.map((d) => d.tokens));
+  const sum = report.days.reduce((n, d) => n + d.tokens, 0);
+  const colors = ['var(--accent)', 'var(--green)', 'var(--amber)', 'var(--muted)'];
+  const segments = report.models.map((m, i) => `<i style="background:${colors[i % 4]};flex:${m.tokens}"></i>`);
+  const models = report.models.map((m, i) => `<div class="up-line"><i style="background:${colors[i % 4]}"></i><span class="up-model" title="${esc(m.provider)}">${esc(m.model)}</span><span>${fmtTok(m.tokens)}</span><span class="muted">${Math.round(m.tokens * 100 / total)}%</span></div>`);
+  const bars = report.days.map((d) => `<i title="${esc(d.day)} · ${fmtTokCost(d.tokens)}" style="height:${Math.max(3, 100 * d.tokens / largest)}%;opacity:${d.tokens ? 1 : 0.2}"></i>`);
+  return `<b>${t('usage_widget.by_model')}</b>
+    ${total ? `<div class="up-dist">${segments.join('')}</div>${models.join('')}` : `<p class="muted small">${t('usage_widget.model_empty')}</p>`}
+    <div class="up-line up-period"><b>${t('usage_widget.report_month')}</b><span>${fmtTokCost(sum)}</span></div>
+    <div class="up-bars">${bars.join('')}</div>`;
+}
+
 function renderUsagePopover() {
   const u = state.usage;
-  $('#usage-pop-month').textContent = u ? monthLabel(u.month) : '';
+  const stamp = $('#usage-pop-month');
+  if (stamp.previousElementSibling) stamp.previousElementSibling.textContent = t('usage_widget.report_today');
+  stamp.textContent = '';
+  $('#usage-pop').setAttribute('aria-label', t('usage_widget.report_today'));
   const body = $('#usage-pop-body');
   body.classList.toggle('stale', usageStale());
   if (!u) {
     body.innerHTML = `<p class="muted small up-empty">${state.usageError ? t('usage_widget.usage_unavailable') : t('usage_widget.loading')}</p>`;
     return;
   }
-  body.innerHTML = (u.providers || []).map((p) => {
+  const providers = (u.providers || []).map((p) => {
     const m = p.month || {}, b = p.budget || {};
     const bar = p.usedPctUsd != null ? meterHtml(t('usage_widget.cost_budget'), p.usedPctUsd, fmtUsd(m.costUsd, m.costApprox), fmtUsd(b.monthlyUsd), true)
       : p.usedPctTokens != null ? meterHtml(t('usage_widget.token_budget'), p.usedPctTokens, fmtTok(m.tokens?.total), fmtTok(b.monthlyTokens), true)
@@ -238,6 +287,18 @@ function renderUsagePopover() {
       ${bar}
     </div>`;
   }).join('') || `<p class="muted small up-empty">${t('usage_widget.no_providers')}</p>`;
+  const day = u.totals?.today;
+  const expanded = body.querySelector('details')?.open;
+  const figure = (label, value) => `<div><span class="muted small">${t(label)}</span><strong>${esc(String(value))}</strong></div>`;
+  body.innerHTML = `<div class="up-report">
+    <div class="up-totals">
+      ${figure('usage_widget.tokens', day ? fmtTok(ioTok(day.tokens)) : '—')}
+      ${u.scope === 'machine' ? '' : figure('dashboard.runs_today', day?.runs ?? '—')}
+      ${figure('usage_widget.report_cost', day ? fmtUsd(day.costUsd, day.costApprox) : '—')}
+    </div>
+    ${usageModelChart(usageReport)}
+    <details ${expanded ? 'open' : ''}><summary>${t('usage_widget.provider_details')} · ${esc(monthLabel(u.month))}</summary>${providers}</details>
+  </div>`;
 }
 
 // Highest used % (0..100) across the plan's rate-limit windows, or null.

@@ -56,7 +56,7 @@ Feature: Gates the on-call Supervisor answers
     And I open the "General" settings tab
     And I choose "Português (Brasil)" as the "Interface" language
     And I reload the app
-    And I open "Início" in the sidebar
+    And I open "Vigília noturna" in the sidebar
     Then the morning summary lists the test gate answered by the Supervisor with "Parar a run"
     And the Supervisor's answer in the morning summary gives the reason "O mesmo teste falhou nas duas rodadas"
     And the open screen shows none of these English texts:

@@ -187,7 +187,9 @@ module.exports = (ctx) => [
     method: 'listRuns',
     params: ['...opts'],
     schema: {
-      params: args({ offset: NUMBER, limit: NUMBER, filter: ANY, showSim: FLAG, q: nullable(text(1000)), upTo: ANY, ids: listOf(RUN_ID) }),
+      params: args({ offset: NUMBER, limit: NUMBER, filter: ANY, showSim: FLAG, q: nullable(text(1000)), upTo: ANY, ids: listOf(RUN_ID),
+        homeDay: shape({ projectId: orNone(PROJECT_ID), today: text(10), zone: text(128) }, ['today', 'zone']),
+      }),
       result: OBJECT,
     },
     fn: (opts) => ctx.listAllRuns(opts || {}),
