@@ -472,7 +472,8 @@ steps:
       {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}{% if inputs.ci == 'none' or inputs.ci == 'release' %}   In the provisional description, say in the repository's language that it does not run CI on
-         pull or merge requests. The engine includes this fact in the final description.
+         pull or merge requests. In English, use "Not tested on CI: the repository's CI does not run on pull requests".
+         The engine includes this fact in the final description.
       {% endif %}3. Check its mergeability: a conflict with the base → conflict: true with what conflicts in
          `detail`. The project's CI does not run on pull requests: do not wait for checks.
       pr_number is the PR number (GitHub) or the MR iid (GitLab).
