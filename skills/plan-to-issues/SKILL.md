@@ -67,6 +67,28 @@ owner wants sequential development, each issue is its own stage, in this same or
 - **Every stage leaves the product working**: a stage that would leave a half-built feature
   visible hides it behind its setting or keeps the old path until the surface stage.
 
+## Later stages: a provisional technical part
+
+An issue whose files or components are created by an issue of an earlier stage cannot have a
+final technical part yet: the names, paths and functions it would cite do not exist. Write it
+anyway, but honestly:
+
+- **The product part is final**: it comes from the spec and does not change when the code does.
+- **The technical part is provisional**: what is known now (the area, the contracts it will use,
+  the risks), and a first line saying what it waits for:
+  `Technical part provisional: refine when #<n> lands (it creates <what>).`
+- **The label `refine-on-pull`** (created when missing), so the Backlog and the Roadmap show it.
+- Its `## Expected files` lists only what exists or is certain; the rest is named in the
+  provisional note, never invented.
+
+**When the issue is pulled** (its stage is about to start), the Product Owner refreshes it before
+the developer gets it: if it carries `refine-on-pull`, or if any issue it depends on merged after
+its "Refined against the code" line, the PO reads what those issues really delivered (their pull
+requests and the files they created), rewrites the technical part, the expected files, the tasks
+and the tests, updates the "Refined against the code" line and removes the label. If nothing
+changed under it, a cheap check (the expected files still exist, the base did not touch them) is
+enough. A decision only the owner can take becomes a question before the run.
+
 ## Write each issue
 
 Each unit becomes one issue in the `issue-writing` format:
@@ -82,7 +104,8 @@ Each unit becomes one issue in the `issue-writing` format:
   item becomes a test or a check), an "Unchanged" task, named tests, docs.
 - **`## Depends on` / `## Blocks`** from step 4; the **epic** of the item as the parent.
 - **Labels**: the kind, `complexity:n`, `impact:n`, the areas (create a missing label first).
-- Close with `Refined against the code on <date> (<base> <sha>)`.
+- Close with `Refined against the code on <date> (<base> <sha>)`: it is the issue's freshness
+  stamp, compared with the base and with its dependencies' merges when the issue is pulled.
 
 ## Ask before filing
 
@@ -94,7 +117,8 @@ issue as an assumption, and say so in the summary.
 
 ## Output
 
-1. **The stage plan**, one line per issue: stage · title · complexity · impact · depends on.
+1. **The stage plan**, one line per issue: stage · title · complexity · impact · depends on ·
+   provisional (yes/no).
 2. **The coverage table**: `R<n>` → issues; gaps in bold.
 3. **The questions** for the owner, if any.
 4. **The issues**, each body ready to file (the caller files them: the Documents screen through
@@ -105,7 +129,8 @@ Creating the issues twice must not create them twice: reuse the key the caller g
 
 ## Done when
 
-Every requirement is covered or reported as a gap; every issue is ≤ 3 or explains why not, sits in
+Every requirement is covered or reported as a gap; every issue whose technical part waits on an
+earlier stage is marked provisional with `refine-on-pull`; every issue is ≤ 3 or explains why not, sits in
 the earliest stage its dependencies allow, shares no files with another issue of its stage, has a
 product part, a technical part refined against the code, named tests, labels and links; the
 questions only the owner can answer were asked; and the stage plan reads base → behaviour →

@@ -114,6 +114,10 @@ Refined against the code on <date> (<base branch> <short sha>).
 Put the product part first and keep it free of file names: the person who decides reads it; the
 developer reads both.
 
+The "Refined against the code" line is the issue's freshness stamp. An issue that waits on files
+another issue will create keeps a provisional technical part and the `refine-on-pull` label (the
+`plan-to-issues` skill); it is refreshed against the code when it is pulled, not guessed now.
+
 ## Writing the tasks (the acceptance criteria)
 
 - Each task is **checkable by someone else**: a behaviour you can see, a command that passes,
