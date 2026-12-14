@@ -11192,6 +11192,8 @@
   "workflow_inputs.show_more_options": "Show more options",
   "workflow_inputs.use_project_values": "Use the project's values",
 
+  "workflow_names.write_doc": "write-doc",
+
   "workflow_texts.ai_development_hero_e2e_command_desc": "The project's Playwright E2E command; the orchestrator runs it with --grep on the issue's tag and @smoke.",
   "workflow_texts.ai_development_hero_remote_issue_desc": "URL of the issue this run implements (set by the Backlog screen). Nothing is closed on GitHub/GitLab until the pull request merges.",
   "workflow_texts.ai_development_hero_step_baseline_check": "Baseline check (scenarios)",

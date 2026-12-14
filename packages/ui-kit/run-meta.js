@@ -16,12 +16,16 @@ const issueRefs = (r) => issuesOfRun(r).map((i) => globalThis.RoadmapModel?.issu
 // The run's display title (#84): the owner's, else its issue or its task's first line, else the
 // workflow. r: a run list item ({ runId }) or a window run view ({ id }).
 const runMetaOf = (r) => state.runMeta.get(r?.runId || r?.id) || {};
-const runTitle = (r) => runMetaOf(r).title || r?.title || RunBadges.defaultTitle(r) || r?.workflow || 'workflow';
+// #806 a workflow's name as the person reads it: its `workflow_names.<id>` text (pt-BR "Escrita de documento" for
+// write-doc), else its id
+const workflowName = (id) => (id ? globalThis.I18n?.translated?.(`workflow_names.${String(id).replace(/-/g, '_')}`, String(id)) || String(id) : '');
+const runTitle = (r) => runMetaOf(r).title || r?.title || RunBadges.defaultTitle(r) || workflowName(r?.workflow) || 'workflow';
 const runPr = (r) => runMetaOf(r).pr || r?.pr || null;
 // "title · workflow · project" of a run, for toasts, dialogs and tooltips
 const runLabel = (r) => {
   const title = runTitle(r);
-  return [title, r?.workflow && r.workflow !== title ? r.workflow : null, r?.project].filter(Boolean).join(' · ');
+  const flow = workflowName(r?.workflow);
+  return [title, flow && flow !== title ? flow : null, r?.project].filter(Boolean).join(' · ');
 };
 // Records what the service says of runs (lists, runs:active, run:meta); a PR without its state
 // keeps the state already known for the same URL.

@@ -90,6 +90,11 @@ test('#806 no pt-BR string of the Documents screen or of the write-doc gates say
   assert.deepEqual([catalog('pt-BR')['docs.writer'], catalog('pt-BR')['docs.several_writers']], ['Escritor', 'Vários escritores']);
 });
 
+// #806 a toast names a write-doc run by its workflow name (run-meta.js runLabel): never "write-doc" in pt-BR
+test('#806 the pt-BR name of the write-doc workflow, the one toasts show, is not "write-doc"', () => {
+  assert.deepEqual([catalog('en')['workflow_names.write_doc'], catalog('pt-BR')['workflow_names.write_doc']], ['write-doc', 'Escrita de documento']);
+});
+
 // ---- no coloured stripe on one side ---------------------------------------------------------------------
 const DOCS_VIEW = path.join(ROOT, 'fronts', 'plan', 'views', 'docs');
 // "file: selector { border-left: … }" for each border-left / border-inline-start that draws something

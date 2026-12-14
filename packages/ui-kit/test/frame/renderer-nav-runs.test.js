@@ -41,6 +41,7 @@ function load() {
     extract('issuesOfRun', /const issuesOfRun = [^\n]+/),
     extract('issueRefs', /const issueRefs = [^\n]+/),
     extract('runMetaOf', /const runMetaOf = [^\n]+/),
+    extract('workflowName', /const workflowName = [^\n]+/),
     extract('runTitle', /const runTitle = [^\n]+/),
     extract('runPr', /const runPr = [^\n]+/),
     extract('runLabel', /const runLabel = \(r\) => \{[\s\S]*?\n\};/),
@@ -77,7 +78,7 @@ function load() {
   };
   sandbox.window = sandbox;
   vm.createContext(withI18n(sandbox));
-  vm.runInContext(`${body}\nthis.runTitle = runTitle; this.helpers = { navRunsList, navRunState, renderNavRuns, statusLabel };`, sandbox);
+  vm.runInContext(`${body}\nthis.runTitle = runTitle; this.helpers = { navRunsList, navRunState, renderNavRuns, statusLabel, runLabel };`, sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'run-queue.js'), 'utf8'), sandbox);
   return { ...sandbox.helpers, state, elements: { item, box, panel, list } };
 }
@@ -196,6 +197,21 @@ test('#444 renderNavRuns: a running run waiting in pr_monitor reads "waiting for
   state.runs.set('r1', runView(makeRun({ id: 'r1', status: 'running' })));
   renderNavRuns();
   assert.match(elements.box.innerHTML, /<small>iniciando</);
+});
+
+test('#806 runLabel: a write-doc run reads "Escrita de documento" in pt-BR, never the id; English and other workflows keep theirs', (t) => {
+  const { runLabel } = load();
+  const I18n = require('@craftorio/shared/i18n.js');
+  const before = I18n.getLanguage();
+  t.after(() => I18n.setLanguage(before));
+  const doc = makeRun({ workflow: 'write-doc', title: 'Carrinho salvo' });
+  const untitled = makeRun({ id: 'r2', workflow: 'write-doc' });
+  I18n.setLanguage('pt-BR');
+  assert.equal(runLabel(doc), 'Carrinho salvo · Escrita de documento · demo');
+  assert.doesNotMatch(runLabel(untitled), /write-doc/, runLabel(untitled));
+  assert.equal(runLabel(makeRun({ title: 'Login' })), 'Login · software-development.yaml · demo');
+  I18n.setLanguage('en');
+  assert.equal(runLabel(doc), 'Carrinho salvo · write-doc · demo');
 });
 
 test('renderNavRuns: zero runs leaves only the history and no count', () => {
