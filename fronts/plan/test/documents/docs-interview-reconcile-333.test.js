@@ -323,7 +323,7 @@ function readyCard(lang, answers) {
 
 test('#333 ready card in pt-BR, one answer and one open question: both counts singular', () => {
   const html = readyCard('pt-BR', ['a']);
-  assert.match(html, /1 resposta sua já está no texto e 1 pergunta sem resposta virou decisão em aberto, com a recomendação do writer\./);
+  assert.match(html, /1 resposta sua já está no texto e 1 pergunta sem resposta virou decisão em aberto, com a recomendação do Escritor\./);
   assert.doesNotMatch(html, /cada uma/);
 });
 

@@ -81,6 +81,15 @@ test('#566 the pt-BR docs.* strings have the one word per act: Deixar como está
   assert.deepEqual(words.filter((w) => !hasText('pt-BR', w)), []);
 });
 
+// #806 one word for the writer in pt-BR: "Escritor", on the Documents screen and in the write-doc gates
+test('#806 no pt-BR string of the Documents screen or of the write-doc gates says "writer" or "redator"', () => {
+  const keep = (key) => key.startsWith('docs.') || key.startsWith('engine.write_doc_') || key.startsWith('workflow_texts.write_doc_') || key === 'nav.docs.title';
+  const found = Object.entries(catalog('pt-BR')).filter(([key]) => keep(key))
+    .flatMap(([key, value]) => (typeof value === 'string' ? [value] : Object.values(value || {})).filter((s) => /writer|redator/i.test(String(s).replace(/\{[^{}]*\}/g, ' '))).map((s) => `${key}: ${s}`));
+  assert.deepEqual(found, []);
+  assert.deepEqual([catalog('pt-BR')['docs.writer'], catalog('pt-BR')['docs.several_writers']], ['Escritor', 'Vários escritores']);
+});
+
 // ---- no coloured stripe on one side ---------------------------------------------------------------------
 const DOCS_VIEW = path.join(ROOT, 'fronts', 'plan', 'views', 'docs');
 // "file: selector { border-left: … }" for each border-left / border-inline-start that draws something
