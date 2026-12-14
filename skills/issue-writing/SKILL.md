@@ -48,13 +48,22 @@ agent when it was skipped:
   the tests that assume today's behaviour (count them). Each real one becomes a task or an
   "Unchanged" line. Example: a blank line added to a document block can make a parser stop early
   and another one read an answered decision as open.
+- **Check protected behaviour.** For each shared contract that changes, search the entire test
+  tree for the symbol, selector and previous literal values. Check fixed lists, counts and
+  snapshots, including tests for other screens. Identify the exact assertion and compare the
+  required edit with what must stay unchanged before proposing tasks.
+- **Verify examples.** Check names, amounts and dates against the product or its fixtures.
+  Mark invented examples as illustrations.
 - **No contradiction.** The tasks agree with each other and with every decision recorded for this
   issue. When a decision changes, rewrite the tasks that said the opposite; never leave the old
-  task next to the new decision.
+  task next to the new decision. If the change conflicts with protected behaviour, documentation
+  or another open issue, stop before filing, even without a plan. Quote the conflicting text,
+  cite the evidence (file and line or issue link) and propose the smallest reconciliation.
+  Wait for the owner to resolve it. An unattended caller returns the conflict without filing.
 - **Size re-checked** after the reading (the `issue-triage` skill): raise `complexity:n` when the
   scope grew.
 - **Decisions that belong to a person are not guessed.** Interactive (a person is there): ask the
-  question with your recommendation before filing. Unattended: record your assumption and the
+  question with your recommendation before filing. Unattended, for compatible gaps only: record your assumption and the
   recommended default as a task ("Decide X; default Y because Z") and say so in the context.
 
 ## Title
@@ -120,6 +129,9 @@ another issue will create keeps a provisional technical part and the `refine-on-
 
 ## Writing the tasks (the acceptance criteria)
 
+Keep optional improvements outside the acceptance criteria. Record them separately as
+suggestions that do not block delivery.
+
 - Each task is **checkable by someone else**: a behaviour you can see, a command that passes,
   a value you can measure. "Improve performance" is not a task; "the `ci` step makes no model
   call while checks are pending" is.
@@ -176,7 +188,13 @@ form with proper controls and Save/Cancel).
 
 - Write in the issues language the Language line names (Settings › Language; the interface language when unset).
   An addition to an existing issue is in that language too; never rewrite existing text only to
-  translate it. `- [ ]`, `#n`, closing keywords (`Closes #n`) and label names never change.
+  translate it. Preserve requirement and decision IDs, values, product names, file paths, code
+  identifiers and labels. Keep `## Expected files`, `## Depends on`, `## Blocks`, `- [ ]`, `#n`, closing
+  keywords (`Closes #n`) and the freshness and provisional lines in the forms the engine reads.
+- For issues from a signed plan, summarize the effect of each applicable signed decision once in the
+  issues language and cite its document and decision ID or section. A compatible assumption needs
+  only its recommended answer and source in the issue. Keep the full question and alternatives in
+  the refinement summary.
 - Style: the `human-writing` skill (#432): concrete names, numbers, paths, ids; no filler.
 - `## Expected files` lists only the files the change is expected to modify or create, one
   repository-relative path per line in backticks, a file to create marked `(new)`; files read as
@@ -195,7 +213,8 @@ form with proper controls and Save/Cancel).
   without `complexity:n` is sized as 3 by every run.
 - No secrets, tokens, personal data or internal URLs that are not already in the repository.
 - Don't blame people or agents; describe what happened and why.
-- Unattended agents record assumptions instead of asking; say which ones in the context.
+- Unattended agents record compatible assumptions in context. A contradiction with a signed
+  requirement or constraint needs reconciliation before filing.
 
 ## Done when
 

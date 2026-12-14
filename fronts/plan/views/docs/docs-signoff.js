@@ -458,6 +458,20 @@
     return `<p role="status" data-testid="signoff-refinement-progress">${esc(text)}</p>`; // i18n-ignore
   }
 
+  function conflictHtml(progress) {
+    const conflicts = (progress.conflicts || []).map(({ document, reference, signedText, evidence, alternative, issues }) => `
+      <li><h3>${esc(t(`docs.stage_${document}`))} · ${esc(reference)}</h3><blockquote>${esc(signedText)}</blockquote>
+        <dl><dt>${esc(t('docs.signoff_conflict_evidence'))}</dt><dd>${esc(evidence)}</dd>
+          <dt>${esc(t('docs.signoff_conflict_alternative'))}</dt><dd>${esc(alternative)}</dd>
+          <dt>${esc(t('docs.signoff_conflict_issues'))}</dt><dd>${issues.map(esc).join(', ')}</dd></dl></li>`); // i18n-ignore
+    return `<section class="docs-plan-signoff text-prose" data-testid="signoff-conflict" aria-labelledby="docs-signoff-conflict-title">
+      <h2 id="docs-signoff-conflict-title" role="status">${esc(t('docs.signoff_conflict_title'))}</h2>
+      <p>${esc(t('docs.signoff_conflict_help'))}</p>
+      ${conflicts.length ? `<ul>${conflicts.join('')}</ul>` : ''}
+      ${progress.error ? `<p role="alert">${esc(progress.error)}</p>` : ''}
+      ${createButton('docs.signoff_recheck')}</section>`; // i18n-ignore
+  }
+
   function refinedSummary(result) {
     if (!result.stages?.length) return result.unrefined ? fallbackNotice() : '';
     const reference = (issue) => issue.url ? `<a href="${esc(issue.url)}" data-open-url="${esc(issue.url)}">${esc(issueRef(issue))}</a>` : esc(issueRef(issue)); // i18n-ignore
@@ -465,8 +479,9 @@
       <tr><th colspan="5" scope="rowgroup">${esc(name)}</th></tr>
       ${issues.map((issue) => `<tr><td>${reference(issue)} ${esc(issue.title)}</td><td>${esc(issue.complexity)}</td><td>${esc(issue.impact)}</td><td>${esc(issue.dependsOn.map((number) => `#${number}`).join(', ') || '—')}</td><td>${esc(t(issue.provisional ? 'docs.signoff_provisional_yes' : 'docs.signoff_provisional_no'))}</td></tr>`).join('')}`); // i18n-ignore
     const coverage = result.coverage?.length ? `<details data-testid="signoff-coverage"><summary>${esc(t('docs.signoff_coverage'))}</summary><ul>${result.coverage.map(({ requirement, issues }) => `<li>${esc(requirement)} · ${issues.length ? issues.map(reference).join(', ') : `<strong>${esc(t('docs.signoff_uncovered'))}</strong>`}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
-    const assumptions = result.assumptions?.length ? `<details data-testid="signoff-assumptions"><summary>${esc(t('docs.signoff_assumptions', { count: result.assumptions.length }))}</summary><ul>${result.assumptions.map(({ question, assumption, issues }) => `<li><strong>${esc(question)}</strong> ${esc(assumption)} · ${issues.map(reference).join(', ')}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
-    return `<div class="fit-box" data-testid="signoff-stage-plan"><table class="text-prose"><thead><tr>${['issue', 'complexity', 'impact', 'dependency', 'provisional'].map((key) => `<th scope="col">${esc(t(`docs.signoff_column_${key}`))}</th>`).join('')}</tr></thead>${stages.map((stage) => `<tbody>${stage}</tbody>`).join('')}</table>${coverage}${assumptions}</div>`; // i18n-ignore
+    const assumptions = result.assumptions?.length ? `<details data-testid="signoff-assumptions"><summary>${esc(t('docs.signoff_assumptions', { count: result.assumptions.length }))}</summary><ul>${result.assumptions.map(({ question, assumption, issues, alternatives, source }) => `<li><strong>${esc(question)}</strong> ${esc(assumption)}${source ? ` (${esc(source)})` : ''} · ${issues.map(reference).join(', ')}${alternatives?.length ? `<ul aria-label="${esc(t('docs.signoff_alternatives'))}">${alternatives.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
+    const suggestions = result.suggestions?.length ? `<details data-testid="signoff-suggestions"><summary>${esc(t('docs.signoff_suggestions'))}</summary><ul>${result.suggestions.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
+    return `<div class="fit-box" data-testid="signoff-stage-plan"><table class="text-prose"><thead><tr>${['issue', 'complexity', 'impact', 'dependency', 'provisional'].map((key) => `<th scope="col">${esc(t(`docs.signoff_column_${key}`))}</th>`).join('')}</tr></thead>${stages.map((stage) => `<tbody>${stage}</tbody>`).join('')}</table>${coverage}${assumptions}${suggestions}</div>`; // i18n-ignore
   }
 
   function doneHtml(record, busy, next = null) {
@@ -604,6 +619,7 @@
     function html(o) {
       const st = stateOf(o);
       if (st?.record?.result) return doneHtml(st.record, st.busy, roadmapStage(o));
+      if (st?.refinement?.state === 'conflict' && st.ready) return conflictHtml(st.refinement);
       if (st?.refinement && ['starting', 'refining', 'filing'].includes(st.refinement.state)) return refinementProgress(st.refinement);
       if (st && creatingNow(o)) { // #376 accepted, the issues on their way: never an empty area
         const made = st.making ? st.making.created : st.record?.filed?.length; // #746 created here, one call each
@@ -657,6 +673,7 @@
     }
 
     async function startRefinement(o, mine) {
+      const previous = mine.refinement;
       mine.refinement = { state: 'starting' };
       mine.failed = null;
       ctx.render();
@@ -664,7 +681,8 @@
         const progress = await api.refinePlanIssues(docs.projectId, o.item, mine.language, mine.epic);
         applyRefinement(mine, progress);
       } catch (error) {
-        applyRefinement(mine, { state: 'error', error: errMsg(error) });
+        const blocked = previous?.state === 'conflict' ? previous : { state: 'error' };
+        applyRefinement(mine, { ...blocked, error: errMsg(error) });
       }
     }
 
@@ -716,8 +734,10 @@
     };
     async function createIssues(o) {
       const st = stateOf(o);
+      if (!st || st.making || st.record?.result || ['starting', 'refining', 'filing'].includes(st.refinement?.state)) return;
+      if (st.refinement?.state === 'conflict') return api.refinePlanIssues && startRefinement(o, st);
       const v = current(o);
-      if (!st || st.making || st.record?.result || !v?.count || ['starting', 'refining', 'filing'].includes(st.refinement?.state)) return;
+      if (!v?.count) return;
       if (api.refinePlanIssues && st.refinement?.state !== 'fallback') return startRefinement(o, st);
       const all = issuesOf(o);
       const texts = all.map((x) => x.texts?.en || '');

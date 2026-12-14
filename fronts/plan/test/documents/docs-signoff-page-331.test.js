@@ -156,7 +156,8 @@ test('#839 page: Create issues shows progress and the filed stages, coverage, as
   const later = { number: 11, title: 'Show reports in a list', local: true, complexity: 3, impact: 4, dependsOn: [10], provisional: true };
   const result = { ...RESULT, created: [first, later], stages: [{ name: 'Base', issues: [first] }, { name: 'Surfaces', issues: [later] }],
     coverage: [{ requirement: 'R1', issues: [first, later] }, { requirement: 'R2', issues: [] }],
-    assumptions: [{ question: 'Which month?', assumption: 'Open the latest completed month.', issues: [later] }] };
+    assumptions: [{ question: 'Which month?', assumption: 'Open the latest completed month.', source: 'Spec R2', alternatives: ['Open the current month.'], issues: [later] }],
+    suggestions: ['Consider a denser layout later.'] };
   const record = { item: ITEM, runId: null, result };
   let progress = null;
   let starts = 0;
@@ -184,7 +185,8 @@ test('#839 page: Create issues shows progress and the filed stages, coverage, as
   const html = p.view.html(draft);
   assert.match(html, /signoff-stage-plan[\s\S]+Base[\s\S]+L-10[\s\S]+Surfaces[\s\S]+L-11/);
   assert.match(html, /Provisional[\s\S]+<td>No<\/td>[\s\S]+<td>Yes<\/td>/);
-  assert.match(html, /1 assumption[\s\S]+Open the latest completed month/);
+  assert.match(html, /1 assumption[\s\S]+Which month\?[\s\S]+Open the latest completed month\.[\s\S]+Spec R2[\s\S]+Open the current month/);
+  assert.match(html, /Optional follow-up suggestions[\s\S]+Consider a denser layout later/);
   assert.match(html, /Requirement coverage[\s\S]+R2[\s\S]+Uncovered/);
   assert.equal(p.view.click(clickOn('put-on-roadmap')), true);
   await flush();
@@ -214,4 +216,50 @@ test('#839 page: a failing refinement offers mechanical issues with a notice and
   await p.view.createIssues(draft);
   assert.deepEqual(calls.map(({ key, parent }) => [key, parent]), [[`${ITEM}/epic`, null], [`${ITEM}/1`, 1], [`${ITEM}/2`, 1]]);
   assert.match(p.view.html(draft), /2 issues created[\s\S]+signoff-unrefined/);
+});
+
+test('#848 page: the saved conflict shows evidence and rechecks without offering unrefined creation', async () => {
+  const draft = { ...accepted, data: { status: 'accepted', source: { markdown: PLAN } } };
+  const conflict = { state: 'conflict', conflicts: [{
+    document: 'plan', reference: 'R11', signedText: 'Keep the existing tests intact.',
+    evidence: 'tests/goals-view.test.js:55 expects exactly three routes.',
+    alternative: 'Update the route count and preserve the existing route assertions.',
+    issues: ['Open the monthly report'],
+  }] };
+  let attempts = 0;
+  let mechanical = 0;
+  const p = page({
+    getBacklog: async () => ({ epics: [] }), getRoadmap: async () => ({ stages: [] }), planSignoff: async () => null,
+    planIssueProgress: async () => conflict,
+    refinePlanIssues: async (project, item) => {
+      assert.equal(project, PROJECT);
+      assert.equal(item, ITEM);
+      attempts += 1;
+      if (attempts === 1) throw new Error('Could not recheck.');
+      return { state: 'refining' };
+    },
+    createBacklogIssue: async () => { mechanical += 1; },
+  });
+  p.view.html(draft);
+  await flush();
+  const panel = p.view.html(draft);
+  assert.match(panel, /data-testid="signoff-conflict"/);
+  assert.match(panel, /Plan · R11/);
+  assert.match(panel, /Keep the existing tests intact/);
+  assert.ok(panel.includes(conflict.conflicts[0].evidence));
+  assert.ok(panel.includes(conflict.conflicts[0].alternative));
+  assert.match(panel, /Open the monthly report/);
+  assert.match(panel, /Recheck plan/);
+  assert.doesNotMatch(panel, /Create unrefined issues|signoff-preview/);
+  await p.view.createIssues(draft);
+  const failed = p.view.html(draft);
+  assert.match(failed, /Could not recheck/);
+  assert.match(failed, /Recheck plan/);
+  assert.doesNotMatch(failed, /Create unrefined issues/);
+  await p.view.createIssues(draft);
+  assert.match(p.view.html(draft), /Refining the plan/);
+  await p.drain(1);
+  assert.match(p.view.html(draft), /Recheck plan/);
+  assert.equal(attempts, 2);
+  assert.equal(mechanical, 0);
 });

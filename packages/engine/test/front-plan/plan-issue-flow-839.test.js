@@ -40,8 +40,18 @@ function stagedDraft() {
       { phase: 'base', name: 'Report foundation', issues: [baseIssue('reports-contract', 'Plan: Define the reports API', 'src/app.js', 'R1'), baseIssue('reports-settings', 'Set a retention policy', 'src/settings.js', 'R1')] },
       { phase: 'surfaces', name: 'Reports surface', issues: [screen] },
     ],
-    questions: [{ question: 'Which month opens first?', recommendation: 'Open the latest complete month.', alternatives: ['Open the current month with partial results.'], issues: ['reports-screen'] }],
+    questions: [{ question: 'Which month opens first?', recommendation: 'Open the latest complete month.', alternatives: ['Open the current month with partial results.'], issues: ['reports-screen'], source: 'Spec R2' }],
+    suggestions: ['Consider a denser layout in a later iteration.'],
   };
+}
+
+function conflictedDraft() {
+  return { stages: [], questions: [], conflicts: [{
+    document: 'plan', reference: 'R11', signed_text: 'Keep the existing tests intact.',
+    evidence: 'tests/goals-view.test.js:55 expects exactly three routes.',
+    alternative: 'Update the route count and preserve the assertions for the existing routes.',
+    issues: ['Open the monthly report'],
+  }] };
 }
 
 function setup(t, { answer = stagedDraft(), failAgent = false, parallel = 2, status = 'accepted' } = {}) {
@@ -84,11 +94,11 @@ function setup(t, { answer = stagedDraft(), failAgent = false, parallel = 2, sta
       if (failAgent) throw new Error('The configured model is unavailable.');
       // The simulated workflow validates the same schema as a model turn. Remove the intentionally
       // unsafe file marker before the turn: the domain validator is tested separately below.
-      const structured = structuredClone(answer);
-      for (const stage of structured.stages) for (const issue of stage.issues) {
+      const structured = structuredClone(typeof answer === 'function' ? answer(JSON.parse(inputs.plan_issue_context)) : answer);
+      for (const stage of structured?.stages || []) for (const issue of stage.issues) {
         issue.expected_files = issue.expected_files.filter((entry) => entry.certainty !== 'uncertain');
       }
-      const run = new WorkflowRun({ file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], projectId, mockSequences: { answers: { plan_to_issues: [structured] } } });
+      const run = new WorkflowRun({ file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], projectId, mockSequences: structured ? { answers: { plan_to_issues: [structured] } } : {} });
       active.set(run.runId, run);
       run.on('event', (event) => {
         trace.push(event);
@@ -105,13 +115,13 @@ function setup(t, { answer = stagedDraft(), failAgent = false, parallel = 2, sta
   const progress = () => call('docs:plan-issue-progress');
   const local = () => readLocalIssues(ws.backlog, PROJECT) || [];
   const roadmap = () => readRoadmap(ws.backlog, PROJECT);
-  return { start, progress, local, call, roadmap, starts, trace, ws, folder };
+  return { start, progress, local, call, roadmap, starts, trace, ws, folder, itemDir };
 }
 
 async function afterFiling(service) {
   for (let remaining = 200; remaining > 0; remaining -= 1) {
     const state = service.progress();
-    if (['done', 'fallback', 'error'].includes(state?.state)) return state;
+    if (['done', 'fallback', 'conflict', 'error'].includes(state?.state)) return state;
     await delay(15);
   }
   assert.fail(`Issue creation did not settle: ${JSON.stringify(service.progress())}`);
@@ -142,11 +152,15 @@ test('#839 mock workflow files staged issues with traceable coverage, assumption
   assert.match(screen.body, new RegExp(`^Technical part provisional: refine when #${contract.number} lands \\(it creates the reports API\\)\\.`));
   assert.match(screen.body, new RegExp(`## Depends on\\s+- #${contract.number}`));
   assert.match(contract.body, new RegExp(`## Blocks\\s+- #${screen.number}`));
-  assert.match(screen.body, /## Assumptions[\s\S]+Which month opens first\?[\s\S]+Open the latest complete month/);
+  assert.match(screen.body, /## Assumptions[\s\S]+Open the latest complete month\. \(Spec R2\)/);
+  assert.doesNotMatch(screen.body, /Which month opens first|partial results|denser layout/);
   assert.ok(!screen.body.includes('guessed-adapter.js'));
   const sha = gitOut(service.folder, ['rev-parse', 'HEAD']);
   for (const issue of [epic, contract, settings, screen]) assert.match(issue.body, new RegExp(`Refined against the code on \\d{4}-\\d{2}-\\d{2} \\(main ${sha}\\)$`));
   assert.equal(result.assumptions[0].issues[0].number, screen.number);
+  assert.equal(result.assumptions[0].question, 'Which month opens first?');
+  assert.deepEqual(result.assumptions[0].alternatives, ['Open the current month with partial results.']);
+  assert.deepEqual(result.suggestions, ['Consider a denser layout in a later iteration.']);
   assert.deepEqual(result.coverage.map(({ requirement, issues }) => [requirement, issues.map((issue) => issue.number)]), [['R1', [contract.number, settings.number]], ['R2', [screen.number]], ['R3', []]]);
   assert.equal(service.start().state, 'done');
   assert.equal(service.local().length, 4);
@@ -213,6 +227,111 @@ test('#839 a failed agent offers the mechanical fallback without creating an epi
   const recorded = await service.call('docs:signoff-created', { created: [{ number: 2, title: 'Mechanical step' }], epic: { number: 1, title: 'Plan' } });
   assert.equal(recorded.result.unrefined, true);
   assert.equal(service.start().state, 'done');
+});
+
+test('#848 holds creation before the epic and rechecks the signed documents before proceeding', async (t) => {
+  const revised = 'Exception for the route count: preserve the current route assertions and add the new route.';
+  let retry = null;
+  const service = setup(t, { answer: ({ plan, previous_conflicts }) => {
+    assert.match(plan, /Keep the existing tests intact/);
+    if (!retry) return conflictedDraft();
+    assert.equal(previous_conflicts[0].id, 1);
+    assert.equal(previous_conflicts[0].evidence, conflictedDraft().conflicts[0].evidence);
+    return retry();
+  } });
+  const planPath = path.join(service.itemDir, 'plan.md');
+  fs.appendFileSync(planPath, '\nR11. Keep the existing tests intact.\n');
+  const documentPaths = ['intent', 'spec', 'plan'].map((doc) => path.join(service.itemDir, doc + '.md'));
+  const savedDocuments = documentPaths.map((file) => fs.readFileSync(file));
+
+  assert.equal(service.start().state, 'starting');
+  const blocked = await afterFiling(service);
+  assert.deepEqual(blocked, { state: 'conflict', count: 0, total: 0, error: null, conflicts: [{
+    document: 'plan', reference: 'R11', signedText: 'Keep the existing tests intact.',
+    evidence: 'tests/goals-view.test.js:55 expects exactly three routes.',
+    alternative: 'Update the route count and preserve the assertions for the existing routes.',
+    issues: ['Open the monthly report'],
+  }] });
+  assert.deepEqual(service.local(), []);
+  await assert.rejects(service.call('docs:signoff-created', { created: [{ number: 2, title: 'Mechanical step' }] }), /Reconcile conflicts/);
+  assert.equal(service.progress().state, 'conflict');
+
+  const reconcile = (excerpt) => ({ ...stagedDraft(), reconciliations: [{
+    conflict_id: 1, source: 'plan', reference: 'R11', excerpt, reason: 'The signed exception now permits the additional route.',
+  }] });
+  retry = stagedDraft;
+  assert.equal(service.start().state, 'starting');
+  assert.match((await afterFiling(service)).error, /new evidence/);
+  retry = () => reconcile('Keep the existing tests intact.');
+  assert.equal(service.start().state, 'starting');
+  assert.equal((await afterFiling(service)).state, 'conflict');
+  retry = () => { throw new Error('The configured model is unavailable.'); };
+  assert.equal(service.start().state, 'starting');
+  assert.deepEqual(await afterFiling(service), { ...blocked, error: 'The configured model is unavailable.' });
+  assert.deepEqual(service.local(), []);
+  assert.deepEqual(documentPaths.map((file) => fs.readFileSync(file)), savedDocuments);
+
+  fs.appendFileSync(planPath, '\n' + revised + '\n');
+  retry = () => reconcile('A fabricated exception.');
+  assert.equal(service.start().state, 'starting');
+  assert.equal((await afterFiling(service)).state, 'conflict');
+  assert.deepEqual(service.local(), []);
+  retry = () => reconcile(revised);
+  assert.equal(service.start().state, 'starting');
+  const settled = await afterFiling(service);
+  assert.equal(settled.state, 'done', settled.error);
+  assert.equal(service.starts.length, 6);
+  assert.match(JSON.parse(service.starts[5].inputs.plan_issue_context).plan, /Exception for the route count/);
+  assert.equal(service.local().length, 4);
+  assert.equal(service.start().state, 'done');
+  assert.equal(service.local().length, 4);
+});
+
+test('#848 an incomplete reported conflict blocks the fallback even when the issue draft is valid', async (t) => {
+  const answer = { ...stagedDraft(), conflicts: conflictedDraft().conflicts };
+  delete answer.conflicts[0].evidence;
+  const service = setup(t, { answer });
+  service.start();
+  const blocked = await afterFiling(service);
+  assert.equal(blocked.state, 'conflict');
+  assert.match(blocked.error, /conflict without complete evidence/);
+  assert.deepEqual(service.local(), []);
+});
+
+test('#848 rechecking accepts newly committed code that resolves a conflict', async (t) => {
+  const revised = "assert.ok(routes.includes('goals'));";
+  const service = setup(t, { answer: ({ previous_conflicts }) => previous_conflicts ? {
+    ...stagedDraft(), reconciliations: [{
+      conflict_id: 1, source: 'code', reference: 'tests/goals-view.test.js', excerpt: revised,
+      reason: 'The updated test verifies the existing route without limiting the route count.',
+    }],
+  } : conflictedDraft() });
+  const dir = path.join(service.folder, 'tests');
+  const file = path.join(dir, 'goals-view.test.js');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, 'assert.equal(routes.length, 3);\n');
+  assert.notEqual(gitOut(service.folder, ['add', 'tests/goals-view.test.js']), null);
+  assert.notEqual(gitOut(service.folder, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Test the route count']), null);
+  service.start();
+  assert.equal((await afterFiling(service)).state, 'conflict');
+  fs.writeFileSync(file, revised + '\n');
+  service.start();
+  assert.equal((await afterFiling(service)).state, 'conflict');
+  assert.deepEqual(service.local(), []);
+  assert.notEqual(gitOut(service.folder, ['add', 'tests/goals-view.test.js']), null);
+  assert.notEqual(gitOut(service.folder, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Allow another route']), null);
+  service.start();
+  const settled = await afterFiling(service);
+  assert.equal(settled.state, 'done', settled.error);
+  assert.equal(service.local().length, 4);
+});
+
+test('#848 default simulation does not fabricate a signed-plan conflict', async (t) => {
+  const service = setup(t, { answer: null });
+  service.start();
+  const result = await afterFiling(service);
+  assert.equal(result.state, 'fallback');
+  assert.deepEqual(service.local(), []);
 });
 
 test('#839 an unsigned plan never starts refinement', (t) => {

@@ -19,12 +19,16 @@ spec.
 - Keep the intent short enough to approve in one pass. Record product choices and constraints the
   owner needs to settle. Leave file layout, test commands, CI and release mechanics for the spec
   or plan unless the owner set one as a constraint.
-- Check example names, values and dates against the product, fixture or owner-provided source.
-  Label an invented example as illustrative. Identify assumptions and keep verified examples and
-  their translations consistent.
+- Verify the exact names, values and dates in examples against the product, its sample data or the
+  source the owner provided. Mark an invented example as an illustration. Attribute the owner's
+  examples and constraints to the owner, and mark what you inferred as an assumption or open question.
+  Keep verified examples and their translations consistent.
 - You run unattended: every open question gets a `**Recommended:**` line with your answer.
 - A document with a translation: keep the headings and the **D1.** labels in the same order in the
-  source and in the translation (the editor aligns them).
+  source and in the translation (the editor aligns them). Check both copies against the same
+  evidence. Preserve names displayed by the product and the values they refer to in both copies.
+- Read an accepted intent as evidence. Apply these checks when drafting or when the owner asks to
+  revise it. Signing off or refining issues makes no changes to signed documents.
 
 ## Required structure
 

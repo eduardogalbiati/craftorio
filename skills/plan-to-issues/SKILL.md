@@ -21,6 +21,13 @@ reading; an issue fixed in a run costs a review round, a CI round or a gate.
 - **The code on the current base**, for every file the plan names and every file its steps
   imply (the `issue-writing` skill, "Refine against the code"): the plan was written before the
   code was read this closely, and the base may have moved since it was signed.
+- **Check what must stay unchanged before you split the work.** For each shared contract that
+  changes, search the whole test tree for consumers by symbol, selector and old literal values.
+  Read the matching assertions, including those in other features. A test deriving its expected
+  values from the implementation can pass while a fixed list, count, snapshot or exact comparison
+  elsewhere fails. Check the proposed result against each fixed expectation. If changing a protected
+  test or file is the only way to satisfy another requirement, report a conflict before filing.
+  Cite the specific assertion, both constraints and the smallest possible reconciliation.
 - **The open issues and the runs in flight** that touch the same files (the `issue-triage`
   skill, sections 5 and 6), so the new issues do not collide with work already going.
 - **The project's settings**: how many runs may go in parallel, whether the owner wants the
@@ -81,22 +88,23 @@ anyway, but honestly:
 - Its `## Expected files` lists only what exists or is certain; the rest is named in the
   provisional note, never invented.
 
-**When the issue is pulled** (its stage is about to start), the Product Owner refreshes it before
-the developer gets it: if it carries `refine-on-pull`, or if any issue it depends on merged after
-its "Refined against the code" line, the PO reads what those issues really delivered (their pull
-requests and the files they created), rewrites the technical part, the expected files, the tasks
-and the tests, updates the "Refined against the code" line and removes the label. If nothing
-changed under it, a cheap check (the expected files still exist, the base did not touch them) is
-enough. A decision only the owner can take becomes a question before the run.
+**When reviewing a pulled issue**, use the label and refinement stamp to identify what needs
+checking. Read the code and pull requests from dependencies that have landed, confirm the
+technical part, expected files, tasks and tests, and take any remaining decision to the owner.
+Automatic revalidation on pull is tracked in [#841](https://github.com/eduardogalbiati/craftorio/issues/841).
 
 ## Write each issue
 
-Each unit becomes one issue in the `issue-writing` format:
+Each unit becomes one issue in the `issue-writing` format. Use the issues language supplied by the
+caller for the title, prose, stage names and summary. Preserve requirement and decision IDs, values,
+displayed product names, file paths and code identifiers. Keep technical markers in the forms the
+engine reads.
 
 - **Title**: the outcome of the unit, in the issues language, without the document's prefix
   ("Plan:", "Intent:") and without repeating the item's name twice.
 - **Product part**: who is affected and what they will see, from the intent and the spec; the
-  requirements it serves quoted as `R<n>`; the owner's decisions from the documents, verbatim.
+  requirements it serves as `R<n>` and one concise statement of each applicable signed decision's
+  effect, with the source document and decision ID or section.
 - **Technical part**: the cause or the place, confirmed in the code; the design choices from the
   spec that apply; the plan's risk for this unit and what must not change.
 - **`## Expected files`**: full paths, checked on the current base, `(new)` for files to create.
@@ -109,21 +117,32 @@ Each unit becomes one issue in the `issue-writing` format:
 
 ## Ask before filing
 
-Some answers belong to the owner: a product name, a default that changes what users get, a trade
-between two requirements, a unit too big to split cleanly. List them **once, before anything is
-filed**, each with your recommendation and the consequence of each answer ("Recomendado: …").
-Interactive: wait for the answers. Unattended: file with your recommended default recorded in the
-issue as an assumption, and say so in the summary.
+A compatible gap is a detail the signed documents leave open. In an unattended run, use the
+recommended answer, record its effect and source in the affected issue, and keep the full question
+and alternatives in the summary. In an interactive run, ask for the answer when the owner needs to
+make that choice.
+
+A contradiction is a requirement or constraint that the code or another signed statement makes
+impossible to satisfy as written. Report it separately, with the signed document and requirement
+or section, an exact excerpt, evidence with a file and line or symbol, a specific alternative and
+the affected issue titles. For example, the signed plan may require a new export column while
+also committing to keep the fixed export schema. Wait for reconciliation
+before filing any issue. Read the documents as signed. On recheck, retain each prior conflict
+until you can cite the changed signed passage or changed code, give its exact excerpt and explain
+how that evidence resolves the named conflict. An optional visual improvement that the
+signed outcome does not require can be reported as a follow-up suggestion outside the issues and
+their acceptance criteria.
 
 ## Output
 
 1. **The stage plan**, one line per issue: stage · title · complexity · impact · depends on ·
    provisional (yes/no).
 2. **The coverage table**: `R<n>` → issues; gaps in bold.
-3. **The questions** for the owner, if any.
-4. **The issues**, each body ready to file (the caller files them: the Documents screen through
-   `backlog:create-issue` with its parent and key, the Product Owner through its own path), in the
-   stage order, so a dependency always points to an issue filed earlier.
+3. **The compatible assumptions**, with full questions, recommendations, sources and alternatives.
+4. **The conflicts**, if any. A blocked result needs no filing draft. Keep optional follow-up
+   suggestions separate from conflicts and acceptance criteria.
+5. **The issues**, each body ready to file when there are no conflicts. The caller files them under
+   their parent with stable keys, in stage order, so a dependency points to an issue filed earlier.
 
 Creating the issues twice must not create them twice: reuse the key the caller gives each unit.
 
@@ -133,5 +152,5 @@ Every requirement is covered or reported as a gap; every issue whose technical p
 earlier stage is marked provisional with `refine-on-pull`; every issue is ≤ 3 or explains why not, sits in
 the earliest stage its dependencies allow, shares no files with another issue of its stage, has a
 product part, a technical part refined against the code, named tests, labels and links; the
-questions only the owner can answer were asked; and the stage plan reads base → behaviour →
+compatible assumptions are recorded and contradictions are reported before filing. The stage plan reads base → behaviour →
 surfaces → integration → cleanup.

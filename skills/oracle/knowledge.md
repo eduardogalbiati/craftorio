@@ -79,7 +79,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:fe00c5a32e82 -->
+<!-- skill: issue-writing sha256:8054a103288c -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -93,8 +93,16 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
 - Refine against the code before writing the technical part: every expected file exists or is
   `(new)`; the real cause found by following the call; the files the tasks need (settings screen,
   translations, docs); side effects searched (callers, parsers, tests that assume today's
-  behaviour); no task contradicting a recorded decision; size re-checked; owner-only decisions
-  asked (unattended: an assumption with a recommended default, said in the context).
+  behaviour); size re-checked. Search all tests for affected symbols, selectors and old values.
+  Compare exact assertions, including counts and snapshots, with the protected behaviour. Verify
+  examples against the product or fixtures, or mark them as illustrations.
+- If a proposed task conflicts with protected behaviour, a signed decision, documentation or an
+  open issue, stop before filing. Quote the conflicting text, cite the evidence and propose the
+  smallest reconciliation. Wait for the owner, or return the conflict if unattended. Record
+  assumptions with recommended defaults only for compatible gaps.
+- For signed plans, summarize the effect of each applicable signed decision, citing the document
+  and decision ID or section. Preserve identifiers, values and engine-read sections across
+  languages. Keep optional suggestions outside the acceptance criteria.
 - Body: a product part first (who is affected, what they see today and after, why it matters, no
   file names), the evidence, the decisions verbatim (`**Decision (who, date): …**`), a technical
   part (the cause confirmed, side effects, what must not change), `## Expected files` (full paths,

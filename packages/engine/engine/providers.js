@@ -670,6 +670,7 @@ function mockScenarios(h, statuses = []) {
 // asks for one, the ui_reviewer's dismissed deterministic findings (#387) always; #203: the review's
 // security_findings (a generated one would be a critical blocker and send every simulation back)
 const EMPTY_UNLESS_ASKED = ['preexisting_failures', 'security_findings', 'ui_findings'];
+const signedPlanList = (key, step) => step === 'plan_to_issues' && ['conflicts', 'suggestions', 'reconciliations'].includes(key);
 const mockEmptyList = (key, h) => key === 'dismissed' || (EMPTY_UNLESS_ASKED.includes(key) && !h.sequences?.[key]);
 // The developer's screens to capture (#144): one valid entry of the screenshot command; #57:
 // sequences.screenshots: [[...screens of visit 1], ...] (the last repeating, [] no screen listed)
@@ -738,7 +739,7 @@ function mockValue(s, key, h) {
     // sequences.left_out_not_mine: true: the developer also declares the issue's Tests and Measure tasks (#173)
     // sequences.ui_findings: true: the ui_reviewer (code_review, #151) returns a (blocking) UI finding
     case 'array': {
-      if (mockEmptyList(key, h)) return [];
+      if (mockEmptyList(key, h) || signedPlanList(key, h.stepId)) return [];
       // sequences.files_changed: [[...files of visit 1], ...] (#340: the languages a run changed)
       const files = key === 'files_changed' && h.sequences?.files_changed;
       if (Array.isArray(files) && files.length) return [...files[Math.min(h.visit - 1, files.length - 1)]];
