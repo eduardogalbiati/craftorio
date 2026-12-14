@@ -42,8 +42,15 @@ What must not change or break, budgets, deadlines, dependencies.
 
 ## Open questions
 **D1. <question>**
+
 **Recommended:** <answer and why>.
+
+- Alternatives: <option>; <option>
 ```
+
+A decision is three paragraphs (a blank line between the question, the recommendation and the
+alternatives), so the reader shows them apart. Its labels are in the document's language: in a
+Portuguese document (or translation) `**Recomendado:**` and `- Alternativas:`.
 
 ## Scoring rubric (0–10 each)
 

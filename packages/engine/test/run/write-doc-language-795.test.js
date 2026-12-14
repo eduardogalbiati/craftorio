@@ -84,3 +84,46 @@ for (const ui of ['en', 'pt-BR']) {
     });
   }
 }
+
+// #806 the decision labels in each file's language, and a decision as three paragraphs: the writer's system prompt and
+// the draft step's prompt (interview branch) of workflows/write-doc.yaml, rendered as the engine renders them
+const yaml = require('js-yaml');
+const { render } = require('../../engine/run/templates');
+
+function drafted(t, { manifest, translation }) {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'write-doc-806-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  fs.mkdirSync(path.join(project, '.craftorio'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.craftorio', 'project.yaml'), manifest);
+  const wf = yaml.load(fs.readFileSync(FILE, 'utf8'));
+  const scope = {
+    inputs: { project_path: project, item: '2026-12-13-carrinho', document: 'intent', docs_translation: translation || '' },
+    worktree_dir: project,
+    steps: { compete: { output: { succeeded: [] } }, scope: { output: { summary: 'Carrinho salvo' } }, evidence: {}, interview_answers: { output: { feedback: 'D1 pulada.' } } },
+  };
+  return { system: render(wf.agents.writer.system_prompt, scope), draft: render(wf.steps.find((s) => s.id === 'draft').prompt, scope) };
+}
+
+test('#806 a pt-BR project: the writer is told **Recomendado:**, "- Alternativas:" and the blank lines, never the English labels', (t) => {
+  const { system, draft } = drafted(t, { manifest: MANIFEST });
+  for (const [name, text] of [['system prompt', system], ['draft prompt', draft]]) {
+    assert.match(text, /\*\*Recomendado:\*\*/, name);
+    assert.match(text, /- Alternativas:/, name);
+    assert.match(text, /blank line/, name);
+  }
+  assert.doesNotMatch(draft, /`- Alternatives: <option>|`\*\*Recommended:\*\* <your/, draft);
+});
+
+test('#806 an English project with a pt-BR translation: English labels for source_text, Portuguese ones for translation_text', (t) => {
+  const { system, draft } = drafted(t, { manifest: 'version: 1\nlanguage: en\n', translation: 'pt-BR' });
+  assert.match(system, /\*\*Recommended:\*\* line \(in the translation the decision labels in Português \(Brasil\): \*\*Recomendado:\*\*, - Alternativas:/, system);
+  assert.match(draft, /`- Alternatives: <option>; <option>` \(the other options, separated by `; `\) in `source_text`/, draft);
+  assert.match(draft, /in `translation_text` the same decisions with `\*\*Recomendado:\*\*` and `- Alternativas: <opção>; <opção>`/, draft);
+  assert.match(draft, /blank line/, draft);
+});
+
+test('#806 an English project with no translation keeps **Recommended:** and "- Alternatives:" only', (t) => {
+  const { system, draft } = drafted(t, { manifest: 'version: 1\nlanguage: en\n' });
+  assert.doesNotMatch(`${system}\n${draft}`, /Recomendado|Alternativas/);
+  assert.match(draft, /`\*\*Recommended:\*\* <your recommended option>`, then one line `- Alternatives: <option>; <option>`/, draft);
+});

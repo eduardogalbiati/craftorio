@@ -43,7 +43,9 @@ What can go wrong (migrations, size caps, security, a contract other code reads)
 mitigation.
 
 **D1. <an open decision>**
+
 **Recommended:** <answer and why>.
+
 - Alternatives: <option>; <option>
 
 ## Proof
@@ -57,8 +59,9 @@ simulated run.
 ```
 
 **Open decisions** (#808) live at the end of `## Risks`, one `**D<n>.**` label each with its
-`**Recommended:**` line (its label in the document's language) and its alternatives: an unknown
-is a risk until someone decides it. Never add an Open questions section to a plan, in any
+`**Recommended:**` line and its alternatives, three paragraphs with a blank line between them, the
+labels in the document's language (in a Portuguese document or translation `**Recomendado:**` and
+`- Alternativas:`): an unknown is a risk until someone decides it. Never add an Open questions section to a plan, in any
 language; the reviewer never asks to move a decision out of Risks.
 
 The plan always ends with `## Progress`: one row per step of the order of work, in the same order,
