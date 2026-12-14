@@ -251,6 +251,9 @@
     // #799: "You've hit your weekly limit"; "You've hit your 5-hour limit · resets 5:40pm (America/Sao_Paulo)"
     quotaPattern: /\blimit reached\b|you['’]ve hit your (?:[\w-]+ )?limit/i,
     usageLimitMessage: 'Claude AI usage limit reached|1760227200',
+    // #785: an answer cut by the output limit (CLAUDE_CODE_MAX_OUTPUT_TOKENS): "API Error: Claude's response
+    // exceeded the 8192 output token maximum"; the engine retries it once asking for a shorter answer
+    outputLimitPattern: /response exceeded the \d+ output token maximum/i,
     // #312: when the limit resets (epoch ms), read from its message, or null: "…|<epoch s>", or
     // "resets 3pm" (the next 15:00, local)
     quotaReset: (message, now = Date.now()) => {

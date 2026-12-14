@@ -826,9 +826,17 @@ function renderRunBanner() {
   // The failure banner shows the failed step and the resume action.
   const at = selectedView().trail?.steps?.at(-1)?.step || '';
   const resume = canResume(r);
-  const key = `${r.id}:${issueRefs(r)}:${r.error || ''}:${at}:${resume}`;
+  const quiet = !!r.automaticRetrospective;
+  const key = `${r.id}:${issueRefs(r)}:${r.error || ''}:${at}:${resume}:${quiet}`;
   if (box.dataset.key === key) return;
   box.dataset.key = key;
+  box.classList.toggle('fail-banner-quiet', quiet);
+  // #785: an automatic retrospective that did not finish is a small note, not a factory failure: nothing to resume
+  if (quiet) {
+    box.innerHTML = `<span class="fail-banner-icon">${window.Icons.icon('info')}</span>
+      <div class="fail-banner-text" role="status"><span data-testid="run-quiet-note">${esc(t('run.automatic_retrospective_failed', { run: r.inputs?.run_id || '' }))}</span>${r.error ? `<span class="mono small muted" title="${esc(r.error)}">${esc(r.error)}</span>` : ''}</div>`;
+    return;
+  }
   const where = at ? t('run.stopped_at_step', { step: agentLabel(at, window.runStepNames?.(r) ?? r.stepNames) }) : `${t('run.the_workflow_failed')} ${runLabel(r)}`;
   box.innerHTML = `<span class="fail-banner-icon">${window.Icons.icon('circle-alert')}</span>
     <div class="fail-banner-text" role="alert"><b data-testid="run-fail-where">${esc(where)}</b>${r.error ? `<span class="mono small" title="${esc(r.error)}">${esc(r.error)}</span>` : ''}</div>

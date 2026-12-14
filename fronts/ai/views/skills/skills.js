@@ -29,15 +29,31 @@ async function refreshSkills() {
   await refreshLearnings();
 }
 
+// #785: the analysis of a retrospective cut twice by the output limit: read and dismissed, nothing to apply
+function partialLearningHtml(item) {
+  return `
+      <article class="learning-card" data-testid="learning-partial" data-learning-id="${esc(item.id)}">
+        <h3>${esc(t('skills.learning_partial'))}</h3>
+        <p>${esc(item.trigger.focus)}</p>
+        <div class="muted small mono">${esc(item.evidence.runId)}</div>
+        <p class="muted small">${esc(t('skills.learning_partial_note'))}</p>
+        <pre class="learning-diff small" tabindex="0" aria-label="${esc(t('skills.learning_partial'))}">${esc(item.text || '')}</pre>
+        <div class="row">
+          <button type="button" class="btn ghost" data-testid="learning-dismiss" data-learning-action="dismiss">${t('skills.learning_dismiss')}</button>
+        </div>
+        <p class="error small" role="status" hidden></p>
+      </article>`;
+}
+
 async function refreshLearnings() {
   const box = $('#skills-learnings');
   if (!box || !api.listLearnings) return;
   const body = box.querySelector('.learnings-items');
   const count = box.querySelector('[data-testid="learnings-count"]');
   try {
-    const items = (await api.listLearnings()).filter((item) => item.state === 'proposed');
+    const items = (await api.listLearnings()).filter((item) => item.state === 'proposed' || item.state === 'partial');
     count.textContent = items.length;
-    body.innerHTML = items.length ? items.map((item) => `
+    body.innerHTML = items.length ? items.map((item) => item.state === 'partial' ? partialLearningHtml(item) : `
       <article class="learning-card" data-testid="learning-item" data-learning-id="${esc(item.id)}">
         <h3 class="mono" title="${esc(item.file)}">${esc(item.file)}</h3>
         <p>${esc(item.trigger.focus)}</p>

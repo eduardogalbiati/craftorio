@@ -575,6 +575,7 @@
         "openSkillMenu",
         "openSkillModal",
         "orchestratorSplit",
+        "partialLearningHtml",
         "planBlock",
         "providerCard",
         "refreshLearnings",

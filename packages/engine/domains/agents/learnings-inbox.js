@@ -21,7 +21,9 @@ const triggerKey = ({ kind, workflow, step }) => JSON.stringify([kind, workflow,
 /** @typedef {{ runId: string, lines: string[] }} Evidence */
 /** @typedef {{ file: string, diff: string, evidence: Evidence }} Proposal */
 /** @typedef {{ appliedBy: string, appliedAt: string }} Approval */
-/** @typedef {Proposal & { id: string, trigger: Trigger, state: string, weakensChecks: boolean, applying?: Approval & { result: string } } & Partial<Approval>} Item */
+// state: proposed | applied | dismissed, or partial (#785: `text`, the analysis of a retrospective whose answer the
+// output limit cut twice, with no file nor diff; it can only be dismissed)
+/** @typedef {Proposal & { id: string, trigger: Trigger, state: string, weakensChecks: boolean, text?: string, applying?: Approval & { result: string } } & Partial<Approval>} Item */
 /** @typedef {{ key: string, runId: string, pending: boolean, cost: number, tokens: number, linked?: string[], queuedAt: number, retrospectiveRunId?: string, failure?: string }} Occurrence */
 /** @typedef {{ nightlyRemainingUsd: number, monthlyRemainingUsd: number, estimatedCostUsd: number, estimatedTokens?: number, remainingTokens?: number, overBudget?: (next: { usd: number, tokens: number }) => unknown }} Limits */
 /** @typedef {{ workflow: string, inputs: { run_id: string, focus: string }, maxModelCalls: number, trigger: Trigger }} QueueEntry */
@@ -269,11 +271,24 @@ function recoverProposals(root) {
   });
 }
 
-/** @param {string} root @param {{ trigger: Trigger, proposals: Proposal[] }} batch */
-function storeProposals(root, { trigger, proposals }) {
+// #785: the most of a partial analysis the inbox keeps
+const PARTIAL_CHARS = 20_000;
+
+/** @param {string} root @param {{ trigger: Trigger, proposals: Proposal[], partial?: string }} batch */
+function storeProposals(root, { trigger, proposals, partial }) {
   const state = readState(root);
   const recorded = [];
   const linked = [];
+  const text = typeof partial === 'string' ? partial.trim().slice(0, PARTIAL_CHARS) : '';
+  if (text) {
+    const id = hash(JSON.stringify(['partial', trigger.runId, text]));
+    if (!state.items.some((item) => item.id === id)) {
+      const item = { id, file: '', diff: '', text, evidence: { runId: trigger.runId, lines: [] }, trigger, state: 'partial', weakensChecks: false };
+      state.items.push(item);
+      recorded.push(item);
+    }
+    linked.push(id);
+  }
   for (const proposal of proposals) {
     if (!proposal) continue;
     const { file, diff, evidence } = proposal;
@@ -319,7 +334,7 @@ function listLearnings(root) {
 
 function transition(root, id, appliedBy) {
   const state = readState(root);
-  const item = state.items.find((entry) => entry.id === id && entry.state === 'proposed');
+  const item = state.items.find((entry) => entry.id === id && (entry.state === 'proposed' || (!appliedBy && entry.state === 'partial')));
   if (!item) throw new Error('This learning is no longer proposed.');
   if (appliedBy) {
     let file;

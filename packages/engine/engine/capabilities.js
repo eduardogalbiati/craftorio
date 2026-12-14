@@ -285,7 +285,9 @@ function bareClaudeArgs(options = {}) {
   return { args: [...args, '--tools', ''], notes };
 }
 
-const RETROSPECTIVE_OUTPUT_TOKENS = 8192;
+// An automatic retrospective's output limit (CLAUDE_CODE_MAX_OUTPUT_TOKENS for its agent only) and the output its
+// budget reserves; #785: 8192 cut answers with a proposal and its diff
+const RETROSPECTIVE_OUTPUT_TOKENS = 16_384;
 
 // Extra arguments without a bare flag given twice (capabilities, cli_args) or already in
 // `already` (the provider's own args).

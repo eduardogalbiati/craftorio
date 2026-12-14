@@ -442,6 +442,7 @@ module.exports = (ctx) => {
         startedAt: r.startedAt ? new Date(r.startedAt).toISOString() : null,
         status: r.status, waiting: gates.length, gates, holdsSlot: holders.has(r), inputs: r.inputs, agent_names: r.agentNames(), display: r.displayNames(),
         document: isDocumentOnHold(r), // #741: a document run waits on hold, no attention badge
+        automaticRetrospective: !!r.retrospectiveTrigger, // #785: its failure is a quiet note, not a sidebar card
 
         // #368: pausing after the current turn ({ state: 'pausing', step, agents?, command?, at }), else null
         pause: r.pauseState(),

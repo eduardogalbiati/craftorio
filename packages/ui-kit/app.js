@@ -710,6 +710,8 @@ function runInfo(x) {
   return {
     id: x.run_id || x.runId, startedAt: Date.parse(x.ts || x.startedAt) || Date.now(), mock: !!x.mock, workflow: x.workflow,
     document: !!x.document, // #741: a document run (write-doc), on hold without an attention badge
+    // #785: started by Night watch (its trigger recorded in workflow.started): a failure is a quiet note
+    ...(x.retrospective_trigger || x.automaticRetrospective ? { automaticRetrospective: true } : {}),
     version: x.version, inputs, issues: Actions.call('issuesOfRun', x), project: project?.name || null, projectId: project?.id || null,
     // agent key → name: the YAML's display (#245), the Agents menu's own names winning
     agentNames: x.display?.agents || x.agent_names ? { ...x.display?.agents, ...x.agent_names } : null,

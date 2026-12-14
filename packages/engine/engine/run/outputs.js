@@ -277,10 +277,12 @@ const methods = {
     };
     const proposals = status === 'success' && Array.isArray(outputs?.proposals) ?
       outputs.proposals.filter((item) => item?.evidence?.runId === runId) : [];
+    // #785: an answer cut by the output limit twice: what the agent wrote goes to the inbox as partial
+    const partial = status !== 'success' && typeof this.retrospectivePartial === 'string' ? this.retrospectivePartial : '';
     try {
       const root = path.dirname(this.ctx.runs_dir);
       if (this.retrospectiveTrigger && !this.retrospectiveDispatched) releaseRetrospective(root, trigger);
-      else publishProposals(root, path.basename(this.runDir), { trigger, proposals });
+      else publishProposals(root, path.basename(this.runDir), { trigger, proposals, ...(partial ? { partial } : {}) });
     } catch (error) {
       this.emitEvent('log', { level: 'error', message: `Learnings inbox: ${error.message}` });
     }

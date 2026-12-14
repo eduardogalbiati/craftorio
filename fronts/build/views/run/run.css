@@ -202,6 +202,8 @@
 .fail-banner-text b { color: var(--red); font-weight: 600; }
 .fail-banner-text .mono { font-family: inherit; }
 .fail-banner-icon { flex: none; color: var(--red); align-self: flex-start; margin-top: 2px; }
+/* #785: a failed automatic retrospective: a small note, not the red stop */
+.fail-banner-quiet .fail-banner-icon, .fail-banner-quiet .fail-banner-text { color: var(--muted); font-size: 12px; }
 @container run-view (max-width: 600px) {
   .fail-banner-icon { display: none; }
   .fail-banner-text { flex-basis: 100%; }

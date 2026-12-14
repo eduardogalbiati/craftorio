@@ -36,6 +36,13 @@ function quotaResetAt(type, message, now = Date.now()) {
   return registry.byType(type)?.quotaReset?.(text, +now) ?? null;
 }
 
+// #785: an answer cut by the model's output limit (the adapter's outputLimitPattern): the same
+// prompt would be cut again, a shorter answer fits
+/** @param {string} type @param {any} message an Error or its message @returns {boolean} */
+function isOutputLimitError(type, message) {
+  return !!registry.byType(type)?.outputLimitPattern?.test(String(message?.message ?? message ?? ''));
+}
+
 // #312: the CLI process's variable that selects an account ({ name, dir }): its config folder
 // through the adapter's configDirEnv; {} for no account or a CLI without one. Never agentEnv (printed
 // in prompts and allow rules)
@@ -49,6 +56,7 @@ module.exports = {
   accountEnv,
   isAnyQuotaError,
   isCreditsOut,
+  isOutputLimitError,
   isQuotaError,
   quotaResetAt,
 };

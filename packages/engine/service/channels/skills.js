@@ -33,7 +33,9 @@ const LEARNING = shape({
   diff: STRING,
   evidence: shape({ runId: STRING, lines: listOf(STRING) }, ['runId', 'lines']),
   trigger: shape({ kind: STRING, workflow: STRING, step: STRING, runId: STRING, focus: STRING }),
-  state: { type: 'string', enum: ['proposed', 'applied', 'dismissed'] },
+  // #785: partial, the analysis (`text`) of a retrospective cut twice by the output limit
+  state: { type: 'string', enum: ['proposed', 'applied', 'dismissed', 'partial'] },
+  text: STRING,
   stale: BOOL,
   weakensChecks: BOOL,
   appliedBy: STRING,

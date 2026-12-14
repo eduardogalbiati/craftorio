@@ -8,7 +8,8 @@
 // Resume from step…: the owner restarts a finished, failed, cancelled or interrupted run from any
 // step, with no supervisor analysis (runs:resume, the channel the recommendations use too). The
 // service refuses a step past a human gate the run decided; every gate reached again asks again.
-const canResume = (r) => !!r && !r.current && !['running', 'pending', 'waiting'].includes(r.status);
+// #785: never an automatic retrospective (one model turn, started by Night watch): nothing for the owner to resume
+const canResume = (r) => !!r && !r.current && !r.automaticRetrospective && !['running', 'pending', 'waiting'].includes(r.status);
 
 // #691: runs:resume with `args` (its positional params); a run another run resumed already, or whose change already
 // landed, answers a question { confirm, title } instead of starting: asked here, and resumed again with `confirmed`

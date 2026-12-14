@@ -108,7 +108,9 @@ function editRunTitle(btn) {
 // here while it works or waits: the queue uses the engine's document records for items that need you.
 // Failed, interrupted and paused document runs still show. A write-doc run without an item is a common run.
 const navRunIsDoc = (v) => !!v?.run && (v.run.document === true || (typeof DocModel === 'object' && !!DocModel?.isDocItemRun?.(v.run)));
-const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size) && !(navRunIsDoc(v) && (v.run.status === 'running' || v.approvals.size)));
+// #785: an automatic retrospective that failed or was interrupted is not a card either: nothing to resume, it is a
+// note on the Run screen (run-header.js renderRunBanner), not a factory failure among the real runs
+const navRunsList = () => [...state.runs.values()].filter((v) => v.run && (['running', 'failed', 'interrupted', 'paused'].includes(v.run.status) || v.approvals.size) && !(navRunIsDoc(v) && (v.run.status === 'running' || v.approvals.size)) && !(v.run.automaticRetrospective && ['failed', 'interrupted'].includes(v.run.status)));
 // The Run item's dot (#142): what is in progress across runs, not the run shown in the top bar.
 // A gate wins (it needs the owner), then a running run, then a failed/interrupted one still listed.
 // #741: document decisions are supplied separately by the queue, so the active list does not count a second card.

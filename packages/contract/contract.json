@@ -1,5 +1,5 @@
 {
- "hash": "efa293a46307",
+ "hash": "75fcee54a586",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -21673,8 +21673,12 @@
        "enum": [
         "proposed",
         "applied",
-        "dismissed"
+        "dismissed",
+        "partial"
        ]
+      },
+      "text": {
+       "type": "string"
       },
       "stale": {
        "type": "boolean"
@@ -21700,7 +21704,7 @@
      ]
     }
    },
-   "hash": "29f64821da706e27"
+   "hash": "10a4081c2872d0f1"
   },
   {
    "channel": "skills:create",
@@ -21790,8 +21794,12 @@
        "enum": [
         "proposed",
         "applied",
-        "dismissed"
+        "dismissed",
+        "partial"
        ]
+      },
+      "text": {
+       "type": "string"
       },
       "stale": {
        "type": "boolean"
@@ -21817,7 +21825,7 @@
      ]
     }
    },
-   "hash": "632ce6569f47bb90"
+   "hash": "149fdebca9725250"
   },
   {
    "channel": "skills:learnings",
@@ -21880,8 +21888,12 @@
         "enum": [
          "proposed",
          "applied",
-         "dismissed"
+         "dismissed",
+         "partial"
         ]
+       },
+       "text": {
+        "type": "string"
        },
        "stale": {
         "type": "boolean"
@@ -21908,7 +21920,7 @@
      }
     }
    },
-   "hash": "ec3d42d3af10c32c"
+   "hash": "ab15996957d5ef2b"
   },
   {
    "channel": "skills:list",
