@@ -31,6 +31,10 @@
 // - frontMatter(markdown): { key: value } of the front matter.
 // - setFrontMatter(markdown, fields): those keys replaced or added, every other line unchanged.
 // - replaceLines(markdown, { start, end }, text): 1-based inclusive lines replaced, the rest unchanged.
+// - selectionAnswer(markdown, { start, end }, text) (#858): { text, outside } the writer's answer to a request on those
+//   lines reduced to what replaces them (an answer holding the whole document gives its counterpart of the selected
+//   lines only); outside: the lines it changed elsewhere, never applied.
+// - lcsTable(a, b) (#858): the longest common subsequence table of two lists (lines, or the diff's words).
 // - version(markdown): the hash above.
 // - itemName(title): a work item's folder name (accents dropped, lowercase, a-z0-9 runs joined by '-', 100 characters).
 // - alignedLines(sourceMd, translationMd, { start }): { start, end } of the translation that match
@@ -648,6 +652,70 @@
     return rows.join('\n');
   }
 
+  // #858 lcs[i][j]: the length of the longest common subsequence of a[i..] and b[j..] (lists of lines or words; the
+  // diff's words, fronts/plan/views/docs/docs-diff.js, and alignRows walk it)
+  function lcsTable(a, b) {
+    const n = a.length;
+    const m = b.length;
+    const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i -= 1) {
+      for (let j = m - 1; j >= 0; j -= 1) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+    return lcs;
+  }
+
+  // #858 [[i, j]] the equal lines of a and b (longest common subsequence, in order); null past MAX_ALIGN pairs
+  const MAX_ALIGN = 4000000;
+  function alignRows(a, b) {
+    const n = a.length;
+    const m = b.length;
+    if (n * m > MAX_ALIGN) return null;
+    const lcs = lcsTable(a, b);
+    const pairs = [];
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (a[i] === b[j]) { pairs.push([i, j]); i += 1; j += 1; } else if (lcs[i + 1][j] >= lcs[i][j + 1]) i += 1; else j += 1;
+    }
+    return pairs;
+  }
+  const changedRows = (rows, answer, pairs) => Math.max(rows.length, answer.length) - pairs.length;
+
+  // #858 the writer's answer to a request on the lines start..end of `markdown`: { text, outside } where text replaces
+  // those lines (replaceLines) and outside counts the lines the answer changed elsewhere, left as they were. A passage
+  // (what the request asks for) is the text as is; an answer that holds the rest of the document too (most of the lines
+  // around the selection) gives only its counterpart of the selected lines: the lines between the ones matching the
+  // text before the selection and the ones matching the text after it. Throws when the two cannot be told apart.
+  function selectionAnswer(markdown, { start, end }, text) {
+    const rows = String(markdown).split('\n');
+    const answer = String(text).split('\n');
+    const before = rows.slice(0, start - 1);
+    const after = rows.slice(end);
+    if (!before.length && !after.length) return { text: String(text), outside: 0 };
+    let p = 0;
+    while (p < before.length && p < answer.length && answer[p] === before[p]) p += 1;
+    let q = 0;
+    while (q < after.length && q < answer.length - p && answer[answer.length - 1 - q] === after[after.length - 1 - q]) q += 1;
+    if (p === before.length && q === after.length) return { text: answer.slice(p, answer.length - q).join('\n'), outside: 0 };
+    const head = alignRows(before, answer);
+    const tail = alignRows([...after].reverse(), [...answer].reverse());
+    if (!head || !tail) throw new Error('The writer\'s answer is too long to match the selected lines: ask for the selected lines only.');
+    const nonBlank = (list, idx) => idx.filter((i) => list[i].trim()).length;
+    const around = nonBlank(before, before.map((_, i) => i)) + nonBlank(after, after.map((_, i) => i));
+    const kept = nonBlank(before, head.map(([i]) => i)) + nonBlank(after, tail.map(([i]) => i));
+    if (!around || kept * 2 <= around) return { text: String(text), outside: 0 }; // a passage
+    let lo = head.length ? head[head.length - 1][1] + 1 : 0;
+    let hi = tail.length ? answer.length - 1 - tail[tail.length - 1][1] : answer.length;
+    if (lo > hi) throw new Error('The writer\'s answer changed the lines around the selection: ask again for the selected lines only.');
+    // the lines right before (after) the selection that match none of the answer's (a table row or a list item the
+    // writer changed, no blank line between it and the selection) are the answer's lines next to the last match: they
+    // stay out of the selection, as many of them as there are (an answer's line changed in place, counted in outside)
+    const unmatchedBefore = before.length - (head.length ? head[head.length - 1][0] + 1 : 0);
+    const unmatchedAfter = after.length - (tail.length ? tail[tail.length - 1][0] + 1 : 0);
+    lo = Math.min(lo + unmatchedBefore, hi);
+    hi = Math.max(hi - unmatchedAfter, lo);
+    const outside = changedRows(before, answer.slice(0, lo), head) + changedRows(after, answer.slice(hi), tail);
+    return { text: answer.slice(lo, hi).join('\n'), outside };
+  }
+
   // #319 the open decisions a draft lists: its decision rows (isDecisionRow, the lint's rule), #327 the answered
   // ones (a **Chosen:** line) left out; null without text
   function decisionCount(markdown) {
@@ -740,6 +808,7 @@
     itemFor,
     itemLabel,
     itemName,
+    lcsTable,
     lintDoc,
     lintTranslation,
     localDay,
@@ -755,6 +824,7 @@
     scoreQuality,
     SECTION_NAMES,
     sections,
+    selectionAnswer,
     selectionPayload,
     setFrontMatter,
     slug,

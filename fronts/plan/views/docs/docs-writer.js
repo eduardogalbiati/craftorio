@@ -8,9 +8,11 @@
 // the queue returns to the panel it was opened from, Esc closes. Page part: headerHtml (title · selection · queue toggle ·
 // the close × last, tooltip "Close (Esc)"), queueHtml (each request with its section and passage, edit / remove; #567 sent
 // by the screen, docs-requests.js: no button for it, a failed one says why and has its Try again).
+// #858 changeOf({ commit, before, after, outside }) → the last request's change (the differing lines only, o.lastChange);
+// lastChangeHtml(o) its card in the writer's chat (before / after, the lines left outside the selection, Undo).
 // Uses app.js globals (esc, t).
-// Browser: window.DocsWriter; Node: module.exports (add, close, closesOn, edit, locate, marked, remove, requestFor,
-// toggleQueue).
+// Browser: window.DocsWriter; Node: module.exports (add, changeOf, close, closesOn, edit, locate, marked, remove,
+// requestFor, toggleQueue).
 (function (root) {
   'use strict';
 
@@ -86,7 +88,20 @@
   /** @param {{ key?: string }} e */
   const closesOn = (e) => e?.key === 'Escape';
 
-  const api = { add, close, closesOn, edit, locate, marked, remove, requestFor, toggleQueue };
+  // #858 what one request changed: the lines that differ between the text before it and after it (the common lines
+  // at both ends left out), its commit (the Undo) and the lines the writer changed outside the selection (not applied)
+  /** @param {{ commit: string, before: string, after: string, outside?: number }} args */
+  function changeOf({ commit, before, after, outside = 0 }) {
+    const a = String(before ?? '').split('\n');
+    const b = String(after ?? '').split('\n');
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+    let q = 0;
+    while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q += 1;
+    return { commit, before: a.slice(p, a.length - q).join('\n'), after: b.slice(p, b.length - q).join('\n'), outside: Number(outside) || 0 };
+  }
+
+  const api = { add, changeOf, close, closesOn, edit, locate, marked, remove, requestFor, toggleQueue };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
   // esc and t: app.js's page globals (lexical, not window properties), as docs-changes.js uses them
@@ -147,8 +162,29 @@
       '</div>';
   }
 
+  // #858 the last request's change in the writer's chat (o.lastChange, changeOf): before and after of the passage, its
+  // words that changed marked (DocsDiff.textDiff), the lines left outside the selection, Undo; nothing once undone
+  /** @param {any} o */
+  function lastChangeHtml(o) {
+    const c = o?.lastChange;
+    if (!c?.commit || (o.changes || []).some((/** @type {any} */ x) => x.commit === c.commit && x.undone)) return '';
+    const d = g.DocsDiff.textDiff(c.before, c.after);
+    const parts = (/** @type {Array<{ text: string, changed: boolean }>} */ list) => list.map((p) => (p.changed ? `<mark>${esc(p.text)}</mark>` : esc(p.text))).join(''); // i18n-ignore
+    const help = esc(t('docs.last_change_undo_help'));
+    return `<section class="docs-change-review docs-last-change" data-testid="docs-last-change" data-commit="${esc(c.commit)}">` + // i18n-ignore
+      `<div class="docs-change-review-head"><b class="docs-change-review-title">${esc(t('docs.last_change_title'))}</b></div>` + // i18n-ignore
+      '<div class="docs-change-review-sides">' + // i18n-ignore
+      `<div class="docs-change-side before"><span class="docs-change-side-label">${esc(t('docs.change_before'))}</span><p class="docs-change-text" data-testid="docs-last-change-before">${parts(d.before)}</p></div>` + // i18n-ignore
+      `<div class="docs-change-side after"><span class="docs-change-side-label">${esc(t('docs.change_after'))}</span><p class="docs-change-text" data-testid="docs-last-change-after">${parts(d.after)}</p></div>` + // i18n-ignore
+      '</div><div class="docs-last-change-foot">' + // i18n-ignore
+      (c.outside ? `<span class="muted small" data-testid="docs-last-change-outside">${esc(t('docs.request_outside', { count: c.outside }))}</span>` : '<span></span>') + // i18n-ignore
+      `<button type="button" class="btn sm" data-testid="docs-last-change-undo" data-docs-writer-undo="${esc(c.commit)}" title="${help}" aria-label="${help}">${esc(t('docs.last_change_undo'))}</button>` + // i18n-ignore
+      '</div></section>'; // i18n-ignore
+  }
+
   // the page's drawer and the requests waiting, over the open document (docs.js's docs.open: selection, queue, drawer
-  // { panel, back }, queueEditing). ctx: { docs, moment(o), setDrawer(open), drawerOpen(), retry(o, id), wake(o) }
+  // { panel, back }, queueEditing). ctx: { docs, moment(o), setDrawer(open), drawerOpen(), retry(o, id), wake(o),
+  // undo(commit) → Promise<boolean> (#858 the last request's Undo, DocsChanges' undo) }
   /** @param {any} ctx */
   function create(ctx) {
     const $ = (/** @type {string} */ s) => document.querySelector(s);
@@ -206,6 +242,15 @@
       }
       const again = el('[data-docs-queue-retry]');
       if (again) { ctx.retry(o, again.dataset.docsQueueRetry); ctx.docs.chat?.setMessages?.(o.messages); return true; }
+      const undo = el('[data-docs-writer-undo]'); // #858 the last request undone: the card goes once it is
+      if (undo) {
+        const commit = undo.dataset.docsWriterUndo || '';
+        Promise.resolve(ctx.undo?.(commit)).then((done) => {
+          if (done && o.lastChange?.commit === commit) o.lastChange = null;
+          if (ctx.docs.open === o) ctx.docs.chat?.render?.();
+        });
+        return true;
+      }
       return false;
     }
     // Enter saves a queued request being edited, Esc cancels it; elsewhere Esc closes the drawer (the page or the reader)
@@ -229,5 +274,5 @@
     return { click, closeDrawer, keydown, render };
   }
 
-  g.DocsWriter = { ...api, create, headerHtml, queueHtml };
+  g.DocsWriter = { ...api, create, headerHtml, lastChangeHtml, queueHtml };
 })(typeof window !== 'undefined' ? window : globalThis);

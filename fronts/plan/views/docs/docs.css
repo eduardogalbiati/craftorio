@@ -356,6 +356,9 @@ body:has(#view-docs:not(.hidden) #docs-editor-area:not(.hidden) #docs-writer-dra
 .docs-change-side.before mark { color: var(--red); background: transparent; text-decoration: none; }
 .docs-change-side.after mark { color: var(--text); background: color-mix(in srgb, var(--green) 22%, transparent); }
 .docs-change-review-actions { gap: 6px; }
+/* #858 the writer drawer's last request: before over after, its Undo */
+.docs-last-change .docs-change-review-sides { grid-template-columns: 1fr; }
+.docs-last-change-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .docs-change-git { color: var(--muted); }
 .docs-change-keys { margin: 0; }
 /* #327 the writer's open decisions, #567 questions of the list to answer: each option a button, a click is the answer

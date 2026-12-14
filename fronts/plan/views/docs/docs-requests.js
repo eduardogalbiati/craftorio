@@ -11,7 +11,9 @@
 //   unchanged? } | { ok: false, error }; `said` what the chat shows (a note's text); `reviewed` (an answer of the list:
 //   the person chose it) marks the commit reviewed, so it is no change to confirm; #808 `unchanged`: the writer left
 //   the lines as they were (`reply` its words); `before` / `after` the source markdown around this answer; a selection
-//   with `sections` (source section ids) asks for the whole sections from the first to the last of them;
+//   with `sections` (source section ids) asks for the whole sections from the first to the last of them; #858 only the
+//   selected lines change (the service's DocModel.selectionAnswer): o.lastChange (DocsWriter.changeOf) is shown with
+//   its Undo, and the lines the writer changed outside the selection are said in the chat;
 // - pump(): what waits, sent in turn: the requests from the end of the document up (one that fails stays with its error and
 //   is tried again on retry), then ctx.next(o)'s jobs. o.sending while it works;
 // - leave(o) / restore(o): the requests waiting are kept while their document is closed, for the same run;
@@ -117,6 +119,24 @@
       return { messages: o.messages };
     }
 
+    // what one applied answer did: the writer's words and the chat's reply, the source after it; o.lastChange set
+    /** @param {any} o @param {{ before: string, lines: { start: number, end: number }, out: any, turn: any, done: any }} args */
+    function outcome(o, { before, lines, out, turn, done }) {
+      // #569 #808 the writer left the lines as they were: nothing changed, and the chat says so (never "already covered":
+      // whether the text says what was asked is the person's to judge)
+      const unchanged = !!done.unchanged;
+      const said = out.reply || turn.text || '';
+      // #858 the lines the writer changed outside the selection were left as they were: the chat says so
+      const outside = Number(done.outside) || 0;
+      const reply = [said, unchanged ? t('docs.request_unchanged') : '', outside ? t('docs.request_outside', { count: outside }) : ''].filter(Boolean).join('\n\n');
+      // the document before and after this answer: a note checks the sections it named (docs-notes.js)
+      // the same rule as the Documents service's commit (DocModel.selectionAnswer, replaceLines), so the two never differ
+      const taken = () => { try { return g.DocModel.selectionAnswer(before, lines, out.source_text).text; } catch { return out.source_text; } };
+      const after = unchanged ? before : g.DocModel.replaceLines(before, lines, taken());
+      if (done.commit) o.lastChange = g.DocsWriter.changeOf({ commit: done.commit, before, after, outside }); // #858 shown with its Undo
+      return { unchanged, said, reply, after };
+    }
+
     /** @param {any} o @param {{ text: string, said?: string, selection: any, attachments?: any[], reviewed?: boolean }} req @returns {Promise<Sent>} */
     async function send(o, { text, said = text, selection, attachments = [], reviewed = false }) {
       if (!o?.gate?.edit || !o.runId) return refused(t('docs.the_writer_is_not_waiting'));
@@ -134,6 +154,7 @@
           JSON.stringify(payload),
           ...(selection.sections ? ['These lines are whole sections, their headings included: move text between them, or drop a heading, when the request asks it.'] : []), // #808
           `Answer source_text with the lines that replace these lines, ${o.data.translation ? 'translation_text with the same lines in its translation, ' : ''}reply with one sentence.`, // #580: no translation asked when the document has none
+          'Change only these lines: a change to any other line of the document is not applied.', // #858
         ].join('\n');
         o.messages = [...o.messages, message];
         o.requesting = true; // the gate waits for this request's commit: the approve and Review again are off until then
@@ -151,11 +172,7 @@
         g.DocsActions?.published?.(done?.publish); // #652 the request published: what arrived, a conflict
         // a failed mark only leaves the change to review, as any other
         if (reviewed && done.commit) await Promise.resolve(api.markDocReviewed(o.runId, done.commit)).catch(() => {});
-        // #569 #808 the writer left the lines as they were: nothing changed, and the chat says so (never "already covered":
-        // whether the text says what was asked is the person's to judge)
-        const unchanged = !!done.unchanged;
-        const said = out.reply || turn.text || '';
-        const reply = [said, unchanged ? t('docs.request_unchanged') : ''].filter(Boolean).join('\n\n');
+        const { unchanged, said, reply, after } = outcome(o, { before, lines: payload.lines, out, turn, done });
         o.messages = [...o.messages, { role: 'agent', text: reply, ts: new Date().toISOString() }];
         o.requesting = false;
         if (shown(o)) {
@@ -164,9 +181,6 @@
           showMessages(o);
           await ctx.reload();
         }
-        // the document before and after this answer: a note checks the sections it named (docs-notes.js)
-        // the same rule as the Documents service's commit (DocModel.replaceLines), so the two never differ
-        const after = unchanged ? before : g.DocModel.replaceLines(before, payload.lines, out.source_text);
         return { messages: o.messages, commit: done.commit || null, reply: said, before, after, ...(unchanged ? { unchanged } : {}) };
       } catch (e) {
         o.messages = o.messages.filter((/** @type {any} */ m) => m !== message);

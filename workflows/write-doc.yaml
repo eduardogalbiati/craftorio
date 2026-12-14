@@ -634,6 +634,8 @@ steps:
   # Each request of the Documents screen is a writer turn of this gate (requestEdit): the selection
   # payload (file, anchor, lines, passage, context, version) and the person's text. The answer's
   # lines replace the selected section in the source and in its translation, one commit per request.
+  # #858 only the selected lines change: an answer holding the rest of the document gives only its
+  # selected lines (DocModel.selectionAnswer); what it changed elsewhere is said, never applied.
   # #366 the SDLC gate too: Accept intent / Sign off spec / Accept plan on the Documents screen change the
   # front matter and commit (the service, docs:accept), then answer accept here.
   - id: edit
@@ -657,7 +659,10 @@ steps:
       type: object
       required: [source_text, reply]
       properties:
-        source_text:      { type: string }
+        # #858 the selected lines only: what it changes outside them is never applied
+        source_text:
+          type: string
+          description: "The lines that replace the lines the request selected (all of them when it selects every line), never the lines around them: a change outside the selection is not applied."
         # #332: the person reads and edits one language; the other follows unseen, in this same answer
         translation_text:
           type: string

@@ -581,6 +581,7 @@
         const done = await api.applyDocRequest(ctx.docs.projectId, o.item, o.doc, `req-${Date.now()}`, text, { lines: whole(src), text: out.source_text },
           typeof tr === 'string' && typeof out.translation_text === 'string' ? { lines: whole(tr), text: out.translation_text } : null, o.runId);
         g.DocsActions?.published?.(done?.publish); // #652 the act published: what arrived, a conflict
+        if (done?.commit && g.DocsWriter) o.lastChange = g.DocsWriter.changeOf({ commit: done.commit, before: src, after: out.source_text }); // #858 shown with its Undo
         o.problems = done?.problems || []; // the rewritten document's lint problems, as docs.js's requests show them
         say('agent', out.reply || turn.text || '');
         iv.sent = sent; // the next "Answer more questions" shows only what changed after these

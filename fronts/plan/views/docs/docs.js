@@ -392,7 +392,7 @@
   }); // #328 the run's moments; #566 the step's state on top
   const language = DocsLanguage.create({ docs, liveChanges, renderToolbar, settings: () => (typeof state !== 'undefined' ? state.settings : null), // #332
     redraw: (on) => { if (on && docs.open) writer.closeDrawer(docs.open); else if (on) setDrawer(false); renderSections(); /* #567 the original ends a queue edit too */ review.render(); renderChip(); renderReader(); renderDiff(); renderGate(); if (!on) requests.pump(); } });
-  const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, retry: (o, id) => requests.retry(o, id), wake: (o) => requests.wake(o), reopenNote: (o, n) => notes.answered(o, n, { ok: false }), readOnly: (o) => language.readOnly(o) }); // #328; #332 readOnly
+  const writer = DocsWriter.create({ docs, moment: (o) => run.moment(o), setDrawer, drawerOpen, retry: (o, id) => requests.retry(o, id), wake: (o) => requests.wake(o), reopenNote: (o, n) => notes.answered(o, n, { ok: false }), readOnly: (o) => language.readOnly(o), undo: (c) => review.undo(c) }); // #328; #332 readOnly; #858 the last request's Undo
   const interview = DocsInterview.controller({ docs, renderGate: () => renderGate(), error: (m) => editorError(m), reload: () => reload() }); // #333
 
   // #671 the toolbar of mock-2: the view tabs, the Markdown source and Versions; #332 the More menu with the original,
@@ -821,7 +821,7 @@
       inputEnabled: () => requests.canAsk(docs.open),
       sendTitle: () => sectionSelection(docs.open) && requests.canAsk(docs.open) ? '' : requests.sendWhy(docs.open), // #322 a disabled Send says what it waits for
       emptyHtml: () => `<p class="muted small docs-normal-hint">${t('docs.the_writer_answers_here')}</p><p class="muted small docs-help-hint">${t('docs.read_help_hint')}</p>`,
-      afterHtml: () => DocsPanels.waitingHtml(docs.open), // #566 the requests waiting
+      afterHtml: () => DocsWriter.lastChangeHtml(docs.open) + DocsPanels.waitingHtml(docs.open), // #858 the last request's change; #566 the requests waiting
     });
     $('#docs-chat textarea')?.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || !e.ctrlKey || e.isComposing) return;
