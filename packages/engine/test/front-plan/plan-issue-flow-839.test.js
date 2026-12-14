@@ -311,7 +311,7 @@ test('#848 rechecking accepts newly committed code that resolves a conflict', as
   fs.mkdirSync(dir);
   fs.writeFileSync(file, 'assert.equal(routes.length, 3);\n');
   assert.notEqual(gitOut(service.folder, ['add', 'tests/goals-view.test.js']), null);
-  assert.notEqual(gitOut(service.folder, ['commit', '-m', 'Test the route count']), null);
+  assert.notEqual(gitOut(service.folder, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Test the route count']), null);
   service.start();
   assert.equal((await afterFiling(service)).state, 'conflict');
   fs.writeFileSync(file, revised + '\n');
@@ -319,7 +319,7 @@ test('#848 rechecking accepts newly committed code that resolves a conflict', as
   assert.equal((await afterFiling(service)).state, 'conflict');
   assert.deepEqual(service.local(), []);
   assert.notEqual(gitOut(service.folder, ['add', 'tests/goals-view.test.js']), null);
-  assert.notEqual(gitOut(service.folder, ['commit', '-m', 'Allow another route']), null);
+  assert.notEqual(gitOut(service.folder, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'Allow another route']), null);
   service.start();
   const settled = await afterFiling(service);
   assert.equal(settled.state, 'done', settled.error);
