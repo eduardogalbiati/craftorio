@@ -599,7 +599,7 @@ function reserveOccurrence(root, trigger, key, limits) {
   const over = overCaps(state, trigger, limits);
   if (over === 'run') {
     // #785: the finished run had its share: this finding is dropped, not kept for later
-    state.deferred = state.deferred.filter((entry) => triggerKey(entry) !== key || entry.runId !== trigger.runId);
+    state.deferred = (state.deferred || []).filter((entry) => triggerKey(entry) !== key || entry.runId !== trigger.runId);
     writeJsonSafe(stateFile(root), state);
     return false;
   }

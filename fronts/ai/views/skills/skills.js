@@ -5,6 +5,8 @@
 // Each row (skill-row) has its name, description, "Used by" (the agents whose skills name it) and the
 // buttons Edit and ⋯: the shared menu (window.Menu) with Folder and Move to trash, whose confirmation
 // names the agents that use the skill. Only #skills-list redraws, so the search keeps its focus.
+// #785: above the learnings inbox (#728), Self-improvement (#skills-self): the automatic retrospectives' switch,
+// caps, each project's "Retrospective after" and the retrospectives that ran (api.selfImprovement).
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, dateOf, openModal, closeModal, confirmDialog, showToast). Its table's styles: skills.css.
 // load: after views/agents/agents.js (the toolbar, origins and ⋯ menu, window.AgentCards)
@@ -26,7 +28,7 @@ async function refreshSkills() {
   // a failed agents list only empties "Used by"
   [state.skills, skillList.agents] = await Promise.all([api.listSkills(), api.listAgents().catch(() => [])]);
   renderSkillList();
-  await refreshLearnings();
+  await Promise.all([refreshLearnings(), refreshSelfImprovement()]);
 }
 
 // #785: the analysis of a retrospective cut twice by the output limit: read and dismissed, nothing to apply
@@ -73,6 +75,88 @@ async function refreshLearnings() {
   } catch {
     count.textContent = '';
     body.innerHTML = `<p class="error" role="status">${t('skills.learning_load_error')}</p>`;
+  }
+}
+
+// #785 Self-improvement (beside the learnings inbox): the automatic retrospectives' switch and caps (settings
+// `retrospectives`, saved with settings:set), each project's "Retrospective after" (feature.yaml's `retrospective`
+// input, moved here from Settings › Workflow parameters: RunInputs.SELF_IMPROVEMENT) and the retrospectives that ran:
+// what triggered each, its run, its state, its cost and its proposals
+const RETRO_MODES = ['on', 'night', 'off'];
+
+function retroStateText(r) {
+  if (r.pending && !r.status) return t('skills.self_state_queued');
+  if (r.status === 'running' || r.status === 'waiting') return t('skills.self_state_running');
+  if (r.status === 'success') return t('skills.self_state_done', { count: r.proposals });
+  if (r.partial) return t('skills.self_state_partial');
+  return t('skills.self_state_failed');
+}
+
+function retroRowHtml(r) {
+  const when = new Date(r.queuedAt).toLocaleString(uiLocale());
+  return `<tr data-testid="self-retro" data-run-id="${esc(r.runId)}">
+      <td class="small">${esc(when)}</td>
+      <td><button type="button" class="link-btn small mono" data-self-open="${esc(r.runId)}">${esc(r.runId)}</button></td>
+      <td class="small">${esc(t(`skills.self_kind_${r.kind}`))} · <span class="mono">${esc(r.step)}</span>${r.focus ? `<div class="muted small">${esc(r.focus)}</div>` : ''}</td>
+      <td class="small" data-testid="self-retro-state">${r.retrospectiveRunId ? `<button type="button" class="link-btn small" data-self-open="${esc(r.retrospectiveRunId)}">${esc(retroStateText(r))}</button>` : esc(retroStateText(r))}</td>
+      <td class="small num">${esc(fmtCost(r.costUsd))}</td>
+    </tr>`;
+}
+
+function selfProjectsHtml() {
+  const projects = (state.projects || []).filter((p) => p.folder);
+  if (!projects.length) return '';
+  return `<fieldset class="self-projects"><legend class="small">${esc(t('skills.self_after_each_run'))}</legend>
+      ${projects.map((p) => `<label class="small"><input type="checkbox" data-self-project="${esc(p.id)}" data-testid="self-after-${esc(p.id)}" ${p.workflowInputs?.feature?.retrospective === true ? 'checked' : ''}> ${esc(p.name || p.id)}</label>`).join('')}
+      <p class="muted small">${esc(t('skills.self_after_each_run_help'))}</p></fieldset>`;
+}
+
+async function refreshSelfImprovement() {
+  const box = $('#skills-self');
+  if (!box || !api.selfImprovement) return;
+  const body = box.querySelector('.self-body');
+  try {
+    const { settings, retrospectives } = await api.selfImprovement();
+    body.innerHTML = `
+      <div class="row self-controls">
+        <label class="small">${esc(t('skills.self_mode'))}
+          ${window.Select.markup('data-self-setting="mode" data-testid="self-mode"', RETRO_MODES.map((m) => [m, t(`skills.self_mode_${m}`)]), settings.mode)}</label>
+        <label class="small">${esc(t('skills.self_per_day'))}
+          <input type="number" min="0" max="100" step="1" data-self-setting="perDay" data-testid="self-per-day" value="${esc(settings.perDay)}"></label>
+        <label class="small">${esc(t('skills.self_per_run'))}
+          <input type="number" min="0" max="100" step="1" data-self-setting="perRun" data-testid="self-per-run" value="${esc(settings.perRun)}"></label>
+      </div>
+      ${selfProjectsHtml()}
+      <p class="error small" role="status" hidden></p>
+      ${retrospectives.length ? `<table class="self-retros">
+        <thead><tr><th>${esc(t('skills.self_col_when'))}</th><th>${esc(t('skills.self_col_run'))}</th><th>${esc(t('skills.self_col_trigger'))}</th><th>${esc(t('skills.self_col_state'))}</th><th class="num">${esc(t('skills.self_col_cost'))}</th></tr></thead>
+        <tbody>${retrospectives.map(retroRowHtml).join('')}</tbody></table>`
+    : `<p class="muted small" data-testid="self-empty">${esc(t('skills.self_empty'))}</p>`}`;
+  } catch {
+    body.innerHTML = `<p class="error" role="status">${esc(t('skills.self_load_error'))}</p>`;
+  }
+}
+
+async function changeSelfImprovement(event) {
+  const box = $('#skills-self');
+  const status = box.querySelector('[role="status"]');
+  const input = event.target;
+  try {
+    if (input.dataset.selfSetting) {
+      const value = input.dataset.selfSetting === 'mode' ? input.value : Number(input.value);
+      state.settings = await api.setSettings({ retrospectives: { [input.dataset.selfSetting]: value } });
+    } else if (input.dataset.selfProject) {
+      const p = (state.projects || []).find((x) => x.id === input.dataset.selfProject);
+      if (!p) return;
+      const workflowInputs = { ...(p.workflowInputs || {}), feature: { ...(p.workflowInputs?.feature || {}), retrospective: input.checked } };
+      const saved = await api.updateProject(p.id, { workflowInputs });
+      state.projects = state.projects.map((x) => (x.id === p.id ? { ...x, ...(saved && typeof saved === 'object' ? saved : { workflowInputs }) } : x));
+    } else return;
+    status.hidden = true;
+  } catch (error) {
+    status.hidden = false;
+    status.textContent = errMsg(error);
+    await refreshSelfImprovement();
   }
 }
 
@@ -208,6 +292,11 @@ registerView({
             <button id="btn-new-skill" class="btn primary">${t('skills.new_skill')}</button>
           </div>
         </div>
+        <section id="skills-self" class="skills-self" aria-labelledby="skills-self-title" data-testid="self-improvement">
+          <h2 id="skills-self-title">${t('skills.self_title')}</h2>
+          <p class="muted small">${t('skills.self_lead')}</p>
+          <div class="self-body"><p class="muted small">${t('skills.learning_loading')}</p></div>
+        </section>
         <section id="skills-learnings" aria-labelledby="skills-learnings-title">
           <div class="row">
             <h2 id="skills-learnings-title" tabindex="-1">${t('skills.learning_title')}</h2>
@@ -246,6 +335,11 @@ registerView({
   </div>`,
   mount() {
     $('#skills-learnings').onclick = actOnLearning;
+    $('#skills-self').onchange = changeSelfImprovement;
+    $('#skills-self').onclick = (e) => {
+      const open = e.target.closest('[data-self-open]');
+      if (open) window.showRun?.(open.dataset.selfOpen);
+    };
     $('#btn-new-skill').onclick = () => openSkillModal(null);
     $('#btn-skills-folder').onclick = () => api.openPath(state.ws.skills);
     $('#skill-form').onsubmit = saveSkill;

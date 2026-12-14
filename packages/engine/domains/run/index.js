@@ -12,6 +12,11 @@ module.exports = {
    */
   get artifactIndex() { return require('./run-artifacts').artifactIndex; },
   /**
+   * One run as the lists show it, or null (#785: an automatic retrospective's state and cost).
+   * @returns {typeof import('./runs').findRun}
+   */
+  get findRun() { return require('./runs').findRun; },
+  /**
    * The runs of a runs folder, newest first (#859: the Documents' paused write-doc runs).
    * @returns {typeof import('./runs').listRuns}
    */

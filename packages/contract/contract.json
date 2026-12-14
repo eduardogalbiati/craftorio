@@ -1,5 +1,5 @@
 {
- "hash": "9fe78e0560e9",
+ "hash": "1dadc659ad82",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -21967,6 +21967,91 @@
    "hash": "21551a7852834f1e"
   },
   {
+   "channel": "skills:runRetrospectives",
+   "method": "runRetrospectives",
+   "params": [
+    "runId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "runId": {
+       "type": "string",
+       "maxLength": 200
+      }
+     },
+     "required": [
+      "runId"
+     ]
+    },
+    "result": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "type": "string"
+       },
+       "workflow": {
+        "type": "string"
+       },
+       "step": {
+        "type": "string"
+       },
+       "runId": {
+        "type": "string"
+       },
+       "retrospectiveRunId": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "queuedAt": {
+        "type": "number"
+       },
+       "pending": {
+        "type": "boolean"
+       },
+       "proposals": {
+        "type": "number"
+       },
+       "partial": {
+        "type": "boolean"
+       },
+       "focus": {
+        "type": "string"
+       },
+       "status": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "costUsd": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "error": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "runId",
+       "status"
+      ]
+     }
+    }
+   },
+   "hash": "71666e7e75c2b2e9"
+  },
+  {
    "channel": "skills:save",
    "method": "saveSkill",
    "params": [
@@ -21998,6 +22083,99 @@
     }
    },
    "hash": "45441d46e575b601"
+  },
+  {
+   "channel": "skills:selfImprovement",
+   "method": "selfImprovement",
+   "schema": {
+    "result": {
+     "type": "object",
+     "properties": {
+      "settings": {
+       "type": "object",
+       "properties": {
+        "mode": {
+         "type": "string"
+        },
+        "perDay": {
+         "type": "number"
+        },
+        "perRun": {
+         "type": "number"
+        }
+       }
+      },
+      "retrospectives": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "kind": {
+          "type": "string"
+         },
+         "workflow": {
+          "type": "string"
+         },
+         "step": {
+          "type": "string"
+         },
+         "runId": {
+          "type": "string"
+         },
+         "retrospectiveRunId": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "queuedAt": {
+          "type": "number"
+         },
+         "pending": {
+          "type": "boolean"
+         },
+         "proposals": {
+          "type": "number"
+         },
+         "partial": {
+          "type": "boolean"
+         },
+         "focus": {
+          "type": "string"
+         },
+         "status": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "costUsd": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "error": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "runId",
+         "status"
+        ]
+       }
+      }
+     },
+     "required": [
+      "settings",
+      "retrospectives"
+     ]
+    }
+   },
+   "hash": "ec0da5467459332b"
   },
   {
    "channel": "supervisor:analyze",

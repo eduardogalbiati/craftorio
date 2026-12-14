@@ -4,8 +4,8 @@
 const path = require('path');
 const learnings = require('../../domains/agents/learnings-inbox');
 const skills = require('../../domains/agents/skills');
-const runs = require('../../domains/run/runs');
-const workspace = require('../../domains/workspace/workspace');
+const runs = require('../../domains/run');
+const workspace = require('../../domains/workspace');
 const {
   requireId,
   requireObject,

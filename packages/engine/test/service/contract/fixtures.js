@@ -496,7 +496,10 @@ module.exports = {
   'skills:learnings': { arg: null },
   'skills:list': { arg: null },
   'skills:remove': { setup: skill, arg: ({ id }) => id, invalid: { arg: 42 } },
+  // #785: a run with no automatic retrospective answers an empty list
+  'skills:runRetrospectives': { arg: { runId: 'missing-run' }, invalid: { arg: { runId: 42 } } },
   'skills:save': { setup: skill, arg: ({ id }) => ({ id, data: { ...SKILL, body: 'Do the work again.' } }), invalid: { arg: { id: 42 } } },
+  'skills:selfImprovement': { arg: null }, // #785
   'supervisor:chatHistory': { arg: null },
   'supervisor:tools': { arg: null },
   'supervisor:watchState': onRun({ arg: ({ runId }) => runId, invalid: { arg: 42 } }),

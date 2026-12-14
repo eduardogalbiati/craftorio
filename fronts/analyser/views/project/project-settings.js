@@ -279,7 +279,9 @@
     const file = window.DefaultWorkflow.installedFile(name, usable.map(fileOf));
     return (file && usable.find((w) => fileOf(w) === file)) || null;
   }
-  const projectInputs = (wf) => Object.entries(wf?.inputs || {}).filter(([, def]) => def?.project === true);
+  // #785: less the ones Skills › Self-improvement sets (RunInputs.SELF_IMPROVEMENT)
+  const projectInputs = (wf) => Object.entries(wf?.inputs || {})
+    .filter(([key, def]) => def?.project === true && !(window.RunInputs.SELF_IMPROVEMENT || []).includes(key));
   const labelOf = (key, def) => window.WorkflowInputs.label(key, def || {});
   const hasOwn = (kind, key) => Object.hasOwn(cur.draft[window.RunInputs.savedKind(kind, key)] || {}, key);
 

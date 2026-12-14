@@ -1,5 +1,7 @@
 // @ts-check
 // Run details: status and its actions, identity and controls, compact progress, then tabs.
+// #785: under the failure banner, #run-retro-note: the quiet line on a finished run whose automatic retrospective
+// did not finish (api.runRetrospectives), with a link to that retrospective.
 
 // A failed check can still be polling. Keep the run's actual status separate from its visual tone.
 const RUN_CHECK_ERRORS = new Set(['run.watcher_failed_log', 'run.watcher_failed_running', 'run.watcher_infra_again', 'run.watcher_queue_stuck']);
@@ -764,8 +766,9 @@ function runTerminalFolder(run) {
   return dirs.size === 1 ? [...dirs][0] : '';
 }
 
+// #785: never on an automatic retrospective (one model turn Night watch started: nothing for the owner to ask about)
 function canAskRunOracle(run) {
-  return !!run && !run.mock && run.status !== 'loading' && typeof api.askOracleQuestion === 'function' && !!window.Question?.mount;
+  return !!run && !run.mock && !run.automaticRetrospective && run.status !== 'loading' && typeof api.askOracleQuestion === 'function' && !!window.Question?.mount;
 }
 
 function openRunOracle() {
@@ -817,7 +820,45 @@ function releaseMap(run) {
 }
 
 // The failure notice at the top of the screen, while the run shown has failed.
+// #785: a finished run's automatic retrospectives (api.runRetrospectives), read once a minute at most per run:
+// runId → { at, list }
+const runRetros = new Map();
+const RETRO_NOTE_MS = 60e3;
+const retroFailed = (x) => !!x.retrospectiveRunId && ['failed', 'interrupted', 'cancelled'].includes(x.status);
+
+// #785: the note on the run an automatic retrospective analysed when that retrospective did not finish: one quiet line
+// with a link to it, never the red banner (it is not this run's failure)
+function renderRetroNote() {
+  const r = state.run;
+  let box = $('#run-retro-note');
+  const banner = $('#run-fail-banner');
+  if (!box && banner) {
+    box = document.createElement('div');
+    box.id = 'run-retro-note';
+    box.className = 'run-retro-note muted small hidden';
+    box.dataset.testid = 'run-retro-note';
+    box.setAttribute('role', 'status');
+    banner.after(box);
+  }
+  if (!box) return;
+  const finished = r && !r.automaticRetrospective && !['running', 'pending', 'waiting', 'loading'].includes(r.status);
+  const known = finished ? runRetros.get(r.id) : null;
+  if (finished && api.runRetrospectives && (!known || Date.now() - known.at > RETRO_NOTE_MS)) {
+    runRetros.set(r.id, { at: Date.now(), list: known?.list || [] });
+    api.runRetrospectives(r.id).then((list) => { runRetros.set(r.id, { at: Date.now(), list }); scheduleRender(); }).catch(() => {});
+  }
+  const failed = (known?.list || []).find(retroFailed);
+  box.classList.toggle('hidden', !failed);
+  const key = failed ? `${r.id}:${failed.retrospectiveRunId}` : '';
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = failed ? `${window.Icons.icon('info')} ${esc(t('run.retro_note', { step: failed.step }))}
+    <button type="button" class="link-btn small" data-testid="run-retro-note-open">${esc(t('run.retro_note_open'))}</button>` : '';
+  if (failed) box.querySelector('button').onclick = () => window.showRun?.(failed.retrospectiveRunId);
+}
+
 function renderRunBanner() {
+  renderRetroNote();
   const r = state.run;
   const box = $('#run-fail-banner');
   const show = r?.status === 'failed';

@@ -204,6 +204,9 @@
 .fail-banner-icon { flex: none; color: var(--red); align-self: flex-start; margin-top: 2px; }
 /* #785: a failed automatic retrospective: a small note, not the red stop */
 .fail-banner-quiet .fail-banner-icon, .fail-banner-quiet .fail-banner-text { color: var(--muted); font-size: 12px; }
+/* #785: on the run an automatic retrospective analysed, when that retrospective did not finish: one quiet line */
+.run-retro-note { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.run-retro-note svg { width: 14px; height: 14px; flex: none; }
 @container run-view (max-width: 600px) {
   .fail-banner-icon { display: none; }
   .fail-banner-text { flex-basis: 100%; }
