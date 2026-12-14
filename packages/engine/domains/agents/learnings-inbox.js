@@ -25,7 +25,7 @@ const triggerKey = ({ kind, workflow, step }) => JSON.stringify([kind, workflow,
 // output limit cut twice, with no file nor diff; it can only be dismissed)
 /** @typedef {Proposal & { id: string, trigger: Trigger, state: string, weakensChecks: boolean, text?: string, base?: string, applying?: Approval & { result: string } } & Partial<Approval>} Item */
 /** @typedef {{ key: string, runId: string, pending: boolean, cost: number, tokens: number, linked?: string[], queuedAt: number, retrospectiveRunId?: string, failure?: string }} Occurrence */
-/** @typedef {{ nightlyRemainingUsd: number, monthlyRemainingUsd: number, estimatedCostUsd: number, estimatedTokens?: number, remainingTokens?: number, overBudget?: (next: { usd: number, tokens: number }) => unknown }} Limits */
+/** @typedef {{ perDay?: number, perRun?: number, nightlyRemainingUsd: number, monthlyRemainingUsd: number, estimatedCostUsd: number, estimatedTokens?: number, remainingTokens?: number, overBudget?: (next: { usd: number, tokens: number }) => unknown }} Limits */
 /** @typedef {{ workflow: string, inputs: { run_id: string, focus: string }, maxModelCalls: number, trigger: Trigger }} QueueEntry */
 
 /** @typedef {{ since: number, failures: [string, number][], unreadIds?: string[] }} RetrospectiveScan */
@@ -437,6 +437,26 @@ function dismissLearning(root, id) {
   return withInboxLock(root, () => transition(root, id, null));
 }
 
+// #785: the automatic retrospectives the inbox reserved, newest first (Skills › Self-improvement, the note on the run
+// they analysed): [{ kind, workflow, step, runId (the analysed run), retrospectiveRunId, queuedAt, pending,
+// estimatedUsd, proposals (how many it filed), partial (it filed a partial analysis), focus }]
+function retrospectiveHistory(root) {
+  if (!fs.existsSync(stateFile(root))) return [];
+  return withInboxLock(root, () => {
+    const state = readState(root);
+    return state.occurrences.filter((entry) => !entry.failure).map((entry) => {
+      const [kind, workflow, step] = JSON.parse(entry.key);
+      const items = state.items.filter((item) => (entry.linked || []).includes(item.id));
+      return {
+        kind, workflow, step, runId: entry.runId, retrospectiveRunId: entry.retrospectiveRunId || null,
+        queuedAt: entry.queuedAt, pending: !!entry.pending, estimatedUsd: entry.cost,
+        proposals: items.filter((item) => item.state !== 'partial').length, partial: items.some((item) => item.state === 'partial'),
+        focus: items[0]?.trigger?.focus || '',
+      };
+    }).sort((a, b) => b.queuedAt - a.queuedAt);
+  });
+}
+
 function releaseRetrospective(root, trigger) {
   withInboxLock(root, () => {
     const state = readState(root);
@@ -548,6 +568,18 @@ async function reserveRetrospective(root, trigger, limits, enqueue) {
   }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// #785: the owner's caps (Skills › Self-improvement, settings `retrospectives`): 'day' when perDay retrospectives
+// started in the last 24 h (the trigger waits, deferred), 'run' when perRun started for its finished run (dropped),
+// else null. An occurrence closed with a failure (its source gone) never started.
+function overCaps(state, trigger, limits) {
+  const started = state.occurrences.filter((entry) => !entry.failure);
+  if (Number.isInteger(limits.perRun) && started.filter((entry) => entry.runId === trigger.runId).length >= limits.perRun) return 'run';
+  if (Number.isInteger(limits.perDay) && started.filter((entry) => Date.now() - entry.queuedAt < DAY_MS).length >= limits.perDay) return 'day';
+  return null;
+}
+
 function occurrenceExists(state, key, runId) {
   return state.occurrences.some((entry) => entry.key === key && (entry.runId === runId || entry.pending ||
     entry.linked?.some((id) => state.items.some((item) => item.id === id && item.state === 'proposed'))));
@@ -564,7 +596,14 @@ function reserveOccurrence(root, trigger, key, limits) {
   const deferred = state.deferred || [];
   const changed = !deferred.some((entry) => triggerKey(entry) === key && entry.runId === trigger.runId);
   if (changed) state.deferred = [...deferred.filter((entry) => triggerKey(entry) !== key), trigger];
-  if (!Number.isFinite(cost) || cost < 0 || !fits(limits, { usd: cost + reserved.usd, tokens: tokens + reserved.tokens })) {
+  const over = overCaps(state, trigger, limits);
+  if (over === 'run') {
+    // #785: the finished run had its share: this finding is dropped, not kept for later
+    state.deferred = state.deferred.filter((entry) => triggerKey(entry) !== key || entry.runId !== trigger.runId);
+    writeJsonSafe(stateFile(root), state);
+    return false;
+  }
+  if (over || !Number.isFinite(cost) || cost < 0 || !fits(limits, { usd: cost + reserved.usd, tokens: tokens + reserved.tokens })) {
     if (changed) writeJsonSafe(stateFile(root), state);
     return false;
   }
@@ -587,6 +626,7 @@ module.exports = {
   releaseRetrospective,
   reserveRetrospective,
   retrospectiveFits,
+  retrospectiveHistory,
   retrospectiveSince,
   saveRetrospectiveScan,
   targetFile,

@@ -461,6 +461,13 @@ function regressionFindings(runs, /** @type {{ issues?: any[], prices?: any, thr
     });
 }
 
+// #785: whether automatic retrospectives may start now, by the owner's switch (settings `retrospectives.mode`, Skills ›
+// Self-improvement): 'on' always, 'night' only while Night watch watches (`watching()`), 'off' never
+function retrospectivesAllowed(policy, watching) {
+  const mode = policy?.mode ?? 'on';
+  return mode === 'on' || (mode === 'night' && !!watching());
+}
+
 const retrospectiveNames = namesOf('retrospective.yaml');
 const isRetrospective = (workflow) => retrospectiveNames.includes(label(path.win32.basename(workflow || '')));
 
@@ -899,6 +906,7 @@ module.exports = {
   PERMISSIONS,
   PROGRESS_EVENTS,
   queueRetrospectives,
+  retrospectivesAllowed,
   readNightLog,
   readPermissions,
   regressionFindings,

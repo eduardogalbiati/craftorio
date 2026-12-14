@@ -31,6 +31,9 @@
 // projectId) also files an `intent` card in that project's Discovery inbox (author oracle, links.from
 // { workflow: 'night-watch', runId, finding }), once per finding like the log entry. #650: a run of a work
 // item also records the finding in docs/work/<item>/maintain.md (ctx.recordDocIncident, the plan front).
+// Automatic retrospectives (#728, #785): after a run ends, checkRetrospectives queues retrospective.yaml on its
+// findings when the owner's switch allows it (settings `retrospectives`: on, only at night, off; Skills ›
+// Self-improvement) and within its caps (perDay, perRun: learnings-inbox.js reserveOccurrence) and the budgets.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -338,7 +341,10 @@ module.exports = (ctx) => {
     const spending = ctx.budgetNow();
     const remaining = (limit, spent) => limit ? Math.max(0, limit - spent) : Infinity;
     const remainingTokens = remaining(monthly?.limitTokens, monthly?.usedTokens);
+    // #785: the owner's caps on how many start (learnings-inbox.js reserveOccurrence)
+    const { perDay, perRun } = workspace.readSettings(ws).retrospectives;
     return {
+      perDay, perRun,
       nightlyRemainingUsd: remaining(spending.night?.limitUsd, spending.night?.spentUsd),
       monthlyRemainingUsd: remaining(monthly?.limitUsd, monthly?.usedUsd),
       estimatedCostUsd: estimate.usd,
@@ -481,7 +487,8 @@ module.exports = (ctx) => {
   }
 
   async function checkRetrospectives(ws) {
-    if (simulation.simulationOnly() || ctx.ws !== ws) return;
+    // #785: the owner's switch (Skills › Self-improvement); runs that end meanwhile wait for the next check it allows
+    if (simulation.simulationOnly() || ctx.ws !== ws || !night.retrospectivesAllowed(settings().retrospectives, () => watch().active)) return;
     const previous = readRetrospectiveScan(ws.root);
     const floor = retrospectiveSince(ws.root, startedAt);
     const since = previous?.since ?? floor;

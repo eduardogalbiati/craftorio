@@ -107,6 +107,10 @@ const DEFAULT_SETTINGS = {
   // #729: adviceModels, the model of the advice per decision level { 1..5: model } (empty: gateModel for levels
   // 1-2, the Oracle's own model for 3-5; packages/engine/domains/oracle/oracle-advice.js adviceModel)
   oracle: { dailyBudgetUsd: 20, dailyBudgetTokens: 0, compactAtTokens: 150000, gateModel: 'claude-haiku-5-5', gateMaxTokens: 1024, adviceModels: {}, wakeScope: 'all', wakeOn: ['finished', 'gate', 'interrupted', 'invalid', 'limit', 'merge', 'stall'], selfHealing: false, appUpdate: false, parkAfterMinutes: 15 },
+  // #785: automatic retrospectives (packages/engine/service/channels/nightwatch.js checkRetrospectives), set in Skills ›
+  // Self-improvement: mode 'on' | 'night' (only while Night watch watches) | 'off', independent of Night watch;
+  // perDay, the most started in 24 h; perRun, the most started for one finished run
+  retrospectives: { mode: 'on', perDay: 5, perRun: 2 },
   // USD per 1M tokens, for CLIs that do not report cost: { model: { input, output, cache_read } }
   prices: {},
   // #262: per provider, the ordered fallback chain of an agent whose workflow declares none:
@@ -157,6 +161,16 @@ const DEFAULT_SETTINGS = {
 
 // #161: the values of prioritizeMode
 const PRIORITIZE_MODES = ['productOwner', 'quick'];
+// #785: the values of retrospectives.mode
+const RETROSPECTIVE_MODES = ['on', 'night', 'off'];
+
+// #785: the automatic retrospectives' settings, the defaults filled in; throws on a mode or limit it does not know
+function retrospectivesOf(value, { strict = false } = {}) {
+  const out = { ...DEFAULT_SETTINGS.retrospectives, ...(value && typeof value === 'object' ? value : {}) };
+  const bad = !RETROSPECTIVE_MODES.includes(out.mode) || !['perDay', 'perRun'].every((k) => Number.isInteger(out[k]) && out[k] >= 0 && out[k] <= 100);
+  if (bad && strict) throw new Error(`Invalid automatic retrospectives: mode ${RETROSPECTIVE_MODES.join(', ')} and limits from 0 to 100.`);
+  return bad ? { ...DEFAULT_SETTINGS.retrospectives } : out;
+}
 
 // settings.json as saved: null when there is none, {} when it is not valid JSON
 function savedSettings(ws) {
@@ -191,7 +205,7 @@ function readSettings(ws) {
   // #356: concurrent runs are on in a new workspace only; one saved before, without the switch, had it off
   const savedRuns = saved.concurrentRuns && typeof saved.concurrentRuns === 'object' ? saved.concurrentRuns : {};
   const concurrentRuns = { ...DEFAULT_SETTINGS.concurrentRuns, enabled: false, ...savedRuns };
-  return { ...DEFAULT_SETTINGS, hiddenWorkflows: [], setupDone: true, ...saved, ...modes, concurrentRuns, machineProfile, memoryGuard, timeZone: saved.timeZone || TimeZone.systemZone() };
+  return { ...DEFAULT_SETTINGS, hiddenWorkflows: [], setupDone: true, ...saved, ...modes, concurrentRuns, machineProfile, memoryGuard, retrospectives: retrospectivesOf(saved.retrospectives), timeZone: saved.timeZone || TimeZone.systemZone() };
 }
 
 function writeSettings(ws, patch) {
@@ -199,6 +213,7 @@ function writeSettings(ws, patch) {
   if (patch && 'prioritizeMode' in patch && !PRIORITIZE_MODES.includes(patch.prioritizeMode)) throw new Error(`Unknown prioritize mode: ${patch.prioritizeMode} (${PRIORITIZE_MODES.join(' or ')}).`);
   const saved = savedSettings(ws);
   const next = { ...readSettings(ws), ...patch };
+  if (patch && 'retrospectives' in patch) next.retrospectives = retrospectivesOf({ ...readSettings(ws).retrospectives, ...patch.retrospectives }, { strict: true });
   for (const k of Object.keys(next)) if (!(k in DEFAULT_SETTINGS)) delete next[k];
   // a maximum of concurrent runs written without the machine profile's mode is the owner's (#367)
   if (Number.isFinite(patch?.concurrentRuns?.max) && !('machineProfile' in patch)) {
