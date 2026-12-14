@@ -27,7 +27,8 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
 - **Inputs** (#799): `inputs` holds the ones that change, over those the run recorded. Only
   `developer_model` and `developer_effort` may change (`RESUME_INPUTS`): an input like `validation`
   decides whether a run meets a human gate. The new run's
-  `workflow.started` records them and a notice says what changed; the run resumed from is only read. A
+  `workflow.started` records them and a notice says what changed; the run resumed from is only read
+  (except a paused one, #789: below). A
   value the workflow does not offer is refused as at a start. A recorded agent override (the run's
   choice or a fallback) gives way to the input that decides that field; a fallback's provider goes
   with its model, and the agent's conversation too: it starts from its handoff note.
@@ -47,6 +48,15 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
   The roadmap's Start/Resume resumes its paused items first (areas/roadmap.js `resumePausedItems`). Only
   the owner resumes one: the Oracle's actions and `supervisor:resume` are refused
   (`refusePausedResume`), and the Night watch's `resume-paused` is never allowed.
+- **A paused run once resumed** (#789): the one exception to "the run resumed from is only read". Once
+  the new run started, `runs.markResumed` (`service/areas/resume.js` `markContinued`) appends
+  `workflow.resumed { resumed_by: { run_id, at } }` to the paused run's `events.jsonl` and rewrites its
+  `summary.json` with `status: 'resumed'` and the same `resumed_by`: the queue, the Home and the Runs
+  board list the run line once, the old run folded under the new one (`resumedFrom`). It keeps its
+  resume point (`resumeOptions` still offers its `paused`). The worktree cleanup keeps its folder while
+  the run in `resumed_by` is live, paused or itself resumed by such a run (`worktree.js` `runState`): the
+  whole chain works there. A failed or interrupted run stays as it is (#799); its resumer is derived as
+  it is listed (#384 `resumedBy`).
 - **Gates**: a resume never reuses a human gate's decision. A step after (in the workflow's order) a
   `human_approval` step the previous run decided is refused (`supervisor.skippedGate`): resume from
   the gate, which asks again. Gate outputs are dropped from the kept outputs

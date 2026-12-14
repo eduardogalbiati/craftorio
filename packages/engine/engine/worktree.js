@@ -814,13 +814,23 @@ function openGate(runDir) {
 
 // What the cleanup may do with a run folder: { exists, live, endedAt, status }. live: no summary.json and
 // either an owner process alive (this one or another app process, #112) or a human gate waiting; or a
-// run that ended paused (#368): Resume continues in its folder, so it stays as it is.
-function runState(runDir) {
+// run that ended paused (#368): Resume continues in its folder, so it stays as it is. #789: a paused
+// run a later run continued (`resumed`, its summary's resumed_by.run_id) stays live as long as that run
+// is (live, paused, or itself resumed by a live one): the chain works in this run's worktree folder.
+function runState(runDir, seen = new Set()) {
   if (!fs.existsSync(runDir)) return { exists: false, live: false, endedAt: 0 };
   const summary = readJson(path.join(runDir, 'summary.json'));
   const endedAt = Date.parse(summary?.finished_at || '') || mtime(path.join(runDir, 'events.jsonl'));
-  if (summary) return { exists: true, live: summary.status === 'paused', endedAt, status: summary.status || null };
+  if (summary) return { exists: true, live: summary.status === 'paused' || resumerLive(runDir, summary, seen), endedAt, status: summary.status || null };
   return { exists: true, live: ownerAlive(readOwner(runDir)) || openGate(runDir), endedAt, status: null };
+}
+
+// #789: whether the run that continued a `resumed` run is live (runState); `seen` stops a loop
+function resumerLive(runDir, summary, seen) {
+  const by = summary.status === 'resumed' && summary.resumed_by?.run_id;
+  if (!by || seen.has(runDir)) return false;
+  seen.add(runDir);
+  return runState(path.join(path.dirname(runDir), path.basename(String(by))), seen).live;
 }
 
 // The worktree folders live runs work in (their worktree.ready events), whatever the folder's name:
