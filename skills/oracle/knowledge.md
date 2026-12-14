@@ -79,29 +79,38 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:b4bef5040657 -->
+<!-- skill: issue-writing sha256:fe00c5a32e82 -->
 ## issue-writing (issues someone else can finish)
 
-- Search first: no duplicate; link related issues. One problem per issue; split past ~8 tasks.
-- Kind `bug` / `enhancement` / `documentation`, only the repository's existing labels.
-- Title: outcome-first, under ~80 characters, the behaviour that changes, no trailing period.
-- Body: the context (what happens today, where, why it matters), the evidence (run id, PR,
-  file:line, numbers; estimates marked as estimates), the decision taken (`**Decision (who): …**`),
-  `## Expected files` (one path per line, `(new)` for a file to create; only the files the change
-  modifies or creates, not the evidence: the city's impact preview reads it first, #429), then
-  `## Tasks`: checkboxes, each a bold lead and one verifiable criterion (where, edge cases,
-  invariants), ending with Tests, Docs and a measure task when a gain is claimed. `Related: #n`.
-- Dependency links (#381): `## Depends on` when the issue cannot start before another one (the
-  order of work, the same files in an order that matters; the assumption recorded), `## Blocks` on
-  the other side; one `- #n` line each, nothing else. Independent issues get neither.
+- Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
+  CI round or a gate in the run.
+- Search first (open and closed, two keyword sets, open PRs): no duplicate; check it is still true
+  on the current base. One problem per issue; split past ~8 tasks.
+- Kind `bug` / `enhancement` / `documentation`, only the repository's existing labels, plus
+  `complexity:n` and `impact:n` (an issue without complexity is sized as 3).
+- Title: outcome-first, under ~80 characters, the behaviour that changes, no trailing period, no
+  document prefix ("Plan:").
+- Refine against the code before writing the technical part: every expected file exists or is
+  `(new)`; the real cause found by following the call; the files the tasks need (settings screen,
+  translations, docs); side effects searched (callers, parsers, tests that assume today's
+  behaviour); no task contradicting a recorded decision; size re-checked; owner-only decisions
+  asked (unattended: an assumption with a recommended default, said in the context).
+- Body: a product part first (who is affected, what they see today and after, why it matters, no
+  file names), the evidence, the decisions verbatim (`**Decision (who, date): …**`), a technical
+  part (the cause confirmed, side effects, what must not change), `## Expected files` (full paths,
+  one per line, `(new)` for a file to create; the city's impact preview and the roadmap read it,
+  #429), `## Tasks` (a bold lead and one verifiable criterion each, an "Unchanged" task, named
+  tests, docs, a measure task when a gain is claimed), `Related: #n`, and the closing line
+  "Refined against the code on <date> (<base> <sha>)" — the issue's freshness stamp.
+- Dependency links (#381): `## Depends on` when the issue cannot start before another one, `## Blocks`
+  on the other side; one `- #n` line each. An issue waiting on files an earlier one creates keeps a
+  provisional technical part and the `refine-on-pull` label (plan-to-issues), refreshed when pulled.
 - A product-wide "Decision (owner)" line gets the Docs task "record the decision" in the
   repository's decisions log, when it keeps one.
 - Any screen: UI criteria (what leads, which controls, the states, the shared components, the
-  screenshots that prove it) and its hierarchy (#387: the 5-second message, the text budget, what
-  goes behind "more"), not only the sections to show.
-- Open questions become tasks with a recommended default; never a question to a person.
-- In the issues language the Language line names (headings translated where it has them); `- [ ]`,
-  `#n`, `Closes #n` and labels never change; never rewrite existing text only to translate it.
+  screenshots), strong colour only on what asks for action, every shipped language, 1366 px.
+- In the issues language the Language line names; `- [ ]`, `#n`, `Closes #n` and labels never
+  change; never rewrite existing text only to translate it.
 
 <!-- skill: context-economy sha256:80622c7c99cb -->
 ## context-economy (small context)
