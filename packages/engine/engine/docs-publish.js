@@ -36,6 +36,8 @@
 //   until a publish uses it, so two sections are answered one at a time): kept in the copy's git folder (craftorio-docs-publish.json, never
 //   committed), so leaving the app keeps both versions until answered; resolveConflict(repo, { folder, own, item, doc,
 //   section, choice, text }) records the answer and publishes again ('theirs': the person's change is dropped).
+// - #799 ahead(repo, { folder }) → the number of the copy's commits touching `folder` that origin/<base> lacks (no
+//   fetch), null without a base or an origin/<base>: docs:location's `ahead` when publishing is off.
 'use strict';
 
 const fs = require('fs');
@@ -51,7 +53,12 @@ const {
   tryGit,
 } = require('./worktree');
 const { NO_BASE } = require('./base-update');
-const { commitFindings, describeFindings, firstLine, refusal } = require('./docs-push');
+const {
+  commitFindings,
+  describeFindings,
+  firstLine,
+  refusal,
+} = require('./docs-push');
 
 const STATE_FILE = 'craftorio-docs-publish.json';
 const BACKUP_REFS = 'refs/craftorio/docs-backup/';
@@ -418,6 +425,23 @@ async function squash(repo, { onto, tip, findings }) {
 }
 
 /**
+ * the commit to push after the content check: `tip`, or (#796) its squash when only commits on their way held a
+ * finding (removed by a later act); `reason` when the tip itself still holds one
+ * @param {string} repo @param {{ base: string, onto: string, tip: string }} o
+ * @returns {Promise<{ tip: string, reason?: string }>}
+ */
+async function safeTip(repo, { base, onto, tip }) {
+  let findings = await commitFindings(repo, base, [], tip);
+  let sent = tip;
+  if (findings.length && findings.every((f) => f.history)) {
+    sent = await squash(repo, { onto, tip, findings });
+    findings = await commitFindings(repo, base, [], sent);
+  }
+  if (!findings.length) return { tip: sent };
+  return { tip, reason: `the content check found what must not be published in ${describeFindings(findings)}. Remove it from the document: the next publish sends the changes waiting as one commit, without it` };
+}
+
+/**
  * @param {string} repo @param {{ folder: string, own?: boolean }} o
  * @returns {Promise<{ status: string, reason?: string, stuck?: boolean, offBranch?: { branch: string|null, base: string }, arrived: any[], published: any[], conflicts?: any[] }>}
  */
@@ -461,16 +485,9 @@ async function publish(repo, { folder, own = false }) {
     }
     let tip = /** @type {string} */ (replayed.tip);
     if (tip !== onto) {
-      let findings = await commitFindings(repo, base, [], tip);
-      // #796 only commits on their way held it (removed by a later act): the acts go as one commit of the tip's tree
-      if (findings.length && findings.every((f) => f.history)) {
-        tip = await squash(repo, { onto, tip, findings });
-        findings = await commitFindings(repo, base, [], tip);
-      }
-      if (findings.length) {
-        reason = `the content check found what must not be published in ${describeFindings(findings)}. Remove it from the document: the next publish sends the changes waiting as one commit, without it`;
-        break;
-      }
+      const checked = await safeTip(repo, { base, onto, tip });
+      if (checked.reason) { reason = checked.reason; break; }
+      tip = checked.tip;
       const pushed = await git(['push', '-q', 'origin', `${tip}:refs/heads/${base}`], repo, { timeout: PUSH_TIMEOUT_MS, auth: true }).then(() => null, (e) => String(e.message || e));
       if (pushed) {
         const refused = refusal(pushed, base);
@@ -484,8 +501,9 @@ async function publish(repo, { folder, own = false }) {
     // a pending act is published when the remote has it: its commit, or its document's content in another commit (a
     // squash made elsewhere). Else it stays marked Not published, with why: made on another branch, or merged locally
     // with product code (own repository: that commit is never pushed)
-    // #796 an act this push sent (replayed, or inside a squash) is on the remote too
-    const sent = new Set(tip !== onto ? acts.map((a) => a.commit) : []);
+    // #796 an act this push sent (replayed, or inside a squash) is on the remote too; none sent (tip === onto): each
+    // act's tree was already the remote's
+    const sent = new Set(acts.map((a) => a.commit));
     const onRemote = await Promise.all(state.pending.map((p) => sent.has(p.commit) || reached(repo, p, tip, folder)));
     const published = state.pending.filter((_, i) => onRemote[i]).map((p) => ({ item: p.item, doc: p.doc }));
     const left = [];
@@ -534,6 +552,20 @@ function syncDocs(repo, o) {
 }
 
 /**
+ * #799 how many commits that touch the documents folder this copy has that origin/<base> lacks, with no fetch (a
+ * stale remote ref is accepted); null when there is no base or no origin/<base> known
+ * @param {string} repo @param {{ folder: string }} o @returns {Promise<number|null>}
+ */
+async function ahead(repo, { folder }) {
+  const base = await defaultBase(repo);
+  if (!base) return null;
+  const tracking = `refs/remotes/origin/${base}`;
+  if (!(await tryGit(['rev-parse', '--verify', '--quiet', `${tracking}^{commit}`], repo))) return null;
+  const count = await tryGit(['rev-list', '--count', `${tracking}..HEAD`, '--', String(folder || '.')], repo);
+  return count === null ? null : Number(count) || 0;
+}
+
+/**
  * @param {string} repo
  * @param {{ folder: string, own?: boolean, item: string, doc: string, section: string, choice: string, text?: string|null }} o
  */
@@ -555,6 +587,7 @@ function resolveConflict(repo, { folder, own = false, item, doc, section, choice
 }
 
 module.exports = {
+  ahead,
   CHOICES,
   conflicts,
   mergeSections,

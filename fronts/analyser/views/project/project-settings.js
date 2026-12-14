@@ -23,7 +23,8 @@
 //   typing in a text parameter redraws around its box, never the box itself (the focus stays);
 // - Documents (#259: data-testid="project-docs", this repository or another project's, its folder project-docs-folder;
 //   #290: for another project's repository, "Commit and push automatically" docs-push-switch and the public
-//   repository's warning docs-push-warning; #308: docs-location-source "from the repository's manifest" when
+//   repository's warning docs-push-warning, #799 on by default there with the line docs-push-default; #308:
+//   docs-location-source "from the repository's manifest" when
 //   docs:location says the location comes from .craftorio/project.yaml);
 // - General: name, description, repository, folder (… picks one, api.pickFolder), base branch (the run default
 //   base_branch, #735), what a roadmap does when its local base is behind origin (#805, base_behind);
@@ -113,7 +114,8 @@
 
   // #259 where the project's SDLC documents live: this repository (docs/work) or another project's repository
   // (a documents repository such as craftorio-docs) with its folder; the app commits there. #290: for another
-  // project's repository, "Commit and push automatically" (docs-push-switch, off by default) lets sdlc-record push
+  // project's repository, "Commit and push automatically" (docs-push-switch; #799 on by default for a separate
+  // repository with a remote, with the line docs-push-default; off saves push:false, on saves nothing) lets sdlc-record push
   // its base after the merge, with a one-line warning (docs-push-warning) when that repository is public
   // (repoVisibility, #158); both follow the picked repository at once, before Save (docsPushShown)
   // #308 when the project has no docs setting, the repository's manifest (.craftorio/project.yaml `docs`) may
@@ -162,14 +164,37 @@
       <div id="ps-docs-push-box"${pushOffered(p, docsValue(p)) ? '' : ' class="hidden"'}>${pushControls(p, repo)}</div>`;
   }
   // the push switch, the team rule's line and the public repository's warning; drawn again once docs:location is read
-  // (#652: the team rule comes with it, after the first draw)
-  function pushControls(p, repo) {
+  // (#652: the team rule comes with it, after the first draw). #799 `value`: the #ps-docs pick it is drawn for; the
+  // person's saved choice only for the saved place, else what the rule says (the team's, or the default: on for a
+  // separate repository), with the default's line
+  function pushControls(p, repo, value = docsValue(p)) {
+    const own = value === docsValue(p) && typeof p.docs?.push === 'boolean' ? p.docs.push : undefined;
+    const on = own ?? ruleOn(p, value);
+    const line = own !== undefined ? ''
+      : teamRule(p) ? `<p class="muted small" data-testid="docs-push-team">${esc(t('project.settings_docs_push_team'))}</p>`
+        : defaultOn(p, value) ? `<p class="muted small" data-testid="docs-push-default">${esc(t('project.settings_docs_push_default'))}</p>` : '';
     return `
-        ${check('ps-docs-push', 'docs-push-switch', t('project.settings_docs_push'), t('project.settings_docs_push_hint'), p.docs?.push === true || (p.docs?.push !== false && teamRule(p)))}
-        ${teamRule(p) ? `<p class="muted small" data-testid="docs-push-team">${esc(t('project.settings_docs_push_team'))}</p>` : ''}
+        ${check('ps-docs-push', 'docs-push-switch', t('project.settings_docs_push'), t('project.settings_docs_push_hint'), on)}
+        ${line}
         <p id="ps-docs-push-warning" class="muted small${publicRepo(repo) ? '' : ' hidden'}" data-testid="docs-push-warning">${esc(t('project.settings_docs_push_public'))}</p>
       `;
   }
+
+  // #799 the default without the person's choice: on for a separate documents repository with a remote. The saved
+  // place: docs:location's answer (its `pushSource` 'default'); a place picked and not saved yet: a workspace project
+  // other than this one with a repository URL (the engine decides at runtime by its origin)
+  function defaultOn(p, value) {
+    if (value === LOCAL_DOCS || value === '.') return false;
+    const manifest = manifestDocs(p);
+    const id = value || (manifest?.mode === 'repo' ? manifest.docsProjectId : null);
+    if (!id) return false;
+    const loc = loaded?.id === p.id ? loaded.docs : null;
+    if (loc?.mode === 'repo' && loc.docsProjectId === id && loc.pushSource === 'default') return loc.push === true;
+    const other = (state.projects || []).find((x) => x.id === id);
+    return !!other && other.folder !== p.folder && !!String(other.repo || '').trim();
+  }
+  // #799 what the rule says without the person's own choice: the manifest's team rule, else the default
+  const ruleOn = (p, value) => teamRule(p) || defaultOn(p, value);
 
   // #290: the documents project's repository may be public: its record says neither private nor internal (an
   // unknown visibility counts as public, #158)
@@ -181,7 +206,11 @@
   // #290: the push switch and its warning follow the repository picked in #ps-docs; #652 every place but "Local only"
   function docsPushShown() {
     const repo = pickedRepo();
-    $('#ps-docs-push-box')?.classList.toggle('hidden', !(cur?.p && pushOffered(cur.p, $('#ps-docs')?.value || '')));
+    const value = $('#ps-docs')?.value || '';
+    // #799 another place picked: the switch drawn again for it (its rule, its default's line) until the person moves it
+    const box = $('#ps-docs-push-box');
+    if (box && cur?.p && !cur.pushTouched && cur.pushFor !== value) { box.innerHTML = pushControls(cur.p, repo, value); cur.pushFor = value; }
+    box?.classList.toggle('hidden', !(cur?.p && pushOffered(cur.p, value)));
     $('#ps-docs-push-warning')?.classList.toggle('hidden', !publicRepo(repo));
     $('#ps-docs-folder-box')?.classList.toggle('hidden', $('#ps-docs')?.value === LOCAL_DOCS);
   }
@@ -191,10 +220,11 @@
     const project = val('#ps-docs');
     const folder = val('#ps-docs-folder');
     // #652 the person's own choice only where it differs from the manifest's team rule: on (no rule) is push:true,
-    // off over the rule is push:false (off on this computer); following the rule saves nothing
-    const team = !!(cur?.p && teamRule(cur.p));
+    // off over the rule is push:false (off on this computer); following the rule saves nothing. #799 the rule is
+    // the team's or the default (on for a separate documents repository): leaving it on there saves nothing
+    const rule = !!(cur?.p && ruleOn(cur.p, project || ''));
     const on = !!$('#ps-docs-push')?.checked;
-    const push = on && !team ? { push: true } : !on && team ? { push: false } : {};
+    const push = on && !rule ? { push: true } : !on && rule ? { push: false } : {};
     // #308 "this repository" picked over a manifest: kept as the owner's choice, docs/work included (cleanDocs)
     if (project === '.') return { mode: 'project', folder: folder || 'docs/work', explicit: true, ...push };
     // #304 local only: the workspace's folder, docs/work in it, never pushed
@@ -517,7 +547,9 @@
       const folder = p.docs?.folder || 'docs/work';
       const other = p.docs?.mode === 'repo' ? (state.projects || []).find((x) => x.id === p.docs.project) : null;
       if (!other) return t('project.settings_summary_docs_here', { folder });
-      return `${other.name || other.id} · ${folder}${p.docs.push === true ? ` · ${t('project.settings_summary_docs_push')}` : ''}`;
+      // #799 the effective value: the person's own, else the rule's (the team's, or on by default)
+      const pushes = typeof p.docs.push === 'boolean' ? p.docs.push : ruleOn(p, p.docs.project);
+      return `${other.name || other.id} · ${folder}${pushes ? ` · ${t('project.settings_summary_docs_push')}` : ''}`;
     }
     if (id === 'general') {
       const where = String(p.repo || p.folder || '').replace(/^(https?:\/\/[^/]+\/|git@[^:]+:)/, '').replace(/\.git$/, '');
@@ -648,6 +680,7 @@
       $(`[data-testid="settings-type-workflow-${el.dataset.psType}"]`)?.focus?.(); // the redraw replaced the select
       return;
     }
+    if (el?.id === 'ps-docs-push') cur.pushTouched = true; // #799 the person's own choice: never drawn over
     if (el?.id === 'ps-docs') docsPushShown();
     if (el?.id === 'ps-auto-merge') $('#ps-auto-merge-box')?.classList.toggle('hidden', !el.checked); // #422
     cur.dirty = true;
@@ -763,9 +796,10 @@
         const next = $('#ps-docs');
         if (picked && next && Array.from(next.options || []).some((o) => o.value === picked)) next.value = picked;
       }
-      // #652 the switch follows the manifest's team rule, unless the person already changed a field
+      // #652 the switch follows the manifest's team rule (#799 and the default), unless the person moved it
       const push = $('#ps-docs-push-box');
-      if (push && !cur.dirty) push.innerHTML = pushControls(cur.p, pickedRepo());
+      const value = $('#ps-docs')?.value || '';
+      if (push && !cur.pushTouched) { push.innerHTML = pushControls(cur.p, pickedRepo(), value); cur.pushFor = value; }
       docsPushShown();
     }
   }
@@ -808,7 +842,7 @@
     if (asked) keep.section = asked;
     // saved fields changed (a kind's workflow picked in the list, a save): the workflows and hints are read again
     if (cur?.id === p.id && cur.sig !== sig && loaded?.id === p.id) loaded = null;
-    cur = { id: p.id, p, dirty: false, detected: null, sig, ...keep, saved: clone(p.workflowInputs), draft: clone(p.workflowInputs), picks: {},
+    cur = { id: p.id, p, dirty: false, detected: null, sig, ...keep, saved: clone(p.workflowInputs), draft: clone(p.workflowInputs), picks: {}, pushTouched: false, pushFor: docsValue(p),
       types: { types: {}, restored: false, filter: cur?.id === p.id ? cur.types?.filter || 'all' : 'all' } };
     moveWorkflowsList(box, false);
     box.innerHTML = markup(p);

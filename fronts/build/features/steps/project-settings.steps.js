@@ -277,9 +277,9 @@ When("I reset the project's workflow parameter {string} to its default", async (
 // - data-testid="project-docs": where the documents live (#259, a native select: "This repository" or another
 //   project, named by its name);
 // - data-testid="docs-push-switch" (NEW): "Commit and push automatically", a role="checkbox" named by its label
-//   (as the other flags: "the project settings show … turned …", "I turn on … in the project settings"), off by
-//   default, shown only while the documents live in another project's repository (as soon as it is picked,
-//   before Save); saved as the project's docs.push;
+//   (as the other flags: "the project settings show … turned …", "I turn on … in the project settings"), #799 on
+//   by default for a repository with a remote, shown only while the documents live in another project's repository
+//   (as soon as it is picked, before Save); turned off, saved as the project's docs.push false;
 // - data-testid="docs-push-warning" (NEW): one line next to it, shown only when that repository is public.
 
 When("I keep the project's documents in the repository of {string}", async ({ e2e }, name) => {

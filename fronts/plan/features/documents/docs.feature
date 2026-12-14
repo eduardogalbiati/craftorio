@@ -659,7 +659,8 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # published at once: the remote's main holds it. With the remote out of reach (its folder moved away) the next approval
   # is kept "Not published" with the reason, on the document and on its card; once the remote answers again (assumed: at
   # the latest when the Documents screen is opened) it is published and the mark goes away. Was (#308) "Commit and push
-  # automatically" turned off: off stays the default with no team rule (projects.feature, #290).
+  # automatically" turned off: with no team rule it is on by default for a separate repository with a remote (#799,
+  # projects.feature).
   # Budget (#652): see the conflict scenario below.
   @screen-documents @issue-308 @issue-319 @issue-652
   Scenario: A project whose manifest keeps its documents in a repository not in the workspace offers to add it, one click shows that repository's items, and each approval is published at once, or kept "Not published" while the remote cannot be reached

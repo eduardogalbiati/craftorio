@@ -39,7 +39,7 @@
   const currentProjectId = async () => (await (window.CurrentProject?.resolve?.() ?? window.CurrentProject?.get?.())) || null;
 
   // #652 the remote: brought first, what arrived, Not published, the timer (docs-remote.js, DocsRemote)
-  const { published, renderRemote, startTimer, sync } = window.DocsRemote.create({ docs, reload: () => reload(), refresh: () => refresh() });
+  const { click: remoteClick, notPushed, published, renderRemote, startTimer, sync } = window.DocsRemote.create({ docs, reload: () => reload(), refresh: () => refresh() });
 
   // ---- the list ---------------------------------------------------------------------------------
   async function refresh() {
@@ -54,6 +54,7 @@
     }
     if (seq !== docs.seq) return; // a newer refresh answers
     docs.location = location || null;
+    notPushed(docs.location?.push ? null : docs.location?.ahead); // #799 the commits on this computer only
     docs.items = items || [];
     docs.intents = Array.isArray(intents) ? intents : [];
     listError(error);
@@ -906,6 +907,7 @@
       </section>`,
     mount() {
       $('#docs-list').onclick = onListClick;
+      $('#docs-remote-news').onclick = remoteClick; // #799 the not-pushed line's link
       DocsList.bindHome(docs, renderList);
       // #319 the New item composer: Start runs the writer (runWriter) and the list shows the new item first
       DocsNewItem.mount({

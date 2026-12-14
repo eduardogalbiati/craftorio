@@ -37,7 +37,8 @@ const CONFLICT = {
 // the Documents screen of p1; `order` every api call's name from the moment the screen is shown
 // `resolve`: docs:resolve-conflict's answer (default: published)
 const PUSHED = async () => ({ commit: 'f1aaaaaaaa', publish: { status: 'pushed' } });
-async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [], beforeShow = () => {}, resolve = PUSHED } = {}) {
+const LOCATION = { mode: 'repo', repo: 'C:/docs', folder: 'intents', docsProjectId: 'docs', separate: true, push: true, source: 'settings' };
+async function documents({ sync = async () => ({ arrived: [], published: [] }), unpublishedOnList = false, unpublishedOnRead = false, conflicts = [], beforeShow = () => {}, resolve = PUSHED, location = LOCATION } = {}) {
   const order = [];
   const logged = (name, fn) => async (...a) => { order.push(name); return fn(...a); };
   const app = loadApp({
@@ -45,7 +46,7 @@ async function documents({ sync = async () => ({ arrived: [], published: [] }), 
     api: {
       listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo' }],
       getSettings: async () => ({ lastProject: 'p1' }),
-      docsLocation: async () => ({ mode: 'repo', repo: 'C:/docs', folder: 'intents', docsProjectId: 'docs', separate: true, push: true, source: 'settings' }),
+      docsLocation: async () => ({ ...location }),
       listDocItems: logged('listDocItems', async () => [{
         item: ITEM, stage: 'spec', title: 'Export runs',
         docs: [{ doc: 'spec', file: `intents/${ITEM}/spec.md`, status: 'draft', translation: null, ...(unpublishedOnList ? { unpublished: { reason: REASON } } : {}) }],
@@ -268,4 +269,42 @@ test('#652 two sections in conflict: the answered section comes back (changed ag
   await keepMine(app);
   const shown = shownText(app);
   assert.deepEqual([shownSection(app), shown.includes(`Problem ${CHANGED_AGAIN}`)], ['Problem', true]);
+});
+
+// ---- #799 publishing off on a separate documents repository: the changes on this computer only ----
+// docs:location's `ahead` (the documents commits origin/<base> lacks) → one warn line in #docs-remote-news,
+// data-testid="docs-not-pushed", with the way to Project Settings › Documents (docs-not-pushed-settings); an act
+// answering publish.status 'off' counts one more; nothing at 0, with push on, or without `ahead`.
+const OFF = { ...LOCATION, push: false, pushSource: 'person' };
+const notPushedLine = (app) => {
+  const line = app.el('#docs-remote-news');
+  const html = String(line.innerHTML || '');
+  const m = /<p\b[^>]*data-testid="docs-not-pushed"[^>]*>([\s\S]*?)<\/p>/.exec(html);
+  return { hidden: line.hidden, said: m ? text(m[1]).trim() : null, link: html.includes('data-testid="docs-not-pushed-settings"') };
+};
+
+test('#799 two commits on this computer only: the line says so, with the way to Project Settings', async () => {
+  const app = await documents({ location: { ...OFF, ahead: 2 } });
+  const line = notPushedLine(app);
+  assert.deepEqual(
+    [line.hidden, line.said?.startsWith('2 changes saved on this computer only. Turn on Commit and push automatically in Project Settings'), line.link],
+    [false, true, true],
+    JSON.stringify(line),
+  );
+});
+
+test('#799 an act with publishing off counts one more, without asking the engine again', async () => {
+  const app = await documents({ location: { ...OFF, ahead: 1 } });
+  assert.equal(notPushedLine(app).said?.startsWith('1 change saved on this computer only'), true);
+  const asked = app.callsTo('docsLocation').length;
+  await app.run("DocsActions.published({ status: 'off' })");
+  await app.settle(5);
+  assert.deepEqual([notPushedLine(app).said?.startsWith('2 changes saved'), app.callsTo('docsLocation').length], [true, asked]);
+});
+
+test('#799 no line at 0, with publishing on, or without `ahead` (local only, no remote)', async () => {
+  const zero = notPushedLine(await documents({ location: { ...OFF, ahead: 0 } }));
+  const on = notPushedLine(await documents({ location: { ...LOCATION, ahead: 3 } }));
+  const local = notPushedLine(await documents({ location: { mode: 'local', repo: 'C:/ws/documents/p1', folder: 'docs/work', separate: true, push: false, source: 'settings' } }));
+  assert.deepEqual([zero.said, zero.hidden, on.said, local.said, local.hidden], [null, true, null, null, true]);
 });

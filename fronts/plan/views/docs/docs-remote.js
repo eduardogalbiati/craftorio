@@ -6,7 +6,9 @@
 // document), renderRemote() (the open document's #docs-remote-box: what arrived and, while one of its acts waits,
 // Not published with the reason; and, while a sync or an act said `stuck`, that this copy did not move to what is
 // published, #docs-copy-behind; on another branch than the documents branch, #docs-copy-off-branch naming both),
-// published() (an act's `publish`: what arrived said, a conflict shown),
+// published() (an act's `publish`: what arrived said, a conflict shown; #799 an act with publishing off counts one
+// more on this computer only), notPushed(n) (#799 docs:location's `ahead`: "N changes saved on this computer only"
+// in #docs-remote-news, docs-not-pushed, while n > 0, its link to Project Settings › Documents handled by click(e)),
 // syncConflicts() (a sync that found the same section changed on both sides over the open document: its conflict
 // screen, docs-conflict.js; another document's waits for it, said by its card's badge) and startTimer() (the sync
 // every few minutes while the screen is shown; one fetch at a time: the channel shares one in flight).
@@ -55,11 +57,37 @@
       await showConflict();
     }
 
+    // #799 publishing off on a separate documents repository with a remote: how many document commits are on this
+    // computer only (docs:location's `ahead`), with the way to Project Settings › Documents; nothing at 0
+    const aheadHtml = () => {
+      const n = Number(docs.ahead) || 0;
+      if (n <= 0) return '';
+      const text = n === 1 ? t('docs.not_pushed_one') : t('docs.not_pushed', { count: n });
+      return `<p class="warn small" role="status" data-testid="docs-not-pushed">${esc(text)} <a href="#" data-docs-push-settings data-testid="docs-not-pushed-settings">${esc(t('docs.not_pushed_settings'))}</a></p>`;
+    };
+    /** @param {number|undefined|null} n docs:location's `ahead` (absent: no line) */
+    function notPushed(n) {
+      docs.ahead = typeof n === 'number' ? n : null;
+      news(docs.news);
+    }
+
     function news(arrived) {
       docs.news = arrived || [];
       const line = $('#docs-remote-news');
-      if (line) { line.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml(); line.hidden = !docs.news.length && !docs.behind && !docs.offBranch; }
+      if (line) {
+        line.innerHTML = g.DocsList.newsHtml(docs.news) + behindHtml() + aheadHtml();
+        line.hidden = !docs.news.length && !docs.behind && !docs.offBranch && !(Number(docs.ahead) > 0);
+      }
       renderRemote();
+    }
+    // the line's link: Project Settings › Documents of the screen's project
+    /** @param {Event} e @returns {boolean} whether the click was the link's */
+    function click(e) {
+      const link = /** @type {HTMLElement|null} */ (e.target)?.closest?.('[data-docs-push-settings]');
+      if (!link) return false;
+      e.preventDefault();
+      g.showView?.('project', { tab: 'settings', section: 'documents' });
+      return true;
     }
 
     function renderRemote() {
@@ -69,6 +97,8 @@
 
     async function published(publish) {
       if (!publish) return;
+      // #799 one more act on this computer only, without asking the engine again
+      if (publish.status === 'off' && typeof docs.ahead === 'number') notPushed(docs.ahead + 1);
       if (publish.status === 'pushed') behind(publish.stuck ? publish.reason : '');
       if (publish.offBranch) behind('', publish.offBranch);
       if (publish.arrived?.length) news(publish.arrived);
@@ -83,7 +113,7 @@
       }, SYNC_MS);
     }
 
-    return { news, published, renderRemote, startTimer, sync, syncConflicts };
+    return { click, news, notPushed, published, renderRemote, startTimer, sync, syncConflicts };
   }
 
   g.DocsRemote = { SYNC_MS, create };

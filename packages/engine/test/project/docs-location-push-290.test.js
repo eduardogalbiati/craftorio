@@ -1,5 +1,6 @@
 // #290: the project setting that lets the app push the documents repository (Project Settings › Documents,
-// "Commit and push automatically"): off by default. #652 lets the product's own documents folder publish too.
+// "Commit and push automatically"): off by default, #799 on by default for a separate documents repository with an
+// `origin` remote (`pushSource` says who decided). #652 lets the product's own documents folder publish too.
 // Acceptance tests written before the code.
 //
 // The interface these tests assume:
@@ -52,12 +53,52 @@ test('#290 docsLocation and docsRunInputs: push on for an external repository gi
   assert.deepEqual([loc.push, inputs.docs_push, inputs.docs_repo], [true, 'yes', docsRepo.dir]);
 });
 
-test('#290 docsLocation and docsRunInputs: push off by default', async (t) => {
+test('#290 docsLocation and docsRunInputs: a documents repository without a remote: push off by default (#799)', async (t) => {
   const docsRepo = makeRepo(t, { 'intents/.keep': '' });
   const dir = projectsDir(t, [
     { id: 'app', name: 'App', folder: '/x/app', docs: { mode: 'repo', project: 'docs', folder: 'intents' } },
     { id: 'docs', name: 'Docs', folder: docsRepo.dir },
   ]);
   const off = docsLocation(dir, 'app');
-  assert.deepEqual([off.push, (await docsRunInputs(off)).docs_push], [false, 'no']);
+  assert.deepEqual([off.push, off.pushSource, (await docsRunInputs(off)).docs_push], [false, 'default', 'no']);
+});
+
+// #799 a separate documents repository with an `origin` remote is published by default; the person's own choice wins
+function withOrigin(t) {
+  const docsRepo = makeRepo(t, { 'intents/.keep': '' });
+  docsRepo.git('remote', 'add', 'origin', 'https://github.com/o/docs.git');
+  return docsRepo;
+}
+
+test('#799 docsLocation: an external documents repository with an origin and no choice pushes by default, docs_push yes', async (t) => {
+  const docsRepo = withOrigin(t);
+  const dir = projectsDir(t, [
+    { id: 'app', name: 'App', folder: '/x/app', docs: { mode: 'repo', project: 'docs', folder: 'intents' } },
+    { id: 'docs', name: 'Docs', folder: docsRepo.dir },
+  ]);
+  const loc = docsLocation(dir, 'app');
+  assert.deepEqual([loc.push, loc.pushSource, (await docsRunInputs(loc)).docs_push], [true, 'default', 'yes']);
+});
+
+test('#799 docsLocation: the person\'s push: false beats the default; push: true says person', (t) => {
+  const docsRepo = withOrigin(t);
+  const dir = projectsDir(t, [
+    { id: 'off', name: 'Off', folder: '/x/off', docs: { mode: 'repo', project: 'docs', folder: 'intents', push: false } },
+    { id: 'on', name: 'On', folder: '/x/on', docs: { mode: 'repo', project: 'docs', folder: 'intents', push: true } },
+    { id: 'docs', name: 'Docs', folder: docsRepo.dir },
+  ]);
+  const off = docsLocation(dir, 'off');
+  const on = docsLocation(dir, 'on');
+  assert.deepEqual([off.push, off.pushSource, on.push, on.pushSource], [false, 'person', true, 'person']);
+});
+
+test('#799 docsLocation: the product\'s own repository (with an origin) and local only stay off', (t) => {
+  const own = withOrigin(t);
+  const dir = projectsDir(t, [
+    { id: 'own', name: 'Own', folder: own.dir, docs: { mode: 'project', folder: 'docs/work' } },
+    { id: 'local', name: 'Local', folder: own.dir, docs: { mode: 'local' } },
+  ]);
+  const a = docsLocation(dir, 'own');
+  const b = docsLocation(dir, 'local');
+  assert.deepEqual([a.push, a.pushSource, b.push], [false, 'default', false]);
 });

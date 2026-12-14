@@ -56,7 +56,7 @@ test('#652 the team\'s rule: the manifest turns publishing on for everybody (doc
   const { dir, docsRepo } = setup(t, `docs: { repo: ${SLUG}, folder: intents, push: true }`);
   const loc = docsLocation(dir, 'app');
   const inputs = await docsRunInputs(loc);
-  assert.deepEqual([loc.source, loc.repo, loc.push, inputs.docs_push], ['manifest', docsRepo.dir, true, 'yes']);
+  assert.deepEqual([loc.source, loc.repo, loc.push, loc.pushSource, inputs.docs_push], ['manifest', docsRepo.dir, true, 'team', 'yes']);
 });
 
 test('#652 the manifest\'s rule also holds when the person chose the place in Settings without a push of their own', (t) => {
@@ -67,7 +67,8 @@ test('#652 the manifest\'s rule also holds when the person chose the place in Se
 
 test('#652 a person\'s setting still turns it off on their computer', (t) => {
   const { dir } = setup(t, `docs: { repo: ${SLUG}, folder: intents, push: true }`, { mode: 'repo', project: 'cdocs', folder: 'intents', push: false });
-  assert.equal(docsLocation(dir, 'app').push, false);
+  const loc = docsLocation(dir, 'app');
+  assert.deepEqual([loc.push, loc.pushSource], [false, 'person']);
 });
 
 test('#652 the documents folder of the product\'s own repository publishes too, by the setting or by the manifest', (t) => {

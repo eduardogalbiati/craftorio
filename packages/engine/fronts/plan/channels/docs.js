@@ -386,13 +386,20 @@ module.exports = (ctx) => {
       },
     },
     // #308 where the project's documents are (docs-location.js: source settings / manifest / default), with
-    // `missing` and `missingRepo` when the manifest's documents repository is not a workspace project yet
+    // `missing` and `missingRepo` when the manifest's documents repository is not a workspace project yet.
+    // #799 `ahead`: publishing off on a separate repository with an origin, the documents commits origin/<base>
+    // lacks (no fetch: the screen says they are on this computer only); absent otherwise (no origin: no origin/<base>),
+    // never 0 by default
     {
       channel: 'docs:location',
       method: 'docsLocation',
       params: ['projectId'],
       schema: { params: args({ projectId: PROJECT_ID }, ['projectId']), result: OBJECT },
-      fn: ({ projectId }) => location(projectId),
+      fn: ({ projectId }) => {
+        const loc = location(projectId);
+        if (loc.missing || loc.push || loc.mode !== 'repo' || !loc.separate || !loc.repo) return loc;
+        return publisher.ahead(loc.repo, { folder: loc.folder }).then((n) => (n === null ? loc : { ...loc, ahead: n }), () => loc);
+      },
     },
     // one document and its translation, as markdown (a run's: from its worktree)
     {

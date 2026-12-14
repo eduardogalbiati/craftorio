@@ -75,9 +75,10 @@ Feature: Projects, a screen of the menu with a page per project
   # it) until Save: Discard puts the earlier pick back. The other settings keep working in their sections
   # (features/setup-and-clis/472-install-scripts.feature, project-wizard/review/50-project-checks.feature,
   # workflows/repository/workflows-repository.feature).
-  # #290: the Documents section offers "Commit and push automatically" (off by default) only while the documents
-  # live in another project's repository, with a one-line warning when that repository is public (the second
-  # project's visibility is seeded as read from its platform); saved, it is still on after a reload. Pushing the
+  # #290: the Documents section offers "Commit and push automatically" only while the documents live in another
+  # project's repository, with a one-line warning when that repository is public (the second project's visibility
+  # is seeded as read from its platform). #799: on by default for that repository (it has a repository URL);
+  # turned off and saved (push: false, the person's own choice), it is still off after a reload. Pushing the
   # documents themselves is engine work, covered by unit tests.
   # Budget (e2e-suites.json, build/projects): stepDefinitions raised 68 -> 75 for #290, the suite was at its limit.
   # +4 new phrases (a second project with a public repository, keep the documents in another project's repository,
@@ -144,9 +145,9 @@ Feature: Projects, a screen of the menu with a page per project
     And I open the "Documents" section of the project settings
     Then the project settings do not offer "Commit and push automatically"
     When I keep the project's documents in the repository of "team-docs"
-    Then the project settings show "Commit and push automatically" turned off
+    Then the project settings show "Commit and push automatically" turned on
     And the project settings warn that the documents' repository is public
-    When I turn on "Commit and push automatically" in the project settings
+    When I turn off "Commit and push automatically" in the project settings
     Then the project settings show "Auto-merge" turned off
     And the project settings do not offer "Merge method"
     And the project settings do not offer "Minimum review score"
@@ -158,7 +159,7 @@ Feature: Projects, a screen of the menu with a page per project
     And I open "Projects" in the sidebar
     And I open the settings of the project "demo-app" from the Projects screen
     And I open the "Documents" section of the project settings
-    Then the project settings show "Commit and push automatically" turned on
+    Then the project settings show "Commit and push automatically" turned off
     And the project settings show "Auto-merge" turned on
     And the project settings offer the auto-merge methods "Squash", "Merge" and "Rebase", with "Rebase" picked, and the minimum review score "8"
     When I open the "Workflows" section of the project settings
