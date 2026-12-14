@@ -95,7 +95,7 @@ test('the day\'s budget at 80 % or more is a usage row; below it is not', async 
   assert.ok(!kinds(low).includes('usage'));
 });
 
-test('Running lists the selected project’s active runs', async () => {
+test('Running lists the selected project’s active runs and opens the chosen run', async () => {
   const live = (runId, title, projectId) => ({ runId, title, projectId, workflow: 'software-development', status: 'running', waiting: 0, startedAt: iso(12), gates: [] });
   const app = await home({ listActiveRuns: async () => [
     live('r1', 'Fix the login page', 'p1'),
@@ -104,4 +104,9 @@ test('Running lists the selected project’s active runs', async () => {
   assert.match(body(app), /data-testid="home-live-run" data-home-run="r1"/);
   assert.match(text(body(app)), /Fix the login page/);
   assert.doesNotMatch(text(body(app)), /Other project work/);
+  const opened = [];
+  app.sandbox.__opened = opened;
+  app.run('showRun = (runId) => __opened.push(runId)');
+  await app.click('[data-testid="home-live-run"]', { dataset: { homeRun: 'r1' }, within: ['#view-dashboard'] });
+  assert.deepEqual(opened, ['r1']);
 });

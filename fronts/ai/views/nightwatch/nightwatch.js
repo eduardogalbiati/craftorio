@@ -302,7 +302,7 @@
         <span>${t('nightwatch.blocked_outside_permissions')} <b>${s.blockedOutsidePermissions}</b></span>
         <span>${t('nightwatch.content_instructions_refused')} <b>${s.contentRefused}</b></span>
       </div>
-      <div class="nw-morning muted small" data-testid="nightwatch-morning-summary"><b>${t('nightwatch.morning_summary')}</b> ${m.summary.selfHealing ? `${esc(m.summary.selfHealing)} ` : ''}${esc(m.summary.ran)} ${esc(m.summary.did)} ${esc(m.summary.waits)}${regressionLines(s)}${limitLines(s)}${supervisorGateLines(s)}</div>
+      <div class="nw-morning muted small" data-testid="nightwatch-morning-summary"><b>${t('nightwatch.morning_summary')}</b> ${m.summary.selfHealing ? `${esc(m.summary.selfHealing)} ` : ''}${esc(m.summary.ran)} ${esc(m.summary.did)} ${esc(m.summary.waits)}${regressionLines(m.summary)}${limitLines(m.summary)}${supervisorGateLines(m.summary)}</div>
     </div>`;
   }
 
