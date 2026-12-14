@@ -411,6 +411,7 @@
         "gateOptionsHtml",
         "gatePickOption",
         "gatePickedButton",
+        "gateRecommendationHtml",
         "gateReportParts",
         "gateShapeOf",
         "gateSideHtml",
@@ -538,7 +539,7 @@
         "watchRun",
         "watchState"
       ],
-      "entry_hash": "e8504e498ce86e74"
+      "entry_hash": "61aabadb0794a290"
     },
     "ai/agents-and-oracle": {
       "layer": 4,
@@ -1454,6 +1455,7 @@
       "globals": [],
       "channels": [
         "acceptDoc",
+        "applyDocDraft",
         "applyDocRequest",
         "choosePlanSignoff",
         "clipboardDiscardImage",

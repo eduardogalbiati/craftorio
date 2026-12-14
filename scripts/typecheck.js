@@ -86,6 +86,7 @@ const CHECKED = [
   'fronts/plan/views/docs/docs-changes.js',
   'fronts/plan/views/docs/docs-conflict.js',
   'fronts/plan/views/docs/docs-decisions.js',
+  'fronts/plan/views/docs/docs-draft-refused.js',
   'fronts/plan/views/docs/docs-interview.js',
   'fronts/plan/views/docs/docs-language.js',
   'fronts/plan/views/docs/docs-notes.js',
