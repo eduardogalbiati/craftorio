@@ -47,9 +47,9 @@ const BLOCK_CHARS = 2000;
 
 // the section's words, per repository language (English for a language without its own set)
 const WORDS = {
-  en: { heading: '## Evidence', before: 'Before', after: 'After', removed: 'removed by the change', more: (/** @type {number} */ n) => `${n} more screen${n === 1 ? '' : 's'}`, cut: 'cut', simulated: 'Captured by the run with simulated or test data.' },
-  'pt-BR': { heading: '## Evidências', before: 'Antes', after: 'Depois', removed: 'removida pela mudança', more: (/** @type {number} */ n) => `mais ${n} tela${n === 1 ? '' : 's'}`, cut: 'cortado', simulated: 'Capturado pela run com dados simulados ou de teste.' },
-  es: { heading: '## Evidencias', before: 'Antes', after: 'Después', removed: 'eliminada por el cambio', more: (/** @type {number} */ n) => `${n} pantalla${n === 1 ? '' : 's'} más`, cut: 'cortado', simulated: 'Capturado por la ejecución con datos simulados o de prueba.' },
+  en: { heading: '## Evidence', before: 'Before', after: 'After', removed: 'removed by the change', more: (/** @type {number} */ n) => `${n} more screen${n === 1 ? '' : 's'}`, cut: 'cut', simulated: 'Captured by the run with simulated or test data.', retained: 'Screenshots were captured and kept with the run. This PR shows text evidence only.' },
+  'pt-BR': { heading: '## Evidências', before: 'Antes', after: 'Depois', removed: 'removida pela mudança', more: (/** @type {number} */ n) => `mais ${n} tela${n === 1 ? '' : 's'}`, cut: 'cortado', simulated: 'Capturado pela run com dados simulados ou de teste.', retained: 'As capturas foram salvas na execução. Este PR inclui as evidências em texto.' },
+  es: { heading: '## Evidencias', before: 'Antes', after: 'Después', removed: 'eliminada por el cambio', more: (/** @type {number} */ n) => `${n} pantalla${n === 1 ? '' : 's'} más`, cut: 'cortado', simulated: 'Capturado por la ejecución con datos simulados o de prueba.', retained: 'Las capturas se guardaron con la ejecución. Esta solicitud muestra las evidencias en texto.' },
 };
 
 /** @param {string|null|undefined} language */
@@ -153,23 +153,28 @@ function textBlock(e, w) {
 }
 
 /**
- * @param {{ manifest?: *, evidence?: *[], images?: Record<string, string>, language?: string|null, mode?: string }} o
+ * @param {{ manifest?: *, evidence?: *[], note?: string, images?: Record<string, string>, language?: string|null, mode?: string }} o
  * @returns {string}
  */
-function evidenceSection({ manifest = null, evidence = [], images = {}, language = null, mode = 'on' }) {
+function evidenceSection({ manifest = null, evidence = [], note = '', images = {}, language = null, mode = 'on' }) {
   if (mode === 'off') return '';
   const w = wordsOf(language);
-  const screens = mode === 'on' ? finalScreens(manifest).map((s) => screenBlock(s, images || {}, w)).filter(Boolean) : [];
+  const captured = manifest ? finalScreens(manifest) : [];
+  const screens = mode === 'on' ? captured.map((s) => screenBlock(s, images || {}, w)).filter(Boolean) : [];
+  const retained = mode === 'text' && captured.length ? w.retained : '';
+  const gap = escapeHtml(shortText(note, w)).trim();
   const texts = (Array.isArray(evidence) ? evidence : [])
     .filter((e) => e && typeof e === 'object' && e.kind !== 'screenshot')
     .map((e) => textBlock(e, w))
     .filter(Boolean);
-  if (!screens.length && !texts.length) return '';
+  if (!screens.length && !texts.length && !gap && !retained) return '';
   const open = screens.slice(0, OPEN_SCREENS);
   const folded = screens.slice(OPEN_SCREENS);
   const blocks = [START, w.heading, ...open];
   if (folded.length) blocks.push([`<details><summary>${w.more(folded.length)}</summary>`, '', folded.join('\n\n'), '', '</details>'].join('\n'));
   blocks.push(...texts);
+  if (gap) blocks.push(gap);
+  if (retained) blocks.push(retained);
   if (screens.length) blocks.push(`<sub>${w.simulated}</sub>`);
   blocks.push(END);
   return blocks.join('\n\n');
@@ -216,13 +221,13 @@ function evidenceBodyEdit(section) {
 /**
  * What the section depends on (the final screens, the evidence step's answer, the project's choice, the PR): the
  * same fingerprint as the last publication means nothing to publish again (no second upload of the same round).
- * @param {{ runDir: string, evidence?: *[], setting?: *, prUrl: string }} o
+ * @param {{ runDir: string, evidence?: *[], note?: string, setting?: *, prUrl: string }} o
  */
-function evidenceFingerprint({ runDir, evidence = [], setting = null, prUrl }) {
+function evidenceFingerprint({ runDir, evidence = [], note = '', setting = null, prUrl }) {
   let manifest = null;
   try { manifest = readEvidence(runDir); } catch { manifest = null; }
   const finals = (manifest?.images || []).filter((/** @type {*} */ x) => x.final).map((/** @type {*} */ x) => [x.path, x.captured_at, x.caption]);
-  return crypto.createHash('sha256').update(JSON.stringify({ prUrl, setting: parsePrEvidence(setting), finals, evidence })).digest('hex').slice(0, 16);
+  return crypto.createHash('sha256').update(JSON.stringify({ prUrl, setting: parsePrEvidence(setting), finals, evidence, ...(note ? { note } : {}) })).digest('hex').slice(0, 16);
 }
 
 /** @param {*} e */
@@ -301,10 +306,10 @@ async function publishUploads(p, t, { runDir, files, cli, warnings }) {
 
 /**
  * @param {{ runDir?: string, dir?: string, prUrl: string, platform?: string, visibility?: string|null, setting?: *,
- *   language?: string|null, evidence?: *[], cli: (c: { cli: string, args: string[] }) => Promise<*> }} o
+ *   language?: string|null, evidence?: *[], note?: string, cli: (c: { cli: string, args: string[] }) => Promise<*> }} o
  * @returns {Promise<{ section: string, published: string[], warnings: string[] }>}
  */
-async function publishPrEvidence({ runDir = '', dir = '', prUrl, platform, visibility = null, setting, language = null, evidence = [], cli }) {
+async function publishPrEvidence({ runDir = '', dir = '', prUrl, platform, visibility = null, setting, language = null, evidence = [], note = '', cli }) {
   /** @type {string[]} */
   const warnings = [];
   const mode = prEvidenceMode({ setting, visibility });
@@ -329,7 +334,7 @@ async function publishPrEvidence({ runDir = '', dir = '', prUrl, platform, visib
     }
   }
   let section = '';
-  try { section = evidenceSection({ manifest, evidence, images, language, mode }); } catch (e) { warnings.push(`could not write the evidence section: ${errorText(e)}`); }
+  try { section = evidenceSection({ manifest, evidence, note, images, language, mode }); } catch (e) { warnings.push(`could not write the evidence section: ${errorText(e)}`); }
   return { section, published: Object.keys(images), warnings };
 }
 

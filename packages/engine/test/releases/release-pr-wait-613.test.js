@@ -195,3 +195,35 @@ test('#613 release.yaml waits for the release pull request (pr_monitor): merged 
   assert.ok(closed, 'a transition for a closed pull request');
   assert.equal(step(closed.goto)?.type, 'human_approval', 'a closed or refused pull request is asked about');
 });
+
+test('#846 a release request describes the tested version in the repository language', async (t) => {
+  const { shipRemoteRelease } = require('../../domains/releases/release-production');
+  const f = twoBranchRepo(t);
+  if (!f) return;
+  await remoteVersion(f);
+  const dir = path.join(f.tmp, 'worktrees', 'pr-613');
+  commit(dir, 'CHANGELOG.md', '# Changelog\n\n## [1.1.0]\n\n- The weekly report is on the side menu.\n', 'docs: write release notes');
+  const tested = commit(dir, 'CHANGELOG.pt-BR.md', [
+    '# Histórico', '', '## [1.1.0] - 2026-12-14', '',
+    '### Adicionado', '- Relatórios semanais no menu lateral.', '',
+    '## [1.0.0]', '', '- Versão anterior.',
+  ].join('\n'), 'docs: translate the release notes');
+  fs.writeFileSync(path.join(f.repo, 'CHANGELOG.pt-BR.md'), 'Edit outside the tested commit.\n');
+  const template = '## Descrição do pacote\n\n## Testes do projeto\n\n- [ ] Conferência manual\n';
+  fs.writeFileSync(path.join(f.repo, 'pull_request_template.md'), template);
+  const asked = [];
+  const openPullRequest = async (o) => { asked.push(o); return { url: 'https://github.com/o/r/pull/9' }; };
+  await shipRemoteRelease({
+    repo: f.repo, base: f.work, tag: 'v1.1.0', expect: tested, landing: 'pull_request',
+    openPullRequest, tests: { unit: { passed: 33, failed: 0 } }, language: 'pt-BR',
+  });
+  assert.equal(asked.length, 1);
+  const [{ body }] = asked;
+  assert.match(body, /^## Descrição do pacote\n\n- Relatórios semanais no menu lateral\./);
+  assert.match(body, /## Testes do projeto\n\n- unit: 33 passaram, 0 falharam/);
+  assert.match(body, /Consulte as checagens deste PR\/MR/);
+  assert.match(body, /- \[ \] Conferência manual/);
+  assert.doesNotMatch(body, /Versão anterior|Edit outside|The weekly report|Closes #/);
+  assert.equal(fs.readFileSync(path.join(f.repo, 'pull_request_template.md'), 'utf8'), template);
+  assert.equal(remoteTag(f, 'v1.1.0'), '');
+});

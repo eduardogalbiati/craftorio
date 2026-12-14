@@ -300,6 +300,7 @@ const CHECKED = [
   'packages/engine/engine/run/pr-fix.js',
   'packages/engine/engine/run/pr-footer.js',
   'packages/engine/engine/run/pr-monitor-seed.js',
+  'packages/engine/engine/run/pr-template-default.js',
   'packages/engine/engine/run/project-commands.js',
   'packages/engine/engine/run/project-map-steps.js',
   'packages/engine/engine/run/push-base-output.js',
