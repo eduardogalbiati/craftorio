@@ -10,8 +10,8 @@
 //       with care (only when there is something), one `Closes #n` per issue (the English keyword, every platform) and
 //       `Refs #n` per issue the run keeps open, the cost only when the project turns it on, and one quiet last line
 //       saying an AI agent wrote it, with the run's id when the footer is on (the only Craftorio word).
-//       The repository's own template (its headings, in order) is filled instead of the body's own headings, which
-//       follow the repository's language (en, pt-BR, es; English for the others).
+//       A repository template keeps its headings. The in-memory default (pr-template-default.js, #846) uses the
+//       repository's language and points to the platform's current checks.
 //   prBodyUpdateArgs({ platform, repo, number, bodyFile, host? }) → the argv (the CLI first) of the REST call that
 //       sets the body from the file (`gh api` PATCH / `glab api` PUT: the CLI's own PR edit command fails on older gh).
 //   prTemplate(dir) → the repository's PR/MR template text, or null.
@@ -19,9 +19,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const Language = require('@craftorio/shared/language');
 const { resolvePlatform } = require('@craftorio/shared/platforms');
 const { issueList } = require('../closing-trailer');
+const { redactBaseline } = require('../redact-baseline');
+const { prHeadings } = require('./pr-template-default');
 
 /**
  * A pr_footer value → { enabled, text?, cost }: on unless `false` or `enabled: false`, a non-empty `text` kept (the
@@ -75,15 +76,38 @@ function costLabel(usd) {
   return `US$ ${usd.toFixed(2)}`;
 }
 
-// #612 the body's own headings and lines, per repository language (English for a language without its own set)
-const PR_HEADINGS = {
-  en: { summary: '## Summary', changes: '## Changes', tests: '## How it was tested', care: '## Worth a careful look', cost: 'Cost of this change', ai: 'Written with an AI agent' },
-  'pt-BR': { summary: '## Resumo', changes: '## O que foi feito', tests: '## Como foi testado', care: '## Pontos de atenção', cost: 'Custo desta mudança', ai: 'Escrito com um agente de IA' },
-  es: { summary: '## Resumen', changes: '## Qué se hizo', tests: '## Cómo se probó', care: '## Puntos de atención', cost: 'Costo de este cambio', ai: 'Escrito con un agente de IA' },
-};
+// The platform is the authority for CI. Drop standalone status notes old agents could leave in their test prose.
+// Keep actual local results, including an unrun individual suite, and leave the repository's template untouched.
+/** @param {string} tests */
+function localTestNotes(tests) {
+  const status = /^(?:(?:ci\s*[:—-]?\s*(?:pending|pendiente|pendente|running|passed|failed|green|success|em andamento))|(?:pending ci)|(?:not tested (?:on ci|at this (?:step|stage)))|(?:nao testad[oa] (?:no ci|nesta etapa))|(?:no probad[oa] (?:en ci|en esta etapa)))\b/i;
+  return tests.split('\n').map((line) => {
+    const prefix = line.match(/^[ \t]*(?:[-*+][ \t]+)?/)?.[0] || '';
+    const note = line.slice(prefix.length);
+    const text = note.replace(/\*\*/g, '').normalize('NFD').replace(/\p{M}/gu, '');
+    if (!status.test(text)) return line;
+    const boundary = note.search(/[.!?;](?=(?:\*\*)?(?:[ \t]|$))/);
+    const rest = boundary < 0 ? '' : note.slice(boundary + 1).replace(/^\*\*(?=[ \t]|$)/, '').trimStart();
+    return rest ? prefix + rest : null;
+  }).filter((line) => line !== null).join('\n').trim();
+}
 
-/** @param {string|null|undefined} language */
-const prHeadings = (language) => PR_HEADINGS[/** @type {keyof PR_HEADINGS} */ (Language.repositoryCode(language) || 'en')] || PR_HEADINGS.en;
+/** @param {*} value */
+const tableCell = (value) => redactBaseline(String(value ?? '')).trim().replace(/\s+/g, ' ').replace(/\|/g, '&#124;');
+
+/**
+ * The text author ties each requested criterion to recorded evidence or an explicit gap.
+ * @param {{ criterion: string, evidence?: string, gap?: string }[]|undefined} coverage
+ * @param {ReturnType<typeof prHeadings>} h
+ */
+function acceptanceTable(coverage, h) {
+  if (!Array.isArray(coverage) || !coverage.length) return '';
+  const rows = coverage.filter((row) => row && tableCell(row.criterion)).map((row) => {
+    const results = [tableCell(row.evidence), tableCell(row.gap)].filter(Boolean).join('<br>');
+    return '| ' + tableCell(row.criterion) + ' | ' + (results || h.unverified) + ' |';
+  });
+  return rows.length ? ['| ' + h.criterion + ' | ' + h.evidence + ' |', '| --- | --- |', ...rows].join('\n') : '';
+}
 
 /** @param {*} v @returns {string[]} */
 const textList = (v) => [].concat(v ?? []).map((x) => String(x ?? '').trim()).filter(Boolean);
@@ -103,7 +127,7 @@ const ROLES = /** @type {[string, RegExp][]} */ ([
  * the body's own heading in the repository's language (the closing lines without one).
  * @param {string} template
  * @param {{ summary: string, changes: string[], tests: string, care: string[], closing: string[] }} parts
- * @param {typeof PR_HEADINGS.en} h
+ * @param {ReturnType<typeof prHeadings>} h
  */
 function filledTemplate(template, { summary, changes, tests, care, closing }, h) {
   const text = String(template).replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '');
@@ -145,16 +169,17 @@ function filledTemplate(template, { summary, changes, tests, care, closing }, h)
 }
 
 /**
- * @param {{ parts: { summary?: string, changes?: string[], tests?: string, care?: string[] }, issues?: number[],
+ * @param {{ parts: { summary?: string, changes?: string[], tests?: string, care?: string[], coverage?: { criterion: string, evidence?: string, gap?: string }[] }, issues?: number[],
  *   platform?: string, language?: string|null, template?: string|null, runId?: string, showCost?: boolean,
- *   costUsd?: number|null, footerText?: string, refs?: number[] }} o
+ *   costUsd?: number|null, footerText?: string, refs?: number[], ciOnPrs?: boolean }} o
  * @returns {string}
  */
-function buildPrBody({ parts, issues = [], language = null, template = null, runId = '', showCost = false, costUsd = null, footerText = '', refs = [] }) {
+function buildPrBody({ parts, issues = [], language = null, template = null, runId = '', showCost = false, costUsd = null, footerText = '', refs = [], ciOnPrs = true }) {
   const h = prHeadings(language);
   const summary = String(parts?.summary ?? '').replace(/\r\n/g, '\n').trim();
   const changes = textList(parts?.changes);
-  const tests = String(parts?.tests ?? '').replace(/\r\n/g, '\n').trim();
+  const local = localTestNotes(String(parts?.tests ?? '').replace(/\r\n/g, '\n'));
+  const tests = [local || h.noTests, acceptanceTable(parts?.coverage, h), ciOnPrs ? '' : h.noCi].filter(Boolean).join('\n\n');
   const care = textList(parts?.care);
   // the English keyword on every platform and language: GitHub and GitLab close on it; an issue the run keeps open
   // (`refs`) is linked without closing it
@@ -163,12 +188,13 @@ function buildPrBody({ parts, issues = [], language = null, template = null, run
   /** @type {string[]} */
   let blocks;
   if (template && String(template).trim()) {
-    blocks = [filledTemplate(template, { summary, changes, tests, care, closing }, h)];
+    blocks = [filledTemplate(template, { summary, changes, tests: ciOnPrs ? tests + '\n\n' + h.checks : tests, care, closing }, h)];
   } else {
     blocks = [
       summary ? `${h.summary}\n\n${summary}` : '',
       changes.length ? `${h.changes}\n\n${changes.map((c) => `- ${c}`).join('\n')}` : '',
-      tests ? `${h.tests}\n\n${tests}` : '',
+      `${h.tests}\n\n${tests}`,
+      ciOnPrs ? `${h.ci}\n\n${h.checks}` : '',
       care.length ? `${h.care}\n\n${care.map((c) => `- ${c}`).join('\n')}` : '',
       closing.join('\n'),
     ];
@@ -220,6 +246,7 @@ function prTemplate(dir) {
 module.exports = {
   buildPrBody,
   costLabel,
+  filledTemplate,
   parsePrEvidence,
   parsePrFooter,
   prBodyUpdateArgs,

@@ -213,6 +213,15 @@ steps:
          {# #616: the evidence section, by the engine from the evidence's manifest (run/pr-evidence.js) #}The engine also adds
          the run's evidence (the screens before and after, the commands and their output) as a section of the body, and
          replaces it on a later round: never paste an image, a screenshot link or the evidence's output yourself.
+         Base the tests and acceptance evidence on the results already recorded. Include tests run to collect
+         evidence, even when this step ran none. When an issue asks for a requirements table, give one
+         coverage row per required criterion, with its exact ID. Point each row at its recorded proof. State
+         what remains to verify when the proof is partial or missing. The evidence section carries recorded capture
+         gaps. Leave live CI state to the platform's checks: never describe it as pending, green, or untested in the body.
+         {% if steps.suite.output %}Recorded unit suite: {{ steps.suite.output.message | untrusted('suite-output') }}{% endif %}
+         {% if steps.e2e.output %}Recorded E2E suite: {{ steps.e2e.output.message | untrusted('suite-output') }}{% endif %}
+         {% if steps.evidence.output %}Collected evidence: {{ steps.evidence.output | to_json | untrusted('pr-evidence') }}{% endif %}
+         {% if steps.verify_change.output %}Final verification: {{ steps.verify_change.output | to_json | untrusted('verification') }}{% endif %}
       {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
       {% endif %}3. Check its mergeability first: a conflict with the base never starts CI, answer ci_status:
@@ -257,6 +266,15 @@ steps:
             changes: { type: array, items: { type: string } }
             tests:   { type: string }
             care:    { type: array, items: { type: string } }
+            coverage:
+              type: array
+              items:
+                type: object
+                required: [criterion]
+                properties:
+                  criterion: { type: string }
+                  evidence:  { type: string }
+                  gap:       { type: string }
     transitions:
       # #425: a branch that still has a WIP commit is never pushed (wip_guard: the engine's reading, not the agent's): back to the history step
       - when: "output.wip_commits"
@@ -442,9 +460,20 @@ steps:
          {# #616: the evidence section, by the engine from the evidence's manifest (run/pr-evidence.js) #}The engine also adds
          the run's evidence (the screens before and after, the commands and their output) as a section of the body, and
          replaces it on a later round: never paste an image, a screenshot link or the evidence's output yourself.
+         Base the tests and acceptance evidence on the results already recorded. Include tests run to collect
+         evidence, even when this step ran none. When an issue asks for a requirements table, give one
+         coverage row per required criterion, with its exact ID. Point each row at its recorded proof. State
+         what remains to verify when the proof is partial or missing. The evidence section carries recorded capture
+         gaps. Leave live CI state to the platform's checks: never describe it as pending, green, or untested in the body.
+         {% if steps.suite.output %}Recorded unit suite: {{ steps.suite.output.message | untrusted('suite-output') }}{% endif %}
+         {% if steps.e2e.output %}Recorded E2E suite: {{ steps.e2e.output.message | untrusted('suite-output') }}{% endif %}
+         {% if steps.evidence.output %}Collected evidence: {{ steps.evidence.output | to_json | untrusted('pr-evidence') }}{% endif %}
+         {% if steps.verify_change.output %}Final verification: {{ steps.verify_change.output | to_json | untrusted('verification') }}{% endif %}
       {# #427: the Craftorio line, whatever the agent; the project turns it off or adds its line (.craftorio/project.yaml pr_footer) #}{% if pr_footer and pr_footer.enabled != false %}   The engine ends the body with one quiet line naming this run, `🤖 Opened by Craftorio (run {{ run_id }})`{% if pr_footer.text %},
          with the project's own line just above it: {{ pr_footer.text }}{% endif %}. Never write that line, a signature or the cost yourself.
-      {% endif %}{% if inputs.ci != 'pr+release' %}   The PR/MR body says "Not tested on CI: the repository's CI does not run on pull requests" (#184).
+      {% endif %}{% if inputs.ci == 'none' or inputs.ci == 'release' %}   In the provisional description, say in the repository's language that it does not run CI on
+         pull or merge requests. In English, use "Not tested on CI: the repository's CI does not run on pull requests".
+         The engine includes this fact in the final description.
       {% endif %}3. Check its mergeability: a conflict with the base → conflict: true with what conflicts in
          `detail`. The project's CI does not run on pull requests: do not wait for checks.
       pr_number is the PR number (GitHub) or the MR iid (GitLab).
@@ -467,6 +496,15 @@ steps:
             changes: { type: array, items: { type: string } }
             tests:   { type: string }
             care:    { type: array, items: { type: string } }
+            coverage:
+              type: array
+              items:
+                type: object
+                required: [criterion]
+                properties:
+                  criterion: { type: string }
+                  evidence:  { type: string }
+                  gap:       { type: string }
     transitions:
       # #425: a branch that still has a WIP commit is never pushed (wip_guard: the engine's reading): back to the history step
       - when: "output.wip_commits"

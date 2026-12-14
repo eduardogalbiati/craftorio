@@ -28,6 +28,13 @@ Where a run's screenshots go (`evidence/<step>/round-<n>/`), the evidence index 
   section. A new round (`pr/evidence.json` keeps the fingerprint) replaces the section in the body it
   reads, never adds a second one. A failure (no permission, no network) is a warning in the run and
   in `pr/failures.json`: the body is set with the text only.
+  - The description maps requested acceptance criteria to recorded evidence or remaining manual
+    checks. The evidence section includes the collector's notes about requested captures that could
+    not be made and indicates when policy keeps captured images out of a text-only PR.
+  - Repository templates keep their headings and checklists. Without a template, the description
+    uses defaults in memory. It points to the platform's checks when CI runs on the request and states
+    when the project has no PR CI. A version PR summarizes the changelog section for its version at
+    the tested commit and points to checks only when its CI configuration is confirmed.
   - The project's choice, `.craftorio/project.yaml` `pr_evidence: on | text | off`; by default `on`
     in a private or internal repository, `text` (no image) in a public one or one whose visibility
     could not be read, because an image stays in the repository's history.

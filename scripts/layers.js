@@ -576,6 +576,7 @@ const MODULE_PATHS = {
     'engine/run/pr-fix.js',
     'engine/run/pr-footer.js',
     'engine/run/pr-monitor-seed.js',
+    'engine/run/pr-template-default.js',
     'engine/run/project-commands.js',
     'engine/run/rebase-guard.js',
     'engine/run/resume.js',

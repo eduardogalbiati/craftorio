@@ -362,3 +362,11 @@ test('#616 the project turned it off: nothing is published and there is no secti
   assert.deepEqual(refs(bare), before);
   assert.equal(f.calls.length, 0);
 });
+
+test('#846 publishes an observed evidence gap as text without claiming a screenshot', () => {
+  const { evidenceSection } = load();
+  const note = 'Conferir a semana vazia manualmente: captura indisponível.';
+  assert.match(evidenceSection({ note, language: 'pt-BR', mode: 'text' }), /Conferir a semana vazia manualmente/);
+  assert.doesNotMatch(evidenceSection({ note, language: 'pt-BR', mode: 'text' }), /<img /);
+  assert.equal(evidenceSection({ note, mode: 'off' }), '');
+});
