@@ -383,6 +383,7 @@ const CHECKED = [
   'packages/shared/oracle-advice-contract.js',
   'packages/shared/oracle-ready-answers.js',
   'packages/shared/orchestrator-models.js',
+  'packages/shared/plan-step-size.js',
   'packages/shared/platforms/github.js',
   'packages/shared/platforms/gitlab.js',
   'packages/shared/pr-auto-merge.js',

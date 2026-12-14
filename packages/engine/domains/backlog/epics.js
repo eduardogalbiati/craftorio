@@ -28,6 +28,7 @@ const {
   parseRepoUrl,
   repoLabels,
   runCommand,
+  triageLabel,
 } = require('./issues');
 const { namesOf } = require('@craftorio/shared/default-workflow');
 const Language = require('@craftorio/shared/language');
@@ -242,7 +243,8 @@ async function applyEpic({ platform, repo, epic, issues = [], epics = [], dir, p
  * (linkToEpic); GitLab (epics by labels): the epic's scoped label `epic::<slug>` (what labelEpics reads as the
  * membership; the slug from `parentTitle`, else the epic read from the platform) and a "Part of #<parent>" line
  * ending its body. The `epic` label is created when the repository lacks it; another missing label the platform
- * refuses to create is left out. `dir`: where gh reads the body from.
+ * refuses to create is left out (#833: a triage label, complexity:n / impact:n / area:*, created with its color,
+ * issues.js triageLabel). `dir`: where gh reads the body from.
  * A link failing after the issue exists throws an error carrying `created` (the issue made): the caller keeps it,
  * and a retry links it again (linkToEpic) instead of filing a second issue.
  * Returns { number, title, url }.
@@ -258,8 +260,10 @@ async function createIssue({ platform, repo, title, body = '', labels = [], pare
   const wanted = scoped ? [...labels, scoped] : labels;
   let known = await repoLabels({ platform, repo, exec });
   for (const name of wanted) {
-    const label = name.toLowerCase() === EPIC_LABEL ? { name, color: EPIC_COLOR, description: 'An epic: its sub-issues are its members' } : { name };
-    known = await ensureLabel({ platform, repo, label, exec, known, optional: !label.color });
+    const epic = name.toLowerCase() === EPIC_LABEL;
+    // #833 a plan's sizes (complexity:n, impact:n, area:*) created with their look; only `epic` must exist
+    const label = epic ? { name, color: EPIC_COLOR, description: 'An epic: its sub-issues are its members' } : triageLabel(name);
+    known = await ensureLabel({ platform, repo, label, exec, known, optional: !epic });
   }
   const kept = known ? wanted.filter((l) => known.some((n) => n.toLowerCase() === l.toLowerCase())) : wanted;
   const file = path.join(dir || '.', `${new Date().toISOString().replace(/[:.]/g, '-')}-issue-${slugify(title)}.md`);

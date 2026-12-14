@@ -3,13 +3,15 @@
 // under an epic, as its sub-issues, and onto the Roadmap at the stage chosen at sign-off (the preview is
 // fronts/plan/views/docs/docs-signoff.js, design frame C5b).
 // placePlanIssues({ roadmapDir, projectId, platform, repo, issues, epic, epics, stage, workflow, epicDir,
-//                   issuesLanguage?, exec?, execution? }) → { epic, linked, stage: { id, number } | null }:
+//                   issuesLanguage?, exec?, execution?, cap? }) → { epic, linked, stage: { id, number } | null }:
 // - the epic: packages/engine/domains/backlog/epics.js applyEpic (a new one is created, every issue linked to it);
 // - stage 'new': a new stage after every existing one (roadmap.propose: the roadmap's state is kept, a running one
 //   goes on and the new items wait their turn); 'next': the issues join the next open stage after the current one
 //   (RoadmapModel.openStageAfterCurrent, roadmap.saveStages: ids and run states kept), a new stage when there is
 //   none; 'none': the roadmap is not touched (nor created). One item holding every issue, running `workflow` once (one PR);
-//   #376 execution 'each' (the plan does not recommend one PR for all): one item per issue; an unknown mode is refused.
+//   #376 execution 'each' (the plan does not recommend one PR for all): one item per issue; an unknown mode is refused;
+//   #833 there the small issues next to each other share an item (the PO's rule: their complexity summing ≤ `cap`,
+//   the PO's largest group, PoCalibration.groupCap).
 // - no issue filed: nothing is done (no empty epic), { epic: null, linked: [], stage: null };
 // - the epic created and a sub-issue link or the roadmap failing: the error carries `epic` (a retry places them
 //   without a second epic).
@@ -28,6 +30,8 @@ const fs = require('fs');
 const path = require('path');
 const epics = require('@craftorio/engine/domains/backlog/epics');
 const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
+const PlanStepSize = require('@craftorio/shared/plan-step-size');
+const PoCalibration = require('@craftorio/shared/po-calibration');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
 
 const STAGES = ['new', 'next', 'none'];
@@ -37,25 +41,50 @@ const EXECUTIONS = ['each', 'together']; // #376 one execution per issue, or one
 // Backlog's "Uma execução para todas" does (an item with several issues runs them as a group, backlog.js groupTask);
 // #376 'each': one item per issue, so each step of the plan runs on its own.
 // #746 a local issue (created by the Documents screen in the local backlog) keeps `local: true` (shown "L-<n>")
-const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}) });
-function itemsOf(issues, workflow, execution = 'together') {
+// #833 and the complexity "Create issues" filed it with (`complexity`, its `complexity:n` label), kept in the record
+// only: the roadmap's issue refs never carry it (roadmapRef)
+const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}), ...(Number(i.complexity) > 0 ? { complexity: Number(i.complexity) } : {}) });
+const roadmapRef = ({ complexity, ...ref }) => ref;
+// #833 the Product Owner's bundling (#162, #205): small issues (PlanStepSize's low) of one plan, next to each other,
+// share one run while the sum of their complexity stays within `cap`, the PO's largest group (PoCalibration.groupCap
+// of its saved calibration and cost: the channel passes it; the defaults' when none); an issue of unknown size runs
+// alone
+const DEFAULT_CAP = PoCalibration.groupCap(PoCalibration.DEFAULT, PoCalibration.cost.DEFAULT);
+function itemsOf(issues, workflow, execution = 'together', cap = DEFAULT_CAP) {
   const refs = issues.map(refOf);
-  return execution === 'together' ? [{ workflow, issues: refs }] : refs.map((ref) => ({ workflow, issues: [ref] }));
+  if (execution === 'together') return [{ workflow, issues: refs.map(roadmapRef) }];
+  const items = [];
+  let open = null;
+  let sum = 0;
+  for (const ref of refs) {
+    const size = ref.complexity || 0;
+    const small = size > 0 && PlanStepSize.levelOf(size) === 'low';
+    if (small && open && sum + size <= cap) {
+      open.issues.push(roadmapRef(ref));
+      sum += size;
+      continue;
+    }
+    const item = { workflow, issues: [roadmapRef(ref)] };
+    items.push(item);
+    open = small ? item : null;
+    sum = small ? size : 0;
+  }
+  return items;
 }
 
 // Puts the issues on the roadmap; returns the stage's { id, number }.
-function placeOnRoadmap({ roadmapDir, projectId, issues, stage, workflow, execution = 'together' }) {
-  const known = issues.map(refOf);
+function placeOnRoadmap({ roadmapDir, projectId, issues, stage, workflow, execution = 'together', cap = DEFAULT_CAP }) {
+  const known = issues.map(refOf).map(roadmapRef);
   const before = roadmaps.readRoadmap(roadmapDir, projectId);
   const at = stage === 'next' ? RoadmapModel.openStageAfterCurrent(before) : -1;
   if (at >= 0) {
     const target = before.stages[at];
-    const stages = before.stages.map((s, k) => (k === at ? { ...s, items: [...s.items, ...itemsOf(issues, workflow, execution)] } : s));
+    const stages = before.stages.map((s, k) => (k === at ? { ...s, items: [...s.items, ...itemsOf(issues, workflow, execution, cap)] } : s));
     const after = roadmaps.saveStages(roadmapDir, projectId, stages, { issues: known });
     const k = after.stages.findIndex((s) => s.id === target.id);
     return { id: target.id, number: RoadmapModel.stageNumber(after, k) };
   }
-  const { roadmap } = roadmaps.propose(roadmapDir, projectId, { stages: [{ name: '', items: itemsOf(issues, workflow, execution) }] }, { issues: known });
+  const { roadmap } = roadmaps.propose(roadmapDir, projectId, { stages: [{ name: '', items: itemsOf(issues, workflow, execution, cap) }] }, { issues: known });
   const ids = new Set(before.stages.map((s) => s.id));
   const k = roadmap.stages.findIndex((s) => !ids.has(s.id));
   return k < 0 ? null : { id: roadmap.stages[k].id, number: RoadmapModel.stageNumber(roadmap, k) };
@@ -64,9 +93,9 @@ function placeOnRoadmap({ roadmapDir, projectId, issues, stage, workflow, execut
 /**
  * @param {{ roadmapDir: string, projectId: string, platform: string, repo: string, issues?: any[], epic: any,
  *   epics?: any[], stage?: string, workflow: string, epicDir: string, issuesLanguage?: string | null, exec?: any,
- *   execution?: string }} args
+ *   execution?: string, cap?: number }} args
  */
-async function placePlanIssues({ roadmapDir, projectId, platform, repo, issues = [], epic, epics: known = [], stage = 'new', workflow, epicDir, issuesLanguage = null, exec, execution = 'together' }) {
+async function placePlanIssues({ roadmapDir, projectId, platform, repo, issues = [], epic, epics: known = [], stage = 'new', workflow, epicDir, issuesLanguage = null, exec, execution = 'together', cap = DEFAULT_CAP }) {
   if (!STAGES.includes(stage)) throw new Error(`Unknown roadmap stage choice "${stage}".`);
   if (!EXECUTIONS.includes(execution)) throw new Error(`Unknown execution mode "${execution}".`);
   const filed = (issues || []).filter((i) => i && Number(i.number));
@@ -74,7 +103,7 @@ async function placePlanIssues({ roadmapDir, projectId, platform, repo, issues =
   let res = null;
   try {
     res = await epics.applyEpic({ platform, repo, epic, issues: filed.map((i) => i.number), epics: known, dir: epicDir, issuesLanguage, ...(exec ? { exec } : {}) });
-    const placed = stage === 'none' ? null : placeOnRoadmap({ roadmapDir, projectId, issues: filed, stage, workflow, execution });
+    const placed = stage === 'none' ? null : placeOnRoadmap({ roadmapDir, projectId, issues: filed, stage, workflow, execution, cap });
     return { epic: res.epic, linked: res.linked, stage: placed };
   } catch (e) {
     // applyEpic's own error carries the epic when a link failed after it was created
