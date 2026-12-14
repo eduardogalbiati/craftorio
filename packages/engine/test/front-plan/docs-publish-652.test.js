@@ -14,8 +14,9 @@
 //   'pushed': on the remote. A refused push (the remote moved) is solved by itself when it can: the act goes on top of
 //   what arrived and is pushed again, never forced, no question, when the other change touched another document or
 //   another section of the same document; `arrived` then says what came in (author: the commit's author name;
-//   title: the item's title as docs:list gives it). 'not_published': the remote did not answer (no network): the
-//   commit is kept locally, `reason` says why. 'conflict': see docs-conflict-652.test.js. 'off': push is off.
+//   title: the item's title as docs:list gives it). 'not_published': the remote did not answer (no network), or
+//   the content check found what must not be published (#796: in the tip or in any commit sent,
+//   docs-publish-history-796.test.js): the commit is kept locally, `reason` says why. 'conflict': see docs-conflict-652.test.js. 'off': push is off.
 // - docs:sync { projectId } (method syncDocs, new) → { arrived: [{ author, item, doc, title }], published: [{ item, doc }],
 //   error?: string }, never throws: fetches the documents branch and moves the copy forward (fast-forward, or the
 //   local acts rebased on top), then publishes the acts kept as not published. The screen calls it when Documents

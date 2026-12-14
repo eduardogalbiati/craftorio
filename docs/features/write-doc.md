@@ -16,9 +16,20 @@ Settings › **Documents live in** can name another project instead, a documents
 Craftorio's `craftorio-docs`, with its folder (`intents`). The Documents screen then lists, edits and
 accepts there. A write-doc run takes its worktree and its `write-doc/<item>-<doc>-<run>` branch from that
 repository and merges into its default branch at the accept. The writer and the reviewer still read the
-project, the accepted plan's issues are still filed in the project's repository, and nothing is pushed:
-you push the documents repository yourself. The run gets `docs_repo`, `docs_folder` and `docs_branch`
+project, and the accepted plan's issues are still filed in the project's repository. The run gets `docs_repo`, `docs_folder` and `docs_branch`
 from the project when it starts; without the setting they are empty and `docs/work`, as before.
+
+Publishing (#652, #290): with **Commit and push automatically** on (Project Settings › Documents), every
+act of the Documents screen is one commit pushed at once, and a run's record pushes the documents
+repository (`push_docs`); never a force push. Before anything is pushed, a content check refuses a
+personal path (`/home/<user>/`, `C:\Users\<user>\`) or a token-shaped string, in the files as they will
+be published **and in every commit sent** (#796): a line one act added and a later act removed would
+still be in the remote's history. The act then stays **Not published** with the file, the line and the
+commit that added it. Once the line is gone from the document, the next publish or sync sends the
+waiting acts as **one commit** (`docs: N changes (squashed)`) built from the document as it is now; the
+original commits stay on this computer under `refs/craftorio/docs-backup/<time>`, never pushed. A run's
+`push_docs` never rewrites the base: it stays blocked and says to remove the line in a new commit and
+squash the commits that held it before pushing by hand.
 The document is written in the language the project declares (`.craftorio/project.yaml` `language:`), and every prompt of the run (the writer's, the reviewer's, the `[Language]` line and the JSON instruction) says that same language (#795), even when the documents live in another repository.
 **Local only** (#304) keeps the documents in a git folder of the workspace that is never pushed nor part
 of any repository; the Documents screen and the runs work the same. The project wizard asks where the

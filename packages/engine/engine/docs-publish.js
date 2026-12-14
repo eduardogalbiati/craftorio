@@ -7,7 +7,11 @@
 // - publishAct(repo, { folder, own }) / syncDocs(repo, { folder, own }) → { status, reason?, arrived, published,
 //   conflicts }: fetch origin/<base>, replay the local commits origin lacks on top of it (`git merge-tree` per commit,
 //   the person's own author kept, never a rebase of the copy), check what would be published (docs-push.js
-//   commitFindings) and push `<tip>:refs/heads/<base>`, never forced. A push refused because the remote moved is tried
+//   commitFindings: the tip's files and, #796, every line the replayed commits add) and push
+//   `<tip>:refs/heads/<base>`, never forced. #796 A finding only in the commits on their way (an act added it, a later
+//   one removed it): the acts go as one commit of the tip's tree on top of origin/<base> ("docs: N changes
+//   (squashed)"), the replayed chain kept under refs/craftorio/docs-backup/<time> (never pushed); a finding still in
+//   the tip: not published, the reason says to remove it. A push refused because the remote moved is tried
 //   again on top of what arrived. own (the documents folder of the product's own repository): only the commits that
 //   touch nothing but `folder` are replayed, so product code never reaches the remote. After a push the copy is moved
 //   onto it: every local commit this publish did not replay (the product's own, an act committed while it ran) again
@@ -47,9 +51,10 @@ const {
   tryGit,
 } = require('./worktree');
 const { NO_BASE } = require('./base-update');
-const { commitFindings, firstLine, refusal } = require('./docs-push');
+const { commitFindings, describeFindings, firstLine, refusal } = require('./docs-push');
 
 const STATE_FILE = 'craftorio-docs-publish.json';
+const BACKUP_REFS = 'refs/craftorio/docs-backup/';
 const PUSH_TIMEOUT_MS = 120e3;
 const ATTEMPTS = 5;
 const CHOICES = ['mine', 'theirs', 'join'];
@@ -390,6 +395,29 @@ async function fetchBase(repo, base) {
 }
 
 /**
+ * #796 the acts replayed on `onto` as ONE commit of the tip's tree (the tip's author, the committer this copy's), so a
+ * line an act added and a later act removed never reaches the remote's history; the replayed chain kept under a local
+ * ref (refs/craftorio/docs-backup/<time>, never pushed). Its added lines are the trees' difference: what the tip has.
+ * @param {string} repo @param {{ onto: string, tip: string, findings: any[] }} o @returns {Promise<string>}
+ */
+async function squash(repo, { onto, tip, findings }) {
+  const count = Number(await ok(['rev-list', '--count', `${onto}..${tip}`], repo)) || 0;
+  const [name, email] = (await ok(['log', '-1', '--format=%an%x00%ae', tip], repo)).split('\u0000');
+  const backup = `${BACKUP_REFS}${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  await ok(['update-ref', backup, tip], repo);
+  const message = [
+    `docs: ${count} change${count === 1 ? '' : 's'} (squashed)`,
+    '',
+    `One of these changes added what must not be published (${describeFindings(findings)}) and a later one removed it,`,
+    'so they are published as one commit and that line never reaches the history. The original commits are kept on',
+    `this computer under ${backup}.`,
+    '',
+  ].join('\n');
+  const who = await identityArgs(repo);
+  return ok([...who, 'commit-tree', `${tip}^{tree}`, '-p', onto], repo, { env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email }, input: message });
+}
+
+/**
  * @param {string} repo @param {{ folder: string, own?: boolean }} o
  * @returns {Promise<{ status: string, reason?: string, stuck?: boolean, offBranch?: { branch: string|null, base: string }, arrived: any[], published: any[], conflicts?: any[] }>}
  */
@@ -431,11 +459,16 @@ async function publish(repo, { folder, own = false }) {
       writeState(repo, { pending: state.pending, conflicts: [...kept, ...added], done: state.done });
       return { status: 'conflict', reason: `${added.map((c) => `${c.section} of ${c.file}`).join(', ')} changed on both sides: answer it in the conflict screen.`, arrived, published: [], conflicts: added };
     }
-    const tip = /** @type {string} */ (replayed.tip);
+    let tip = /** @type {string} */ (replayed.tip);
     if (tip !== onto) {
-      const findings = await commitFindings(repo, base, [], tip);
+      let findings = await commitFindings(repo, base, [], tip);
+      // #796 only commits on their way held it (removed by a later act): the acts go as one commit of the tip's tree
+      if (findings.length && findings.every((f) => f.history)) {
+        tip = await squash(repo, { onto, tip, findings });
+        findings = await commitFindings(repo, base, [], tip);
+      }
       if (findings.length) {
-        reason = `the content check found what must not be published in ${findings.map((f) => (f.line ? `${f.file}:${f.line} (${f.rule})` : `${f.file} (${f.rule})`)).join(', ')}`;
+        reason = `the content check found what must not be published in ${describeFindings(findings)}. Remove it from the document: the next publish sends the changes waiting as one commit, without it`;
         break;
       }
       const pushed = await git(['push', '-q', 'origin', `${tip}:refs/heads/${base}`], repo, { timeout: PUSH_TIMEOUT_MS, auth: true }).then(() => null, (e) => String(e.message || e));
@@ -451,7 +484,9 @@ async function publish(repo, { folder, own = false }) {
     // a pending act is published when the remote has it: its commit, or its document's content in another commit (a
     // squash made elsewhere). Else it stays marked Not published, with why: made on another branch, or merged locally
     // with product code (own repository: that commit is never pushed)
-    const onRemote = await Promise.all(state.pending.map((p) => reached(repo, p, tip, folder)));
+    // #796 an act this push sent (replayed, or inside a squash) is on the remote too
+    const sent = new Set(tip !== onto ? acts.map((a) => a.commit) : []);
+    const onRemote = await Promise.all(state.pending.map((p) => sent.has(p.commit) || reached(repo, p, tip, folder)));
     const published = state.pending.filter((_, i) => onRemote[i]).map((p) => ({ item: p.item, doc: p.doc }));
     const left = [];
     for (const [i, p] of state.pending.entries()) {
