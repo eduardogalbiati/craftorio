@@ -23,7 +23,7 @@ const triggerKey = ({ kind, workflow, step }) => JSON.stringify([kind, workflow,
 /** @typedef {{ appliedBy: string, appliedAt: string }} Approval */
 // state: proposed | applied | dismissed, or partial (#785: `text`, the analysis of a retrospective whose answer the
 // output limit cut twice, with no file nor diff; it can only be dismissed)
-/** @typedef {Proposal & { id: string, trigger: Trigger, state: string, weakensChecks: boolean, text?: string, applying?: Approval & { result: string } } & Partial<Approval>} Item */
+/** @typedef {Proposal & { id: string, trigger: Trigger, state: string, weakensChecks: boolean, text?: string, base?: string, applying?: Approval & { result: string } } & Partial<Approval>} Item */
 /** @typedef {{ key: string, runId: string, pending: boolean, cost: number, tokens: number, linked?: string[], queuedAt: number, retrospectiveRunId?: string, failure?: string }} Occurrence */
 /** @typedef {{ nightlyRemainingUsd: number, monthlyRemainingUsd: number, estimatedCostUsd: number, estimatedTokens?: number, remainingTokens?: number, overBudget?: (next: { usd: number, tokens: number }) => unknown }} Limits */
 /** @typedef {{ workflow: string, inputs: { run_id: string, focus: string }, maxModelCalls: number, trigger: Trigger }} QueueEntry */
@@ -90,12 +90,67 @@ function patchHunks(file, diff) {
   return { lines, hunks };
 }
 
-function patchedText(original, file, diff) {
-  const { lines, hunks } = patchHunks(file, diff);
+// the file's lines without the final newline's empty one: { eol, source, finalNewline }
+function sourceLines(original) {
   const eol = original.includes('\r\n') ? '\r\n' : '\n';
   const source = original.split(eol);
   const finalNewline = source.at(-1) === '';
   if (finalNewline) source.pop();
+  return { eol, source, finalNewline };
+}
+
+// #785: where a hunk's old lines are: at their header's line, else the one place after `cursor` they appear; -1 if none
+function blockAt(source, old, hint, cursor) {
+  const matches = (at) => old.every((text, i) => source[at + i] === text);
+  if (hint >= cursor && matches(hint)) return hint;
+  let found = -1;
+  for (let at = cursor; at + old.length <= source.length; at++) {
+    if (!matches(at)) continue;
+    if (found >= 0) return -1;
+    found = at;
+  }
+  return found;
+}
+
+// #785: a model often miscounts its hunks (`@@ -52,13 +52,22 @@` over 13 old and 20 new lines): the diff with each
+// header recomputed from its hunk's lines, a hunk whose old lines are not at its line moved to the one place they
+// appear; null when it cannot be repaired (a hunk's old lines are not in the file: the file changed)
+function repairedDiff(original, file, diff) {
+  if (/\n\\ /.test(diff)) return null;
+  let hunks;
+  try { ({ hunks } = patchHunks(file, diff)); } catch { return null; }
+  const { source } = sourceLines(original);
+  const out = [`--- a/${file}`, `+++ b/${file}`];
+  let cursor = 0;
+  let delta = 0;
+  for (const hunk of hunks) {
+    const old = hunk.lines.filter((line) => line.type !== '+').map((line) => line.text);
+    const newLines = hunk.lines.length - hunk.lines.filter((line) => line.type === '-').length;
+    // the lines before the hunk (a pure insertion's header names the line it follows)
+    const at = old.length ? blockAt(source, old, hunk.oldStart - 1, cursor) : hunk.oldStart;
+    if (at < cursor || at > source.length) return null;
+    out.push(`@@ -${at + (old.length ? 1 : 0)},${old.length} +${at + delta + (newLines ? 1 : 0)},${newLines} @@${hunk.section ? ` ${hunk.section}` : ''}`,
+      ...hunk.lines.map((line) => line.type + line.text));
+    cursor = at + old.length;
+    delta += newLines - old.length;
+  }
+  return `${out.join('\n')}\n`;
+}
+
+// #785: { diff, after }: the diff applied to `before`, repaired first when its hunk headers are wrong (repairedDiff)
+function patchedWithRepair(before, file, diff) {
+  try {
+    return { diff, after: patchedText(before, file, diff) };
+  } catch (error) {
+    const repaired = repairedDiff(before, file, diff);
+    if (!repaired) throw error;
+    return { diff: repaired, after: patchedText(before, file, repaired) };
+  }
+}
+
+function patchedText(original, file, diff) {
+  const { lines, hunks } = patchHunks(file, diff);
+  const { eol, source, finalNewline } = sourceLines(original);
   const result = [];
   let cursor = 0;
   let lineIndex = 0;
@@ -299,12 +354,19 @@ function storeProposals(root, { trigger, proposals, partial }) {
     if (known) { linked.push(id); continue; }
     if (!validTarget(file)) continue;
     let weakens = false;
+    let filed = diff;
+    // #785: the file the diff was written for (its hash): a diff that does not apply to it is wrong, not stale
+    let base;
     try {
       const before = fs.readFileSync(targetFile(root, file), 'utf8');
-      weakens = weakensChecks(file, before, patchedText(before, file, diff));
+      base = hash(before);
+      // #785: the dry run before filing; a diff with wrong hunk headers is filed repaired
+      const patched = patchedWithRepair(before, file, diff);
+      filed = patched.diff;
+      weakens = weakensChecks(file, before, patched.after);
     }
     catch { /* stale proposals can still be reviewed and dismissed */ }
-    const item = { id, file, diff, evidence, trigger, state: 'proposed', weakensChecks: weakens };
+    const item = { id, file, diff: filed, evidence, trigger, state: 'proposed', weakensChecks: weakens, ...(base ? { base } : {}) };
     state.items.push(item);
     recorded.push(item);
     linked.push(id);
@@ -323,14 +385,19 @@ function listLearnings(root) {
   if (!fs.existsSync(stateFile(root))) return [];
   return withInboxLock(root, () => readState(root).items.map(({ applying, ...item }) => {
     if (item.state !== 'proposed') return item;
+    let before;
     try {
-      const before = fs.readFileSync(targetFile(root, item.file), 'utf8');
-      return { ...item, weakensChecks: weakensChecks(item.file, before, patchedText(before, item.file, item.diff)) };
+      before = fs.readFileSync(targetFile(root, item.file), 'utf8');
+      return { ...item, weakensChecks: weakensChecks(item.file, before, patchedWithRepair(before, item.file, item.diff).after) };
     } catch {
-      return { ...item, stale: true };
+      // #785: stale only when the file changed since the diff was filed; else the diff itself is wrong
+      return { ...item, ...(neverApplied(item, before) ? { invalid: true } : { stale: true }) };
     }
   }));
 }
+
+// #785: true when `before`, the target's text, is the one the item's diff was filed for (so a failure is the diff's)
+const neverApplied = (item, before) => typeof before === 'string' && typeof item.base === 'string' && item.base === hash(before);
 
 function transition(root, id, appliedBy) {
   const state = readState(root);
@@ -343,7 +410,12 @@ function transition(root, id, appliedBy) {
     const bytes = fs.readFileSync(file);
     const before = bytes.toString('utf8');
     if (!bytes.equals(Buffer.from(before))) throw new Error('Stale learning: the target is not UTF-8.');
-    const after = patchedText(before, item.file, item.diff);
+    let after;
+    try { after = patchedWithRepair(before, item.file, item.diff).after; }
+    catch (error) {
+      if (neverApplied(item, before)) throw new Error('Invalid learning: the diff does not apply to the file it was written for.');
+      throw error;
+    }
     if (weakensChecks(item.file, before, after)) throw new Error('This learning changes mandatory checks or workflow routing.');
     item.applying = { result: hash(after), appliedBy, appliedAt: new Date().toISOString() };
     writeJsonSafe(stateFile(root), state);

@@ -1,5 +1,5 @@
 {
- "hash": "75fcee54a586",
+ "hash": "9fe78e0560e9",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -21683,6 +21683,12 @@
       "stale": {
        "type": "boolean"
       },
+      "base": {
+       "type": "string"
+      },
+      "invalid": {
+       "type": "boolean"
+      },
       "weakensChecks": {
        "type": "boolean"
       },
@@ -21704,7 +21710,7 @@
      ]
     }
    },
-   "hash": "10a4081c2872d0f1"
+   "hash": "ad824b8088d60ff9"
   },
   {
    "channel": "skills:create",
@@ -21804,6 +21810,12 @@
       "stale": {
        "type": "boolean"
       },
+      "base": {
+       "type": "string"
+      },
+      "invalid": {
+       "type": "boolean"
+      },
       "weakensChecks": {
        "type": "boolean"
       },
@@ -21825,7 +21837,7 @@
      ]
     }
    },
-   "hash": "149fdebca9725250"
+   "hash": "e7225e7338081e89"
   },
   {
    "channel": "skills:learnings",
@@ -21898,6 +21910,12 @@
        "stale": {
         "type": "boolean"
        },
+       "base": {
+        "type": "string"
+       },
+       "invalid": {
+        "type": "boolean"
+       },
        "weakensChecks": {
         "type": "boolean"
        },
@@ -21920,7 +21938,7 @@
      }
     }
    },
-   "hash": "ab15996957d5ef2b"
+   "hash": "e83af3ca4cb3108c"
   },
   {
    "channel": "skills:list",

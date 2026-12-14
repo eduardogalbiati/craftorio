@@ -10836,6 +10836,7 @@
   "skills.learning_diff": "Proposed diff",
   "skills.learning_dismiss": "Dismiss",
   "skills.learning_empty": "No learnings are waiting",
+  "skills.learning_invalid": "This diff does not apply to the file it was written for: the retrospective wrote it wrong. Dismiss it.",
   "skills.learning_load_error": "Could not load learnings. Reopen Skills to try again.",
   "skills.learning_loading": "Loading learnings…",
   "skills.learning_partial": "Partial analysis",

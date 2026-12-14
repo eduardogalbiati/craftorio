@@ -45,6 +45,9 @@ function partialLearningHtml(item) {
       </article>`;
 }
 
+// #785: why a proposal cannot be applied: its file changed (stale) or its diff never applied to it (invalid)
+const learningProblem = (item) => (item.invalid ? t('skills.learning_invalid') : item.stale ? t('skills.learning_stale') : '');
+
 async function refreshLearnings() {
   const box = $('#skills-learnings');
   if (!box || !api.listLearnings) return;
@@ -62,10 +65,10 @@ async function refreshLearnings() {
         <pre class="learning-diff mono small" tabindex="0" aria-label="${esc(t('skills.learning_diff'))}">${esc(item.diff)}</pre>
         ${item.weakensChecks ? `<p class="badge">${esc(t('skills.learning_checks'))}</p>` : ''}
         <div class="row">
-          <button type="button" class="btn primary" data-testid="learning-apply" data-learning-action="apply" ${item.weakensChecks ? 'disabled' : ''}>${t('skills.learning_apply')}</button>
+          <button type="button" class="btn primary" data-testid="learning-apply" data-learning-action="apply" ${item.weakensChecks || item.invalid ? 'disabled' : ''}>${t('skills.learning_apply')}</button>
           <button type="button" class="btn ghost" data-testid="learning-dismiss" data-learning-action="dismiss">${t('skills.learning_dismiss')}</button>
         </div>
-        <p class="error small" role="status" ${item.stale ? '' : 'hidden'}>${item.stale ? esc(t('skills.learning_stale')) : ''}</p>
+        <p class="error small" role="status" ${learningProblem(item) ? '' : 'hidden'}>${esc(learningProblem(item))}</p>
       </article>`).join('') : `<p class="muted">${t('skills.learning_empty')}</p>`;
   } catch {
     count.textContent = '';
@@ -89,7 +92,8 @@ async function actOnLearning(event) {
     const status = card.querySelector('[role="status"]');
     const message = errMsg(error);
     status.hidden = false;
-    status.textContent = /stale|no longer applies/i.test(message) ? t('skills.learning_stale') : message;
+    status.textContent = /Invalid learning: the diff/i.test(message) ? t('skills.learning_invalid')
+      : /stale|no longer applies/i.test(message) ? t('skills.learning_stale') : message;
     buttons.forEach((control) => { control.disabled = false; });
     button.focus({ preventScroll: true });
   }

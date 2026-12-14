@@ -37,6 +37,9 @@ const LEARNING = shape({
   state: { type: 'string', enum: ['proposed', 'applied', 'dismissed', 'partial'] },
   text: STRING,
   stale: BOOL,
+  // #785: base, the hash of the file the diff was filed for; invalid, a diff that never applied to it (not stale)
+  base: STRING,
+  invalid: BOOL,
   weakensChecks: BOOL,
   appliedBy: STRING,
   appliedAt: STRING,

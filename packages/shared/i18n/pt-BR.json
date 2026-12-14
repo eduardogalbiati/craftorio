@@ -10836,6 +10836,7 @@
   "skills.learning_diff": "Diff proposto",
   "skills.learning_dismiss": "Dispensar",
   "skills.learning_empty": "Nenhum aprendizado aguardando revisão",
+  "skills.learning_invalid": "Este diff não se aplica ao arquivo para o qual foi escrito: a retrospectiva o escreveu errado. Dispense-o.",
   "skills.learning_load_error": "Não foi possível carregar os aprendizados. Reabra Skills para tentar de novo.",
   "skills.learning_loading": "Carregando aprendizados…",
   "skills.learning_partial": "Análise parcial",
