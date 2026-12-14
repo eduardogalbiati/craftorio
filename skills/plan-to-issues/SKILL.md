@@ -144,6 +144,13 @@ their acceptance criteria.
 5. **The issues**, each body ready to file when there are no conflicts. The caller files them under
    their parent with stable keys, in stage order, so a dependency points to an issue filed earlier.
 
+For Documents, also give the new epic an outcome title, a short objective and checkable criteria
+from the signed documents, in the issues language. The service adds the technical order and links
+after filing the children. Record the signed plan's chosen shared-PR decision, when applicable,
+with its decision ID, exact choice and affected issue keys. In that group, a dependent issue can
+check the earlier work on the shared branch. Technical stage order describes dependencies and does
+not specify how many pull requests to open or how runs are dispatched.
+
 Creating the issues twice must not create them twice: reuse the key the caller gives each unit.
 
 ## Done when

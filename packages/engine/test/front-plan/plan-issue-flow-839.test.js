@@ -74,9 +74,9 @@ function setup(t, { answer = stagedDraft(), failAgent = false, parallel = 2, sta
   fs.mkdirSync(itemDir, { recursive: true });
   fs.writeFileSync(path.join(folder, 'src', 'settings.js'), 'module.exports = {};\n');
   const documents = {
-    intent: ['accepted', '## Problem\n\nReaders need monthly reports.'],
+    intent: ['accepted', '## Problem\n\nReaders need monthly reports.\n\n## Proposed outcome\n\nReaders can open complete monthly reports.'],
     spec: ['signed off', '## Requirements\n\n**R1. Report data.**\n\n- **R2. Report screen.**\n\n**R3. Export support.**\n\n## Design\n\nA report list.'],
-    plan: [status, '## Order of work\n\n1. Add the report contract.\n2. Add the report screen.'],
+    plan: [status, '## Order of work\n\n1. Add the report contract.\n2. Add the report screen.\n\n## Proof\n\n- Open the report from the dashboard.'],
   };
   for (const [doc, [state, body]] of Object.entries(documents)) {
     fs.writeFileSync(path.join(itemDir, `${doc}.md`), `---\ntitle: Monthly reports\nstatus: ${state}\n---\n\n# Monthly reports\n\n${body}\n`);
@@ -111,7 +111,7 @@ function setup(t, { answer = stagedDraft(), failAgent = false, parallel = 2, sta
   };
   const channels = [...docs(ctx), ...signoff(ctx)];
   const call = (name, args = {}) => channels.find((entry) => entry.channel === name).fn({ ...onPlan, ...args });
-  const start = () => call('docs:refine-plan-issues');
+  const start = (args = {}) => call('docs:refine-plan-issues', args);
   const progress = () => call('docs:plan-issue-progress');
   const local = () => readLocalIssues(ws.backlog, PROJECT) || [];
   const roadmap = () => readRoadmap(ws.backlog, PROJECT);
@@ -146,6 +146,10 @@ test('#839 mock workflow files staged issues with traceable coverage, assumption
   assert.deepEqual(result.created.map((issue) => issue.number), [contract.number, settings.number, screen.number]);
   assert.deepEqual(result.stages.map((stage) => stage.name), ['Report foundation', 'Reports surface']);
   assert.ok([contract, settings, screen].every((issue) => issue.parent === epic.number));
+  assert.equal(epic.title, 'Monthly reports');
+  assert.match(epic.body, /^Readers can open complete monthly reports\./);
+  assert.match(epic.body, /## How to verify\s+- Open the report from the dashboard\./);
+  assert.match(epic.body, new RegExp(`2\\. Reports surface \\| L-${screen.number} Open the monthly report \\| L-${contract.number}`));
   assert.equal(contract.title, 'Define the reports API');
   assert.deepEqual(screen.labels.map((label) => label.name), ['enhancement', 'area:reports', 'complexity:2', 'impact:3', 'refine-on-pull']);
   assert.ok(!contract.labels.some((label) => label.name === 'refine-on-pull'));
@@ -195,6 +199,88 @@ test('#839 an interrupted filing retries the stable key from the saved draft wit
   assert.equal(service.starts.length, 1);
   assert.equal(service.local().length, 4);
   for (const issue of service.local().filter((issue) => Object.hasOwn(before, issue.key))) assert.equal(issue.number, before[issue.key]);
+});
+
+const epicPresentation = {
+  title: 'Plan: Read monthly reports',
+  objective: 'Readers open a complete monthly report from the dashboard.',
+  criteria: ['The report shows the totals for the selected month.'],
+  single_pr: {
+    decision: 'D1',
+    chosen: 'one pull request for the contract and screen.',
+    issues: ['reports-contract', 'reports-screen'],
+  },
+};
+
+function withDeliveryChoice(service, choice) {
+  fs.appendFileSync(path.join(service.folder, 'docs', 'work', ITEM, 'plan.md'),
+    `\n## Risks\n\n**D1. Group the delivery?**\n\n**Recommended:** ${epicPresentation.single_pr.chosen}\n${choice ? `**Chosen:** ${choice}\n` : ''}`);
+}
+
+test('a new epic gets its real children and the signed shared PR after interrupted finalization', async (t) => {
+  const service = setup(t, { answer: { ...stagedDraft(), epic: epicPresentation } });
+  withDeliveryChoice(service, epicPresentation.single_pr.chosen);
+  const replace = issueFiling.replaceBody;
+  let attempts = 0;
+  t.mock.method(issueFiling, 'replaceBody', async (input) => {
+    if (input.issue.title === 'Read monthly reports' && ++attempts === 1) throw new Error('Epic body update interrupted.');
+    return replace(input);
+  });
+  service.start();
+  assert.match((await afterFiling(service)).error, /Epic body update interrupted/);
+  const [before, contract, settings, screen] = service.local().sort((a, b) => a.number - b.number);
+  assert.equal(before.title, 'Read monthly reports');
+  assert.match(before.body, /^Readers open a complete monthly report/);
+  assert.match(before.body, /The report shows the totals for the selected month/);
+  assert.doesNotMatch(before.body, /Technical order|L-\d/);
+  assert.match(contract.body, /Ships in one pull request/);
+  assert.doesNotMatch(settings.body, /Ships in one pull request/);
+  assert.match(screen.body, new RegExp(`^Technical part provisional: refine against #${contract.number} in the shared branch`));
+
+  assert.equal(service.start().state, 'filing');
+  assert.equal((await afterFiling(service)).state, 'done');
+  assert.equal(service.starts.length, 1);
+  assert.equal(attempts, 2);
+  const [after] = service.local().sort((a, b) => a.number - b.number);
+  assert.equal(after.number, before.number);
+  assert.equal(service.local().length, 4);
+  assert.match(after.body, /## Delivery\s+The marked steps ship in one pull request, per D1/);
+  assert.match(after.body, new RegExp(`2\\. Reports surface \\| L-${screen.number} Open the monthly report \\| L-${contract.number} \\| Yes`));
+  assert.match(after.body, /Refined against the code on /);
+  assert.equal(service.start().state, 'done');
+  assert.equal(attempts, 2);
+});
+
+test('a recommendation alone never adds a shared PR to a new epic or its children', async (t) => {
+  const service = setup(t, { answer: { ...stagedDraft(), epic: epicPresentation } });
+  withDeliveryChoice(service, null);
+  service.start();
+  assert.equal((await afterFiling(service)).state, 'done');
+  assert.ok(service.local().every((issue) => !/in one pull request|Shared PR/.test(issue.body)));
+});
+
+test('a signed choice of one PR per step does not mark issues for joint delivery', async (t) => {
+  const chosen = 'one pull request per step.';
+  const epic = { ...epicPresentation, single_pr: { ...epicPresentation.single_pr, chosen } };
+  const service = setup(t, { answer: { ...stagedDraft(), epic } });
+  withDeliveryChoice(service, chosen);
+  service.start();
+  assert.equal((await afterFiling(service)).state, 'done');
+  assert.ok(service.local().every((issue) => !/in one pull request|Shared PR/.test(issue.body)));
+});
+
+test('an epic chosen by the owner keeps its body while the children link to it', async (t) => {
+  const service = setup(t, { answer: { ...stagedDraft(), epic: epicPresentation } });
+  const existing = (await issueFiling.create({ dir: service.ws.backlog, projectId: PROJECT, remote: false,
+    title: 'Owner epic', body: 'The original epic body.', labels: ['epic'] })).created;
+  fs.writeFileSync(path.join(service.ws.backlog, `${PROJECT}.json`), JSON.stringify({ epics: [existing], issues: [] }));
+  service.start({ epic: { isNew: false, number: existing.number, local: true } });
+  assert.equal((await afterFiling(service)).state, 'done');
+  const [epic, ...children] = service.local();
+  assert.equal(epic.title, existing.title);
+  assert.equal(epic.body, 'The original epic body.');
+  assert.equal(children.length, 3);
+  assert.ok(children.every((issue) => issue.parent === existing.number));
 });
 
 test('#839 a sequential project places only one issue in each stage', async (t) => {

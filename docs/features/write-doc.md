@@ -58,6 +58,11 @@ what to do (create it on the platform, add it to the workspace, pick it in Setti
 
 ## From the Plan to the Roadmap
 
+When Documents creates a new epic, it includes the outcome and how to verify it. After filing the
+child issues, it adds their links, technical stages and dependencies. A signed choice to deliver
+several issues in one pull request appears in the epic and those issues. This describes the
+delivery plan. To run those issues together, select them together in the Backlog.
+
 After sign-off, **Create issues** starts the `plan_to_issues` step. It uses the strongest model of the
 configured orchestrator to read the signed intent, spec and plan, the code on the project's base,
 and the current backlog. Documents shows progress while the agent cuts the work into small,
