@@ -325,11 +325,18 @@ When(/^I (try to )?activate the project in the import( with the keyboard only)?$
 
 // ---- what was saved --------------------------------------------------------------------------------------------------------
 
-Then(/^the project "([^"]*)" is saved as "(local|remote|fork)", working on "([^"]*)" with "([^"]*)" in production, and the AI (merges by itself|waits for my yes)$/, async ({ e2e }, name, mode, work, production, merge) => {
+// #865: ", never pushing after the merge": push_after_merge saved "no", or not saved (the workflows' default "no")
+Then(/^the project "([^"]*)" is saved as "(local|remote|fork)", working on "([^"]*)" with "([^"]*)" in production, and the AI (merges by itself|waits for my yes)(, never pushing after the merge)?$/, async ({ e2e }, name, mode, work, production, merge, noPush) => {
   await expect.poll(async () => {
     const p = await savedProject(e2e.window, name);
-    return p && { mode: p.runDefaults?.mode ?? null, work: p.runDefaults?.base_branch ?? null, production: p.productionBranch ?? null, merges: p.autoMerge?.enabled === true };
-  }, { timeout: LOAD_TIMEOUT, message: `the settings of "${name}"` }).toEqual({ mode, work, production, merges: merge === 'merges by itself' });
+    return p && {
+      mode: p.runDefaults?.mode ?? null,
+      work: p.runDefaults?.base_branch ?? null,
+      production: p.productionBranch ?? null,
+      merges: p.autoMerge?.enabled === true,
+      ...(noPush ? { push: p.workflowInputs?.feature?.push_after_merge ?? 'no' } : {}),
+    };
+  }, { timeout: LOAD_TIMEOUT, message: `the settings of "${name}"` }).toEqual({ mode, work, production, merges: merge === 'merges by itself', ...(noPush ? { push: 'no' } : {}) });
 });
 
 Then('the project {string} is saved with its tests left to the pull request', async ({ e2e }, name) => {

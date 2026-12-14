@@ -48,16 +48,17 @@ const HINTS = {
 };
 
 /**
- * The page booted. `facts`: what the readings say; `access`: the repository's push permission; `wizard`: the saved step
+ * The page booted. `facts`: what the readings say; `access`: the repository's push permission; `fork`: the fork offer's
+ * state (#865: { status: 'declined' } once "Work locally" was chosen); `wizard`: the saved step
  * and picks; `project`: more of the project's record (null: no project yet); `manifest`, `hints`, `lang`, `settings`;
  * `api`: more window.api methods, over these. page.record: the fake engine's { project, wizard }.
  */
-async function importPage({ facts = ALONE, access = { push: true }, wizard = UNDERSTOOD, project = {}, manifest = null, repoWorkflows = [], hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
+async function importPage({ facts = ALONE, access = { push: true }, fork = null, wizard = UNDERSTOOD, project = {}, manifest = null, repoWorkflows = [], hints = {}, lang = 'en', settings = {}, api = {} } = {}) {
   const record = {
     wizard: clone(wizard),
     project: project && { id: PID, name: 'Web Shop', repo: REPO, folder: '/ws/repos/web-shop', status: 'ready', exists: true, active: false, onboarding: { ...clone(wizard), finished: false }, ...clone(project) },
   };
-  const state = () => ({ ...clone(W.ANALYZED), access: clone(access), readings: readingsOf(facts), wizard: clone(record.wizard) });
+  const state = () => ({ ...clone(W.ANALYZED), access: clone(access), ...(fork ? { fork: clone(fork) } : {}), readings: readingsOf(facts), wizard: clone(record.wizard) });
   const page = await loadPage({
     api: {
       getSettings: async () => ({ setupDone: true, language: { interface: lang }, ...settings }),

@@ -113,7 +113,8 @@ const EXAMPLES = [
     options: {
       changes: 'fork', test_environment: 'none', work_branch: 'main', when_release: 'milestone', promote: 'direct',
       release_candidate: 'on', release: 'rc-stable', publisher: 'automation', test_order: 'before', ask_first: 'none',
-      push: 'yes', ai_merge: 'see_first',
+      // #865: no push access, never a push after the merge (hidden here, its recommended option still reads it)
+      push: 'no', ai_merge: 'see_first',
     },
     hidden: ['ask_first', 'delivery', 'promote', 'publisher', 'push', 'release_candidate', 'source', 'test_environment', 'when_release'],
     settings: { mode: 'fork', releaseBranch: 'main', baseBranch: 'main', release: 'rc-stable', auto_merge: { enabled: false } },

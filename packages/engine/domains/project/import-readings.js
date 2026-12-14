@@ -258,7 +258,8 @@ async function readCi(/** @type {string} */ folder, /** @type {ReadOptions} */ {
   const repo = isRepo(folder);
   const roles = repo ? await rolesOf(folder) : null;
   const base = roles?.base || null;
-  const out = [fact('ci', files.length ? ciKindOf(folder, { base }) : 'none', where)];
+  // #865: a workflow that runs only on push runs after the merge, not on the pull requests
+  const out = [fact('ci', files.length ? ciKindOf(folder, { base, onlyPrEvents: true }) : 'none', where)];
   const preview = files.find(({ file, text, runsOnPr, doc }) => runsOnPr(doc, '', base ? [base] : ['main', 'master'])
     && /preview|review[_ /-]app/i.test(`${file}\n${text}`));
   if (preview) out.push(fact('previews', 'yes', preview.file));

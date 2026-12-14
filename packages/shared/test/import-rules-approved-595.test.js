@@ -33,6 +33,13 @@ for (const c of SINCE_DESIGN) {
   assert.equal(changed.length, 1, `regras.json ${c.question} ${c.field}: "${c.from}" once`);
   changed[0][c.field] = c.to;
 }
+// #865 (owner's issue, 2026-12-14): a repository the person cannot push to never pushes after the merge: "envio" gets a
+// first rule that recommends "computador" and hides "remoto", and "computador" says the merges stay local; applied to
+// the copy read here (the archived file stays as it is)
+const SEND = R.perguntas.find((x) => x.id === 'envio');
+assert.equal(SEND.regras[0].se.podeEnviar, undefined, 'regras.json envio: no rule on podeEnviar yet');
+SEND.regras.unshift({ se: { podeEnviar: ['nao'] }, recomenda: 'computador', esconde: ['remoto'], porque: 'Porque você não pode fazer push no {repo}: a mudança pronta fica no seu computador.' });
+SEND.opcoes.find((o) => o.id === 'computador').variantes = [{ se: { podeEnviar: ['nao'] }, linha: 'As mudanças são mescladas aqui, no seu computador.' }];
 
 const LANG = 'pt-BR';
 const Q_EN = Object.fromEntries(Object.entries(data.APPROVED.questions).map(([en, [pt]]) => [pt, en]));

@@ -11,9 +11,11 @@
 //   the base (`base`: the branch the project works on, #579: its callers pass project-inputs.js projectBaseBranch,
 //   whatever its name; unknown: main / master). A CI file that is not valid YAML
 //   counts as running on pull requests (the engine keeps waiting for checks rather than skip one).
-// - ciKindOf(folder, { branch, base }): none (no CI file), release (CI files, none on pull/merge requests) or
-//   pr+release; the profile's `ci` (service/areas/workflow-interview.js ciOf) and a project's run default
-//   (domains/project/project-run-defaults.js).
+// - ciKindOf(folder, { branch, base, onlyPrEvents }): none (no CI file), release (CI files, none on pull/merge
+//   requests) or pr+release; the profile's `ci` (service/areas/workflow-interview.js ciOf) and a project's run default
+//   (domains/project/project-run-defaults.js). #865: onlyPrEvents (the import's reading, domains/project/
+//   import-readings.js) counts a GitHub workflow only with a pull_request / pull_request_target event: one that runs
+//   only on push runs after the merge, never said to check each pull request.
 // - ciFiles(folder) / githubEvents(doc) / BASE_BRANCHES: the CI files read once with their text, a GitHub workflow's
 //   `on:` normalised, main / master; shared with the release analysis (domains/releases/release-analysis.js, #286).
 //   WORK_BRANCHES (#581): develop, staging and the other names a work or test branch is known by.
@@ -239,11 +241,15 @@ function runsOnPullRequests(folder, { branch = '', base = null } = {}) {
   return onPr(ciFiles(folder), branch, basesOf(base));
 }
 
-/** @param {string} folder @param {{ branch?: string, base?: string | null }} [opts] @returns {'none' | 'release' | 'pr+release'} */
-function ciKindOf(folder, { branch = '', base = null } = {}) {
+// #865: a GitHub workflow with a pull request event (its push trigger left out)
+const githubPrEvent = (/** @type {any} */ doc) => !!doc && typeof doc === 'object' && PR_EVENTS.some((e) => e in githubEvents(doc));
+
+/** @param {string} folder @param {{ branch?: string, base?: string | null, onlyPrEvents?: boolean }} [opts] @returns {'none' | 'release' | 'pr+release'} */
+function ciKindOf(folder, { branch = '', base = null, onlyPrEvents = false } = {}) {
   const files = folder ? ciFiles(folder) : [];
   if (!files.length) return 'none';
-  return onPr(files, branch, basesOf(base)) ? 'pr+release' : 'release';
+  const read = onlyPrEvents ? files.map((f) => (f.runsOnPr === githubRunsOnPr ? { ...f, runsOnPr: githubPrEvent } : f)) : files;
+  return onPr(read, branch, basesOf(base)) ? 'pr+release' : 'release';
 }
 
 // The run's method (mixed into run/transitions.js methods, `this` the run): whether its worktree has a CI trigger

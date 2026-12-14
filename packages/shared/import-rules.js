@@ -32,8 +32,9 @@
 //   rule reads, gives one valid recommendation per question and none that SAFE forbids; `sample` checks that many,
 //   spread evenly (the tests), none checks them all (CRAFTORIO_IMPORT_RULES_ALL=1);
 // - toSettings(answers, facts?) → { mode, baseBranch, releaseBranch, push_after_merge, release, auto_merge:
-//   { enabled }, ask_first } (the answered ones; with the facts, not the hidden questions nor the unavailable
-//   options), fromSettings(settings) the answers back, with the answers a setting implies (`answersOf`);
+//   { enabled }, ask_first } (the answered ones; with the facts, not the hidden questions, and an unavailable
+//   option as the recommended one, #865), fromSettings(settings) the answers back, with the answers a setting implies
+//   (`answersOf`);
 // - readsOf(question, { texts }?) → { facts, answers } (Sets): the facts and the earlier answers its rules read (#599,
 //   what a question waits for in the import), `texts` adding what its variants read;
 // - a reason never states a name the facts did not give (EXAMPLE_NAMES): the rule's `general` text instead;
@@ -500,11 +501,14 @@
     const settings = {};
     for (const q of rulesOf()) {
       if (!q.setting || !known(a[q.id]) || !fits(q, a[q.id])) continue;
-      // with the facts: not a hidden question's answer, nor an option that does not exist for the project
-      if (recs && (recs[q.id].hidden || (recs[q.id].unavailable || []).includes(a[q.id]))) continue;
-      if (q.setting === AUTO_MERGE) settings.auto_merge = { enabled: a[q.id] !== 'see_first' };
-      else if (q.id === 'changes') settings.mode = data().modeOfChanges(a[q.id]);
-      else settings[q.setting] = a[q.id];
+      // with the facts: not a hidden question's answer; an option that does not exist for the project is its
+      // recommended one (#865: "yes" to pushing a repository the person cannot push to is saved as "no")
+      if (recs?.[q.id].hidden) continue;
+      const answer = recs && (recs[q.id].unavailable || []).includes(a[q.id]) ? recs[q.id].option : a[q.id];
+      if (!known(answer)) continue;
+      if (q.setting === AUTO_MERGE) settings.auto_merge = { enabled: answer !== 'see_first' };
+      else if (q.id === 'changes') settings.mode = data().modeOfChanges(answer);
+      else settings[q.setting] = answer;
     }
     return settings;
   }

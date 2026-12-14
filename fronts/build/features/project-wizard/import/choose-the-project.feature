@@ -78,8 +78,10 @@ Feature: New project import › choosing the project: a GitHub repository, any g
       | does not exist                            |
       | is private and I have no access to it     |
 
-  @screen-project-wizard-import @issue-606
-  Scenario: A repository I cannot push to offers a fork or working locally, and working locally goes on to the reading
+  # #865: worked on locally, nothing recommends pushing to main and nothing is saved to push after the merge (the push
+  # question itself, of a GitHub address: fronts/build/test/project-wizard/project-import-push-access-865.test.js)
+  @screen-project-wizard-import @issue-606 @issue-865
+  Scenario: A repository I cannot push to offers a fork or working locally, and working locally goes on to the reading and ends in local merges never pushed
     Given the app is open where I can't push to the repositories I import
     And a local git repository is ready to import
     When I open the new project import
@@ -87,6 +89,11 @@ Feature: New project import › choosing the project: a GitHub repository, any g
     Then the import offers to create a fork or to work locally
     When I choose "Work locally" in the import's fork offer
     Then the new project import is open on its "reading" screen
+    When I go on to what the import understood
+    And I confirm what the import understood
+    And I go on with every answer already marked in the import
+    And I activate the project in the import
+    Then the project "sample-repo" is saved as "local", working on "main" with "main" in production, and the AI waits for my yes, never pushing after the merge
 
   # Keyboard only: Tab to the filter, the name typed, on to the repository and Enter; Escape does not discard it
   @screen-project-wizard-import @issue-606

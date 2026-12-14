@@ -6,7 +6,8 @@
 // - read() → { facts, given, recs, view, names, team }, computed anew at each call:
 //   - facts: every fact of the readings done (factsOf), then what the repository declares (.craftorio/project.yaml
 //     `branches`), then the corrections of "What I understood" (correctedValue), then the branches the person picked
-//     (answers.work_branch, answers.production_branch); canPush from the state's access.push, remote and the names the
+//     (answers.work_branch, answers.production_branch); canPush from the state's access.push ("no" once the fork offer
+//     was declined, #865: working locally never pushes), remote and the names the
 //     texts show (repo, platform, ciName, file…) from the project's address. A project with no address has no `remote`:
 //     nothing is locked, it may be put online later; its platform's name is the platforms in general (#776);
 //   - given: the decided answers (decided()) under the person's own; recs / view: ImportRules.recommend / view with them,
@@ -176,6 +177,8 @@
       chosenBranches(f, said, c.answers, skip);
       const push = c.onboarding?.access?.push;
       if (typeof push === 'boolean') f.canPush = push ? 'yes' : 'no';
+      // #865: "Work locally" answers the offer made to a repository the person cannot push to: nothing is pushed
+      if (c.onboarding?.fork?.status === 'declined') f.canPush = 'no';
       if (repoUrl()) f.remote = platform() ? 'platform' : 'other';
       // a way of working the repository declares exists, whatever its server
       if (f.remote === 'other' && ['remote', 'fork'].includes(declaredMode)) delete f.remote;

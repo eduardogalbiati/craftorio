@@ -500,7 +500,8 @@
       ],
     },
     {
-      // the option ids are the push_after_merge setting's values (a Local project only)
+      // the option ids are the push_after_merge setting's values (a Local project only); #865: a repository the person
+      // cannot push to (worked on locally, the fork offer's "Work locally") never pushes: "yes" does not exist for it
       id: 'push',
       asked: true,
       proof: ['tests', 'mainPublishes'],
@@ -509,7 +510,14 @@
       setting: 'push_after_merge',
       appear: { '@changes': DIRECT, remote: ['platform', 'other'], '@source': ['repository'] },
       options: [
-        { id: 'no', icon: 'desktop', title: `${K}push_no_title`, line: `${K}push_no_line`, now: `${K}push_no_now` },
+        {
+          id: 'no',
+          icon: 'desktop',
+          title: `${K}push_no_title`,
+          line: `${K}push_no_line`,
+          now: `${K}push_no_now`,
+          variants: [{ when: { canPush: ['no'] }, line: `${K}push_no_line_cannot_push` }],
+        },
         {
           id: 'yes',
           icon: 'arrow-up',
@@ -520,6 +528,7 @@
         },
       ],
       recommend: [
+        { when: { canPush: ['no'] }, option: 'no', unavailable: ['yes'], reason: `${K}push_why_cannot_push`, general: `${K}push_why_cannot_push_general` },
         { when: { tests: ['none'] }, option: 'no', reason: `${K}push_why_no_tests` },
         { when: { '@test_environment': ['branch', 'local'], testBranch: ['yes'] }, option: 'yes', reason: `${K}push_why_test_branch` },
         { when: { mainPublishes: ['customers'] }, option: 'no', reason: `${K}push_why_customers` },
