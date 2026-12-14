@@ -821,16 +821,12 @@ function runState(runDir, seen = new Set()) {
   if (!fs.existsSync(runDir)) return { exists: false, live: false, endedAt: 0 };
   const summary = readJson(path.join(runDir, 'summary.json'));
   const endedAt = Date.parse(summary?.finished_at || '') || mtime(path.join(runDir, 'events.jsonl'));
-  if (summary) return { exists: true, live: summary.status === 'paused' || resumerLive(runDir, summary, seen), endedAt, status: summary.status || null };
+  if (summary) {
+    const by = summary.status === 'resumed' && !seen.has(runDir) && summary.resumed_by?.run_id; // seen: stops a loop
+    const live = summary.status === 'paused' || (!!by && runState(path.join(path.dirname(runDir), path.basename(String(by))), seen.add(runDir)).live);
+    return { exists: true, live, endedAt, status: summary.status || null };
+  }
   return { exists: true, live: ownerAlive(readOwner(runDir)) || openGate(runDir), endedAt, status: null };
-}
-
-// #789: whether the run that continued a `resumed` run is live (runState); `seen` stops a loop
-function resumerLive(runDir, summary, seen) {
-  const by = summary.status === 'resumed' && summary.resumed_by?.run_id;
-  if (!by || seen.has(runDir)) return false;
-  seen.add(runDir);
-  return runState(path.join(path.dirname(runDir), path.basename(String(by))), seen).live;
 }
 
 // The worktree folders live runs work in (their worktree.ready events), whatever the folder's name:
