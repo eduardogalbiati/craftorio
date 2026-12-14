@@ -6,7 +6,8 @@
 //   newFiles(markdown)        the paths "Files that change" lists as new (under **New** / **Novos**, or "(new)")
 //   sizeStep({ text, files, created, refs })  { complexity, impact, level }: the step's files (a new one counts twice),
 //       its requirements (R1) and tasks (its list lines), and what it builds (a client, a server, a suite, a module,
-//       an API…, in English or Portuguese); a step that creates a file or builds one of those is never low (≥ 3)
+//       an API…, in English or Portuguese, singular or plural one; a path such as src/api/x.js names none); a step
+//       that creates a file or builds one of those is never low (≥ 3)
 //   levelOf(complexity)       'low' (1–2), 'medium' (3), 'high' (4–5)
 //   resize(complexity, delta) the complexity one step up or down, kept within 1–5
 //   areasOf(files, known)     the `area:*` labels of `known` naming a folder of one of the files (area:engine for
@@ -17,8 +18,27 @@
   const NEW_GROUP = /^\s*(?:\*\*|__)?\s*(?:new|novos?|novas?)\s*(?:files?|arquivos?)?\s*:?\s*(?:\*\*|__)?\s*:?\s*$/i;
   const OTHER_GROUP = /^\s*(?:\*\*|__)[^*_]+(?:\*\*|__)\s*:?\s*$/;
   const NEW_MARK = /\((?:new|novo|nova)\)|\b(?:new file|arquivo novo)\b/i;
-  // what a step builds that takes more than an edit (each distinct one counts)
-  const BUILDS = /(?<![\p{L}\d])(clients?|servers?|suites?|apis?|endpoints?|migrations?|schemas?|modules?|services?|adapters?|contracts?|protocols?|clientes?|servidor(?:es)?|su[ií]tes?|m[oó]dulos?|servi[cç]os?|adaptador(?:es)?|contratos?|migra[cç](?:[aã]o|[oõ]es)|esquemas?)(?![\p{L}\d])/giu;
+  // what a step builds that takes more than an edit, each with its words (English, Portuguese, singular, plural):
+  // each distinct key counts once ('suite' and 'suites', 'serviço' and 'service' are one)
+  const TERMS = [
+    ['adapter', 'adapters?|adaptador(?:es)?'],
+    ['api', 'apis?'],
+    ['client', 'clients?|clientes?'],
+    ['contract', 'contracts?|contratos?'],
+    ['endpoint', 'endpoints?'],
+    ['migration', 'migrations?|migra[cç](?:[aã]o|[oõ]es)'],
+    ['module', 'modules?|m[oó]dulos?'],
+    ['protocol', 'protocols?|protocolos?'],
+    ['schema', 'schemas?|esquemas?'],
+    ['server', 'servers?|servidor(?:es)?'],
+    ['service', 'services?|servi[cç]os?'],
+    ['suite', 'su[ií]tes?'],
+  ];
+  const BUILDS = new RegExp(`(?<![\\p{L}\\d_])(?:${TERMS.map(([, words]) => `(${words})`).join('|')})(?![\\p{L}\\d_])`, 'giu');
+  // a path or a file name names a folder, not something the step builds ('src/api/x.js', `services/`, cart.service.js)
+  const PATHS = /`[^`\n]*`|\S*[/\\]\S*|\S+\.[\p{L}\d]{1,5}(?![\p{L}\d])/gu;
+  /** The distinct things `text` builds, by key. @param {string} text */
+  const buildsOf = (text) => new Set([...text.replace(PATHS, ' ').matchAll(BUILDS)].map((m) => TERMS[m.slice(1).findIndex(Boolean)][0]));
   const AREA = /^area:(.+)$/i;
   const clamp = (/** @type {number} */ n) => Math.max(1, Math.min(5, Math.round(n)));
 
@@ -56,7 +76,7 @@
     const made = own.filter((f) => (created || []).includes(f));
     const reqs = [...new Set(refs || [])];
     const tasks = body.split(/\r?\n/).slice(1).filter((l) => /^\s*(?:[-*+]|\d+[.)])\s+\S/.test(l)).length;
-    const builds = new Set([...body.matchAll(BUILDS)].map((m) => m[1].toLowerCase().replace(/(?:es|s)$/, '')));
+    const builds = buildsOf(body);
     const points = own.length + made.length + 0.5 * reqs.length + 0.5 * tasks + Math.min(3, builds.size);
     let complexity = 1;
     if (points >= 8) complexity = 5;

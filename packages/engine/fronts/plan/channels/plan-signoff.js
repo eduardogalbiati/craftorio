@@ -8,7 +8,8 @@
 // - at file_issues' end (the run's event, whether the screen is open or not; a failed visit's event is ignored, the
 //   next visit's counts) the created issues go under the epic and onto the roadmap (domains/plan-signoff.js
 //   placePlanIssues; the project's default workflow for each item; the project's synced epics and platform). No
-//   issue created (every step already filed): nothing is done. A run accepted without choices (another screen, the
+//   issue created (every step already filed): nothing is done. #833 the small issues share an item up to the Product
+//   Owner's largest group (its saved calibration and cost, agents/product-owner.json). A run accepted without choices (another screen, the
 //   phone) is left as before. The record: { projectId, item, runId, choices, filed, epicChoice, simulated,
 //   result: { created, epic, stage }, error? } (`error`: the placement failed; `result` keeps what was done);
 // - docs:plan-signoff { projectId, item, runId? } → the run's record (waiting for a placement in progress; `live`
@@ -35,7 +36,9 @@ const projects = require('@craftorio/engine/domains/project/projects');
 const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
 const workspace = require('@craftorio/engine/domains/workspace/workspace');
 const simulation = require('@craftorio/engine/engine/simulation');
+const agents = require('@craftorio/engine/domains/agents/agents');
 const Language = require('@craftorio/shared/language');
+const PoCalibration = require('@craftorio/shared/po-calibration');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
 const { clientError } = require('@craftorio/engine/service/common');
 const { repositoryLanguage } = require('@craftorio/engine/domains/project/project-manifest');
@@ -60,6 +63,13 @@ module.exports = (ctx) => {
   const projectOf = (projectId) => { try { return projects.readProject(ctx.ws.projects, projectId); } catch { return null; } };
   const synced = (projectId) => runFiles.syncedBacklog(ctx, projectId);
   const workflowOf = (projectId) => projects.projectDefaultWorkflow(projectOf(projectId) || {});
+  // #833 the Product Owner's largest group (its saved calibration and cost, PoCalibration.groupCap): the plan's small
+  // issues share a roadmap item up to it, as the PO bundles them
+  const capOf = () => {
+    let po = null;
+    try { po = agents.readAgent(ctx.ws.agents, agents.PRODUCT_OWNER_ID); } catch { /* the defaults */ }
+    return PoCalibration.groupCap(po?.calibration ?? PoCalibration.DEFAULT, po?.cost);
+  };
   // #420: the language the project's repository sets for what goes into it (one of Language's codes), or null
   const repositoryLanguageOf = (projectId) => {
     const repository = repositoryLanguage(projectOf(projectId)?.folder);
@@ -103,10 +113,10 @@ module.exports = (ctx) => {
     const done = record.result?.epic || null;
     try {
       const res = done
-        ? { epic: done, stage: choices.stage === 'none' ? null : signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: filed, stage: choices.stage, workflow: workflowOf(projectId), execution: executionOf(choices) }) }
+        ? { epic: done, stage: choices.stage === 'none' ? null : signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: filed, stage: choices.stage, workflow: workflowOf(projectId), execution: executionOf(choices), cap: capOf() }) }
         : await signoff.placePlanIssues({
           roadmapDir: ctx.ws.backlog, projectId, platform: to.platform, repo: to.repo, issues: filed, epic: record.epicChoice,
-          epics: to.epics, stage: choices.stage, workflow: workflowOf(projectId), epicDir: runDir(runId), execution: executionOf(choices),
+          epics: to.epics, stage: choices.stage, workflow: workflowOf(projectId), epicDir: runDir(runId), execution: executionOf(choices), cap: capOf(),
           // #420: the project's repository language wins over the screen's choice
           issuesLanguage: repositoryLanguageOf(projectId) || choices.language || Language.issuesLanguage(workspace.readSettings(ctx.ws)), ...(to.exec ? { exec: to.exec } : {}),
         });
@@ -208,7 +218,7 @@ module.exports = (ctx) => {
           const record = item ? signoff.readKept(ctx.ws.backlog, projectId)[item] : null;
           if (!record?.result) throw clientError('The plan\'s issues are not filed yet.');
           if (record.result.stage) return record;
-          const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices) });
+          const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices), cap: capOf() });
           return signoff.writeKept(ctx.ws.backlog, projectId, { ...record, choices: { ...record.choices, stage: 'new' }, result: { ...record.result, stage } });
         }
         await pending.get(runId);
@@ -216,7 +226,7 @@ module.exports = (ctx) => {
         if (!record?.result) throw clientError('The plan\'s issues are not filed yet.');
         if (record.error && record.filed) return track(runId, placement(projectId, runId, record));
         if (record.result.stage) return record;
-        const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices) });
+        const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices), cap: capOf() });
         return write(runId, { ...record, choices: { ...record.choices, stage: 'new' }, result: { ...record.result, stage } });
       },
     },

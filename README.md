@@ -1861,7 +1861,8 @@ screen's, with no AI turn:
    names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
 4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
    When the plan asks for one run per issue, its small issues next to each other (complexity 1–2)
-   share one run while their complexity sums to 6 at most, the Product Owner's bundling rule.
+   share one run while their complexity stays within the Product Owner's largest group (its
+   Speed ↔ Quality and Cost settings: 4 at Generous, 6 by default), its own bundling rule.
    A plan approved without a run (or accepted in the repository) works the same way.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was

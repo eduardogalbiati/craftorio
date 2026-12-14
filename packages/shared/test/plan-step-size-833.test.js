@@ -34,6 +34,20 @@ test('#833 sizeStep: a step creating a file or building a module (in Portuguese 
   assert.equal(S.sizeStep({ text: 'Notas da versão.' }).level, 'low');
 });
 
+test('#833 sizeStep: a folder in a path (src/api/, `services/`, node_modules, cart.service.js) builds nothing', () => {
+  for (const text of ['Fix the typo in src/api/cart.js.', 'Rename the folder `services/`.', 'Ignore node_modules in the lint.', 'Fix cart.service.js.']) {
+    assert.deepEqual(S.sizeStep({ text, files: ['src/api/cart.js'] }), { complexity: 1, impact: 2, level: 'low' }, text);
+  }
+});
+
+test('#833 sizeStep: one thing named twice (suite/suites, service/services, cliente/client) counts once', () => {
+  const files = ['src/a.js', 'src/b.js', 'src/c.js'];
+  const once = S.sizeStep({ text: 'Move the suite.', files }).complexity;
+  for (const text of ['Move the suite and the other suites.', 'Move the service and the other services.', 'Mover o cliente (the client).']) {
+    assert.equal(S.sizeStep({ text, files }).complexity, once, text);
+  }
+});
+
 test('#833 sizeStep: the step\'s tasks (its list lines) add to its size', () => {
   const plain = S.sizeStep({ text: 'Edit src/a.js.', files: ['src/a.js'] }).complexity;
   const tasks = S.sizeStep({ text: 'Edit src/a.js:\n- the header\n- the rows\n- the totals\n- the footer', files: ['src/a.js'] }).complexity;
