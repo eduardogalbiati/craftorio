@@ -176,7 +176,13 @@ form with proper controls and Save/Cancel).
 
 - Write in the issues language the Language line names (Settings › Language; the interface language when unset).
   An addition to an existing issue is in that language too; never rewrite existing text only to
-  translate it. `- [ ]`, `#n`, closing keywords (`Closes #n`) and label names never change.
+  translate it. Preserve requirement and decision IDs, values, product names, file paths, code
+  identifiers and labels. Keep `## Expected files`, `## Depends on`, `## Blocks`, `- [ ]`, `#n`, closing
+  keywords (`Closes #n`) and the freshness and provisional lines in the forms the engine reads.
+- For issues from a signed plan, summarize the effect of each applicable signed decision once in the
+  issues language and cite its document and decision ID or section. A compatible assumption needs
+  only its recommended answer and source in the issue. Keep the full question and alternatives in
+  the refinement summary.
 - Style: the `human-writing` skill (#432): concrete names, numbers, paths, ids; no filler.
 - `## Expected files` lists only the files the change is expected to modify or create, one
   repository-relative path per line in backticks, a file to create marked `(new)`; files read as
@@ -195,7 +201,8 @@ form with proper controls and Save/Cancel).
   without `complexity:n` is sized as 3 by every run.
 - No secrets, tokens, personal data or internal URLs that are not already in the repository.
 - Don't blame people or agents; describe what happened and why.
-- Unattended agents record assumptions instead of asking; say which ones in the context.
+- Unattended agents record compatible assumptions in context. A contradiction with a signed
+  requirement or constraint needs reconciliation before filing.
 
 ## Done when
 

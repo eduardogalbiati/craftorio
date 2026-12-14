@@ -197,13 +197,15 @@ module.exports = (ctx) => {
         if (runId) await pending.get(runId);
         const fresh = { projectId, item, runId: runId || null, choices: { epic: epic ? { title: epic.title } : {}, stage: 'none', language: null, execution: 'together' } };
         // no run (a plan approved without one): the record kept by item in the workspace (domains/plan-signoff.js writeKept)
-        const record = (runId ? read(runId) : signoff.readKept(ctx.ws.backlog, projectId)[item]) || fresh;
+        const saved = signoff.readKept(ctx.ws.backlog, projectId)[item];
+        const record = (runId ? read(runId) : saved) || fresh;
         if (record.projectId && record.projectId !== projectId) throw clientError('The run belongs to another project.');
         if (record.result) return record; // created once: the screen's retry keeps what is there
+        if (saved?.refinement?.conflicts) throw clientError('Reconcile conflicts in the signed plan before creating issues.');
         const { error, ...kept } = record;
         const filed = brief(created).filter((i) => Number(i.number));
         const epicOf = epic && Number(epic.number) ? brief([epic])[0] : null;
-        const unrefined = signoff.readKept(ctx.ws.backlog, projectId)[item]?.refinement?.state === 'fallback';
+        const unrefined = saved?.refinement?.state === 'fallback';
         const out = { ...kept, projectId, item, filed, result: { created: filed, epic: epicOf, stage: null, ...(unrefined ? { unrefined } : {}) } };
         return runId ? write(runId, out) : signoff.writeKept(ctx.ws.backlog, projectId, out);
       },

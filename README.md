@@ -1845,8 +1845,16 @@ configured orchestrator to read the signed intent, spec and plan, the code on th
 and the current backlog. Documents shows progress while the agent cuts the work into small,
 independent issues in construction order. The service files the issues under their epic and saves
 the stage plan and requirement coverage for later visits. If the agent needs an owner decision,
-the service uses the recommended answer and records the assumption in the affected issues and in
-the expandable summary.
+the service uses the recommended answer when the signed plan leaves room for it. Each affected
+issue records the recommendation and its source. The expandable summary keeps the complete
+question and alternatives. Optional suggestions stay in the summary.
+
+When refinement finds a contradiction with a signed requirement, Documents shows the signed
+statement, evidence from the code, a proposed alternative and the affected issues. The epic and
+issues wait for reconciliation. **Recheck plan** reads the current signed documents and code again
+without changing them. Creation can proceed once refinement cites new evidence in the signed
+documents or code for each conflict. Until then, Documents keeps the conflict visible and the
+mechanical fallback unavailable.
 
 Each issue records the date, branch and commit used for refinement. When a later issue needs
 something an earlier issue creates, the later issue has a complete product part and a provisional
@@ -1856,8 +1864,8 @@ Expected files lists the paths already known. The stage plan shows which issues 
 **Put on the Roadmap** adds the filed stages in order. When the project's effective limit is one
 run at a time, each issue gets its own stage. Repeating Create issues or retrying an interrupted
 filing reuses the epic and issue numbers that were already created. If the agent cannot produce a
-valid draft, Documents offers **Create unrefined issues** with a notice. This copies the signed
-plan's steps using the previous filing path.
+valid draft and has reported no conflict, Documents offers **Create unrefined issues** with a
+notice. This copies the signed plan's steps using the previous filing path.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was
 started from, when there is one). #648: the former Writer & Reviewer (`writer-reviewer.yaml`) and

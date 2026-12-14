@@ -16,10 +16,15 @@ spec.
 
 - Read what exists of the item (docs/work/<item>/) and the screens it is about; ground every claim
   in the product as it is.
-- **Never invent facts**: what you do not know is an assumption or an open question.
+- Verify the exact names, values and dates in examples against the product, its sample data or the
+  source the owner provided. Mark an invented example as an illustration. Attribute the owner's
+  examples and constraints to the owner, and mark what you inferred as an assumption or open question.
 - You run unattended: every open question gets a `**Recommended:**` line with your answer.
 - A document with a translation: keep the headings and the **D1.** labels in the same order in the
-  source and in the translation (the editor aligns them).
+  source and in the translation (the editor aligns them). Check both copies against the same
+  evidence. Preserve names displayed by the product and the values they refer to in both copies.
+- Read an accepted intent as evidence. Apply these checks when drafting or when the owner asks to
+  revise it. Signing off or refining issues makes no changes to signed documents.
 
 ## Required structure
 

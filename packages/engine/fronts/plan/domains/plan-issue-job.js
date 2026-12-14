@@ -1,6 +1,7 @@
 // @ts-check
 // Runs plan-to-issues on signed Documents and files the validated draft. The kept sign-off
 // checkpoints the draft, issue numbers and final edits so a retry resumes filing without a model turn.
+const { createHash } = require('crypto');
 const path = require('path');
 const DocModel = require('@craftorio/shared/doc-model');
 const Language = require('@craftorio/shared/language');
@@ -22,6 +23,8 @@ const runFiles = require('./run-files');
 const signoff = require('./plan-signoff');
 
 const activeStates = ['starting', 'refining', 'filing'];
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+const conflictKey = ({ document, reference, signedText }) => JSON.stringify([document, reference, signedText]);
 /** @typedef {{ status: string, error?: string | null, summary?: Record<string, any> }} Finished */
 
 function create(ctx, { location, projectFolderOf }) {
@@ -33,7 +36,8 @@ function create(ctx, { location, projectFolderOf }) {
     if (record?.result) return { state: 'done', record };
     const job = record?.refinement;
     if (!job) return null;
-    return { state: job.state, count: Object.keys(job.numbers || {}).length, total: job.draft?.stages.flatMap((stage) => stage.issues).length || 0, error: job.error || null };
+    return { state: job.state, count: Object.keys(job.numbers || {}).length, total: job.draft?.stages.flatMap((stage) => stage.issues).length || 0, error: job.error || null,
+      ...(job.state === 'conflict' ? { conflicts: job.conflicts || [] } : {}) };
   }
 
   function progress({ projectId, item }) {
@@ -49,7 +53,9 @@ function create(ctx, { location, projectFolderOf }) {
           if (summary?.status === 'success') return start({ projectId, item, language: record.choices.language, epic: null });
         } catch { /* the run's folder can be removed before this read */ }
       }
-      return { ...state, state: 'error', error: 'Issue creation was interrupted. Try again to continue.' };
+      const error = 'Issue creation was interrupted. Try again to continue.';
+      if (record.refinement.conflicts) return { ...state, state: 'conflict', conflicts: record.refinement.conflicts, error };
+      return { ...state, state: 'error', error };
     }
     return state;
   }
@@ -84,53 +90,97 @@ function create(ctx, { location, projectFolderOf }) {
     const remote = !!project.repo && !mock;
     const target = { repo: backlogData?.repo || project.repo, platform: backlog.platformOf(project, backlogData?.platform || settings.backlogPlatform) };
     const update = (state, error = null) => { Object.assign(refinement, { state, error }); save(); };
+    const holdConflict = (conflicts, error = null) => {
+      refinement.conflicts = conflicts;
+      refinement.refineRunId = null;
+      update('conflict', error);
+    };
     update(refinement.draft ? 'filing' : 'starting');
 
-    const work = async () => {
-      if (!refinement.draft) {
-        let result;
-        let base;
-        try {
-          const signed = ['intent', 'spec'].map((kind) => docs.readDoc(loc.repo, { item, doc: kind, folder: loc.folder }));
-          if (signed.some((document) => !DocModel.isAcceptedStatus(document.doc, document.status))) throw new Error('The intent and spec must be signed off.');
-          base = projects.projectBaseBranchNow(project, gitOut, folder);
-          if (!base) throw new Error('Set the project base branch before refining issues.');
-          const maxParallel = ctx.runSlots?.(projectId)?.max || 1;
-          const input = { ...Object.fromEntries([...signed, plan].map((document) => [document.doc, document.source.markdown])),
-            settings: { maxParallel, sequential: maxParallel === 1, language: issuesLanguage },
-            backlog: (backlogData?.issues || []).filter((issue) => issue.state === 'open').map((issue) => ({ number: issue.number, title: issue.title, files: expectedSection(issue.body) || [] })),
-            active: [...(ctx.active?.values?.() || [])].filter((run) => run.projectId === projectId)
-              .map((run) => ({ issues: (run.issues || []).map((issue) => issue.number), title: run.inputs?.title || null })),
-          };
-          const actualSha = mock ? gitOut(folder, ['rev-parse', '--verify', 'HEAD']) : null;
-          let previous = null;
-          if (refinement.refineRunId) {
-            try { previous = readRunSummary(runFiles.runDir(ctx, refinement.refineRunId)); } catch { /* the run was removed */ }
-          }
-          /** @type {Finished | null} */
-          let event = previous?.status === 'success' ? { status: previous.status, summary: previous } : null;
-          if (!event) {
-            let end;
-            /** @type {Promise<Finished>} */
-            const finished = new Promise((resolve) => { end = resolve; });
-            const run = await ctx.startWorkflowRun({ file: path.join(BUNDLED_WORKFLOWS_DIR, 'write-doc.yaml'), projectId, mock, onFinished: end,
-              inputs: { refine_plan: true, item, document: 'plan', title, project_path: folder, base_branch: base,
-                plan_issue_context: JSON.stringify(input) } });
-            refinement.refineRunId = run.runId;
-            update('refining');
-            event = await finished;
-          }
-          if (event.status !== 'success') throw new Error(event.error || 'The plan-to-issues run did not finish.');
-          result = event.summary?.steps?.plan_to_issues?.output;
-          refinement.draft = draft.normalizeDraft(result, {
-            requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage,
-            stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha: event.summary?.worktree?.commit || actualSha },
-          });
-        } catch (error) {
-          update('fallback', error.message);
-          return;
-        }
+    const runRefinement = async (input, base) => {
+      let previous = null;
+      if (refinement.refineRunId && !refinement.conflicts) {
+        try { previous = readRunSummary(runFiles.runDir(ctx, refinement.refineRunId)); } catch { /* the run was removed */ }
       }
+      /** @type {Finished | null} */
+      let event = previous?.status === 'success' ? { status: previous.status, summary: previous } : null;
+      if (!event) {
+        let end;
+        /** @type {Promise<Finished>} */
+        const finished = new Promise((resolve) => { end = resolve; });
+        const run = await ctx.startWorkflowRun({ file: path.join(BUNDLED_WORKFLOWS_DIR, 'write-doc.yaml'), projectId, mock, onFinished: end,
+          inputs: { refine_plan: true, item, document: 'plan', title, project_path: folder, base_branch: base,
+            plan_issue_context: JSON.stringify(input) } });
+        refinement.refineRunId = run.runId;
+        update('refining');
+        event = await finished;
+      }
+      if (event.status !== 'success') throw new Error(event.error || 'The plan-to-issues run did not finish.');
+      return event;
+    };
+
+    const rememberConflicts = (conflicts, basis, sources) => {
+      const recorded = new Map((refinement.conflicts || []).map((conflict) => [conflictKey(conflict), conflict]));
+      refinement.conflictBases ||= {};
+      refinement.conflictSources ||= {};
+      for (const [name, hash] of Object.entries(basis.documents)) refinement.conflictSources[hash] = sources[name];
+      for (const conflict of conflicts) {
+        const key = conflictKey(conflict);
+        refinement.conflictBases[key] ||= basis;
+        recorded.set(key, conflict);
+      }
+      return holdConflict([...recorded.values()]);
+    };
+
+    const refine = async () => {
+      let result;
+      let basis;
+      try {
+        const signed = ['intent', 'spec'].map((kind) => docs.readDoc(loc.repo, { item, doc: kind, folder: loc.folder }));
+        if (signed.some((document) => !DocModel.isAcceptedStatus(document.doc, document.status))) throw new Error('The intent and spec must be signed off.');
+        const base = projects.projectBaseBranchNow(project, gitOut, folder);
+        if (!base) throw new Error('Set the project base branch before refining issues.');
+        const maxParallel = ctx.runSlots?.(projectId)?.max || 1;
+        const sources = Object.fromEntries([...signed, plan].map((document) => [document.doc, document.source.markdown]));
+        const documents = Object.fromEntries(Object.entries(sources).map(([name, text]) => [name, digest(text)]));
+        const previousConflicts = refinement.conflicts?.map((conflict, index) => ({ id: index + 1, ...conflict }));
+        const input = { ...sources, previous_conflicts: previousConflicts,
+          settings: { maxParallel, sequential: maxParallel === 1, language: issuesLanguage },
+          backlog: (backlogData?.issues || []).filter((issue) => issue.state === 'open').map((issue) => ({ number: issue.number, title: issue.title, files: expectedSection(issue.body) || [] })),
+          active: [...(ctx.active?.values?.() || [])].filter((run) => run.projectId === projectId)
+            .map((run) => ({ issues: (run.issues || []).map((issue) => issue.number), title: run.inputs?.title || null })),
+        };
+        const actualSha = mock ? gitOut(folder, ['rev-parse', '--verify', 'HEAD']) : null;
+        const event = await runRefinement(input, base);
+        result = event.summary?.steps?.plan_to_issues?.output;
+        const sha = event.summary?.worktree?.commit || actualSha;
+        basis = { documents, sha };
+        const conflicts = draft.conflictsOf(result);
+        if (conflicts.length) return rememberConflicts(conflicts, basis, sources);
+        if (previousConflicts) draft.assertReconciliations(result, previousConflicts.map((conflict) => refinement.conflictBases?.[conflictKey(conflict)]), {
+          basis, unidentifiedBasis: refinement.unidentifiedBasis, sources, oldSources: refinement.conflictSources,
+          readCode: (commit, file) => gitOut(folder, ['show', commit + ':' + file]),
+        });
+        refinement.draft = draft.normalizeDraft(result, {
+          requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage,
+          stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha },
+        });
+        delete refinement.conflicts;
+        delete refinement.conflictBases;
+        delete refinement.conflictSources;
+        delete refinement.unidentifiedBasis;
+        return true;
+      } catch (error) {
+        if (refinement.conflicts || draft.reportsConflicts(result)) {
+          if (!refinement.conflicts) refinement.unidentifiedBasis = basis;
+          return holdConflict(refinement.conflicts || [], error.message);
+        }
+        update('fallback', error.message);
+      }
+    };
+
+    const work = async () => {
+      if (!refinement.draft && !await refine()) return;
       update('filing');
       const createIssue = async (values) => (await issueFiling.create({ dir, projectId, target, remote, requireLabels: true, ...values })).created;
       const footer = draft.footerOf(refinement.draft);
@@ -163,7 +213,7 @@ function create(ctx, { location, projectFolderOf }) {
       const coverage = data.requirements.map((requirement) => ({ requirement, issues: ordered.filter((issue) => issue.requirements.includes(requirement)).map((issue) => numbers[issue.key]) }));
       const assumptions = data.questions.map((question) => ({ ...question, issues: question.issues.map((key) => numbers[key]) }));
       const created = stages.flatMap((stage) => stage.issues).map(signoff.refOf);
-      Object.assign(record, { refinement: { state: 'done' }, filed: created, result: { created, epic: refinement.epic, stage: null, stages, coverage, assumptions } });
+      Object.assign(record, { refinement: { state: 'done' }, filed: created, result: { created, epic: refinement.epic, stage: null, stages, coverage, assumptions, ...(data.suggestions?.length ? { suggestions: data.suggestions } : {}) } });
       save();
     };
 
