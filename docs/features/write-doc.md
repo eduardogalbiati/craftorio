@@ -11,6 +11,10 @@ the top of the **Documents** screen (#319): the idea, a suggested title with its
 to start (Intent, Spec or Plan), a reference screen and several writers (AI Arena), with the time and
 cost estimate. While the writer works the composer shows the run's four steps and Stop; when the document is ready, you can read it, select a passage to ask for a change, answer outstanding product questions and sign off.
 
+With Claude, Intent uses Opus 5.5 for drafting and the interview, and Haiku 5.5 for review.
+Spec and Plan use Fable 5.2 for writing and review, and Fable 5.2 also refines their issues.
+You can still choose a provider and model for a run. Arena keeps its Codex and Grok contributors.
+
 Where the documents live (#259): by default in the project's own repository, `docs/work/`. A project's
 Settings › **Documents live in** can name another project instead, a documents repository such as
 Craftorio's `craftorio-docs`, with its folder (`intents`). The Documents screen then lists, edits and
