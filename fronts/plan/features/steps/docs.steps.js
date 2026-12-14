@@ -2330,13 +2330,15 @@ Then('the sign-off links the issues to {string}', async ({ e2e }, epic) => {
 // says …" left
 
 Then('the sign-off\'s accept reads {string}', async ({ e2e }, name) => {
-  const n = await signoffPreview(e2e.window).getByTestId('signoff-issue').count();
-  expect(n, 'the sign-off lists issues').toBeGreaterThan(0);
   await expect(createIssues(e2e.window)).toBeEnabled();
   await expect(editor(e2e.window).getByRole('button', { name: /^(Sign Plan|Approve|Create epic and phase issues|Start the Build)$/ })).toHaveCount(0);
   // #329 the sign-off is the bar's one filled button, never repeated (no doc-gate-accept in a panel over the document)
   await expect(createIssues(e2e.window)).toHaveAccessibleName(name);
   await expect(editor(e2e.window).getByRole('button', { name, exact: true }), `"${name}" is offered once`).toHaveCount(1);
+});
+
+Then('the sign-off offers unrefined issues', async ({ e2e }) => {
+  await expect(editor(e2e.window).getByTestId('signoff-unrefined')).toBeVisible({ timeout: RUN_TIMEOUT });
 });
 
 // Include skipped steps without relying on a redundant status label on the active ones.

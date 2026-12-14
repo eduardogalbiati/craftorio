@@ -227,6 +227,7 @@ async function ensureLabel({ platform, repo, label, exec = execCli, known = unde
 // #833 the triage labels' look when a repository lacks them (ensureLabel creates them first): `complexity:n` (the
 // Product Owner's size, #162; a plan's issue, docs-signoff.js), `impact:n` and `area:<name>`; any other name bare
 const TRIAGE_LABELS = [
+  { test: /^refine-on-pull$/i, color: 'fef2c0', description: 'Refresh the technical part after its dependency lands' },
   { test: /^complexity:\d+$/i, color: 'c5def5', description: 'Size of the issue (the Product Owner sizes groups with it)' },
   { test: /^impact:\d+$/i, color: 'fbca04', description: 'How much the issue matters to the people who use the product' },
   { test: /^area:.+$/i, color: 'bfd4f2', description: 'The part of the product the issue changes' },

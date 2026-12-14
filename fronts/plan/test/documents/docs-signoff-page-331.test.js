@@ -149,3 +149,69 @@ test('#746 page: "Create issues" keeps the created issues in the approve\'s reco
   assert.match(html, /L-22/);
   assert.match(html, /2 issues created/);
 });
+
+test('#839 page: Create issues shows progress and the filed stages, coverage, assumptions and Roadmap placement', async () => {
+  const draft = { ...accepted, data: { status: 'accepted', source: { markdown: PLAN } } };
+  const first = { number: 10, title: 'Record the report contract', local: true, complexity: 2, impact: 3, dependsOn: [], provisional: false };
+  const later = { number: 11, title: 'Show reports in a list', local: true, complexity: 3, impact: 4, dependsOn: [10], provisional: true };
+  const result = { ...RESULT, created: [first, later], stages: [{ name: 'Base', issues: [first] }, { name: 'Surfaces', issues: [later] }],
+    coverage: [{ requirement: 'R1', issues: [first, later] }, { requirement: 'R2', issues: [] }],
+    assumptions: [{ question: 'Which month?', assumption: 'Open the latest completed month.', issues: [later] }] };
+  const record = { item: ITEM, runId: null, result };
+  let progress = null;
+  let starts = 0;
+  let fallbackCalls = 0;
+  const p = page({
+    getBacklog: async () => ({ epics: [] }), getRoadmap: async () => ({ stages: [] }), planSignoff: async () => null,
+    refinePlanIssues: async () => { starts += 1; return { state: 'refining' }; },
+    planIssueProgress: async () => progress,
+    createBacklogIssue: async () => { fallbackCalls += 1; },
+    placePlanOnRoadmap: async () => ({ ...record, result: { ...result, stage: { id: 's2', number: 2, stages: [{ id: 's2', number: 2 }, { id: 's3', number: 3 }] } } }),
+  });
+  p.view.html(draft);
+  await flush();
+  assert.match(p.view.html(draft), /Create issues/);
+  assert.doesNotMatch(p.view.html(draft), /signoff-preview/);
+  await p.view.createIssues(draft);
+  assert.match(p.view.html(draft), /Refining the plan/);
+  progress = { state: 'filing', count: 1, total: 2 };
+  await p.drain(1);
+  await flush();
+  assert.match(p.view.html(draft), /Filing refined issues… 1 of 2/);
+  progress = { state: 'done', record };
+  await p.drain(1);
+  await flush();
+  const html = p.view.html(draft);
+  assert.match(html, /signoff-stage-plan[\s\S]+Base[\s\S]+L-10[\s\S]+Surfaces[\s\S]+L-11/);
+  assert.match(html, /Provisional[\s\S]+<td>No<\/td>[\s\S]+<td>Yes<\/td>/);
+  assert.match(html, /1 assumption[\s\S]+Open the latest completed month/);
+  assert.match(html, /Requirement coverage[\s\S]+R2[\s\S]+Uncovered/);
+  assert.equal(p.view.click(clickOn('put-on-roadmap')), true);
+  await flush();
+  assert.match(p.view.html(draft), /In Roadmap stages 2, 3/);
+  await p.view.createIssues(draft);
+  assert.equal(starts, 1);
+  assert.equal(fallbackCalls, 0);
+});
+
+test('#839 page: a failing refinement offers mechanical issues with a notice and waits for the fallback click', async () => {
+  const draft = { ...accepted, data: { status: 'accepted', source: { markdown: PLAN } } };
+  const calls = [];
+  const p = page({
+    getBacklog: async () => ({ epics: [] }), getRoadmap: async () => ({ stages: [] }), planSignoff: async () => null,
+    refinePlanIssues: async () => ({ state: 'fallback', error: 'Agent failed' }),
+    createBacklogIssue: async (_project, title, body, labels, parent, _stage, key) => {
+      calls.push({ key, title, body, parent });
+      return { created: { number: calls.length, title, local: true } };
+    },
+    recordPlanIssues: async (_project, _item, _run, created, epic) => ({ result: { created, epic, stage: null, unrefined: true } }),
+  });
+  p.view.html(draft);
+  await flush();
+  await p.view.createIssues(draft);
+  assert.deepEqual(calls, []);
+  assert.match(p.view.html(draft), /signoff-unrefined[\s\S]+Create unrefined issues/);
+  await p.view.createIssues(draft);
+  assert.deepEqual(calls.map(({ key, parent }) => [key, parent]), [[`${ITEM}/epic`, null], [`${ITEM}/1`, 1], [`${ITEM}/2`, 1]]);
+  assert.match(p.view.html(draft), /2 issues created[\s\S]+signoff-unrefined/);
+});

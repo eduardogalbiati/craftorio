@@ -1,0 +1,180 @@
+// @ts-check
+// Runs plan-to-issues on signed Documents and files the validated draft. The kept sign-off
+// checkpoints the draft, issue numbers and final edits so a retry resumes filing without a model turn.
+const path = require('path');
+const DocModel = require('@craftorio/shared/doc-model');
+const Language = require('@craftorio/shared/language');
+const { expectedSection } = require('@craftorio/shared/city-impact');
+const backlog = require('@craftorio/engine/domains/backlog/backlog');
+const issueFiling = require('@craftorio/engine/domains/backlog/issue-filing');
+const projects = require('@craftorio/engine/domains/project');
+const { readRunSummary } = require('@craftorio/engine/domains/run');
+const workspace = require('@craftorio/engine/domains/workspace');
+const simulation = require('@craftorio/engine/engine/simulation');
+const {
+  BUNDLED_WORKFLOWS_DIR,
+  clientError,
+  gitOut,
+} = require('@craftorio/engine/service/common');
+const docs = require('./docs');
+const draft = require('./plan-issue-draft');
+const runFiles = require('./run-files');
+const signoff = require('./plan-signoff');
+
+const activeStates = ['starting', 'refining', 'filing'];
+/** @typedef {{ status: string, error?: string | null, outputs?: Record<string, unknown>, summary?: Record<string, any> }} Finished */
+
+function create(ctx, { location, projectFolderOf }) {
+  const pending = new Map();
+  const keyOf = (dir, projectId, item) => JSON.stringify([dir, projectId, item]);
+  const getRecord = (dir, projectId, item) => signoff.readKept(dir, projectId)[item];
+
+  function publicState(record) {
+    if (record?.result) return { state: 'done', record };
+    const job = record?.refinement;
+    if (!job) return null;
+    return { state: job.state, count: Object.keys(job.numbers || {}).length, total: job.draft?.stages.flatMap((stage) => stage.issues).length || 0, error: job.error || null };
+  }
+
+  function progress({ projectId, item }) {
+    const dir = ctx.ws.backlog;
+    const record = getRecord(dir, projectId, item);
+    const state = publicState(record);
+    if (state && activeStates.includes(state.state) && !pending.has(keyOf(dir, projectId, item))) {
+      const runId = record.refinement.refineRunId;
+      if (state.state === 'refining' && runId) {
+        if (ctx.active?.get?.(runId)) return state;
+        try {
+          const summary = readRunSummary(runFiles.runDir(ctx, runId));
+          if (summary?.status === 'success') return start({ projectId, item, language: record.choices.language, epic: null });
+        } catch { /* the run's folder can be removed before this read */ }
+      }
+      return { ...state, state: 'error', error: 'Issue creation was interrupted. Try again to continue.' };
+    }
+    return state;
+  }
+
+  function start({ projectId, item, language, epic }) {
+    if (!DocModel.isItemName(item)) throw clientError('Invalid work item.');
+    const ws = ctx.ws;
+    const dir = ws.backlog;
+    const key = keyOf(dir, projectId, item);
+    const saved = getRecord(dir, projectId, item);
+    if (saved?.result || pending.has(key) || (saved?.refinement?.state === 'refining' && ctx.active?.get?.(saved.refinement.refineRunId))) return publicState(saved);
+    const placed = signoff.latestPlaced({ runsDir: ws.runs, runDir: (id) => runFiles.runDir(ctx, id), projectId, items: [item] }).get(item);
+    if (placed?.result) return publicState(placed);
+
+    const loc = location(projectId);
+    if (loc.missing) throw clientError('Add the documents repository before creating issues.');
+    const plan = docs.readDoc(loc.repo, { item, doc: 'plan', folder: loc.folder });
+    if (!DocModel.isAcceptedStatus('plan', plan.status)) throw clientError('Sign off the plan before creating issues.');
+    const project = projects.readProject(ws.projects, projectId);
+    const folder = projectFolderOf(projectId);
+    if (!project || !folder) throw clientError('The project has no folder.');
+    const backlogData = runFiles.syncedBacklog(ctx, projectId);
+    const settings = workspace.readSettings(ws);
+    const repository = projects.readManifest(folder).language;
+    const issuesLanguage = Language.issuesLanguage(repository ? { language: { repository } } : { ...settings, language: { ...settings.language, issues: language || settings.language?.issues } });
+    const chosenEpic = epic?.isNew === false && (backlogData?.epics || []).find((entry) => entry.number === Number(epic.number) && !!entry.local === !!epic.local);
+    const title = DocModel.frontMatter(plan.source.markdown).title || DocModel.itemLabel(item);
+    const refinement = saved?.refinement || { numbers: {}, finalized: [], epic: chosenEpic ? signoff.refOf(chosenEpic) : null };
+    const record = { ...saved, projectId, item, choices: { epic: { title }, stage: 'none', language: issuesLanguage, execution: 'each' }, refinement };
+    const save = () => signoff.writeKept(dir, projectId, record);
+    const mock = simulation.simulationOnly();
+    const remote = !!project.repo && !mock;
+    const target = { repo: backlogData?.repo || project.repo, platform: backlog.platformOf(project, backlogData?.platform || settings.backlogPlatform) };
+    const update = (state, error = null) => { Object.assign(refinement, { state, error }); save(); };
+    update(refinement.draft ? 'filing' : 'starting');
+
+    const work = async () => {
+      if (!refinement.draft) {
+        let result;
+        let base;
+        try {
+          const signed = ['intent', 'spec'].map((kind) => docs.readDoc(loc.repo, { item, doc: kind, folder: loc.folder }));
+          if (signed.some((document) => !DocModel.isAcceptedStatus(document.doc, document.status))) throw new Error('The intent and spec must be signed off.');
+          base = projects.projectBaseBranchNow(project, gitOut, folder);
+          if (!base) throw new Error('Set the project base branch before refining issues.');
+          const maxParallel = ctx.runSlots?.(projectId)?.max || 1;
+          const input = { ...Object.fromEntries([...signed, plan].map((document) => [document.doc, document.source.markdown])),
+            settings: { maxParallel, sequential: maxParallel === 1, language: issuesLanguage },
+            backlog: (backlogData?.issues || []).filter((issue) => issue.state === 'open').map((issue) => ({ number: issue.number, title: issue.title, files: expectedSection(issue.body) || [] })),
+            active: [...(ctx.active?.values?.() || [])].filter((run) => run.projectId === projectId)
+              .map((run) => ({ issues: (run.issues || []).map((issue) => issue.number), title: run.inputs?.title || null })),
+          };
+          const actualSha = mock ? gitOut(folder, ['rev-parse', '--verify', 'HEAD']) : null;
+          let previous = null;
+          if (refinement.refineRunId) {
+            try { previous = readRunSummary(runFiles.runDir(ctx, refinement.refineRunId)); } catch { /* the run was removed */ }
+          }
+          /** @type {Finished | null} */
+          let event = previous?.status === 'success' ? { status: previous.status, outputs: previous.outputs, summary: previous } : null;
+          if (!event) {
+            let end;
+            /** @type {Promise<Finished>} */
+            const finished = new Promise((resolve) => { end = resolve; });
+            const run = await ctx.startWorkflowRun({ file: path.join(BUNDLED_WORKFLOWS_DIR, 'write-doc.yaml'), projectId, mock, onFinished: end,
+              inputs: { refine_plan: true, item, document: 'plan', title, project_path: folder, base_branch: base,
+                plan_issue_context: JSON.stringify(input) } });
+            refinement.refineRunId = run.runId;
+            update('refining');
+            event = await finished;
+          }
+          if (event.status !== 'success') throw new Error(event.error || 'The plan-to-issues run did not finish.');
+          result = event.outputs?.refined_issues;
+          refinement.draft = draft.normalizeDraft(result, {
+            requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage,
+            stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha: event.summary?.worktree?.commit || actualSha },
+          });
+        } catch (error) {
+          update('fallback', error.message);
+          return;
+        }
+      }
+      update('filing');
+      const createIssue = async (values) => (await issueFiling.create({ dir, projectId, target, remote, requireLabels: true, ...values })).created;
+      const footer = draft.footerOf(refinement.draft);
+      if (!refinement.epic) {
+        const epicBody = issuesLanguage === 'pt-BR' ? 'Épico do plano' : 'Epic of the plan';
+        refinement.epic = await createIssue({ title, body: `${epicBody} \`${plan.source.file}\`.`, labels: ['epic'], key: `${item}/epic`, footer });
+        save();
+      }
+      const data = refinement.draft;
+      const { numbers } = refinement;
+      const parent = refinement.epic.number;
+      const ordered = data.stages.flatMap((stage) => stage.issues);
+      for (const issue of ordered) {
+        if (Object.hasOwn(numbers, issue.key)) continue;
+        numbers[issue.key] = await createIssue({ title: issue.title, labels: issue.labels, parent, key: `${item}/refined/${issue.key}`,
+          body: draft.issueBody(data, issue, numbers), footer });
+        save();
+      }
+      for (const issue of ordered) {
+        if (refinement.finalized.includes(issue.key)) continue;
+        const blocks = ordered.filter((other) => other.dependsOn.includes(issue.key)).map((other) => numbers[other.key].number);
+        if (blocks.length) await issueFiling.replaceBody({ dir, projectId, target, issue: numbers[issue.key], body: draft.issueBody(data, issue, numbers, blocks), parent, footer });
+        refinement.finalized.push(issue.key);
+        save();
+      }
+      const stages = data.stages.map(({ phase, name, issues }) => ({ phase, name, issues: issues.map((issue) => ({
+        ...numbers[issue.key], complexity: issue.complexity, impact: issue.impact, provisional: !!issue.provisional,
+        dependsOn: issue.dependsOn.map((key) => numbers[key].number),
+      })) }));
+      const coverage = data.requirements.map((requirement) => ({ requirement, issues: ordered.filter((issue) => issue.requirements.includes(requirement)).map((issue) => numbers[issue.key]) }));
+      const assumptions = data.questions.map((question) => ({ ...question, issues: question.issues.map((key) => numbers[key]) }));
+      const created = stages.flatMap((stage) => stage.issues).map(signoff.refOf);
+      Object.assign(record, { refinement: { state: 'done' }, filed: created, result: { created, epic: refinement.epic, stage: null, stages, coverage, assumptions } });
+      save();
+    };
+
+    const job = Promise.resolve().then(work).catch((error) => {
+      try { update('error', error.message); } catch (recordError) { console.error('Plan issue filing:', recordError.message); }
+    }).finally(() => pending.delete(key));
+    pending.set(key, job);
+    return publicState(record);
+  }
+
+  return { progress, start };
+}
+
+module.exports = { create };

@@ -51,6 +51,9 @@ async function editorApp({ lang = 'en', statuses = STATUSES, plan = PLAN_DEPS, t
   const app = loadApp({
     storage: { 'craftorio.currentProject': 'p1' },
     api: {
+      // This fixture exercises the mechanical sign-off path. The refined path has its own tests.
+      refinePlanIssues: undefined,
+      planIssueProgress: undefined,
       listProjects: async () => [{ id: 'p1', name: 'Project One', repo: 'https://github.com/o/r', folder: 'C:/repo' }],
       getSettings: async () => ({ lastProject: 'p1' }),
       listDocItems: async () => [{

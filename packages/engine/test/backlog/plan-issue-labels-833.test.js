@@ -57,3 +57,14 @@ test('#833 a local plan issue keeps its size labels; the second "Create issues" 
   const names = all[0].labels.map((l) => String(l?.name ?? l));
   assert.deepEqual([again.number, all.length, names], [first.number, 1, ['enhancement', 'complexity:4', 'impact:3']]);
 });
+
+test('#839 a provisional GitHub issue creates its missing label first', async (t) => {
+  const gh = fakeGh([]);
+  await epics.createIssue({
+    platform: 'github', repo: 'https://github.com/o/r', title: 'Show the report',
+    labels: ['refine-on-pull'], dir: tmp(t), exec: gh.exec, requireLabels: true,
+  });
+  assert.deepEqual(created(gh.calls), [['refine-on-pull', 'fef2c0']]);
+  assert.deepEqual(filedLabels(gh.calls), ['refine-on-pull']);
+  assert.ok(gh.calls.findIndex((call) => call[1] === 'label' && call[2] === 'create') < gh.calls.findIndex((call) => call[1] === 'issue' && call[2] === 'create'));
+});

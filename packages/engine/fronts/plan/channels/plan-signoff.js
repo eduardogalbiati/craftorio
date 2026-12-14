@@ -203,7 +203,8 @@ module.exports = (ctx) => {
         const { error, ...kept } = record;
         const filed = brief(created).filter((i) => Number(i.number));
         const epicOf = epic && Number(epic.number) ? brief([epic])[0] : null;
-        const out = { ...kept, projectId, item, filed, result: { created: filed, epic: epicOf, stage: null } };
+        const unrefined = signoff.readKept(ctx.ws.backlog, projectId)[item]?.refinement?.state === 'fallback';
+        const out = { ...kept, projectId, item, filed, result: { created: filed, epic: epicOf, stage: null, ...(unrefined ? { unrefined } : {}) } };
         return runId ? write(runId, out) : signoff.writeKept(ctx.ws.backlog, projectId, out);
       },
     },
@@ -218,7 +219,10 @@ module.exports = (ctx) => {
           const record = item ? signoff.readKept(ctx.ws.backlog, projectId)[item] : null;
           if (!record?.result) throw clientError('The plan\'s issues are not filed yet.');
           if (record.result.stage) return record;
-          const stage = signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices), cap: capOf() });
+          const stage = record.result.stages?.length
+            ? signoff.placeRefinedStages({ roadmapDir: ctx.ws.backlog, projectId, stages: record.result.stages,
+              workflow: workflowOf(projectId), sequential: ctx.runSlots?.(projectId)?.max === 1 })
+            : signoff.placeOnRoadmap({ roadmapDir: ctx.ws.backlog, projectId, issues: record.result.created, stage: 'new', workflow: workflowOf(projectId), execution: executionOf(record.choices), cap: capOf() });
           return signoff.writeKept(ctx.ws.backlog, projectId, { ...record, choices: { ...record.choices, stage: 'new' }, result: { ...record.result, stage } });
         }
         await pending.get(runId);

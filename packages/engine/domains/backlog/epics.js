@@ -249,13 +249,13 @@ async function applyEpic({ platform, repo, epic, issues = [], epics = [], dir, p
  * and a retry links it again (linkToEpic) instead of filing a second issue.
  * Returns { number, title, url }.
  * @param {{ platform: string, repo: string, title: string, body?: string, labels?: string[], parent?: number | null,
- *   parentTitle?: string | null, dir: string, exec?: Function }} args
+ *   parentTitle?: string | null, dir: string, exec?: Function, footer?: string, requireLabels?: boolean }} args
  */
-async function createIssue({ platform, repo, title, body = '', labels = [], parent = null, parentTitle = null, dir, exec = execCli }) {
+async function createIssue({ platform, repo, title, body = '', labels = [], parent = null, parentTitle = null, dir, exec = execCli, footer = '', requireLabels = false }) {
   const p = platformOf(platform);
   const subIssueStyle = p.epics === 'sub-issues';
   const epicN = epicNumber(parent);
-  const text = `${String(body || '').trimEnd()}${epicN && !subIssueStyle ? `\n\nPart of #${epicN}` : ''}\n`; // i18n-ignore
+  const text = `${String(body || '').trimEnd()}${epicN && !subIssueStyle ? `\n\nPart of #${epicN}` : ''}${footer ? `\n\n${footer}` : ''}\n`; // i18n-ignore
   const scoped = epicN && !subIssueStyle ? await epicScope({ platform, repo, number: epicN, title: parentTitle, exec }) : null;
   const wanted = scoped ? [...labels, scoped] : labels;
   let known = await repoLabels({ platform, repo, exec });
@@ -263,7 +263,7 @@ async function createIssue({ platform, repo, title, body = '', labels = [], pare
     const epic = name.toLowerCase() === EPIC_LABEL;
     // #833 a plan's sizes (complexity:n, impact:n, area:*) created with their look; only `epic` must exist
     const label = epic ? { name, color: EPIC_COLOR, description: 'An epic: its sub-issues are its members' } : triageLabel(name);
-    known = await ensureLabel({ platform, repo, label, exec, known, optional: !epic });
+    known = await ensureLabel({ platform, repo, label, exec, known, optional: !epic && !requireLabels });
   }
   const kept = known ? wanted.filter((l) => known.some((n) => n.toLowerCase() === l.toLowerCase())) : wanted;
   const file = path.join(dir || '.', `${new Date().toISOString().replace(/[:.]/g, '-')}-issue-${slugify(title)}.md`);

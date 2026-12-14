@@ -132,3 +132,16 @@ test('#746 createIssue answers an error when the platform gives no issue back', 
   const cli = fakeCli({ url: '' });
   await assert.rejects(epics.createIssue({ platform: 'github', repo: 'https://github.com/o/r', title: 'Step one', dir: tmp(t), exec: cli.exec }));
 });
+
+test('#839 a provisional GitLab issue submits its label and keeps the freshness stamp last', async (t) => {
+  const cli = fakeCli({ url: 'https://gitlab.com/g/r/-/issues/51', labels: ['plan', 'epic::write-doc'] });
+  const footer = 'Refined against the code on 2026-12-13 (main abc1234)';
+  await epics.createIssue({
+    platform: 'gitlab', repo: 'https://gitlab.com/g/r', title: 'Show the report', parent: 50, parentTitle: 'Write doc',
+    body: 'Technical part provisional: refine when #49 lands (it creates the reports API).',
+    labels: ['plan', 'refine-on-pull'], dir: tmp(t), exec: cli.exec, footer, requireLabels: true,
+  });
+  // GitLab creates missing labels as part of issue creation.
+  assert.deepEqual(glabLabels(cli.calls), ['plan', 'refine-on-pull', 'epic::write-doc']);
+  assert.ok(cli.bodies[0].trimEnd().endsWith(`Part of #50\n\n${footer}`));
+});

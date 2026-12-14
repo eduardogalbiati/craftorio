@@ -224,8 +224,9 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # issue created and the preview of one issue per step: no existing phrase checks the saved plan), -1 (the one-accept
   # check, used by this scenario only); the backlog holding the issues created is an optional ending of the existing
   # "the sign-off shows the issues created ..." definition.
-  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-568 @issue-746
-  Scenario: A plan's approve only saves it, then a preview lists the issues it would create and their epic, "Create issues" creates them, and the Roadmap step puts them on the roadmap
+  # The simulation exercises the mechanical fallback when the agent has no valid structured plan.
+  @issue-331 @issue-329 @issue-369 @issue-366 @issue-376 @issue-566 @issue-568 @issue-746 @issue-839
+  Scenario: A plan's approve only saves it, an unavailable refinement offers unrefined issues, and the Roadmap step places them
     Given the app is open
     And the roadmap is running as a simulation
     And the demo project's repository has the item "Export runs as CSV" with a signed-off spec and no issue
@@ -238,11 +239,14 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the document still has an unread section
     And the document's primary action reads "Sign Plan"
     When I reach the document's primary action with Tab and press Enter
-    Then the plan is saved as approved with no issue created, and the sign-off previews one issue per step of its Order of work, none created yet
+    Then the sign-off's accept reads "Create issues"
+    When I reach the document's primary action with Tab and press Enter
+    Then the sign-off offers unrefined issues
+    And the plan is saved as approved with no issue created, and the sign-off previews one issue per step of its Order of work, none created yet
     And the completion page shows the preview "Issues of the plan" and names the repository "example/demo-app"
     And the sign-off uses the project language without asking for it
     And the sign-off links the issues to "new epic: Export runs as CSV"
-    And the sign-off's accept reads "Create issues"
+    And the sign-off's accept reads "Create unrefined issues"
     When I reach the document's primary action with Tab and press Enter
     Then the sign-off says "Creating the issues…" with its progress until the issues are created
     And the sign-off shows the issues created, each with its number, and the link to their epic, the project's backlog holding each one and their epic under the numbers shown
@@ -473,7 +477,7 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
   # act that creates them). In Português (Brasil) the plan's screen holds none of the flow's English words; the
   # issues are created last, since created issues are kept and the plan no longer previews them.
   @issue-12 @issue-369 @issue-376 @issue-566 @issue-568
-  Scenario: An item whose plan is accepted with no issue opens the preview on Roadmap from its card, and no card creates issues itself
+  Scenario: A card opens its accepted plan on Roadmap and the user can accept the mechanical fallback in Portuguese
     Given the app is open
     And the demo project's repository has the item "Archive old runs" with a signed-off spec and no issue
     And the demo project's repository has the item "Export runs as CSV" with an accepted plan and no issue
@@ -485,8 +489,6 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And the item "Export runs as CSV" has one button, "Open the plan", filled, and its line says "Next: create the issues and put them on the roadmap"
     When I choose "Open the plan" on the item "Export runs as CSV"
     Then the document's stages are "Intent, Spec, Plan, Roadmap" with "Roadmap" open, each with its state
-    And the sign-off lists the issues to create with their titles and no label chips
-    And the sign-off links the issues to "new epic: Export runs as CSV"
     And the sign-off's accept reads "Create issues"
     When I open "Documents" in the sidebar
     And I choose "Open the plan" on the item "Modular monolith"
@@ -497,10 +499,13 @@ Feature: Write an item's intent, spec and plan with the writer, change by change
     And I choose "Português (Brasil)" as the "Interface" language
     And I open "Documentos" in the sidebar
     And I choose "Abrir o plano" on the item "Export runs as CSV"
-    Then the sign-off uses the project language without asking for it
+    Then the sign-off's accept reads "Criar issues"
+    When I reach the document's primary action with Tab and press Enter
+    Then the sign-off offers unrefined issues
+    And the sign-off uses the project language without asking for it
     And the completion page shows the preview "Issues do plano" and names the repository "example/demo-app"
     And the sign-off skips row 1 as "não será criada: já feito" and will create row 2
-    And the sign-off's accept reads "Criar issues"
+    And the sign-off's accept reads "Criar issues sem refinamento"
     And the Documents screen shows none of the words "Approve, Create, Write, Apply, Leave as it is, Ask for a change, Pause, Details, Try again, Put in stage, Ready for the Roadmap"
     When I reach the document's primary action with Tab and press Enter
     Then the sign-off shows the issues created, each with its number, and the link to their epic, the project's backlog holding each one and their epic under the numbers shown

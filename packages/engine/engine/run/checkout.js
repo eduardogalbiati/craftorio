@@ -257,8 +257,7 @@ const methods = {
     });
     log('info', `worktree: ${how} ${info.dir} at ${info.ref || 'its branch'} (${String(info.commit || '').slice(0, 8)})`);
     this.logRepoCommands(info.workDir);
-    await this.prepareDeps('worktree', info.workDir, 'worktree ready');
-    await methods.prepareBuildCache.call(this, info.workDir);
+    await this.prepareWorktreeCaches(info.workDir);
     if (!again) await methods.checkPush.call(this);
   },
 
@@ -358,8 +357,18 @@ const methods = {
   // once), before each build, suite, check and agent step (#778: an entry another run's agent changed
   // is left for a usable generation), and into the base worktree. Records `deps.ready`; agents are
   // told in their command guide. which: 'worktree' | 'base'. A simulated run has no worktree, so nothing is installed.
+  async prepareWorktreeCaches(dir) {
+    if (!this.worktreeDependencies()) return;
+    await this.prepareDeps('worktree', dir, 'worktree ready');
+    await methods.prepareBuildCache.call(this, dir);
+  },
+
+  worktreeDependencies() {
+    return render(String(this.wf.orchestrator?.worktree?.dependencies ?? true), this.ctx).trim() !== 'false';
+  },
+
   async prepareDeps(which, dir, after) {
-    if (this.machine.simulated || !dir) return null;
+    if (this.machine.simulated || !dir || !this.worktreeDependencies()) return null;
     this.deps ??= {};
     const previous = this.deps[which] || null;
     let r;

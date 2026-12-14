@@ -18,6 +18,7 @@ const { runSummaries } = require('../run/runs');
 const registry = require('@craftorio/shared/providers');
 const I18n = require('@craftorio/shared/i18n');
 const OrchestratorModels = require('@craftorio/shared/orchestrator-models');
+const { startStep } = require('@craftorio/shared/run-progress-model');
 const {
   isApprox,
   priceOf,
@@ -277,7 +278,12 @@ function preflight(wf, budget, resolveCommand, inputs = {}, { home } = {}) {
     if (!entries) problems.push(`The folder for "${key}" does not exist: ${value}`);
     else if (!entries.length) problems.push(`The folder for "${key}" is empty: ${value}. Point the project to the folder that has the code or documents.`);
   }
-  const used = [...new Set(Object.values(wf.agents || {}).map((a) => a.provider))];
+  // A standalone entry agent does not require the CLIs of the workflow's ordinary path.
+  const entry = startStep({ steps: wf.steps, inputs: wf.inputs, values: inputs });
+  const configured = Object.entries(wf.agents || {});
+  const standalone = configured.filter(([, agent]) => agent.standalone_entry === entry);
+  const agents = Object.fromEntries(standalone.length ? standalone : configured.filter(([, agent]) => !agent.standalone_entry));
+  const used = [...new Set(Object.values(agents).map((a) => a.provider))];
   for (const name of used) {
     const cfg = wf.providers?.[name];
     if (!cfg) { problems.push(`Provider "${name}" is not defined in the workflow.`); continue; }
@@ -290,7 +296,7 @@ function preflight(wf, budget, resolveCommand, inputs = {}, { home } = {}) {
       problems.push(`${meta.name} already reached its monthly budget. Raise it in Usage to run this workflow.`);
     }
   }
-  problems.push(...unavailableModels(wf, home));
+  problems.push(...unavailableModels({ ...wf, agents }, home));
   return problems;
 }
 

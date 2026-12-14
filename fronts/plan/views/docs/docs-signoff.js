@@ -261,12 +261,14 @@
   // #568 `next`: the stage the issues would go to (docs:place-issues puts them in a new stage at the end), named on the
   // Roadmap step's button ("Put in stage N of the Roadmap")
   function done({ created, epic, stage }, next = null) {
+    const numbers = stage?.stages?.map((entry) => entry.number) || [];
     const put = next ? t('docs.put_in_stage', { n: next }) : t('docs.signoff_put_on_roadmap');
     return {
       rows: (created || []).map((c) => ({ ref: issueRef(c), title: c.title || '', url: c.url || '' })),
       epicLabel: epic ? epicRef(epic) : '',
       epicUrl: epic?.url || '',
-      where: stage ? t('docs.signoff_where', { n: stage.number }) : null,
+      where: numbers.length > 1 ? t('docs.signoff_where_many', { stages: numbers.join(', ') })
+        : stage ? t('docs.signoff_where', { n: stage.number }) : null,
       action: stage ? { id: 'open-roadmap', label: t('docs.signoff_open_roadmap') } : { id: 'put-on-roadmap', label: put },
     };
   }
@@ -446,8 +448,29 @@
   // the done state; a failed placement shows what was done, the error and Try again (the epic once, the stage)
   // #568 the issues off the Roadmap: the Roadmap step, its one main button "Put in stage N of the Roadmap" (`next`) and
   // the quiet "Leave it for later" beside it
+  const createButton = (key) => `<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">${esc(t(key))}</button>`; // i18n-ignore
+  const fallbackNotice = () => `<p role="status" class="small muted" data-testid="signoff-unrefined">${esc(t('docs.signoff_unrefined'))}</p>`; // i18n-ignore
+
+  function refinementProgress(progress) {
+    const text = progress.state === 'filing'
+      ? t('docs.signoff_filing_refined', { count: progress.count || 0, total: progress.total || 0 })
+      : t('docs.signoff_refining');
+    return `<p role="status" data-testid="signoff-refinement-progress">${esc(text)}</p>`; // i18n-ignore
+  }
+
+  function refinedSummary(result) {
+    if (!result.stages?.length) return result.unrefined ? fallbackNotice() : '';
+    const reference = (issue) => issue.url ? `<a href="${esc(issue.url)}" data-open-url="${esc(issue.url)}">${esc(issueRef(issue))}</a>` : esc(issueRef(issue)); // i18n-ignore
+    const stages = result.stages.map(({ name, issues }) => `
+      <tr><th colspan="5" scope="rowgroup">${esc(name)}</th></tr>
+      ${issues.map((issue) => `<tr><td>${reference(issue)} ${esc(issue.title)}</td><td>${esc(issue.complexity)}</td><td>${esc(issue.impact)}</td><td>${esc(issue.dependsOn.map((number) => `#${number}`).join(', ') || '—')}</td><td>${esc(t(issue.provisional ? 'docs.signoff_provisional_yes' : 'docs.signoff_provisional_no'))}</td></tr>`).join('')}`); // i18n-ignore
+    const coverage = result.coverage?.length ? `<details data-testid="signoff-coverage"><summary>${esc(t('docs.signoff_coverage'))}</summary><ul>${result.coverage.map(({ requirement, issues }) => `<li>${esc(requirement)} · ${issues.length ? issues.map(reference).join(', ') : `<strong>${esc(t('docs.signoff_uncovered'))}</strong>`}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
+    const assumptions = result.assumptions?.length ? `<details data-testid="signoff-assumptions"><summary>${esc(t('docs.signoff_assumptions', { count: result.assumptions.length }))}</summary><ul>${result.assumptions.map(({ question, assumption, issues }) => `<li><strong>${esc(question)}</strong> ${esc(assumption)} · ${issues.map(reference).join(', ')}</li>`).join('')}</ul></details>` : ''; // i18n-ignore
+    return `<div class="fit-box" data-testid="signoff-stage-plan"><table class="text-prose"><thead><tr>${['issue', 'complexity', 'impact', 'dependency', 'provisional'].map((key) => `<th scope="col">${esc(t(`docs.signoff_column_${key}`))}</th>`).join('')}</tr></thead>${stages.map((stage) => `<tbody>${stage}</tbody>`).join('')}</table>${coverage}${assumptions}</div>`; // i18n-ignore
+  }
+
   function doneHtml(record, busy, next = null) {
-    const v = done(record.result, next);
+    const v = done(record.result, record.result.stages?.length ? null : next);
     const off = busy ? ' disabled' : '';
     const button = (a, testid, cls = 'btn sm') => `<button type="button" class="${cls}"${testid ? ` data-testid="${testid}"` : ''} data-docs-signoff-action="${a.id}"${off}>${esc(a.label)}</button>`; // i18n-ignore
     // #746 a local epic (L-n) has no page: its name, not a link to nowhere
@@ -462,9 +485,10 @@
     return `
       <section class="docs-plan-signoff" data-testid="signoff-done" aria-label="${esc(t('docs.signoff_title'))}">
         <h2 role="status">${t('docs.signoff_done_title', { count: v.rows.length })}</h2>
-        <ol class="docs-plan-signoff-rows">${v.rows.map((r) => `
+        ${record.result.stages?.length ? '' : `<ol class="docs-plan-signoff-rows">${v.rows.map((r) => `
           <li class="docs-plan-signoff-row" data-testid="signoff-issue"><span class="docs-plan-signoff-title" title="${esc(r.title)}">${esc(r.title)}</span>
-            ${r.url ? `<a class="mono" href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.ref)}</a>` : `<span class="mono">${esc(r.ref)}</span>`}</li>`).join('')}</ol>
+            ${r.url ? `<a class="mono" href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.ref)}</a>` : `<span class="mono">${esc(r.ref)}</span>`}</li>`).join('')}</ol>`}
+        ${refinedSummary(record.result)}
         <div class="row docs-plan-signoff-line">${epic ? `<span class="muted small">${t('docs.signoff_epic_issues')}</span>${epic}` : ''}${line}</div>
       </section>`; // i18n-ignore
   }
@@ -504,6 +528,7 @@
     function loadRecord(o) {
       s = { item: o.item, openRun: null, runId: null, record: null, ready: false, preview: false };
       readRecord(s);
+      readRefinement(s);
     }
 
     // the item's title as the list card and the editor's head show it (the open document's when the list has none)
@@ -513,7 +538,7 @@
       s = { item: o.item, openRun: o.runId || null, runId: null, language: issuesLanguage(), stage: 'none' /* #566 the Roadmap is its own step, after the issues */, epic: null, epics: [], roadmap: null, record: null, ready: false, preview: true };
       const mine = s;
       const it = { ...docs.items.find((i) => i.item === o.item), item: o.item, title: titleOf(o) };
-      if (!o.runId) readRecord(mine); // #369 no run on it: a sign-off already done still shows its done state
+      if (!o.runId) { readRecord(mine); readRefinement(mine); } // #369 no run on it: a sign-off already done still shows its done state
       Promise.all([api.getBacklog(docs.projectId).catch(() => null), api.getRoadmap(docs.projectId).catch(() => null)]).then(([b, r]) => {
         if (s !== mine) return;
         s.epics = b?.epics || [];
@@ -534,7 +559,7 @@
     // (review of #376) the poll gave up (the run ended without the issues, or 10 minutes passed): no longer creating
     // #569 the run waiting at issues_blocked (nothing could be created) is not creating: its gate says why
     // #746 or "Create issues" on its way (s.making)
-    const creatingNow = (o) => !!(s?.making && s.item === o?.item) || !!(s?.runId && s.item === o?.item && !s.record?.result && !s.stopped && s.record?.live !== false && (!o.runId || s.runId === o.runId)
+    const creatingNow = (o) => !!(s?.refinement && ['starting', 'refining', 'filing'].includes(s.refinement.state) && s.item === o?.item) || !!(s?.making && s.item === o?.item) || !!(s?.runId && s.item === o?.item && !s.record?.result && !s.stopped && s.record?.live !== false && (!o.runId || s.runId === o.runId)
       && o?.gate?.step_id !== 'issues_blocked');
     function stateOf(o) {
       if (!o || o.doc !== 'plan') return null;
@@ -579,6 +604,7 @@
     function html(o) {
       const st = stateOf(o);
       if (st?.record?.result) return doneHtml(st.record, st.busy, roadmapStage(o));
+      if (st?.refinement && ['starting', 'refining', 'filing'].includes(st.refinement.state)) return refinementProgress(st.refinement);
       if (st && creatingNow(o)) { // #376 accepted, the issues on their way: never an empty area
         const made = st.making ? st.making.created : st.record?.filed?.length; // #746 created here, one call each
         const v = creating({ issues: issuesOf(o), language: st.language, created: made || 0 });
@@ -595,12 +621,51 @@
       const v = current(o);
       if (!v) return '';
       const failed = st.failed != null ? failedHtml(st.failed) : '';
+      const fallback = st.refinement?.state === 'fallback';
+      if (api.refinePlanIssues && !fallback) return failed + createButton('docs.signoff_create');
       const local = !ctx.repo?.() && !v.repo;
       const destination = local ? '<p data-testid="signoff-local">' + esc(t('docs.plan_local_intro')) + '</p>' : ''; // i18n-ignore
       const all = issuesOf(o);
       st.shownSizes = all.map((x) => x.size?.complexity || null); // what − / + change (resizeStep)
       const preview = issueList(v, titleOf(o), st.epic, o.data, st.spec, all.map((_, k) => bodyOf(o, all, k, st.language)));
-      return failed + destination + preview + (v.count ? '<button type="button" class="btn primary" id="docs-next-step" data-testid="docs-next-step" data-docs-primary="issues">' + esc(t('docs.signoff_create')) + '</button>' : ''); // i18n-ignore
+      return failed + (fallback ? fallbackNotice() : '') + destination + preview + (v.count ? createButton(fallback ? 'docs.signoff_create_unrefined' : 'docs.signoff_create') : '');
+    }
+
+    function applyRefinement(mine, progress) {
+      if (s !== mine || !progress) return;
+      mine.refinement = progress;
+      if (progress.record?.result) {
+        mine.record = progress.record;
+        mine.runId = progress.record.runId || null;
+        ctx.refresh?.();
+      }
+      mine.failed = progress.state === 'error' ? progress.error || '' : null;
+      ctx.render();
+      if (['starting', 'refining', 'filing'].includes(progress.state)) {
+        clearTimeout(timer);
+        timer = setTimeout(() => readRefinement(mine), POLL_MS);
+      }
+    }
+
+    function readRefinement(mine) {
+      if (s !== mine || !api.planIssueProgress) return;
+      api.planIssueProgress(docs.projectId, mine.item).then((progress) => applyRefinement(mine, progress)).catch(() => {
+        if (s !== mine || !['starting', 'refining', 'filing'].includes(mine.refinement?.state)) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => readRefinement(mine), POLL_MS);
+      });
+    }
+
+    async function startRefinement(o, mine) {
+      mine.refinement = { state: 'starting' };
+      mine.failed = null;
+      ctx.render();
+      try {
+        const progress = await api.refinePlanIssues(docs.projectId, o.item, mine.language, mine.epic);
+        applyRefinement(mine, progress);
+      } catch (error) {
+        applyRefinement(mine, { state: 'error', error: errMsg(error) });
+      }
     }
 
     // the record read again until file_issues filed the issues (or failed placing them); stops when the run
@@ -652,7 +717,8 @@
     async function createIssues(o) {
       const st = stateOf(o);
       const v = current(o);
-      if (!st || st.making || st.record?.result || !v?.count) return;
+      if (!st || st.making || st.record?.result || !v?.count || ['starting', 'refining', 'filing'].includes(st.refinement?.state)) return;
+      if (api.refinePlanIssues && st.refinement?.state !== 'fallback') return startRefinement(o, st);
       const all = issuesOf(o);
       const texts = all.map((x) => x.texts?.en || '');
       const rows = v.rows.map((r, k) => ({ ...r, k, key: keyOf(o, k + 1) })).filter((r) => !r.skipped);
@@ -686,6 +752,7 @@
         // a failed or missing record keeps the done state on screen (the list reads the backlog's issues anyway)
         const kept = await Promise.resolve().then(() => api.recordPlanIssues(docs.projectId, o.item, runId, created, epic)).catch(() => null);
         st.record = kept?.result ? kept : { runId, result };
+        if (st.refinement?.state === 'fallback') st.record = { ...st.record, result: { ...st.record.result, unrefined: true } };
         st.runId = runId; // the Roadmap step's "Put in stage N" (docs:place-issues) places the record's issues
       } catch (e) { st.failed = errMsg(e) || ''; } // shown by html (failedHtml); "Create issues" stays to try again
       st.making = null;

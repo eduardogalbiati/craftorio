@@ -44,6 +44,7 @@ const os = require('os');
 const { createHash } = require('crypto');
 const path = require('path');
 const docs = require('../domains/docs');
+const planIssueJob = require('../domains/plan-issue-job');
 const joiner = require('../domains/docs-join'); // #652 Join both
 const runFiles = require('../domains/run-files');
 const signoff = require('../domains/plan-signoff');
@@ -102,7 +103,7 @@ module.exports = (ctx) => {
   };
   const runDir = (runId) => runFiles.runDir(ctx, runId);
   const liveRun = (runId) => (runId && ctx.active?.get?.(runId)) || null;
-  const isDocRun = (r) => DocModel.isWriteDocRun(r); // #741: the engine's one rule (runs.js isDocumentRun)
+  const isDocRun = (r) => DocModel.isWriteDocRun(r) && !r.inputs?.refine_plan; // #741: the engine's one rule (runs.js isDocumentRun)
   // a run's worktree, else the documents' repository folder
   const dirOf = (projectId, runId) => liveRun(runId)?.worktree?.workDir || repo(projectId);
   // #652 the act lands in a run's worktree (published when the run ends), not in the documents' repository
@@ -357,7 +358,23 @@ module.exports = (ctx) => {
     if (!DocModel.isAcceptedStatus(doc, current.status)) throw clientError('Sign off the document in Documents.');
   };
 
+  const planIssues = planIssueJob.create(ctx, { location, projectFolderOf });
+  const planIssueParams = { projectId: PROJECT_ID, item: ITEM };
   return [
+    {
+      channel: 'docs:refine-plan-issues',
+      method: 'refinePlanIssues',
+      params: ['projectId', 'item', 'language', 'epic'],
+      schema: { params: args({ ...planIssueParams, language: nullable(text(20)), epic: nullable(OBJECT) }, ['projectId', 'item']), result: OBJECT },
+      fn: (params) => planIssues.start(params),
+    },
+    {
+      channel: 'docs:plan-issue-progress',
+      method: 'planIssueProgress',
+      params: ['projectId', 'item'],
+      schema: { params: args(planIssueParams, ['projectId', 'item']), result: nullable(OBJECT) },
+      fn: (params) => planIssues.progress(params),
+    },
     // the project's work items with their documents' status and stage, and the runs writing them
     {
       channel: 'docs:list',

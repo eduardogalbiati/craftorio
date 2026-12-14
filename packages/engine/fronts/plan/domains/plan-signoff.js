@@ -33,6 +33,7 @@ const roadmaps = require('@craftorio/engine/domains/roadmap/roadmap');
 const PlanStepSize = require('@craftorio/shared/plan-step-size');
 const PoCalibration = require('@craftorio/shared/po-calibration');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
+const { writeJsonSafe } = require('@craftorio/engine/domains/workspace');
 
 const STAGES = ['new', 'next', 'none'];
 const EXECUTIONS = ['each', 'together']; // #376 one execution per issue, or one for all (the plan recommends one PR)
@@ -44,6 +45,7 @@ const EXECUTIONS = ['each', 'together']; // #376 one execution per issue, or one
 // #833 and the complexity "Create issues" filed it with (`complexity`, its `complexity:n` label), kept in the record
 // only: the roadmap's issue refs never carry it (roadmapRef)
 const refOf = (i) => ({ number: i.number, title: i.title, url: i.url, ...(i.local ? { local: true } : {}), ...(Number(i.complexity) > 0 ? { complexity: Number(i.complexity) } : {}) });
+/** @param {ReturnType<typeof refOf>} issue */
 const roadmapRef = ({ complexity, ...ref }) => ref;
 // #833 the Product Owner's bundling (#162, #205): small issues (PlanStepSize's low) of one plan, next to each other,
 // share one run while the sum of their complexity stays within `cap`, the PO's largest group (PoCalibration.groupCap
@@ -113,6 +115,21 @@ async function placePlanIssues({ roadmapDir, projectId, platform, repo, issues =
   }
 }
 
+// #839 each filed stage is a roadmap stage. The roadmap's proposal removes issues already placed.
+function placeRefinedStages({ roadmapDir, projectId, stages, workflow, sequential = false }) {
+  const before = roadmaps.readRoadmap(roadmapDir, projectId);
+  const known = stages.flatMap((stage) => stage.issues.map((issue) => ({ ...roadmapRef(refOf(issue)), links: { dependsOn: issue.dependsOn || [] } })));
+  const stageOf = (name, issues) => ({ name, items: issues.map((issue) => ({ workflow, issues: [roadmapRef(refOf(issue))] })) });
+  const proposal = stages.flatMap(({ name, issues }) => sequential ? issues.map((issue) => stageOf(issue.title, [issue])) : [stageOf(name, issues)]);
+  const { roadmap } = roadmaps.propose(roadmapDir, projectId, { stages: proposal }, { issues: known });
+  const keys = new Set(known.map(RoadmapModel.issueKey));
+  const added = roadmap.stages.map((stage, at) => ({ stage, at })).filter(({ stage }) =>
+    stage.items?.some((item) => RoadmapModel.itemIssues(item).some((issue) => keys.has(RoadmapModel.issueKey(issue)))));
+  const references = added.map(({ stage, at }) => ({ id: stage.id, number: RoadmapModel.stageNumber(roadmap, at) }));
+  const fresh = references.find(({ id }) => !before.stages.some((stage) => stage.id === id));
+  return (fresh || references[0]) ? { ...(fresh || references[0]), stages: references } : null;
+}
+
 const FILE = 'plan-signoff.json';
 
 // #746 the sign-offs of plans approved with no run on them (the screen's "Create issues" from the plan's card): one
@@ -125,8 +142,7 @@ function readKept(keptDir, projectId) {
 /** @param {string} keptDir @param {string} projectId @param {any} record */
 function writeKept(keptDir, projectId, record) {
   const all = readKept(keptDir, projectId);
-  fs.mkdirSync(keptDir, { recursive: true });
-  fs.writeFileSync(keptFile(keptDir, projectId), JSON.stringify({ ...all, [record.item]: { ...record, runId: null } }, null, 2));
+  writeJsonSafe(keptFile(keptDir, projectId), { ...all, [record.item]: { ...record, runId: null } });
   return { ...record, runId: null };
 }
 
@@ -186,6 +202,7 @@ module.exports = {
   latestPlaced,
   placeOnRoadmap,
   placePlanIssues,
+  placeRefinedStages,
   readKept,
   refOf,
   STAGES,

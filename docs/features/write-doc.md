@@ -38,50 +38,26 @@ what to do (create it on the platform, add it to the workspace, pick it in Setti
 | automatic_apply | writer | Applies verified changes before the document opens, preserving decisions and their answers. This step is skipped when there are no suggestions. |
 | edit | you + the writer | Ask for changes to a selection or section without restarting review. Answer required questions, then sign off. **I don't know** is a valid answer. |
 
-From the Plan to the Roadmap (#746): signing the Plan only saves it. The run merges and records the
-plan and ends; it never creates issues, also when it is resumed. The steps after it are the Documents
-screen's, with no AI turn:
-1. **Approve the plan**: the run merges the plan; its sign-off choices are kept (`docs:signoff-choose`).
-2. The approved plan shows a preview under "These issues will be created": the epic and one issue
-   per step of the plan, each with "What the issue says" (the body it is filed with; its
-   `## Depends on` comes once the earlier issues have numbers).
-3. **Create issues** calls `backlog:create-issue` once per issue: the epic first (the `epic` label, no
-   `parent`), then each step with the epic's number as `parent` and a stable `key`
-   (`<item>/<step>`), so a second try returns the issues already created instead of duplicating them.
-   With the local backlog they are L-n issues; with a remote they are platform issues, each a
-   sub-issue of the epic (GitHub) or with the epic's `epic::<slug>` label and a "Part of #n" line
-   (GitLab); a link that fails is made again on the next try. Each body carries, in the language
-   chosen in the preview (#797):
-   - the step's text and "Step n of the plan `<plan file>`";
-   - `## Expected files`: the paths of the plan's "Files that change" the step names (all of them
-     when it names none), one per line in backticks; the heading stays English in every language
-     because the Roadmap's shared-files guard and the impact preview read it; no section without
-     that list in the plan;
-   - `## Tasks` (`## Tarefas`): the step as a checkable item and, last, "Proof: …" ("Prova: …"),
-     the parts of the plan's Proof that name the step's files or requirements, else all of it;
-   - `## Depends on`: the issues of the earlier steps it comes after ("after step 1", "after steps
-     1 and 2", "depends on step 1", or in a Portuguese plan "depois do passo 1", "depois dos passos
-     1 e 2", "depende do passo 1"; "in parallel with" / "em paralelo com" links nothing).
+## From the Plan to the Roadmap
 
-   Each step's issue is sized (#833): besides `enhancement` it gets `complexity:n` and `impact:n`
-   (1–5) and the project's `area:*` labels whose name is a folder of the step's files. The size
-   reads the step's files (a new one, from the plan's **New** files, counts twice), its
-   requirements, its tasks and what it builds (a client, a server, a test suite, a module…); a step
-   that creates a file or builds one of those is never low. Impact follows its requirements (none 2,
-   one 3, two or more 4). The preview shows each row's size as it is filed ("High estimated
-   complexity · complexity 4 · impact 3"; low is 1–2, medium 3, high 4–5) and its − / + buttons
-   change the complexity before **Create issues**. A label the repository lacks is created first
-   with its color (the Product Owner's complexity labels use the same ones); the run's context
-   allowance, the light path and the Roadmap's estimates then read each issue's own complexity.
-   The second try's issues, found by their `key`, keep their labels.
+After sign-off, **Create issues** starts the `plan_to_issues` step. It uses the strongest model of the
+configured orchestrator to read the signed intent, spec and plan, the code on the project's base,
+and the current backlog. Documents shows progress while the agent cuts the work into small,
+independent issues in construction order. The service files the issues under their epic and saves
+the stage plan and requirement coverage for later visits. If the agent needs an owner decision,
+the service uses the recommended answer and records the assumption in the affected issues and in
+the expandable summary.
 
-   The done state
-   names each one ("N issues created") and is kept (`docs:signoff-created`), with or without a run.
-4. **Put in stage N of the Roadmap** places them (`docs:place-issues`), or **Leave it for later**.
-   When the plan asks for one run per issue, its small issues next to each other (complexity 1–2)
-   share one run while their complexity stays within the Product Owner's largest group (its
-   Speed ↔ Quality and Cost settings: 4 at Generous, 6 by default), its own bundling rule.
-   A plan approved without a run (or accepted in the repository) works the same way.
+Each issue records the date, branch and commit used for refinement. When a later issue needs
+something an earlier issue creates, the later issue has a complete product part and a provisional
+technical part. Its first line names the earlier issue, the `refine-on-pull` label marks it, and
+Expected files lists the paths already known. The stage plan shows which issues are provisional.
+
+**Put on the Roadmap** adds the filed stages in order. When the project's effective limit is one
+run at a time, each issue gets its own stage. Repeating Create issues or retrying an interrupted
+filing reuses the epic and issue numbers that were already created. If the agent cannot produce a
+valid draft, Documents offers **Create unrefined issues** with a notice. This copies the signed
+plan's steps using the previous filing path.
 
 Outputs (pipelines, chains): `document` (the draft's text) and `issue` (the issue the run was
 started from, when there is one). #648: the former Writer & Reviewer (`writer-reviewer.yaml`) and

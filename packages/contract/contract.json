@@ -1,5 +1,5 @@
 {
- "hash": "a0b2854dc7b8",
+ "hash": "aa86e44cc3f5",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -6595,6 +6595,48 @@
    "hash": "27f998069a1c537a"
   },
   {
+   "channel": "docs:plan-issue-progress",
+   "method": "planIssueProgress",
+   "params": [
+    "projectId",
+    "item"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      }
+     },
+     "required": [
+      "projectId",
+      "item"
+     ]
+    },
+    "result": {
+     "oneOf": [
+      {
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "hash": "05a1062e833ca185"
+  },
+  {
    "channel": "docs:plan-signoff",
    "method": "planSignoff",
    "params": [
@@ -6818,6 +6860,64 @@
     }
    },
    "hash": "7fec3f498e605ae9"
+  },
+  {
+   "channel": "docs:refine-plan-issues",
+   "method": "refinePlanIssues",
+   "params": [
+    "projectId",
+    "item",
+    "language",
+    "epic"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "item": {
+       "type": "string",
+       "maxLength": 100
+      },
+      "language": {
+       "oneOf": [
+        {
+         "type": "string",
+         "maxLength": 20
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "epic": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "projectId",
+      "item"
+     ]
+    },
+    "result": {
+     "type": "object"
+    }
+   },
+   "hash": "17160921dbe87939"
   },
   {
    "channel": "docs:resolve-conflict",
