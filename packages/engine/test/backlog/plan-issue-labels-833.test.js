@@ -24,6 +24,10 @@ function fakeGh(labels) {
   const exec = async (cli, args) => {
     calls.push([cli, ...args]);
     if (args[0] === 'label' && args[1] === 'list') return JSON.stringify(labels.map((name) => ({ name })));
+    if (args[0] === 'label' && args[1] === 'create') {
+      const colorAt = args.indexOf('--color');
+      if (colorAt >= 0 && !/^[a-f0-9]{6}$/i.test(args[colorAt + 1])) throw new Error('HTTP 422: Label.color is invalid');
+    }
     if (args[0] === 'issue' && args[1] === 'create') return 'https://github.com/o/r/issues/101\n';
     if (args.join(' ').includes('--jq .id')) return '555';
     return '';
@@ -68,3 +72,22 @@ test('#839 a provisional GitHub issue creates its missing label first', async (t
   assert.deepEqual(filedLabels(gh.calls), ['refine-on-pull']);
   assert.ok(gh.calls.findIndex((call) => call[1] === 'label' && call[2] === 'create') < gh.calls.findIndex((call) => call[1] === 'issue' && call[2] === 'create'));
 });
+
+for (const kind of ['type:feat', 'type:docs']) {
+  test(`#839 strict filing creates the missing ${kind} label without an explicit color`, async (t) => {
+    const gh = fakeGh(['impact:3']);
+    const labels = [kind, 'complexity:2', 'impact:3'];
+    const issue = await epics.createIssue({
+      platform: 'github', repo: 'https://github.com/o/r', title: 'Show monthly reports', parent: 7,
+      labels, dir: tmp(t), exec: gh.exec, requireLabels: true,
+    });
+
+    const kindCreate = gh.calls.find((call) => call[1] === 'label' && call[2] === 'create' && call[3] === kind);
+    assert.deepEqual(kindCreate, ['gh', 'label', 'create', kind, '--repo', 'o/r', '--force']);
+    const sizeCreate = gh.calls.find((call) => call[1] === 'label' && call[2] === 'create' && call[3] === 'complexity:2');
+    assert.equal(sizeCreate[sizeCreate.indexOf('--color') + 1], 'c5def5');
+    assert.deepEqual(filedLabels(gh.calls), labels);
+    assert.equal(issue.number, 101);
+    assert.ok(gh.calls.some((call) => call.includes('repos/o/r/issues/7/sub_issues')));
+  });
+}

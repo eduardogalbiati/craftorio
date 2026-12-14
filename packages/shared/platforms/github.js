@@ -261,7 +261,13 @@
 
     // ---- labels
     labelListCommand: (target) => cmd(['label', 'list', '--repo', target, '--limit', '500', '--json', 'name']),
-    labelCreateCommand: ({ target, name, color, description, force }) => cmd(['label', 'create', name, '--repo', target, '--color', color, '--description', description, ...(force ? ['--force'] : [])]),
+    // A label with no configured color uses gh's default. An empty --color is sent to GitHub as an invalid color.
+    labelCreateCommand: ({ target, name, color, description, force }) => cmd([
+      'label', 'create', name, '--repo', target,
+      ...(color ? ['--color', color] : []),
+      ...(description == null ? [] : ['--description', description]),
+      ...(force ? ['--force'] : []),
+    ]),
     parseLabelNames: (out) => JSON.parse(out || '[]').map((l) => l.name),
 
     // ---- pull requests
