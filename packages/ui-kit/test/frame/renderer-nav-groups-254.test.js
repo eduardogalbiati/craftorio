@@ -10,10 +10,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp, navEntries, text } = require('../renderer-app-harness');
 
-test('no menu entry is left for the Dashboard (now Home), the Supervisor (now a drawer) or Artifacts (a tab of Runs)', () => {
+test('Dashboard is a Home entry, the Supervisor is a drawer and Artifacts is a tab of Runs', () => {
   const app = loadApp();
-  const labels = navEntries(app.defs).map((e) => text(e.label));
-  for (const gone of ['Dashboard', 'Supervisor', 'Artifacts']) {
+  const entries = navEntries(app.defs);
+  const labels = entries.map((e) => text(e.label));
+  assert.ok(labels.includes('Dashboard'));
+  for (const gone of ['Supervisor', 'Artifacts']) {
     assert.ok(!labels.includes(gone), `"${gone}" is still a menu entry: ${labels.join(', ')}`);
   }
   // #648: the Write & Review and AI Arena screens left the menu

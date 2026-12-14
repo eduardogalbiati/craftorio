@@ -6112,6 +6112,7 @@
   "oracle.night_watch_until": "Night watch until",
   "oracle.no_answer": "no answer",
   "oracle.not_sent": "not sent:",
+  "oracle.notifications": "Notifications",
   "oracle.now": "now",
   "oracle.on": "On:",
   "oracle.one_decision_per_line_headings_and": "One decision per line; headings and links to memory files are dropped. They are added to the memory above, and kept when you Save.",

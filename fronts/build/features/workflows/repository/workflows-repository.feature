@@ -32,15 +32,15 @@ Feature: Workflows a repository declares
 
   # The second project has no repository workflows; demo-app stays the header's project after the reloads
   @issue-794
-  Scenario: The count follows the project chosen in the header
+  Scenario: The count follows the project chosen beside the menu
     Given the app is open
     And the workspace has a second project "billing-service" whose backlog has the open issue "Refund a failed payment"
     And the project's repository declares its own workflow "repo-triage" in the "Intake" category
-    Then the header shows the project "demo-app"
+    Then the project beside the menu is "demo-app"
     And the sidebar shows 1 workflow waiting for acceptance, naming "repo-triage"
-    When I choose the project "billing-service" in the header
+    When I choose the project "billing-service" beside the menu
     Then the sidebar shows no workflow waiting for acceptance
-    When I choose the project "demo-app" in the header
+    When I choose the project "demo-app" beside the menu
     Then the sidebar shows 1 workflow waiting for acceptance, naming "repo-triage"
 
   @issue-485

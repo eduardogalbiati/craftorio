@@ -166,7 +166,7 @@ function homeBlocksHtml(d) {
   const cost = runs.reduce((sum, r) => sum + (Number(r.costUsd) || 0), 0);
   const time = new Date(d.updatedAt).toLocaleTimeString(window.I18n.getLanguage(), { timeZone: window.TimeZone.current(), hour: '2-digit', minute: '2-digit' });
   const stat = (key, value, hint) => `<div><span>${t(key)}</span><strong>${esc(String(value))}</strong><span>${esc(hint)}</span></div>`;
-  return `<section class="home-block"><h2 class="home-title">${t('dashboard.project_today')}<span class="small muted">${t('dashboard.project_updated', { time })}</span></h2>
+  return `<section class="home-block" data-testid="home-today"><h2 class="home-title">${t('dashboard.project_today')}<span class="small muted">${t('dashboard.project_updated', { time })}</span></h2>
     <div class="home-box home-stats">
     ${stat('dashboard.runs_today', runs.length, t('dashboard.n_runs_running', { count: live.length }))}
     ${stat('dashboard.pr_merged', prs.size, t('dashboard.today_scope'))}
@@ -309,6 +309,7 @@ registerView({
   },
   show() {
     paintHomeTabs();
+    homeView.html = null;
     homeView.at = 0; // opened: read again
     renderDashboard();
   },

@@ -41,7 +41,7 @@ Feature: A repository's own default workflow says it awaits the owner's acceptan
     And the workspace has a project "hero-shop" whose repository declares its own workflow "ai-development-remote-hero" as its default, not accepted yet
     And the backlog of "hero-shop" has the open issue "Export orders as CSV"
     When I open "Backlog" in the sidebar
-    And I choose the project "hero-shop" in the header
+    And I choose the project "hero-shop" beside the menu
     And I open the Assign dialog for the backlog issue "Export orders as CSV"
     Then the Assign dialog marks the workflow "ai-development-remote-hero" as awaiting acceptance
     And the Assign dialog does not have the workflow "ai-development-remote-hero" chosen

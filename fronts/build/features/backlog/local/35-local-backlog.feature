@@ -48,7 +48,7 @@ Feature: A project with no remote keeps a local backlog, so its first issue need
     And I activate the project in the import
     Then the project page of "Garden Log" is open
     When I open "Backlog" in the sidebar
-    And I choose the project "Garden Log" in the header
+    And I choose the project "Garden Log" beside the menu
     Then the open screen does not say "This project has no repository"
     And the Backlog does not offer "Sync"
     And the Backlog's primary button is "New issue"

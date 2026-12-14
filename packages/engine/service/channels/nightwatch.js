@@ -691,6 +691,12 @@ module.exports = (ctx) => {
     return [...night.nightsOf(log), ...night.selfHealingDays(log, now)].sort((a, b) => end(a) - end(b) || Date.parse(a.startedAt) - Date.parse(b.startedAt));
   };
 
+  const lastMorning = (log, now = Date.now()) => {
+    const endOf = (n) => Date.parse(n.endedAt || n.until);
+    const recent = (n) => n && endOf(n) <= now && now - endOf(n) <= MORNING_MS;
+    return [night.nightsOf(log).at(-1), night.selfHealingDays(log).filter((d) => endOf(d) <= now).at(-1)].filter(recent).sort((a, b) => endOf(a) - endOf(b)).at(-1);
+  };
+
   /**
    * The nights (newest first), each with its metrics and morning summary, and the baseline. A
    * Self-healing day is one of them: window.selfHealing, `selfHealing` (selfHealingMetrics: detected,
@@ -703,6 +709,7 @@ module.exports = (ctx) => {
     if (!nights.length) return { nights: [], baseline: night.BASELINE };
     const facts = nightFacts(Math.min(...nights.map((n) => Date.parse(n.startedAt))));
     const usage = readUsage();
+    const latest = lastMorning(log);
     const list = [];
     for (const n of nights.reverse()) {
       const m = night.nightMetrics({ night: n, log, runs: facts, usage });
@@ -715,7 +722,8 @@ module.exports = (ctx) => {
         m.selfHealing = night.selfHealingMetrics({ log, usage, day: n.day });
         summary.selfHealing = night.selfHealingSummary(m.selfHealing);
       }
-      list.push({ ...m, summary });
+      const forLatest = n.startedAt === latest?.startedAt && !!n.selfHealing === !!latest?.selfHealing;
+      list.push({ ...m, summary: forLatest ? withRegressions(summary) : summary });
     }
     return { nights: list, baseline: night.BASELINE };
   }
@@ -765,13 +773,10 @@ module.exports = (ctx) => {
    */
   async function morning() {
     const log = night.readNightLog(dir());
-    const now = Date.now();
-    const endOf = (n) => Date.parse(n.endedAt || n.until);
-    const recent = (n) => n && endOf(n) <= now && now - endOf(n) <= MORNING_MS;
-    const last = [night.nightsOf(log).at(-1), night.selfHealingDays(log).filter((d) => endOf(d) <= now).at(-1)].filter(recent).sort((a, b) => endOf(a) - endOf(b)).at(-1);
+    const last = lastMorning(log);
     if (!last) return null;
     const m = windowOf(await report(), last.startedAt);
-    return m ? { window: m.window, summary: withRegressions(m.summary) } : null;
+    return m ? { window: m.window, summary: m.summary } : null;
   }
 
   ctx.events.on('run:event', onRunEvent);

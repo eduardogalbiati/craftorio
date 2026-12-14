@@ -1,6 +1,6 @@
 // Steps of features/app.feature, features/settings.feature and features/navigation.feature (#222,
 // #254, #264): open the app, move through the menu (#622: the bar of areas and the menu beside it,
-// features/support/area-menu.js), the header (Oracle, notifications bell), the Workflows screen's tabs, Settings
+// features/support/area-menu.js), the header and the Oracle updates, the Workflows screen's tabs, Settings
 // (#276: Execution's Memory guard group), the failed app update banner (#279), the Pipelines tab's
 // cards (fronts/build/features/pipelines.feature, #378), the window kept on the app's page (#466), Settings ›
 // About's warning when the app was started without Chromium's sandbox (#476), the app's log (#76).
@@ -237,11 +237,12 @@ async function checkSharedNavigation(page) {
   await expect(trigger).toHaveAccessibleName(/Oracle/);
   await trigger.click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  const updates = menu.getByRole('dialog', { name: 'Oracle updates' });
-  await expect(updates).toBeVisible();
-  await menu.getByTestId('sidebar-oracle-close').click();
+  const oracle = page.getByRole('complementary', { name: 'Oracle', exact: true });
+  await expect(oracle.getByTestId('oracle-activity')).toHaveAttribute('aria-pressed', 'true');
+  await expect(oracle.getByTestId('oracle-conversation')).toBeVisible();
+  await oracle.getByTestId('oracle-close').click();
   await expect(trigger).toBeFocused();
-  await expect(updates).toBeHidden();
+  await expect(oracle).toBeHidden();
 }
 
 // keyboard: Up/Down move between the bar's buttons
@@ -266,7 +267,8 @@ When('I choose the project {string} beside the menu', async ({ e2e }, name) => {
   const page = e2e.window;
   await projectSelector(page).click();
   await page.getByRole('listbox').filter({ visible: true })
-    .getByRole('option', { name: new RegExp(`(^|\\s)${escapeRe(name)}(\\s|$)`) }).click();
+    .getByRole('option', { name, exact: true }).click();
+  await expect(projectSelector(page)).toHaveAttribute('title', name);
 });
 
 // the selector names its project: "Project: <name>. Change project"
@@ -310,9 +312,7 @@ Then('the description of the pipeline {string} says {string} and gives a cost es
   await expect(description).toContainText(/\$\s?\d|\d(\.\d+)?\s*(USD|dollars?)\b/i);
 });
 
-// ---- the header: project selector, Oracle, notifications (#254) --------------------------------------
-
-const projectSelect = (page) => header(page).getByTestId('header-project');
+// ---- project fixtures and Oracle notifications (#254) --------------------------------------
 
 // A project with its own synced backlog of one open issue, added to the scratch workspace (`patch`: its
 // other settings, `files`: files of its folder); the app reloads to read the project list again
@@ -364,18 +364,14 @@ Given('the workspace has a backend fork project {string} whose backlog has the o
   });
 });
 
-Then('the header shows the project {string}', async ({ e2e }, name) => {
-  const select = projectSelect(e2e.window);
-  await expect(select).toBeVisible();
-  await expect.poll(() => select.evaluate((el) => el.selectedOptions[0]?.textContent.trim())).toBe(name);
-});
-
-When('I choose the project {string} in the header', async ({ e2e }, name) => {
-  await projectSelect(e2e.window).selectOption({ label: name });
-});
-
-When('I open the notifications from the header bell', async ({ e2e }) => {
-  await header(e2e.window).getByRole('button', { name: /^Notifications\b/ }).click();
+When('I open Notifications in the Oracle updates', async ({ e2e }) => {
+  const page = e2e.window;
+  const oracle = page.getByRole('complementary', { name: 'Oracle', exact: true });
+  if (!await oracle.isVisible()) {
+    await page.getByTestId('sidebar-oracle').or(page.getByTestId('rail-oracle')).filter({ visible: true }).click();
+  }
+  await expect(oracle.getByTestId('oracle-activity')).toHaveAttribute('aria-pressed', 'true');
+  await oracle.getByTestId('oracle-notifications').click();
 });
 
 Then('the notification centre is open', async ({ e2e }) => {
@@ -453,22 +449,11 @@ Then('the notification centre\'s item of {string} shows the issue key {string}, 
   await expect(item.getByTestId('notification-destination')).toHaveText(destination);
 });
 
-Then('the header offers {string}', async ({ e2e }, name) => {
-  await expect(header(e2e.window).getByRole('button', { name: entryName(name) })).toBeVisible();
-});
-
 // ---- the header without the run's controls (#412) -----------------------------------------------------
-// The header keeps: the project select (header-project), the 24/7 chip (occupancy-chip) and the usage
-// widget (usage-widget) right after it, the Oracle's button, the notifications bell, and the account chip
-// (account-chip) last at the right end. The run's status and id, its KPIs, Open logs, Start, Stop and
-// "Pause after current step" are gone from it (Stop and Pause are on the Run screen's tab row, #410).
-
+// The header keeps occupancy, usage and the account. Run controls stay on the Run screen.
 const HEADER_ITEMS = {
-  Project: (page) => projectSelect(page),
   '24/7': (page) => header(page).getByTestId('occupancy-chip'),
   Usage: (page) => header(page).getByTestId('usage-widget'),
-  Oracle: (page) => header(page).getByRole('button', { name: /^Oracle\b/ }),
-  Notifications: (page) => header(page).getByRole('button', { name: /^Notifications\b/ }),
   Account: (page) => header(page).getByTestId('account-chip'),
 };
 
@@ -478,7 +463,7 @@ const comesAfter = (a, b) => {
   return sameRow ? b.x >= a.x + a.width - 1 : b.y > a.y;
 };
 
-// | item |: Project, 24/7, Usage, Oracle, Notifications, Account
+// | item |: 24/7, Usage, Account
 Then('the header reads, left to right:', async ({ e2e }, table) => {
   const page = e2e.window;
   let prev = null;
@@ -511,7 +496,9 @@ Then('the account chip is at the right end of the header', async ({ e2e }) => {
 Then('the header shows no run status, no run KPIs, and no Start, Stop, Pause after current step or Open logs button', async ({ e2e }) => {
   const page = e2e.window;
   const bar = header(page);
-  await expect(projectSelect(page)).toBeVisible();
+  await expect(bar.getByTestId('occupancy-chip')).toBeVisible();
+  await expect(bar.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
+  for (const name of [/^Oracle\b/, /^Notifications\b/]) await expect(bar.getByRole('button', { name })).toHaveCount(0);
   for (const id of ['run-status', 'run-id', 'run-total-cost', 'quick-start', 'run-pause', 'run-stop']) {
     await expect(bar.getByTestId(id), `the header's ${id}`).toHaveCount(0);
   }

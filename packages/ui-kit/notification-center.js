@@ -1,16 +1,12 @@
 /* global api */
-// Notification center (#76): the bell in the header (#254, top right) with the unread count, and a panel with the
-// history of notifications kept in the workspace index (packages/engine/domains/workspace/store.js; run started/finished/failed,
-// gates waiting or interrupted, CLI sessions waiting, push merge conflicts...). A click on one marks
-// it read and opens its run, terminal or project Backlog; "Mark all read" clears the count. The count
-// follows 'notifications:changed', pushed by the service, and a desktop notification's click marks
-// its row read too. openNotificationTarget, where a notification leads, lives here (app.js's desktop click
-// calls it too). Uses app.js globals ($, esc, showRun, showView).
+// Notification center (#76): the workspace's run and system notices, opened from the Oracle's Updates.
+// The count follows notifications:changed. Opening a notice marks it read and opens its destination.
+// The desktop notification click shares the same destination handler. Uses app.js globals.
 // #417: one item per run (the engine updates it with the run's final state); each item shows its issue's key as
 // the Backlog does (L-1, notification-issue-key) and where a click leads (notification-destination).
 // #776: a notice with its catalog keys (target.text) is said in the interface language (noticeText).
 
-const notificationCenter = { open: false, unread: 0 };
+const notificationCenter = { open: false, unread: 0, trigger: null };
 
 // kept for the screens that call it (Inbox, Discovery): the rule is app.js's fmtRelative
 const ncAgo = (iso) => fmtRelative(iso);
@@ -21,6 +17,7 @@ function renderNotificationCount(unread) {
   badge.textContent = notificationCenter.unread > 99 ? '99+' : String(notificationCenter.unread);
   badge.classList.toggle('hidden', !notificationCenter.unread);
   $('#nav-notifications').title = notificationCenter.unread ? t('notification_center.unread_notifications', { count: notificationCenter.unread }) : t('notification_center.notifications');
+  window.dispatchEvent(new CustomEvent('nav-oracle-refresh'));
 }
 
 // #776: a notice that carries its catalog keys (target.text, notifications.js) is said in the interface language of now,
@@ -90,6 +87,7 @@ function notificationDestination(target) {
 async function openNotification(n) {
   if (!n) return;
   toggleNotificationCenter(false);
+  window.OracleChat?.close();
   if (!n.readAt) api.markNotificationsRead([n.id]).then((r) => renderNotificationCount(r.unread)).catch(() => {});
   openNotificationTarget(n.target || {});
 }
@@ -98,7 +96,16 @@ function toggleNotificationCenter(open = !notificationCenter.open) {
   notificationCenter.open = open;
   $('#notification-center').classList.toggle('hidden', !open);
   $('#nav-notifications').setAttribute('aria-expanded', String(open));
+  notificationCenter.trigger?.setAttribute('aria-expanded', String(open));
   if (open) renderNotificationPanel();
+}
+
+function openOracleNotifications(trigger, host) {
+  if (notificationCenter.open && notificationCenter.trigger === trigger) return toggleNotificationCenter(false);
+  notificationCenter.trigger?.setAttribute('aria-expanded', 'false');
+  notificationCenter.trigger = trigger;
+  host.append($('#notification-center'));
+  toggleNotificationCenter(true);
 }
 
 function initNotificationCenter() {
@@ -108,9 +115,12 @@ function initNotificationCenter() {
     renderNotificationCount(r.unread);
     if (notificationCenter.open) renderNotificationPanel();
   };
-  $('#nc-close').onclick = () => toggleNotificationCenter(false);
+  $('#nc-close').onclick = () => {
+    toggleNotificationCenter(false);
+    notificationCenter.trigger?.focus({ preventScroll: true });
+  };
   document.addEventListener('click', (e) => {
-    if (notificationCenter.open && !e.target.closest('#notification-center')) toggleNotificationCenter(false);
+    if (notificationCenter.open && !e.target.closest('#notification-center, [data-oracle-notifications]')) toggleNotificationCenter(false);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && notificationCenter.open) toggleNotificationCenter(false); });
   api.onNotificationsChange?.(({ unread }) => {
@@ -129,6 +139,7 @@ document.querySelector('.header-right')?.insertAdjacentHTML('beforeend',
   `<span class="profile-placeholder" aria-hidden="true">${window.Icons.icon('user')}</span>`);
 // #389: the shared dialog (dialog.js, a lower layer) closes this panel when a dialog opens
 Actions.register('toggleNotificationCenter', toggleNotificationCenter);
+Actions.register('openOracleNotifications', openOracleNotifications);
 
 
 function mountSidebarOracle() {
@@ -151,9 +162,10 @@ function mountSidebarOracle() {
   rail.innerHTML = `${mark}<strong></strong><span class="rail-label" data-i18n="nav.oracle_label">${t('nav.oracle_label')}</span>`;
   foot.insertBefore(rail, foot.querySelector('#rail-terminals, #rail-slot-terminals, #rail-settings, #rail-slot-settings'));
   const trigger = node.querySelector('button');
-  trigger.onclick = rail.onclick = () => window.OracleChat.toggle();
+  trigger.onclick = rail.onclick = (e) => window.OracleChat.toggle(e.currentTarget);
   function paint() {
-    const { count, open } = window.OracleChat.indicator();
+    const { count: oracleUnread, open } = window.OracleChat.indicator();
+    const count = oracleUnread + notificationCenter.unread;
     for (const el of [trigger, rail]) {
       el.setAttribute('aria-expanded', String(open));
       el.querySelector('strong, .nav-oracle-total').textContent = count ? String(count) : '';

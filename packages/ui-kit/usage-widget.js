@@ -160,7 +160,11 @@ function renderUsageWidget() {
   if (!btn.querySelector('.ui-icon')) btn.insertAdjacentHTML('beforeend', window.Icons.icon('chevron-down'));
   $('#usage-widget-dot').className = `u-dot st-${worst}`;
   $('#usage-widget-scope').classList.toggle('hidden', !machine);
-  btn.title = [label, runs, fmtUsd(period.costUsd, period.costApprox), period.costApprox ? t('run_list.cost_approx_tip') : ''].filter(Boolean).join(' · ');
+  const usageTitle = t(machine ? 'usage_widget.machine_usage_in_month' : 'usage_widget.orchestrator_usage_in_month', {
+    month: monthLabel(u.month), total: I18n.formatTokens(ioTok(m.tokens) || Number(m.tokens?.total) || 0),
+    costUsd: fmtUsd(m.costUsd, m.costApprox), status: STATUS_TEXT[worst],
+  });
+  btn.title = [usageTitle, today ? label : '', runs, period.costApprox ? t('run_list.cost_approx_tip') : ''].filter(Boolean).join(' · ');
   renderSpending(u.spending);
 }
 

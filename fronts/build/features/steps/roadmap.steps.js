@@ -567,9 +567,11 @@ Then('the roadmap item {string} offers Retry and Skip, and {string} in its open 
   await expect(button).toHaveAttribute('data-testid', 'roadmap-ask-oracle');
   await expect(button.getByTestId('oracle-avatar')).toBeVisible();
   // with what opens from the row: on the line of "Open run →"
-  const [at, chip] = [await button.boundingBox(), await runChip(e2e.window, title).boundingBox()];
-  expect(chip, 'the run chip is shown').toBeTruthy();
-  expect(Math.abs((chip.y + chip.height / 2) - (at.y + at.height / 2)), `"${name}" on the line of the run chip`).toBeLessThan(Math.max(chip.height, at.height));
+  const chip = runChip(e2e.window, title);
+  await expect.poll(async () => {
+    const [at, run] = await Promise.all([button.boundingBox(), chip.boundingBox()]);
+    return !!at && !!run && Math.abs((run.y + run.height / 2) - (at.y + at.height / 2)) < Math.max(run.height, at.height);
+  }, { message: `"${name}" on the line of the run chip` }).toBe(true);
 });
 
 Then('the roadmap item {string} offers no {string} button', async ({ e2e }, title, name) => {

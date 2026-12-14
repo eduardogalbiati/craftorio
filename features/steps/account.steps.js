@@ -74,13 +74,11 @@ Then('the sign-in screen does not mention a trial, a plan or a credit card', asy
 Then('the account chip shows {string} and nothing else', async ({ e2e }, name) => {
   const chip = accountChip(e2e.window);
   await expect(chip).toBeVisible();
-  // the avatar's initial is aria-hidden decoration: the chip's readable text is the name alone
-  await expect(chip).toContainText(name);
+  await expect(chip).toHaveAccessibleName(name);
+  await expect(chip).toHaveAttribute('title', name);
   await expect(chip).not.toContainText(TRIAL_OR_PLAN);
   await expect(chip).not.toContainText(/\bpro\b|account unavailable/i);
-  const text = (await chip.innerText()).replace(/\s+/g, ' ').trim();
-  const initial = name.trim()[0].toUpperCase();
-  expect([name, `${initial} ${name}`, `${initial}${name}`], 'the chip reads the name (after the avatar\'s initial)').toContain(text);
+  expect((await chip.innerText()).trim()).toBe(name.trim()[0].toUpperCase());
 });
 
 When('I open the account chip', async ({ e2e }) => {

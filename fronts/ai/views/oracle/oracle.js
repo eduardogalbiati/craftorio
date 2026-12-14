@@ -3,7 +3,6 @@
 // AgentChat handles the message window and drafts (#274, #660). The Updates tab
 // renders system events separately, preserving action cards and gate context in
 // the conversation. Opening an update never runs an action or sends a prompt.
-// Home remembers the dock. Analytics and other screens use the drawer (#255).
 (() => {
   const M = window.OracleChatModel;
   /** @type {Record<string, any>} */
@@ -20,8 +19,6 @@
   function readDock() {
     try { return localStorage.getItem(M.DOCK_KEY); } catch { return null; }
   }
-  // the surfaces the conversation shows in: Home's dock, the drawer, and the Agents window's pane
-  // (#263, 'window': mounted by AgentsWindow when the Oracle is picked there)
   const SURFACES = ['dock', 'drawer'];
   const WINDOW = 'window';
   const ALL_SURFACES = [...SURFACES, WINDOW];
@@ -36,6 +33,7 @@
     t('oracle.suggest_tokens'),
     t('oracle.suggest_next'),
   ];
+  let drawerTrigger = null;
   const attachmentCache = new Map(); // a stored image's name → data: URL (or a pending promise)
   const avatar = (cls = '') => `<span class="oracle-avatar ${cls}" aria-hidden="true">${Robots.svg('oracle', 'idle', { visor: true })}</span>`;
   const onDashboard = () => state.view === 'dashboard';
@@ -141,7 +139,8 @@
       if (list) { list.replaceChildren(); delete list.dataset.limit; newsMarkup.delete(list); }
     }
     $('#oracle-chat-' + w)?.classList.toggle('hidden', news);
-    $('#oracle-events-' + w)?.classList.toggle('hidden', !news);
+    $('#oracle-updates-' + w)?.classList.toggle('hidden', !news);
+    if (!news) Actions.call('toggleNotificationCenter', false);
     document.querySelector('[data-oracle-news="' + w + '"]')?.setAttribute('aria-pressed', String(news));
     document.querySelector('[data-oracle-chat="' + w + '"]')?.setAttribute('aria-pressed', String(!news));
   }
@@ -738,6 +737,8 @@
     $('.shell')?.classList.remove('oracle-side');
     $('#oracle-drawer').setAttribute('aria-hidden', 'true');
     $('#oracle-backdrop').classList.add('hidden');
+    drawerTrigger?.focus({ preventScroll: true });
+    drawerTrigger = null;
     chats.drawer?.showLatest(); // #660: the earlier messages asked for leave with the conversation
     render();
   }
@@ -789,14 +790,19 @@
         <button class="icon-btn" type="button" data-oracle-memory ${iconLabel('aria-label', 'oracle.memory')} ${iconLabel('title', 'oracle.memory')}>${window.Icons.icon('layers')}</button>
         ${w === 'dock' ? `<button type="button" class="icon-btn oracle-expand" aria-pressed="false" ${iconLabel('title', 'oracle.widen')} ${iconLabel('aria-label', 'oracle.widen')}>${window.Icons.icon('expand')}</button>` : w === WINDOW ? '' : OPEN_WINDOW_BUTTON}
         ${w === 'dock' ? '<button class="icon-btn oracle-dock-toggle" type="button" data-oracle-dock-toggle data-testid="oracle-dock-toggle"></button>' : ''}
-        ${w === 'drawer' ? `<button id="btn-oracle-close" class="icon-btn" type="button" ${iconLabel('aria-label', 'oracle.close_esc')} ${iconLabel('title', 'oracle.close_esc')}>${window.Icons.icon('close')}</button>` : ''}
+        ${w === 'drawer' ? `<button id="btn-oracle-close" data-testid="oracle-close" class="icon-btn" type="button" ${iconLabel('aria-label', 'oracle.close_esc')} ${iconLabel('title', 'oracle.close_esc')}>${window.Icons.icon('close')}</button>` : ''}
       </div>
     </div>
     <div class="oracle-switch">
       <button type="button" aria-pressed="false" data-testid="oracle-activity" data-oracle-news="${w}"><span data-i18n="oracle.activity_tab">${t('oracle.activity_tab')}</span><span class="oracle-counter"></span></button>
       <button type="button" aria-pressed="true" data-testid="oracle-conversation" data-oracle-chat="${w}" data-i18n="oracle.chat_tab">${t('oracle.chat_tab')}</button>
     </div>
-    <div id="oracle-events-${w}" class="oracle-news-list hidden"></div>
+    <div id="oracle-updates-${w}" class="oracle-news-list hidden">
+      <div class="oracle-news-notifications">
+        <button class="btn sm ghost" type="button" data-oracle-notifications data-testid="oracle-notifications" aria-expanded="false" data-i18n="oracle.notifications">${t('oracle.notifications')}</button>
+      </div>
+      <div id="oracle-events-${w}"></div>
+    </div>
     <div id="oracle-chat-${w}" class="drawer-body svc-body oracle-body"></div>`;
 
   function mountChat(w) {
@@ -839,8 +845,10 @@
       <div class="oracle-budget"><p id="oracle-foot-${w}" class="muted small svc-note"></p><div class="small oracle-status" id="oracle-status-${w}"></div></div>`;
     chats[w] = chat;
   }
-  // the head buttons of every surface (bound again when the window's surface is mounted, #263)
   function bindOps() {
+    /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('[data-oracle-notifications]')).forEach((b) => {
+      b.onclick = () => Actions.call('openOracleNotifications', b, b.parentElement);
+    });
     /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('[data-oracle-memory]')).forEach((b) => (b.onclick = () => (or.memoryOpen && or.memory.editing ? null : openMemory())));
     /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('[data-oracle-night]')).forEach((b) => (b.onclick = () => {
       if (M.nightWatchView(or.service?.nightWatch).active) return;
@@ -850,7 +858,6 @@
       if (or.nightForm) /** @type {HTMLElement | null} */ (document.querySelector(`#oracle-night-until-${or.window ? WINDOW : or.drawer ? 'drawer' : 'dock'}`))?.focus({ preventScroll: true });
     }));
   }
-  // #263: the Oracle in the Agents window: the same conversation as a third surface in the pane
   window.AgentsWindow?.register({
     id: 'oracle',
     name: 'Oracle',
@@ -978,11 +985,14 @@
     },
   });
 
-  function toggle() {
+  function toggle(trigger) {
     if ((or.drawer || dockShown()) && !newsOpen.has(activeSurface())) { selectTab(activeSurface(), true); render(); }
     else if (or.drawer) closeDrawer();
     else if (dockShown()) setDock(false);
-    else openDrawer({ news: true });
+    else {
+      if (!onDashboard()) drawerTrigger = trigger;
+      openDrawer({ news: true });
+    }
   }
   window.OracleChat = { indicator, toggle, ask, attach, open: () => openDrawer({ news: true }), openWith, close: closeDrawer, reload: load, pendingRef: () => (or.pending ? or.pendingRef || '' : null) };
 })();

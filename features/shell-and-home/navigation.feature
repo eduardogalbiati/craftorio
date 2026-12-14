@@ -2,7 +2,7 @@
 Feature: Menu by the flow
   A thin bar of areas follows the work's flow: Home on top, then Plan, Build, Understand, Projects and
   Automation, with Terminals and Settings at its foot. Each area opens its menu beside the bar in
-  screen order. The navigation and header share the current project. The Supervisor conversation
+  screen order. The navigation holds the current project. The Supervisor conversation
   opens from the Workflows screen.
 
   # #622: the bar replaces the grouped sidebar of #254/#634 (no more folding groups). The screens are
@@ -24,7 +24,7 @@ Feature: Menu by the flow
       | Settings   | General, Interface, Notifications, Agents & CLIs, Execution, Backlog and roadmap, Budget, Oracle, Data and cache, Advanced, About |
     And the Down arrow on the "Plan" area of the bar moves the focus to "Build"
     And the Up arrow on the "Build" area of the bar moves the focus to "Plan"
-    And the sidebar does not offer "Dashboard"
+    And the sidebar does not offer "Artifacts"
     And the sidebar does not offer "Supervisor"
     When I open "Pipelines" in the sidebar
     Then the Workflows screen is on its "Pipelines" tab
@@ -32,8 +32,7 @@ Feature: Menu by the flow
 
   # Assumes a second project can be added to the demo workspace (a project with its own synced backlog).
   # #622: the project selector beside the menu changes the project and keeps the screen; the choice
-  # is kept when the area is opened again and after a reload. It is one choice for the whole app: the
-  # header's project follows it (the header's selector stays for the screens of the other areas).
+  # is kept across areas and after a reload.
   @issue-254 @issue-622
   Scenario: Choosing a project beside the menu shows that project's Backlog at once, and the choice is kept
     Given the app is open
@@ -46,7 +45,7 @@ Feature: Menu by the flow
     Then the "Backlog" screen is open in the "Build" area
     And the list shows the issue "Refund a failed payment"
     And the list does not show the issue "Add a /health endpoint"
-    And the header shows the project "billing-service"
+    And the project beside the menu is "billing-service"
     When I open "Usage" in the sidebar
     And I open "Security" in the sidebar
     Then the project beside the menu is "billing-service"
@@ -58,15 +57,12 @@ Feature: Menu by the flow
   # and an English-only "Roadmap finished"; now one item per run, updated in place with its final state,
   # keyed like the Backlog (L-1) with its issue's title and where it leads, and a translated roadmap notice
   @issue-254 @issue-417
-  Scenario: The header holds the Oracle and the notifications bell, whose centre keeps one item per run and the roadmap's end
+  Scenario: The Oracle's Updates keeps one notification per run and one for the roadmap's end
     Given the app is open
     And the demo roadmap holds only one stage, planning the local issues "Export the harvest" and "Print the planting log"
-    Then the header offers "Oracle"
-    And the header offers "Notifications"
-    And the sidebar does not offer "Notifications"
     When I open "Roadmap" in the sidebar
     And I run stage 1 of the roadmap as a simulation
-    And I open the notifications from the header bell
+    And I open Notifications in the Oracle updates
     Then the notification centre is open
     And the notification centre shows the notice "Roadmap finished" naming "demo-app", with the destination "Open Roadmap"
     And the notification centre lists 2 items with the destination "Open run"

@@ -180,7 +180,8 @@ test('Oracle triggers open Updates and count unread updates separately from conv
   const sidebar = page.$('[data-testid="sidebar-oracle"]');
   const rail = page.$('[data-testid="rail-oracle"]');
   const drawer = page.$('#oracle-drawer');
-  const updates = page.$('#oracle-events-drawer');
+  const updates = page.$('#oracle-updates-drawer');
+  const events = page.$('#oracle-events-drawer');
   const conversation = page.$('#oracle-chat-drawer');
   const badge = () => textOf(page.$('#nav-oracle-count'));
   assert.equal(badge(), '2');
@@ -191,12 +192,12 @@ test('Oracle triggers open Updates and count unread updates separately from conv
   assert.equal(sidebar.getAttribute('aria-expanded'), 'true');
   assert.equal(drawer.getAttribute('aria-hidden'), 'false');
   assert.equal(updates.classList.contains('hidden'), false);
-  assert.match(textOf(updates), /Fix the login button/);
-  assert.doesNotMatch(textOf(updates), /An unread answer/);
+  assert.match(textOf(events), /Fix the login button/);
+  assert.doesNotMatch(textOf(events), /An unread answer/);
   assert.equal(conversation.classList.contains('hidden'), true);
   assert.equal(page.callsTo('markOracleRead').length, 0);
 
-  updates.querySelector('[data-read]').click();
+  events.querySelector('[data-read]').click();
   assert.equal(badge(), '1');
   await page.sandbox.OracleChat.reload();
   assert.equal(badge(), '1');

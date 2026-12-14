@@ -40,7 +40,7 @@ test('the import\'s screens are modes of the view', () => {
 });
 
 test('the onboarding views drive controls the app has, none of the dialog before the import', () => {
-  const app = ['fronts/build/views/projects', 'packages/ui-kit', 'packages/ui-kit/views/dashboard']
+  const app = fs.readFileSync(path.join(ROOT, 'apps/web/renderer/index.html'), 'utf8') + '\n' + ['fronts/build/views/projects', 'packages/ui-kit', 'packages/ui-kit/views/dashboard']
     .flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(ROOT, dir, f), 'utf8'))).join('\n');
   const missing = ['onboarding', 'onboarding-finish'].flatMap((name) => {
     const src = fs.readFileSync(path.join(ROOT, 'scripts', 'screenshot', 'views', `${name}.js`), 'utf8');
