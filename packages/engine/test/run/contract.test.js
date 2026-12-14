@@ -18,6 +18,7 @@ test('#178 the run entry keeps its contract', async (t) => {
   fs.copyFileSync(path.join(runDir, 'events.jsonl'), path.join(runDir, 'runs', 'r1', 'events.jsonl'));
   const fixtures = {
     artifactIndex: { args: [runDir] },
+    findRun: { args: [path.join(runDir, 'runs'), 'r1'] }, // #785 the one run of a runs folder
     listRuns: { args: [path.join(runDir, 'runs')] }, // #859 a runs folder with one run
     ownerAlive: { args: [{ pid: process.pid, host: os.hostname(), heartbeat_at: new Date().toISOString() }] },
     prOfOutput: { args: [{ pr_url: 'https://github.com/acme/shop/pull/3' }] },
