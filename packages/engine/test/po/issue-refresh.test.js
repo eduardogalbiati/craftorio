@@ -82,6 +82,16 @@ function request(issue = sample()) {
   };
 }
 
+test('#841 keep Portuguese issue prose when a different workspace pulls it', () => {
+  const { refreshLanguage } = require('../../service/issue-refresh');
+  const body = '**Parte técnica**\n\n## Expected files';
+  const language = { agents:'en', issues:'en' };
+  assert.deepEqual(refreshLanguage(language, body), { agents:'pt-BR', issues:'pt-BR' });
+  assert.equal(refreshLanguage(language, '## Technical part'), language);
+  const repo = { repository:'fr' };
+  assert.equal(refreshLanguage(repo, body), repo);
+});
+
 test('#841 a fresh issue checks existing paths and never asks the writer', async () => {
   const args = request();
   assert.equal(reasonFor(args), '', 'a file explicitly marked new may be absent');

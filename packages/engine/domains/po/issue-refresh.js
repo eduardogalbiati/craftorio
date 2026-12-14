@@ -10,7 +10,7 @@ const TECH = /^(?:#{1,3}\s+|\*\*)(?:technical part|technical details|parte técn
 const LINKS = /^(?:## (?:Assumptions|Suposições|Depends on|Blocks|Owner decisions|Decisões)|Related:)\s*/im;
 const DECISION = /^(?:[-*] )?\*\*(?:Decision|Decisão|Owner decision)\b/im;
 const marked = issue => (issue.labels || []).some(l => (l.name || l) === MARK);
-const removed = body => body.replace(STAMP, '').replace(/^Technical part provisional:.*\r?\n?/gmi, '');
+const removed = body => body.replace(STAMP, '').replace(/^Technical part provisional:.*(?:\r?\n)*/gmi, '');
 /** @param {{issue:any, tree:Set<string>, sha?:string, dependencies?:Array<{number:number, mergedAt:string, afterStamp?:boolean}>}} options */
 function reasonFor({issue, tree, sha, dependencies = []}) {
   if (marked(issue)) return MARK;
