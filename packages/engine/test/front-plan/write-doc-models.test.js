@@ -64,7 +64,7 @@ test('#854 non-Claude defaults and an explicit Claude choice follow the selected
   const providerInputs = makeRun({ document: 'plan', writer_provider: 'grok', reviewer_provider: 'codex' });
   assert.deepEqual(models(providerInputs), [['grok', 'grok-4.7'], ['codex', 'gpt-6-luna']]);
   const codex = makeRun({ document: 'plan' }, { orchestrator: 'codex' });
-  assert.deepEqual(models(codex), [['codex', 'gpt-6.2-sol'], ['codex', 'gpt-6-luna']]);
+  assert.deepEqual(models(codex), [['codex', 'gpt-6.2-astra'], ['codex', 'gpt-6-luna']]); // the plan's Fable default, moved to Codex
   const claudeWriter = makeRun({
     document: 'spec', writer_provider: 'claude', writer_model: 'claude-opus-5-5',
   }, { orchestrator: 'codex' });
