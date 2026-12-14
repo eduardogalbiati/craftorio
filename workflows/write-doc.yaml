@@ -722,10 +722,17 @@ steps:
 
       {{ inputs.plan_issue_context }}
 
+      First try to disprove each signed no-change constraint. Search all tests, including unrelated
+      suites, for the affected symbols, selectors and current literal values. Read exact expectations
+      and snapshots as well as dynamic checks. Compare the proposed behavior to each fixed expectation.
+      If a required change breaks a test that must stay unchanged, return a conflict with both
+      requirements and the file and line of the assertion. Stop before drafting stages or an epic.
       Cut the work into independent issues of complexity 1 to 3. Order stages by construction:
       base, behaviour, surfaces, integration, cleanup. Split a phase into ordered waves as needed.
-      Write the issue titles, bodies, stage names and assumptions in settings.language. Leave document
-      prefixes off titles. Keep the product part complete, with the requirement IDs and decisions.
+      Use settings.language for issue titles, bodies, stage names and summary prose. Preserve IDs,
+      actual values, product names, paths and code identifiers. Leave document prefixes off titles.
+      Include the requirement IDs. Summarize each applicable signed decision's effect once, citing its
+      document and decision ID or section. Keep the signed documents unchanged.
       Include the plan's proof and named tests in the task list. Report every requirement covered by
       an issue in its requirements field and leave uncovered requirements for the caller to flag.
       Give each issue a stable short lowercase kebab-case key. Dependencies use these keys and must
@@ -738,16 +745,27 @@ steps:
       Supply the kind and area labels. The service supplies complexity, impact and refine-on-pull
       labels, the provisional first line, dependency sections and the freshness footer.
 
-      Resolve owner-only questions unattended by choosing your recommendation. Return one question
-      per decision, with the recommendation, consequences of alternatives and affected issue keys.
-      The service records the assumptions and files the issues directly. Read only and return data.
+      Use your recommendation for a compatible gap. Return its full question, source, recommendation,
+      alternatives with their consequences and affected issue keys. The service includes the short
+      recommendation and source in each affected issue and the full question in the summary.
+
+      When the code or another signed statement contradicts a requirement or constraint, return a
+      conflict with its source document, requirement ID or section, exact excerpt, evidence with a
+      file and line or symbol, a specific alternative and the affected issue titles. In that case
+      return empty stages and questions. The service stops before creating issues. On recheck, the
+      input includes previous_conflicts with stable IDs. Keep reporting contradictions that still
+      apply. Before returning an actionable draft, include a reconciliation for each previous
+      conflict: its ID, the changed signed document or code as source, the section or repository-
+      relative path, an exact excerpt from the new source and why it resolves the contradiction.
+      A different approach must be compatible with the newly signed wording or changed code.
+      Put optional visual improvements outside the signed scope in suggestions, away from the
+      issues and their acceptance criteria. Read only and return data.
     output_schema:
       type: object
       required: [stages, questions]
       properties:
         stages:
           type: array
-          minItems: 1
           items:
             type: object
             required: [phase, name, issues]
@@ -790,9 +808,32 @@ steps:
             required: [question, recommendation, alternatives, issues]
             properties:
               question: { type: string }
+              source: { type: string }
               recommendation: { type: string }
               alternatives: { type: array, items: { type: string } }
               issues: { type: array, items: { type: string } }
+        conflicts:
+          type: array
+          items:
+            type: object
+            properties:
+              document: { type: string, enum: [intent, spec, plan] }
+              reference: { type: string }
+              signed_text: { type: string }
+              evidence: { type: string }
+              alternative: { type: string }
+              issues: { type: array, items: { type: string }, minItems: 1 }
+        reconciliations:
+          type: array
+          items:
+            type: object
+            properties:
+              conflict_id: { type: integer, minimum: 1 }
+              source: { type: string, enum: [intent, spec, plan, code] }
+              reference: { type: string }
+              excerpt: { type: string }
+              reason: { type: string }
+        suggestions: { type: array, items: { type: string } }
     transitions:
       - when: "true"
         goto: end

@@ -7,12 +7,63 @@ const clean = (value) => typeof value === 'string' ? value.trim() : '';
 const lines = (value) => clean(value).replace(/\s+/g, ' ');
 const unique = (items) => [...new Set(items)];
 const list = (value) => Array.isArray(value) ? value : [];
+const documents = ['intent', 'spec', 'plan'];
 const provisionalLabel = 'refine-on-pull';
 const fileSection = /^## Expected files[ \t]*\r?$[\s\S]*?(?=^## |(?![\s\S]))/m;
 
 function requirementsOf(spec) {
   const source = String(spec || '').split(/(?=^## )/m).find((part) => /^## (?:Requirements|Requisitos)\s*$/mi.test(part)) || '';
   return unique([...source.matchAll(/^(?:\s*[-*]\s+)?(?:\*\*)?\b(R\d+)\./gm)].map((match) => match[1]));
+}
+
+// A reported contradiction is read before the filing draft, which can be empty while blocked.
+const reportsConflicts = (value) => value?.conflicts != null && (!Array.isArray(value.conflicts) || value.conflicts.length > 0);
+
+function conflictsOf(value) {
+  if (!reportsConflicts(value)) return [];
+  const invalid = () => { throw new Error('The refinement reported a conflict without complete evidence.'); };
+  if (!Array.isArray(value.conflicts)) invalid();
+  return value.conflicts.map((entry) => {
+    const document = clean(entry?.document);
+    const reference = lines(entry?.reference);
+    const signedText = clean(entry?.signed_text);
+    const evidence = lines(entry?.evidence);
+    const alternative = lines(entry?.alternative);
+    const issues = unique(list(entry?.issues).map(lines).filter(Boolean));
+    if (!documents.includes(document) || !reference || !signedText || !evidence || !alternative || !issues.length) invalid();
+    return { document, reference, signedText, evidence, alternative, issues };
+  });
+}
+
+const includesQuote = (source, excerpt) => clean(source).replace(/\r\n/g, '\n').includes(excerpt);
+const codePath = (file) => /^[^:/\\\r\n][^:\\\r\n]*$/.test(file) && !file.split('/').some((part) => !part || part === '.' || part === '..');
+
+function supportsResolution(entry, original, { basis, sources, oldSources, readCode }) {
+  const source = clean(entry.source);
+  const reference = lines(entry.reference);
+  const excerpt = clean(entry.excerpt).replace(/\r\n/g, '\n');
+  if (!reference || !excerpt || !lines(entry.reason) || !original) return false;
+  if (documents.includes(source)) {
+    const old = oldSources?.[original.documents[source]];
+    return typeof old === 'string' && !includesQuote(old, excerpt) && includesQuote(sources[source], excerpt);
+  }
+  return source === 'code' && codePath(reference) && !!original.sha && !!basis.sha && original.sha !== basis.sha
+    && includesQuote(readCode(basis.sha, reference), excerpt) && !includesQuote(readCode(original.sha, reference), excerpt);
+}
+
+function assertReconciliations(value, conflictBases, current) {
+  const entries = list(value?.reconciliations);
+  const { basis, unidentifiedBasis } = current;
+  if (unidentifiedBasis && unidentifiedBasis.sha === basis.sha &&
+      documents.every((document) => unidentifiedBasis.documents[document] === basis.documents[document])) {
+    throw new Error('Recheck after reconciling the signed documents or project base.');
+  }
+  const verified = new Set();
+  for (const entry of entries) {
+    const index = entry?.conflict_id - 1;
+    if (Number.isInteger(index) && supportsResolution(entry, conflictBases[index], current)) verified.add(index);
+  }
+  if (verified.size !== conflictBases.length) throw new Error('Provide new evidence that resolves each previously reported signed-plan conflict.');
 }
 
 function normalizeDraft(value, { requirements, stamp, language }) {
@@ -70,9 +121,10 @@ function normalizeDraft(value, { requirements, stamp, language }) {
     const issues = unique(list(item?.issues).map(clean));
     const alternatives = list(item?.alternatives).map(lines).filter(Boolean);
     if (!question || !assumption || !issues.length || issues.some((key) => !positions.has(key))) fail('invalid owner assumption');
-    return { question, assumption, alternatives, issues };
+    return { question, assumption, alternatives, issues, source: lines(item?.source) };
   });
-  return { stages: cooked, requirements, questions, stamp, language };
+  const suggestions = unique(list(value.suggestions).map(lines).filter(Boolean));
+  return { stages: cooked, requirements, questions, stamp, language, suggestions };
 }
 
 const footerOf = ({ stamp }) => `Refined against the code on ${stamp.date} (${stamp.base} ${stamp.sha})`;
@@ -81,14 +133,17 @@ function issueBody(draft, issue, numbers, blocks = []) {
   const reference = (key) => numbers[key].number;
   const assumptions = draft.questions.filter((item) => item.issues.includes(issue.key));
   const assumptionsHeading = draft.language === 'pt-BR' ? 'Suposições' : 'Assumptions';
-  const assumptionsText = assumptions.length ? `\n\n## ${assumptionsHeading}\n\n${assumptions.map(({ question, assumption }) => `- **${question}** ${assumption}`).join('\n')}` : '';
+  const assumptionsText = assumptions.length ? `\n\n## ${assumptionsHeading}\n\n${assumptions.map(({ assumption, source }) => `- ${assumption}${source ? ` (${source})` : ''}`).join('\n')}` : '';
   const note = issue.provisional ? `Technical part provisional: refine when #${reference(issue.provisional.dependency)} lands (it creates ${issue.provisional.creates}).\n\n` : '';
   return withIssueLinks(`${note}${issue.body}${assumptionsText}`, { dependsOn: issue.dependsOn.map(reference), blocks });
 }
 
 module.exports = {
+  assertReconciliations,
+  conflictsOf,
   footerOf,
   issueBody,
   normalizeDraft,
+  reportsConflicts,
   requirementsOf,
 };
