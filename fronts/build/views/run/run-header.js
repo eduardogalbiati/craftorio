@@ -53,7 +53,7 @@ function renderRunTabRow() {
 // Keep the gate's actual options, feedback and confirmation. Only the engine can recommend one.
 function runOracleAdvice(advice, options) {
   if (advice?.state !== 'ready' || typeof advice.reason !== 'string' || !advice.reason.trim()) return null;
-  if (options && (advice.option == null || !options.some((o) => o.key === advice.option || o.id === advice.option))) return null;
+  if (options && !runAdvisedOption(options, advice)) return null;
   return advice;
 }
 
@@ -63,10 +63,16 @@ function runOracleAdvice(advice, options) {
 function runGateAdvised(g, advice = g?.oracleAdvice) {
   const shape = gateShapeOf(g);
   const a = runOracleAdvice(advice, shape.options);
-  const choice = a && shape.options.find((o) => o.key === a.option || String(o.id) === String(a.option));
+  const choice = runAdvisedOption(shape.options, a);
   if (!choice) return g;
   const base = g.shape && typeof g.shape === 'object' ? g.shape : { what: shape.what, details: shape.details, before: shape.before };
   return { ...g, shape: { ...base, recommend: { option: choice.id, reason: a.reason, by: 'oracle' }, no_recommendation: '' } };
+}
+
+// #767: the gate option the Oracle's advice names (by its key or its id), null when none
+function runAdvisedOption(options, advice) {
+  if (advice?.option == null) return null;
+  return options.find((o) => o.key === advice.option || String(o.id) === String(advice.option)) || null;
 }
 
 function confirmRunChoice(card, b, answer) {
@@ -86,7 +92,7 @@ function keepGatePick(parent) {
 // the person has picked an option or typed. Keep the live controls in place.
 function syncRunGateAdvice(parent, shape, advice, gate = null) {
   const card = parent.closest('.run-gate');
-  const choice = advice && shape.options.find((o) => o.key === advice.option || o.id === advice.option);
+  const choice = runAdvisedOption(shape.options, advice);
   const recommendation = choice ? { ...choice, reason: advice.reason } : null;
   const key = recommendation?.key ?? shape.recommend?.key;
   const previous = card._oracleRecommendation;
