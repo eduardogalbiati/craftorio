@@ -20,7 +20,8 @@
 #     E2E is on, the tests run here (not tests_where: ci) and the change is code, not documents only. A red in
 #     the change goes back to develop; a red only outside it (suite_red_outside_change, #396) takes no round.
 #   - Local mode: the run's branch is merged into the local base (resolve_merge / merge_blocked on a
-#     conflict, fragments/local-merge-pipeline.yaml), then push_main pushes it (the project auto-push
+#     conflict, fragments/local-merge-pipeline.yaml; #671: a resolution runs the suite, e2e and verify_change
+#     again before the next merge, the code review too when it changed behaviour), then push_main pushes it (the project auto-push
 #     is gone, #617; the engine pushes, no agent, #861). Remote mode: fragments/pr-pipeline.yaml, the team merges the PR/MR.
 #   - Fork + PR mode (#738, no push access to the original): the same pr-pipeline, the branch pushed
 #     to the owner's fork (origin) and the PR opened against the original (upstream).

@@ -66,18 +66,23 @@ const {
   typecheck,
 } = require('./typecheck');
 const { checkLocalPush } = require('./workflow-push-rule');
+const { checkRecheckAfterResolve } = require('./workflow-recheck-rule');
 
 const ROOT = path.join(__dirname, '..');
 const rel = (root, file) => (path.isAbsolute(file) ? path.relative(root, file) : file).replace(/\\/g, '/');
 
 // #469, #474: every workflows/*.yaml loads, so an action that puts agent output unquoted into a shell
 // or a template that reaches `constructor` is a finding here, not only when a run starts. #690: a Local mode lands
-// through push_main (scripts/workflow-push-rule.js)
+// through push_main (scripts/workflow-push-rule.js). #671: a resolved merge conflict runs the suite before the merge
+// (scripts/workflow-recheck-rule.js)
 function checkWorkflows(root) {
   const dir = path.join(root, 'workflows');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).flatMap((f) => {
-    try { return checkLocalPush(loadWorkflow(path.join(dir, f))).map((m) => `workflows/${f}: ${m}`); } catch (e) { return [`workflows/${f}: ${e.message}`]; }
+    try {
+      const wf = loadWorkflow(path.join(dir, f));
+      return [...checkLocalPush(wf), ...checkRecheckAfterResolve(wf)].map((m) => `workflows/${f}: ${m}`);
+    } catch (e) { return [`workflows/${f}: ${e.message}`]; }
   });
 }
 

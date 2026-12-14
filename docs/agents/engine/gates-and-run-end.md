@@ -352,3 +352,16 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   findings outside it non-blocking; `test` runs the related tests + a smoke check, then `suite` runs whatever the
   number of files (#578); `build` unchanged; `evidence` is skipped (its earlier evidence is kept); `verify_change`
   re-checks only the claims whose files were touched.
+- After a merge conflict, every workflow (#671, owner 2026-12-11): a resolution is never merged as it is, since
+  both sides passed alone and only their combination is new. The local merge that fails (or the push rejected
+  because origin moved, #370) goes to `resolve_merge`; once resolved, the run goes to the workflow's `suite` (its
+  `e2e` after it when due), whatever the number of files, and the merge follows through the workflow's own way to
+  it (verify_change, clean_history, perf's and refactor's review, revert's regression check). A red suite goes back
+  to the developer like any red suite, in the same rounds. `behaviour_changed: true` goes through the full checks:
+  `code_review` first when the workflow has one (fragment's `if_step`). Per workflow: the fragment
+  (`fragments/local-merge-pipeline.yaml`: fix, security, deps, perf, refactor, revert) goes to `suite`; feature to
+  its scoped re-check above (#99, #578); chore to `suite` (`code_review` when behaviour changed); sync-fork to
+  `suite`, then `approve_sync` again (you approve the result with its tests); revert lands after its regression
+  check with no second reopen comment (`steps.reopen_issue.output`). Only `merge_blocked` (a human gate) merges
+  with no new suite: the owner decides. `npm run check` (scripts/workflow-recheck-rule.js) walks every bundled
+  workflow from `resolve_merge` and reports one that reaches the merge without its `suite` step.

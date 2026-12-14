@@ -21,7 +21,8 @@
 #     E2E is on, the tests run here (not tests_where: ci) and the change is code, not documents only. A red in
 #     the change goes back to develop; a red only outside it (suite_red_outside_change, #396) takes no round.
 #   - Local mode: merged into the local base (resolve_merge / merge_blocked on a conflict; #578: a resolved
-#     conflict goes through the suite again before the merge), then push_main pushes it (no agent, #861).
+#     conflict goes through the suite again before the merge; #671: through the review first when it changed
+#     behaviour), then push_main pushes it (no agent, #861).
 #     Remote and Fork + PR modes: fragments/pr-pipeline.yaml.
 # =============================================================================
 apiVersion: craftorio/v1
@@ -571,6 +572,11 @@ steps:
     fragment: local-merge-pipeline
     agent: developer
     transitions:
+      # #671: a resolution that changes behaviour is reviewed again (the build follows the review), as the fragment's
+      - when: "output.resolved and not output.blocked and output.behaviour_changed"
+        goto: code_review
+        max_visits: 3
+        on_exhausted: merge_blocked
       - when: "output.resolved and not output.blocked"
         goto: suite
         max_visits: 3
