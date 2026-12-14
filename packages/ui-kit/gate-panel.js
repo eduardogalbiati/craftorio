@@ -198,14 +198,24 @@ window.supervisorAnswerHtml = supervisorAnswerHtml;
 // the change, its E2E scenarios. The options, Confirm and the collapsed Details follow (gateOptionsHtml,
 // gateFooterHtml). No ✖ / ✔ in the text: the card's border colour says the status (gateStatusClass).
 // g: the gate record, its event or a run chat gate (shape, brief).
+// The card's recommendation block: the option and who recommends it (#767: the Oracle, when its advice is the
+// gate's recommendation, run.js runGateAdvised), or why there is none; '' with neither.
+function gateRecommendationHtml(g, shape) {
+  const s = shape || gateShapeOf(g);
+  const bySup = !g.shape && g.brief?.recommendation?.source === 'supervisor' || (!!g.supervisor && g.supervisor.answered !== false && !!g.supervisor.recommend);
+  const byOracle = s.recommend?.by === 'oracle';
+  const label = s.recommend ? s.options.find((o) => o.key === s.recommend.key)?.label || s.recommend.key : '';
+  const who = byOracle ? t('gate_panel.recommended_by_oracle') : bySup ? t('gate_panel.recommended_by_supervisor') : t('gate_panel.recommended');
+  return s.recommend
+    ? `<div class="gate-card-rec gate-recommendation" data-testid="gate-recommendation"${byOracle ? ' data-by="oracle"' : ''}><span${bySup && !byOracle ? ' data-testid="gate-supervisor-recommendation"' : ''}${s.recommend.reason ? ` title="${esc(s.recommend.reason)}"` : ''}><b>${who}</b> <b>${esc(label)}</b></span></div>`
+    : s.noRecommendation ? `<div class="gate-card-rec gate-recommendation muted" data-testid="gate-recommendation"><b>${t('gate_panel.no_recommendation')}</b> ${esc(s.noRecommendation)}</div>` : '';
+}
+window.gateRecommendationHtml = gateRecommendationHtml;
+
 function gateCardHtml(runId, g, { decisionOnly = false } = {}) {
   const s = gateShapeOf(g);
   const turns = decisionOnly ? '' : gateNextTurnsHtml(runId, g);
-  const bySup = !g.shape && g.brief?.recommendation?.source === 'supervisor' || (!!g.supervisor && g.supervisor.answered !== false && !!g.supervisor.recommend);
-  const label = s.recommend ? s.options.find((o) => o.key === s.recommend.key)?.label || s.recommend.key : '';
-  const recHtml = s.recommend
-    ? `<div class="gate-card-rec gate-recommendation" data-testid="gate-recommendation"><span${bySup ? ' data-testid="gate-supervisor-recommendation"' : ''}${s.recommend.reason ? ` title="${esc(s.recommend.reason)}"` : ''}><b>${bySup ? t('gate_panel.recommended_by_supervisor') : t('gate_panel.recommended')}</b> <b>${esc(label)}</b></span></div>`
-    : s.noRecommendation ? `<div class="gate-card-rec gate-recommendation muted" data-testid="gate-recommendation"><b>${t('gate_panel.no_recommendation')}</b> ${esc(s.noRecommendation)}</div>` : '';
+  const recHtml = gateRecommendationHtml(g, s);
   const supHtml = g.supervisor ? heldSupervisorAnswerHtml(g) : '';
   const before = s.before ? `<p class="gate-card-action small" data-testid="gate-before-answering"><b>${t('gate_panel.before_answering')}</b> ${esc(s.before)}</p>` : '';
   const scenarios = !decisionOnly && gateTriesChange(g) ? gateScenariosHtml(runId, g) : '';
@@ -323,9 +333,10 @@ window.gateKeyOf = gateKeyOf;
 // The recommended option's key and reason, from the recorded shape or an older record's brief; null when it names
 // none of the options
 function gateShapeRecommend(s, b, options) {
-  const rec = s ? s.recommend && { key: gateKeyOf(s.recommend.option), reason: s.recommend.reason }
+  const rec = s ? s.recommend && { key: gateKeyOf(s.recommend.option), reason: s.recommend.reason, by: s.recommend.by }
     : b.recommendation?.answer && { key: b.recommendation.answer, reason: b.recommendation.reason };
-  return rec && options.some((o) => o.key === rec.key) ? { key: rec.key, reason: rec.reason || '' } : null;
+  // #767 by: 'oracle' when the Oracle's advice is the recommendation (run.js runGateAdvised)
+  return rec && options.some((o) => o.key === rec.key) ? { key: rec.key, reason: rec.reason || '', ...(rec.by ? { by: rec.by } : {}) } : null;
 }
 function gateShapeOf(g) {
   const s = g?.shape && typeof g.shape === 'object' ? g.shape : null;
@@ -380,8 +391,9 @@ function gateOptionsHtml(g, rows, attrsOf, { answered = false, chosenOf = () => 
   const name = `gate-pick-${String(g.approval_id || g.approvalId || '').replace(/\W/g, '')}-${++gateChoiceSeq}`;
   const row = (c, key, label, help) => {
     const on = !!rec && rec.key === key && !c.intent;
-    // the Recommended badge right after the label, inside the row's line (as in the mockups); the button's name stays the label
-    const badge = on ? ` <span class="badge gate-recommended-badge" data-testid="gate-recommended-badge">${esc(t('gate_panel.recommended_badge'))}</span>` : '';
+    // the Recommended badge right after the label, inside the row's line (as in the mockups); the button's name stays the label.
+    // #767 the Oracle's recommendation wears the Oracle's own badge (run-header.js renderRunOracle), never a second one
+    const badge = on && rec.by !== 'oracle' ? ` <span class="badge gate-recommended-badge" data-testid="gate-recommended-badge">${esc(t('gate_panel.recommended_badge'))}</span>` : '';
     return `<div class="gate-option${on ? ' recommended' : ''}" data-testid="gate-option"${on ? ' data-recommended="true"' : ''}><input type="radio" class="gate-option-radio" name="${name}" aria-label="${esc(label)}"${on ? ' checked' : ''}${answered ? ' disabled' : ''}>`
       + gateChoiceButtonHtml({ label, help, primary: on, chosen: chosenOf(c), badgeHtml: badge, helpTestId: 'gate-option-consequence', attrs: `${attrsOf(c)} aria-checked="${on}"${on ? ' data-recommended="true"' : ''}` })
       + `${on && rec.reason ? `<p class="gate-option-why small"><b>${esc(t('gate_panel.why_recommended'))}</b> ${esc(rec.reason)}</p>` : ''}</div>`;

@@ -30,8 +30,8 @@ function renderRunGates() {
   // #438: the options in the gate's order (Approve first, Stop / Reject last)
   const choiceRows = (g) => (g.choices ? gateChoices(g).map((c) => ({ c, key: String(c.id), label: c.label }))
     : [{ c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') }, { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') }]);
-  box.innerHTML = gates.map((g) => {
-    const validation = g.step_id === 'developer_check';
+  box.innerHTML = gates.map((raw) => { // #767 the Oracle's advice, when it names an option, is the card's one recommendation
+    const g = v.past || typeof runGateAdvised !== 'function' ? raw : runGateAdvised(raw), validation = g.step_id === 'developer_check';
     const rows = choiceRows(g);
     const buttons = gateOptionsHtml(g, rows, (c) => (typeof c.id === 'boolean' ? `data-testid="run-gate-choice" data-answer="${c.id}"`
       : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (validation ? '' : window.GateOracle?.gateOracleButtonHtml(g) || '');

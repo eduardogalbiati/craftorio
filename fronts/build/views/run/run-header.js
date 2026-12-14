@@ -57,6 +57,18 @@ function runOracleAdvice(advice, options) {
   return advice;
 }
 
+// #767: the gate as its card shows it: the Oracle's ready advice naming one of its options is its one recommendation
+// (the top block, the pre-selected radio, Confirm and data-recommend follow it); the gate as recorded otherwise. The
+// engine sends the advice; nothing is guessed (#724).
+function runGateAdvised(g, advice = g?.oracleAdvice) {
+  const shape = gateShapeOf(g);
+  const a = runOracleAdvice(advice, shape.options);
+  const choice = a && shape.options.find((o) => o.key === a.option || String(o.id) === String(a.option));
+  if (!choice) return g;
+  const base = g.shape && typeof g.shape === 'object' ? g.shape : { what: shape.what, details: shape.details, before: shape.before };
+  return { ...g, shape: { ...base, recommend: { option: choice.id, reason: a.reason, by: 'oracle' }, no_recommendation: '' } };
+}
+
 function confirmRunChoice(card, b, answer) {
   const oracle = card._oracleRecommendation;
   const clicked = b.getAttribute('aria-label') || b.textContent;
@@ -72,7 +84,7 @@ function keepGatePick(parent) {
 
 // #767: the workflow paints the initial default. Advice may arrive later, after
 // the person has picked an option or typed. Keep the live controls in place.
-function syncRunGateAdvice(parent, shape, advice) {
+function syncRunGateAdvice(parent, shape, advice, gate = null) {
   const card = parent.closest('.run-gate');
   const choice = advice && shape.options.find((o) => o.key === advice.option || o.id === advice.option);
   const recommendation = choice ? { ...choice, reason: advice.reason } : null;
@@ -107,7 +119,22 @@ function syncRunGateAdvice(parent, shape, advice) {
     radio.checked = true;
     gatePickOption(parent, radio);
   }
+  if (gate) repaintGateRecommendation(parent, gate, recommendation ? advice : null);
   return selected;
+}
+
+// #767: the card's top recommendation says the one recommendation (the Oracle's when it advised, runGateAdvised), and
+// no option but the recommended one keeps the workflow's Recommended badge and its "Why" (the Oracle's option wears
+// the Oracle's badge): never two recommendations that disagree
+function repaintGateRecommendation(parent, gate, advice) {
+  const html = gateRecommendationHtml(runGateAdvised(gate, advice));
+  const top = parent.querySelector('[data-testid="gate-recommendation"]');
+  if (top && html) top.outerHTML = html;
+  else if (top) top.remove();
+  else if (html) parent.querySelector('[data-testid="gate-what"]')?.insertAdjacentHTML('afterend', html);
+  for (const mark of parent.querySelectorAll('.gate-recommended-badge, .gate-option-why')) {
+    if (advice || !mark.closest('.gate-option')?.classList.contains('recommended')) mark.remove();
+  }
 }
 
 // Suggest a draft only for the recommended text option. Keep user edits when
@@ -476,7 +503,7 @@ function renderRunOracle() {
     const badge = document.createElement('span');
     badge.className = 'run-oracle-mark';
     badge.innerHTML = window.Robots.svg('oracle', 'idle', { visor: true }) + esc(t('gate_panel.recommended_badge'));
-    const recommended = gate && syncRunGateAdvice(parent, shape, hasAdvice ? advice : null);
+    const recommended = gate && syncRunGateAdvice(parent, shape, hasAdvice ? advice : null, gate);
     if (hasAdvice && recommended) {
       recommended.querySelector('.gate-choice-label')?.after(badge);
       added.push(badge);

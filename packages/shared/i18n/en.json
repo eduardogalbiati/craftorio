@@ -4519,6 +4519,7 @@
   "gate_panel.real_workspace": "real workspace",
   "gate_panel.recommended": "Recommended:",
   "gate_panel.recommended_badge": "Recommended",
+  "gate_panel.recommended_by_oracle": "Recommended by the Oracle:",
   "gate_panel.recommended_by_supervisor": "Recommended by the supervisor:",
   "gate_panel.reject": "Reject",
   "gate_panel.review_the_branch_s_changes_since": "Review the branch's changes since {base} file by file, split or unified (git diff {base2}...HEAD in the worktree)",

@@ -79,6 +79,8 @@ const RunKitEntry = {
   gatePickOption,
   /** The answer button of the selected option; null when none is selected. */
   gatePickedButton,
+  /** The recommendation block of a gate's card: the option and who recommends it, the Oracle included (#767). */
+  gateRecommendationHtml,
   /** A gate's report and the rest of its message (#290). */
   gateReportParts,
   /** A gate's shape: what its card shows. */
