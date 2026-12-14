@@ -175,6 +175,58 @@ test('#839 mock workflow files staged issues with traceable coverage, assumption
   assert.equal(service.roadmap().stages.length, 2);
 });
 
+test('#841 a signed plan feeds the second stage the files delivered by its prerequisite', async t => {
+  const service = setup(t);
+  const { folder, ws } = service;
+  service.start();
+  assert.equal((await afterFiling(service)).state, 'done');
+  await service.call('docs:place-issues');
+  const [epic, contract, , screen] = service.local().sort((a, b) => a.number - b.number);
+  const roadmap = service.roadmap();
+  const item = roadmap.stages[1].items[0];
+  const first = roadmap.stages[0].items.find(i => i.number === contract.number);
+  first.runId = 'delivered';
+  fs.writeFileSync(path.join(folder, 'src', 'actual-api.js'), 'exports.monthly = () => [];\n');
+  gitOut(folder, ['add', 'src/actual-api.js']);
+  gitOut(folder, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Deliver monthly API']);
+  const sha = gitOut(folder, ['rev-parse', 'HEAD']);
+  const { createRefresh } = require('../../service/issue-refresh');
+  let calls = 0;
+  const done = new EventEmitter();
+  const hold = createRefresh({ ws }, {
+    baseCommit: async () => sha,
+    runOf: () => ({ merged: true, mergedCommit: sha, pr: { number: 101 } }),
+    redispatch: () => done.emit('refresh'),
+    simulateLocal: async ({ dependencies }) => {
+      calls++;
+      assert.equal(dependencies[0].number, contract.number);
+      assert.deepEqual(dependencies[0].files, ['src/actual-api.js']);
+      return { technical: '## Technical part\nUse monthly().\n\n## Expected files\n\n- `src/actual-api.js`\n\n## Tasks\n\n- [ ] Test monthly reports.' };
+    },
+  });
+  const input = { project: { folder, runDefaults: { base_branch: 'main' } }, projectId: PROJECT, item, roadmap, mock: true };
+  const finished = require('node:events').once(done, 'refresh', { signal: AbortSignal.timeout(10000) });
+  assert.equal(await hold({ ...input, open: [screen] }), true);
+  await finished;
+  const updated = service.roadmap().stages[1].items[0];
+  assert.equal(updated.issueRefresh, undefined);
+  const next = service.local().find(i => i.number === screen.number);
+  assert.equal(updated.issues[0].body, next.body);
+  assert.match(next.body, /src\/actual-api\.js/);
+  assert.match(next.body, /Open the latest complete month/);
+  const { parseIssueLinks } = require('@craftorio/shared/issue-links');
+  assert.deepEqual(parseIssueLinks(next.body).dependsOn, [contract.number]);
+  assert.equal(next.parent, epic.number);
+  assert.ok(next.body.includes(sha));
+  assert.doesNotMatch(next.body, /Technical part provisional/);
+  assert.equal(await hold({ ...input, item: updated, open: [next] }), false);
+  const { runInputs } = require('../../domains/backlog/backlog');
+  const { task } = runInputs(updated, { inputs: { task: { type: 'string' } } }, folder);
+  assert.ok(task.includes(next.body));
+  assert.doesNotMatch(task, /Technical part provisional|guessed-adapter/);
+  assert.equal(calls, 1);
+});
+
 test('#839 an interrupted filing retries the stable key from the saved draft without another workflow', async (t) => {
   const service = setup(t);
   const create = issueFiling.create;

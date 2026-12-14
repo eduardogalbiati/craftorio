@@ -110,10 +110,12 @@ function put(dir, projectId, itemId, refresh) {
 }
 
 // Dispatch stays free for other projects. Re-read the issue on the next pass before starting.
-function createRefresh(ctx,{baseCommit,runOf,redispatch}) {
+function createRefresh(ctx,{baseCommit,runOf,redispatch,simulateLocal = null}) {
   const pending = new Set();
   async function hold({project,projectId,platform,item,open,roadmap,mock,warnings}) {
-    if (mock || simulationOnly() || !project.folder) return false;
+    if (!project.folder) return false;
+    if ((mock || simulationOnly()) && !simulateLocal) return false;
+    if (simulateLocal && (!mock || project.repo || !open.every(i => i.local))) return false;
     const dir = ctx.ws.backlog;
     const token = JSON.stringify([dir,projectId,item.id]);
     if (pending.has(token)) return true;
@@ -147,9 +149,11 @@ function createRefresh(ctx,{baseCommit,runOf,redispatch}) {
 
   async function run(job) {
     const {projectId,dir,item,key,project,issue} = job;
-    const opts = ctx.productOwnerAgentOptions(projectId,false);
-    opts.agent = require('../domains/po/product-owner').ISSUE_AGENT;
-    const answer = await refreshIssue({...job,ask:input => propose(opts,input)});
+    const ask = simulateLocal || (input => {
+      const opts = ctx.productOwnerAgentOptions(projectId,false);
+      return propose({...opts,agent:require('../domains/po/product-owner').ISSUE_AGENT},input);
+    });
+    const answer = await refreshIssue({...job,ask});
     const current = maps.findItem(maps.readRoadmap(dir,projectId),item.id);
     if (!current || current.runId || current.issueRefresh?.key !== key || ctx.ws.backlog !== dir) return;
     if (answer.state !== 'updated') {
