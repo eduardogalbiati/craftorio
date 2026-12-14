@@ -16,7 +16,13 @@ created.
 
 - Start from the accepted intent of the item; every requirement serves its outcome.
 - Read the code and the docs the design touches; name modules and contracts, not line numbers.
-- **Never invent facts**: what you do not know is an assumption or an open question.
+- Read the tests for behavior the intent protects and behavior the design changes. Check fixed
+  lists, counts and other assertions that may encode a protected contract. If a requirement and
+  an existing contract conflict, identify both and present the smallest exception for sign-off.
+  Carry the current restriction forward until the owner explicitly decides the exception.
+- Verify example values, inputs and boundary cases against the code or fixtures. Check that the
+  design's contract has the inputs each acceptance criterion needs and that invalid inputs are
+  handled before comparisons. Label illustrative values and state assumptions explicitly.
 - You run unattended: every open decision gets a `**Recommended:**` line with your answer.
 - A document with a translation: keep the headings and the **R1.** / **D1.** labels in the same
   order in the source and in the translation (the editor aligns them).

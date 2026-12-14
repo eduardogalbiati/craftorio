@@ -158,12 +158,13 @@ function prTextFailuresSave(run, list) {
 /** @param {any} run @param {string} url @param {(level: string, message: string) => void} log */
 async function runPrEvidence(run, url, log) {
   if (!run.machine?.publishPrEvidence || !run.runDir) return null;
-  const given = run.ctx?.steps?.evidence?.output?.evidence;
-  const evidence = Array.isArray(given) ? given : [];
+  const result = run.ctx?.steps?.evidence?.output;
+  const evidence = Array.isArray(result?.evidence) ? result.evidence : [];
+  const note = typeof result?.note === 'string' ? result.note : '';
   // the project's on | text | off (run/setup.js resolveRunSettings), null: by the repository's visibility
   const setting = run.runSettings?.pr_evidence ?? null;
   const file = path.join(run.runDir, 'pr', 'evidence.json');
-  const key = evidenceFingerprint({ runDir: run.runDir, evidence, setting, prUrl: url });
+  const key = evidenceFingerprint({ runDir: run.runDir, evidence, note, setting, prUrl: url });
   let last = null;
   try { last = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { last = null; }
   if (last?.key === key) return null;
@@ -177,6 +178,7 @@ async function runPrEvidence(run, url, log) {
       setting,
       language: Language.issuesLanguage({ language: run.languageSetting?.() || null }),
       evidence,
+      ...(note ? { note } : {}),
     });
   } catch (e) {
     r = { section: '', published: [], warnings: [`could not publish: ${String(e?.message || e).split('\n')[0]}`] };
@@ -208,12 +210,15 @@ function runPrBody(run, output, issues, refs) {
   if (!parts || typeof parts !== 'object' || !String(parts.summary || '').trim()) return null;
   const footer = run.ctx?.pr_footer || { enabled: true };
   const on = footer.enabled !== false;
+  const ci = run.ctx?.inputs?.ci ?? run.inputs?.ci;
+  const ciOnPrs = ci !== 'none' && ci !== 'release' && output.ci_status !== 'untested';
   let costUsd = null;
   try { costUsd = on && footer.cost === true ? run.runCostUsd() : null; } catch { costUsd = null; }
   return buildPrBody({
     parts,
     issues,
     refs,
+    ciOnPrs,
     language: Language.issuesLanguage({ language: run.languageSetting?.() || null }),
     template: prTemplate(run.worktree?.dir || run.ctx?.worktree_dir),
     runId: on ? run.runId : '',

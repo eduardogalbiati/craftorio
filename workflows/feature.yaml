@@ -3036,7 +3036,9 @@ steps:
       implementation-evidence skill: pick the kind per issue (UI screenshots original/modified into
       `{{ evidence_dir }}` as `<issue>-<screen>-<state>.original.png` / `.modified.png`, HTTP
       request and response, CLI output, log lines of a simulated run), local and simulated only,
-      and stay read-only on the working tree. Nothing observable, or no way to capture it: say why in `note`.
+      and stay read-only on the working tree. In `note`, list each requested screen or interaction state
+      still missing a capture, why it is missing, and what a reviewer can check by hand. Use the repository
+      language. Do not label uncaptured states as verified, even when separate unit tests passed.
       You collect evidence only: the UI was already reviewed in code_review (#151), so do not judge
       the screenshots against UI rules.
     output_schema:

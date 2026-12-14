@@ -36,10 +36,14 @@
 // A version's pull request merged with a squash counts as landed (landedAt: one commit on what production had, with
 // exactly the tested commit's files).
 
+const { runsOnPullRequests } = require('../../engine/ci-triggers');
 const { git, identityArgs, tryGit } = require('../../engine/git-exec');
 const { runText } = require('../../engine/probes');
 const { issueList } = require('../../engine/closing-trailer');
 const { classifyPushRefusal } = require('../../engine/push-refusal');
+const { redactBaseline } = require('../../engine/redact-baseline');
+const { filledTemplate, prTemplate } = require('../../engine/run/pr-footer');
+const { prHeadings } = require('../../engine/run/pr-template-default');
 const { fastForwardBase } = require('../../engine/worktree');
 const {
   findPlatform,
@@ -54,7 +58,12 @@ const {
   pushBase,
 } = require('../local/local-push');
 const { execCli } = require('../backlog/backlog');
-const { pushTag, tagName, tagsAt } = require('./releases');
+const {
+  pushTag,
+  releaseSemver,
+  tagName,
+  tagsAt,
+} = require('./releases');
 
 const PUSH_TIMEOUT_MS = 120e3;
 
@@ -119,17 +128,63 @@ async function remoteMoved({ repo, base, tested, fetch = true }) {
 }
 
 /**
- * #613: the description of a version's pull request, in `language`: the changes and the issues since production and
- * the suites' counts ({ unit: { passed, failed }, e2e }: releases.js testResults).
- * @param {{ commits: { sha: string, subject: string }[], issues: number[], tests?: any, language?: string }} o
+ * #846 The user-facing summary is the released version's section of the changelog at the tested commit.
+ * A project without that section can still open its version PR.
+ * @param {string} repo @param {string} commit @param {string} tag @param {string} language
  */
-function releaseBody({ commits, issues, tests = null, language = 'en' }) {
+async function releaseNotesExcerpt(repo, commit, tag, language) {
+  const version = releaseSemver(tag);
+  if (!version || !/^[0-9a-f]{40,64}$/i.test(commit)) return '';
+  const files = language === 'pt-BR' ? ['CHANGELOG.pt-BR.md', 'CHANGELOG.md'] : ['CHANGELOG.md'];
+  for (const file of files) {
+    const text = await tryGit(['show', commit + ':' + file], repo, { timeout: 5000 });
+    const lines = String(text || '').split(/\r?\n/);
+    const heading = lines.findIndex((line) => line.match(/^##[ \t]+\[?v?([^ \]\t]+)/i)?.[1] === version);
+    if (heading === -1) continue;
+    const end = lines.findIndex((line, i) => i > heading && /^##[ \t]/.test(line));
+    const notes = lines.slice(heading + 1, end === -1 ? undefined : end)
+      .filter((line) => line.trim() && !/^###/.test(line)).slice(0, 5).join('\n');
+    if (notes) return redactBaseline(notes);
+  }
+  return '';
+}
+
+// Only point to checks if the CI files we can read agree with the tested revision.
+/** @param {string} repo @param {string} commit @param {string} branch @param {string} base */
+async function releasePrHasChecks(repo, commit, branch, base) {
+  if (!repo || !branch || !/^[0-9a-f]{40,64}$/i.test(commit) || !runsOnPullRequests(repo, { branch, base })) return false;
+  const paths = ['.github/workflows', '.gitlab-ci.yml'];
+  const [changed, untracked] = await Promise.all([
+    tryGit(['diff', '--quiet', commit, '--', ...paths], repo, { timeout: 5000 }),
+    tryGit(['ls-files', '--others', '--', ...paths], repo, { timeout: 5000 }),
+  ]);
+  return changed === '' && untracked === '';
+}
+
+/**
+ * #613 #846 The description of a version's PR: its user-facing notes, changes, issues and recorded tests.
+ * @param {{ repo: string, commit: string, tag: string, commits: { sha: string, subject: string }[],
+ *   branch?: string, base?: string, issues: number[], tests?: any, language?: string }} o
+ */
+async function releaseBody({ repo, commit, tag, commits, issues, branch = '', base = '', tests = null, language = 'en' }) {
+  const h = prHeadings(language);
   const t = (key) => I18n.t(key, null, language);
-  const lines = [`## ${t('engine.release_pr_body_changes')}`, ...commits.map((c) => `- ${c.subject} (${c.sha.slice(0, 8)})`)];
-  if (issues.length) lines.push('', `## ${t('engine.release_pr_body_issues')}`, ...issues.map((n) => `- #${n}`));
+  const summary = await releaseNotesExcerpt(repo, commit, tag, language) || h.noNotes;
+  const changes = commits.map((c) => c.subject + ' (' + c.sha.slice(0, 8) + ')');
+  const closing = issues.map((n) => '- #' + n);
   const suites = Object.entries(tests || {}).filter(([, r]) => r && (r.passed != null || r.failed != null));
-  if (suites.length) lines.push('', `## ${t('engine.release_pr_body_tests')}`, ...suites.map(([k, r]) => `- ${I18n.t('engine.release_pr_body_suite', { suite: k, passed: r.passed ?? 0, failed: r.failed ?? 0 }, language)}`));
-  return lines.join('\n');
+  const results = suites.map(([suite, r]) => '- ' + I18n.t('engine.release_pr_body_suite',
+    { suite, passed: r.passed ?? 0, failed: r.failed ?? 0 }, language)).join('\n') || h.noTests;
+  const checks = await releasePrHasChecks(repo, commit, branch, base);
+  const template = prTemplate(repo);
+  if (template) return filledTemplate(template, { summary, changes, tests: checks ? results + '\n\n' + h.checks : results, care: [], closing }, h);
+
+  const blocks = [h.summary + '\n\n' + summary];
+  if (changes.length) blocks.push('## ' + t('engine.release_pr_body_changes') + '\n\n' + changes.map((line) => '- ' + line).join('\n'));
+  if (closing.length) blocks.push('## ' + t('engine.release_pr_body_issues') + '\n\n' + closing.join('\n'));
+  blocks.push('## ' + t('engine.release_pr_body_tests') + '\n\n' + results);
+  if (checks) blocks.push(h.ci + '\n\n' + h.checks);
+  return blocks.join('\n\n');
 }
 
 /**
@@ -349,7 +404,7 @@ async function shipVersion({ repo, base, production, tag, expect = null, landing
   if (!pushed.pushed && pushed.commands?.length) throw new Error(`${pushed.reason} Nothing was tagged.`);
   const method = landingMethod({ byPullRequest: landing === 'pull_request' });
   const goes = await whatGoesUp({ repo, work: base, production, commit: local, fetch: false }).catch(() => null);
-  const body = goes ? releaseBody({ commits: goes.commits, issues: goes.issues, tests, language }) : '';
+  const body = goes ? await releaseBody({ repo, commit: local, tag: name, branch: base, base: production, commits: goes.commits, issues: goes.issues, tests, language }) : '';
   const out = await shipToProduction({ repo, work: base, production, tag, expect: local, method, openPullRequest, body });
   if (out.pullRequest) {
     const url = out.pullRequest.url || '';
@@ -390,7 +445,7 @@ async function shipRemoteVersion({ repo, base, production, tag, expect = null, l
   // branch of its own
   const prHead = workAt !== commit && byPullRequest ? `release/${name}` : base;
   if (prHead !== base && !landed) await pushRef(repo, commit, prHead, `origin/${prHead} exists at another commit: delete it, then ship again. ${production} and the tag were not touched.`);
-  const body = releaseBody({ commits: goes.commits, issues: goes.issues, tests, language });
+  const body = await releaseBody({ repo, commit, tag: name, branch: prHead, base: production, commits: goes.commits, issues: goes.issues, tests, language });
   const out = await shipToProduction({ repo, work: base, production, tag, expect: commit, method: landingMethod({ byPullRequest }), openPullRequest, body, head: prHead, workAhead: true });
   // the person's local <base>: a fast-forward only when it has nothing of its own; none: none is created
   const local = await fastForwardBase({ repo, base, target: commit }).catch(() => ({ moved: false }));
@@ -462,7 +517,7 @@ async function shipRemoteByRequest({ repo, base, name, head, commit, openPullReq
   const branch = `release/${name}`;
   await pushRef(repo, commit, branch, `origin/${branch} exists at another commit: delete it, then ship again. ${base} and the tag were not touched.`);
   if (!openPullRequest) throw new Error(`No way to open a pull request from ${branch} to ${base}.`);
-  const body = releaseBody({ commits, issues, tests, language });
+  const body = await releaseBody({ repo, commit, tag: name, branch, base, commits, issues, tests, language });
   const pr = await openPullRequest({ repo, head: branch, base, title: `Release ${name}`, body });
   return { tag: name, base, commit, pushed: true, localMoved: false, commits, issues, waiting: 'pull_request', url: String(pr?.url || ''), landed: false, tagged: false, resumed: false };
 }

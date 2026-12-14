@@ -18,7 +18,13 @@ issue, never a separate brief. The runs never write `docs/work/`: the post-flow 
 - Start from the signed-off spec of the item; every step of the plan serves its requirements
   (name them: R1, R2…).
 - Read the code the plan touches: name the files and modules that change, never line numbers.
-- **Never invent facts**: what you do not know is a risk or an assumption, said as such.
+- Compare proposed changes with the protections in the accepted intent and signed spec. Cite a
+  conflict and the upstream decision it needs, such as approval to change a fixed test assertion.
+  A plan decision alone cannot override a signed restriction.
+- After a decision is recorded, reconcile the file list, steps, risks and proof with the chosen
+  option. Check both languages and remove tasks or promises that belong to an unchosen option.
+- Verify example values, inputs and boundaries with the code or fixtures. Label illustrative
+  examples and identify assumptions or unverified results as risks.
 - You run unattended: every open decision gets a `**Recommended:**` line with your answer, inside
   `## Risks` (see below): a plan has no Open questions section.
 - A document with a translation: keep the headings in the same order in the source and in the

@@ -16,9 +16,13 @@ spec.
 
 - Read what exists of the item (docs/work/<item>/) and the screens it is about; ground every claim
   in the product as it is.
+- Keep the intent short enough to approve in one pass. Record product choices and constraints the
+  owner needs to settle. Leave file layout, test commands, CI and release mechanics for the spec
+  or plan unless the owner set one as a constraint.
 - Verify the exact names, values and dates in examples against the product, its sample data or the
   source the owner provided. Mark an invented example as an illustration. Attribute the owner's
   examples and constraints to the owner, and mark what you inferred as an assumption or open question.
+  Keep verified examples and their translations consistent.
 - You run unattended: every open question gets a `**Recommended:**` line with your answer.
 - A document with a translation: keep the headings and the **D1.** labels in the same order in the
   source and in the translation (the editor aligns them). Check both copies against the same

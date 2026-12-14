@@ -168,7 +168,8 @@ inputs:
   writer_model:
     label: "Writer model"
     type: string
-    default: claude-opus-5-5
+    default: ""
+    description: Leave empty to use the default for the selected CLI and document stage.
   # #580: a provider the person connected by default (Claude; on Codex the bundled workflow moves it, orchestrator-models.js)
   reviewer_provider:
     label: "Reviewer CLI"
@@ -180,7 +181,8 @@ inputs:
   reviewer_model:
     label: "Reviewer model"
     type: string
-    default: claude-haiku-5-5
+    default: ""
+    description: Leave empty to use the default for the selected CLI and document stage.
   # #651: where an accepted plan's steps are filed as issues
   git_platform:
     type: string
@@ -258,7 +260,11 @@ agents:
 
   writer:
     provider: "{{ inputs.writer_provider }}"
-    model: "{{ inputs.writer_model }}"
+    model: >-
+      {% if inputs.writer_model %}{{ inputs.writer_model }}
+      {% elif inputs.writer_provider == 'grok' %}grok-4.7
+      {% elif inputs.document == 'intent' %}claude-opus-5-5
+      {% else %}claude-fable-5-2{% endif %}
     session: persistent   # every request builds on the previous ones
     fresh_after_idle: 55m
     skills: ["{% if inputs.document == 'spec' %}spec-writing{% elif inputs.document == 'plan' %}plan-writing{% else %}intent-writing{% endif %}"]
@@ -285,7 +291,7 @@ agents:
   writer_2:
     enabled: "{{ inputs.writers | int >= 2 }}"
     provider: claude
-    model: claude-sonnet-5-5
+    model: "{{ 'claude-sonnet-5-5' if inputs.document == 'intent' else 'claude-fable-5-2' }}"
     session: ephemeral
     skills: ["{% if inputs.document == 'spec' %}spec-writing{% elif inputs.document == 'plan' %}plan-writing{% else %}intent-writing{% endif %}"]
     capabilities: *read_only
@@ -323,7 +329,7 @@ agents:
   writer_5:
     enabled: "{{ inputs.writers | int >= 5 }}"
     provider: claude
-    model: claude-opus-5-5
+    model: "{{ 'claude-opus-5-5' if inputs.document == 'intent' else 'claude-fable-5-2' }}"
     session: ephemeral
     skills: ["{% if inputs.document == 'spec' %}spec-writing{% elif inputs.document == 'plan' %}plan-writing{% else %}intent-writing{% endif %}"]
     capabilities: *read_only
@@ -333,7 +339,12 @@ agents:
 
   reviewer:
     provider: "{{ inputs.reviewer_provider }}"
-    model: "{{ inputs.reviewer_model }}"
+    model: >-
+      {% if inputs.reviewer_model %}{{ inputs.reviewer_model }}
+      {% elif inputs.reviewer_provider == 'codex' %}gpt-6-luna
+      {% elif inputs.reviewer_provider == 'grok' %}grok-4.7
+      {% elif inputs.document == 'intent' %}claude-haiku-5-5
+      {% else %}claude-fable-5-2{% endif %}
     session: persistent   # checks whether its previous notes were addressed
     skills: ["{% if inputs.document == 'spec' %}spec-writing{% elif inputs.document == 'plan' %}plan-writing{% else %}intent-writing{% endif %}", gate-text]
     capabilities: *read_only
