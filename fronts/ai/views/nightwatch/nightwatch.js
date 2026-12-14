@@ -463,7 +463,7 @@
         await load();
       };
     });
-    $('#nw-body').querySelectorAll('[data-testid="nw-regression-run"]').forEach((b) => { b.onclick = () => window.showRun(b.dataset.run); });
+    document.querySelectorAll('#nw-body [data-testid="nw-regression-run"]').forEach((b) => { b.onclick = () => window.showRun(b.dataset.run); });
     document.querySelectorAll('[data-nw-night]').forEach((row) => {
       const pick = () => { nw.night = Number(row.dataset.nwNight); render(); };
       row.onclick = pick;

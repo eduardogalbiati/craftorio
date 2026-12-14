@@ -50,7 +50,7 @@ function sandboxFor({ box, morning, report, opened = [] }) {
     setInterval: () => 0, console,
     showRun: (id) => opened.push(id),
     $: (sel) => (sel === '#nw-body' ? box : sel.startsWith('#') ? box.ids[sel.slice(1)] || element() : null),
-    document: { querySelectorAll: () => [] },
+    document: { querySelectorAll: (selector) => selector.startsWith('#nw-body ') ? box.querySelectorAll(selector) : [] },
     api: {
       nightWatchMorning: async () => morning,
       nightWatchState: async () => ({ oracle: true, watch: { on: false, active: false }, permissions: { catalog: night.PERMISSIONS, never: night.NEVER_ALLOWED, allowed: [], updatedAt: null, defaults: true }, runs: { active: 0, waiting: 0 }, loopCap: night.LOOP_CAP, simulation: false }),
