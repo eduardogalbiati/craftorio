@@ -207,6 +207,8 @@
     try {
       const run = (await api.listActiveRuns?.() || []).find((r) => r.runId === o.runId);
       if (docs.open !== o) return;
+      o.paused = !run && DocsPrimary.isPausedRun(o, docs.items); // #859 its run paused: kept, Resume offered
+      if (o.paused) return;
       if (!run) { await recallIssuesFailed(o); DocsPrimary.forgetRun(o, docs.items); await refresh(); return; }
       const g = (run.gates || [])[0];
       if (g && !interview.event(o, { ...g, type: 'approval.requested' })) o.gate = g.edit || g.step_id !== 'edit' ? g : { ...g, edit: { agent: 'writer' } }; // #333 the interview's gate is its own
@@ -636,7 +638,7 @@
   const applyRecommended = (o) => { decisions.acceptRecommended(o); return notes.applyAll(); };
   // #568 Try again after a run that ended failed while filing the plan's issues: filed again without a run (fileIssues)
   const retryIssues = (o) => { o.issuesFailed = null; return fileIssues(o); };
-  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), retryIssues: () => retryIssues(o), write: (doc) => startDoc(o.item, doc, o.title),
+  const primaryHandlers = (o) => ({ answer: answerGate, issues: () => fileIssues(o), retryIssues: () => retryIssues(o), resume: () => window.showRun(o.runId), write: (doc) => startDoc(o.item, doc, o.title),
     applyRecommended: () => applyRecommended(o), skipReview: () => { o.skipReview = true; renderHead(); renderGate(); }, accept: () => DocsPrimary.acceptWithoutRun(o, docs.projectId, { accepted: notes.onAccepted(o), refresh, reload, render: renderGate, error: editorError, next: next(o) }) });
 
   // #671 ⋯ › Pause this document: the run stops after a confirmation (nothing is approved); #566 one word: pause

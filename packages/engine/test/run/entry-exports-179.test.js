@@ -54,6 +54,7 @@ test('#179 domains/run exports the same names', () => {
   const run = require('../../domains/run');
   assert.deepEqual(Object.keys(run).sort(), [
     'artifactIndex',
+    'listRuns',
     'ownerAlive',
     'prOfOutput',
     'readOwner',

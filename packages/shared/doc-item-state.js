@@ -6,15 +6,15 @@
 //   state: interview | intent-writing | spec-writing | plan-writing | draft-ready | in-review | draft-reviewed (#366: the edit gate
 //   after the review, gate.signoff; draft-ready / sent-back there are a run started before #366) | awaiting-accept | sent-back |
 //   spec-signoff | intent-accepted | spec-signed-off | plan-ready | plan-accepted | plan-on-roadmap | building | run-gate | pr-waiting |
-//   failed | on-main | shipped | stopped | built (in test) | done; null when the data cannot tell (never guessed: a build or a run
+//   failed | on-main | shipped | stopped | paused (#859) | built (in test) | done; null when the data cannot tell (never guessed: a build or a run
 //   whose status is not given, an item on the Roadmap with no build yet);
 //   stages: { intent, spec, plan, build, shipped }, each { status: done | running | waiting | failed | skipped |
 //   pending, key?: the sub-line's word (docs.sub_<key>), sub?: its data (an issue count, `2/4` steps, `#12`, a version) };
-//   waitsForOwner: the next step is the owner's (filter `you`); filter: you | running | done | stopped | null;
+//   waitsForOwner: the next step is the owner's (filter `you`); filter: you | running | done | stopped | paused | null;
 //   actions: the state's action ids, the primary first (the renderer names them, docs.action_<id>); #369 a card whose
 //   next step is a document's (a draft at its edit gate, a signed-off spec, an accepted plan) only opens it.
 // - gateStop(stepId) → interview | review | sign | issues | gate: where a write-doc run stopped, by its gate (#741).
-// - filterCounts(items) → { all, you, running, done, stopped } (an item of unknown state counts in `all` only).
+// - filterCounts(items) → { all, you, running, done, stopped, paused } (an item of unknown state counts in `all` only).
 // - isAcceptedStatus(doc, status), epicClosed(item), isDone(item): the one rule of "past its gate" and "done" (#12,
 //   #263), read by the cards' Done badge and order and the editor's primary action (docs-list.js, docs-primary.js).
 // Merged into DocModel (doc-model.js), which hands itself in with withModel(DocModel); ACCEPTED and issueRef are read
@@ -24,7 +24,7 @@
 
   const STAGES = ['intent', 'spec', 'plan', 'build', 'shipped'];
   const DOCS = ['intent', 'spec', 'plan'];
-  const FILTERS = ['you', 'running', 'done', 'stopped'];
+  const FILTERS = ['you', 'running', 'done', 'stopped', 'paused'];
   let bound = null; // DocModel, handed in by withModel
   const model = () => bound || root.DocModel;
 
@@ -86,6 +86,8 @@
     if (!it.runId || at < 0 || !it.runStatus) return undefined;
     const doc = it.runDoc;
     if (it.runStatus === 'stopped') return result('stopped', track(it, at, stage('waiting', 'stopped')), 'stopped', ['resume', 'archive']);
+    // #859 paused by the owner (#368): its own state and filter, Resume first (the run screen continues it)
+    if (it.runStatus === 'paused') return result('paused', track(it, at, stage('waiting', 'paused')), 'paused', ['resume']);
     if (it.runStatus === 'running') {
       if (['review', 'automatic_review', 'automatic_apply'].includes(it.runStep)) return result('in-review', track(it, at, stage('running', 'in_review')), 'running', ['view-progress']);
       return result(`${doc}-writing`, track(it, at, stage('running', 'writing')), 'running', ['view-progress']);
@@ -153,7 +155,7 @@
 
   function filterCounts(items) {
     const list = Array.isArray(items) ? items : [];
-    const counts = { all: list.length, you: 0, running: 0, done: 0, stopped: 0 };
+    const counts = { all: list.length, you: 0, running: 0, done: 0, stopped: 0, paused: 0 };
     for (const it of list) {
       const f = itemState(it).filter;
       if (FILTERS.includes(f)) counts[f] += 1;

@@ -131,6 +131,8 @@
 
   // the main button with no gate open: a run writes it, the document's own approve, or the next stage
   function noGateAction(o, it, busy, wait) {
+    // #859 its run paused (o.paused, docs.js restoreGate): Resume opens the run, whose screen continues it
+    if (o.paused && o.runId) return { action: 'resume', label: t('docs.action_resume'), disabled: false };
     // a run writes this document (opened here without it too): none, the status line says the moment
     if (o.starting || o.runId || DocsList.runOf(it, o.doc)) return window.DocsPrimary.MANUAL_REVIEW && o.runId && window.DocsRun?.reviewFailed(o.events) ? failedAction(o, busy, wait) : none();
     if (!isAccepted(o)) return applyAction(o, busy, wait, false) || approveAction(o, { action: 'accept_without_run', disabled: busy, why: wait });
@@ -161,7 +163,7 @@
   }
 
   // a click on a gate answer (data-docs-gate) or on a bar's button (data-docs-primary): the handler docs.js gives
-  // { answer(choice), accept(), write(doc), issues(), applyRecommended(), skipReview() }
+  // { answer(choice), accept(), write(doc), issues(), applyRecommended(), skipReview(), resume() }
   function click(el, on) {
     if (el.dataset.docsGate) return on.answer(el.dataset.docsGate);
     const action = el.dataset.docsPrimary || '';
@@ -170,6 +172,7 @@
     if (action === 'accept_without_run') return on.accept();
     if (action === 'issues') return on.issues();
     if (action === 'retry_issues') return on.retryIssues(); // #568
+    if (action === 'resume') return on.resume?.(); // #859
     const [verb, doc] = action.split('_');
     if (verb === 'write') return on.write(doc);
     return undefined;
@@ -202,6 +205,9 @@
 
   // the open document's run ended: neither it nor its list item carries the run (DocsList.runOf), so the
   // primary action is not left on "the writer is working"; the caller reads the list again
+  // #859 the run the open document names paused (docs:list's runStatus): kept on the document, never forgotten
+  const isPausedRun = (o, items) => !!o?.runId && (items || []).some((i) => i.item === o.item && i.runId === o.runId && i.runStatus === 'paused');
+
   function forgetRun(o, items) {
     const it = items.find((i) => i.item === o.item && i.runId === o.runId);
     if (it) { it.runId = null; it.runDoc = null; }
@@ -258,6 +264,7 @@
     atLastStage,
     click,
     forgetRun,
+    isPausedRun,
     hasIssues,
     isAccepted,
     isBusy,

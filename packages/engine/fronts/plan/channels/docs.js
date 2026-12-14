@@ -36,6 +36,8 @@
 // release; #331 an accepted plan's issues filed at its sign-off when its epic gave none (domains/plan-signoff.js
 // withSignoffIssues). Limits (left out, never guessed): a build run, a merged PR waiting for a release, a stopped write-doc run,
 // the spec's mockups.
+// #859 a paused write-doc run (#368) is no longer live but keeps its worktree: docs:list lists its item (the newest run of
+// the item, runStatus `paused`) and the editor's reads and writes go to that worktree; docs:accept waits for its Resume.
 // #366 at the end of the `review` step the reviewer's output and the commits it read (<runDir>/docs-review.json):
 // docs:changes returns it as `review` ({ visit, output, reviewed }), the verdict of a document opened later.
 
@@ -47,6 +49,7 @@ const docs = require('../domains/docs');
 const planIssueJob = require('../domains/plan-issue-job');
 const joiner = require('../domains/docs-join'); // #652 Join both
 const runFiles = require('../domains/run-files');
+const runs = require('@craftorio/engine/domains/run'); // #859 the paused write-doc runs
 const signoff = require('../domains/plan-signoff');
 const DocModel = require('@craftorio/shared/doc-model');
 const Language = require('@craftorio/shared/language');
@@ -104,15 +107,27 @@ module.exports = (ctx) => {
   const runDir = (runId) => runFiles.runDir(ctx, runId);
   const liveRun = (runId) => (runId && ctx.active?.get?.(runId)) || null;
   const isDocRun = (r) => DocModel.isWriteDocRun(r) && !r.inputs?.refine_plan; // #741: the engine's one rule (runs.js isDocumentRun)
+  // #859 a paused write-doc run (#368), ended and no longer live: { runId, paused, inputs, worktree } from its summary.json,
+  // its worktree (kept for Resume) when it is still there; null for any other run
+  const pausedRun = (runId) => {
+    if (!runId || liveRun(runId) || (!ctx.runFolder && !ctx.ws?.runs)) return null;
+    let s = null;
+    try { s = JSON.parse(fs.readFileSync(path.join(runDir(runId), 'summary.json'), 'utf8')); } catch { return null; }
+    if (s?.status !== 'paused' || !isDocRun({ workflow: s.workflow, inputs: s.inputs })) return null;
+    const wd = s.worktree && !s.worktree.removed ? s.worktree.work_dir : null;
+    return { runId, paused: s.paused || null, inputs: s.inputs || {}, worktree: wd && fs.existsSync(wd) ? { workDir: wd } : null };
+  };
+  // the run whose worktree holds the documents: a live one, else a paused one (#859)
+  const keptRun = (runId) => liveRun(runId) || pausedRun(runId);
   // a run's worktree, else the documents' repository folder
-  const dirOf = (projectId, runId) => liveRun(runId)?.worktree?.workDir || repo(projectId);
+  const dirOf = (projectId, runId) => keptRun(runId)?.worktree?.workDir || repo(projectId);
   // #652 the act lands in a run's worktree (published when the run ends), not in the documents' repository
-  const inWorktree = (runId) => !!liveRun(runId)?.worktree?.workDir;
+  const inWorktree = (runId) => !!keptRun(runId)?.worktree?.workDir;
   const runFolderOf = (r) => r.worktree?.workDir || r.inputs?.docs_repo || r.inputs?.project_path || null;
   // #259 the documents folder: a run's own (where it started), else the project's
   const runDocsFolder = (r) => r?.inputs?.docs_folder || DOCS_FOLDER;
   const folderOf = (projectId, runId) => {
-    const r = liveRun(runId);
+    const r = keptRun(runId);
     return r ? runDocsFolder(r) : location(projectId).folder;
   };
   // #652 the location whose documents are published (no run: a run's worktree publishes when the run ends), else null
@@ -179,6 +194,20 @@ module.exports = (ctx) => {
     .filter((r) => isDocRun(r) && r.projectId === projectId && r.inputs?.item)
     .map((r) => ({ runId: r.runId, item: r.inputs.item, doc: r.inputs.document || 'intent', title: String(r.inputs.title || '').trim(), dir: runFolderOf(r), folder: runDocsFolder(r), state: runState(r) }));
 
+  // #859 the project's paused write-doc runs, each the newest run of its item (a later run, a resume included, wins):
+  // the same rows as docRuns, runStatus `paused`, their documents read from the kept worktree
+  function pausedDocRuns(projectId) {
+    if (!ctx.ws?.runs) return [];
+    const newest = new Map(); // item → its newest write-doc run (listRuns: newest first)
+    try {
+      for (const r of runs.listRuns(ctx.ws.runs)) {
+        if (r && isDocRun(r) && r.projectId === projectId && r.inputs?.item && !newest.has(r.inputs.item)) newest.set(r.inputs.item, r);
+      }
+    } catch { return []; }
+    return [...newest.values()].filter((r) => r.status === 'paused').map((r) => pausedRun(r.runId)).filter(Boolean)
+      .map((r) => ({ runId: r.runId, item: r.inputs.item, doc: r.inputs.document || 'intent', title: String(r.inputs.title || '').trim(), dir: runFolderOf(r), folder: runDocsFolder(r), state: { runStatus: 'paused', ...(r.paused?.step ? { runStep: r.paused.step } : {}) } }));
+  }
+
   function listWithRuns(projectId) {
     const loc = location(projectId);
     if (loc.missing) return []; // #308 never the product's own docs/work
@@ -190,7 +219,7 @@ module.exports = (ctx) => {
     };
     const marked = (it) => (waiting.size || clashing.size ? { ...it, docs: (it.docs || []).map((d) => mark(it, d)) } : it);
     const items = new Map(docs.listItems(loc.repo, { folder: loc.folder }).map((it) => [it.item, marked(it)]));
-    for (const run of docRuns(projectId)) {
+    for (const run of [...pausedDocRuns(projectId), ...docRuns(projectId)]) {
       const there = run.dir ? docs.listItems(run.dir, { folder: run.folder }).find((it) => it.item === run.item) : null;
       const date = DocModel.itemDate(run.item);
       const it = there || items.get(run.item) || { item: run.item, name: DocModel.itemLabel(run.item), ...(date ? { date } : {}), stage: run.doc, docs: [] };
@@ -509,6 +538,7 @@ module.exports = (ctx) => {
         const dir = dirOf(projectId, runId);
         const target = { item, doc, folder: folderOf(projectId, runId) };
         const run = runId ? liveRun(runId) : null;
+        if (pausedRun(runId)) throw clientError('Resume the paused run before signing off the document.'); // #859 its gate is the run's
         if (needsSignoff(run) && ![...run.approvals.values()].some(({ gate }) => gate.step_id === 'edit')) {
           throw clientError('Wait for the document to be ready before signing off.');
         }

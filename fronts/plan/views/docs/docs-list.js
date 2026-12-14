@@ -11,6 +11,7 @@
 // #319 the rows became cards (cardHtml, frozen mockup documentos-proposta@2026-12-06): the title, a summary, the
 // date (an undated folder's: docs:list's `created`, its oldest document's day), a badge in words, the five-stage track (trackHtml; each written document opens from its stage's name,
 // once), a detail line and the actions of DocModel.itemState; filtersHtml (with their counts) and legendHtml.
+// #859 a paused writing run's card stays listed (All and the Paused filter), its badge idle like a stopped one.
 // Markup only, from the values docs.js passes; the clicks are docs.js's (data-docs-*). Uses app.js
 // globals (esc, t), DocsPanels.openLabel, DocModel.ACCEPTED and DocModel.issueRef, and window.Platforms
 // (parseRepoUrl, projectPlatform, findPlatform) for the issue links. Browser: window.DocsList.
@@ -97,7 +98,7 @@
   const STATUS_WORD = { done: 'docs.legend_done', running: 'docs.legend_running', waiting: 'docs.legend_waiting', failed: 'docs.legend_failed', skipped: 'docs.legend_skipped', pending: 'docs.status_pending' };
   // the legend: every stage status but pending, in STATUS_WORD's order (one list, not a copy of the roadmap's states)
   const LEGEND = Object.keys(STATUS_WORD).filter((s) => s !== 'pending');
-  const FILTERS = ['all', 'you', 'running', 'done', 'stopped'];
+  const FILTERS = ['all', 'you', 'running', 'done', 'stopped', 'paused'];
   const GATE_ACTIONS = ['accept', 'back', 'back-to-edit', 'signoff'];
   const stateKey = (state) => String(state || '').replace(/-/g, '_');
   const number = (n) => Number(n).toLocaleString(uiLocale());
@@ -105,7 +106,7 @@
   // the badge's tone and its words, with the data the engine gave (a PR and its CI, a version…)
   function badgeHtml(it, s) {
     if (!s.state) return '';
-    const tone = s.state === 'failed' ? 'fail' : s.state === 'stopped' ? 'idle' : s.filter === 'done' ? 'done' : s.waitsForOwner ? 'you' : 'run';
+    const tone = s.state === 'failed' ? 'fail' : ['stopped', 'paused'].includes(s.state) ? 'idle' : s.filter === 'done' ? 'done' : s.waitsForOwner ? 'you' : 'run';
     const part = (key, params) => ` · ${t(key, params)}`; // i18n-ignore
     let extra = '';
     if (s.state === 'spec-writing' && s.stages.intent.status === 'skipped') extra = part('docs.badge_started_at_spec');
@@ -321,7 +322,7 @@
       : sort === 'date' ? byDate : (a, b) => Number(isDone(a)) - Number(isDone(b)) || byDate(b, a));
     const ordered = sort === 'date' ? sorted.sort((a, b) => Number(b.item === pinned) - Number(a.item === pinned) || Number(isDone(a)) - Number(isDone(b))) : sorted;
     const shown = filter === 'all' ? ordered : ordered.filter((it) => window.DocModel.itemState(it).filter === filter);
-    if (!shown.length) return `<div class="empty-state" data-testid="docs-filter-empty"><b>${t('docs.filter_empty')}</b><p class="muted">${t('docs.filter_empty_help')}</p></div>`;
+    if (!shown.length) return `<div class="empty-state" data-testid="docs-filter-empty"><b>${t(filter === 'paused' ? 'docs.filter_empty_paused' : 'docs.filter_empty')}</b><p class="muted">${t('docs.filter_empty_help')}</p></div>`;
     return '<div class="docs-row-head" aria-hidden="true"><span>' + esc(t('docs.home_doc')) + '</span><span>' + esc(t('docs.home_type_head')) // i18n-ignore
       + '</span><span>' + esc(t('docs.home_state')) + '</span><span>' + esc(t('docs.home_created')) + '</span></div>' // i18n-ignore
       + shown.map((it) => cardHtml(it, project)).join('');

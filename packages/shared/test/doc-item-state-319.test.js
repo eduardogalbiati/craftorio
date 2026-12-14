@@ -20,7 +20,7 @@
 //     open-notes, signoff, back, view-mockup, roadmap, view-issues, open-run, answer, merge, view-pr,
 //     retry, view-error, create-release, view-docs, open-site, resume, archive, and (mockup's "Ver
 //     progresso" / "Ver o rascunho") view-progress, view-draft.
-// - DocModel.filterCounts(items) → { all, you, running, done, stopped } (an item of unknown state counts in
+// - DocModel.filterCounts(items) → { all, you, running, done, stopped, paused (#859) } (an item of unknown state counts in
 //   `all` only).
 //
 // The item (docs:list's row). Existing fields: item, title, stage, docs [{ doc, file, status }], runId,
@@ -162,7 +162,7 @@ test('#319 itemState: a build run whose status the engine does not give is not c
 test('#319 filterCounts: the mockup\'s list counts Todos 16, Precisa de você 9, Em andamento 4, Entregues 1, Parados 1', () => {
   assert.equal(typeof DocModel.filterCounts, 'function', 'DocModel.filterCounts is not exported');
   const items = [...Object.values(ITEMS), { item: '2026-12-06-vazio', docs: [] }].map(plain);
-  assert.deepEqual(plain(DocModel.filterCounts(items)), { all: 16, you: 9, running: 4, done: 1, stopped: 1 });
+  assert.deepEqual(plain(DocModel.filterCounts(items)), { all: 16, you: 9, running: 4, done: 1, stopped: 1, paused: 0 });
 });
 
 // #331 the plan sign-off filed the issues and put them on the Roadmap (docs:list gives them from its record): the
@@ -203,5 +203,5 @@ test('#331 the new state has its words in both catalogs (badge, detail, sub-line
 
 test('#319 filterCounts: no items, every count 0', () => {
   assert.equal(typeof DocModel.filterCounts, 'function', 'DocModel.filterCounts is not exported');
-  assert.deepEqual(plain(DocModel.filterCounts([])), { all: 0, you: 0, running: 0, done: 0, stopped: 0 });
+  assert.deepEqual(plain(DocModel.filterCounts([])), { all: 0, you: 0, running: 0, done: 0, stopped: 0, paused: 0 });
 });

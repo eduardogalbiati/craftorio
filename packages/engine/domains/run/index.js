@@ -12,6 +12,11 @@ module.exports = {
    */
   get artifactIndex() { return require('./run-artifacts').artifactIndex; },
   /**
+   * The runs of a runs folder, newest first (#859: the Documents' paused write-doc runs).
+   * @returns {typeof import('./runs').listRuns}
+   */
+  get listRuns() { return require('./runs').listRuns; },
+  /**
    * Whether the process that owns a run is alive.
    * @returns {typeof import('./run-owner').ownerAlive}
    */
