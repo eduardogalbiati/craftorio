@@ -499,7 +499,7 @@ const methods = {
   // round that changed nothing), the green focused run completes the round: that whole run's result
   // stands for the other files, no whole rerun (a whole pass, the focused run in `affected`, that run in
   // `whole_run`). A commit or change since then, or a whole round without a commit, keeps the rerun.
-  async failedFirstRound(step, st, once, testedNow = null) {
+  async failedFirstRound(step, st, once, testedNow) {
     const prev = st.outputs?.at(-1);
     if (!prev) return once();
     const tested = testedNow || await testedTree(this.ctx.worktree_dir);

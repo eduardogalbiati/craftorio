@@ -85,7 +85,7 @@ module.exports = () => {
     } finally {
       c.syncMax = Math.max(c.syncMax, performance.now() - at);
     }
-    const promise = /** @type {any} */ (out);
+    const promise = /** @type {{ then?: Function } | null | undefined} */ (/** @type {unknown} */ (out));
     if (promise && typeof promise.then === 'function') promise.then(() => answered(id), () => answered(id));
     else answered(id);
     return out;

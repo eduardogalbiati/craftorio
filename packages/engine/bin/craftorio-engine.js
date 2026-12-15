@@ -44,8 +44,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const workspace = require('../domains/workspace/workspace');
 const { createControlChannel } = require('../control');
-const { createService } = require('../service');
-const { warmLoginShellPath } = require('../engine/providers');
+const { createService, warmLoginShellPath } = require('../service');
 const {
   createServer,
   normalizeHostName,

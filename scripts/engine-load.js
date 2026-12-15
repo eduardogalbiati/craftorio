@@ -54,7 +54,10 @@ async function measure({ runs = 7, seconds = 20, busy = 0, repo = path.join(__di
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engine-load-')));
   const folder = path.join(root, 'project');
   execFileSync('git', ['clone', '-q', '--local', '--', path.resolve(repo), folder], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const { setupWorkspace, writeSettings } = require('@craftorio/engine/domains/workspace/workspace');
+  const {
+    setupWorkspace,
+    writeSettings,
+  } = require('@craftorio/engine/domains/workspace/workspace');
   const { createService } = require('@craftorio/engine/service');
   const service = createService({ host: { trashItem: async () => {}, appVersion: '0.0.0', isPackaged: false, cliHome: path.join(root, 'home') } });
   const ws = setupWorkspace(path.join(root, 'workspace'), { persist: false });
@@ -117,4 +120,9 @@ if (require.main === module) {
   }).catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { askAll, measure, percentile, TARGET_MS };
+module.exports = {
+  askAll,
+  measure,
+  percentile,
+  TARGET_MS,
+};

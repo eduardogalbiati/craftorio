@@ -41,6 +41,7 @@
 
 const path = require('path');
 const { EventEmitter } = require('events');
+const { warmLoginShellPath } = require('../engine/login-path');
 const chat = require('../domains/chat');
 const projects = require('../domains/project/projects');
 const { createCodeVersion } = require('../domains/workspace/code-version');
@@ -199,4 +200,5 @@ module.exports = {
   BUNDLED_SKILLS_DIR,
   BUNDLED_WORKFLOWS_DIR,
   createService,
+  warmLoginShellPath, // #657: an engine about to serve reads the login shell's PATH first
 };
