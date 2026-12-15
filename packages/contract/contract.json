@@ -1,5 +1,5 @@
 {
- "hash": "1dadc659ad82",
+ "hash": "095f82ef3c3e",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -530,6 +530,16 @@
          "type": "null"
         }
        ]
+      },
+      "via": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
@@ -538,7 +548,7 @@
     },
     "result": {}
    },
-   "hash": "8bb985a552d47fec"
+   "hash": "0042b18647e6f734"
   },
   {
    "channel": "architecture:agents",

@@ -235,10 +235,13 @@ module.exports = (ctx) => [
     params: ['id', 'answer', 'feedback', 'runId', 'intent', 'images'],
     schema: {
       // answer: checked against the gate's own choices by the channel (its message names them)
-      params: args({ id: GATE_ID, answer: ANY, feedback: nullable(STRING), runId: RUN_ID, intent: nullable(STRING), images: nullable(IMAGES) }, ['id']),
+      params: args({ id: GATE_ID, answer: ANY, feedback: nullable(STRING), runId: RUN_ID, intent: nullable(STRING), images: nullable(IMAGES), via: nullable(STRING) }, ['id']),
       result: ANY,
     },
-    fn: ({ runId, id, answer, feedback, intent, images }) => {
+    // via: 'session' only from the control channel with controlGates on (packages/engine/control/index.js forces it):
+    // the answer is recorded as the session's, and the gates only the owner answers refuse it with their reason.
+    fn: ({ runId, id, answer, feedback, intent, images, via }) => {
+      const session = via === 'session';
       if (runId !== undefined) requireId(runId, 'run id');
       const waiting = [...ctx.active.values()].filter((r) => r.approvals.has(id));
       const run = runId ? ctx.active.get(runId) : waiting.length === 1 ? waiting[0] : null;
@@ -248,8 +251,14 @@ module.exports = (ctx) => [
         ? typeof answer === 'string' && gate.choices.some((c) => c.id === answer)
         : typeof answer === 'boolean';
       if (!offered) throw clientError(`Invalid answer for gate ${id}: ${gate.choices ? 'one of its choices' : 'true or false'}.`);
+      if (session && gate.owner_only) throw clientError(`Gate ${id} touches sensitive paths: only the owner answers it, in the app.`);
+      if (session && run.stepById?.(run.approvals.get(id).stepId)?.transitions?.some((t) => t.ship)) {
+        throw clientError(`Gate ${id} ships a release: only the owner answers it, in the app.`);
+      }
       ctx.verifyDocumentApproval?.(run, gate, answer);
-      return run.resolveApproval(id, answer, 'user', feedback, intent || null, Array.isArray(images) ? images : []);
+      const pics = Array.isArray(images) ? images : [];
+      if (session) return run.resolveApproval(id, answer, 'session', feedback, intent || null, pics, { answered_by: 'session', via: 'control' });
+      return run.resolveApproval(id, answer, 'user', feedback, intent || null, pics);
     },
   },
   // #647: the owner's edit request at an open human_edit gate (write-doc's editor): one turn of the

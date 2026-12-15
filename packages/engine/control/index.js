@@ -58,6 +58,32 @@ const GUARDS = {
   },
 };
 
+// Gates through the control channel (beta, setting controlGates, off by default): only the owner turns it on, in
+// Settings › Execution (settings:set is not on the allowlist). Then approval:resolve answers here, for one named run,
+// and the answer is the session's (via: 'session' is forced, see approval:resolve in service/channels/runs.js).
+const SESSION_GATE_CHANNEL = 'approval:resolve';
+function sessionGatesOn(service) {
+  const ws = service.workspace();
+  try { return !!ws && workspace.readSettings(ws).controlGates === true; } catch { return false; }
+}
+
+// The argument an allowed call gets, after the refusals only outside sessions get (403 otherwise).
+function outsideArg(service, channel, arg) {
+  const known = Object.hasOwn(service.api, channel);
+  const sessionGate = known && channel === SESSION_GATE_CHANNEL && sessionGatesOn(service);
+  if (!sessionGate && !(known && CHANNELS.has(channel))) throw new HttpError(403, `Channel not allowed for outside sessions: ${channel}`);
+  const isObject = !!arg && typeof arg === 'object';
+  if (sessionGate && !(isObject && typeof arg.runId === 'string' && arg.runId)) {
+    throw new HttpError(403, `${channel}: runId is required, an outside session answers the gate of one named run.`);
+  }
+  const gateArg = isObject ? GATE_ARGS.find((k) => arg[k] != null && arg[k] !== false) : null;
+  if (gateArg) throw new HttpError(403, `${channel}: ${gateArg} is refused, outside sessions never cross a human gate.`);
+  const refusal = GUARDS[channel]?.(service, arg);
+  if (refusal) throw new HttpError(403, `${channel}: ${refusal}`);
+  // the session's answer, never the owner's: whatever `via` the caller sent, it is 'session' here
+  return sessionGate ? { ...arg, via: 'session' } : arg;
+}
+
 // an unknown project has none: the channel itself answers it
 function hasRemote(service, projectId) {
   const ws = service.workspace();
@@ -154,14 +180,7 @@ function createControlChannel({ service, ctlPath = nativeBinaryPath('craftorio-c
         if (req.method !== 'POST') throw new HttpError(405, 'Use POST.');
         const body = await readJson(req);
         args = summarize(body.arg);
-        if (!CHANNELS.has(channel) || !Object.hasOwn(service.api, channel)) {
-          throw new HttpError(403, `Channel not allowed for outside sessions: ${channel}`);
-        }
-        const gateArg = body.arg && typeof body.arg === 'object' ? GATE_ARGS.find((k) => body.arg[k] != null && body.arg[k] !== false) : null;
-        if (gateArg) throw new HttpError(403, `${channel}: ${gateArg} is refused, outside sessions never cross a human gate.`);
-        const refusal = GUARDS[channel]?.(service, body.arg);
-        if (refusal) throw new HttpError(403, `${channel}: ${refusal}`);
-        const result = await callChannel(service.api[channel], body.arg);
+        const result = await callChannel(service.api[channel], outsideArg(service, channel, body.arg));
         answer(result.status, result.body);
       } catch (e) {
         if (res.headersSent) { res.destroy(); return; }

@@ -865,6 +865,13 @@ shows the port and the file's path.
 - **Human gates stay closed**: no gate channel is reachable (`approval:resolve`, `gate:*`,
   `phonegates:*`), any argument `confirmGate` is refused, settings are read-only from outside and
   `workflows:accept` is not allowed.
+- **The one exception, beta and off by default**: Settings › Execution › *Let outside sessions answer human gates*
+  (setting `controlGates`, ticked only in the app, since `settings:set` stays out). On, `approval:resolve` answers
+  for one named run (`runId` required) and the `approval.resolved` event records `by: 'session'`,
+  `answered_by: 'session'`, `via: 'control'`, never the owner's answer, whatever the caller sends. Gates on
+  sensitive paths (`owner_only`) and a gate whose transition ships a release refuse it: only the owner answers
+  them, in the app. A run's agents can read the token too (below), so while it is on they could answer another
+  run's gate: turn it on only while a session you trust answers for you, and read the `by` on the event.
 - Left out on purpose: `run:stop` (at a gate, stopping the run is one of the gate's answers);
   `nightwatch:permissions`, `nightwatch:limits`, `oracle:act` and `oracle:nightWatch` (they change what
   automation may do on its own); `settings:set` (it could turn gates or this channel off).
