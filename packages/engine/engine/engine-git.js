@@ -47,6 +47,15 @@ function sweepNoHooks(tmp = os.tmpdir()) {
   }
 }
 
+/** The process's own folders, removed at its exit: a worker thread's too (#657), which runs no exit of its own. */
+function removeNoHooks() {
+  try {
+    if (hooksDir) fs.rmSync(hooksDir, { recursive: true, force: true });
+    const tmp = os.tmpdir();
+    for (const name of fs.readdirSync(tmp)) if (name.startsWith(`${PREFIX}${process.pid}-`)) fs.rmSync(path.join(tmp, name), { recursive: true, force: true });
+  } catch { /* the exit goes on */ }
+}
+
 /**
  * An empty folder of the engine's (made once per process, made again if anything was written into it). #721: named
  * with the process's pid, removed when the process exits; the first one also removes what earlier engines left
@@ -57,7 +66,7 @@ function noHooksDir() {
   if (!cleaning) {
     cleaning = true;
     sweepNoHooks();
-    process.once('exit', () => { try { if (hooksDir) fs.rmSync(hooksDir, { recursive: true, force: true }); } catch { /* the exit goes on */ } });
+    process.once('exit', removeNoHooks);
   }
   hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), `${PREFIX}${process.pid}-`));
   return hooksDir;

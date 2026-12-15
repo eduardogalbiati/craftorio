@@ -1,5 +1,6 @@
 // One worker thread per module file that answers requests off the main process (#389): the local
-// usage scan (packages/engine/domains/local/local-usage-worker.js) and the CLI probes (packages/engine/domains/machine/tool-worker.js). The worker is
+// usage scan (packages/engine/domains/local/local-usage-worker.js), the CLI probes (packages/engine/domains/machine/tool-worker.js)
+// and the import graph (packages/engine/engine/import-graph-worker.js, #657). The worker is
 // started on the first request and kept for the next ones; it never keeps the process alive while
 // no request waits. Protocol: the request goes as { id, ...message }, the worker answers
 // { id, result } or { id, error } (rejected with `answered: true`, unlike a worker that failed to
@@ -8,8 +9,8 @@
 
 const { Worker } = require('worker_threads');
 
-/** call(message) → Promise of the worker's result for it. `workerData`: given to each worker started. */
-function workerClient(file, { workerData } = {}) {
+/** call(message) → Promise of the worker's result for it. `workerData`, `env` (worker_threads' own options): given to each worker started. */
+function workerClient(file, { workerData, env } = {}) {
   let worker = null;
   let nextId = 0;
   const pending = new Map(); // id → { resolve, reject }
@@ -21,7 +22,7 @@ function workerClient(file, { workerData } = {}) {
 
   function start() {
     if (worker) return worker;
-    const w = new Worker(`require(${JSON.stringify(file)});`, { eval: true, workerData });
+    const w = new Worker(`require(${JSON.stringify(file)});`, { eval: true, workerData, env });
     w.on('message', ({ id, result, error }) => {
       const p = pending.get(id);
       pending.delete(id);

@@ -33,13 +33,8 @@ const { runsOnPullRequests } = require('./ci-triggers');
 const { captureScreenshots } = require('./screenshot-step');
 const { capturePreview } = require('./preview-capture');
 const suiteStep = require('./suite-step');
-const {
-  affectedTests,
-  changedFiles,
-  guardFiles,
-  isTest,
-  relatedTests,
-} = require('./affected-tests');
+const { changedFiles, guardFiles, isTest } = require('./affected-tests');
+const { affectedTests, relatedTests } = require('./import-graph'); // #657: off the engine's thread
 const {
   affectedCargoCommand,
   affectedCrates,
@@ -172,9 +167,9 @@ function real() {
     // #736: plus the repository-wide guards (test/guards.json), in every affected selection;
     // #444 remote: the run's worktree.remote, how a branch base resolves (origin/<base> first)
     // #175 scope: 'module', the module selection (a file list, as an affected one)
-    affectedTests({ root, base, failed = [], remote = true, scope = 'affected' }) {
+    async affectedTests({ root, base, failed = [], remote = true, scope = 'affected' }) {
       if (!root || !base) return { mode: 'all', files: [], reasons: {}, changed: [], slow: [], why: 'the run has no worktree or base branch: the whole suite' };
-      const sel = affectedTests({ root, base, remote, scope });
+      const sel = await affectedTests({ root, base, remote, scope });
       const listed = sel.mode !== 'all';
       for (const f of failed) {
         if (!listed || !isTest(f) || sel.files.includes(f) || !fs.existsSync(path.join(root, f))) continue;

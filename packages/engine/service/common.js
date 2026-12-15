@@ -15,7 +15,7 @@ const registry = require('@craftorio/shared/providers');
 const sessionCache = require('../domains/session/session-cache');
 const usage = require('../domains/usage/usage');
 const workflows = require('../domains/workflow/workflows');
-const { workerClient } = require('../domains/workspace/worker-client');
+const { workerClient } = require('../domains/machine/worker-client');
 
 const { bundledDir } = require('../domains/workspace/app-root');
 

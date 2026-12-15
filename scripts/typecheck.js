@@ -245,6 +245,8 @@ const CHECKED = [
   'packages/engine/engine/front-module-selection.js',
   'packages/engine/engine/git-exec.js',
   'packages/engine/engine/history-clean.js',
+  'packages/engine/engine/import-graph-worker.js',
+  'packages/engine/engine/import-graph.js',
   'packages/engine/engine/import-specifiers.js',
   'packages/engine/engine/issue-contract.js',
   'packages/engine/engine/issue-labels.js',

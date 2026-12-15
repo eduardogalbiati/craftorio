@@ -429,7 +429,8 @@ const methods = {
   async affectedRound(step, st, once, tested, scope = 'affected') {
     const whole = this.wholeSuiteRun?.commit ? this.wholeSuiteRun : null;
     const red = this.suiteRedRound?.commit && (!whole || this.suiteRedRound.round > whole.round) ? this.suiteRedRound : null;
-    const selection = this.affectedRoundSelection(whole, red, scope);
+    const selection = await this.affectedRoundSelection(whole, red, scope);
+    if (this.abort.signal.aborted) throw new Error('Cancelled'); // #657: Stop pressed during the selection (whose errors select the whole suite)
     this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${selectionLines(selection).slice(0, 6).join('\n')}` });
     const listed = selection.mode !== 'all';
     // #787 `full_fallback: false` (fix.yaml's hotfix_tests): a whole-suite selection never widens (affected-round.js)
@@ -473,7 +474,7 @@ const methods = {
       ? await stabilityRuns(once, { files, selection, logName: `${step.id}-${st.visits}`, runs: Number(step.runs), seq: this.mockSequences?.suite?.[step.id], execution, mockResult, signal: this.abort.signal })
       : await once({ files, selection, logName: `${step.id}-${st.visits}`, mockResult: step.expect === 'red' && mockResult === 'broken' ? 'fail' : mockResult, ...(step.expect ? { base: null } : {}) });
     output.missing = missing;
-    if (step.expect === 'red') output = this.redCheckOutput(output, files, mockResult);
+    if (step.expect === 'red') output = await this.redCheckOutput(output, files, mockResult);
     if (step.expect === 'green') output = this.greenCheckOutput(output, cwd, given, files, missing);
     return output;
   },
@@ -735,12 +736,12 @@ const methods = {
   // A suite output turned into the red check of tests written before the code (#220): red_check,
   // affected_tests (+ affected_reasons), status broken | pass (| blocked), and a message for the
   // next prompt that names the already-green files.
-  redCheckOutput(output, files, mockResult) {
+  async redCheckOutput(output, files, mockResult) {
     if (['blocked', 'not_run'].includes(output.status)) return output;
     const check = this.machine.redCheck(output, files, { mockResult });
     let related = { files: [], reasons: {}, why: '' };
     if (files.length) {
-      try { related = this.machine.relatedTests({ root: this.ctx.worktree_dir, tests: files }); } catch (e) { related.why = `the related tests could not be listed (${e.message.split('\n')[0]})`; }
+      try { related = await this.machine.relatedTests({ root: this.ctx.worktree_dir, tests: files }); } catch (e) { related.why = `the related tests could not be listed (${e.message.split('\n')[0]})`; }
     }
     const lines = [`Red check of ${files.length} test file(s) written before the code (\`${output.command}\`):`];
     if (check.red.length) lines.push(`- red, as expected: ${check.red.join(', ')}`);

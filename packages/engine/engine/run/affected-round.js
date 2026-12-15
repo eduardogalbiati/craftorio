@@ -102,10 +102,10 @@ const methods = {
   // the changes count from its commit and only its failed files run again with them.
   // #175 `scope`: 'module' selects by module; its selection (mode 'module') is a file list as an affected one.
   /** @param {any} whole @param {{ round: number, commit: string, failed: string[] } | null} [red] @param {string} [scope] */
-  affectedRoundSelection(whole, red = null, scope = 'affected') {
+  async affectedRoundSelection(whole, red = null, scope = 'affected') {
     const from = red || whole;
     let selection;
-    try { selection = this.affectedSelection({ ...(red ? { since: red.commit, failed: red.failed } : whole ? { since: whole.commit } : {}), scope }); } catch (e) { selection = { mode: 'all', files: [], reasons: {}, changed: [], slow: [], why: `the affected tests could not be listed (${e.message}): the whole suite` }; }
+    try { selection = await this.affectedSelection({ ...(red ? { since: red.commit, failed: red.failed } : whole ? { since: whole.commit } : {}), scope }); } catch (e) { selection = { mode: 'all', files: [], reasons: {}, changed: [], slow: [], why: `the affected tests could not be listed (${e.message}): the whole suite` }; }
     selection = mostOfSuite(selection);
     const listed = selection.mode !== 'all';
     const slow = listed ? (selection.slow || []).filter((f) => !selection.files.includes(f)) : [];

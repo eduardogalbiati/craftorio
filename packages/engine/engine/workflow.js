@@ -769,7 +769,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     // evidence_dir: where this visit's screenshots go (#146), <run_dir>/evidence/<step>/round-<visit>
     /** @type {Record<string, any>} */ const scope = { ...this.ctx, iteration: st.iteration, delegate_result: st.delegate_result, agent: agentName, evidence_dir: evidence.roundDir(this.runDir, step.id, visit) };
     // `test_map: true` (#219): the code → tests map of the agent's checkout, as {{ test_map }}
-    if (step.test_map) scope.test_map = this.writeTestMap(agentName);
+    if (step.test_map) scope.test_map = await this.writeTestMap(agentName);
     // #567: the answer to the question of its previous turn (agentQuestion), as {{ human_answer }}
     if (step.ask_human) scope.human_answer = st.humanAnswer || null;
     let prompt = render(step.prompt, scope, `steps.${step.id}.prompt`).trim();

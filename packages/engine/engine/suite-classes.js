@@ -8,7 +8,8 @@
 
 'use strict';
 
-const { classifyFailures, IN_CHANGE, OUTSIDE_CHANGE } = require('./affected-tests');
+const { IN_CHANGE, OUTSIDE_CHANGE } = require('./affected-tests');
+const { classifyFailures } = require('./import-graph'); // #657: off the engine's thread
 
 const MOCK_OUTSIDE_FILE = 'test/simulated-outside.test.js';
 
@@ -16,7 +17,7 @@ const MOCK_OUTSIDE_FILE = 'test/simulated-outside.test.js';
 // simulated test file reaches the change but MOCK_OUTSIDE_FILE), else classifyFailures from cwd and
 // the run's changed files (when they cannot be listed, every failure counts as in the change).
 // command (#684): the suite's command, whose `cd <dir> &&` names the folder its failures are named from.
-function classify(failures, { mock, cwd, changedFiles, command = null }) {
+async function classify(failures, { mock, cwd, changedFiles, command = null }) {
   if (mock) {
     return failures.map((f) => (f.class ? f : f.file === MOCK_OUTSIDE_FILE
       ? { ...f, class: OUTSIDE_CHANGE, class_reason: '(simulated) reaches none of the changed files' }
@@ -49,11 +50,11 @@ function classesNote(out) {
 
 // runSuite's failures with their class and `in_change` / `outside_change` (#396), when the caller
 // gives the run's changed files (the engine does).
-function classifyOutput(out, { mock, cwd, changedFiles, stepId = null }) {
+async function classifyOutput(out, { mock, cwd, changedFiles, stepId = null }) {
   if (!out.failures.length || changedFiles == null) return;
   out.failures = !mock && E2E_STEP.test(String(stepId || ''))
     ? classifyE2e(out.failures, out.base_check?.status === 'done' && !out.base_check.reason)
-    : classify(out.failures, { mock, cwd, changedFiles, command: out.step_command || out.command });
+    : await classify(out.failures, { mock, cwd, changedFiles, command: out.step_command || out.command });
   out.in_change = out.failures.filter((f) => f.class === IN_CHANGE).length;
   out.outside_change = out.failures.length - out.in_change;
   // #684: of those in the change, the ones whose class could not be told (counted in, named apart in the message)
