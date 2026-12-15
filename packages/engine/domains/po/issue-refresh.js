@@ -4,12 +4,15 @@
 const { expectedEntries, present } = require('../../engine/expected-files');
 const { parseIssueLinks } = require('@craftorio/shared/issue-links');
 const IssueModel = require('@craftorio/shared/issue-model');
+const TimeZone = require('../analytics/time-zone');
 const { taskProgress } = require('../backlog/issues');
 const MARK = 'refine-on-pull';
 const STAMP = /^Refined against the code on (\d{4}-\d\d-\d\d) \((.+) ([a-f0-9]{7,64})\)\.?\s*$/im;
 const TECH = /^(?:#{1,3}\s+|\*\*)(?:technical part|technical details|parte técnica|implementação técnica|expected files|arquivos esperados)(?:\*\*)?\s*$/im;
 const LINKS = /^(?:## (?:Assumptions|Suposições|Depends on|Blocks|Owner decisions|Decisões)|Related:)\s*/im;
 const DECISION = /^(?:[-*] )?\*\*(?:Decision|Decisão|Owner decision)\b/im;
+// #891: the day is the owner's (settings.timeZone), UTC with no zone; the sha says how fresh the issue is
+const stampLine = (base, sha, timeZone) => 'Refined against the code on ' + TimeZone.dayKey(Date.now(), timeZone || 'UTC') + ' (' + base + ' ' + sha + ')';
 const marked = issue => (issue.labels || []).some(l => (l.name || l) === MARK);
 const removed = body => body.replace(STAMP, '').replace(/^Technical part provisional:.*(?:\r?\n)*/gmi, '');
 /** @param {{issue:any, tree:Set<string>, sha?:string, dependencies?:Array<{number:number, mergedAt:string, afterStamp?:boolean}>}} options */
@@ -23,7 +26,7 @@ function reasonFor({issue, tree, sha, dependencies = []}) {
   return missing ? 'missing ' + missing.path : '';
 }
 
-function combine({issue, tree, base, sha, decision}, technical) {
+function combine({issue, tree, base, sha, decision, timeZone}, technical) {
   const clean = removed(issue.body);
   const start = clean.search(TECH);
   if (start < 0) throw Error('No safe boundary between product and technical text.');
@@ -39,10 +42,9 @@ function combine({issue, tree, base, sha, decision}, technical) {
   const entries = expectedEntries(updated);
   if (!entries.length || entries.some(e => e.isNew ? present(e.path, tree) : !present(e.path, tree))) throw Error('Check the expected files on the base.');
   const tail = links > start ? clean.slice(links).trimEnd() : '';
-  const stamp = 'Refined against the code on ' + new Date().toISOString().slice(0, 10) + ' (' + base + ' ' + sha + ')';
   const choice = decision ? ['**Owner decision**', decision.question, decision.answer]
     .map(line => line.replace(/\r?\n/g, '\n> ')).join('\n> ') : '';
-  const body = [clean.slice(0,start).trimEnd(),choice,updated,tail,stamp].filter(Boolean).join('\n\n');
+  const body = [clean.slice(0,start).trimEnd(),choice,updated,tail,stampLine(base,sha,timeZone)].filter(Boolean).join('\n\n');
   const labels = (issue.labels || []).filter(l => (l.name || l) !== MARK);
   return {...issue,body,labels,links:parseIssueLinks(body),tasks:taskProgress(body)};
 }
@@ -66,20 +68,19 @@ async function refreshIssue(options) {
 const ISSUE_AGENT = IssueModel.DEFAULT;
 
 // Preserve the base that was actually inspected, including through filing-time link edits.
-function stampDraft(draft, folder, mock = false) {
+function stampDraft(draft, folder, mock = false, timeZone = null) {
   if (mock || !folder || !draft?.body) return;
   const {gitSync} = require('../../engine/engine-git');
   try {
     const sha = gitSync(folder,['rev-parse','--verify','HEAD'],{timeout:5000}).trim();
     const base = gitSync(folder,['rev-parse','--abbrev-ref','HEAD'],{timeout:5000}).trim();
     if (base && /^[a-f0-9]{40,64}$/.test(sha)) {
-      const stamp = 'Refined against the code on ' + new Date().toISOString().slice(0,10) + ' (' + base + ' ' + sha + ')';
-      draft.body = draft.body.replace(STAMP,'').trimEnd() + '\n\n' + stamp;
+      draft.body = draft.body.replace(STAMP,'').trimEnd() + '\n\n' + stampLine(base,sha,timeZone);
     }
   } catch { /* No revision exists for a project outside Git. */ }
 }
-function stampSpec(spec, folder, mock) {
-  for (const draft of spec?.issues || []) stampDraft(draft, folder, mock);
+function stampSpec(spec, folder, mock, timeZone) {
+  for (const draft of spec?.issues || []) stampDraft(draft, folder, mock, timeZone);
 }
 // #885: what writes an issue runs on the configured model (agent.issueModel: the project's, else the workspace
 // agent's, joined by service/channels/product-owner.js agentOptions), else ISSUE_AGENT; the rest on the agent's.

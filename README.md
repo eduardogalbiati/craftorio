@@ -2830,6 +2830,12 @@ cost badge with these choices; you can still change the item's inputs. Each plan
 steps ("Planned for Speed · Economy") and the plan's estimated total. For one question: the Cost chip
 next to the calibration chip, or "plan this one cheap" in the question.
 
+**What it reads** (#307): every open issue of the backlog, whatever its size. The issues you attached
+come in full; the others bring their text while it fits, the ones in the roadmap first, then high
+impact, then the most recently updated. The rest are listed on one line each (number, type,
+complexity, impact, area, epic, roadmap stage and title), and the Product Owner opens the text of any
+of them when the answer needs it.
+
 **Issue writing model** (#885): the model and effort that write a project's issues, in the drawer's
 settings panel. It is saved on the project (`issueModel: { model, effort }` in
 `<workspace>/projects/<id>.json`); a project without one uses the `issueModel` of
@@ -2951,7 +2957,7 @@ month's usage, "$38 / $60 today", or tonight's while the Night watch is on.
 
 ### Refreshing an issue before a run
 
-When the Product Owner drafts an issue, it reads the code and records the checked revision. A plan may mark a later issue with `refine-on-pull` when earlier work will create files it needs.
+When the Product Owner drafts an issue, it reads the code and records the checked revision and the day, in the time zone of Settings › General (#891). A plan may mark a later issue with `refine-on-pull` when earlier work will create files it needs.
 
 Before starting a real roadmap item, the engine rereads its issues. It checks the label, the recorded base, merged dependencies and the presence of expected files. Files marked `(new)` may be absent. Older issues without a revision keep their previous behaviour unless explicitly labelled. A fresh issue uses no model call.
 

@@ -5,7 +5,7 @@ order: 152
 <!-- section:engine -->
 ### Refreshing an issue before a run
 
-When the Product Owner drafts an issue, it reads the code and records the checked revision. A plan may mark a later issue with `refine-on-pull` when earlier work will create files it needs.
+When the Product Owner drafts an issue, it reads the code and records the checked revision and the day, in the time zone of Settings › General (#891). A plan may mark a later issue with `refine-on-pull` when earlier work will create files it needs.
 
 Before starting a real roadmap item, the engine rereads its issues. It checks the label, the recorded base, merged dependencies and the presence of expected files. Files marked `(new)` may be absent. Older issues without a revision keep their previous behaviour unless explicitly labelled. A fresh issue uses no model call.
 

@@ -10,6 +10,7 @@ const { issueKey, isLocalRef } = require('@craftorio/shared/roadmap-model');
 const { gitSync } = require('../engine/engine-git');
 const { simulationOnly } = require('../engine/simulation');
 const { projectBaseBranch } = require('../domains/project');
+const { readSettings } = require('../domains/workspace');
 const { treeOf } = require('../domains/roadmap/roadmap-files');
 const maps = require('../domains/roadmap/roadmap');
 const issues = require('../domains/backlog/issues');
@@ -162,7 +163,7 @@ function createRefresh(ctx,{baseCommit,runOf,redispatch,simulateLocal = null}) {
       const opts = ctx.productOwnerAgentOptions(projectId,false);
       return propose({...opts,agent:issueModel(true,'',opts.agent)},input);
     });
-    const answer = await refreshIssue({...job,ask});
+    const answer = await refreshIssue({...job,ask,timeZone:readSettings(ctx.ws).timeZone}); // #891: the stamp's day
     const current = maps.findItem(maps.readRoadmap(dir,projectId),item.id);
     if (!current || current.runId || current.issueRefresh?.key !== key || ctx.ws.backlog !== dir) return;
     if (answer.state !== 'updated') {

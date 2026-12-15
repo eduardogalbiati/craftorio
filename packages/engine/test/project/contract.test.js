@@ -37,6 +37,7 @@ test('#178 the project entry keeps its contract', async (t) => {
     gradeProject: { args: [{ security: null, quality: null, tests: null, probe: null, activity: null }, { now: new Date() }] },
     // #599: whole modules, checked against their declared type (each export of the file).
     gitHistory: {},
+    hotSpots: { args: [{ runs: 4, files: [{ file: 'a.js', runs: 3, runIds: ['1', '2', '3'] }], lines: [] }] },
     importReadings: {},
     lockEntries: { args: [{ '': { name: 'repo' }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', hasInstallScript: true } }] },
     mapFacts: { args: [{ folder: mapped, archRoot: path.join(ws, 'architecture'), projectId: 'demo' }] },

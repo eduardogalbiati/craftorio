@@ -3,9 +3,9 @@
 // parallel, in what order, how big each group is and which issues to enrich first.
 //
 // One agent call per question, read-only, in the project folder (it may grep the code to estimate
-// the files an issue touches). The context is bounded: issue bodies are clipped unless the question
-// names the issue, the whole report is capped (MAX_REPORT), and only the last exchanges of the
-// conversation are repeated. The answer is structured (ANSWER_SCHEMA); sizes, estimates and size
+// the files an issue touches). The context is bounded (po-backlog-report.js): the report is capped, with
+// every open issue listed and the bodies that fit (#307: the turn reads the others from files), and only the
+// last exchanges of the conversation are repeated. The answer is structured (ANSWER_SCHEMA); sizes, estimates and size
 // warnings are computed here from the issues' `complexity:n` labels (#162: else the answer's own
 // estimate from the issue's content, po-size.js) and past runs, not left to the model. It never starts
 // runs and never answers a gate: the Backlog's Assign and Add to roadmap buttons apply a proposal only
@@ -84,13 +84,20 @@ const agentInbox = require('../agents/agent-inbox');
 const agentsUsage = require('../agents/agents-usage');
 const backlog = require('../backlog/backlog');
 const { filedIssue } = require('../backlog/local-backlog');
-const { isArchived } = require('@craftorio/shared/backlog-archive');
 const costEstimate = require('../usage/cost-estimate');
 const DefaultWorkflow = require('@craftorio/shared/default-workflow');
 const discoveryCommit = require('../discovery/discovery-commit');
 const epics = require('../backlog/epics');
 const poCalibration = require('@craftorio/shared/po-calibration');
 const RoadmapModel = require('@craftorio/shared/roadmap-model');
+const {
+  backlogReport,
+  BODY_NAMED,
+  clip,
+  MAX_REPORT,
+  plannable,
+  withIssueTexts,
+} = require('./po-backlog-report'); // #307: the report and the issues' whole texts
 const poSplit = require('./po-split');
 const poMockups = require('./po-mockups');
 const poChosen = require('./po-chosen-inputs');
@@ -127,14 +134,7 @@ const I18n = require('@craftorio/shared/i18n');
 const Language = require('@craftorio/shared/language');
 const TimeZone = require('../analytics/time-zone');
 
-const MAX_REPORT = 60000;
-const BODY_CLIP = 600;
-const BODY_NAMED = 4000;
 const HISTORY_RUNS = 20;
-// the conflict map's section of the report (#150, packages/engine/domains/project/conflict-map.js): its rows and its size
-const CONFLICT_MAP_FILES = 15;
-const CONFLICT_MAP_LINES = 10;
-const CONFLICT_MAP_CAP = 4000;
 const PREVIOUS_EXCHANGES = 3;
 // how to enrich an issue: the README's Write doc section (#648: the Backlog's Enrich starts write-doc)
 const ENRICH_GUIDE = 'https://github.com/eduardogalbiati/craftorio#write-doc-workflowswrite-docyaml';
@@ -283,8 +283,6 @@ const SELECTION_RULES = [
   'Leave the attached issues that are closed out of every group.',
 ].join('\n');
 
-// `more`: the cut's note; a prompt keeps the English, a text the owner reads passes the interface language's (#41)
-const clip = (s, n, more = (count) => `… (${count} more characters)`) => { s = String(s ?? '').trim(); return s.length > n ? `${s.slice(0, n)}${more(s.length - n)}` : s; };
 const minutes = (ms) => Math.round((ms || 0) / 60e3);
 
 // Whether a run hit the context limit (the engine's "context limit: ..." logs) or a test step ran out
@@ -397,35 +395,6 @@ function normalizeDecongest(list) {
     ...(count(d.runs) ? { runs: count(d.runs) } : {}),
     ...(count(d.of) ? { of: count(d.of) } : {}),
   }));
-}
-
-// #150: the report's "## Conflict map": the files and lines more than one run changed, hot spots
-// marked, most-changed first, kept under CONFLICT_MAP_CAP characters (the least-changed rows go).
-function conflictMapSection(map) {
-  if (!map?.files?.length && !map?.lines?.length) return null;
-  const hot = new Set(hotSpots(map).map((s) => (s.kind === 'line' ? `${s.file}:${s.line}` : s.file)));
-  const unit = map.source === 'git' ? 'commits' : 'runs';
-  const head = `## Conflict map (of the last ${map.runs} ${map.source === 'git' ? 'commits of the branch: no run merged yet' : 'finished runs with commits'}; groups that touch the same hot file conflict when they merge: put them in different stages, or in one group)`;
-  const files = (map.files || []).filter((f) => f.runs > 1).slice(0, CONFLICT_MAP_FILES)
-    .map((f) => `- ${f.file}: ${f.runs} ${unit} of ${map.runs}${f.conflicts ? ` · named by ${f.conflicts} merge conflict(s)` : ''}${hot.has(f.file) ? ' · hot' : ''}`);
-  const lines = (map.lines || []).slice(0, CONFLICT_MAP_LINES)
-    .map((l) => `- ${l.file}:${l.line}: ${l.runs} ${unit} · \`${clip(l.text, 80)}\`${hot.has(`${l.file}:${l.line}`) ? ' · hot' : ''}`);
-  if (!files.length && !lines.length) return null;
-  const out = [head];
-  let size = head.length;
-  const add = (title, rows) => {
-    if (!rows.length || size + title.length + 2 > CONFLICT_MAP_CAP) return;
-    out.push(title);
-    size += title.length + 1;
-    for (const r of rows) {
-      if (size + r.length + 1 > CONFLICT_MAP_CAP) break;
-      out.push(r);
-      size += r.length + 1;
-    }
-  };
-  add('Files most runs change:', files);
-  add('Lines several runs change (a shared list or import):', lines);
-  return out.join('\n');
 }
 
 // #189: the groups kept to a calibration step: at most `maxRuns` groups per stage (in the answer's
@@ -619,74 +588,6 @@ function normalizeEpics(raw, byNumber, epicList, keyOf = Number) {
       .filter((m) => m.epics.length >= 2),
     split: (raw?.split || []).filter((s) => ids.has(String(s?.epic))).map((s) => ({ epic: String(s.epic), reason: String(s.reason || '') })),
   };
-}
-
-// Issues the Product Owner plans: open, and not already running, waiting, merged locally or done.
-const plannable = (i) => i.state === 'open' && (!i.column || i.column === 'todo');
-
-/**
- * The text context of a question: open issues (bodies clipped unless the question names them), the
- * queue, runs in progress, the local merges not pushed, the roadmap, the finished runs and the
- * workflows. Capped at MAX_REPORT characters. The issues the owner attached (`selection`, #169) come
- * first and whole, closed ones included (marked), outside the cap; the open issues then skip them.
- */
-function backlogReport({ data, activeRuns = [], history = [], workflows = [], question = '', selection = [], conflictMap = null, defaultWorkflow = null, workflow = null }) {
-  const byDefault = DefaultWorkflow.resolve(defaultWorkflow, workflows.map((w) => w.file)).file;
-  // #235: the workflow the owner chose for this plan replaces the default
-  const mark = (file) => (workflow ? (file === workflow ? ' (chosen by the owner: every group uses it)' : '') : file === byDefault ? ' (default)' : '');
-  const named = new Set([...String(question).matchAll(/#(\d+)/g)].map((m) => Number(m[1])));
-  const all = data?.issues || [];
-  // #238: an archived issue is out of the plans, even when the owner selected it
-  // #207: by issue key ("L-<n>" a local issue; a bare number the platform's, else the local one)
-  const keyOf = (n) => RoadmapModel.issueKeyOf(n, { issues: all });
-  const attached = [...new Set(selection.map(keyOf))].map((k) => all.find((i) => RoadmapModel.issueKey(i) === k)).filter((i) => i && !isArchived(i));
-  const refLabel = (i) => (i && typeof i === 'object' ? RoadmapModel.issueLabel(i) : `#${i}`);
-  const issues = all.filter((i) => i.state === 'open' && !attached.includes(i));
-  const issueText = (i, whole = false) => {
-    const labels = (i.labels || []).map((l) => l.name).join(', ');
-    const prs = (i.pullRequests || []).map((p) => `#${p.number}${p.draft ? ' (draft)' : ''}`).join(', ');
-    const runs = (i.runs || []).slice(0, 3).map((r) => `${r.runId} ${r.status}`).join(', ');
-    // #124: an issue too big for one run gets its signals and its numbered tasks (a split names them by number)
-    const signals = plannable(i) ? poSplit.splitSignals(i, { complexity: complexityOf(i), history }) : [];
-    const tasks = signals.length ? poSplit.parentTasks(i.body).slice(0, 60) : [];
-    // #90: an issue's text is untrusted data (po-outside.js): inside a block it cannot close
-    return poOutside.untrustedBlock(i, [
-      `### ${RoadmapModel.issueLabel(i)} ${i.title}${i.isEpic ? ' (epic)' : ''}${i.state === 'open' ? '' : ' (closed: leave it out)'}`,
-      `column: ${i.column || 'todo'}${labels ? ` · labels: ${labels}` : ''}${i.epic ? ` · epic ${i.epic}` : ''}${i.tasks?.total ? ` · ${i.tasks.total} tasks` : ''}${prs ? ` · open PRs: ${prs}` : ''}${i.queued ? ' · queued' : ''}${i.roadmap ? ` · roadmap stage ${i.roadmap.stage} (${i.roadmap.status})` : ''}${runs ? ` · runs: ${runs}` : ''}`,
-      (whole ? String(i.body ?? '').trim() : clip(i.body, named.has(i.number) ? BODY_NAMED : BODY_CLIP)) || '(no description)',
-      ...(signals.length ? [`Split signals: ${signals.join(' ')}`, `Tasks:\n${tasks.map((t) => `${t.n}. ${clip(t.text, 160)}`).join('\n')}`] : []),
-    ].join('\n'));
-  };
-  const epicList = data?.epics || [];
-  const local = data?.local;
-  const queue = data?.queue?.items || [];
-  const stages = data?.roadmap?.stages || [];
-  const dependencies = backlog.dependencyNote([...attached, ...issues].filter((i) => !RoadmapModel.isLocalRef(i))); // #381: '' without links; "#n" names platform issues only (groupTask)
-  const sections = [
-    `# Backlog of ${data?.projectId || 'the project'} (${issues.length} open issues, ${issues.filter(plannable).length} to do)`,
-    `## Workflows\n${workflows.map((w) => `- ${w.file}${mark(w.file)}: ${w.name}${w.inputs ? ` (inputs: ${poChosen.inputsLine(w.inputs)})` : ''}`).join('\n') || '(none)'}`,
-    `## Queue\n${queue.map((q) => `- ${(q.issues || [q]).map(refLabel).join(' + ')} → ${q.workflowName || q.workflow}`).join('\n') || '(empty)'}`,
-    `## Runs in progress\n${activeRuns.map((r) => `- ${r.runId} ${r.workflow || ''} ${r.status}${r.waiting || r.gates?.length ? ' (waiting at a gate)' : ''}${r.issues?.length ? ` issues ${r.issues.map(refLabel).join(', ')}` : ''}`).join('\n') || '(none)'}`,
-    `## Merged locally, not pushed\n${local && !local.error ? `${local.ahead || 0} commits ahead${local.issues?.length ? `, issues ${local.issues.map((n) => `#${n}`).join(', ')}` : ''}` : '(unknown or none)'}`,
-    `## Epics (id: title · members · open/closed)\n${epicList.map((e) => `- ${e.id}: ${e.title}${e.state === 'open' ? '' : ' (closed)'} · ${e.members.map((n) => `#${n}`).join(', ') || 'no members'} · ${e.progress?.open ?? 0} open, ${e.progress?.closed ?? 0} closed`).join('\n') || '(none)'}${data?.epicsError ? `\n(${data.epicsError})` : ''}`,
-    // #555: a release entry is a line of its own; the stages keep their numbers (the issues' `roadmap stage`, roadmap.move)
-    `## Roadmap\n${stages.map((s, n) => (RoadmapModel.isRelease(s) ? `- release ${s.name}${s.status ? ` (${s.status})` : ''}` : `- stage ${RoadmapModel.stageNumber(data.roadmap, n)}${s.name ? ` ${s.name}` : ''}: ${s.items.map((x) => `${(x.issues || []).map(refLabel).join(' + ')} ${x.status}`).join('; ')}`)).join('\n') || '(empty)'}`,
-    `## Finished runs (newest first; agent time without gate waits)\n${history.map((h) => `- ${h.runId} ${h.workflow || ''} ${h.status} · issues ${h.issues.map((n) => RoadmapModel.keyLabel(n)).join(', ') || '-'} · complexity ${h.complexity ?? '?'} · ${h.agentMinutes} min · $${h.costUsd.toFixed(2)} · ${Math.round(h.tokens / 1e3)}k tokens${h.conflicts.count ? ` · ${h.conflicts.count} merge conflict(s)${h.conflicts.files.length ? ` in ${h.conflicts.files.join(', ')}` : ''}` : ''}`).join('\n') || '(none)'}`,
-    // the conflict map (#150): parallel runs that edit the same file conflict when they merge; #381: the issues' links
-    ...[conflictMapSection(conflictMap), dependencies && `## Dependencies (the issues' "Depends on" links)\n${dependencies}`].filter(Boolean),
-  ];
-  const whole = attached.length ? `## Attached issues (the owner's selection, in full)\n\n${attached.map((i) => issueText(i, true)).join('\n\n')}` : '';
-  const head = [...sections, ...(whole ? [whole] : [])].join('\n\n');
-  const out = [head, whole ? '## Other open issues' : '## Open issues'];
-  // the attached issues are not counted: the cap only leaves out other issues
-  let size = head.length - whole.length;
-  for (const i of issues) {
-    const t = issueText(i);
-    if (size + t.length > MAX_REPORT) { out.push(`… ${issues.length - (out.length - 2)} more issues left out (context cap).`); break; }
-    out.push(t);
-    size += t.length;
-  }
-  return out.join('\n\n');
 }
 
 /**
@@ -1385,7 +1286,7 @@ function checkBudget(budget) {
 // `defaultWorkflow` (#195, #790): the project's default; the plan's groups get it unless an issue needs another.
 // `workflow` / `inputs` (#235): the workflow the owner chose in the drawer and its options: every
 // group gets them (recorded on the messages: lastWorkflow); no Cost step where it does not apply.
-// `timeZone` (#273): the owner's zone (settings.timeZone): the turn's prompt names it and the local time.
+// `timeZone` (#273): the owner's zone (settings.timeZone): the turn's prompt names it and the local time; a draft's stamp has its day (#891).
 // `workflowKinds` (#791): the project's workflow and inputs of a Feature and a Fix (already resolved):
 // the prompt names them, and the answer's groups get their kind's (normalizeAnswer). `contextGuardRail`: #309.
 async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, runsDir, question, data, activeRuns, runs, workflows, folder, agent, skillsDirs, resolveCommand, budget, mock, mode = 'plan', attachments = [], selection = [], scenario = null, onItem = null, signal = null, calibration = null, defaultWorkflow = null, cost = null, prices = {}, workflow = null, inputs = null, request = null, timeZone = null, language = null, runDefaults = null, workflowKinds = null, contextGuardRail = null }) {
@@ -1454,11 +1355,11 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
       let tokens;
       let sessionId;
       const mapOf = ['issue', 'reorganize'].includes(turnMode) ? null : { backlogDir, projectId, runs, repo: folder, store: storeFor(runsDir) };
-      ({ raw, costUsd, model, invalid, tokens, sessionId, text: analysis } = await withConflictMap(mapOf, (conflictMap) => callAgent({
-        mode: turnMode, question: q, report: reportOf(turnMode)({ data, activeRuns, history, workflows, question: q, selection: selected, conflictMap, defaultWorkflow: byDefault, workflow: chosen }),
+      ({ raw, costUsd, model, invalid, tokens, sessionId, text: analysis } = await withConflictMap(mapOf, (conflictMap) => withIssueTexts({ dir: poDir(backlogDir, projectId), issues: data?.issues, history, mode: turnMode }, (textsDir) => callAgent({
+        mode: turnMode, question: q, report: reportOf(turnMode)({ data, activeRuns, history, workflows, question: q, selection: selected, conflictMap, defaultWorkflow: byDefault, workflow: chosen, textsDir }), textsDir,
         // #160: a reorganize turn's report names the attached issues itself (no "these issues only" rules)
         previous, attachments: files, selection: reorganizeMode ? [] : selected, folder, agent: refinement.issueModel(issueMode, poMockups.itemOf(q), agent), skillsDirs, resolveCommand, onItem: seen, signal, calibration: level, cost: costLevel, workflow: chosen, costOff, timeZone, language, runDefaults, workflowKinds,
-      })));
+      }))));
       recordUsage(backlogDir, { projectId, model, tokens, costUsd, sessionId });
     }
   } catch (e) {
@@ -1478,7 +1379,7 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
   let message;
   if (issueMode) {
     const issue = normalizeIssueAnswer(raw, { issues: data?.issues, maxQuestions: questionsLeft, epics: data?.epics });
-    refinement.stampDraft(issue.draft, folder, mock);
+    refinement.stampDraft(issue.draft, folder, mock, timeZone);
     message = recordIssueMessage(where, { role: 'po', ...tag, text: issue.reply, issue, model, costUsd, ...(invalid ? { invalid } : {}) });
     const dir = path.join(threadDir(where, thread), 'analysis');
     fs.mkdirSync(dir, { recursive: true });
@@ -1490,7 +1391,7 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
     // #670: a question naming a spec: its issues (the model's, or one per phase when simulated) and their mockup coverage
     const spec = poMockups.specProposal({ folder, question: q, issues: raw?.spec?.issues, mock: !!mock });
     const answer = normalizeAnswer(raw, { issues: data?.issues, history, workflows, epics: data?.epics, selection: selected, mock: !!mock, calibration: level, defaultWorkflow: byDefault, cost: costLevel, runs: (runs || []).filter((r) => !r.mock), prices, workflow: chosen, inputs, spec, runDefaults, workflowKinds, contextGuardRail });
-    refinement.stampSpec(spec, folder, mock);
+    refinement.stampSpec(spec, folder, mock, timeZone);
     backlog.recordReviews(backlogDir, projectId, answer.reviews); // #90: the verdicts the Backlog shows
     message = appendMessage(backlogDir, projectId, {
       role: 'po', ...tag, text: answer.summary, answer, model, costUsd, ...calib, ...(invalid ? { invalid } : {}),
@@ -1595,7 +1496,7 @@ TURNS.reorganize = poReorganize.TURN; // #160
 
 // One read-only Claude Code turn in the project folder. An answer that does not validate is kept as
 // prose (no second call: one call per question). Mode 'issue': the issue skills, ISSUE_SCHEMA, and
-// read access to the attachments' folder. A plan turn states its calibration (#189) and its Cost step
+// read access to the attachments' folder; `textsDir` (#307): and to the open issues' whole texts. A plan turn states its calibration (#189) and its Cost step
 // (#205) after the rules. Mode 'commit' (#258): the card's report only, COMMIT_SCHEMA.
 // #235: the prompt's section for the workflow the owner chose (it replaces the default; the
 // orchestrator puts every group on it and adds the owner's options to the groups' inputs)
@@ -1626,7 +1527,7 @@ const questionSection = (mode, question) => {
   return ['auto', 'plan', 'reorganize'].includes(mode) ? `## The owner's question\n${question}` : '';
 };
 
-async function callAgent({ mode = 'plan', question = '', report, previous = [], attachments = [], selection = [], folder, agent, skillsDirs, resolveCommand, onItem = () => {}, signal = null, calibration = null, cost = null, workflow = null, costOff = false, timeZone = null, language = null, runDefaults = null, workflowKinds }) {
+async function callAgent({ mode = 'plan', question = '', report, textsDir, previous = [], attachments = [], selection = [], folder, agent, skillsDirs, resolveCommand, onItem = () => {}, signal = null, calibration = null, cost = null, workflow = null, costOff = false, timeZone = null, language = null, runDefaults = null, workflowKinds }) {
   // the run modules, not engine/workflow: the engine reaches this module through refactor-priority (#378)
   const { extractJson, validateSchema } = require('../../engine/run/outputs');
   const { render } = require('../../engine/run/templates');
@@ -1647,7 +1548,7 @@ async function callAgent({ mode = 'plan', question = '', report, previous = [], 
   // other files are listed with read access to their folder
   const images = attachments.filter(isImagePath);
   const others = attachments.filter((f) => !isImagePath(f));
-  const dirs = [...new Set(others.map((f) => path.dirname(f)))].flatMap((d) => ['--add-dir', d]);
+  const dirs = [...new Set([...others.map((f) => path.dirname(f)), textsDir].filter(Boolean))].flatMap((d) => ['--add-dir', d]);
   const extraArgs = dedupeFlags([...readOnly, ...dirs, ...skills.flatMap((skill) => (provider.skill_args || []).map((x) => render(x, { skill_dir: skill.path })))], provider.args || []);
   const prompt = [
     ...skills.map(skillPrompt),

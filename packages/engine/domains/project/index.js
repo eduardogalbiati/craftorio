@@ -32,6 +32,11 @@ module.exports = {
    */
   get gradeProject() { return require('./project-grades').gradeProject; },
   /**
+   * The files and lines of a conflict map that many runs change (#150, #307).
+   * @returns {typeof import('./conflict-map').hotSpots}
+   */
+  get hotSpots() { return require('./conflict-map').hotSpots; },
+  /**
    * The import's readings by code and what each import question waits for (#599).
    * @returns {typeof import('./import-readings')}
    */
