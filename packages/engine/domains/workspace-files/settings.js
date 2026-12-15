@@ -69,6 +69,12 @@ const DEFAULT_SETTINGS = {
   // Control channel (#336, #32, packages/engine/control): outside sessions drive this app through a loopback
   // endpoint; on by default, Settings › Execution unticks it (a saved false stays off)
   controlChannel: true,
+  // Gates through the control channel (beta): when the owner ticks it in Settings › Execution, an outside session may
+  // answer a human gate with approval:resolve (runId required). The answer is recorded as the session's
+  // ({ by: 'session', answered_by: 'session', via: 'control' }), never as the owner's: owner-only gates (sensitive
+  // paths) and shipping a release still take only the owner's own answer. Off by default; settings:set stays out of
+  // the control channel, so no outside session can turn it on.
+  controlGates: false,
   // Findings button (#361, packages/ui-kit/findings.js): shown in a packaged app (and in screenshot
   // captures) only when on; the app run from source always shows it
   findingsButton: false,

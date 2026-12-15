@@ -1,5 +1,5 @@
 {
- "hash": "a5fa16c42ae3",
+ "hash": "e91fa8b7439e",
  "entries": [
   {
    "channel": "accounts:add",
@@ -1906,6 +1906,16 @@
          "type": "null"
         }
        ]
+      },
+      "via": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
       }
      },
      "required": [
@@ -1914,7 +1924,7 @@
     },
     "result": {}
    },
-   "hash": "8bb985a552d47fec"
+   "hash": "0042b18647e6f734"
   },
   {
    "channel": "architecture:agents",

@@ -24,6 +24,8 @@
 // Left out on purpose: run:stop (at a gate, stopping the run is one of the gate's answers);
 // nightwatch:permissions, nightwatch:limits, oracle:act and oracle:nightWatch (they change what
 // automation may do on its own); settings:set, approval:*, gate:* and phonegates:* (as above).
+// The one exception, outside this list: approval:resolve when the owner ticked controlGates in Settings › Execution
+// (beta, off by default; packages/engine/control/index.js), answered as the session's, never as the owner's.
 
 const CHANNELS = new Set([
   'backlog:create-issue',
