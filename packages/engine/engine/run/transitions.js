@@ -615,9 +615,11 @@ const methods = {
   // template context as `action_error`) instead of ending the run; with `recover:` the supervisor decides
   // first whether to go back to one of those steps (`fatal`: a ship nobody may retry, e.g. the gate was not
   // answered by the owner). #425: a local merge refused for work-in-progress commits goes back to the
-  // history step (squash_history), whatever on_error says.
+  // history step (squash_history), whatever on_error says. #706: a merge refused on a detached HEAD is the engine's
+  // own problem: the run fails with it instead of asking a person to try again (an agent step may still repair it).
   actionErrorRoute(step, t, e) {
     if (this.abort.signal.aborted || e.fatal) return null;
+    if (e.code === 'detached_head' && this.wf.steps.find((s) => s.id === t.on_error)?.type === 'human_approval') return null;
     const clean = e.code === 'wip_commits' ? this.wf.steps.find((s) => s.squash_history && s.id !== step.id) : null;
     if (clean) return { on_error: clean.id };
     return t.on_error ? { on_error: t.on_error, recover: t.recover } : null;

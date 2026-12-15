@@ -674,7 +674,7 @@ async function mergeLocally({ repo, dir, base, log = () => {}, keepMerges = fals
   // #394 code: base_missing: the workflow's merge_blocked gate says Approve fails again until the base exists
   if (!base || !(await refExists(root, `refs/heads/${base}`))) throw Object.assign(new Error(`local merge: the local branch "${base}" does not exist.`), { code: 'base_missing' });
   const branch = await currentBranch(dir);
-  if (!branch) throw new Error('local merge: the run\'s worktree is not on a branch (detached HEAD): nothing to merge.');
+  if (!branch) throw Object.assign(new Error(`local merge: the run's worktree is on no branch (detached HEAD), so nothing was merged into ${base}. This is a problem of Craftorio, not of your checkout: merging again would fail the same way.`), { code: 'detached_head' });
   if (branch === base) throw new Error(`local merge: the run's worktree is on ${base} itself.`);
   if (await tryGit(['status', '--porcelain', '--untracked-files=no'], dir)) {
     throw new Error(`local merge: the run's worktree has uncommitted changes on ${branch}; commit them first.`);

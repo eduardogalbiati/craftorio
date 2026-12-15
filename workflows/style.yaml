@@ -98,6 +98,7 @@ defaults:
 orchestrator:
   provider: claude
   model: claude-sonnet-5-5
+  # #706: no agent here to create the run's branch: the engine puts the worktree on run/<run id> when it makes it
   worktree:
     repo: "{{ inputs.repo_path }}"
     base: "{{ inputs.base_branch }}"

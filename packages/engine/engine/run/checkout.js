@@ -17,7 +17,8 @@
 // output carries the worktree's real branch. #396 `branchDeveloperCommits`: a detached worktree whose HEAD holds
 // the developer's commits is put on the run's branch first, so that step passes on its first visit.
 // #188 `ensureRunBranch`: before a step or a delegation whose text reads `run_branch` (the PR steps), the worktree is
-// put on a named branch (run/<run id> when detached) and ctx.run_branch names it.
+// put on a named branch (run/<run id> when detached) and ctx.run_branch names it. #706: a workflow with no step that
+// makes the run's branch (`makesBranch`) gets it from `setupWorktree`.
 // The git operations themselves are packages/engine/engine/worktree.js.
 
 'use strict';
@@ -57,6 +58,7 @@ const buildCache = require('../build-cache');
 const { pathCrates } = require('../cargo-affected');
 const testPaths = require('../test-paths');
 const { scratchWorkspace } = require('../../domains/local/local-preview');
+const { isAgentStep } = require('./load');
 const { dependencyGuard } = require('./step-registry');
 const {
   DEVELOPER_STEPS,
@@ -207,6 +209,17 @@ function worktreeTarget(cfg, ctx) {
   };
 }
 
+// #706: a step that puts the detached worktree on the run's branch: an agent (its prompt names the branch), or a
+// machine step with its own `branch:` (record_docs, release_notes…)
+const makesBranch = (step) => isAgentStep(step) || !!step.branch;
+
+// #706: no step makes the run's branch (style.yaml): the engine does, or its local merge has nothing to merge
+async function branchWithoutAgent(run, dir) {
+  if ((run.wf.steps || []).some(makesBranch)) return;
+  const branch = await runBranch({ dir, runId: run.runId });
+  run.emitEvent('log', { level: 'info', message: `worktree: no step of this workflow creates the run's branch; the engine put it on ${branch}` });
+}
+
 const methods = {
   // ---- git worktree per run (orchestrator.worktree: { repo, base }) ------------------------
   // The run works in its own checkout, <worktreesDir>/<run_id>, detached at the freshly fetched
@@ -250,6 +263,7 @@ const methods = {
       this.restoredWorkNote = 'The worktree holds uncommitted work from the previous attempt of this run (saved as a WIP commit when it ended, restored as staged changes): check it with `git status` and `git diff --cached`, keep what is right and commit it with your own work.';
       log('info', `worktree: restored the previous attempt's uncommitted work on ${prev.branch}`);
     }
+    await branchWithoutAgent(this, info.dir);
     const how = info.reused ? 'reusing' : info.recreated ? 'recreated' : 'created';
     this.emitEvent('worktree.ready', {
       dir: info.dir, work_dir: info.workDir, repo: info.repo, base: info.base, ref: info.ref, commit: info.commit, reused: info.reused, recreated: info.recreated, ...(info.fork ? { fork: true } : {}),

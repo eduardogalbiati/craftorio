@@ -701,6 +701,7 @@ const loopConfig = (step) => step.loop || step.poll || {};
 module.exports = {
   FALLBACK_ENTRY,
   fragmentSources,
+  isAgentStep,
   isLooping,
   loadRepositoryWorkflow,
   loadWorkflow,
