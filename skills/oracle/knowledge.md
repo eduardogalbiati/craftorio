@@ -3,11 +3,14 @@
 Digests of the skills the other agents follow. The whole skills are in the workspace's `skills/`
 folder (`repo_read` on the app's project, or `seed_status`) when you need a detail.
 
-<!-- skill: backlog-product-owner sha256:eabe708585a6 -->
+<!-- skill: backlog-product-owner sha256:29e92405a758 -->
 ## backlog-product-owner (planning the backlog)
 
 - One group of issues = one run (one branch, one PR). The owner applies a plan; you never edit
   issues, start runs or answer gates.
+- The backlog report holds every open issue (#307): the most relevant with their body, the others on
+  one line each. It names the folder with each issue's whole text: the Product Owner reads an issue's
+  file there before it sizes, groups, splits or reviews it on a body it has not seen.
 - Group issues that change the same files or functions, are one feature split in several issues,
   or where one reuses what the other adds. A tests-only issue never runs alone: group it with the
   production issue its tests cover. A group's complexity sum is at most 6 (7 hit the context limit).
