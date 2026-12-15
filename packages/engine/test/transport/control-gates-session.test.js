@@ -113,3 +113,25 @@ test('the app\'s own answer stays the owner\'s: approval:resolve in-process is r
   assert.equal(resolved.by, 'user');
   assert.equal(resolved.answered_by, undefined);
 });
+
+// A gate the engine raises outside a workflow step (the PR monitor's `pr_monitor:fix_failed`, run/pr-fix.js) has a
+// step id no step carries: the release check (does the gate's step ship?) must not throw "Unknown step" on it.
+test('on: a session answers a gate whose step id is not a workflow step (pr_monitor:fix_failed)', () => {
+  const answered = [];
+  const run = {
+    approvals: new Map([['a1', { stepId: 'pr_monitor:fix_failed', gate: { choices: [{ id: 'monitor', label: 'Back to the PR monitor' }] } }]]),
+    wf: { steps: [{ id: 'pr_monitor', type: 'pr_monitor', transitions: [] }] },
+    stepById(id) {
+      const s = this.wf.steps.find((x) => x.id === id);
+      if (!s) throw new Error(`Unknown step: ${id}`);
+      return s;
+    },
+    resolveApproval: (...args) => { answered.push(args); return true; },
+  };
+  const channelsWithRun = require('../../service/channels/runs')({ active: new Map([['r1', run]]) });
+  const resolveWithRun = channelsWithRun.find((c) => c.channel === 'approval:resolve').fn;
+  assert.equal(resolveWithRun({ runId: 'r1', id: 'a1', answer: 'monitor', via: 'session' }), true);
+  assert.equal(answered.length, 1);
+  assert.equal(answered[0][2], 'session');
+  assert.deepEqual(answered[0][6], { answered_by: 'session', via: 'control' });
+});

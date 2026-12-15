@@ -252,7 +252,9 @@ module.exports = (ctx) => [
         : typeof answer === 'boolean';
       if (!offered) throw clientError(`Invalid answer for gate ${id}: ${gate.choices ? 'one of its choices' : 'true or false'}.`);
       if (session && gate.owner_only) throw clientError(`Gate ${id} touches sensitive paths: only the owner answers it, in the app.`);
-      if (session && run.stepById?.(run.approvals.get(id).stepId)?.transitions?.some((t) => t.ship)) {
+      // a gate the engine raises outside a step (the PR monitor's `<step>:fix_failed`) has no step of its own: no ship
+      const gateStep = run.wf?.steps?.find((s) => s.id === run.approvals.get(id).stepId);
+      if (session && gateStep?.transitions?.some((t) => t.ship)) {
         throw clientError(`Gate ${id} ships a release: only the owner answers it, in the app.`);
       }
       ctx.verifyDocumentApproval?.(run, gate, answer);
