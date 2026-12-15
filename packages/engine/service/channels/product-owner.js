@@ -30,6 +30,7 @@ const path = require('path');
 const agents = require('../../domains/agents/agents');
 const backlog = require('../../domains/backlog/backlog');
 const DefaultWorkflow = require('@craftorio/shared/default-workflow');
+const IssueModel = require('@craftorio/shared/issue-model');
 const Language = require('@craftorio/shared/language');
 const notifier = require('../../domains/workspace/notifications');
 const productOwner = require('../../domains/po/product-owner');
@@ -112,12 +113,14 @@ module.exports = (ctx) => {
   const repoSettings = (p) => withRepositoryLanguage(workspace.readSettings(ctx.ws), p?.folder);
   // What any Product Owner turn runs with: its agent, the project's folder, the skills and its budget (no backlog needed).
   const agentOptions = (id, simulated, settings = workspace.readSettings(ctx.ws)) => {
-    const folder = projects.readProject(ctx.ws.projects, id)?.folder;
+    const p = projects.readProject(ctx.ws.projects, id);
+    const folder = p?.folder;
+    const agent = agents.readAgent(ctx.ws.agents, agents.PRODUCT_OWNER_ID);
     return {
       backlogDir: ctx.ws.backlog,
       projectId: id,
       folder,
-      agent: agents.readAgent(ctx.ws.agents, agents.PRODUCT_OWNER_ID),
+      agent: { ...agent, issueModel: IssueModel.chosen(p, agent) }, // #885: the project's issue writing model first
       skillsDirs: [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR],
       resolveCommand,
       // its own past calls and the Oracle's are in no run: extraRuns adds them to what the runs used this month

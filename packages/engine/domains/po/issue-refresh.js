@@ -3,6 +3,7 @@
 'use strict';
 const { expectedEntries, present } = require('../../engine/expected-files');
 const { parseIssueLinks } = require('@craftorio/shared/issue-links');
+const IssueModel = require('@craftorio/shared/issue-model');
 const { taskProgress } = require('../backlog/issues');
 const MARK = 'refine-on-pull';
 const STAMP = /^Refined against the code on (\d{4}-\d\d-\d\d) \((.+) ([a-f0-9]{7,64})\)\.?\s*$/im;
@@ -62,7 +63,7 @@ async function refreshIssue(options) {
   }
 }
 
-const ISSUE_AGENT = { model:'claude-fable-5-2', effort:'high' };
+const ISSUE_AGENT = IssueModel.DEFAULT;
 
 // Preserve the base that was actually inspected, including through filing-time link edits.
 function stampDraft(draft, folder, mock = false) {
@@ -80,8 +81,10 @@ function stampDraft(draft, folder, mock = false) {
 function stampSpec(spec, folder, mock) {
   for (const draft of spec?.issues || []) stampDraft(draft, folder, mock);
 }
+// #885: what writes an issue runs on the configured model (agent.issueModel: the project's, else the workspace
+// agent's, joined by service/channels/product-owner.js agentOptions), else ISSUE_AGENT; the rest on the agent's.
 function issueModel(issueMode, spec, agent) {
-  return issueMode || spec ? ISSUE_AGENT : agent;
+  return issueMode || spec ? IssueModel.chosen(null, agent) : agent;
 }
 function stampLast(body) {
   const stamp = STAMP.exec(body);

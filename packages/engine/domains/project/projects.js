@@ -30,6 +30,8 @@
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readRepoInfo).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
+// #885: `issueModel` ({ model, effort }, packages/shared/issue-model.js), the model the Product Owner writes this project's
+// issues on; none: the workspace agent's.
 // #105: a folder on this computer given as a file:// URL is the clone's `source` (the clone's origin, where a run
 // pushes), not the project's repository: `repo` is the folder's own origin when it is a git URL, else none (local backlog).
 // #98: `fromFiles` (a plain folder, or a repository without a commit): the job makes the project's repository from a
@@ -65,6 +67,7 @@ const {
   kindEntry,
   projectDefault,
 } = require('@craftorio/shared/default-workflow');
+const IssueModel = require('@craftorio/shared/issue-model');
 const {
   cleanDocsFolder,
   parseAutoMerge,
@@ -381,6 +384,13 @@ function patchPushAccess(next, patch) {
   else delete next.pushAccess;
 }
 
+// #885: the model that writes this project's issues; null: the workspace agent's again
+function patchIssueModel(next, patch) {
+  if (patch.issueModel === undefined) return;
+  if (patch.issueModel) next.issueModel = IssueModel.checked(patch.issueModel);
+  else delete next.issueModel;
+}
+
 // #259: where the project's SDLC documents live (docs-location.js); none: its own repository, docs/work
 function patchDocs(next, patch, dir, id) {
   if (patch.docs === undefined) return;
@@ -476,6 +486,7 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   patchOnboarding(next, patch);
   // #633: the work model picked at onboarding (light / standard / full); any other value keeps the previous one
   if (WORK_MODELS.includes(patch.workModel)) next.workModel = patch.workModel;
+  patchIssueModel(next, patch);
   patchVisibility(next, patch);
   if (patch.folder !== undefined) moveFolder(next, cur, patch.folder, jobs.has(jobKey(dir, id)));
   fs.writeFileSync(metaFile(dir, id), JSON.stringify(next, null, 2));

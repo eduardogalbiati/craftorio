@@ -44,7 +44,7 @@
 // (well written, injection suspected, the lines), recorded with the backlog; a suspected one is in no group.
 // Registering an issue (#117, mode 'issue'): the same conversation drafts an issue with the owner,
 // like the issue-tracker workflow's analyze + write steps in one turn (skills issue-triage and
-// issue-writing, the issue refinement model: ISSUE_AGENT); the draft carries its clarity score
+// issue-writing, the issue writing model: issueModel, #885); the draft carries its clarity score
 // (#166, skill clarity-score) with each gap as an open question. It may ask at most two short
 // questions over the whole thread; each new message revises the whole draft (ISSUE_SCHEMA). The
 // owner files it with a click (fileDraft: a new issue, or the addition appended to an existing
@@ -1367,7 +1367,7 @@ function checkBudget(budget) {
  * Asks the Product Owner a question about a project's backlog and records the exchange.
  * @param data      the backlog with its runs (the service's withIssueRuns)
  * @param runs      the project's runs (runs.runsForProject), for the history
- * @param agent     the Product Owner agent (model, effort); registering an issue uses ISSUE_AGENT
+ * @param agent     the Product Owner agent (model, effort); writing issues uses its `issueModel` (#885), else ISSUE_AGENT
  * @param mode      'plan' (default), 'auto' (#785: poChosen.turnMode) or 'issue' (#117: register an issue; `attachments`: paths
  *                  saved by saveAttachment, moved to the thread's folder in `runsDir`, which also keeps the thread and each turn's analysis)
  * @param scenario  with `mock` only: a MOCK_SCENARIOS id forcing the simulated answer (#148)
@@ -1572,7 +1572,7 @@ async function proposeCommit({ backlogDir, projectId, card, workflows, defaultWo
   if (mock) return { split: discoveryCommit.proposeSplit(card, { workflow }), model: 'simulated', costUsd: 0 };
   checkBudget(budget);
   const report = commitReport({ card, tasks: discoveryCommit.cardTasks(card), workflows, workflow });
-  const { raw, costUsd, model, invalid, tokens, sessionId } = await callAgent({ mode: 'commit', report, folder, agent: ISSUE_AGENT, skillsDirs, resolveCommand, language });
+  const { raw, costUsd, model, invalid, tokens, sessionId } = await callAgent({ mode: 'commit', report, folder, agent: refinement.issueModel(true, '', agent), skillsDirs, resolveCommand, language });
   recordUsage(backlogDir, { projectId, model, tokens, costUsd, sessionId });
   return { split: discoveryCommit.normalizeSplit(raw, card, { workflow, workflows: files }), model, costUsd, ...(invalid ? { invalid } : {}) };
 }

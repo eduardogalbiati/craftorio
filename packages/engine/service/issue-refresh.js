@@ -16,6 +16,7 @@ const issues = require('../domains/backlog/issues');
 const local = require('../domains/backlog/local-backlog');
 const { replaceBody } = require('../domains/backlog/issue-filing');
 const {
+  issueModel,
   marked,
   reasonFor,
   refreshIssue,
@@ -159,7 +160,7 @@ function createRefresh(ctx,{baseCommit,runOf,redispatch,simulateLocal = null}) {
     const {projectId,dir,item,key,project,issue} = job;
     const ask = simulateLocal || (input => {
       const opts = ctx.productOwnerAgentOptions(projectId,false);
-      return propose({...opts,agent:require('../domains/po/product-owner').ISSUE_AGENT},input);
+      return propose({...opts,agent:issueModel(true,'',opts.agent)},input);
     });
     const answer = await refreshIssue({...job,ask});
     const current = maps.findItem(maps.readRoadmap(dir,projectId),item.id);

@@ -491,14 +491,11 @@ When('I send my question to the Product Owner', async ({ e2e }) => {
   await poAsk(e2e.window).click();
 });
 
-Then("the Product Owner's question box is empty", async ({ e2e }) => {
+// "" is an empty box
+Then("the Product Owner's question box holds {string}", async ({ e2e }, text) => {
   const box = poQuestionBox(e2e.window);
   await expect(box).toBeVisible();
-  await expect(box).toHaveValue('');
-});
-
-Then("the Product Owner's question box holds {string}", async ({ e2e }, text) => {
-  await expect(poQuestionBox(e2e.window)).toHaveValue(text);
+  await expect(box).toHaveValue(text);
 });
 
 Then('my last question to the Product Owner reads exactly {string}', async ({ e2e }, text) => {
@@ -509,6 +506,43 @@ Then('my last question to the Product Owner reads exactly {string}', async ({ e2
 
 Then('no question to the Product Owner mentions {string}', async ({ e2e }, text) => {
   await expect(poDrawer(e2e.window).getByTestId('po-message-you').filter({ hasText: text })).toHaveCount(0);
+});
+
+// ---- #885: the model that writes the project's issues ---------------------------------------------------
+// In the settings panel (region "Calibrate the Product Owner"): a select whose accessible name starts with
+// "Issue writing model", one option per Claude model, its text naming the model (its name or its id) and
+// its estimate ("~US$ 3.00 per issue"). The panel's status line reads "Saved…" once a change is stored.
+const poSettings = (page) => poDrawer(page).getByRole('region', { name: 'Calibrate the Product Owner', exact: true });
+const issueModel = (page) => poSettings(page).getByRole('combobox', { name: /^Issue writing model/ });
+// "Opus 5.5" also matches its id, claude-opus-5-5
+const modelText = (name) => new RegExp(escapeRe(name).replace(/ |\\\./g, '[ .-]'), 'i');
+
+// Opens the panel, runs `fn` once it shows the saved settings, and goes back to the conversation.
+async function inPoSettings(page, fn) {
+  await poDrawer(page).getByRole('button', { name: 'Calibrate the Product Owner', exact: true }).click();
+  await expect(poSettings(page).getByText(/^Applies to the next answer/)).toBeVisible({ timeout: 30000 });
+  await fn();
+  await poSettings(page).getByRole('button', { name: 'Back to the conversation', exact: true }).click();
+  await expect(poSettings(page)).toBeHidden();
+}
+
+When("I set the issue writing model to {string} in the Product Owner's settings", async ({ e2e }, name) => {
+  const page = e2e.window;
+  await inPoSettings(page, async () => {
+    const value = await issueModel(page).getByRole('option').filter({ hasText: modelText(name) }).getAttribute('value');
+    await issueModel(page).selectOption(value);
+    await expect(poSettings(page).getByText(/^Saved/)).toBeVisible({ timeout: 30000 });
+  });
+});
+
+Then("the Product Owner's settings show the issue writing model {string}, with an approximate cost per issue beside each model", async ({ e2e }, name) => {
+  const page = e2e.window;
+  await inPoSettings(page, async () => {
+    await expect(issueModel(page).locator('option:checked')).toHaveText(modelText(name));
+    const choices = await issueModel(page).getByRole('option').allTextContents();
+    expect(choices.length, 'more than one model to choose from').toBeGreaterThan(1);
+    for (const choice of choices) expect(choice, 'the cost per issue beside the model').toMatch(/~\s*US\$\s*\d/);
+  });
 });
 
 Then('the Product Owner says its answer failed', async ({ e2e }) => {

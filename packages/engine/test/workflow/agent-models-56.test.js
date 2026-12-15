@@ -101,6 +101,14 @@ test('#56 the Product Owner registers an issue on Fable 5.2', () => {
   assert.equal(ISSUE_AGENT.model, FABLE);
 });
 
+test('#885 an issue model configured on the Product Owner and its default are both models the providers offer', () => {
+  const { issueModel } = require('../../domains/po/issue-refresh');
+  const configured = issueModel(true, '', { model: SONNET, issueModel: { model: OPUS, effort: 'high' } }).model;
+  const byDefault = issueModel(true, '', { model: SONNET }).model;
+  assert.deepEqual([configured, byDefault], [OPUS, FABLE]);
+  assert.deepEqual(notOffered([configured, byDefault]), []);
+});
+
 test('#56 the Product Owner\'s instructions name the model it registers an issue on', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-models-56-po-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

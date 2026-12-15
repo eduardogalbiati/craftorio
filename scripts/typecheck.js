@@ -385,6 +385,7 @@ const CHECKED = [
   'packages/shared/import-rules.js',
   'packages/shared/issue-complexity.js',
   'packages/shared/issue-links.js',
+  'packages/shared/issue-model.js',
   'packages/shared/issue-refs.js',
   'packages/shared/issue-types.js',
   'packages/shared/keep-awake-label.js',
