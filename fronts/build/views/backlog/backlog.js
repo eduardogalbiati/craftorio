@@ -264,20 +264,28 @@
       render();
     }
     // #797: a failed sync never read the roadmap's PRs: this read does, and its card says why when it fails too
-    if (bl.error && seq === bl.seq) reload();
+    // #784: a change pushed during the sync (reload.afterSync) is read now: the sync's answer may predate it
+    if (seq !== bl.seq) return;
+    const changed = reload.afterSync;
+    reload.afterSync = false;
+    if (bl.error) reload();
+    else if (changed) liveReload();
   }
 
   // Re-reads the cached issues with their runs and roadmap (cheap, no sync). An automatic refresh
   // whose data is the same as what is shown renders nothing (#214: no flicker under the owner).
   // #491: the scroll read right before the DOM is replaced; `reload.merged`: liveReload's merged state
+  // #784: asked while a sync runs, it is read again when the sync ends (`reload.afterSync`, sync)
   async function reload() {
     const id = bl.projectId;
     const merged = reload.merged;
     reload.merged = null;
-    if (!id || bl.syncing) return;
+    if (!id) return;
+    if (bl.syncing) { reload.afterSync = true; return; }
     try {
       const data = merged || await api.getBacklog(id);
-      if (!data || bl.projectId !== id || bl.syncing) return;
+      if (!data || bl.projectId !== id) return;
+      if (bl.syncing) { reload.afterSync = true; return; }
       if (!merged && dataKey(id, data) === (shownData ??= dataKey(id, bl.data))) return;
       renderKeepingScroll(() => setData(data, { merged: !!merged }));
     } catch { /* keep what is shown */ }
