@@ -3,6 +3,7 @@
 // - Stop during the selection: no test command runs to its end, neither a suite round's (affectedRound,
 //   packages/engine/engine/run/machine-steps.js) nor an agent's request's (runTestRequest, run/test-requests.js);
 //   a command started with a signal already aborted is stopped (runCommand, suite-run-command.js).
+// - Stop while a turn's code → tests map is built: the turn never starts.
 // - Two requests at once keep a number, so a log, each.
 // Real selection over a real git repository and the real runSuite; the project's one test writes a marker file.
 require('../../domains/run').useRunComposition(); // #179: the run's own machine steps come with its composition too
@@ -92,6 +93,28 @@ test('#657 Stop while an agent\'s `affected` request selects its tests: the requ
   const outcome = await state.runTestRequest('one', 'develop', { affected: true, files: [] }).catch((e) => e.message);
   assert.equal(ran(), false, 'the test command ran to its end after Stop');
   assert.equal(outcome, 'Cancelled');
+});
+
+test('#657 Stop while a turn\'s test map is built: the turn never starts', async (t) => {
+  const { state } = setup(t);
+  let stop = false;
+  const sent = [];
+  Object.assign(state, {
+    prepareRunBranch: async () => {},
+    writeTestMap: async () => { if (stop) state.abort.abort(); return 'map.md'; },
+    lostTurnNote: async () => null,
+    runNotes: () => '',
+    loadSkills: () => [],
+    skillNames: () => [],
+    stepAttachments: () => [],
+    gateImages: [],
+    sendToAgent: async (agent, prompt) => { sent.push(prompt); throw new Error('sent'); },
+  });
+  const turn = () => state.runAgentStep({ id: 'develop', prompt: 'The map: {{ test_map }}', test_map: true }, { visits: 1 }, 'one').catch((e) => e.message);
+  assert.equal(await turn(), 'sent', 'the fixture starts a turn when nobody stops it');
+  stop = true;
+  assert.equal(await turn(), 'Cancelled');
+  assert.deepEqual(sent, ['The map: map.md'], 'a turn started after Stop');
 });
 
 test('#657 a command started with a signal already aborted is stopped, not run to its end', { timeout: 60000 }, async (t) => {
