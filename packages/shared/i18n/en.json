@@ -151,7 +151,7 @@
   "agents.missing": "missing",
   "agents.model": "Model",
   "agents.model_hint_oracle": "What this changes: the model of every Oracle answer. A larger model costs more per answer.",
-  "agents.model_hint_product_owner": "What this changes: the model of every plan answer, Add to roadmap proposal and live roadmap refill (writing issues uses the project's issue writing model, in the Backlog's Product Owner settings). A larger model reads more of the code and costs more per answer.",
+  "agents.model_hint_product_owner": "What this changes: the model of every plan answer, Add to roadmap proposal and live roadmap refill (writing issues uses the project's issue writing model, claude-fable-5-2 by default, in the Backlog's Product Owner settings). A larger model reads more of the code and costs more per answer.",
   "agents.more_actions_for": "More actions for {name}",
   "agents.move_the_agent_name_to_the": "Move the agent \"{name}\" to the trash?",
   "agents.move_to_trash": "Move to trash",

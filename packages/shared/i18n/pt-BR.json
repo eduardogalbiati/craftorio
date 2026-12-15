@@ -151,7 +151,7 @@
   "agents.missing": "ausente",
   "agents.model": "Modelo",
   "agents.model_hint_oracle": "O que isto muda: o modelo de cada resposta do Oracle. Um modelo maior custa mais por resposta.",
-  "agents.model_hint_product_owner": "O que isto muda: o modelo de cada resposta de plano, proposta de Adicionar ao roadmap e reabastecimento do roadmap ao vivo (escrever issues usa o modelo de escrita de issues do projeto, nas configurações do Product Owner no Backlog). Um modelo maior lê mais do código e custa mais por resposta.",
+  "agents.model_hint_product_owner": "O que isto muda: o modelo de cada resposta de plano, proposta de Adicionar ao roadmap e reabastecimento do roadmap ao vivo (escrever issues usa o modelo de escrita de issues do projeto, por padrão claude-fable-5-2, nas configurações do Product Owner no Backlog). Um modelo maior lê mais do código e custa mais por resposta.",
   "agents.more_actions_for": "Mais ações para {name}",
   "agents.move_the_agent_name_to_the": "Mover o agente \"{name}\" para a lixeira?",
   "agents.move_to_trash": "Mover para a lixeira",
