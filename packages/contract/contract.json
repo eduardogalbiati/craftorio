@@ -1,5 +1,5 @@
 {
- "hash": "1dadc659ad82",
+ "hash": "2f263d92bb5a",
  "entries": [
   {
    "send": "agents-window:agent",
@@ -7201,6 +7201,42 @@
     }
    },
    "hash": "447459c25f1d6fb1"
+  },
+  {
+   "channel": "engine:load",
+   "method": "engineLoad",
+   "schema": {
+    "result": {
+     "type": "object",
+     "properties": {
+      "since": {
+       "type": "string"
+      },
+      "channels": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "late": {
+       "type": "object"
+      },
+      "sync": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     },
+     "required": [
+      "since",
+      "channels",
+      "late",
+      "sync"
+     ]
+    }
+   },
+   "hash": "9a0fcaf1e5bbcc2f"
   },
   {
    "channel": "engine:openConnection",
@@ -18738,6 +18774,10 @@
     }
    },
    "hash": "756708edc4b6b864"
+  },
+  {
+   "event": "runs:queue-changed",
+   "method": "onRunQueueChanged"
   },
   {
    "channel": "runs:resume",

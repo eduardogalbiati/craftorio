@@ -15,6 +15,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { timed } = require('./blocking'); // #657: a synchronous git holds the engine: its time is recorded
 
 // what git needs beyond the allowlist to reach a remote and sign a commit (names, compared case-insensitively)
 /** @type {string[]} */
@@ -77,6 +78,9 @@ function safeGitArgs() {
   return ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${noHooksDir().replace(/\\/g, '/')}`];
 }
 
+// git's command among `args` (`log`, `show`), after the `-c name=value` pairs
+const gitCommand = (/** @type {string[]} */ args) => args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c') || '?';
+
 /** `args` with safeGitArgs first. */
 const withSafeGit = (args) => [...safeGitArgs(), ...args];
 
@@ -100,9 +104,7 @@ function engineGitEnv(base = process.env, extra = {}) {
  */
 function gitLogSync(dir, args) {
   try {
-    return require('child_process').execFileSync('git', withSafeGit(['log', ...args]), {
-      cwd: dir, env: engineGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, windowsHide: true,
-    });
+    return gitSync(dir, ['log', ...args], { timeout: 10000 });
   } catch {
     return '';
   }
@@ -111,15 +113,17 @@ function gitLogSync(dir, args) {
 /**
  * An engine git run synchronously (no turn of the event loop: a dispatch's read, affected-tests.js), its output as
  * text; throws when git fails. `env`: the environment (default engineGitEnv; affected-tests.js passes process.env, the
- * test runner copies few files); `timeout` in ms (none by default).
+ * test runner copies few files); `timeout` in ms (none by default); `stderr: 'pipe'`: the error thrown says what git said.
+ * #657: it holds the engine until git ends (blocking.js times it): only for a short call where nothing may run in
+ * between; anything else is worktree.js `git`.
  * @param {string} cwd @param {string[]} args
- * @param {{ env?: NodeJS.ProcessEnv, timeout?: number, maxBuffer?: number }} [options]
+ * @param {{ env?: NodeJS.ProcessEnv, timeout?: number, maxBuffer?: number, stderr?: 'ignore' | 'pipe' }} [options]
  * @returns {string}
  */
-function gitSync(cwd, args, { env, timeout, maxBuffer = 64e6 } = {}) {
-  return require('child_process').execFileSync('git', withSafeGit(args), {
-    cwd, env: env || engineGitEnv(), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer, ...(timeout ? { timeout } : {}),
-  });
+function gitSync(cwd, args, { env, timeout, maxBuffer = 64e6, stderr = 'ignore' } = {}) {
+  return timed(`git ${gitCommand(args)}`, () => require('child_process').execFileSync('git', withSafeGit(args), {
+    cwd, env: env || engineGitEnv(), encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', stderr], maxBuffer, ...(timeout ? { timeout } : {}),
+  }));
 }
 
 module.exports = {

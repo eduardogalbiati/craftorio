@@ -108,13 +108,13 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
   // once here instead of in each handler. #338: then the argument is checked against the entry's
   // schema.params (packages/engine/service/contract.js), so fn never sees one its schema refuses; under the test
   // runner, the result against schema.result. Each call is recorded for a finding's context (#361,
-  // areas/findings.js). An async handler's channel answers every error as a rejected promise, its
+  // areas/findings.js) and timed (#657, areas/engine-load.js). An async handler's channel answers every error as a rejected promise, its
   // argument's included (#371), still checked synchronously.
   const checked = (e, arg) => checkParams(e, requireArgs(arg, e.params));
   const isAsync = (fn) => fn.constructor.name === 'AsyncFunction';
   const guarded = (e) => (arg) => {
     try {
-      return ctx.recordCall(e.channel, () => { ctx.workspaceDir(); return checkResult(e, e.fn(checked(e, arg))); });
+      return ctx.timeCall(e.channel, () => ctx.recordCall(e.channel, () => { ctx.workspaceDir(); return checkResult(e, e.fn(checked(e, arg))); }));
     } catch (err) {
       if (isAsync(e.fn)) return Promise.reject(err);
       throw err;
@@ -183,6 +183,8 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
       ctx.stopReleaseWatch?.();
       // #634: the Monitor's poll timer (packages/engine/fronts/ai/areas/monitor.js; the ai front may not be served)
       ctx.stopMonitorWatch?.();
+      // #657: the event loop's beat (areas/engine-load.js)
+      ctx.stopEngineLoad?.();
       ctx.waiting?.closeAll();
       ctx.terminals?.killAll();
       // #651: an orderly stop, not the owner's Stop: each run is left as a crash leaves it and recovered at the next start

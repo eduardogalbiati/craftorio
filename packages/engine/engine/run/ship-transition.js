@@ -7,8 +7,7 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('../engine-git');
+const { gitSync } = require('../engine-git');
 const I18n = require('@craftorio/shared/i18n');
 const { worktreeTarget } = require('./checkout');
 const { evalExpr, render } = require('./templates');
@@ -17,7 +16,7 @@ const { evalExpr, render } = require('./templates');
 // origin/<base> (a project with no remote) or when git fails
 function originAhead(wt) {
   try {
-    const out = execFileSync('git', withSafeGit(['rev-list', '--count', `refs/remotes/origin/${wt.base}`, '--not', 'HEAD', `refs/heads/${wt.base}`, '--']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = gitSync(wt.workDir || wt.dir, ['rev-list', '--count', `refs/remotes/origin/${wt.base}`, '--not', 'HEAD', `refs/heads/${wt.base}`, '--'], { timeout: 10000 });
     return Number(out.trim()) || 0;
   } catch { return 0; }
 }
@@ -50,7 +49,7 @@ const shipMethods = {
       // prepareWorktree records `remote` (a boolean): a worktree without it is a local one, checked as before
       if (wt.remote === true) return;
       try {
-        execFileSync('git', withSafeGit(['merge-base', '--is-ancestor', `refs/heads/${wt.base}`, 'HEAD']), { env: engineGitEnv(), cwd: wt.workDir || wt.dir, windowsHide: true, timeout: 10000, stdio: 'ignore' });
+        gitSync(wt.workDir || wt.dir, ['merge-base', '--is-ancestor', `refs/heads/${wt.base}`, 'HEAD'], { timeout: 10000 });
       } catch {
         throw new Error(`ship: the local ${wt.base} has commits this run did not check (it moved since the suites ran). Stop this run and check the release again; nothing was merged or pushed.`);
       }

@@ -69,7 +69,7 @@ test('#179 a group loads the groups it declares, transitively, in the groups\' o
 test('#179 groupFiles names the area and channel files of the closure', () => {
   const ws = groupFiles(['workspace']);
   assert.deepEqual(ws.groups, ['workspace']);
-  assert.deepEqual([...ws.areas].sort(), ['cli-setup.js', 'findings.js', 'index-db.js', 'interface-language.js', 'notifications.js', 'settings.js', 'workspace.js']);
+  assert.deepEqual([...ws.areas].sort(), ['cli-setup.js', 'engine-load.js', 'findings.js', 'index-db.js', 'interface-language.js', 'notifications.js', 'settings.js', 'workspace.js']);
   assert.deepEqual([...ws.channels].sort(), ['agents.js', 'cli-setup.js', 'findings.js', 'notify.js', 'pasted-images.js', 'skills.js', 'storage.js', 'voice.js']);
   const runs = groupFiles(['runs']);
   assert.deepEqual(runs.groups, ['workspace', 'runs']);

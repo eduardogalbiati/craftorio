@@ -33,6 +33,7 @@
     "docs:site": "node scripts/docs-site.js",
     "docs:usage": "node scripts/docs-usage.js",
     "e2e:inventory": "node scripts/e2e-inventory.js",
+    "engine:load": "node scripts/engine-load.js",
     "evals": "node scripts/evals.js",
     "icons": "electron scripts/icons.js",
     "licenses": "node scripts/third-party-licenses.js",

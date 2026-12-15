@@ -96,6 +96,7 @@ const PUSHED_EVENTS = [
   'run:event',
   'run:meta',
   'runs:changed',
+  'runs:queue-changed',
   'settings:changed',
   'supervisor:watch',
   'term:data',

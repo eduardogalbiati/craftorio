@@ -14,8 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('../engine-git');
+const { gitSync } = require('../engine-git');
 const yaml = require('js-yaml');
 const nunjucks = require('nunjucks');
 const I18n = require('@craftorio/shared/i18n');
@@ -129,19 +128,15 @@ tpl.addFilter('clamp', (v, lo = -Infinity, hi = Infinity) => Math.min(Math.max(N
 // The commits of a folder's checkout since a base ref, one `<sha> <subject>` per line, for a gate's
 // message: `{{ worktree_dir | git_commits('origin/' ~ inputs.base_branch) }}`. Empty without a
 // folder (simulations have no worktree) or when git fails: a message never fails on it.
-tpl.addFilter('git_commits', (dir, base) => {
-  if (!dir || !base || !fs.existsSync(String(dir))) return '';
-  try {
-    return execFileSync('git', withSafeGit(['log', '--oneline', '--no-decorate', '-n', '30', `${base}..HEAD`]), { env: engineGitEnv(), cwd: String(dir), encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch { return ''; }
-});
+tpl.addFilter('git_commits', (dir, base) => (base ? gitOut(dir, ['log', '--oneline', '--no-decorate', '-n', '30', `${base}..HEAD`]) : ''));
 
 // #290: what a release review reads instead of the run's logs. Each is '' without a folder or when
-// git or the file fails: a prompt never fails on them.
+// git or the file fails: a prompt never fails on them. #657: a template is rendered in one go, so these wait for git
+// with the engine held: every one is bounded (30 commits, 200 at most, a count, a name) and timed (engine-git.js gitSync).
 const gitOut = (dir, args) => {
   if (!dir || !fs.existsSync(String(dir))) return '';
   try {
-    return execFileSync('git', withSafeGit(args), { env: engineGitEnv(), cwd: String(dir), encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return gitSync(String(dir), args, { timeout: 10000 }).trim();
   } catch { return ''; }
 };
 // #588: what a ref has and the folder's checkout has not, one `<sha> <subject>` per line (merges left out: a

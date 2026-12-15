@@ -37,7 +37,7 @@ const {
   createMockupsWindow,
   serveMockup,
 } = require('./mockups-window');
-const { resolveCommand } = require('@craftorio/engine/engine/providers');
+const { resolveCommand, warmLoginShellPath } = require('@craftorio/engine/engine/providers');
 const {
   externalTerminal,
   NO_TERMINAL,
@@ -179,6 +179,7 @@ async function createAccount() {
   auth.onChange((s) => broadcast('auth:changed', s));
 }
 
+warmLoginShellPath(); // #657: the login shell's PATH while the window opens, not inside the first channel that looks for a CLI
 const service = createService({
   host: {
     trashItem: (p) => shell.trashItem(p),

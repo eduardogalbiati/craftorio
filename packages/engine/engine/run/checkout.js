@@ -26,8 +26,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('../engine-git');
+const { headOf } = require('../git-head');
 const I18n = require('@craftorio/shared/i18n');
 const { checksOff } = require('@craftorio/shared/run-inputs');
 const {
@@ -42,6 +41,7 @@ const {
   retireWorktree,
   runBranch,
   syncWithBase,
+  tryGit,
 } = require('../worktree');
 const capabilities = require('../capabilities');
 
@@ -102,27 +102,22 @@ const passthroughOf = (run) => (typeof run.envPassthrough === 'function' ? run.e
 // (the worktree's workDir, a subfolder when the project is not at the repository's root). A remote run starts from
 // origin/<base> (worktree.js baseRef), so that ref is read when it exists, the local branch only when it does not;
 // never the run's branch.
-function baseApprovedScripts(wt) {
+async function baseApprovedScripts(wt) {
   if (!wt?.repo || !wt.base) return [];
   const remote = `origin/${wt.base}`;
-  const exists = (ref) => {
-    try {
-      execFileSync('git', withSafeGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]), { env: engineGitEnv(), cwd: wt.repo, stdio: 'ignore', windowsHide: true, timeout: 10000 });
-      return true;
-    } catch { return false; }
-  };
-  const base = wt.remote !== false && exists(remote) ? remote : wt.base;
+  const onOrigin = wt.remote !== false && await tryGit(['rev-parse', '--verify', '--quiet', `${remote}^{commit}`], wt.repo, { timeout: 10000 });
+  const base = onOrigin ? remote : wt.base;
   const dir = wt.dir && wt.workDir ? path.relative(wt.dir, wt.workDir).split(path.sep).join('/') : '';
   return dependencyGuard().projectApprovedScripts({ repo: wt.repo, base, dir });
 }
 
 // #166: the install scripts the owner allowed at a dependency gate (the workspace's list) run after the install;
 // #232: so do the ones the project's base branch approves (package.json allowScripts), never the run's own.
-// The base's list is read once, on the first script package.
-function scriptAllowance(run) {
-  let approved;
+// The base's list is read once, before the install (#657: the install asks in the middle of its own work, where git would hold the engine).
+async function scriptAllowance(run) {
+  const approved = new Set(await baseApprovedScripts(run.worktree));
   const workspace = path.dirname(path.dirname(run.runDir));
-  return (name, version) => (approved ??= new Set(baseApprovedScripts(run.worktree))).has(`${name}@${version}`)
+  return (name, version) => approved.has(`${name}@${version}`)
     || dependencyGuard().installScriptAllowed(workspace, name, version);
 }
 
@@ -398,7 +393,7 @@ const methods = {
         previous,
         log: (level, message) => this.emitEvent('log', { level, message }),
         ignoreScripts: this.ignoreInstallScripts !== false,
-        allowScript: scriptAllowance(this),
+        allowScript: await scriptAllowance(this),
       });
     } catch (e) {
       if (this.abort.signal.aborted) throw e;
@@ -642,19 +637,12 @@ const methods = {
 
   // The commit checked out in the run's worktree, or null (no worktree: a simulation, not a git repo).
   worktreeHead() {
-    if (!this.worktree) return null;
-    try {
-      return execFileSync('git', withSafeGit(['rev-parse', 'HEAD']), { env: engineGitEnv(), cwd: this.worktree.workDir || this.worktree.dir, encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim() || null;
-    } catch { return null; }
+    return this.worktree ? headOf(this.worktree.workDir || this.worktree.dir)?.commit || null : null;
   },
 
   // The branch checked out in the run's worktree, or null (none, or a detached HEAD).
   worktreeBranch() {
-    if (!this.worktree) return null;
-    try {
-      const b = execFileSync('git', withSafeGit(['rev-parse', '--abbrev-ref', 'HEAD']), { env: engineGitEnv(), cwd: this.worktree.workDir || this.worktree.dir, encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim();
-      return b && b !== 'HEAD' ? b : null;
-    } catch { return null; }
+    return this.worktree ? headOf(this.worktree.workDir || this.worktree.dir)?.branch || null : null;
   },
 
   // #188: the run's branch for its PR steps (`run_branch` in the templates, fragments/pr-pipeline.yaml), in ctx.run_branch:

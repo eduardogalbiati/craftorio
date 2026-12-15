@@ -15,7 +15,6 @@ const {
   execFile,
   execSync,
   spawn,
-  spawnSync,
 } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -29,6 +28,7 @@ const {
 } = require('./simulation');
 const { AGENT_ENV } = require('./capabilities');
 const { childEnv } = require('./child-env');
+const { mergeLoginShellPath, warmLoginShellPath } = require('./login-path');
 const { applyMockInterview } = require('./mock-interview');
 const { applyMockPlan } = require('./mock-plan');
 const { applyMockSpec } = require('./mock-spec');
@@ -94,57 +94,6 @@ function refreshWindowsPathAsync() {
     mergeRegistryPaths(values);
   });
   return pathRefreshing;
-}
-
-// macOS and Linux (#316): an app opened from Finder or the Dock inherits PATH=/usr/bin:/bin:...,
-// without Homebrew, ~/.local/bin, nvm... Once per process, the login shell's PATH goes first and
-// the process's own entries follow. A shell that fails, hangs (3 s) or prints no PATH changes
-// nothing. Its stdout goes to a file, not a pipe: a child the shell leaves behind would
-// keep a pipe open past the timeout. SIGKILL: an interactive bash or zsh ignores SIGTERM.
-// fish expands "$PATH" with spaces, so it joins the list with colons itself.
-// The shell runs in a session of its own (LOGIN_SHELL_HELPER: a Node child that spawns it detached, so
-// setsid, and kills its process group after 3 s): an interactive shell started from a process that has a
-// controlling terminal (the engine or the tests launched from a terminal, or through wsl) takes that
-// terminal's foreground, and the kernel then stops the process that started it (SIGTTOU/SIGTTIN), whose
-// own timeout can no longer fire: the engine, or an E2E worker, hung for good.
-const LOGIN_SHELL_HELPER = [
-  "const { spawn } = require('child_process');",
-  "const fs = require('fs');",
-  'const [shell, command, file] = process.argv.slice(1);',
-  "const fd = fs.openSync(file, 'w');",
-  "const c = spawn(shell, ['-ilc', command], { stdio: ['ignore', fd, 'ignore'], detached: true });",
-  "const end = () => process.exit(0);",
-  "const timer = setTimeout(() => { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* gone */ } end(); }, 3000);",
-  "c.on('exit', () => { clearTimeout(timer); end(); });",
-  "c.on('error', () => { clearTimeout(timer); end(); });",
-].join('\n');
-let loginPathMerged = false;
-function mergeLoginShellPath() {
-  if (process.platform === 'win32' || loginPathMerged) return;
-  loginPathMerged = true;
-  const shell = process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : '/bin/sh';
-  const mark = '__CRAFTORIO_PATH__';
-  let dir;
-  let out = '';
-  try {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'login-path-'));
-    const file = path.join(dir, 'out');
-    const value = path.basename(shell) === 'fish' ? '(string join : $PATH)' : '"$PATH"';
-    // ELECTRON_RUN_AS_NODE: in the app, process.execPath is Electron's binary
-    spawnSync(process.execPath, ['-e', LOGIN_SHELL_HELPER, shell, `printf '${mark}%s${mark}' ${value}`, file], {
-      stdio: 'ignore', timeout: 5000, killSignal: 'SIGKILL', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    });
-    out = fs.readFileSync(file, 'utf8');
-  } catch { /* no shell: PATH stays as it was */ }
-  if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  // The marked PATH's absolute folders, else a last line made only of absolute folders (a shell
-  // that ignores -c); anything else is noise.
-  const m = new RegExp(`${mark}(.*?)${mark}`, 's').exec(out);
-  const entries = (m ? m[1] : out.trim().split('\n').pop() || '').split(path.delimiter).filter(Boolean);
-  const login = m ? entries.filter((p) => path.isAbsolute(p)) : entries.every((p) => path.isAbsolute(p)) ? entries : [];
-  if (!login.length) return;
-  const current = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
-  process.env.PATH = [...new Set([...login, ...current])].join(path.delimiter);
 }
 
 // The folders the CLIs install to that are often missing from PATH (macOS and Linux); #196: Craftorio's own
@@ -992,5 +941,6 @@ module.exports = {
   sniffImage,
   storeAttachments,
   turnResult,
+  warmLoginShellPath,
   withCliPath,
 };

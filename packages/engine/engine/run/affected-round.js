@@ -70,23 +70,23 @@ const methods = {
   // #614 `scope: changed` (tests on the project's CI): the test files the run wrote or changed plus the guards
   // (machine.changedTests), never the whole suite; none to run is a pass that says the CI runs the suite.
   async changedTestsRound(step, st, once) {
-    const selection = this.changedTestsSelection();
+    const selection = await this.changedTestsSelection();
     this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${selectionLines(selection).slice(0, 6).join('\n')}` });
     if (selection.files.length) return once({ files: selection.files, selection });
     return noFileRound(st.visits, selection, `No test file to run here (${selection.why}).`);
   },
 
   // the test files the run wrote or changed plus the guards (machine.changedTests), `scope: changed`'s selection
-  changedTestsSelection() {
+  async changedTestsSelection() {
     const base = this.worktree?.base || render(this.wf.orchestrator?.worktree?.base || '', this.ctx).trim();
-    try { return this.machine.changedTests({ root: this.ctx.worktree_dir, base, remote: this.worktree?.remote !== false }); } catch (e) { return { mode: 'changed', files: [], reasons: {}, changed: [], why: `the changed files could not be listed (${String(e.message).split('\n')[0]})` }; }
+    try { return await this.machine.changedTests({ root: this.ctx.worktree_dir, base, remote: this.worktree?.remote !== false }); } catch (e) { return { mode: 'changed', files: [], reasons: {}, changed: [], why: `the changed files could not be listed (${String(e.message).split('\n')[0]})` }; }
   },
 
   // #787 `full_fallback: false` (fix.yaml's hotfix_tests): a whole-suite selection never widens; the test files the
   // run wrote or changed (its regression test) run instead, and with none the round is `not_run`, saying why
   async noWideningRound(step, st, once, selection) {
     const why = `${String(selection.why || '').replace(/: the whole suite$/, '')}; this step never widens to the whole suite (full_fallback: false), the whole suite runs after the merge`;
-    const changed = this.changedTestsSelection();
+    const changed = await this.changedTestsSelection();
     if (changed.files?.length) {
       const narrowed = { ...changed, why: `${why}: the ${changed.files.length} test file(s) the change wrote or changed run instead` };
       this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${narrowed.why}` });

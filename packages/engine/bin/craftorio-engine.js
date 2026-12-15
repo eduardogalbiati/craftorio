@@ -45,6 +45,7 @@ const { execFile, spawn } = require('child_process');
 const workspace = require('../domains/workspace/workspace');
 const { createControlChannel } = require('../control');
 const { createService } = require('../service');
+const { warmLoginShellPath } = require('../engine/providers');
 const {
   createServer,
   normalizeHostName,
@@ -218,6 +219,7 @@ function printAllowedHosts(names, magic) {
 }
 
 (async () => {
+  await warmLoginShellPath(); // #657: before the first request, so no lookup of a CLI holds the engine for it
   const magic = loopback ? await readMagicDnsName() : { name: null };
   const allowedHosts = loopback ? [...new Set([...args.allowHosts, magic.name].map(normalizeHostName).filter(Boolean))] : [];
   server = createServer({ service, auth, token, allowedHosts });

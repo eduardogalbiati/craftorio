@@ -181,6 +181,8 @@ module.exports = (ctx) => [
   },
   // #596: the runs' summary, pushed as it changes (RunsOverview)
   { event: 'runs:changed', method: 'onRunsChanged' },
+  // #657: every project's queue (runs:queue without a project), pushed as it changes: nobody asks for it in a loop
+  { event: 'runs:queue-changed', method: 'onRunQueueChanged' },
   // opts (#200): { offset, limit, filter, showSim, q, upTo } for one page, or { ids } for just those rows
   {
     channel: 'runs:list',

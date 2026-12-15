@@ -422,22 +422,25 @@ const WORKFLOW_CHECKS = resolveChecks('', [
 // file is older than that (git's "racy clean" rule)
 const RACY_MS = 2000; // above the coarsest mtime resolution we meet (FAT: 2 s)
 const parsedCache = new Map(); // file → { key, readAt, text, wf }
-function parseWorkflowFile(file) {
+// #657: the file's entry of that cache, the same object while the file's text does not change (its `wf` is shared:
+// parseWorkflowFile hands out copies)
+function parsedEntry(file) {
   let st = null;
   try { st = fs.statSync(file); } catch { /* readFileSync says why */ }
   const key = st && `${st.mtimeMs}:${st.size}`;
   const hit = key && parsedCache.get(path.resolve(file));
-  if (st && hit && hit.key === key && hit.readAt - st.mtimeMs > RACY_MS) return structuredClone(hit.wf);
+  if (st && hit && hit.key === key && hit.readAt - st.mtimeMs > RACY_MS) return hit;
   const readAt = Date.now();
   const text = fs.readFileSync(file, 'utf8');
   if (hit && hit.key === key && hit.text === text) {
     hit.readAt = readAt;
-    return structuredClone(hit.wf);
+    return hit;
   }
-  const wf = yaml.load(text);
-  if (key) parsedCache.set(path.resolve(file), { key, readAt, text, wf: structuredClone(wf) });
-  return wf;
+  const entry = { key, readAt, text, wf: yaml.load(text) };
+  if (key) parsedCache.set(path.resolve(file), entry);
+  return entry;
 }
+const parseWorkflowFile = (file) => structuredClone(parsedEntry(file).wf);
 
 // #434: step bodies several workflows share (fragments/<name>.yaml, `steps: { <id>: body }`). A step
 // `{ id, fragment: <name>, ...keys }` becomes the fragment's body for its id under the step's own keys,
@@ -523,15 +526,46 @@ function unsafeTemplates(v, where = '', expression = false) {
   }
 }
 
+// #657: the checks hold the engine some milliseconds for each workflow, and the screens load all of them on every
+// list: a file that passed is not checked again while its text and its fragments' stay the same. The value is the
+// checked workflow (its own copy) and the fragments it was expanded with.
+const checkedCache = new WeakMap(); // parsedEntry → { wf, warnings, fragments: [[name, parsedEntry]] }
+function checkedEntry(file) {
+  const entry = parsedEntry(file);
+  const hit = checkedCache.get(entry);
+  if (hit && hit.fragments.every(([name, parsed]) => { try { return parsedEntry(fragmentFile(name)) === parsed; } catch { return false; } })) return hit;
+  const includes = [...new Set((Array.isArray(entry.wf?.steps) ? entry.wf.steps : []).filter(includesFragment).map(fragmentName))];
+  const wf = checkWorkflow(structuredClone(entry.wf), file);
+  const checked = { wf, warnings: wf.warnings, fragments: includes.map((name) => [name, parsedEntry(fragmentFile(name))]) };
+  checkedCache.set(entry, checked);
+  return checked;
+}
+
+/**
+ * What identifies a workflow file as loadWorkflow gives it: the same object while its text and its fragments' do not
+ * change (#657: the key of what a screen works out from a workflow). Throws what loadWorkflow throws.
+ * @param {string} file @returns {object}
+ */
+const workflowVersion = (file) => checkedEntry(file);
+
+// the workflow of a file, checked: every call gets its own copy
 function loadWorkflow(file) {
-  const wf = parseWorkflowFile(file);
+  const { wf, warnings } = checkedEntry(file);
+  return withWorkflowNotes(structuredClone(wf), [...warnings]);
+}
+
+function checkWorkflow(wf, file) {
   expandFragments(wf);
   unsafeTemplates(wf);
   const root = wf || {};
   runChecks(WORKFLOW_CHECKS, root, { prefix: '', wf: root, file, mcpServers: root.mcp_servers || {} });
+  return withWorkflowNotes(wf, [...silentEfforts(wf), ...outputsWithoutToJson(wf), ...groupSplits(wf)]);
+}
+
+function withWorkflowNotes(wf, warnings) {
   // #286: problems that do not stop a run, shown on the workflow's screen (not enumerable, so
   // nothing that walks the workflow's keys sees it); a templated provider is checked per run
-  Object.defineProperty(wf, 'warnings', { value: [...silentEfforts(wf), ...outputsWithoutToJson(wf), ...groupSplits(wf)], enumerable: false, writable: true });
+  Object.defineProperty(wf, 'warnings', { value: warnings, enumerable: false, writable: true });
   // #631: the workflow's name (metadata.name) at the top too, not enumerable like warnings
   if (!Object.hasOwn(wf, 'name')) Object.defineProperty(wf, 'name', { value: wf.metadata?.name, enumerable: false, writable: true });
   return wf;
@@ -715,4 +749,5 @@ module.exports = {
   silentEfforts,
   toBoolean,
   validateModels,
+  workflowVersion,
 };
