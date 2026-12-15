@@ -187,7 +187,8 @@
     if (window.BacklogPO?.openProjectId() && window.BacklogPO.openProjectId() !== id) window.BacklogPO.open();
     bl.seq++; // a sync still running for the previous project is ignored
     bl.syncing = false;
-    bl.data = null;
+    // #657: the project's backlog as this window last read it, until the engine answers
+    bl.data = id ? window.LastState?.read(`backlog:${id}`) || null : null;
     bl.error = null;
     bl.expanded.clear();
     bl.selected.clear();
@@ -195,6 +196,7 @@
     bl.labelsOpen = false;
     bl.epic = '';
     if (!id) { render(); return; }
+    if (bl.data) render();
     // the Product Owner's selects read state.workflows
     Promise.resolve().then(() => projectWorkflows(id)).then((list) => { if (bl.projectId === id) state.workflows = list; }).catch(() => {});
     try { setData(await api.getBacklog(id)); } catch (e) { bl.error = errMsg(e); }
@@ -217,6 +219,7 @@
   // (#491: merged from the light state, its key waits for a full read to compare: it is megabytes)
   function setData(data, { merged = false } = {}) {
     bl.data = data;
+    if (data && bl.projectId) window.LastState?.save(`backlog:${bl.projectId}`, data, { disk: false }); // megabytes: never on disk
     shownData = merged ? null : dataKey(bl.projectId, data);
     busyChecked = null;
     // selected issues that left To do (assigned, closed) are dropped from the selection

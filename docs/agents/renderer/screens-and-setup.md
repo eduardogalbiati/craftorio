@@ -102,6 +102,16 @@ The views, the first-run Setup dialog and one folder per screen (the sidebar, ad
   command palette and the last screen open land in the new place. `section: '<id>'` draws the screen in
   another screen's section (the Roadmap in the Backlog's) and `menu: '<id>'` names the entry lit on a
   screen that has none (Artifacts lights Runs).
+  **The menu is drawn at once** (#657): `view-registry.js` draws every area and item from `AREAS` as it
+  loads, before any screen, so an item always says its `icon` there, and `lab: true` when its screen does.
+  An item clicked before `ViewRegistry.ready()` (`app.js`, once the workspace is read) shows
+  `#view-loading` ("Opening Backlog") and then its screen; `ViewRegistry.settle()` takes out the items
+  of the screens a page does not have.
+  **A list shows what it had** (#657, `last-state.js`): `LastState.save(name, value)` when the engine
+  answers, `LastState.read(name)` before asking, so the screen is drawn at once and updated when the
+  answer arrives. Plain data goes to localStorage for the next window, per workspace; pass
+  `{ disk: false }` for something big (a backlog) or for a filtered list. It is only for drawing: an
+  action asks the engine.
   The project is the app's (#254, `current-project.js`): a screen reads `window.CurrentProject.get()`
   in its `show()` and never adds a project picker of its own; the one selector, in the menu of Plan,
   Build and Understand and in the header (`#header-project`), is remembered and calls `showView` on the

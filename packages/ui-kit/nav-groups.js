@@ -6,9 +6,11 @@
 // (its menu shows the project selector: Plan, Build and Understand share the one of current-project.js),
 // `groups` (a group's title key; `lab`: its title shows in Developer mode only), `also` (views of the area
 // with no item: Analytics is a tab of Home) and `items`. An item opens `view` (on `tab`, a Settings or
-// project-settings `section`); `label` (an i18n key) and `icon` name what the view's nav entry does not say
-// (a project's tab, a Settings section); `group` puts it under a group's title; `lights`: the view's other
-// tabs that light this item (the Workflows screen's Builder and Pipelines).
+// project-settings `section`); `icon` (a kit icon, always: #657 the menu is drawn whole from this list, before the
+// screens load); `label` (an i18n key) for a place of its own in the view (a project's tab, a Settings section), else
+// the catalog's `nav.<view>` (`nav.<view>.<tab>`); `lab`: a screen not finished yet (#215), as its nav entry says;
+// `group` puts it under a group's title; `lights`: the view's other tabs that light this item (the Workflows
+// screen's Builder and Pipelines).
 // Not here, reached another way: the run, its Artifacts and chat, the first-run Setup, the Oracle (its own
 // button at the bar's foot), the Supervisor (a drawer), Write & Review and AI Arena (from Documents).
 // What matters and Probe (Understand) join when their screens land.
@@ -32,14 +34,24 @@
   ];
 
   const AREAS = [
-    { id: 'home', label: 'nav.area.home', icon: 'house', also: ['analytics'], items: [{ view: 'dashboard' }] },
+    { id: 'home', label: 'nav.area.home', icon: 'house', also: ['analytics'], items: [{ view: 'dashboard', icon: 'gauge' }] },
     {
       id: 'plan', label: 'nav.area.plan', icon: 'pencil', project: true,
-      items: [{ view: 'inbox' }, { view: 'discovery' }, { view: 'docs' }, { view: 'mockups' }],
+      items: [
+        { view: 'inbox', icon: 'inbox', lab: true },
+        { view: 'discovery', icon: 'kanban', lab: true },
+        { view: 'docs', icon: 'document' },
+        { view: 'mockups', icon: 'desktop' },
+      ],
     },
     {
       id: 'build', label: 'nav.area.build', icon: 'code', project: true,
-      items: [{ view: 'backlog' }, { view: 'roadmap' }, { view: 'pulls', label: 'pulls_preview.list_label' }, { view: 'releases' }],
+      items: [
+        { view: 'backlog', icon: 'list-checks' },
+        { view: 'roadmap', icon: 'map' },
+        { view: 'pulls', label: 'pulls_preview.list_label', icon: 'pull-request' },
+        { view: 'releases', icon: 'tag' },
+      ],
     },
     {
       // the project's tabs (project.js PV_TABS); Tests opens its Quality tab until it has its own
@@ -59,7 +71,7 @@
       // All projects, then the chosen one's settings (project-settings.js SECTIONS)
       id: 'projects', label: 'nav.area.projects', icon: 'folder',
       items: [
-        { view: 'projects', label: 'nav.item.all_projects' },
+        { view: 'projects', label: 'nav.item.all_projects', icon: 'folder' },
         { view: 'project', tab: 'settings', section: 'workflows', label: 'nav.item.how_it_works', icon: 'flow' },
         { view: 'project', tab: 'settings', section: 'general', label: 'settings.tabs.general', icon: 'settings' },
         { view: 'project', tab: 'settings', section: 'advanced', label: 'settings.tabs.advanced', icon: 'sliders' },
@@ -69,16 +81,16 @@
       id: 'automation', label: 'nav.area.automation', icon: 'flow',
       groups: { developer: { label: 'nav.group.developer', lab: true } },
       items: [
-        { view: 'workflows', tab: 'runs' },
+        { view: 'workflows', tab: 'runs', icon: 'circle-play' },
         { view: 'workflows', tab: 'definitions', label: 'workflows.workflows', icon: 'flow', lights: ['builder', 'pipelines'] },
-        { view: 'agents' },
-        { view: 'skills' },
-        { view: 'nightwatch' },
-        { view: 'usage' },
-        { view: 'errors', group: 'developer' },
+        { view: 'agents', icon: 'bot' },
+        { view: 'skills', icon: 'zap' },
+        { view: 'nightwatch', icon: 'moon' },
+        { view: 'usage', icon: 'gauge' },
+        { view: 'errors', icon: 'alert', group: 'developer', lab: true },
       ],
     },
-    { id: 'terminals', label: 'nav.area.terminals', icon: 'terminal', foot: true, items: [{ view: 'sessions' }] },
+    { id: 'terminals', label: 'nav.area.terminals', icon: 'terminal', foot: true, items: [{ view: 'sessions', icon: 'terminal' }] },
     {
       id: 'settings', label: 'nav.area.settings', icon: 'settings', foot: true,
       groups: Object.fromEntries(['app', 'factory', 'system'].map((g) => [g, { label: `settings.nav.${g}` }])),

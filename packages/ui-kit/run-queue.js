@@ -1,10 +1,17 @@
 /* global api, state */
 // Sidebar summary and grouped queue. Active attempts come from run-meta, the rest from runs:queue.
 // #741: only documents awaiting an answer appear under Needs you. They open directly in Documents.
+// #657: the engine pushes the queue as it changes (runs:queue-changed), so it is asked for only as the window opens,
+// when the connection comes back and every SAFETY_MS; an engine that does not push it is asked every REFRESH_MS and
+// after the runs' events, as before. Until the first answers (the queue's and the active runs') the rows the last
+// window showed are drawn (last-state.js), and a read that fails keeps what is shown.
 (function (root) {
   const t = (...a) => (typeof module === 'object' && module.exports ? require('@craftorio/shared/i18n') : root.I18n)?.t(...a) ?? a[0];
   const REFRESH_MS = 5000;
+  const SAFETY_MS = 60000;
   const SOON_MS = 1000;
+  const LAST = 'run-queue';
+  const LAST_ROWS = 20;
 
   /**
    * "1 queued · 2 waiting · 3 documents" (a part at zero left out); '' when nothing is queued, waiting nor on hold.
@@ -49,6 +56,8 @@
   let timer = null;
   let pending = null;
   let last = { queued: [], waiting: [], documents: [] };
+  const answered = { queue: false, active: false }; // what the engine told this window already
+  let saved = '';
   const button = () => document.getElementById('nav-run-queue');
   const panel = () => document.getElementById('run-queue-panel');
 
@@ -261,6 +270,7 @@
       queued: last.queued.filter(e => !docIds.has(e.runId)),
     };
     rows = collect(queue);
+    keepOrRecall();
     const buckets = Object.fromEntries(kinds.map(k => [k, []]));
     for (const item of rows.values()) buckets[item.entry.document ? 'documents' : item.kind].push(item);
     const labels = kindLabels();
@@ -269,6 +279,19 @@
     box.parentElement?.classList.toggle('rq-moving', buckets.live.length > 0);
     updateQueueRows(box, html);
     if (!queuePanel.classList.contains('hidden')) drawPanel(queuePanel, buckets, labels);
+  }
+
+  // Before both answers, the last window's rows stand for what is still unknown; after them, this window's are kept
+  function keepOrRecall() {
+    if (!answered.queue || !answered.active) {
+      for (const r of root.LastState?.read(LAST) || []) if (!rows.has(r.id)) rows.set(r.id, r);
+      return;
+    }
+    const now = [...rows.values()].slice(0, LAST_ROWS).map(({ id, kind, title, subtitle, entry }) => ({ id, kind, title, subtitle, entry }));
+    const key = JSON.stringify(now);
+    if (key === saved) return;
+    saved = key;
+    root.LastState?.save(LAST, now);
   }
 
   function drawPanel(box, buckets, labels) {
@@ -328,6 +351,8 @@
     if (restore) (origin?.isConnected ? origin : button()).focus({ preventScroll: true });
   }
   root.RunQueue.setActive = list => { active = list; draw(); };
+  // the engine said which runs are active (app.js loadActiveRuns): the rows recalled for them go
+  root.RunQueue.activeRead = () => { if (answered.active) return; answered.active = true; draw(); };
   // Where an entry of the queue or the waiting list leads (this panel and the Runs screen): its gate (its run when the
   // gate is not on screen, as the Runs screen's "review"), its run, its parent run (a new child has no run yet), or its
   // roadmap stage, in the item's own project (BacklogActions.focusProject first, as notification-center.js does)
@@ -345,14 +370,17 @@
     if (!button()) return;
     try {
       // runs:queue takes a positional projectId (none: every project), never an options object
-      const q = await api.runQueue();
-      const list = (v) => (Array.isArray(v) ? v : []);
-      last = { queued: list(q?.queued), waiting: list(q?.waiting), documents: list(q?.documents) };
+      take(await api.runQueue());
     } catch (err) {
-      // no workspace yet: read again at the next tick
+      // no workspace yet, or an engine that did not answer: what is shown stays, read again at the next tick
       console.warn('run queue: read failed', err);
-      last = { queued: [], waiting: [], documents: [] };
     }
+  }
+  // the engine's queue, asked for or pushed
+  function take(q) {
+    const list = (v) => (Array.isArray(v) ? v : []);
+    last = { queued: list(q?.queued), waiting: list(q?.waiting), documents: list(q?.documents) };
+    answered.queue = true;
     draw();
   }
   // run events come in bursts (logs): one read at most every SOON_MS
@@ -396,8 +424,12 @@
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !queuePanel.classList.contains('hidden')) { e.stopPropagation(); close(true); }
     });
-    api.onEvent?.(() => soon());
-    timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+    const pushes = typeof api.onRunQueueChanged === 'function';
+    if (pushes) api.onRunQueueChanged(take);
+    else api.onEvent?.(() => soon());
+    api.onReconnect?.(() => refresh());
+    timer = setInterval(() => { if (!document.hidden) refresh(); }, pushes ? SAFETY_MS : REFRESH_MS);
+    draw();
     refresh();
   }
   root.RunQueue.toggleRail = (from) => panel().classList.contains('hidden') ? open(from) : close(true);

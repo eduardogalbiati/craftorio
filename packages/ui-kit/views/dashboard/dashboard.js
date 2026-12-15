@@ -43,7 +43,12 @@ async function loadHome() {
   homeView.at = Date.now();
   homeView.asked = projectId;
   const read = async (fn) => { try { return await fn(); } catch { return null; } };
-  if (homeView.data?.projectId !== projectId) homeView.phase = null;
+  if (homeView.data?.projectId !== projectId) {
+    homeView.phase = null;
+    // #657: what Home showed of this project last, until the reads below answer
+    const last = window.LastState?.read('home');
+    if (last?.projectId === projectId) { homeView.data = last; paintHome(); }
+  }
   const today = window.TimeZone.dayKey(Date.now(), window.TimeZone.current());
   const ctx = { projectId, api, state, list: homeList, read };
   const cards = homeCards();
@@ -59,6 +64,7 @@ async function loadHome() {
     today, daily: runs?.homeDay, updatedAt: Date.now(),
     cards: Object.fromEntries(cards.map((card, i) => [card.id, own[i] || {}])),
   };
+  window.LastState?.save('home', homeView.data);
   paintHome();
 }
 

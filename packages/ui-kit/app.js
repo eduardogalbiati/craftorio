@@ -108,6 +108,7 @@ function followRunActivity(runId, workflow) {
 // ---------------------------------------------------------------------------
 async function init() {
   // #412: Stop and Pause sit on the Run screen's tab row (run.js mount)
+  window.ViewRegistry.settle(); // #657: every screen of this page is in
 
   // navigation (delegated: one listener for the static entries and those views/ added with registerView)
   $('nav.sidebar').addEventListener('click', (e) => {
@@ -177,9 +178,14 @@ async function init() {
   $('#sim-only-badge').classList.toggle('hidden', !state.simulationOnly);
   applySimulationMode();
   applyDeveloperMode();
+  // #657: the projects as the last window knew them, until the engine's list arrives
+  state.projects = window.LastState.read('projects') || state.projects;
+  if (state.projects.length) window.CurrentProject.refresh();
   [state.workflows, state.projects, state.skills] = await Promise.all([api.listWorkflows(), api.listProjects(), api.listSkills()]);
+  window.LastState.save('projects', state.projects);
   window.CurrentProject.refresh(); // #794: reads the workflows waiting for acceptance too
   renderWorkspacePaths();
+  const asked = window.ViewRegistry.ready(); // #657: an item clicked since the menu was drawn opens now
   await loadActiveRuns();
   PageBoot.run('runs'); // the code banner (code-banner.js), once the runs in progress are known
   initKeepAwake();
@@ -187,7 +193,7 @@ async function init() {
   PageBoot.run('home'); // #389: the usage widget's slow reads, once Home is drawn
   // a Run App copy opens on the screen the change is about (#119)
   // (#215, #388: a lab screen while Developer mode is off shows its lab panel, showView)
-  if (viewRegistry.has(appInfo.startView)) showView(appInfo.startView);
+  if (!asked && viewRegistry.has(appInfo.startView)) showView(appInfo.startView);
   else paintNav(); // #622: the open screen's area and item, before the first click
   PageBoot.run('opened'); // #319: the first-run Setup (setup.js)
   PageBoot.run('ready'); // the Start drawer's CLI status (start-drawer.js loadCliStatus)
@@ -235,6 +241,7 @@ async function loadActiveRuns() {
     v.approvals.clear();
     v.answered?.clear();
   }
+  window.RunQueue?.activeRead?.(); // #657
   scheduleRender();
 }
 // after run events: one read for a burst of them
@@ -869,5 +876,7 @@ document.addEventListener('drop', (e) => { if (navigatingDrop(e)) e.preventDefau
 
 // The screens of views/ load after this script and register their markup as they load; the page may
 // yield between scripts (an IPC reply can run then), so init starts once every screen is in place.
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
-else init();
+// #657: a start that failed half way still lets the menu open its screens, as they can.
+const start = () => init().catch((err) => console.error('the start failed', err)).finally(() => window.ViewRegistry.ready());
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+else start();
