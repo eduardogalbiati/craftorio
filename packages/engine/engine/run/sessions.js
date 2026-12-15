@@ -533,7 +533,9 @@ const methods = {
     const { RUSTC_WRAPPER, ...buildEnv } = this.buildEnv || {};
     const noNetwork = !!caps && !!registry.byType(providerType)?.sandboxNoNetwork;
     const agentEnv = { ...capabilities.agentEnv(this.scratchWorkspace(), this.workers, { scripts: this.ignoreInstallScripts === false }), ...buildEnv, ...(RUSTC_WRAPPER && !noNetwork ? { RUSTC_WRAPPER } : {}) };
-    if (strictRetrospective) agentEnv.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(capabilities.RETROSPECTIVE_OUTPUT_TOKENS);
+    // the strict retrospective's one capped response is the report itself: thinking counts inside the
+    // cap, and on a large evidence prompt it spent every try of the cap and left no text, so it is off
+    if (strictRetrospective) Object.assign(agentEnv, { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(capabilities.RETROSPECTIVE_OUTPUT_TOKENS), MAX_THINKING_TOKENS: '0' });
     const shotsDir = hint?.visit ? evidence.roundDir(this.runDir, stepId, hint.visit) : null;
     const commands = capabilities.commandGuide(caps, this.runDir, agentEnv, shotsDir);
     const commandsGuide = commands && [commands, this.depsGuide()].filter(Boolean).join('\n');
