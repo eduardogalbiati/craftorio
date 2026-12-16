@@ -583,7 +583,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     const a = agent();
     const model = String(a.model || DEFAULT_MODEL);
     let st = state();
-    const account = mock ? st.account || null : require('../../engine/providers').turnAccountName('claude-code');
+    const account = mock ? st.account || null : require('../../engine/providers').turnAccountName(require('../workflow/workflow-builder').PROVIDERS.claude.type);
     const why = rotationOf(st, { mock, model, account });
     if (why) st = await rotate(st, why, model);
     else if (st.sessionId && !(Date.now() - Date.parse(st.lastTurnAt || '') < WARM_MS)) {
