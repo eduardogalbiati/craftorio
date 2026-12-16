@@ -248,6 +248,7 @@ const methods = {
           return;
         }
         noteToolCall(calls, item);
+        this.noteOwnComments(calls, item); // #819
         guardServer(item);
         if (suiteWarn !== null && item.kind === 'tool_call' && suiteStep.isFullSuiteCommand(item.input?.command, suiteWarn)) {
           this.suiteRuns.agents++;

@@ -219,6 +219,22 @@ test('#819 a comment the person typed with the same account wakes the agent, and
   assert.doesNotMatch(probes[0].reason, /History tidied|It hides what it does/);
 });
 
+test('#819 a recovered run still knows the comments it posted before the restart', (t) => {
+  const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-819-'));
+  t.after(() => fs.rmSync(runsDir, { recursive: true, force: true }));
+  const stream = (seq, item) => ({ seq, type: 'session.stream', session_id: 's2', turn: 1, item });
+  const events = [
+    { seq: 1, type: 'workflow.started', ts: '2026-12-13T19:00:00.000Z', mock: true },
+    { seq: 2, type: 'step.started', step_id: 'ci', visit: 1, ts: '2026-12-13T19:01:00.000Z' },
+    stream(3, { kind: 'tool_call', id: 'own1', name: 'Bash', input: { command: `gh pr comment 88 --body "${OWN.body}"` } }),
+    stream(4, { kind: 'tool_result', id: 'own1', output: `${OWN.url}\n` }),
+  ];
+  const run = new WorkflowRun({ file: FIXTURE, inputs: {}, mock: true, runsDir, skillsDirs: [], recover: { runId: 'r819', events, worktree: null } });
+  const read = (...comments) => run.observeWithFlaky({ id: 'ci' }, {}, greenWith(...comments).snapshot);
+  assert.equal(read(OWN).wake, false);
+  assert.equal(read(OWN, prComment(5002, 'Please rename the helper')).wake, true);
+});
+
 test('#402 the simulated PR read returns an object item of the probe sequence (a seeded snapshot) as the result', async () => {
   const { simulated } = require('../../engine/machine-actions');
   const item = { state: 'failed', detail: 'checks failed: test', snapshot: snap({ jobs: [job('test', 'completed', 'failure'), job('e2e', 'in_progress')] }) };

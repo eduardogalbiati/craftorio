@@ -166,6 +166,8 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   (memory `st.prWatch`, kept across turns); a new head waits for its checks. An infrastructure failure (`classifyFailure`)
   is re-run once (`machine.rerunJobs`: `gh run rerun --failed` / the GitLab job retry), then `infra_output`. Every
   `step.probe` carries `reason` (+ `reason_key`, `wake`); the Merge station shows it while the step polls.
+  #819 a comment the run's agents posted (`gh pr comment`, `glab mr note`) never wakes: told by the link its command
+  printed (`run.ownComments`), never by its login, which the person shares.
 - #639 how a run reads a red CI (`engine/check-logs.js readFailedJob`, `engine/ci-reports.js`): the engine, not the
   agent, reads each failed job of the run's own PR/MR by more than one way and stops at the first that gives text.
   GitHub: `gh run view --log-failed`, then the job's log through the REST API (`actions/jobs/<id>/logs`), then its

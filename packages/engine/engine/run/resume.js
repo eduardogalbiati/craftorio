@@ -529,6 +529,7 @@ const methods = {
       if (!this.machine.simulated && s.providerSessionId && s.cliTotalUsd != null) seedClaudeTotal(s.providerSessionId, s.cliTotalUsd);
     }
     this.seedChecksWait(events);
+    this.seedOwnComments(events); // #819
     for (const ev of events) if (ev.type !== 'session.stream') this.trail.apply(ev);
     this.slotAsks = slotAsksFromEvents(events); // #645: its place in the line of the machine's suite slot
     Object.assign(this, { seq: state.seq, nSession: state.nSession, nApproval: state.nApproval, prevStepId: state.lastFinished });

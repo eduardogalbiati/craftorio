@@ -5,7 +5,8 @@
 // - snapshot: { state: open | merged | closed, head, base: { ref, head }, behind, conflict, jobs: [{ id, name, url?,
 //   status: queued | in_progress | completed, conclusion: success | failure | cancelled | skipped | null,
 //   log_available, log, log_tried? (#639: the ways tried when nothing was read) }],
-//   comments: [{ id, author, body, kind: comment | review | changes_requested }] }.
+//   comments: [{ id, ref? (#819: the end of its link, `issuecomment-5001`, `note_42`), author, body, kind: comment |
+//   review | changes_requested }] }.
 // - observe(memory, snapshot) → { memory (JSON, kept by the run as st.prWatch), wake, status, event, events, reason,
 //   reason_key, action?, rerun_jobs?, failure_log?, failure_class? }. Wakes on: a job finished failed with its log
 //   and no job running (#397: a failure whose log is not there yet, or with jobs still running, is pending), a
@@ -20,6 +21,10 @@
 //   (recordCiRerun); red again, the agent is woken as for any failure. A job with a failure read without a file or
 //   a test name is never eligible. The head's first red (the agent woken) that goes green on the same head (a rerun
 //   on the platform) records its named failures too (flaky_after 'same_head'): how a test first enters from the CI.
+//   #819: a comment the run posted itself (opts.ownComments) never wakes; told by its link, never by its login (the
+//   run's CLI and the person share one account). The reason quotes the first line of the comment that woke.
+// - postedComments(command, output): the refs of the comments an agent's command posted (`gh pr comment`, `glab mr
+//   note`); prWatchMethods.noteOwnComments / seedOwnComments keep them in the run's ownComments, a recovered run too.
 // - failedJob(job): whether a snapshot job failed (probes.js reads these jobs' logs).
 // - classifyFailure(log) → infra | code | unknown (the ci step's failure_class).
 // - githubSnapshot({ pr, logs }) / gitlabSnapshot({ mr, jobs, discussions, logs }): the platforms' JSON → snapshot.
@@ -186,15 +191,38 @@ function ciEvent(mem, ci, events, out, flakyRerun) {
   Object.assign(out, { failure_log: failureLog(ci.failed), failure_class: failureClass });
 }
 
-// each review comment / change request wakes once (by id)
-/** @param {any} mem @param {any} snap @param {any[]} events */
-function reviewEvent(mem, snap, events) {
-  const fresh = (Array.isArray(snap.comments) ? snap.comments : []).filter((c) => !mem.comments.includes(String(c.id)));
+// #819: the comments a command posted, by the part of their link that names them (`issuecomment-5001`, `note_42`): `gh pr
+// comment` and `glab mr note` print the new comment's link alone on a line. More links than posts (the command also
+// listed comments) says nothing about whose they are: none is taken, so a person's comment is never lost.
+const POSTS = /\b(?:gh\s+pr\s+comment|glab\s+mr\s+note(?!\s+(?:list|resolve|reopen|delete)\b))\b/g;
+const COMMENT_LINK = /^\s*https?:\/\/\S+#(issuecomment-\d+|note_\d+)\s*$/gm;
+/** @param {unknown} command @param {unknown} output @returns {string[]} */
+function postedComments(command, output) {
+  const posts = String(command ?? '').match(POSTS) || [];
+  if (!posts.length) return [];
+  const refs = [...new Set([...String(output ?? '').matchAll(COMMENT_LINK)].map((m) => m[1]))];
+  return refs.length <= posts.length ? refs : [];
+}
+
+// #819: what a comment says, on one line: its first line with text, '' for none (a review with only inline comments)
+const QUOTE_MAX = 120;
+/** @param {any} c */
+function firstLine(c) {
+  const line = (String(c?.body || '').split(/\r?\n/).find((l) => l.trim()) || '').replace(/\s+/g, ' ').trim();
+  return line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1)}…` : line;
+}
+
+// each review comment / change request wakes once (by id); #819 never one the run posted (`own`: postedComments' refs),
+// and the reason quotes the first line of the change request, else of the first comment with text
+/** @param {any} mem @param {any} snap @param {any[]} events @param {Set<string>} own */
+function reviewEvent(mem, snap, events, own) {
+  const fresh = (Array.isArray(snap.comments) ? snap.comments : []).filter((c) => !mem.comments.includes(String(c.id)) && !own.has(c.ref));
   if (!fresh.length) return;
   mem.comments = [...mem.comments, ...fresh.map((c) => String(c.id))];
-  const changes = fresh.some((c) => c.kind === 'changes_requested');
+  const changes = fresh.filter((c) => c.kind === 'changes_requested');
   const authors = [...new Set(fresh.map((c) => c.author || '?'))].join(', ');
-  events.push({ kind: 'review', ids: fresh.map((c) => String(c.id)), why: `${changes ? 'changes requested' : plural(fresh.length, 'new review comment')} by ${authors}` });
+  const quote = [...changes, ...fresh].map(firstLine).find(Boolean);
+  events.push({ kind: 'review', ids: fresh.map((c) => String(c.id)), why: `${changes.length ? 'changes requested' : plural(fresh.length, 'new review comment')} by ${authors}${quote ? `: "${quote}"` : ''}` });
 }
 
 // the PR behind its base wakes once per base head
@@ -222,9 +250,9 @@ function quietOutcome(mem, snap, ci, newHead) {
   return ciWaiting(ci, newHead);
 }
 
-// opts.flakyRerun (#697): see flakyEvent; without it, no flaky rerun
-/** @param {any} memory @param {any} snap @param {{ flakyRerun?: FlakyRerun | null }} [opts] */
-function observe(memory, snap, { flakyRerun = null } = {}) {
+// opts.flakyRerun (#697): see flakyEvent; without it, no flaky rerun. opts.ownComments (#819): see reviewEvent
+/** @param {any} memory @param {any} snap @param {{ flakyRerun?: FlakyRerun | null, ownComments?: Set<string> }} [opts] */
+function observe(memory, snap, { flakyRerun = null, ownComments = new Set() } = {}) {
   const prev = memory && typeof memory === 'object' ? memory : null;
   const newHead = !!prev && prev.head !== (snap.head || null);
   /** @type {any} */
@@ -240,7 +268,7 @@ function observe(memory, snap, { flakyRerun = null } = {}) {
   const out = {};
   conflictEvent(mem, snap, events);
   ciEvent(mem, ci, events, out, flakyRerun);
-  reviewEvent(mem, snap, events);
+  reviewEvent(mem, snap, events, ownComments);
   behindEvent(mem, snap, events);
   if (out.action === 'rerun' && out.flaky_reason) {
     return { memory: mem, wake: false, status: 'pending', event: null, events: [], reason: `known flaky tests in ${out.rerun_jobs.join(', ')}: ${out.flaky_reason} (no agent)`, reason_key: 'run.watcher_flaky_rerun', ...out };
@@ -286,7 +314,7 @@ function githubSnapshot({ pr, logs = {} }) {
     return { id: name, name, url: String(c.detailsUrl || c.targetUrl || ''), status, conclusion, ...(bucket === 'fail' ? logOf(logs, name) : { log_available: false, log: null }) };
   });
   const comments = [
-    ...(pr.comments || []).map((/** @type {any} */ c) => ({ id: String(c.id), author: c.author?.login || '?', body: String(c.body || ''), kind: 'comment' })),
+    ...(pr.comments || []).map((/** @type {any} */ c) => ({ id: String(c.id), ref: String(c.url || '').split('#')[1] || null, author: c.author?.login || '?', body: String(c.body || ''), kind: 'comment' })),
     // a COMMENTED review with an empty body carries inline comments on the diff; an approval with no text needs no answer
     ...(pr.reviews || []).filter((/** @type {any} */ r) => ['CHANGES_REQUESTED', 'COMMENTED'].includes(r.state) || String(r.body || '').trim())
       .map((/** @type {any} */ r) => ({ id: String(r.id), author: r.author?.login || '?', body: String(r.body || ''), kind: r.state === 'CHANGES_REQUESTED' ? 'changes_requested' : 'review' })),
@@ -334,7 +362,7 @@ function gitlabSnapshot({ mr, jobs = [], discussions = [], logs = {} }) {
     }),
     comments: (discussions || []).flatMap((d) => (Array.isArray(d?.notes) ? d.notes : []))
       .filter((n) => n && !n.system)
-      .map((n) => ({ id: String(n.id), author: n.author?.username || '?', body: String(n.body || ''), kind: 'comment' })),
+      .map((n) => ({ id: String(n.id), ref: `note_${n.id}`, author: n.author?.username || '?', body: String(n.body || ''), kind: 'comment' })),
   };
 }
 
@@ -345,6 +373,26 @@ const QUIET_STATES = ['none', 'pending', 'unchanged'];
 // with a snapshot → { action: poll | agent | output, output }. The memory lives on the step's state (st.prWatch:
 // kept across the agent's turns, so the same event never wakes it twice); the reason goes on r (the step.probe event).
 const prWatchMethods = {
+  // #819: the comments this run's agents posted on a PR/MR (this.ownComments), from each tool result of their turns
+  // (run/turns.js); calls: tool call id → the call
+  /** @this {any} @param {Map<string, any>} calls @param {any} item */
+  noteOwnComments(calls, item) {
+    if (item.kind !== 'tool_result') return;
+    for (const ref of postedComments(calls.get(item.id)?.input?.command, item.output)) (this.ownComments ??= new Set()).add(ref);
+  },
+
+  // #819: the same of a recovered run (run/resume.js seedRecovery), from its log
+  /** @this {any} @param {any[]} events */
+  seedOwnComments(events) {
+    const calls = new Map();
+    for (const { type, session_id: session, item } of events) {
+      if (type !== 'session.stream' || !item) continue;
+      const id = `${session}\n${item.id}`;
+      if (item.kind === 'tool_call') calls.set(id, item);
+      this.noteOwnComments(calls, { ...item, id });
+    }
+  },
+
   // pollStep: the check finished the step with the wait.* output; the decision log names the key it came from
   /** @this {any} @param {any} step @param {any} st @param {number} t0 @param {{ r: any, target: string, state: string, output: any, finishKey: string | null }} d */
   finishByProbe(step, st, t0, { r, target, state, output, finishKey }) {
@@ -360,7 +408,7 @@ const prWatchMethods = {
   /** @this {any} @param {any} step @param {any} st @param {any} snapshot */
   observeWithFlaky(step, st, snapshot) {
     const listPath = this.projectId && !this.machine?.simulated && this.runDir ? flakyListPath(path.dirname(path.dirname(this.runDir)), this.projectId) : null;
-    const seen = observe(st.prWatch ?? null, snapshot, { flakyRerun: listPath ? (jobs) => ciFlakyRerun(listPath, jobs) : null });
+    const seen = observe(st.prWatch ?? null, snapshot, { flakyRerun: listPath ? (jobs) => ciFlakyRerun(listPath, jobs) : null, ownComments: this.ownComments });
     if (listPath && seen.flaky_passed) {
       const updated = recordCiRerun(listPath, { jobs: seen.flaky_passed, passed: true, platform: 'ci', at: new Date().toISOString() });
       const how = seen.flaky_after === 'same_head' ? 'red then green on the same commit' : 'the rerun of the known flaky tests passed';
@@ -426,6 +474,7 @@ module.exports = {
   githubSnapshot,
   gitlabSnapshot,
   observe,
+  postedComments,
   prWatchMethods,
   WAIT_ADVICE_KEYS,
 };
