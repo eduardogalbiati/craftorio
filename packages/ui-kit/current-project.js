@@ -118,12 +118,17 @@
   document.addEventListener('focusin', closeOutside);
 
   // The projects changed (the app started, one was created or removed): the choice stays while it exists.
-  function refresh(list = state.projects) {
+  // `recalled` (#657): the last window's list, shown until the engine's arrives: no count is read for it, as a
+  // project may have changed since (its repository, so its platform's words)
+  let listed = false;
+  function refresh(list = state.projects, { recalled = false } = {}) {
     const before = current;
-    const known = projects.length > 0;
+    const known = listed && projects.length > 0;
     projects = list || [];
     current = pickDefault(projects, projects.some((p) => p.id === current) ? current : state.settings?.lastProject);
     render();
+    if (recalled) return current;
+    listed = true;
     // #794: the sidebar's count follows the project: the first list (the app's start, a screen
     // opened before it) and a choice moved by a project created or removed
     if (current !== before || !known) {

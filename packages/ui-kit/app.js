@@ -180,7 +180,7 @@ async function init() {
   applyDeveloperMode();
   // #657: the projects as the last window knew them, until the engine's list arrives
   state.projects = window.LastState.read('projects') || state.projects;
-  if (state.projects.length) window.CurrentProject.refresh();
+  if (state.projects.length) window.CurrentProject.refresh(state.projects, { recalled: true });
   [state.workflows, state.projects, state.skills] = await Promise.all([api.listWorkflows(), api.listProjects(), api.listSkills()]);
   window.LastState.save('projects', state.projects);
   window.CurrentProject.refresh(); // #794: reads the workflows waiting for acceptance too

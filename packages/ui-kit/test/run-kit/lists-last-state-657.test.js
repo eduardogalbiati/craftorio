@@ -84,6 +84,21 @@ test('#657 the projects of the last window are there before the engine lists the
   assert.equal(next.run('state.projects.map((p) => p.name).join()'), 'Renamed');
 });
 
+test('#657 a project moved to GitLab since the last window: the menu says Merge requests once the engine lists it', async () => {
+  const project = { id: 'p1', name: 'Project One', repo: 'https://github.com/acme/one', folder: 'C:/work/one', exists: true, isGit: true };
+  const pulls = { listPullRequests: async () => ({ projects: [] }) };
+  const label = (page) => page.$('nav.sidebar .nav-item[data-view="pulls"] .nav-label').textContent;
+  const first = await loadPage({ api: { ...pulls, listProjects: async () => [project] } });
+  assert.equal(label(first), 'Pull requests');
+
+  const answer = deferred();
+  const next = await loadPage({ storage: left(first), api: { ...pulls, listProjects: () => answer.promise } });
+  assert.equal(next.callsTo('listPullRequests').length, 0, 'the pull requests are read for a project the engine has not listed yet');
+  answer.resolve([{ ...project, repo: 'https://gitlab.com/acme/one' }]);
+  await settle(20);
+  assert.equal(label(next), 'Merge requests');
+});
+
 test('#657 the last state is of its workspace, plain data only, and never an older one than what was shown', () => {
   const storage = makeStorage();
   let workspace = 'C:/one';
