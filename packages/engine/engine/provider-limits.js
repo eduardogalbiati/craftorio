@@ -4,10 +4,15 @@
 // out of credits with no reset (#584), when a usage limit resets (#312), an expired or missing
 // sign-in (#900), and an account's config folder for the CLI process (#312). What differs per CLI
 // lives in its adapter (packages/shared/providers/: quotaPattern, quotaReset, signInPattern, configDirEnv).
+// CALL_REFUSED is the other kind of limit, the app's own (#909).
 
 'use strict';
 
 const registry = require('@craftorio/shared/providers');
+
+// #909: the code of the error of a call refused before it started, by the general budget or the account's own limits:
+// never a provider's usage limit, whatever its message says
+const CALL_REFUSED = 'CALL_REFUSED';
 
 // #860: what separates the CLI's own message from the tail of its stderr in a failed turn's error
 const STDERR_TAIL = '\n\nstderr: ';
@@ -66,6 +71,7 @@ function accountEnv(type, account) {
 
 module.exports = {
   accountEnv,
+  CALL_REFUSED,
   isAnyQuotaError,
   isCreditsOut,
   isOutputLimitError,

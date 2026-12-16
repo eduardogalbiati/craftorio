@@ -12,6 +12,7 @@
 // (`ledger`), so two processes record a call once and nobody waits for a configuration write. It throws when the
 // call was not recorded. Only the fields above are accepted, so a credential cannot be kept by mistake; a refusal
 // names the field, never its value.
+// checkWritable(ws) throws when a call could not be recorded now, and adds no line (#909).
 // readTotals(ws, { accountId, period }) adds up the day, week or month in the workspace's time zone, and says when it
 // ends; readSince(ws, { accountId, since }) adds up from an instant on (#905). They never create the folder.
 // A damaged line is left as it is and counted in `unreadable`; the next call starts on a new line.
@@ -154,7 +155,8 @@ function lineOf(/** @type {Workspace} */ ws, /** @type {Call} */ call) {
 
 /**
  * Records a call once: resolved when the call is in the ledger, also when its id already was. Throws when the call
- * is refused (nothing is written) or could not be recorded; the message can be shown to the owner.
+ * is refused (nothing is written) or could not be recorded; the message can be shown to the owner. Only the second
+ * error has a `cause`: the same call may be recorded later.
  * @param {Workspace} ws
  * @param {Call} call
  * @param {{ waitMs?: number }} [options] waitMs: how long to wait for another process's write
@@ -177,6 +179,20 @@ async function recordCall(ws, call, { waitMs = 15e3 } = {}) {
     }
   } catch (e) {
     throw new Error(`The call was not recorded in the accounts ledger (${file}): ${e.message}`, { cause: e });
+  }
+}
+
+/**
+ * Throws when the ledger cannot be read or written, or its folder cannot hold the slot. Nothing is created or changed.
+ * @param {Workspace} ws
+ * @returns {void}
+ */
+function checkWritable(ws) {
+  const file = ledgerFile(ws);
+  fs.accessSync(path.dirname(file), fs.constants.W_OK);
+  // opened, not only asked about: a folder in its place passes the permission check
+  try { fs.closeSync(fs.openSync(file, 'r+')); } catch (e) {
+    if (e.code !== 'ENOENT') throw e; // no call was recorded yet
   }
 }
 
@@ -252,6 +268,7 @@ function callTimes(ws, { accountId, since }) {
 
 module.exports = {
   callTimes,
+  checkWritable,
   readSince,
   readTotals,
   readWindow,

@@ -15,9 +15,10 @@
 //   machine step would fall into the agent branch);
 // - machineOperations(kind, helpers): the operations those modules add to the real or the simulated adapter
 //   (machine-actions.js; helpers: the real adapter's runCommand, the simulated one's { sequences });
-// - dependencyGuard() / nightLimits() / runAccounts(): the functions of those modules the run's own steps call (security's
+// - dependencyGuard() / guardedTurn() / nightLimits() / runAccounts(): the functions of those modules the run's own steps call (security's
 //   dependency guard in checkout.js, gates.js and dependency-check-step.js; the night's limits in costs.js;
-//   the accounts of the runs in progress in accounts.js, #908), typed by the ports below: the run declares what it calls, the modules above it provide it.
+//   the accounts of the runs in progress in accounts.js, #908; the check and record of each model call in turns.js,
+//   #909, whose refusal has the code CALL_REFUSED of provider-limits.js), typed by the ports below: the run declares what it calls, the modules above it provide it.
 
 'use strict';
 
@@ -48,12 +49,28 @@
  * @property {(ws: AccountsWorkspace, request: RunAccountRequest) => Promise<void>} renewRun
  */
 /**
+ * What the run calls to make a model call with Accounts v2 on (#909: packages/engine/domains/accounts/guarded-turn.js).
+ * @typedef {object} GuardedCall
+ * @property {string | null} accountId null: the call has no account, so only the budget is checked
+ * @property {string} model
+ * @property {string} [providerType] the provider's type in the workflow, to read its error messages
+ * @property {string | null} runId null outside a run
+ * @property {boolean} simulated
+ * @property {() => void} checkBudget throws when the general budget stops the call
+ * @property {() => Promise<any>} call
+ * @property {() => boolean} started whether the call's process started, asked when it ended with an error
+ * @property {(message: string) => void} warn
+ * @typedef {object} GuardedTurnPort
+ * @property {(ws: AccountsWorkspace, guarded: GuardedCall) => Promise<any>} guardTurn throws an error with the code
+ *   CALL_REFUSED when the call may not start
+ */
+/**
  * What the run is handed at start (#499).
  * @typedef {object} RunComposition
  * @property {Record<string, Function>[]} methods the WorkflowRun methods of the steps: the run's own (run/steps.js), then the module-owned ones
  * @property {Record<string, string>} machineSteps the plain machine steps: step type → WorkflowRun method (#179)
  * @property {{ real: Function, simulated: Function }[]} machine the machine adapter's operations of those modules
- * @property {{ dependencyGuard: DependencyGuardPort, nightLimits: NightLimitsPort, runAccounts: RunAccountsPort }} services what the run's own steps call
+ * @property {{ dependencyGuard: DependencyGuardPort, guardedTurn: GuardedTurnPort, nightLimits: NightLimitsPort, runAccounts: RunAccountsPort }} services what the run's own steps call
  * @property {Record<string, Function>} filters the template filters of those modules ({ <filter name>: fn })
  */
 
@@ -77,7 +94,7 @@ function requireComposition(what) {
 }
 
 // a service of the modules, which a run without its composition cannot call
-const service = (/** @type {'dependencyGuard' | 'nightLimits' | 'runAccounts'} */ name) => requireComposition(name).services[name];
+const service = (/** @type {'dependencyGuard' | 'guardedTurn' | 'nightLimits' | 'runAccounts'} */ name) => requireComposition(name).services[name];
 
 /** @param {RunComposition} given */
 function useComposition(given) {
@@ -116,6 +133,11 @@ function dependencyGuard() {
   return /** @type {DependencyGuardPort} */ (service('dependencyGuard'));
 }
 
+/** @returns {GuardedTurnPort} the check and record of each model call (#909), for a run with Accounts v2 on */
+function guardedTurn() {
+  return /** @type {GuardedTurnPort} */ (service('guardedTurn'));
+}
+
 /** @returns {NightLimitsPort} the night's limits (#337), for the run's cost limits */
 function nightLimits() {
   return /** @type {NightLimitsPort} */ (service('nightLimits'));
@@ -128,6 +150,7 @@ function runAccounts() {
 
 module.exports = {
   dependencyGuard,
+  guardedTurn,
   machineOperations,
   nightLimits,
   onComposition,

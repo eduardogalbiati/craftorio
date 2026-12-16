@@ -1,7 +1,7 @@
 // @ts-check
 // The limits of an API account (#905): may a new call start, by the account's own limits in config.json (store.js),
 // its balance in state.json and what its calls used (ledger.js). The accounts' list and
-// Resume read it (#907); no call is held by it yet.
+// Resume read it (#907); every call of a run on an API account is held by it (#909, guarded-turn.js).
 // - Prepaid, when `minBalanceUsd` is set (zero included): blocked when the balance is equal to or under it. The
 //   balance is the one the owner gave with updateBalance, less the account's calls from that instant on.
 // - Postpaid, for each cap set (`dailyUsd`, `weeklyUsd`, `monthlyUsd`): blocked when the spending of that period is

@@ -5,6 +5,7 @@
 // refused tool calls, the idle watch (`warnIdle`) and the memory guard (`watchMemory`, #276), the
 // templated `timeout` (`turnTimeout`), the turn's tokens and cost, and the cost of a stopped attempt
 // (`countStoppedAttempt`, #233). `workingDir`: where the agent runs.
+// With Accounts v2 on each attempt is checked against the budget and the account's limits and recorded (`attemptCall`, #909).
 
 'use strict';
 
@@ -16,7 +17,10 @@ const {
   isToolTimeout,
   sleep,
 } = require('../providers');
-const { isOutputLimitError } = require('../provider-limits');
+const {
+  CALL_REFUSED,
+  isOutputLimitError,
+} = require('../provider-limits');
 const { sessionCost } = require('../../domains/usage/usage');
 const capabilities = require('../capabilities');
 const suiteStep = require('../suite-step');
@@ -28,6 +32,7 @@ const I18n = require('@craftorio/shared/i18n');
 const { render } = require('./templates');
 const { FALLBACK_ENTRY, parseDuration } = require('./load');
 const { takeHandoff } = require('./outputs');
+const { guardedTurn } = require('./step-registry');
 // the module too, for `providers.runTurn`: read when a turn starts, not bound when this file loads, so
 // tests that fake the CLI on the module's exports (test/subagent-tokens-engine-308.test.js) reach it
 const providers = require('../providers');
@@ -188,7 +193,7 @@ const methods = {
     // a retry after a failed attempt that did work (a timeout, a crash) starts with what it did
     let prompt = fullPrompt;
     if (!provider) throw new Error(`Provider "${agent.provider}" is not defined.`);
-    if (!this.machine.simulated) this.checkBudget(agent.provider);
+    this.checkTurnBudget(agent.provider);
     await this.contextGate(stepId);
 
     const retry = agent.retry || {};
@@ -296,6 +301,7 @@ const methods = {
       const idleTimer = this.idleWarnMs > 0 ? setInterval(() => this.warnIdle(idle, { session, agentName, stepId, turn, interrupt }), Math.min(30e3, Math.max(50, this.idleWarnMs / 4))) : undefined;
       idleTimer?.unref?.();
       let timed = null;
+      let endedAt = 0; // when the call ended: its record (#909) is not part of its time
       // #276: the memory guard watches the CLI's process tree while the turn runs (a mock turn has none)
       let memWatch = this.machine.simulated ? this.watchMemory({ stepId, session: session.id, agentName }) : null;
       const onSpawn = ({ pid, shim }) => {
@@ -306,6 +312,7 @@ const methods = {
       };
       const timing = () => {
         if (timed) return timed;
+        endedAt = Date.now();
         memWatch?.stop();
         for (const timer of servers.values()) clearTimeout(timer);
         servers.clear();
@@ -316,13 +323,13 @@ const methods = {
         return timed;
       };
       try {
-        const res = await providers.runTurn({
+        const res = await this.attemptCall({ session, agent, agentName, stepId, cli }, () => providers.runTurn({
           provider, model: agent.model, effort: agent.effort, providerSessionId: session.providerSessionId,
           prompt, cwd: (session.cwd = this.workingDir(agent)), extraArgs, agentEnv, accountEnv, envPlatforms, envPassthrough, attachments,
           timeoutMs, attempt: a,
           signal: turnAbort.signal, hint, render, onSpawn,
           onItem: (item) => { track(item); idle.item(item); this.emitEvent('session.stream', { session_id: session.id, turn, item }); },
-        });
+        }).finally(timing));
         const { active_ms, waiting_ms, stalled_ms } = timing();
         res.tools = tools;
         res.context = context;
@@ -335,7 +342,7 @@ const methods = {
             message: `[${agentName}] ${tools.denials} tool calls refused by its allowlist in one turn of ${stepId} (${tools.maxStreak} in a row), e.g. ${tools.denied.slice(-2).join(' · ')}`,
           });
         }
-        const dur = Date.now() - t0;
+        const dur = endedAt - t0;
         session.activeMs += dur;
         if (res.providerSessionId) session.providerSessionId = res.providerSessionId;
         if (res.cliTotalCostUsd != null) session.cliTotalUsd = res.cliTotalCostUsd;
@@ -361,7 +368,7 @@ const methods = {
         return res;
       } catch (e) {
         timing();
-        session.activeMs += Date.now() - t0;
+        session.activeMs += endedAt - t0;
         lastErr = e;
         const spent = this.countStoppedAttempt({ session, agent, stepId, turn, attempt: a }, e);
         stoppedUsd += spent.costUsd;
@@ -409,6 +416,30 @@ const methods = {
     throw lastErr;
   },
 
+  // The general budget of a turn, once before its attempts; with Accounts v2 on attemptCall checks it before each (#909)
+  checkTurnBudget(provider) {
+    if (!this.accountsV2 && !this.machine.simulated) this.checkBudget(provider);
+  },
+
+  // #909: one attempt's model call. With Accounts v2 on it is checked first (the general budget, the session's account)
+  // and recorded after; a refusal has the code CALL_REFUSED. cli.pid: set once the CLI's process started (a simulated
+  // call has none)
+  attemptCall({ session, agent, agentName, stepId, cli }, call) {
+    if (!this.accountsV2) return call();
+    const simulated = !!this.machine.simulated;
+    return guardedTurn().guardTurn(this.accountsWorkspace, {
+      accountId: session.accountId ?? null,
+      model: agent.model || session.model,
+      providerType: this.wf.providers?.[agent.provider]?.type,
+      runId: this.runId,
+      simulated,
+      checkBudget: () => { if (!simulated) this.checkBudget(agent.provider); },
+      call,
+      started: () => simulated || cli.pid !== null,
+      warn: (message) => this.emitEvent('log', { level: 'warn', kind: 'accounts_ledger', step_id: stepId, agent: agentName, message: `[${agentName}] ${message}` }),
+    });
+  },
+
   // #233: an attempt that ended without its result (timeout, cancel, crash, usage limit) still paid
   // for the model calls it made: their tokens (summed by the adapter from the stream) are priced with
   // the run's price table and counted in the session, the step and the run, marked estimated; without
@@ -436,10 +467,11 @@ const methods = {
 
   // True when a failed attempt is not worth another one, said in the run's log: #262 out of credits or past the
   // usage limit (another attempt on the same provider would fail too), a request error (isRetryable), or #785 an
-  // answer cut by the output limit again (`cut`, cutByOutputLimit's: said there)
+  // answer cut by the output limit again (`cut`, cutByOutputLimit's: said there), or #909 a call refused before it
+  // started (told by its code: its message has the account's name)
   /** @param {'shorter' | 'again' | null} [cut] */
   retryRefused(e, agent, agentName, stepId, cut = null) {
-    if (cut === 'again') return true;
+    if (cut === 'again' || e.code === CALL_REFUSED) return true;
     if (isQuotaError(this.wf.providers?.[agent.provider]?.type, e.message)) {
       this.emitEvent('log', { level: 'error', kind: 'usage_limit', step_id: stepId, agent: agentName, message: `[${agentName}] ${agent.provider} is out of credits or past its usage limit: not retried on it.` });
       return true;
@@ -454,7 +486,7 @@ const methods = {
   // Cut twice, what an automatic retrospective wrote stays for the learnings inbox (finishRetrospective files it as
   // partial when the run fails)
   cutByOutputLimit(e, written, { agent, agentName, stepId, session, again }) {
-    if (!isOutputLimitError(this.wf.providers?.[agent.provider]?.type, e)) return null;
+    if (e.code === CALL_REFUSED || !isOutputLimitError(this.wf.providers?.[agent.provider]?.type, e)) return null;
     if (again) {
       if (this.retrospectiveTrigger && written.trim()) this.retrospectivePartial = written.trim();
       this.emitEvent('log', { level: 'error', kind: 'output_limit', step_id: stepId, agent: agentName, message: `[${agentName}] the shorter answer of ${stepId} exceeded the model's output limit too: not retried.` });

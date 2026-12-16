@@ -11,6 +11,8 @@
 //   for the cooldown, and asks again.
 // - A usage limit never moves the run to another account of the provider (#912 will): its fallback chain applies,
 //   whose provider gets its own pick, else the run waits and goes on on the same account.
+// - A call refused by the general budget or the account's own limits (#909, turns.js attemptCall) is not a usage limit:
+//   no fallback and no wait, the step fails with the reason.
 // - Neither Settings' list of accounts nor accounts-out.json is read or written.
 // - A provider that is no CLI of the app (the simulated one, a custom type) has no account.
 //
@@ -44,6 +46,7 @@ const {
   quotaResetAt,
   sleep,
 } = require('../providers');
+const { CALL_REFUSED } = require('../provider-limits');
 const {
   DEFAULT_COOLDOWN_MS,
   enabledAccounts,
@@ -289,11 +292,12 @@ const methods = {
   // A failed turn of agentTurn. Out of credits / past its usage limit: the next account of the same
   // provider, else the next entry of the fallback chain (#262), else a wait for credits (#584: with
   // or without accounts), unless out of credits with no reset time in the future; each repeats the
-  // turn in a fresh session (from the agent's handoff note). Anything else fails the turn as before.
+  // turn in a fresh session (from the agent's handoff note). Anything else fails the turn as before, a refused
+  // call (#909) included, whatever its message says.
   async recoverTurn(err, t) {
     if (this.retrospectiveTrigger) throw err;
     const { session, persistent, agentName, agent, def, providerType, stepId } = t;
-    const quota = !this.abort.signal.aborted && isQuotaError(providerType, err.message);
+    const quota = !this.abort.signal.aborted && err.code !== CALL_REFUSED && isQuotaError(providerType, err.message);
     const moved = quota && (!!this.nextAccount(agentName, agent, session, providerType, err) || this.takeFallback(agentName, agent, def, stepId, err));
     const resets = (quotaResetAt(providerType, err.message) || 0) > Date.now();
     const wait = quota && !moved && (resets || !isCreditsOut(err.message));
