@@ -35,7 +35,7 @@
 // at the next question. A question sent during a wake-up turn waits for it (#244).
 // Sessions (#244): a turn resumes the provider session only while it is warm (the last turn less
 // than WARM_MS ago) and under settings.oracle.compactAtTokens; otherwise it starts a fresh session
-// from the skill, the memory and state.md. Past the cap (or on a model change) a handoff note is
+// from the skill, the memory and state.md. Past the cap (or on a model or account change, #896) a handoff note is
 // written from the same state, without a model call. A turn is never cut.
 // Budget: settings.oracle.dailyBudgetUsd (0 = no cap) refuses questions once today's spend (the
 // owner's local day, settings.timeZone, #273, like Usage; each turn's own cost) reaches it, with
@@ -407,7 +407,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   }
 
   // ---- the model, real or simulated ----------------------------------------------------------
-  async function realTurn({ prompt, sessionId = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, turnBridge = bridge }) {
+  async function realTurn({ prompt, sessionId = undefined, sessionAccount = null, freshPrompt = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, turnBridge = bridge }) {
     refuseReal('the Oracle\'s CLI (claude)');
     const { runTurn } = require('../../engine/providers');
     const { render } = require('../../engine/workflow');
@@ -425,7 +425,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     ensure();
     let contextTokens = null;
     const res = await runTurn({
-      provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, prompt, cwd: dir(),
+      provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, sessionAccount, freshPrompt, prompt, cwd: dir(),
       extraArgs: dedupeFlags(flags, provider.args || []), timeoutMs, render,
       hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal, oracleTurn: true,
       onItem: (it) => { if (it?.kind === 'context' && Number(it.tokens)) contextTokens = Number(it.tokens); onItem?.(it); },
@@ -433,8 +433,8 @@ function createOracle(/** @type {Record<string, any>} */ {
     const u = res.usage || {};
     const sid = res.providerSessionId || sessionId;
     const context = contextTokens ?? ((u.input || 0) + (u.cache_read || 0) + (u.cache_write || 0));
-    const own = recordUsage({ model, tokens: u, costUsd: res.costUsd, cumulativeUsd: res.cliTotalCostUsd ?? null, sessionId: sid, startReason, contextTokens: context, wake });
-    return { text: String(res.text || '').trim(), costUsd: startReason === 'gate' || res.costUsd != null || res.cliTotalCostUsd != null ? own : null, tokens: u, sessionId: sid, contextTokens: context };
+    const own = recordUsage({ model, tokens: u, costUsd: res.costUsd, cumulativeUsd: res.cliTotalCostUsd ?? null, sessionId: sid, startReason: res.startedFresh ? 'account-change' : startReason, contextTokens: context, wake });
+    return { text: String(res.text || '').trim(), costUsd: startReason === 'gate' || res.costUsd != null || res.cliTotalCostUsd != null ? own : null, tokens: u, sessionId: sid, contextTokens: context, account: res.account ?? sessionAccount, startedFresh: !!res.startedFresh };
   }
 
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests
@@ -559,6 +559,23 @@ function createOracle(/** @type {Record<string, any>} */ {
     };
   }
 
+  // Why the saved session cannot go on, or null: full, another model or (#896) another provider account, whose folder does not hold it
+  function rotationOf(st, { mock, model, account }) {
+    if (!st.sessionId) return null;
+    if (st.compactNext || shouldCompact({ contextTokens: st.contextTokens }, settings())) return 'compaction';
+    if (mock) return null;
+    return st.model !== model ? 'model-change' : (st.account || null) !== account ? 'account-change' : null;
+  }
+  async function rotate(st, why, model) {
+    const h = await writeHandoff(why);
+    const full = Number(st.cacheReadTokens) >= cacheReadCap(settings()) ? `The last answer re-read ${st.cacheReadTokens} tokens of cache` : `The context reached ${st.contextTokens} tokens`;
+    const cause = { compaction: full, 'model-change': `The model changed to ${model}`, 'account-change': 'The provider account changed' }[why];
+    post({ role: 'system', kind: why, handoff: path.basename(h.file), text: `${cause}: a new session starts from the skill, the memory and the handoff note ${path.basename(h.file)}.` });
+    const next = { ...st, sessionId: null, compactNext: false, contextTokens: 0, startReason: why };
+    saveState(next);
+    return next;
+  }
+
   // One turn of the conversation (a question or a wake-up): rotates the session first when due, then
   // answers and rewrites state.md. → the Oracle's message. `extra`: fields recorded on that message
   // (e.g. { wake: true }).
@@ -566,22 +583,10 @@ function createOracle(/** @type {Record<string, any>} */ {
     const a = agent();
     const model = String(a.model || DEFAULT_MODEL);
     let st = state();
-    const full = st.compactNext || shouldCompact({ contextTokens: st.contextTokens }, settings());
-    if (st.sessionId && (full || (!mock && st.model !== model))) {
-      const why = full ? 'compaction' : 'model-change';
-      const h = await writeHandoff(why);
-      const reached = Number(st.cacheReadTokens) >= cacheReadCap(settings())
-        ? `The last answer re-read ${st.cacheReadTokens} tokens of cache`
-        : `The context reached ${st.contextTokens} tokens`;
-      post({
-        role: 'system', kind: why, handoff: path.basename(h.file),
-        text: full
-          ? `${reached}: a new session starts from the skill, the memory and the handoff note ${path.basename(h.file)}.`
-          : `The model changed to ${model}: a new session starts from the skill, the memory and the handoff note ${path.basename(h.file)}.`,
-      });
-      st = { ...st, sessionId: null, compactNext: false, contextTokens: 0, startReason: why };
-      saveState(st);
-    } else if (st.sessionId && !(Date.now() - Date.parse(st.lastTurnAt || '') < WARM_MS)) {
+    const account = mock ? st.account || null : require('../../engine/providers').turnAccountName('claude-code');
+    const why = rotationOf(st, { mock, model, account });
+    if (why) st = await rotate(st, why, model);
+    else if (st.sessionId && !(Date.now() - Date.parse(st.lastTurnAt || '') < WARM_MS)) {
       // #244: idle past the prompt cache's lifetime: resuming would rewrite the whole context at the
       // cache-write price, a fresh session from state.md costs a fraction of it
       st = { ...st, sessionId: null, compactNext: false, contextTokens: 0, startReason: 'idle' };
@@ -595,20 +600,21 @@ function createOracle(/** @type {Record<string, any>} */ {
     const prompt = fresh ? openingPrompt(timed, heading) : timed;
     const res = mock
       ? await mockTurn({ prompt, sessionId: st.sessionId, screen, mockContextTokens, fresh, attachments, about, wake, run })
-      : await realTurn({ prompt, sessionId: st.sessionId, model, effort: a.effort, onItem, signal, timeoutMs, startReason, wake: !!wake });
+      : await realTurn({ prompt, sessionId: st.sessionId, sessionAccount: account, freshPrompt: () => openingPrompt(timed, heading), model, effort: a.effort, onItem, signal, timeoutMs, startReason, wake: !!wake });
+    const began = fresh || !!res.startedFresh;
     // Stream simulated progress here. Show the answer once, when it is posted to the conversation.
     if (mock && onItem) await mockSteps(onItem, { steps: MOCK_STEPS, signal });
     const now = new Date().toISOString();
     const cacheReadTokens = Number(res.tokens?.cache_read) || 0;
     saveState({
-      sessionId: res.sessionId || st.sessionId || null, model: mock ? st.model || model : model,
+      sessionId: res.sessionId || st.sessionId || null, model: mock ? st.model || model : model, account: mock ? account : res.account,
       contextTokens: res.contextTokens || 0, cacheReadTokens,
       compactNext: shouldCompact({ contextTokens: res.contextTokens, cacheReadTokens }, settings()),
-      sessionStartedAt: fresh ? now : st.sessionStartedAt || null, lastTurnAt: now, lastTurnFresh: fresh,
+      sessionStartedAt: began ? now : st.sessionStartedAt || null, lastTurnAt: now, lastTurnFresh: began,
     });
     const m = post({
       role: 'oracle', text: res.text || '(no answer)', model: mock ? null : model, costUsd: res.costUsd ?? null,
-      tokens: res.tokens || {}, contextTokens: res.contextTokens || 0, session: fresh ? 'fresh' : 'resumed',
+      tokens: res.tokens || {}, contextTokens: res.contextTokens || 0, session: began ? 'fresh' : 'resumed',
       ...(res.simulated ? { simulated: true } : {}), ...extra,
     });
     await writeStateNote();

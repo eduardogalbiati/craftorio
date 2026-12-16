@@ -9,6 +9,8 @@
 // answers a human gate and never prescribes code fixes (skill: run-supervisor). An update whose
 // first line is "FLAG: ..." raises a desktop notification. The watch stops when the run ends or
 // when it is turned off; its cost is the sum of its turns. Simulated runs use the mock provider.
+// #896: the conversation stays on the provider account that opened it: on another one it starts again from
+// the run's report.
 // Messages are pushed on `supervisor:watch` and appended to supervisor/watch.jsonl in the run folder.
 
 const fs = require('fs');
@@ -78,27 +80,30 @@ function createWatches({ events, liveRun, runFolder, workflowDirs, skillsDirs, r
   }
   const publish = (w, message = null) => events.emit('supervisor:watch', { runId: w.runId, message, watch: { ...publicState(w), messages: undefined } });
 
-  function prompt(w, body) {
+  function prompt(w, body, resumed = !!w.sessionId) {
     // every turn starts with the [Language] line, so a change applies from the next one (#327);
     // a new conversation (first turn, or a provider that cannot resume) gets the rules and the report
     const line = Language.languageLine({ language: language() });
-    if (w.sessionId) return `${line}\n\n${body}`;
+    if (resumed) return `${line}\n\n${body}`;
     const { resolveSkill, skillPrompt } = require('@craftorio/engine/domains/agents/skills');
     const skill = resolveSkill(skillsDirs(), 'run-supervisor');
     return [skillPrompt(skill), line, RULES, supervisor.runReport(w.runDir, { workflowsDir: workflowDirs() }), body].join('\n\n');
   }
   const newEvents = (w) => (w.pending.length ? `New events in the run:\n${w.pending.join('\n')}` : '');
 
-  async function turn(w, text) {
-    const { runTurn } = require('@craftorio/engine/engine/providers');
+  async function turn(w, body) {
+    const { runTurn, turnAccountName } = require('@craftorio/engine/engine/providers');
     const { render } = require('@craftorio/engine/engine/workflow');
+    const account = turnAccountName(w.providerCfg.type);
+    if ((w.account || null) !== account) w.sessionId = null;
     w.abort = new AbortController();
     const res = await runTurn({
       provider: w.providerCfg, model: w.mock ? 'simulated' : w.model, effort: w.effort || undefined, providerSessionId: w.sessionId,
-      prompt: text, cwd: w.runDir, extraArgs: w.extraArgs, timeoutMs: 10 * 60e3, signal: w.abort.signal, render,
+      sessionAccount: account, freshPrompt: () => prompt(w, body, false), prompt: prompt(w, body), cwd: w.runDir, extraArgs: w.extraArgs, timeoutMs: 10 * 60e3, signal: w.abort.signal, render,
       hint: { stepId: 'supervisor-watch', visit: 1, agent: 'supervisor' }, onItem: () => {},
     });
     if (w.providerCfg.type === 'mock' || w.providerCfg.resume_args) w.sessionId = res.providerSessionId || w.sessionId;
+    w.account = res.account ?? account;
     return res;
   }
 
@@ -125,7 +130,7 @@ function createWatches({ events, liveRun, runFolder, workflowDirs, skillsDirs, r
     w.busy = true;
     publish(w);
     try {
-      const res = await turn(w, prompt(w, body));
+      const res = await turn(w, body);
       w.costUsd += res.costUsd || 0;
       const text = String(res.text || '').trim();
       const flag = text.split('\n')[0].match(FLAG)?.[1]?.trim() || null;
@@ -197,6 +202,7 @@ function createWatches({ events, liveRun, runFolder, workflowDirs, skillsDirs, r
         on: true, busy: false, finished: false, greet: true, due: true, pending: [], questions: [], timer: null, abort: null,
         // the same conversation when the model and provider did not change
         sessionId: w && w.model === model && w.provider === type ? w.sessionId : null,
+        account: w?.account || null,
         costUsd: previous.costUsd || 0, messages: previous.messages || [],
       };
       watches.set(runId, w);

@@ -16,10 +16,10 @@
 // #651: which accounts are out, and until when, is kept in the workspace (`accountsOutFile`,
 // <workspace>/accounts-out.json: { "<provider>|<account>": "<ISO time it is back>" }): every run reads it before
 // choosing an account, so a run started or recovered after a restart, or another run, skips an account already out.
+// #896: the rules a turn outside a run shares (the usable accounts, the file above) are in ../turn-account.js.
 
 'use strict';
 
-const fs = require('fs');
 const {
   accountEnv,
   isCreditsOut,
@@ -27,9 +27,14 @@ const {
   quotaResetAt,
   sleep,
 } = require('../providers');
+const {
+  DEFAULT_COOLDOWN_MS,
+  enabledAccounts,
+  outUntil,
+  readOutFile,
+  writeOutFile,
+} = require('../turn-account');
 
-// how long an account stays out when its limit message gives no reset time (Settings' accountCooldownMinutes)
-const DEFAULT_COOLDOWN_MS = 60 * 60e3;
 // setTimeout's longest delay: a longer wait for credits is waited in several parts
 const MAX_SLEEP_MS = 2 ** 31 - 1;
 // #651: the prefix of a simulation's entries in accounts-out.json
@@ -59,25 +64,18 @@ const methods = {
     return this.machine?.simulated ? SIMULATION_KEY : '';
   },
 
-  // #651: an account out, kept in the workspace's file (the entries already back are dropped)
+  // #651: an account out, kept in the workspace's file
   keepAccountOut(key, until) {
-    const file = this.accountsOutFile;
-    if (!file) return;
-    const now = Date.now();
-    const kept = Object.fromEntries(Object.entries(readOutFile(file)).filter(([, at]) => at > now));
-    const at = this.outKeyPrefix() + key;
-    kept[at] = Math.max(kept[at] || 0, until);
+    if (!this.accountsOutFile) return;
     try {
-      fs.writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(kept).map(([k, at]) => [k, new Date(at).toISOString()])), null, 2));
+      writeOutFile(this.accountsOutFile, this.outKeyPrefix() + key, until);
     } catch (e) {
       this.emitEvent('log', { level: 'warn', message: `accounts: could not keep ${key} out until ${new Date(until).toISOString()} (${e.message})` });
     }
   },
 
-  // the provider's usable accounts, in order: enabled unless `enabled: false`, with a name and a folder
   enabledAccounts(provider) {
-    const list = this.providerAccounts[provider];
-    return (Array.isArray(list) ? list : []).filter((a) => a && a.enabled !== false && a.name && a.dir);
+    return enabledAccounts(this.providerAccounts, provider);
   },
 
   accountBackAt(provider, name) {
@@ -117,8 +115,7 @@ const methods = {
   // account when it has none) and returns the next account of the provider, recording the switch;
   // null when none is left (or no account).
   nextAccount(agentName, agent, session, providerType, err) {
-    const reset = quotaResetAt(providerType, err.message);
-    const until = reset && reset > Date.now() ? reset : Date.now() + this.accountCooldownMs;
+    const until = outUntil(providerType, err.message, this.accountCooldownMs);
     const key = `${agent.provider}|${session.account || ''}`;
     this.accountOut.set(key, until);
     this.keepAccountOut(key, until);
@@ -180,15 +177,6 @@ const methods = {
     return this.agentTurn(agentName, t.prompt, t.turnOpts);
   },
 };
-
-// #651: accounts-out.json as { key: epoch ms } ({} when missing or unreadable)
-function readOutFile(file) {
-  if (!file) return {};
-  try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).map(([k, v]) => [k, Date.parse(String(v))]).filter(([, at]) => Number.isFinite(at)));
-  } catch { return {}; }
-}
 
 module.exports = {
   DEFAULT_COOLDOWN_MS,

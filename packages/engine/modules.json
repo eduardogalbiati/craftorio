@@ -175,7 +175,8 @@
         "engine/mock-spec.js",
         "engine/mock-tasks.js",
         "engine/provider-limits.js",
-        "engine/providers.js"
+        "engine/providers.js",
+        "engine/turn-account.js"
       ]
     },
     "refactor": {

@@ -46,6 +46,7 @@ const {
   quotaResetAt,
   STDERR_TAIL,
 } = require('./provider-limits');
+const { followAccounts, runOnAccount, turnAccountName } = require('./turn-account');
 const { emptyUsage } = require('@craftorio/shared/providers/usage');
 
 function sleep(ms, signal) {
@@ -883,7 +884,8 @@ async function runTurn(opts) {
   opts = { ...opts, attachments: checkAttachments(opts.attachments), onItem: opts.onItem || (() => {}) };
   const adapter = registry.byType(opts.provider.type);
   if (!adapter) throw new Error(`Unknown provider: ${opts.provider.type}`);
-  return adapter.cli ? runCli(opts, adapter.parse) : runMock(opts);
+  // #896: a turn outside a run gives no accountEnv: it follows Settings' accounts too
+  return adapter.cli ? runOnAccount(opts, (o) => runCli(o, adapter.parse)) : runMock(opts);
 }
 
 // A tool call refused by the agent's allowlist (cli_args) rather than a command that ran and
@@ -916,6 +918,7 @@ module.exports = {
   cliDirs,
   cliInvocation,
   emptyUsage,
+  followAccounts,
   gitConfigEnv,
   homebrewInstalled,
   imageInput,
@@ -941,6 +944,7 @@ module.exports = {
   sleep,
   sniffImage,
   storeAttachments,
+  turnAccountName,
   turnResult,
   warmLoginShellPath,
   withCliPath,

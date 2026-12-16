@@ -142,7 +142,10 @@ measured.
 none, always `~/.grok`); `packages/engine/domains/cli/cli-config-dirs.js` reads it from there. A session on one of Settings'
 accounts gets `{ <configDirEnv>: <folder> }` (`accountEnv` in `packages/engine/engine/providers.js`) added to the
 CLI process environment by `runCli`, after the agents' variables. It is never part of
-`capabilities.agentEnv`, which is printed in prompts and allow rules. Adding an account in Settings
+`capabilities.agentEnv`, which is printed in prompts and allow rules. A turn outside a run (the Product
+Owner, the Oracle, the supervisor, the mockup designer…) gets the same variable (#896): the first enabled
+account that is not out, never a disabled one; all disabled or all out refuses the turn
+([providers.md](engine/providers.md)). Adding an account in Settings
 shows its login command (`packages/engine/domains/cli/provider-accounts.js`, e.g. `CLAUDE_CONFIG_DIR=<folder> claude /login`)
 and whether the folder is signed in, read from that folder only (Claude: `claudeSignedIn` with only
 that variable and no Keychain; Codex: `auth.json` exists, never read); no credential is stored,

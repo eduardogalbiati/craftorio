@@ -347,6 +347,7 @@ const CHECKED = [
   'packages/engine/engine/suite-text.js',
   'packages/engine/engine/task-list.js',
   'packages/engine/engine/test-commands.js',
+  'packages/engine/engine/turn-account.js',
   'packages/engine/engine/untrusted.js',
   'packages/engine/engine/work-item.js',
   'packages/engine/engine/workflow.js',

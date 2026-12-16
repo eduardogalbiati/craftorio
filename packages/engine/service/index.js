@@ -42,6 +42,8 @@
 const path = require('path');
 const { EventEmitter } = require('events');
 const { warmLoginShellPath } = require('../engine/login-path');
+const { followAccounts } = require('../engine/providers');
+const { turnAccountOptions } = require('../engine/run-settings');
 const chat = require('../domains/chat');
 const projects = require('../domains/project/projects');
 const { createCodeVersion } = require('../domains/workspace/code-version');
@@ -102,6 +104,9 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
   const served = servedFronts(fronts, installed);
   const only = groupFiles(groups);
   const ctx = loadAreas({ host, events, code, BUNDLED_SKILLS_DIR, fronts: served.map((f) => f.id) }, served, AREAS_DIR, only?.areas);
+
+  // #896: the turns outside a run (the Product Owner, the Oracle…) follow the open workspace's accounts
+  const unfollowAccounts = followAccounts(() => (ctx.ws ? turnAccountOptions(ctx.ws) : null));
 
   const entries = loadChannels(ctx, served, undefined, only?.channels);
   // Every channel needs an open workspace, and a channel with named params an object argument whose
@@ -170,6 +175,7 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
     mockupLiveLink: ctx.mockupLiveLinkPage ? (token) => ctx.mockupLiveLinkPage?.(token) : null,
     // #179: each call is optional, a partial composition (`groups`) may not have the area that answers it
     shutdown() {
+      unfollowAccounts();
       ctx.stopPhoneGates?.();
       ctx.stopPrTimer?.();
       ctx.stopBacklogWatch?.();

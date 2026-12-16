@@ -90,6 +90,15 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   The app never switches provider by itself (owner, 2026-10-08). A resumed run continues a session
   only on the account that opened it. Simulation: a `usage_limits` entry `'<provider>@<account name>'`
   limits only that account.
+- **Accounts outside a run (#896)**: a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
+  the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
+  accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.
+  A usage limit marks the account out in the same `accounts-out.json` as the runs and repeats the turn once
+  on each enabled account left. All disabled: the turn is refused before the CLI starts, naming Settings (a
+  run uses the CLI's default folder). All out: it fails at once with the time the first one is back (a run
+  waits). No account registered, or Grok: the CLI's own folder. A caller that resumes a session records its
+  account (`turnAccountName`) and gives `sessionAccount` and `freshPrompt`: another account, or a session
+  saved with none, starts a fresh one (`startReason: 'account-change'`). A new assistant needs nothing else.
 - **Sign-in errors (#900)**: `isSignInError(type, message)` (`packages/engine/engine/provider-limits.js`)
   tells an expired or missing sign-in apart from a usage limit (`isQuotaError`) and from credits that
   ran out (`isCreditsOut`), by the adapter's `signInPattern`. It reads the CLI's own message, not the

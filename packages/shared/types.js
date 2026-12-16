@@ -361,6 +361,8 @@
  * @property {string | null} error
  * @property {boolean} [cut]
  * @property {number} [turnTotalBefore]
+ * @property {string | null} [account] the provider account of a turn outside a run (#896)
+ * @property {boolean} [startedFresh] that turn could not resume the session it was given: the account changed
  */
 
 /**

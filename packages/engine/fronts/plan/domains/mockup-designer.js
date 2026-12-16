@@ -1,8 +1,8 @@
 // The mockup designer's chat turn (#625, D8): ONE agent with a persistent session per screen (project +
 // slug), like the Oracle and the supervisor chats (packages/engine/domains/oracle/oracle.js realTurn), not a
 // workflow run per message (the mockup-generate run stays for a new screen). The session lives in
-// chat/<slug>.session.json ({ sessionId, model, lastAt }); idle for FRESH_AFTER_IDLE_MS (55 min, the
-// prompt cache's lifetime) or with another model, the next turn starts a fresh session whose opening
+// chat/<slug>.session.json ({ sessionId, provider, model, account, lastAt }); idle for FRESH_AFTER_IDLE_MS (55 min, the
+// prompt cache's lifetime), with another model or on another provider account (#896), the next turn starts a fresh session whose opening
 // prompt carries the mockup-design skill and a handoff note (the chat's last messages). cwd = the
 // project's mockup folder; the designer only reads (Read, Glob, Grep; the project's folder added
 // read-only) and answers its reply plus the whole new screen in one ```html block
@@ -60,8 +60,14 @@ function realRunTurn() {
   return require('@craftorio/engine/engine/providers').runTurn;
 }
 
+// #896: the account the turn runs on (its name; null: the CLI's own folder)
+function accountOf(providerId) {
+  const { PROVIDERS } = require('@craftorio/engine/domains/workflow/workflow-builder');
+  return require('@craftorio/engine/engine/providers').turnAccountName((PROVIDERS[providerId] || PROVIDERS.claude).type);
+}
+
 // #194 `providerId`: the CLI of the turn (claude, codex, grok: the workflow builder's definitions by id)
-async function modelTurn({ dir, slug, prompt, sessionId, model, projectFolder, runTurn, providerId = 'claude' }) {
+async function modelTurn({ dir, slug, prompt, sessionId, sessionAccount = null, freshPrompt, model, projectFolder, runTurn, providerId = 'claude' }) {
   const { PROVIDERS } = require('@craftorio/engine/domains/workflow/workflow-builder');
   const id = PROVIDERS[providerId] ? providerId : 'claude';
   const provider = PROVIDERS[id];
@@ -77,7 +83,7 @@ async function modelTurn({ dir, slug, prompt, sessionId, model, projectFolder, r
   const repo = claude && projectFolder && fs.existsSync(projectFolder) ? ['--add-dir', projectFolder] : [];
   const extraArgs = readOnlyTurnArgs(provider, { claude, extra: repo });
   return (runTurn || realRunTurn())({
-    provider, model, providerSessionId: sessionId, prompt, cwd: dir, extraArgs, timeoutMs: TIMEOUT_MS, render,
+    provider, model, providerSessionId: sessionId, sessionAccount, freshPrompt, prompt, cwd: dir, extraArgs, timeoutMs: TIMEOUT_MS, render,
     hint: { stepId: 'mockup-designer', visit: 1, agent: 'designer' },
   });
 }
@@ -101,32 +107,42 @@ async function e2eHooks() {
   if (simulatedTurns <= sim.e2eDesignerFail()) throw new Error('The simulated designer failed (e2e): the model answered no html');
 }
 
+// whether the next turn resumes the saved session `st`, else why a fresh one starts
+function sessionPlan(st, { provider, model, account, now }) {
+  if (!st.sessionId) return { resume: false, startReason: 'first' };
+  if (st.lastAt != null && now - Number(st.lastAt) > FRESH_AFTER_IDLE_MS) return { resume: false, startReason: 'idle' };
+  if (st.model !== model || (st.provider || 'claude') !== provider) return { resume: false, startReason: 'model-change' };
+  if ((st.account || null) !== account) return { resume: false, startReason: 'account-change' };
+  return { resume: true, startReason: null };
+}
+
 async function designerTurn({ workspace, projectId, slug, payload, projectFolder = null, provider = 'claude', model = DEFAULT_MODEL, skillsDirs = [], simulated = false, now = Date.now(), runTurn = null }) {
   const dir = mockups.ensureProject(workspace, projectId);
   const history = mockups.readChat(workspace, projectId, slug);
   const st = readSession(dir, slug);
-  const idle = st.lastAt != null && now - Number(st.lastAt) > FRESH_AFTER_IDLE_MS;
-  const resume = !!st.sessionId && st.model === model && (st.provider || 'claude') === provider && !idle;
-  const startReason = resume ? null : !st.sessionId ? 'first' : idle ? 'idle' : 'model-change';
-  const message = `## This turn\n${JSON.stringify(payload)}`;
-  const prompt = resume ? message : [RULES, skillBody(skillsDirs), handoffNote(history), `The screen: screens/${slug}/index.html`, message].filter(Boolean).join('\n\n');
   mockups.appendChat(workspace, projectId, slug, { role: 'user', text: payload.message, payload });
+  // after the owner's entry: it throws when no account may run the turn
+  const account = simulated ? st.account || null : accountOf(provider);
+  const { resume, startReason } = sessionPlan(st, { provider, model, account, now });
+  const message = `## This turn\n${JSON.stringify(payload)}`;
+  const freshPrompt = () => [RULES, skillBody(skillsDirs), handoffNote(history), `The screen: screens/${slug}/index.html`, message].filter(Boolean).join('\n\n');
   if (simulated) await e2eHooks();
   const res = simulated
     ? simulatedTurn({ html: mockups.screenHtml(workspace, projectId, slug), payload, sessionId: resume ? st.sessionId : null })
-    : await modelTurn({ dir, slug, prompt, sessionId: resume ? st.sessionId : null, model, projectFolder, runTurn, providerId: provider });
+    : await modelTurn({ dir, slug, prompt: resume ? message : freshPrompt(), sessionId: resume ? st.sessionId : null, sessionAccount: account, freshPrompt, model, projectFolder, runTurn, providerId: provider });
   const sessionId = res.providerSessionId || (resume ? st.sessionId : null);
-  writeSession(dir, slug, { sessionId, provider, model, lastAt: now });
+  writeSession(dir, slug, { sessionId, provider, model, account: res.account ?? account, lastAt: now });
+  const startedBy = res.startedFresh ? 'account-change' : startReason;
   const costUsd = res.costUsd == null ? null : Number(res.costUsd) || 0;
   try {
-    agentsUsage.appendTurn(path.join(dir, 'chat', 'usage.jsonl'), { agent: 'designer', projectId, model, tokens: res.usage || {}, costUsd, sessionId, startReason, extra: { slug, cumulativeUsd: res.cliTotalCostUsd ?? null } });
+    agentsUsage.appendTurn(path.join(dir, 'chat', 'usage.jsonl'), { agent: 'designer', projectId, model, tokens: res.usage || {}, costUsd, sessionId, startReason: startedBy, extra: { slug, cumulativeUsd: res.cliTotalCostUsd ?? null } });
   } catch (e) { console.error('Mockup designer: the turn\'s usage was not recorded:', e.message); }
   const { reply, html } = MockupModel.parseDesignerReply(res.text);
   const turn = html ? mockups.saveTurn(workspace, projectId, { slug, html, message: payload.message }) : { commit: null, problems: [] };
   const text = reply || (html ? 'Updated the screen.' : 'No change.');
   mockups.appendChat(workspace, projectId, slug, { role: 'assistant', text, costUsd, sessionId, commit: turn.commit });
   const totalUsd = MockupModel.chatCostUsd(mockups.readChat(workspace, projectId, slug));
-  return { ...turn, reply: text, costUsd, sessionId, startReason, totalUsd };
+  return { ...turn, reply: text, costUsd, sessionId, startReason: startedBy, totalUsd };
 }
 
 // #836 Review this screen (D11, on demand only, never on a designer turn): the free findings (kit lint, the

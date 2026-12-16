@@ -167,7 +167,7 @@ function createSupervisorChat({ dir, tools, bridge, mcpCommand, skillsDirs, reso
   // attachments: this question's images (#129), already stored in the chat's attachments/ folder
   async function realTurn(text, model, attachments = [], { onItem = () => {}, signal = null } = {}) {
     refuseReal('the supervisor\'s CLI (claude)');
-    const { runTurn, seedClaudeTotal } = require('../../engine/providers');
+    const { runTurn, seedClaudeTotal, turnAccountName } = require('../../engine/providers');
     const { render } = require('../../engine/workflow');
     const { providerArgs, dedupeFlags } = require('../../engine/capabilities');
     const { PROVIDERS } = require('../workflow/workflow-builder');
@@ -186,32 +186,34 @@ function createSupervisorChat({ dir, tools, bridge, mcpCommand, skillsDirs, reso
       '--allowedTools', `mcp__${MCP_NAME}`,
     ], provider.args || []);
     const st = state();
-    const sessionId = st.model === model ? st.sessionId || null : null;
-    // #280: why a session starts: another model, or no session to resume: Clear removed chat.json
+    // #896: the session is in the folder of the account that opened it
+    const account = turnAccountName(provider.type);
+    const sameAccount = (st.account || null) === account;
+    const sessionId = st.model === model && sameAccount ? st.sessionId || null : null;
+    // #280: why a session starts: another model or account, or no session to resume: Clear removed chat.json
     // (usage.jsonl survives it), else the first turn
     const cleared = !fs.existsSync(files().state) && fs.existsSync(usageFile(dir()));
-    const startReason = sessionId ? null : st.sessionId ? 'model-change' : cleared ? 'cleared' : 'first';
+    const startReason = sessionId ? null : st.sessionId ? (st.model === model ? 'account-change' : 'model-change') : cleared ? 'cleared' : 'first';
     // #233: Claude reports a resumed session's cumulative cost, and the total to subtract is only in
     // memory: after an app restart it is seeded from the last one recorded, so the turn costs its own
     if (sessionId) seedClaudeTotal(sessionId, agentsUsage.readLines(usageFile(dir())).filter((u) => u.sessionId === sessionId).at(-1)?.cumulativeUsd);
-    let prompt = text;
-    if (!sessionId) {
+    const freshPrompt = () => {
       let method = '';
       try { method = resolveSkill(skillsDirs(), 'run-supervisor').body || ''; } catch { /* the rules suffice */ }
-      prompt = [RULES, method && `## How you supervise a run\n${method}`, text].filter(Boolean).join('\n\n');
-    }
+      return [RULES, method && `## How you supervise a run\n${method}`, text].filter(Boolean).join('\n\n');
+    };
     fs.mkdirSync(dir(), { recursive: true });
     let contextTokens = null;
     const res = await runTurn({
-      provider, model, providerSessionId: sessionId, prompt, cwd: dir(), extraArgs, timeoutMs: TIMEOUT_MS, render, attachments,
+      provider, model, providerSessionId: sessionId, sessionAccount: account, freshPrompt, prompt: sessionId ? text : freshPrompt(), cwd: dir(), extraArgs, timeoutMs: TIMEOUT_MS, render, attachments,
       hint: { stepId: 'supervisor-chat', visit: 1, agent: 'supervisor' }, signal,
       onItem: (it) => { if (it?.kind === 'context' && Number(it.tokens)) contextTokens = Number(it.tokens); onItem(it); },
     });
     const sid = res.providerSessionId || sessionId;
-    saveState({ sessionId: sid, model });
+    saveState({ sessionId: sid, model, account: res.account ?? account });
     // the answer is paid for: a usage line that cannot be written never loses it
     try {
-      agentsUsage.appendTurn(usageFile(dir()), { agent: 'supervisor', model, tokens: res.usage, costUsd: res.costUsd, sessionId: sid, startReason, contextTokens, extra: { cumulativeUsd: res.cliTotalCostUsd ?? null } });
+      agentsUsage.appendTurn(usageFile(dir()), { agent: 'supervisor', model, tokens: res.usage, costUsd: res.costUsd, sessionId: sid, startReason: res.startedFresh ? 'account-change' : startReason, contextTokens, extra: { cumulativeUsd: res.cliTotalCostUsd ?? null } });
     } catch (e) { console.error('supervisor chat: the turn\'s usage was not recorded:', e); }
     return res;
   }

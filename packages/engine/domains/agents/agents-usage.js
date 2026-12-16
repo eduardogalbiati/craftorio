@@ -7,7 +7,7 @@
 // One line per real turn (a simulated turn records nothing), appended, never rewritten:
 //   { ts, agent, projectId?, provider, model, tokens: { input, output, cache_read, cache_write }, costUsd,
 //     sessionId, session: 'fresh' | 'resumed', startReason? (why a fresh session started: first,
-//     compaction, model-change, idle, reset, cleared or one-shot), contextTokens? (the context after
+//     compaction, model-change, account-change, idle, reset, cleared or one-shot), contextTokens? (the context after
 //     the turn, when known) }
 // Lines from before #280 lack agent, session and startReason (the Product Owner's, sessionId too): they
 // are read as they are, their sessions with no start reason. agentsAnalytics is pure: the service

@@ -28,7 +28,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `tokens { input, output, cache_read, cache_write }` (#308: every model call of the turn, sub-agents
   included), `costUsd` (the turn's own cost), `sessionId` (the
   CLI session), `session` (`fresh` or `resumed`), `startReason` on a fresh session (`first`, `compaction`,
-  `model-change`, `idle`, `reset`, `cleared`, `one-shot`) and `contextTokens` (the context after the turn,
+  `model-change`, `account-change` (#896), `idle`, `reset`, `cleared`, `one-shot`) and `contextTokens` (the context after the turn,
   when known); the Oracle's and the Supervisor chat's lines also hold `cumulativeUsd` (the CLI session's total,
   #244) and the Oracle's `wake` (a wake-up's turn). Lines from
   before #280 lack `agent`, `session` and `startReason` (the Product Owner's, `sessionId` too) and are

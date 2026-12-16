@@ -7,6 +7,8 @@
 //     accounts, accountCooldownMs, accountsOutFile, language, testWorkers, suiteWorkers, orchestrator, contextGuardRail }
 //     activeRuns (#272): () => the real runs active in the engine now (missing: the run is alone)
 //   configureGuardFromSettings(settings) -> the shared memory guard (#276), or null when turned off
+//   turnAccountOptions(ws) -> { accounts, accountCooldownMs, accountsOutFile, timeLabel }: the same accounts for the
+//     turns outside a run (#896, turn-account.js), Settings read at the call; timeLabel writes a time in the owner's zone
 //
 // configureGuardFromSettings configures the process's shared memory guard from settings.memoryGuard
 // over DEFAULT_SETTINGS.memoryGuard: always with the full defaults, since configureMemoryGuard merges
@@ -15,6 +17,7 @@
 
 const path = require('path');
 const { orchestratorOf } = require('@craftorio/shared/orchestrator-models');
+const TimeZone = require('@craftorio/shared/time-zone');
 const {
   configureMemoryGuard,
   sharedMemoryGuard,
@@ -40,6 +43,18 @@ const settingsAccounts = (settings) => Object.fromEntries(Object.entries(setting
   .filter(([, list]) => list.length));
 // #312: Settings' accountCooldownMinutes (60 by default) as the WorkflowRun `accountCooldownMs` option
 const settingsAccountCooldownMs = (settings) => (settings.accountCooldownMinutes ?? 60) * 60e3;
+const accountOptions = (settings, ws) => ({
+  // #312: provider accounts and their cooldown
+  accounts: settingsAccounts(settings),
+  accountCooldownMs: settingsAccountCooldownMs(settings),
+  // #651: the accounts out, and until when, kept over a restart and shared by the runs (run/accounts.js)
+  accountsOutFile: ws?.root ? path.join(ws.root, 'accounts-out.json') : null,
+});
+function turnAccountOptions(ws) {
+  const settings = readSettings(ws);
+  const zone = settings.timeZone || 'UTC';
+  return { ...accountOptions(settings, ws), timeLabel: (/** @type {number} */ at) => `${TimeZone.formatDateTime(at, zone)} ${zone}` };
+}
 
 // #276: Settings › Execution › Memory guard configures the shared guard real runs use
 function configureGuardFromSettings(settings) {
@@ -58,11 +73,7 @@ function runOptionsFromSettings({ settings, ws, mock, activeRuns = null }) {
     // #262: limits per model and fallback chains per provider
     models: settings.models || {},
     fallbacks: settingsFallbacks(settings),
-    // #312: provider accounts and their cooldown
-    accounts: settingsAccounts(settings),
-    accountCooldownMs: settingsAccountCooldownMs(settings),
-    // #651: the accounts out, and until when, kept over a restart and shared by the runs (run/accounts.js)
-    accountsOutFile: ws?.root ? path.join(ws.root, 'accounts-out.json') : null,
+    ...accountOptions(settings, ws),
     // #327: Settings › Language, read at each turn (a change reaches the run at its next turn)
     language: () => readSettings(ws).language,
     // #367: the machine profile's test workers per run (auto from this machine, or the owner's)
@@ -79,4 +90,5 @@ function runOptionsFromSettings({ settings, ws, mock, activeRuns = null }) {
 module.exports = {
   configureGuardFromSettings,
   runOptionsFromSettings,
+  turnAccountOptions,
 };
