@@ -9,6 +9,7 @@
 // - pathOf(token, quoted, { loose }) → one token as such a path, or null; #698 `loose` also takes a folder with its
 //   slash, a pattern with a folder and a root file name without backticks (the Roadmap's reader of an issue's files,
 //   packages/engine/engine/expected-files.js); linkText(body) → the text with links as their text and no URLs.
+// - withoutLine(path) → a path without the line it points at (`:12`, `:12-20`, `:12:5`), one such ending (#945).
 // - expectedSection(body) → the sorted paths of the body's `## Expected files` section (#429: one path
 //   per line, "- `src/x.js`: why", `(new)` for a file to create), or null when it has none.
 // - expectedFiles({ body, poFiles, changed, files, plan }) → { files: [{ path, sources }], newFiles:
@@ -70,6 +71,11 @@
   const PATTERN_RE = /^[\w.@+*?-]+(?:\/[\w.@+*?-]+)*\/?$/;
   const ROOT_WORD_RE = /[\w-]{2}\.[A-Za-z][A-Za-z0-9]*$/;
 
+  /** A path without the line it points at: `:12`, `:12-20` (hyphen or en dash), `:12:5`. */
+  function withoutLine(p) {
+    return String(p || '').replace(/:\d+(?:[-–]\d+)?(?::\d+)?$/, '');
+  }
+
   /**
    * A token as a path, or null: `file:line:col`, `file:line-line[:col]`, `#L12` and the punctuation around it dropped.
    * @param {string} token
@@ -82,7 +88,7 @@
     t = t.replace(/#L?\d+(?:-L?\d+)?$/, '');
     for (let prev = ''; prev !== t;) {
       prev = t;
-      t = t.replace(/[.,;:)'">]+$/, '').replace(/:\d+(?:[-–]\d+)?(?::\d+)?$/, '');
+      t = withoutLine(t.replace(/[.,;:)'">]+$/, ''));
     }
     t = clean(t);
     if (!t) return null;
@@ -296,6 +302,7 @@
     recordHitRate,
     SOURCE_COLOURS,
     stageFootprint,
+    withoutLine,
   };
   if (node) module.exports = api;
   else root.CityImpact = api;
