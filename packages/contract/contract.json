@@ -1,6 +1,671 @@
 {
- "hash": "2f263d92bb5a",
+ "hash": "12434188b74d",
  "entries": [
+  {
+   "channel": "accounts:add",
+   "method": "addAccount",
+   "params": [
+    "revision",
+    "name",
+    "provider",
+    "type",
+    "dir"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "name": {
+       "type": "string",
+       "maxLength": 200,
+       "title": "account name",
+       "pattern": "\\S",
+       "description": "The name the owner gives the account."
+      },
+      "provider": {
+       "type": "string",
+       "description": "claude, codex or grok."
+      },
+      "type": {
+       "type": "string",
+       "title": "account type",
+       "pattern": "^(subscription|api)$"
+      },
+      "dir": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "maxLength": 4096,
+       "title": "folder",
+       "pattern": "\\S",
+       "description": "The CLI's config folder; null for its own default folder."
+      }
+     },
+     "required": [
+      "revision",
+      "name",
+      "provider",
+      "type",
+      "dir"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "e71ae15c4802e108"
+  },
+  {
+   "event": "accounts:changed",
+   "method": "onAccountsChanged"
+  },
+  {
+   "channel": "accounts:confirmType",
+   "method": "confirmAccountType",
+   "params": [
+    "revision",
+    "accountId",
+    "type"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      },
+      "type": {
+       "type": "string",
+       "title": "account type",
+       "pattern": "^(subscription|api)$"
+      }
+     },
+     "required": [
+      "revision",
+      "accountId",
+      "type"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "5cd64e9f18d8a234"
+  },
+  {
+   "channel": "accounts:list",
+   "method": "listAccounts",
+   "params": [],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "distribution": {
+       "type": "object"
+      },
+      "accounts": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order } and the accounts in the owner's order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }."
+    }
+   },
+   "hash": "94b2f64a4476cc74"
+  },
+  {
+   "channel": "accounts:pause",
+   "method": "pauseAccount",
+   "params": [
+    "revision",
+    "accountId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "16cb0caeab6da1c3"
+  },
+  {
+   "channel": "accounts:remove",
+   "method": "removeAccount",
+   "params": [
+    "revision",
+    "accountId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "28c4eb967201a6e4"
+  },
+  {
+   "channel": "accounts:rename",
+   "method": "renameAccount",
+   "params": [
+    "revision",
+    "accountId",
+    "name"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      },
+      "name": {
+       "type": "string",
+       "maxLength": 200,
+       "title": "account name",
+       "pattern": "\\S",
+       "description": "The name the owner gives the account."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId",
+      "name"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "be305b90810fa7b3"
+  },
+  {
+   "channel": "accounts:resume",
+   "method": "resumeAccount",
+   "params": [
+    "revision",
+    "accountId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "de26a98e03e2d778"
+  },
+  {
+   "channel": "accounts:saveDistribution",
+   "method": "saveAccountDistribution",
+   "params": [
+    "revision",
+    "strategy",
+    "threshold",
+    "reserve",
+    "policy",
+    "order"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "strategy": {
+       "type": "string",
+       "title": "strategy",
+       "pattern": "^(priority|alternating|smart)$"
+      },
+      "threshold": {
+       "type": "number"
+      },
+      "reserve": {
+       "type": "boolean"
+      },
+      "policy": {
+       "type": "string",
+       "title": "policy",
+       "pattern": "^(subscriptions-only|api-reserve|subscriptions-and-api)$"
+      },
+      "order": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "revision"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "4454a0bf4ed133c8"
+  },
+  {
+   "channel": "accounts:setLimits",
+   "method": "setAccountLimits",
+   "params": [
+    "revision",
+    "accountId",
+    "limits"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      },
+      "limits": {
+       "type": "object",
+       "properties": {
+        "threshold": {
+         "type": "number"
+        },
+        "minBalanceUsd": {
+         "type": "number"
+        },
+        "dailyUsd": {
+         "type": "number"
+        },
+        "weeklyUsd": {
+         "type": "number"
+        },
+        "monthlyUsd": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false,
+       "description": "The account's limits, replaced as a whole."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId",
+      "limits"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "4c29b0f8541d7b18"
+  },
+  {
+   "channel": "accounts:updateBalance",
+   "method": "updateAccountBalance",
+   "params": [
+    "revision",
+    "accountId",
+    "usd"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      },
+      "usd": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "revision",
+      "accountId",
+      "usd"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "29733973959e9183"
+  },
   {
    "send": "agents-window:agent",
    "method": "setAgentsWindowAgent",

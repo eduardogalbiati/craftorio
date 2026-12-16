@@ -128,8 +128,20 @@ const BAD_CARD = { arg: { projectId: 'p', cardId: 42 } };
 const BAD_RUN = { arg: { runId: 42 } };
 const BAD_FILE = { arg: '../outside.yaml' };
 const BAD_SCREEN = { arg: { projectId: 'p', slug: 42 } };
+// #907: the suite's engine has Accounts v2 off, so each valid call answers 200 with a refusal and changes nothing
+const onAccount = (fields = {}) => ({ arg: { revision: 0, accountId: 'contract', ...fields }, invalid: { arg: { revision: 0, accountId: 42 } } });
 
 module.exports = {
+  'accounts:add': { arg: { revision: 0, name: 'Contract', provider: 'claude', type: 'subscription', dir: null }, invalid: NOT_AN_OBJECT },
+  'accounts:confirmType': onAccount({ type: 'api' }),
+  'accounts:list': { arg: {}, invalid: { arg: { projectId: 'p' } } },
+  'accounts:pause': onAccount(),
+  'accounts:remove': onAccount(),
+  'accounts:rename': onAccount({ name: 'Contract' }),
+  'accounts:resume': onAccount(),
+  'accounts:saveDistribution': { arg: { revision: 0, threshold: 75 }, invalid: { arg: { revision: 0, reserve: 'yes' } } },
+  'accounts:setLimits': onAccount({ limits: { dailyUsd: 5 } }),
+  'accounts:updateBalance': onAccount({ usd: 5 }),
   'agents:create': { arg: AGENT, invalid: NOT_AN_OBJECT },
   'agents:list': { arg: null },
   'agents:remove': { setup: agent, arg: ({ id }) => id, invalid: { arg: '..' } },

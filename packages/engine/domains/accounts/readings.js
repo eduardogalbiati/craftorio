@@ -1,6 +1,7 @@
 // @ts-check
 // How much of each account is left and where the figure comes from (#904). It interprets what its caller already
-// has and starts no CLI, scan or probe; nothing in the app calls it yet.
+// has and starts no CLI, scan or probe. The accounts' service uses readAccount and recordSignIn (#907); nothing in the
+// app records a turn's readings yet.
 // The record functions save into state.json (store.js), per account id:
 //   { blockedUntil, windows: { 'five-hour' | weekly: { reading, reference } }, signIn: { state, at } }
 // - reading: { usedPercent, readAt, end, noLimit }, the last official one. usedPercent: 0 to 100, null when the

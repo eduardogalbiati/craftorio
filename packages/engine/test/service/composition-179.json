@@ -7,6 +7,16 @@
  ],
  "kernel": {
   "api": [
+   "accounts:add",
+   "accounts:confirmType",
+   "accounts:list",
+   "accounts:pause",
+   "accounts:remove",
+   "accounts:rename",
+   "accounts:resume",
+   "accounts:saveDistribution",
+   "accounts:setLimits",
+   "accounts:updateBalance",
    "agents:create",
    "agents:list",
    "agents:remove",

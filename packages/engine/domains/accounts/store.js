@@ -47,6 +47,9 @@ const USD = { type: 'number', minimum: 0 };
 const THRESHOLD = { type: 'number', enum: [50, 55, 60, 65, 70, 75, 80, 85, 90, 95] };
 // a pattern, not an enum: an enum's refusal repeats the value it was given
 const oneOf = (title, values) => ({ type: 'string', title, pattern: `^(${values.join('|')})$` });
+const ACCOUNT_TYPE = oneOf('account type', ['subscription', 'api']);
+const POLICY = oneOf('policy', ['subscriptions-only', 'api-reserve', 'subscriptions-and-api']);
+const STRATEGY = oneOf('strategy', ['priority', ...Object.keys(STRATEGY_FLAGS)]);
 const UTC_TIME = { type: 'string', title: 'UTC ISO time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$' };
 const only = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
@@ -71,16 +74,16 @@ const CONFIG = {
         name: { type: 'string' },
         provider: ID,
         // null: to confirm, not available for distribution; a missing or unknown type is refused
-        type: { ...oneOf('account type', ['subscription', 'api']), type: ['string', 'null'] },
+        type: { ...ACCOUNT_TYPE, type: ['string', 'null'] },
         dir: { type: ['string', 'null'] }, // the CLI's config folder
         paused: { type: 'boolean' },
       }, ['id', 'name', 'provider', 'type']),
     },
     order: { type: 'array', items: ID },
-    strategy: oneOf('strategy', ['priority', ...Object.keys(STRATEGY_FLAGS)]),
+    strategy: STRATEGY,
     threshold: THRESHOLD,
     reserve: { type: 'boolean' },
-    policy: oneOf('policy', ['subscriptions-only', 'api-reserve', 'subscriptions-and-api']),
+    policy: POLICY,
     limits: {
       type: 'object',
       additionalProperties: only({ threshold: THRESHOLD, minBalanceUsd: USD, dailyUsd: USD, weeklyUsd: USD, monthlyUsd: USD }),
@@ -214,8 +217,13 @@ async function writeState(ws, patch, { revision }) {
 }
 
 module.exports = {
+  ACCOUNT_TYPE,
+  POLICY,
   readConfig,
   readState,
+  STRATEGY,
+  STRATEGY_FLAGS,
+  THRESHOLD,
   UTC_TIME,
   writeConfig,
   writeState,

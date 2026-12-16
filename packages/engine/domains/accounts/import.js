@@ -29,6 +29,33 @@ const SYSTEM_DEFAULT = 'System default';
 // each retry means another process saved the configuration meanwhile
 const MAX_ATTEMPTS = 5;
 
+// a CLI with no variable for its folder
+const hasOneAccount = (/** @type {string} */ provider) => registry.resolve(provider)?.configDirEnv === null;
+
+/**
+ * An account with an id of its own; `dir` is null for a CLI that takes no folder.
+ * @param {{ name: string, provider: string, type: Account['type'], dir: string | null }} fields
+ * @returns {Account}
+ */
+function newAccount({ name, provider, type, dir }) {
+  return { id: randomUUID(), name, provider, type, dir: hasOneAccount(provider) ? null : dir };
+}
+
+/**
+ * Why an account cannot join the list, null when it can: its CLI takes one account only, or another account of the
+ * provider is on the same folder. Also the rule of an account the owner adds (#907, service/areas/accounts.js).
+ * @param {Pick<Account, 'provider' | 'dir'>[]} accounts
+ * @param {Pick<Account, 'provider' | 'dir'>} candidate
+ * @param {Record<string, string>} defaultDirs each CLI's default folder
+ * @returns {'one-account-only' | 'duplicate-folder' | null}
+ */
+function duplicateReason(accounts, candidate, defaultDirs) {
+  const folderOf = (/** @type {Pick<Account, 'provider' | 'dir'>} */ a) => a.dir ?? defaultDirs[a.provider];
+  const others = accounts.filter((a) => a.provider === candidate.provider);
+  if (others.length && hasOneAccount(candidate.provider)) return 'one-account-only';
+  return others.some((a) => samePath(folderOf(a), folderOf(candidate))) ? 'duplicate-folder' : null;
+}
+
 /**
  * The accounts found that the list does not have yet.
  * @param {Account[]} existing
@@ -40,13 +67,11 @@ function newAccounts(existing, { registered, defaultDirs, signedIn }) {
     ...Object.entries(registered).flatMap(([provider, list]) => list.map(({ name, dir }) => ({ name, provider, dir }))),
     ...signedIn.map((provider) => ({ name: SYSTEM_DEFAULT, provider, dir: null })),
   ];
-  const folderOf = (/** @type {{ provider: string, dir?: string | null }} */ a) => a.dir ?? defaultDirs[a.provider];
   /** @type {Account[]} */
   const added = [];
   for (const { name, provider, dir } of candidates) {
-    const oneAccount = registry.resolve(provider)?.configDirEnv === null;
-    const known = [...existing, ...added].some((a) => a.provider === provider && (oneAccount || samePath(folderOf(a), folderOf({ provider, dir }))));
-    if (!known) added.push({ id: randomUUID(), name, provider, type: null, dir: oneAccount ? null : dir });
+    if (duplicateReason([...existing, ...added], { provider, dir }, defaultDirs)) continue;
+    added.push(newAccount({ name, provider, type: null, dir }));
   }
   return added;
 }
@@ -73,5 +98,7 @@ async function importAccounts(ws, found) {
 }
 
 module.exports = {
+  duplicateReason,
   importAccounts,
+  newAccount,
 };

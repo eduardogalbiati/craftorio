@@ -68,6 +68,11 @@ module.exports = (ctx) => {
   ctx.withLocalRunIssues = withLocalIssues;
 
   const liveIds = () => new Set([...ctx.active.entries()].filter(([, run]) => run.status === 'running').map(([id]) => id));
+  // #907: the runs in progress in another live process of the app (a crashed one's owner is dead: not listed)
+  async function runsElsewhere(ws = ctx.ws) {
+    const rows = await runs.listRunsAsync(ws.runs, { live: liveIds() });
+    return rows.filter((r) => r.status === 'running' && r.runningElsewhere && !ctx.active.has(r.runId));
+  }
   const statusOf = (r) => (ctx.active.get(r.runId)?.status === 'running' ? 'running' : r.status);
 
   // project: { id, name } of the run's project in Workflows › Runs (undefined in a project's list)
@@ -235,5 +240,6 @@ module.exports = (ctx) => {
     listAllRuns,
     projectRuns,
     projectsChanged,
+    runsElsewhere,
   };
 };

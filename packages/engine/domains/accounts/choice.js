@@ -1,5 +1,6 @@
 // @ts-check
-// Which account takes the work, in the owner's order (#906). Nothing in the app calls it yet.
+// Which account takes the work, in the owner's order (#906). Only describeAccount and inOrder are
+// in use (#907, service/areas/accounts.js); nothing in the app calls chooseAccount yet.
 // chooseAccount(ws, { provider, model, runId, now }) looks only at the accounts of `provider` and answers with one of:
 // - { account, reason, skipped }: the pick. Its reason:
 //     below-threshold  a subscription with every known window under the account's threshold
@@ -118,10 +119,14 @@ function hasPrice(/** @type {Workspace} */ ws, /** @type {string} */ model) {
   return !!price && Number.isFinite(tokensCost({ input: 1, output: 1, cache_read: 1 }, price));
 }
 
-// The provider's accounts in the owner's order, the ones missing from it last
-function inOrder(/** @type {Config} */ { accounts, order }, /** @type {string} */ provider) {
+/**
+ * The accounts in the owner's order, the ones missing from it last.
+ * @param {{ accounts: Account[], order: string[] }} config
+ * @returns {Account[]}
+ */
+function inOrder({ accounts, order }) {
   const place = (/** @type {Account} */ { id }) => (order.includes(id) ? order.indexOf(id) : order.length);
-  return accounts.filter((a) => a.provider === provider).sort((a, b) => place(a) - place(b));
+  return [...accounts].sort((a, b) => place(a) - place(b));
 }
 
 /** @returns {Skipped} */
@@ -166,7 +171,7 @@ function chooseAccount(ws, { provider, model, now = Date.now() }) {
   const modelProvider = resolve(model)?.id ?? provider;
   const priced = hasPrice(ws, model);
   /** @type {Candidate[]} */
-  const candidates = inOrder(config, provider).map((account) => {
+  const candidates = inOrder(config).filter((a) => a.provider === provider).map((account) => {
     const evaluation = evaluate(ws, config, account, now);
     /** @type {SkipReason[]} */
     const reasons = [...evaluation.reasons];
@@ -207,4 +212,5 @@ function chooseAccount(ws, { provider, model, now = Date.now() }) {
 module.exports = {
   chooseAccount,
   describeAccount,
+  inOrder,
 };

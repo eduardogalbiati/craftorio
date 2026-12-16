@@ -1,6 +1,7 @@
 // @ts-check
 // The limits of an API account (#905): may a new call start, by the account's own limits in config.json (store.js),
-// its balance in state.json and what its calls used (ledger.js). Nothing calls the check yet.
+// its balance in state.json and what its calls used (ledger.js). The accounts' list and
+// Resume read it (#907); no call is held by it yet.
 // - Prepaid, when `minBalanceUsd` is set (zero included): blocked when the balance is equal to or under it. The
 //   balance is the one the owner gave with updateBalance, less the account's calls from that instant on.
 // - Postpaid, for each cap set (`dailyUsd`, `weeklyUsd`, `monthlyUsd`): blocked when the spending of that period is
@@ -28,6 +29,8 @@ const { readConfig, readState, writeState } = require('./store');
  * @typedef {'daily-cap' | 'weekly-cap' | 'monthly-cap'} CapReason
  * @typedef {'min-balance' | 'unknown-balance' | CapReason | 'no-limits'} BlockReason
  * @typedef {{ period: Period, usd: number, capUsd: number, resetsAt: string }} PeriodUse resetsAt: UTC ISO
+ * @typedef {'official' | 'estimate' | 'unknown'} FigureSource as in readings.js
+ * @typedef {Omit<PeriodUse, 'usd'> & { usd: number | null, leftUsd: number | null, source: FigureSource }} CapFigure
  * @typedef {{ allowed: boolean, blockedBy: BlockReason[], balance: { usd: number | null, minUsd: number } | null,
  *   periods: PeriodUse[], complete: boolean, estimated: boolean, timeZone: string }} LimitsCheck
  *   balance: null without a minimum, its usd null when unknown; periods: one per cap set; complete: false when some
@@ -45,6 +48,42 @@ const MAX_ATTEMPTS = 5;
 
 const toMillionth = (/** @type {number} */ usd) => Math.round(usd * 1e6) / 1e6;
 
+// A saved balance less the account's calls from its instant on; usd null when none was ever given
+function lowered(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /** @type {import('./store').Balance | undefined} */ given, /** @type {number} */ now) {
+  // with no balance to lower there is nothing to add up, but a ledger that cannot be read still throws
+  const since = readSince(ws, { accountId, since: given?.updatedAt ?? new Date(now).toISOString() });
+  return { usd: given ? toMillionth(given.usd - since.usd) : null, since };
+}
+
+/**
+ * The balance of an account at `now`, also without a minimum (#907). `source`: `official` as the owner read it at the
+ * provider, `estimate` once calls lowered it or some spending is not known, `unknown` (usd null) when never given.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, now?: number }} query
+ * @returns {{ usd: number | null, source: FigureSource }}
+ */
+function readBalance(ws, { accountId, now = Date.now() }) {
+  const { usd, since } = lowered(ws, accountId, readState(ws).accounts[accountId]?.balance, now);
+  if (usd === null) return { usd, source: 'unknown' };
+  return { usd, source: since.usd > 0 || !since.complete || since.unreadable ? 'estimate' : 'official' };
+}
+
+/**
+ * The spending and what is left of each cap of an account (#907). Spending that is not all known is an `estimate`, the
+ * least it can be; when nothing of it is known it is null and `unknown`, never zero.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, now?: number }} query
+ * @returns {CapFigure[]}
+ */
+function readCaps(ws, { accountId, now = Date.now() }) {
+  return checkLimits(ws, { accountId, now }).periods.map((use) => {
+    const { complete, estimated, unreadable } = readTotals(ws, { accountId, period: use.period, now });
+    const known = complete && !unreadable;
+    if (!known && use.usd === 0) return { ...use, usd: null, leftUsd: null, source: 'unknown' };
+    return { ...use, leftUsd: toMillionth(Math.max(0, use.capUsd - use.usd)), source: known && !estimated ? 'official' : 'estimate' };
+  });
+}
+
 /**
  * Whether a new call of the account may start, and every limit that blocks it.
  * @param {Workspace} ws
@@ -56,8 +95,7 @@ function checkLimits(ws, { accountId, now = Date.now() }) {
   const saved = readState(ws).accounts[accountId]?.balance;
   const minUsd = limits.minBalanceUsd;
   const given = minUsd === undefined ? undefined : saved;
-  // with no balance to lower there is nothing to add up, but a ledger that cannot be read still throws
-  const since = readSince(ws, { accountId, since: given?.updatedAt ?? new Date(now).toISOString() });
+  const { usd: left, since } = lowered(ws, accountId, given, now);
   const spendings = [since];
   /** @type {BlockReason[]} */
   const blockedBy = [];
@@ -65,10 +103,9 @@ function checkLimits(ws, { accountId, now = Date.now() }) {
   /** @type {LimitsCheck['balance']} */
   let balance = null;
   if (minUsd !== undefined) {
-    const usd = given ? toMillionth(given.usd - since.usd) : null;
-    balance = { usd, minUsd };
-    if (usd === null) blockedBy.push('unknown-balance');
-    else if (usd <= toMillionth(minUsd)) blockedBy.push('min-balance');
+    balance = { usd: left, minUsd };
+    if (left === null) blockedBy.push('unknown-balance');
+    else if (left <= toMillionth(minUsd)) blockedBy.push('min-balance');
   }
 
   /** @type {PeriodUse[]} */
@@ -143,5 +180,7 @@ module.exports = {
   CAPS,
   checkLimits,
   limitsProblems,
+  readBalance,
+  readCaps,
   updateBalance,
 };

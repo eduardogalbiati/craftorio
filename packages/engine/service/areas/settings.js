@@ -7,7 +7,9 @@
 // #134: git's entry carries the global commit identity (`identity`) and, when it is missing or a machine
 // address, the two commands that set it (`identityCommands`, packages/engine/domains/machine/git-identity.js).
 // #902: importAccounts finds the registered accounts and the CLIs signed in on their default folder, for the
-// first activation of Accounts v2 (packages/engine/domains/accounts/import.js). `ctx` is read at call time only.
+// first activation of Accounts v2 (packages/engine/domains/accounts/import.js), and emits accounts:changed after it.
+// #907: signedInOnDefault checks one CLI's default folder, also for Resume (areas/accounts.js).
+// `ctx` is read at call time only.
 
 const fs = require('fs');
 
@@ -137,18 +139,26 @@ module.exports = (ctx) => {
     return { ...status, loginCommand: providerAccounts.accountLoginCommand(provider, dir) };
   }
 
+  // #902: whether each CLI is signed in on its own default folder (dirs: cliConfigDirs)
+  const defaultChecks = {
+    // the folder's credentials and, on macOS, the Keychain (accountStatus never asks it)
+    claude: async (dirs) => claudeSignedIn({ env: { CLAUDE_CONFIG_DIR: dirs.claude } }),
+    codex: async (dirs) => (await providerAccounts.accountStatus({
+      provider: 'codex', dir: dirs.codex, probe: (id, env) => probeAccount(id, { ...env, ...NO_API_KEYS }),
+    })).signedIn,
+    grok: async (dirs) => fs.existsSync(dirs.grok) && (await toolSignIn('grok', NO_API_KEYS)).signedIn,
+  };
+
+  // #907: one CLI's default folder, checked now; false for a provider that is not a CLI of the app
+  async function signedInOnDefault(provider) {
+    if (!Object.hasOwn(defaultChecks, provider)) return false;
+    return defaultChecks[provider](cliConfigDirs(ctx.host.cliHome));
+  }
+
   // #902: the CLIs signed in on their own default folder; a probe that fails leaves only its CLI out
   async function signedInDefaults(dirs) {
-    const checks = {
-      // the folder's credentials and, on macOS, the Keychain (accountStatus never asks it)
-      claude: async () => claudeSignedIn({ env: { CLAUDE_CONFIG_DIR: dirs.claude } }),
-      codex: async () => (await providerAccounts.accountStatus({
-        provider: 'codex', dir: dirs.codex, probe: (id, env) => probeAccount(id, { ...env, ...NO_API_KEYS }),
-      })).signedIn,
-      grok: async () => fs.existsSync(dirs.grok) && (await toolSignIn('grok', NO_API_KEYS)).signedIn,
-    };
-    const found = await Promise.all(Object.entries(checks).map(async ([id, signedIn]) => {
-      try { return (await signedIn()) ? id : null; } catch (e) { console.error(`accounts import, ${id}:`, e); return null; }
+    const found = await Promise.all(Object.entries(defaultChecks).map(async ([id, signedIn]) => {
+      try { return (await signedIn(dirs)) ? id : null; } catch (e) { console.error(`accounts import, ${id}:`, e); return null; }
     }));
     return found.filter(Boolean);
   }
@@ -166,6 +176,7 @@ module.exports = (ctx) => {
       const signedIn = await signedInDefaults(defaultDirs);
       if (!wanted()) return; // turned off, or imported, during the probes
       await accountsImport.importAccounts(ws, { registered: turnAccountOptions(ws).accounts, defaultDirs, signedIn });
+      ctx.events?.emit('accounts:changed', {}); // #907: the windows list again
     } catch (e) { console.error('accounts import:', e); }
   }
 
@@ -173,6 +184,7 @@ module.exports = (ctx) => {
     accountStatus,
     envDetails,
     importAccounts,
+    signedInOnDefault,
   };
 };
 

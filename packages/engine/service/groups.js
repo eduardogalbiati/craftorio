@@ -49,6 +49,7 @@ const GROUPS = {
   },
   runs: {
     areas: [
+      'accounts',
       'app-update',
       'artifacts',
       'base-health',
@@ -72,6 +73,7 @@ const GROUPS = {
       'usage',
     ],
     channels: [
+      'accounts',
       'analytics',
       'app',
       'app-update',
