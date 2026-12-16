@@ -49,6 +49,16 @@ Which registered account a run's turns and the calls outside a run use with `acc
   The pick's `comparison` has the scores, the runs of each competitor and the accounts that lack data; it is not saved,
   and `reason` stays the code of the pass. An account that only lost the comparison is not in `skipped`. No caller gives
   the expected use yet. With the flag off the choice is Priority's and the saved strategy stays.
+- **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
+  run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
+  going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on
+  (`packages/engine/engine/run/first-agent.js`), settled by the constructor's own `settleAgents`; `skip:`, `agent_when` and
+  transitions are not evaluated. The choice is `forecastAccount` (`packages/engine/domains/accounts/run-choice.js`): `chooseAccount` on the same
+  last turn and runs in progress as a pick, with no slot and nothing written. With no eligible account the agent's fallback
+  chain is tried as at the start, then the answer is the wait. A run it cannot tell has `unavailable` with a reason (the
+  list is in `packages/engine/service/areas/accounts.js`), and the next entry is not tried. It promises nothing: the issues
+  are read again at the start, an account can reach its limit and another run can take the turn. The start chooses by itself
+  and never receives the forecast. The start data (inputs, overrides) stays in the service, out of `runs:queue` and of the answer.
 - **Accounts v2 outside a run (#914)**: with the flag on, read at each call, the Supervisor (run analysis, sessions report,
   chat, watch), Join both, the mockup designer and its review run through `supportTurn`
   (`packages/engine/domains/accounts/support-turn.js`): the general budget, the account, then `guardTurn`, before **every**

@@ -571,6 +571,7 @@ const MODULE_PATHS = {
     'engine/run/context-allowance.js',
     'engine/run/costs.js',
     'engine/run/delivered-issues.js',
+    'engine/run/first-agent.js',
     'engine/run/gate-shape.js',
     'engine/run/gates.js',
     'engine/run/human-text.js',

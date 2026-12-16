@@ -262,6 +262,9 @@ const issueFields = (i) => ({
 /** The issues of a queue item: its `issues` (a group), or the item itself. */
 const itemIssues = (item) => (Array.isArray(item.issues) && item.issues.length ? item.issues : [issueFields(item)]);
 
+/** The item with its issues as its start read them (`open`: the ones still open), the shape runInputs takes. */
+const withIssuesRead = (item, open) => ({ ...item, ...open[0], ...(open.length > 1 ? { issues: open } : { issues: undefined }) });
+
 /**
  * A copy of an issue with the text of `synced` (title, body, labels, updatedAt), or the copy when there is none.
  * #207: a local issue's copy never takes a platform issue's text (nor the other way round).
@@ -304,5 +307,6 @@ module.exports = {
   sameLabel,
   taskProgress,
   triageLabel,
+  withIssuesRead,
   withSyncedText,
 };

@@ -135,6 +135,7 @@ module.exports = {
   'accounts:add': { arg: { revision: 0, name: 'Contract', provider: 'claude', type: 'subscription', dir: null }, invalid: NOT_AN_OBJECT },
   'accounts:confirmType': onAccount({ type: 'api' }),
   'accounts:list': { arg: {}, invalid: { arg: { projectId: 'p' } } },
+  'accounts:nextRun': { arg: {}, invalid: { arg: { projectId: 'p' } } },
   'accounts:pause': onAccount(),
   'accounts:remove': onAccount(),
   'accounts:rename': onAccount({ name: 'Contract' }),

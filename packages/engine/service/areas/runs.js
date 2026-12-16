@@ -30,6 +30,7 @@ const {
   sharedMemoryGuard,
 } = require('../../engine/memory-guard');
 const {
+  agentOptionsFromSettings,
   configureGuardFromSettings,
   runOptionsFromSettings,
 } = require('../../engine/run-settings');
@@ -306,7 +307,7 @@ module.exports = (ctx) => {
     };
   }
 
-  const { addWaiter, childEntry, dropWaiter, runQueue } = createRunQueue({ active, onlyWaits, runLabel, isDocumentRun: isDocumentOnHold, ctx }); // #424, #741
+  const { addWaiter, childEntry, dropWaiter, nextNewRun, runQueue } = createRunQueue({ active, onlyWaits, runLabel, isDocumentRun: isDocumentOnHold, ctx }); // #424, #741
   const { queueMoved, stopQueuePush } = createRunQueuePush({ runQueue: () => runQueue(), ctx }); // #657
 
   // #423: a run that only waited has work again (a human gate's answer, a PR monitor's fix round): it waits for a
@@ -498,6 +499,44 @@ module.exports = (ctx) => {
     return { file: fromRepo.path, fallback: false, repository: true, ownerCopy: edited ? ownerCopy(path.join(ctx.ws.workflows, edited), wf) : null };
   }
 
+  // #97: whether the file runWorkflowFile found is a bundled default, which follows the chosen orchestrator AI
+  const isBundledRun = (wfFile) => (wfFile.repository || ctx.isRepositoryCopy?.(wfFile.file) ? false : workflows.isBundledWorkflowFile(wfFile.file, ctx.ws.workflows));
+
+  // The project of a run: the one its start names, else the one whose folder is among its inputs
+  // #259 docs_repo (a separate documents repository, itself a project) never names the run's project
+  function projectOfRun(forcedProject, inputs) {
+    const all = projects.listProjects(ctx.ws.projects);
+    if (forcedProject) return all.find((p) => p.id === forcedProject) || null;
+    const folders = Object.entries(inputs || {}).filter(([k, v]) => k !== 'docs_repo' && typeof v === 'string' && /[\\/]/.test(v)).map(([, v]) => path.resolve(v).toLowerCase());
+    return all.find((p) => p.folder && folders.includes(path.resolve(p.folder).toLowerCase())) || null;
+  }
+
+  // A run's inputs as its workflow gets them: where the project's documents are, then
+  // #630: an old workflow name brings its variant's inputs, under the run's own (an old
+  // `mode: validated` is the validation, so the alias's mode stays); #579: the project's platform
+  const workflowInputs = async (project, wfFile, inputs) => projectPlatformInputs(project, wfFile.file, aliasInputs(wfFile, await withDocsInputs(project, wfFile.file, inputs)));
+
+  // #916: the queue's first new run, for the account forecast (areas/accounts.js): `start()` gives what decides its agents
+  // (engine/run/first-agent.js), by the functions startWorkflowRun uses, and throws where the start would. Nothing starts
+  function nextQueuedRun() {
+    const next = nextNewRun();
+    if (!next) return null;
+    const { run } = next;
+    const queued = next.child ?? ctx.queuedItemStart(run);
+    const start = async () => {
+      const settings = workspace.readSettings(ctx.ws);
+      const given = typeof queued.inputs === 'function' ? await queued.inputs() : queued.inputs;
+      const project = projectOfRun(run.projectId, given);
+      const wfFile = runWorkflowFile(project, queued.file, settings, queued.workspaceWorkflow);
+      const options = agentOptionsFromSettings(settings);
+      return {
+        ...options, orchestrator: queued.orchestrator || options.orchestrator, file: wfFile.file, bundledWorkflow: isBundledRun(wfFile),
+        ownerCopy: wfFile.ownerCopy, agentOverrides: queued.agentOverrides, inputs: await workflowInputs(project, wfFile, given), runsDir: ctx.ws.runs,
+      };
+    };
+    return { run, file: queued.file, simulated: !!queued.mock, resumed: !!queued.resume, parent: active.get(run.parentRunId) || null, start };
+  }
+
   // #554: { agents: { <agent>: { provider?, model?, effort? } }, providers } of the owner's workspace
   // copy, for the agents the repository's copy (wf) also has; templated values are left out
   function ownerCopy(file, wf) {
@@ -605,7 +644,7 @@ module.exports = (ctx) => {
     // #809: a run recovered in its PR monitor (areas/recover.js) needs no slot: it never waits for one; #423: nor
     // does one recovered at an open human gate (it waits for a slot again after the answer, slotAgain)
     const slot = { mock: !!mock, projectId: forcedProject, parentRunId: parent?.run_id || null, waits: recoveredWaiting(recover), file }; // #741: file, a document slot or a code one
-    const queued = childEntry(parent, file, inputs, issues);
+    const queued = childEntry(parent, issues, { file, inputs, mock: !!mock, agentOverrides, orchestrator, resume, workspaceWorkflow });
     // a child waits for its slot (waitForSlot reserves it); any other run fails when none is free
     if (parent) await waitForSlot(slot, signal, onSlotWait, queued);
     else {
@@ -619,10 +658,8 @@ module.exports = (ctx) => {
       const fromUrl = workspace.isGitUrl(inputs?.repo_path);
       if (fromUrl) inputs = { ...inputs, repo_path: (await workspace.cloneRepo(inputs.repo_path, ws.repos)).dir };
       const settings = workspace.readSettings(ws);
-      // #259 docs_repo (a separate documents repository, itself a project) never names the run's project
-      const folders = Object.entries(inputs || {}).filter(([k, v]) => k !== 'docs_repo' && typeof v === 'string' && /[\\/]/.test(v)).map(([, v]) => path.resolve(v).toLowerCase());
-      const projectId = forcedProject || projects.listProjects(ws.projects).find((p) => p.folder && folders.includes(path.resolve(p.folder).toLowerCase()))?.id || null;
-      const project = projectId ? projects.listProjects(ws.projects).find((p) => p.id === projectId) : null;
+      const project = projectOfRun(forcedProject, inputs);
+      const projectId = forcedProject || project?.id || null;
       if (!recover) refuseConfiguring(project); // #599: a project in configuration starts no run (a recovered one is that run)
       // the project is known now: its own limit applies (a child already waited with its parent's
       // project; one whose project only shows now waits again for a slot of that project)
@@ -652,10 +689,7 @@ module.exports = (ctx) => {
         notices.push({ level: 'warn', message: msg });
       }
       await warnGitIdentity({ mock, inputs, project }, notices);
-      inputs = await withDocsInputs(project, wfFile.file, inputs);
-      // #630: an old workflow name brings its variant's inputs, under the run's own (an old
-      // `mode: validated` is the validation, so the alias's mode stays); #579: the project's platform
-      inputs = await projectPlatformInputs(project, wfFile.file, aliasInputs(wfFile, inputs));
+      inputs = await workflowInputs(project, wfFile, inputs);
       run = new WorkflowRun({
         file: wfFile.file, inputs, mock, runsDir: ws.runs, skillsDirs: [ws.skills], notices,
         retrospectiveTrigger: automaticRetrospective?.trigger,
@@ -667,8 +701,7 @@ module.exports = (ctx) => {
         ignoreInstallScripts: installScriptsOff(project, fromUrl, notices),
         budget, prices: settings.prices, projectId, issues: runIssues(projectId, issues, resume, recover), issueTasks, resume, recover, attachments, mockSequences: mock ? mockSequences : null, then, from,
         agentOverrides, ownerCopy: wfFile.ownerCopy, docs: runDocs(project),
-        // #97: a bundled default follows the chosen orchestrator AI (runOptionsFromSettings' orchestrator)
-        bundledWorkflow: wfFile.repository || ctx.isRepositoryCopy?.(wfFile.file) ? false : workflows.isBundledWorkflowFile(wfFile.file, ws.workflows),
+        bundledWorkflow: isBundledRun(wfFile),
         // #862: the options Settings give every run (memory guard, idle warning, models, fallbacks,
         // accounts, language, test workers), shared with the CLI (scripts/run.js)
         // #272: the real runs holding a slot when a suite step starts share the machine's test workers
@@ -930,6 +963,7 @@ module.exports = (ctx) => {
     liveRunForIssues,
     memoryHold,
     mergeRunPr,
+    nextQueuedRun,
     notifyInterruptedRun,
     passedGates,
     prepareRestart,

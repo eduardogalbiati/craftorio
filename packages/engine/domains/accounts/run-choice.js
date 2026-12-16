@@ -18,6 +18,8 @@
 // - `turns` (#911) has the last account used, one per provider and `simulated` value, for Alternating (alternating.js).
 //   Every new pick records it in the same write, whatever the strategy; a run that goes on with its account and a wait do
 //   not. It stays when the run ends. A file without `turns` is valid.
+// - forecastAccount (#916) tells what a new run would get now: the same choice on the same two readings as a pick, with no
+//   slot and nothing written. It promises nothing: the start chooses again.
 // - An entry or a turn never has the account's folder or a credential: a field the schema does not list makes the file damaged.
 //   A damaged file throws with its path and is left as it is, as in store.js.
 
@@ -144,6 +146,13 @@ function countByAccount(/** @type {Entry[]} */ entries) {
   return count;
 }
 
+/** @returns {Map<string, number>} the runs in progress of each account, as a choice for a real or a simulated run counts them */
+const runningByAccount = (/** @type {Entry[]} */ runs, /** @type {boolean} */ simulated) => countByAccount(inProgress(runs, simulated));
+
+/** @returns {Turn | undefined} the last account used, for a real or a simulated run */
+const lastTurn = (/** @type {Turn[]} */ turns, /** @type {{ provider: string, simulated: boolean }} */ { provider, simulated }) => (
+  turns.find((turn) => turn.provider === provider && turn.simulated === simulated));
+
 /** The account's index among all the accounts of its provider in the owner's order. */
 function placeOf(/** @type {Workspace} */ ws, /** @type {Account} */ { id, provider }) {
   const place = inOrder(readConfig(ws)).filter((a) => a.provider === provider).findIndex((a) => a.id === id);
@@ -169,9 +178,9 @@ function record(ws, { runId, provider, simulated, keep, leave = false }, choose)
     const account = on ? findAccount(ws, on.id) : null;
     return on && account ? { account, reason: on.reason } : null;
   };
-  const last = turns.find((turn) => turn.provider === provider && turn.simulated === simulated);
+  const last = lastTurn(turns, { provider, simulated });
   const kept = leave ? null : still(own && { id: own.accountId, reason: own.reason }) ?? still(keep);
-  const pick = kept ?? choose(last, countByAccount(inProgress(runs.filter((e) => e !== own), simulated)));
+  const pick = kept ?? choose(last, runningByAccount(runs.filter((e) => e !== own), simulated));
   // the run's other entries may still name the process it was recovered from
   const others = runs.filter((e) => e !== own && (e.runId === runId || counts(e)));
   if (!pick || pick.wait) {
@@ -208,6 +217,17 @@ function record(ws, { runId, provider, simulated, keep, leave = false }, choose)
 function pickAccount(ws, { model, ...request }) {
   const { runId, provider, signal, out } = request;
   return locked(ws, signal, () => record(ws, request, (last, running) => chooseAccount(ws, { provider, model, runId, last, out, running })));
+}
+
+/**
+ * What pickAccount would give a new run now (#916). Only reads. Throws when a file is damaged.
+ * @param {Workspace} ws
+ * @param {{ provider: string, model: string, simulated: boolean }} query
+ * @returns {Picked | import('./choice').Wait}
+ */
+function forecastAccount(ws, { provider, model, simulated }) {
+  const { runs, turns = [] } = readSaved(ws);
+  return chooseAccount(ws, { provider, model, last: lastTurn(turns, { provider, simulated }), running: runningByAccount(runs, simulated) });
 }
 
 /**
@@ -259,6 +279,7 @@ async function releaseRun(ws, runId) {
 
 module.exports = {
   findAccount,
+  forecastAccount,
   moveAccount,
   pickAccount,
   recordLimit,

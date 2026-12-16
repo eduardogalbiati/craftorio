@@ -24,6 +24,15 @@
 //   lines: an id is never used again.
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
 //   Settings gives the account: provider and folder, or provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
+// - nextRunAccount (#916) tells the account the next new run of the queue should use, and changes nothing: the queue gives
+//   the run (areas/runs.js nextQueuedRun), engine/run/first-agent.js its agent, forecastAccount the choice. A run it
+//   cannot tell has `unavailable` with a fixed message, since an error's own text can quote an input or an override:
+//     parent-accounts-v2-off  a child run whose parent started with Accounts v2 off
+//     resumed-run             a child run that goes on from an earlier one, whose conversations keep their account
+//     workflow-not-loaded     its workflow is missing or no longer valid
+//     cannot-start            the start would be refused (an input, an override, the project)
+//     no-agent                no step from the first one on has an agent that calls a model
+//     no-account-provider     the provider is no CLI of the app, so it has no account
 // - The sign-in terminal (#910, areas/terminals.js) asks here which account it opens on. Its refusals are client errors
 //   (status 400), since term:open answers a terminal. When it closes, the account's sign-in is checked again and saved.
 
@@ -47,6 +56,10 @@ const {
   recordSignIn,
 } = require('../../domains/accounts/readings');
 const {
+  forecastAccount,
+  runsInProgress,
+} = require('../../domains/accounts/run-choice');
+const {
   readConfig,
   readState,
   STRATEGY_FLAGS,
@@ -59,6 +72,10 @@ const {
 } = require('../../domains/platform');
 const { readSettings } = require('../../domains/workspace');
 const { turnAccountOptions } = require('../../engine/run-settings');
+const {
+  loadWorkflow,
+  WorkflowRun,
+} = require('../../engine/workflow');
 const { clientError } = require('../common');
 
 /**
@@ -89,6 +106,16 @@ const stale = () => new Refusal('stale-revision', 'The accounts changed since th
 
 // what does not keep a paused account from being resumed
 const RESUMES_WITH = new Set(['paused', 'type-to-confirm']);
+
+// why the account of the next run cannot be told (the header)
+const UNAVAILABLE = {
+  'cannot-start': 'This run cannot start as it is: its start would be refused.',
+  'no-account-provider': 'The first agent of this run is on a provider that has no accounts.',
+  'no-agent': 'No agent of this run calls a model.',
+  'parent-accounts-v2-off': 'The run that started this one began with Accounts v2 off, and this one follows it.',
+  'resumed-run': 'This run goes on from an earlier one and keeps the accounts of its conversations.',
+  'workflow-not-loaded': 'The workflow of this run does not load. Open it in Workflows to see why.',
+};
 
 // rounded: 100 - 33.3 is not 66.7 as a float
 const percentLeft = (/** @type {number | null} */ used) => (used === null ? null : Math.round((100 - used) * 1e6) / 1e6);
@@ -196,6 +223,44 @@ module.exports = (/** @type {any} */ ctx) => {
       distribution: { strategy, strategyInForce, threshold, reserve, policy, order: accounts.map((a) => a.id) },
       accounts: accounts.map((a) => listedAccount(ws, config, a, now)),
     };
+  });
+
+  // Whether the workflow of a queued run still loads: which of the two reasons a failed start gets
+  function workflowLoads(/** @type {any} */ { run, file }) {
+    try { return !!loadWorkflow(ctx.projectWorkflowFile(run.projectId, file)); } catch { return false; }
+  }
+
+  /** @returns {Promise<{ choices: import('../../engine/run/first-agent').Choice[] } | { unavailable: keyof typeof UNAVAILABLE }>} */
+  async function choicesOf(/** @type {any} */ queued) {
+    if (queued.parent && !queued.parent.accountsV2) return { unavailable: 'parent-accounts-v2-off' };
+    if (queued.resumed) return { unavailable: 'resumed-run' };
+    try {
+      const choices = WorkflowRun.firstAgent(await queued.start());
+      return choices ? { choices } : { unavailable: 'no-agent' };
+    } catch { return { unavailable: workflowLoads(queued) ? 'cannot-start' : 'workflow-not-loaded' }; }
+  }
+
+  const nextRunAccount = () => answering(async () => {
+    const ws = enabledWorkspace(ctx);
+    // a damaged one is an error, also with no run or no account to tell
+    readConfig(ws);
+    readState(ws);
+    runsInProgress(ws, { simulated: true });
+    const queued = ctx.nextQueuedRun();
+    if (!queued) return { ok: true, next: null };
+    const { run, simulated } = queued;
+    const untold = (/** @type {keyof typeof UNAVAILABLE} */ reason) => ({ ok: true, next: { run, unavailable: { reason, message: UNAVAILABLE[reason] } } });
+    const found = await choicesOf(queued);
+    if ('unavailable' in found) return untold(found.unavailable);
+    // as a start with no eligible account does: the agent's fallbacks, then the wait of the last one (run/accounts.js openAccount)
+    let waiting = {};
+    for (const { provider, model } of found.choices) {
+      if (!provider) return untold('no-account-provider');
+      const pick = forecastAccount(ws, { provider, model, simulated });
+      if (!pick.wait) return { ok: true, next: { run, provider, model, account: { id: pick.account.id, name: pick.account.name }, reason: pick.reason } };
+      waiting = { provider, model, wait: pick.wait };
+    }
+    return { ok: true, next: { run, ...waiting } };
   });
 
   const addAccount = (/** @type {{ revision: number, name: string, provider: string, type: Account['type'], dir: string | null }} */ { revision, name, provider, type, dir }) => answering(async () => {
@@ -336,6 +401,7 @@ module.exports = (/** @type {any} */ ctx) => {
     addAccount,
     confirmAccountType,
     listAccounts,
+    nextRunAccount,
     pauseAccount,
     removeAccount,
     renameAccount,

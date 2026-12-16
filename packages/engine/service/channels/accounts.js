@@ -1,5 +1,6 @@
 // @ts-check
-// The accounts of Accounts v2 (#907, packages/engine/service/areas/accounts.js): the list and the owner's changes.
+// The accounts of Accounts v2 (#907, packages/engine/service/areas/accounts.js): the list, the owner's changes and the account
+// the next queued run should use (#916).
 // - Unlike the other channels', these arguments refuse a field they do not know, also inside `limits`: a credential
 //   sent by mistake goes nowhere, and the refusal names the field and never its value. For the same reason a closed
 //   text value is a pattern (an enum's refusal repeats the value), and `params` is always a list (a single name lets a
@@ -40,6 +41,19 @@ const LIMITS = {
 const only = (/** @type {Record<string, any>} */ properties, /** @type {string[]} */ required = []) => ({ ...args(properties, required), additionalProperties: false });
 const REFUSAL = { reason: STRING, message: STRING, reasons: listOf(STRING) };
 const LISTED = described(shape({ ok: BOOL, revision: INT, distribution: OBJECT, accounts: listOf(OBJECT), ...REFUSAL }, ['ok']), 'The distribution { strategy, strategyInForce, threshold, reserve, policy, order } and the accounts in the owner\'s order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }.');
+const NEXT = described(shape({
+  ok: BOOL,
+  next: orNull(shape({
+    run: shape({ title: STRING, issue: orNull(INT), projectId: orNull(STRING), itemId: orNull(STRING), parentRunId: orNull(STRING) }, ['title']),
+    provider: STRING,
+    model: STRING,
+    account: shape({ id: STRING, name: STRING }, ['id', 'name']),
+    reason: STRING,
+    wait: shape({ reason: STRING, nextAttempt: orNull(STRING) }, ['reason', 'nextAttempt']),
+    unavailable: shape({ reason: STRING, message: STRING }, ['reason', 'message']),
+  }, ['run'])),
+  ...REFUSAL,
+}, ['ok']), 'A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it); provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }.');
 const CHANGED = described(shape({ ok: BOOL, revision: INT, ...REFUSAL }, ['ok']), 'The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account\'s own reasons).');
 
 module.exports = (/** @type {any} */ ctx) => {
@@ -50,6 +64,7 @@ module.exports = (/** @type {any} */ ctx) => {
   };
   return [
     { channel: 'accounts:list', method: 'listAccounts', params: [], schema: { params: only({}), result: LISTED }, fn: async () => ctx.listAccounts() },
+    { channel: 'accounts:nextRun', method: 'nextRunAccount', params: [], schema: { params: only({}), result: NEXT }, fn: async () => ctx.nextRunAccount() },
     change('accounts:add', 'addAccount', { name: NAME, provider: described(STRING, 'claude, codex or grok.'), type: ACCOUNT_TYPE, dir: DIR }, async (data) => ctx.addAccount(data)),
     change('accounts:pause', 'pauseAccount', { accountId: ACCOUNT_ID }, async (data) => ctx.pauseAccount(data)),
     // checks the sign-in, the quota and the balance first

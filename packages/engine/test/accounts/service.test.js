@@ -48,7 +48,7 @@ const REQUESTS = {
   'accounts:setLimits': { accountId: 'key', limits: { dailyUsd: 20 } },
   'accounts:updateBalance': { accountId: 'key', usd: 30 },
 };
-const CHANNELS = ['accounts:list', ...Object.keys(REQUESTS)];
+const CHANNELS = ['accounts:list', 'accounts:nextRun', ...Object.keys(REQUESTS)]; // #916: nextRun, in next-run.test.js
 
 function setEnv(t, values) {
   const before = Object.keys(values).map((k) => [k, process.env[k]]);

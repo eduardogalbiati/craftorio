@@ -1,8 +1,9 @@
 // @ts-check
 // Run setup (#250, from packages/engine/engine/workflow.js): the inputs with their defaults and types
 // (`resolveInputs`, #148 the light path said at the start and given up in `decideAfterStep`, an input's `was:` old name #631, `resolveRunInput` for `type: run`), the project-level run settings whatever the workflow declares (`resolveRunSettings`, #439: auto_merge, #427: pr_footer, #667: resolve_conflicts), the images attached to inputs (#129:
-// `checkInputAttachments`, `copyAttachments`, `stepAttachments`), the per-run agent overrides
-// (`applyAgentOverrides`, #262), disabled agents (`dropDisabledAgents`), `persona: random`
+// `checkInputAttachments`, `copyAttachments`, `stepAttachments`), what each agent runs on (`settleAgents`: the one
+// order, also for the forecast of first-agent.js, #916), with the per-run agent overrides
+// (`applyAgentOverrides`, #262) and the disabled agents (`dropDisabledAgents`), `persona: random`
 // (`pickPersonas`) and the agents' names for the screens (`agentNames`, `displayNames` #245).
 
 'use strict';
@@ -20,6 +21,10 @@ const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
 const { changedUiFiles } = require('../project-pages');
 const { MACHINE_STEP_TYPES } = require('./load');
+const {
+  applyCodexFallback,
+  resolveAgentTemplates,
+} = require('./orchestrator-choice');
 const { parsePrEvidence, parsePrFooter } = require('./pr-footer');
 
 // `required_unless: <other input>` (#648, issue's request or spec): one of the two must be given
@@ -180,6 +185,18 @@ const methods = {
   stepAttachments(template) {
     const used = new Set(inputsRead(template));
     return Object.entries(this.attachments).filter(([k]) => used.has(k)).flatMap(([, files]) => files);
+  },
+
+  // The provider, model and effort each agent of this run works on, from this.wf and this.inputs: the templates over
+  // the inputs, the owner's workspace copy (#554), this run's overrides (#262), without the disabled agents
+  settleAgents({ onOrchestrator, ownerCopy, agentOverrides }) {
+    resolveAgentTemplates(this.wf, this.inputs, onOrchestrator);
+    this.applyOwnerCopy(ownerCopy);
+    this.applyAgentOverrides(agentOverrides);
+    this.dropDisabledAgents();
+    // #111: a Codex model the account does not offer runs on its fallback, noted in the log (any orchestrator);
+    // after dropDisabledAgents, so an agent left out of the run gets no note
+    for (const message of applyCodexFallback(this.wf)) this.notices.push({ level: 'warn', message });
   },
 
   // #262: this run's provider / model / effort of an agent (the constructor's agentOverrides), over the

@@ -25,7 +25,7 @@
 // Simulated issues (#38): a real start of an item with a local issue marked simulated is refused (the item records
 // the error, local-backlog.js simulatedRefusal): whatever planned it, a real run never takes simulated work.
 // Finished (#417): the "Roadmap finished" notice is the catalogue's (notifications.js roadmapFinishedNotice).
-// Run queue (#424): queuedRoadmapItems lists the items advance would start that no free run slot lets start (areas/runs.js runQueue).
+// Run queue (#424): queuedRoadmapItems lists the items advance would start that no free run slot lets start (areas/runs.js runQueue); queuedItemStart (#916): what one would start with.
 // Second look (#587): every minute checkStillRoadmaps logs and dispatches a running roadmap that stood still with a
 // free slot and an item nothing holds (an event that should have moved it was missed).
 // Files (#640, service/roadmap-files.js): every dispatch checks the planned items' expected files against the base
@@ -695,9 +695,8 @@ module.exports = (ctx) => {
         const hold = await fileCheck.startHold(projectId, { ...item, issues: open }, [...atWork, ...startedNow]);
         if (hold) { console.log(`roadmap: ${projectId} item ${item.id} does not start: ${hold}`); continue; }
         refuseSimulatedStart(projectId, open, mockOf(item));
-        const run = { ...item, ...open[0], ...(open.length > 1 ? { issues: open } : { issues: undefined }) };
         const taken = [];
-        const inputs = itemInputs(run, wf, project, taken);
+        const inputs = itemInputs(backlog.withIssuesRead(item, open), wf, project, taken);
         const baseNotices = await localBaseNotices({ file: item.workflow, inputs, project, mock: mockOf(item) }, basesChecked);
         const started = await ctx.startWorkflowRun({
           file: item.workflow, inputs: { ...inputs, ...dependencyInputs(roadmap, item, inputs, wf, project), ...stackInputs(roadmap, item, inputs, wf) }, mock: mockOf(item),
@@ -918,6 +917,19 @@ module.exports = (ctx) => {
     return out;
   }
 
+  // #916: what a queued item's start gives its run, without its parent's branch and from the synced issues (the start reads them again)
+  function queuedItemStart({ projectId, itemId }) {
+    const roadmap = roadmaps.readRoadmap(ctx.ws.backlog, projectId);
+    const item = roadmaps.findItem(roadmap, itemId);
+    if (!item) throw clientError('This item is no longer in the roadmap.');
+    const { cache, mockOf } = advanceEnv(projectId, roadmap);
+    const inputs = async () => {
+      const { issues } = await backlog.freshIssues({ item, platform: null, repo: null, cache, fromPlatform: false });
+      return itemInputs(backlog.withIssuesRead(item, issues.filter((i) => i.state !== 'closed')), workflowOf(projectId, item.workflow), projects.readProject(ctx.ws.projects, projectId));
+    };
+    return { file: item.workflow, mock: mockOf(item), agentOverrides: item.agentOverrides || null, inputs };
+  }
+
   // #587: a started roadmap moves on events (a run's end, an edit, the start-up); one an event missed stood
   // still with a free slot. The second look: the running roadmaps with an item advance would start now in a
   // free slot that nothing holds (a slot, the memory guard #128; a paused roadmap is never looked at) are
@@ -975,6 +987,7 @@ module.exports = (ctx) => {
     parkStage,
     parkedRun,
     pauseStage,
+    queuedItemStart,
     queuedRoadmapItems,
     roadmapView,
     startRoadmap,

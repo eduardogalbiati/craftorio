@@ -7,6 +7,9 @@
 // a gate's answer (first, also in a PR monitor) or a person's merge (PR monitor). "Since": a run going back, when
 // slotAgain queued it (`slotQueuedAt`); a merge, when its PR monitor step began (`prMonitorSince`); the first time
 // the queue saw it (`seen`, in memory) only when neither is set.
+// #916 nextNewRun: the first queued run that has not started yet, with what its start gets (a child's, kept by childEntry;
+// an item's is areas/roadmap.js queuedItemStart). Only for the service: the queue's entries, which every window receives,
+// never have it.
 // #741 `documents`: the document runs (write-doc of a Documents item, DocModel.isDocItemRun) waiting for the person, on hold like a pull request
 // and never among `waiting`: { runId, projectId, title (the document's), item, document, waitsFor, questions?, gate,
 // since }. waitsFor (DocModel.gateStop): 'interview' (its interview_answers gate, `questions` asked), 'review' (edit),
@@ -15,7 +18,9 @@
 const DocModel = require('@craftorio/shared/doc-model');
 
 /**
- * @typedef {{ file: string, title: string, issue: number | null }} QueueEntry
+ * @typedef {{ file: string, inputs: any, mock: boolean, agentOverrides?: any, orchestrator?: string | null, resume?: any, workspaceWorkflow?: boolean }} ChildStart
+ *   what startWorkflowRun was given for it
+ * @typedef {{ title: string, issue: number | null, start: ChildStart }} QueueEntry
  * @param {{ active: Map<string, any>, onlyWaits: (r: any) => boolean, runLabel: (r: any) => string, isDocumentRun?: (r: any) => boolean, ctx: any }} deps
  */
 function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => false, ctx }) {
@@ -42,9 +47,9 @@ function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => fal
   // The queue entry of a new child run (null for a run with no parent: it never waits for a slot), named like a
   // run in a refusal (runLabel)
   /** @returns {QueueEntry | null} */
-  function childEntry(/** @type {any} */ parent, /** @type {string} */ file, /** @type {any} */ inputs, /** @type {any} */ issues) {
+  function childEntry(/** @type {any} */ parent, /** @type {any} */ issues, /** @type {ChildStart} */ start) {
     if (!parent) return null;
-    return { file, title: runLabel({ file, inputs }), issue: issues?.[0]?.number ?? null };
+    return { title: runLabel({ file: start.file, inputs: start.inputs }), issue: issues?.[0]?.number ?? null, start };
   }
 
   // A child run waits for `slot` (waitForSlot): listed once, from the first poll, until its wait ends
@@ -88,6 +93,16 @@ function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => fal
     return { queued, waiting, documents };
   }
 
+  /** @returns {{ run: { title: string, issue: number | null, projectId: string | null, itemId: string | null, parentRunId: string | null }, child: ChildStart | null } | null} */
+  function nextNewRun() {
+    const row = runQueue().queued.find((x) => !x.returning);
+    if (!row) return null;
+    const { title, issue, itemId = null, parentRunId = null } = row;
+    // the children come first, in slotWaiters' order
+    const [slot, waiter] = itemId ? [] : [...slotWaiters][0];
+    return { run: { title, issue, projectId: row.projectId ?? slot?.projectId ?? null, itemId, parentRunId }, child: waiter?.start ?? null };
+  }
+
   // #741 a document run waiting for the person: the document's title and where it stopped
   function documentOf(/** @type {any} */ r) {
     const gate = r.pendingGates()[0];
@@ -105,6 +120,7 @@ function createRunQueue({ active, onlyWaits, runLabel, isDocumentRun = () => fal
     addWaiter,
     childEntry,
     dropWaiter,
+    nextNewRun,
     runQueue,
     slotWaiters,
   };

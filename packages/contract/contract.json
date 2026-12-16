@@ -1,5 +1,5 @@
 {
- "hash": "12434188b74d",
+ "hash": "48474cb09479",
  "entries": [
   {
    "channel": "accounts:add",
@@ -202,6 +202,146 @@
     }
    },
    "hash": "94b2f64a4476cc74"
+  },
+  {
+   "channel": "accounts:nextRun",
+   "method": "nextRunAccount",
+   "params": [],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "next": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "run": {
+         "type": "object",
+         "properties": {
+          "title": {
+           "type": "string"
+          },
+          "issue": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "projectId": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "itemId": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "parentRunId": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         },
+         "required": [
+          "title"
+         ]
+        },
+        "provider": {
+         "type": "string"
+        },
+        "model": {
+         "type": "string"
+        },
+        "account": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "name"
+         ]
+        },
+        "reason": {
+         "type": "string"
+        },
+        "wait": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string"
+          },
+          "nextAttempt": {
+           "type": [
+            "string",
+            "null"
+           ]
+          }
+         },
+         "required": [
+          "reason",
+          "nextAttempt"
+         ]
+        },
+        "unavailable": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string"
+          },
+          "message": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "reason",
+          "message"
+         ]
+        }
+       },
+       "required": [
+        "run"
+       ]
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it); provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }."
+    }
+   },
+   "hash": "f0b54dd0112914bd"
   },
   {
    "channel": "accounts:pause",

@@ -94,6 +94,7 @@ const { methods: checkoutMethods } = require('./run/checkout');
 const rebaseGuard = require('./run/rebase-guard');
 const { methods: resumeMethods, pausedError, runIdFor } = require('./run/resume');
 const { methods: setupMethods } = require('./run/setup');
+const { firstAgent } = require('./run/first-agent');
 // the run's machine steps (#179): their methods and the type → method table come with the run's composition
 const stepRegistry = require('./run/step-registry');
 const { schemaText } = require('./run/schema-text');
@@ -127,6 +128,8 @@ const missingTasksOf = (status, endStatus) => (status === 'partial' && endStatus
 
 /** @typedef {import('../../shared/types').RunFields & typeof accountsMethods & typeof checkoutMethods & typeof costsMethods & typeof gatesMethods & typeof outputsMethods & typeof resumeMethods & typeof sessionsMethods & typeof setupMethods & typeof supervisionMethods & typeof transitionsMethods & typeof turnsMethods & import('./run/steps').StepParts} RunParts */
 class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** @type {unknown} */ (EventEmitter)) {
+  static firstAgent = firstAgent; // #916: the agent a run of these options would begin with; no run is built
+
   // budget: { [provider id]: { name, limitUsd, limitTokens, blockOnLimit, usedUsd, usedTokens } }
   // (this month's usage before this run, see packages/engine/domains/usage/usage.js); prices: USD per 1M tokens by model.
   // issues: [{ number, url, title }] the run implements (Backlog screen; several when a group of issues
@@ -274,9 +277,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.attachments = {}; // input -> [{ name, path }] the copies in the run folder (storeInputAttachments)
     this.gateImages = []; // images attached to the last gate's feedback, for the next agent step
     this.imagesWarned = new Set();
-    orchestratorChoice.resolveAgentTemplates(this.wf, this.inputs, chosen.onOrchestrator); // agents' provider/model/effort templates
-    this.applyOwnerCopy(ownerCopy);
-    this.applyAgentOverrides(agentOverrides);
+    this.settleAgents({ onOrchestrator: chosen.onOrchestrator, ownerCopy, agentOverrides }); // run/setup.js
     // #262: Settings' fallback chains per provider and limits per model
     validateModels(models || undefined, 'Settings models');
     this.models = { ...(models || {}), ...(this.wf.models || {}) };
@@ -288,10 +289,6 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.grantedLimits = null;
     // #309: Settings › Execution's context guard rail (tokens), the allowance of a workflow without context keys
     this.contextGuardRail = contextGuardRail; // guardRailOf reads a missing or invalid value as 200M
-    this.dropDisabledAgents();
-    // #111: a Codex model the account does not offer runs on its fallback, noted in the log (any orchestrator);
-    // after dropDisabledAgents, so an agent left out of the run gets no note
-    for (const message of orchestratorChoice.applyCodexFallback(this.wf)) this.notices.push({ level: 'warn', message });
     // #286: an effort the CLI never gets goes to the run's log at start, never silent
     for (const message of silentEfforts(this.wf)) this.notices.push({ level: 'warn', message });
     this.pickPersonas(personas || [], (resume || recover)?.personas);

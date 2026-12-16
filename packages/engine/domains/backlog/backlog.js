@@ -63,6 +63,7 @@ const {
   runCommand,
   sameLabel,
   taskProgress,
+  withIssuesRead,
   withSyncedText,
 } = require('./issues');
 const { refreshCopies } = require('../roadmap/roadmap');
@@ -951,6 +952,7 @@ module.exports = {
   stagesShape,
   updateCachedIssue,
   withComplexityLabels,
+  withIssuesRead,
   withOutsideNotice,
   withSyncedText,
 };
