@@ -11,6 +11,8 @@
   const LIST_PAGES = [1, 2, 3, 4];
   const LIST_PAGE_SIZE = 25;
   const cmd = (args) => ({ cli: 'glab', args });
+  // #938: a repository path in a Markdown link: each segment encoded, the parentheses too
+  const linkPath = (file) => String(file).split('/').map((s) => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
   // the catalog's helper, at call time (in the browser i18n.js loads after this file)
   const t = (...a) => (typeof module === 'object' && module.exports ? require('../i18n') : root.I18n)?.t(...a) ?? a[0];
   // The pipeline states. The one copy (#812): the engine's probes.js and run-pr.js use them too.
@@ -143,6 +145,13 @@
     // a file of the default branch (#486): the repository files API (raw text), else a public raw read
     fileCommand: ({ host, path }, file) => cmd(['api', ...gitlab.apiHostArgs({ host }), `projects/${encodeURIComponent(path)}/repository/files/${encodeURIComponent(file)}/raw?ref=HEAD`]),
     rawFileUrl: ({ host, path }, file) => `https://${host}/${path}/-/raw/HEAD/${file}`,
+    // #938: a file at a commit, for a signed-in member of a private project too, and a file's link read back
+    // → { host, path, ref, file } (`ref`: its first segment, a branch's slashes stay in `file`)
+    pinnedFileUrl: ({ host, path }, { commit, file }) => `https://${host || OWN_HOST}/${path}/-/raw/${commit}/${linkPath(file)}`,
+    parseFileUrl: (url) => {
+      const m = /^https?:\/\/([^/@]+)\/(.+?)\/-\/(?:blob|raw)\/([^/]+)\/(.+)$/i.exec(String(url || '').replace(/[?#].*$/, ''));
+      return m ? { host: m[1].toLowerCase(), path: m[2], ref: m[3], file: m[4] } : null;
+    },
     // #274: the project's releases (`glab api`, read a page at a time by packages/engine/domains/releases/release-import.js)
     // and one of them as { tag, name, date, notes, prerelease (an upcoming release), draft, url }
     releasesRoute: ({ path }) => `projects/${encodeURIComponent(path)}/releases`,

@@ -63,3 +63,35 @@ test('#616 GitLab reads the link of an uploaded image, and nothing from an answe
   assert.equal(gitlab().parseEvidenceUpload('{}', { host: 'gitlab.com', repo: 'acme/app' }), null);
   assert.equal(gitlab().parseEvidenceUpload('not json', { host: 'gitlab.com', repo: 'acme/app' }), null);
 });
+
+// #938: the link of a mockup at a commit, and a file's link read back
+test('#938 a file at a commit: GitHub and GitLab, self-hosted included, the name encoded', () => {
+  const pin = { commit: SHA, file: 'intents/x/images/Tela (1) #2.png' };
+  const encoded = 'intents/x/images/Tela%20%281%29%20%232.png';
+  const links = [
+    [github(), { host: 'github.com', path: 'acme/docs' }, `https://github.com/acme/docs/blob/${SHA}/${encoded}?raw=true`],
+    [github(), { host: 'ghe.acme.com', path: 'acme/docs' }, `https://ghe.acme.com/acme/docs/blob/${SHA}/${encoded}?raw=true`],
+    [gitlab(), { host: 'gitlab.com', path: 'acme/team/docs' }, `https://gitlab.com/acme/team/docs/-/raw/${SHA}/${encoded}`],
+    [gitlab(), { host: 'git.acme.com:8443', path: 'acme/docs' }, `https://git.acme.com:8443/acme/docs/-/raw/${SHA}/${encoded}`],
+  ];
+  for (const [platform, repo, url] of links) {
+    assert.equal(platform.pinnedFileUrl(repo, pin), url);
+    assert.deepEqual(platform.parseFileUrl(url), { ...repo, ref: SHA, file: encoded });
+  }
+});
+
+test('#938 a file link of each platform is read only by its own adapter, an issue or a page by none', () => {
+  const read = (platform, url) => { const link = platform.parseFileUrl(url); return link && [link.host, link.path, link.ref, link.file]; };
+  assert.deepEqual(read(github(), 'https://raw.githubusercontent.com/acme/docs/refs/heads/main/a/b.png'), ['github.com', 'acme/docs', 'main', 'a/b.png']);
+  assert.deepEqual(read(github(), 'https://github.com/acme/docs/raw/main/a.png#top'), ['github.com', 'acme/docs', 'main', 'a.png']);
+  assert.deepEqual(read(gitlab(), 'https://gitlab.com/acme/docs/-/blob/main/a.png?ref_type=heads'), ['gitlab.com', 'acme/docs', 'main', 'a.png']);
+  assert.equal(read(github(), 'https://gitlab.com/acme/docs/-/raw/main/a.png'), null);
+  assert.equal(read(gitlab(), 'https://github.com/acme/docs/blob/main/a.png'), null);
+  for (const url of ['https://github.com/acme/docs/issues/3', 'https://example.com/a.png', '']) assert.deepEqual([read(github(), url), read(gitlab(), url)], [null, null]);
+});
+
+test('#938 an unknown host gets GitLab\'s form, as its raw files do', () => {
+  const { pinnedFileUrl } = require('../platforms');
+  assert.equal(pinnedFileUrl(null, { host: 'git.acme.com', path: 'a/b' }, { commit: SHA, file: 'x.png' }), `https://git.acme.com/a/b/-/raw/${SHA}/x.png`);
+  assert.equal(pinnedFileUrl('github', { host: 'ghe.acme.com', path: 'a/b' }, { commit: SHA, file: 'x.png' }), `https://ghe.acme.com/a/b/blob/${SHA}/x.png?raw=true`);
+});

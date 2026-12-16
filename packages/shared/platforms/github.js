@@ -8,6 +8,7 @@
 // - cliTarget / apiHostArgs / issuesUrl / issueUrl / settingsUrl: a repository ({ host, path }) as the CLI and links want it;
 // - olderCli / issuesDisabled: what a CLI error message means (an older CLI; Issues turned off, #845);
 //   fileCommand / rawFileUrl: one file of its default branch, through the CLI or a public raw read;
+//   pinnedFileUrl / parseFileUrl: the link of a file at a commit, and a file's link read back (#938);
 // - *Command: the { cli, args } of each operation (issues, labels, pull requests, epics, the Oracle, probes);
 // - parse*: the CLI's JSON → the app's objects;
 // - parseIssueUrl / parseTargetUrl: issue, pull request and Actions run URLs.
@@ -33,6 +34,8 @@
   const LIST_STEPS = [40, 100, 200];
   const ISSUE_COUNT_QUERY = 'query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues{totalCount}}}';
   const cmd = (args) => ({ cli: 'gh', args });
+  // #938: a repository path in a Markdown link: each segment encoded, the parentheses too
+  const linkPath = (file) => String(file).split('/').map((s) => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29')).join('/');
   // the catalog's helper, at call time (in the browser i18n.js loads after this file)
   const t = (...a) => (typeof module === 'object' && module.exports ? require('../i18n') : root.I18n)?.t(...a) ?? a[0];
 
@@ -180,6 +183,16 @@
     fileCommand: ({ host, path }, file) => cmd(['api', ...github.apiHostArgs({ host }), `repos/${path}/contents/${file}`]),
     deploymentsCommand: (repo, limit) => cmd(['api', ...github.apiHostArgs(repo, { explicitHost: true }), `repos/${repo.path}/deployments?per_page=${limit}`]),
     rawFileUrl: ({ path }, file) => `https://raw.githubusercontent.com/${path}/HEAD/${file}`,
+    // #938: a file at a commit, for a signed-in person of a private repository too (evidenceImageUrl's form), and a
+    // file's link read back → { host, path, ref, file } (`ref`: its first segment, a branch's slashes stay in `file`)
+    pinnedFileUrl: ({ host, path }, { commit, file }) => `https://${host || OWN_HOST}/${path}/blob/${commit}/${linkPath(file)}?raw=true`,
+    parseFileUrl: (url) => {
+      const s = String(url || '').replace(/[?#].*$/, '');
+      const raw = /^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/(?:refs\/heads\/)?([^/]+)\/(.+)$/i.exec(s);
+      if (raw) return { host: OWN_HOST, path: raw[1], ref: raw[2], file: raw[3] };
+      const m = /^https?:\/\/([^/@]+)\/([^/]+\/[^/]+)\/(?:blob|raw)\/(?:refs\/heads\/)?([^/]+)\/(.+)$/i.exec(s);
+      return m && m[2].split('/')[1] !== '-' ? { host: m[1].toLowerCase(), path: m[2], ref: m[3], file: m[4] } : null;
+    },
     // #274: the repository's releases (`gh api`, read a page at a time by packages/engine/domains/releases/release-import.js)
     // and one of them as { tag, name, date, notes, prerelease, draft, url }
     releasesRoute: ({ path }) => `repos/${path}/releases`,

@@ -389,19 +389,13 @@ function resumeSpec(runDir, fromStep) {
     const to = ev.type === 'agent.fallback' && ev.agent && /^([^:]+):(.+)$/.exec(String(ev.to || ''));
     if (to) agentOverrides[ev.agent] = { ...agentOverrides[ev.agent], provider: to[1], model: to[2] };
   }
+  const { contractStateOf } = require('../../engine/run/resume');
   // attachments: the images attached to inputs (#129), the previous run's copies (the new run copies them again)
   // orchestrator (#97): the orchestrator AI the run recorded, which its resume keeps (run/orchestrator-choice.js)
   return { runId: path.basename(runDir), file: started.file, inputs: startedInputs(started), attachments: started.attachments || null, mock: !!started.mock, projectId: started.project_id || null, orchestrator: started.orchestrator_ai,
     // runs recorded before groups have a single `issue`
     issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, sessionAccountIds, cliTotals, handoffs, worktree: resumeWorktree(events),
-    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: issueContractOf(events), issueTasks: started.issue_tasks, agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
-}
-
-// #609: how the run passed the check of what its issue names as its design or contract (run/issue-preconditions.js):
-// passed once a step started after it; missing, what the person chose to go on without (its `contract_missing` log)
-function issueContractOf(events) {
-  const missing = events.findLast((e) => e.type === 'log' && e.kind === 'contract_missing' && Array.isArray(e.missing))?.missing || null;
-  return { passed: events.some((e) => e.type === 'step.started'), missing };
+    childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: contractStateOf(events), issueTasks: started.issue_tasks, agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
 }
 
 // #446: the earlier steps' outputs a resumed run carried in ({ id: { output, visits } }): its

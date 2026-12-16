@@ -105,6 +105,11 @@ engine reads.
 - **Product part**: who is affected and what they will see, from the intent and the spec; the
   requirements it serves as `R<n>` and one concise statement of each applicable signed decision's
   effect, with the source document and decision ID or section.
+- **The mockups of a screen issue**: the images the requirements it serves cite. The caller adds
+  their links (`## Mockups`, before the technical part), so write neither the section nor a link,
+  and never say that a requirement has no image when the spec cites one. Where a signed decision
+  makes the screen differ from an older image, report the difference with its document and
+  decision: the decision prevails. A requirement that cites no image asks for none.
 - **`## Technical part`** (`## Parte técnica` in Portuguese; no other heading), after the product
   decisions and before `## Expected files`: the cause or the place, confirmed in the code; the design choices from the
   spec that apply; the plan's risk for this unit and what must not change.

@@ -112,7 +112,8 @@ function screenshotsSection(runDir, summary) {
 function contractSection(summary) {
   const missing = Array.isArray(summary?.contract_missing) ? summary.contract_missing : [];
   if (!missing.length) return [];
-  const lines = missing.map((m) => `- \`${oneLine(m.path)}\`: not found in \`${oneLine(m.looked_in)}\``);
+  // #938 a mockup says why it could not be read
+  const lines = missing.map((m) => `- \`${oneLine(m.path)}\`: ${m.message ? oneLine(m.message) : `not found in \`${oneLine(m.looked_in)}\``}`);
   return ['## Went on without what the issue names', '', ...lines, ''];
 }
 

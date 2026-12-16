@@ -231,7 +231,8 @@ steps:
       {% for m in mocks %}- `{{ m.file }}`: {{ m.ref }}
       {% endfor %}
       Compare each changed screen with its frame: layout, icons, texts, controls, order, states. Each difference
-      from a frame is a note (`frame: <file>` in its description).
+      from a frame is a note (`frame: <file>` in its description), except one the issue says comes from a signed
+      decision (it names the document and the decision): the decision prevails over the older frame.
       {% elif inputs.issue %}Its linked issue {{ inputs.issue }} has no design frame the workflow could read: review
       against the skills only.{% else %}It links no issue: review against the skills only.{% endif %}
       Read the diff of those files (`git diff origin/{{ inputs.base_branch }}...HEAD -- <file>`). Pin each note to a

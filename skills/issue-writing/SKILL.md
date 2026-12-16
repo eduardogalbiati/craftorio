@@ -224,7 +224,8 @@ form with proper controls and Save/Cancel).
   Portuguese), one list item each, after the tasks and before the dependency links. A refresh merges
   them into the issue's section: repeat an existing item only to extend it, starting with its whole
   text. It leaves out `## Depends on`, `## Blocks`, owner decisions, the "Related:" line and the
-  freshness line, which the issue keeps. A contradiction with a signed requirement or constraint
+  freshness line, which the issue keeps. It copies the mockup links it repeats exactly as they are,
+  commit included. A contradiction with a signed requirement or constraint
   needs reconciliation before filing.
 
 ## Done when

@@ -43,14 +43,16 @@ fields (references between steps, agents, transitions, groups) are the named rul
   (`security_notes_summary`) and the Run summary list them (`run-security-notes.js`, sent to the
   Security tab by `security:addReviewFinding`); the texts live in `domains/security/review-gate.js`.
   Its `evidence` step only collects evidence (no `ui_findings`, no way back to develop).
-  Mockups (#670): when the issue embeds or links mockups (the `mockups` template filter,
-  `ui-review-checks.js` `issueMockups`), develop copies them to `evidence/mockups/`, gets its own
-  screenshots back once next to them before the review (`vars.mockup_self_check`), and the
-  `ui_reviewer` compares each `*.modified.png` with its mockup (layout, icons, texts, controls,
-  order, states): every difference is a blocking `ui_findings` entry (rule/source `mockup`,
-  `mockupFindings`) back to develop; an intended one cites the issue's line. No mockup: the review
-  is as before. The `mockup` input (#836, feature and fix; optional, `default: ""`)
-  is a frozen mockup version (`frozen/<slug>@<sha7>/` of `mockups:freeze`, filled by the mockup
+  Mockups (#670): when the issue embeds or links mockups, the engine prepares them before the first step (#938,
+  `run/issue-preconditions.js` `prepareIssueMockups`, `issue-mockups.js`): each link read at its commit from the clone of
+  the documents or the project, else downloaded (real runs only), copied to `evidence/mockups/` and listed in
+  `issue_mockups` (`{ file, ref, path?, issues }`), which develop and the `ui_reviewer` both read; the `mockups` template
+  filter (`ui-review-checks.js` `issueMockups`) is what they read in a run without that list. One that cannot be read, or only
+  named, opens the `issue_contract` gate. Develop gets its own screenshots back once next to them before the review
+  (`vars.mockup_self_check`), and the `ui_reviewer` compares each `*.modified.png` with its mockup (layout, icons, texts,
+  controls, order, states): every difference is a blocking `ui_findings` entry (rule/source `mockup`, `mockupFindings`)
+  back to develop; an intended one cites the issue's line, and one the issue attributes to a signed decision (its document
+  and decision) is no finding. The `mockup` input (#836, feature and fix; optional, `default: ""`) is a frozen mockup version (`frozen/<slug>@<sha7>/` of `mockups:freeze`, filled by the mockup
   editor's Start a development run): develop reads its `index.html` and `kit/`, and the
   `ui_reviewer` adds the "Matches the mockup" item (`skills/ui-conventions`), each difference a
   finding with rule `mockup`. Empty: the run behaves as before. A UI change always has screenshots: develop changing files under `ui_folders`

@@ -470,3 +470,42 @@ test('#841 the next read sees the updated text and keeps the running copy and hi
   assert.equal(JSON.parse(fs.readFileSync(path.join(history, fs.readdirSync(history)[0]))).body, issue.body);
   await assert.rejects(save({ dir, projectId, issue, next: result.issue }), /changed during refinement/);
 });
+
+// #938: the mockup links an issue has, in its product part and in the section the answer replaces.
+const at = (commit, name) => `https://github.com/acme/docs/blob/${commit.repeat(40)}/intents/x/images/${name}?raw=true`;
+const refreshed = async (product, old, technical, correction) => {
+  const issue = { ...sample({ labels: ['refine-on-pull'] }), body: [product, old, SUFFIX].join('\n\n') };
+  const answers = [technical, correction];
+  const result = await refreshIssue({ ...request(issue), docsFolder: 'intents', base: 'main', sha: NEXT_SHA, ask: async () => ({ technical: answers.shift() }) });
+  assert.equal(result.state, 'updated', result.error);
+  return result.issue.body;
+};
+
+test('#938 a refresh keeps the mockup links of the product part, and their commits where the answer changes them', async () => {
+  const product = `${PRODUCT}\n\n## Mockups\n\n- [menu.png](${at('a', 'menu.png')}) (R1)`;
+  for (const other of [at('b', 'menu.png'), 'intents/x/images/menu.png', 'images/menu.png']) {
+    const body = await refreshed(product, TECHNICAL, REFRESHED.replace('Use the selector', `Follow [menu.png](${other}). Use the selector`));
+    assert.ok(body.startsWith(product + '\n\n'), body);
+    assert.ok(body.includes(`Follow [menu.png](${at('a', 'menu.png')}).`), body);
+    assert.equal(body.includes(other + ')'), false, other);
+  }
+});
+
+test('#938 a mockup only the replaced section linked goes to the product part, with the decision under it', async () => {
+  const lines = [`- [menu.png](${at('a', 'menu.png')}) (R1)`, '  - Differs from the image: the menu is on the right.'];
+  const old = TECHNICAL.replace('Use the legacy', `${lines.join('\n')}\n\nSee [list.png](${at('a', 'list.png')}) too. Use the legacy`);
+  const moved = [...lines, `- [list.png](${at('a', 'list.png')})`].join('\n');
+  const body = await refreshed(PRODUCT, old, REFRESHED);
+  assert.ok(body.startsWith(`${PRODUCT}\n\n## Mockups\n\n${moved}\n\n## Technical part`), body);
+  const own = `${PRODUCT}\n\n## Mockups\n\n- [home.png](${at('a', 'home.png')})`;
+  assert.ok((await refreshed(own, old, REFRESHED)).startsWith(`${own}\n${moved}\n\n## Technical part`), 'one Mockups section');
+  const kept = await refreshed(PRODUCT, old, REFRESHED.replace('Use the selector', `${lines[0]}\n- [list.png](${at('b', 'list.png')})\n\nUse the selector`));
+  assert.doesNotMatch(kept, /## Mockups/, 'nothing moves when the answer keeps them');
+  assert.ok(kept.includes(at('a', 'list.png')) && !kept.includes(at('b', 'list.png')));
+});
+
+test('#938 a correction turn keeps the mockup links too', async () => {
+  const old = TECHNICAL.replace('Use the legacy', `- [menu.png](${at('a', 'menu.png')})\n\nUse the legacy`);
+  const body = await refreshed(PRODUCT, old, 'Here it is.\n\n' + REFRESHED, REFRESHED);
+  assert.ok(body.startsWith(`${PRODUCT}\n\n## Mockups\n\n- [menu.png](${at('a', 'menu.png')})\n\n## Technical part`), body);
+});

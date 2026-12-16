@@ -770,6 +770,13 @@ steps:
       Supply the kind and area labels. The service supplies complexity, impact and refine-on-pull
       labels, the provisional first line, dependency sections and the freshness footer.
 
+      When the context has `mockups`, they are the images each requirement cites: open the files. The
+      service adds their links to the issues that serve those requirements: write no Mockups section
+      and no image link. Where a signed decision or requirement makes a screen differ from its image,
+      report it in that issue's mockup_differences: the image's name, what differs, the signed
+      document and the decision (its ID, or its exact words). Report only differences a signed text
+      decides; leave the list out when there is none.
+
       Use your recommendation for a compatible gap. Return its full question, source, recommendation,
       alternatives with their consequences and affected issue keys. The service includes the short
       recommendation and source in each affected issue and the full question in the summary.
@@ -840,6 +847,16 @@ steps:
                       properties:
                         dependency: { type: string }
                         creates: { type: string }
+                    mockup_differences:
+                      type: array
+                      items:
+                        type: object
+                        required: [image, difference, document, decision]
+                        properties:
+                          image: { type: string }
+                          difference: { type: string }
+                          document: { type: string, enum: [intent, spec, plan] }
+                          decision: { type: string }
         questions:
           type: array
           items:

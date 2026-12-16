@@ -12,7 +12,7 @@ const { parseIssueLinks } = require('@craftorio/shared/issue-links');
 const { issueKey, isLocalRef } = require('@craftorio/shared/roadmap-model');
 const { gitSync } = require('../engine/engine-git');
 const { simulationOnly } = require('../engine/simulation');
-const { projectBaseBranch } = require('../domains/project');
+const { docsLocation, projectBaseBranch } = require('../domains/project');
 const { readSettings } = require('../domains/workspace');
 const { treeOf } = require('../domains/roadmap/roadmap-files');
 const maps = require('../domains/roadmap/roadmap');
@@ -66,6 +66,10 @@ async function propose(options, {issue, dependencies, base, sha, reason, decisio
     ].join('\n'),
     schema:{type:'object',properties:{technical:{type:'string'},question:{type:'string'},recommendation:{type:'string'}}}
   });
+}
+// #938 the folder the project's mockups are under; a documents project that is gone leaves the default
+function docsFolderOf(ctx, project) {
+  try { return docsLocation(ctx.ws.projects,project).folder; } catch { return ''; }
 }
 function fingerprint(issue, sha) {
   return createHash('sha256').update(JSON.stringify([sha,issueKey(issue),issue.title,issue.body,marked(issue)])).digest('hex');
@@ -238,7 +242,7 @@ function createRefresh(ctx,{baseCommit,runOf,redispatch,simulateLocal = null}) {
       await sameBase();
       assertSame(await readIssue(job),issue);
     };
-    const answer = await refreshIssue({...job,ask,onReject,timeZone:readSettings(ctx.ws).timeZone}); // #891: the stamp's day
+    const answer = await refreshIssue({...job,ask,onReject,docsFolder:docsFolderOf(ctx,project),timeZone:readSettings(ctx.ws).timeZone}); // #891: the stamp's day
     const current = waiting();
     if (!current) return;
     if (answer.state !== 'updated') {

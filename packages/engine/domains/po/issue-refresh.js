@@ -2,12 +2,14 @@
 // #841 Decide when the PO must refresh an issue and validate the replacement technical section.
 // #956 ANSWER_RULES, the issue-writing skill and combine() state one contract for that section. A rejected one keeps
 // its text and every problem ({ rule, path?, section? }, problemText in English), and gets one correction turn.
+// #938 the mockups the issue links survive it, commit included, also one only the replaced section had (issue-mockup-links.js).
 'use strict';
 const { listedEntries, present } = require('../../engine/expected-files');
 const { parseIssueLinks } = require('@craftorio/shared/issue-links');
 const IssueModel = require('@craftorio/shared/issue-model');
 const TimeZone = require('../analytics/time-zone');
 const { taskProgress } = require('../backlog/issues');
+const { keepMockups } = require('./issue-mockup-links');
 const MARK = 'refine-on-pull';
 const STAMP = /^Refined against the code on (\d{4}-\d\d-\d\d) \((.+) ([a-f0-9]{7,64})\)\.?\s*$/im;
 // #940: new issues use "Technical part" / "Parte técnica"; the other headings are the ones older issues have
@@ -40,6 +42,7 @@ const ANSWER_RULES = [
   'Write replacement text that starts with the technical heading in the language of the issue (## Parte técnica for Portuguese, ## Technical part for English). Keep ## Expected files and ## Tasks as machine-readable headings, with "- [ ]" tasks.',
   'Under ## Expected files each line lists its paths first, in backticks: each is on the base or marked (new). A path named only in the line\'s description is context and is not checked.',
   'Put the assumptions you add last, under ## Assumptions (## Suposições in Portuguese), one list item each. They are merged into the assumptions of the issue: repeat an existing item only to extend it, starting with its whole text.',
+  'Copy the links to mockups you keep exactly as they are, commit included. The ones you leave out move to the product part, which the issue keeps.',
   'Leave out ## Depends on, ## Blocks, owner decisions, the Related line, other metadata and the refinement stamp: the issue keeps its own.',
 ].join('\n');
 
@@ -109,7 +112,7 @@ function mergeAssumptions(own, added) {
 }
 
 /** The issue with the answer in place of its technical section, or the answer's problems. An error is the issue's own. */
-function combine({issue, tree, base, sha, decision, timeZone}, technical) {
+function combine({issue, tree, base, sha, decision, timeZone, docsFolder}, technical) {
   const clean = removed(issue.body);
   const start = clean.search(TECH);
   if (start < 0) throw Error('No safe boundary between product and technical text.');
@@ -135,9 +138,10 @@ function combine({issue, tree, base, sha, decision, timeZone}, technical) {
     product = above.rest;
     tail = below.rest;
   }
+  const kept = keepMockups({product,technical:clean.slice(start,links < 0 ? undefined : links),kept:[assumptions,tail].join('\n\n'),answer:updated,docsFolder});
   const choice = decision ? ['**Owner decision**', decision.question, decision.answer]
     .map(line => line.replace(/\r?\n/g, '\n> ')).join('\n> ') : '';
-  const body = [product,choice,updated,assumptions,tail,stampLine(base,sha,timeZone)].filter(Boolean).join('\n\n');
+  const body = [kept.product,choice,kept.answer,assumptions,tail,stampLine(base,sha,timeZone)].filter(Boolean).join('\n\n');
   const labels = (issue.labels || []).filter(l => (l.name || l) !== MARK);
   return {issue:{...issue,body,labels,links:parseIssueLinks(body),tasks:taskProgress(body)},problems};
 }
@@ -214,4 +218,5 @@ module.exports = {
   stampDraft,
   stampLast,
   stampSpec,
+  TECH,
 };

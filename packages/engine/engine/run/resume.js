@@ -140,6 +140,18 @@ function stopOf(events) {
   return by;
 }
 
+// #609: how a run got past the check of what its issue names as its design or contract (issue-preconditions.js), for the
+// run that resumes it (supervisor.js resumeSpec) or, #938, recovers it: passed once a step started or the person went on
+// without something; missing, what that was (its `contract_missing` log)
+/**
+ * @param {Array<Record<string, any>>} events
+ * @returns {{ passed: boolean, missing: any[] | null }}
+ */
+function contractStateOf(events) {
+  const missing = events.findLast((e) => e.type === 'log' && e.kind === 'contract_missing' && Array.isArray(e.missing))?.missing || null;
+  return { passed: !!missing || events.some((e) => e.type === 'step.started'), missing };
+}
+
 // #651: a run stopped before its first step (no step started or routed to, not recovered at one, not finished):
 // a recovery starts it from the beginning. Never a resumed run (workflow.started's `resumed_from`): it starts at
 // the step it resumes from, with the owner's instruction, images, confirmed gate and conversations, which its log
@@ -599,16 +611,16 @@ const methods = {
     Object.assign(this, { seq: state.seq, nSession: state.nSession, nApproval: state.nApproval, prevStepId: state.lastFinished });
     this.attachments = events.find((e) => e.type === 'workflow.started')?.attachments || {};
     const nextStep = this.recoveredStep(state, events);
-    this.recovered = { nextStep, lostTurns: state.lostTurns, startedAt: state.startedAt, worktree: recover.worktree || null, from: state.seq, openGate: clock.openGate, keptGate: keptGateOf(this.wf, state) };
+    this.recovered = { nextStep, lostTurns: state.lostTurns, startedAt: state.startedAt, worktree: recover.worktree || null, from: state.seq, openGate: clock.openGate, issueContract: contractStateOf(events), keptGate: keptGateOf(this.wf, state) };
     // #809: recovered in its PR monitor: it holds no run slot from the start (another recovered run may
     // start before its first read), with its last card and when it last changed
     if (this.wf.steps.find((s) => s.id === nextStep)?.type === 'pr_monitor') Object.assign(this, prMonitorSeed(events, nextStep));
   },
 
   // the step a recovered run continues at (null: nothing left to run); #651: a run stopped before its first step
-  // starts from the beginning
+  // starts from the beginning; #938 so does one stopped at a gate before it (`issue_contract`, which is no step)
   recoveredStep(state, events) {
-    if (state.nextStep) return state.nextStep;
+    if (state.nextStep && (this.wf.steps.some((s) => s.id === state.nextStep) || !notStartedYet(events))) return state.nextStep;
     return notStartedYet(events) ? this.startStepId() : null;
   },
 
@@ -784,6 +796,7 @@ const methods = {
 
 module.exports = {
   accountsFromEvents,
+  contractStateOf,
   cutConversation,
   folderWork,
   gateClockFromEvents,

@@ -1870,6 +1870,27 @@ without changing them. Creation can proceed once refinement cites new evidence i
 documents or code for each conflict. Until then, Documents keeps the conflict visible and the
 mechanical fallback unavailable.
 
+#### Mockups in the issues
+
+Each issue links the images cited by the requirements it serves, in a `Mockups` section before the technical part
+(#938). The list comes from the spec's text, so it is complete even when the agent leaves an image out. Cite an image
+in a requirement as a relative link, or by its name alone when it is in the item's `images/` folder:
+`[menu.png, home.png]`. A requirement that cites no image asks for none, and an outside web page is not a mockup.
+
+Every link points at a fixed commit. When the documents are on GitHub or GitLab, that commit is on the remote's documents
+branch, and whoever can open the repository can open the link. Without a remote, the link is the path from the repository's
+root with `?at=<commit>`. An image of another site keeps its own link.
+
+A signed decision prevails over an older image. When both differ, the issue says what differs under the image's link and
+names the document and the decision. The UI review follows the decision and does not report the screen for it.
+
+Before the agent starts, Create issues reads every image the spec's requirements cite. If one is missing, empty, not an
+image, or only on this computer, nothing is filed, not even the epic. Documents shows the requirement, the file and the reason. Fix
+the image or the spec, publish it when the documents have a remote, then choose **Create issues** again: it reads the
+current documents. To cite a file that does not exist yet, write `(new)` after its name.
+
+#### After the issues are created
+
 Each issue records the date, branch and commit used for refinement. When a later issue needs
 something an earlier issue creates, the later issue has a complete product part and a provisional
 technical part. Its first line names the earlier issue, the `refine-on-pull` label marks it, and
@@ -2974,6 +2995,26 @@ The Product Owner's answer follows one contract (#956), the same in its instruct
 - Under `Expected files`, each line lists its paths first. Each path exists on the base or is marked `(new)`. A path named only in the line's description is context and is not checked, now or when the engine decides whether the issue is still fresh.
 - Its assumptions go under `## Assumptions`, or `## Suposições` in Portuguese. The engine merges them into the issue's own section, after the tasks and before the dependency links. An item that repeats an existing one, or starts with its whole text and extends it, takes its place. Any other item is added after the existing ones, and none is lost.
 - It has no `Depends on`, `Blocks` or owner decisions section, no `Related:` line and no refinement stamp: the issue keeps its own.
+
+#### Mockup links
+
+A refresh keeps every mockup the issue links, at the same commit (#938). If the answer points at the same image in another
+way or at another commit, the engine puts the issue's own link back. If the answer leaves out a link that only the old technical
+section had, the link moves to the `Mockups` section of the product part, with the signed decision written under it.
+The correction turn follows the same rule.
+
+These links are checked twice. Create issues checks the images the spec cites before filing
+(see Mockups in the issues, under Documents). The start of a run checks the links of its issues:
+
+- Before any agent starts, the engine reads each linked mockup at its commit and copies it to the run's
+  `evidence/mockups`. The developer and the UI reviewer get the same files. It reads the clones you already have of the
+  documents and of the project, so a private repository needs no other access. A real run downloads a mockup
+  from anywhere else (up to 10 MB, 20 seconds). A simulated run keeps the link.
+- A mockup that is missing or cannot be read, or one the issue gives only by name, stops the run at a gate with the file and the
+  reason. **Try again** updates the documents and looks again. **Go on without it** is recorded in the run's report.
+  **Stop the run** ends it. An image given only by name needs a link in the issue and a new run.
+- A resumed or recovered run reads the images again and does not repeat a question you answered.
+- An issue without mockups has no section, warning or gate.
 
 #### When the answer is rejected
 

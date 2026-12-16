@@ -88,6 +88,27 @@ without changing them. Creation can proceed once refinement cites new evidence i
 documents or code for each conflict. Until then, Documents keeps the conflict visible and the
 mechanical fallback unavailable.
 
+#### Mockups in the issues
+
+Each issue links the images cited by the requirements it serves, in a `Mockups` section before the technical part
+(#938). The list comes from the spec's text, so it is complete even when the agent leaves an image out. Cite an image
+in a requirement as a relative link, or by its name alone when it is in the item's `images/` folder:
+`[menu.png, home.png]`. A requirement that cites no image asks for none, and an outside web page is not a mockup.
+
+Every link points at a fixed commit. When the documents are on GitHub or GitLab, that commit is on the remote's documents
+branch, and whoever can open the repository can open the link. Without a remote, the link is the path from the repository's
+root with `?at=<commit>`. An image of another site keeps its own link.
+
+A signed decision prevails over an older image. When both differ, the issue says what differs under the image's link and
+names the document and the decision. The UI review follows the decision and does not report the screen for it.
+
+Before the agent starts, Create issues reads every image the spec's requirements cite. If one is missing, empty, not an
+image, or only on this computer, nothing is filed, not even the epic. Documents shows the requirement, the file and the reason. Fix
+the image or the spec, publish it when the documents have a remote, then choose **Create issues** again: it reads the
+current documents. To cite a file that does not exist yet, write `(new)` after its name.
+
+#### After the issues are created
+
 Each issue records the date, branch and commit used for refinement. When a later issue needs
 something an earlier issue creates, the later issue has a complete product part and a provisional
 technical part. Its first line names the earlier issue, the `refine-on-pull` label marks it, and

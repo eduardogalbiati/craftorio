@@ -1,6 +1,8 @@
 // @ts-check
 // Runs plan-to-issues on signed Documents and files the validated draft. The kept sign-off
 // checkpoints the draft, issue numbers and final edits so a retry resumes filing without a model turn.
+// #938 the mockups the spec cites are read before that turn (plan-issue-mockups.js): one nobody else could open stops the
+// job with an error, never the fallback, so Create issues reads the documents again.
 const { createHash } = require('crypto');
 const path = require('path');
 const DocModel = require('@craftorio/shared/doc-model');
@@ -20,6 +22,7 @@ const {
 const docs = require('./docs');
 const draft = require('./plan-issue-draft');
 const { epicBody, legacyEpic } = require('./plan-issue-epic');
+const { blockedMessage, readMockups } = require('./plan-issue-mockups');
 const runFiles = require('./run-files');
 const signoff = require('./plan-signoff');
 
@@ -160,16 +163,22 @@ function create(ctx, { location, projectFolderOf }) {
     const refine = async () => {
       let result;
       let basis;
+      let blocked = false;
       try {
         const signed = ['intent', 'spec'].map((kind) => docs.readDoc(loc.repo, { item, doc: kind, folder: loc.folder }));
         if (signed.some((document) => !DocModel.isAcceptedStatus(document.doc, document.status))) throw new Error('The intent and spec must be signed off.');
         const base = projects.projectBaseBranchNow(project, gitOut, folder);
         if (!base) throw new Error('Set the project base branch before refining issues.');
+        const records = loc.docsProjectId ? [projects.readProject(ws.projects, loc.docsProjectId), project] : [project];
+        const mockups = await readMockups({ spec: signed[1].source.markdown, itemDir: path.posix.dirname(signed[1].source.file), repo: loc.repo, records });
+        blocked = mockups.problems.length > 0;
+        if (blocked) throw new Error(blockedMessage(mockups.problems));
         const maxParallel = ctx.runSlots?.(projectId)?.max || 1;
         const sources = Object.fromEntries([...signed, plan].map((document) => [document.doc, document.source.markdown]));
         const documents = Object.fromEntries(Object.entries(sources).map(([name, text]) => [name, digest(text)]));
         const previousConflicts = refinement.conflicts?.map((conflict, index) => ({ id: index + 1, ...conflict }));
         const input = { ...sources, previous_conflicts: previousConflicts,
+          ...(mockups.images.length ? { mockups: mockups.images.map(({ name, file, requirements }) => ({ image: name, file: /^https?:/i.test(file) ? file : path.join(loc.repo, file), requirements })) } : {}),
           settings: { maxParallel, sequential: maxParallel === 1, language: issuesLanguage },
           backlog: (backlogData?.issues || []).filter((issue) => issue.state === 'open').map((issue) => ({ number: issue.number, title: issue.title, files: expectedSection(issue.body) || [] })),
           active: [...(ctx.active?.values?.() || [])].filter((run) => run.projectId === projectId)
@@ -187,7 +196,7 @@ function create(ctx, { location, projectFolderOf }) {
           readCode: (commit, file) => gitOut(folder, ['show', commit + ':' + file]),
         });
         refinement.draft = draft.normalizeDraft(result, {
-          requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage, plan: plan.source.markdown,
+          requirements: draft.requirementsOf(signed[1].source.markdown), language: issuesLanguage, plan: plan.source.markdown, mockups: mockups.images, sources,
           stamp: { date: DocModel.localDay(), base: event.summary?.worktree?.base || base, sha },
         });
         delete refinement.conflicts;
@@ -200,7 +209,7 @@ function create(ctx, { location, projectFolderOf }) {
           if (!refinement.conflicts) refinement.unidentifiedBasis = basis;
           return holdConflict(refinement.conflicts || [], error.message);
         }
-        update('fallback', error.message);
+        update(blocked ? 'error' : 'fallback', error.message);
       }
     };
 

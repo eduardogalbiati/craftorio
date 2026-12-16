@@ -33,7 +33,9 @@
 //   first folder only the documents repository has is looked for there, as a document.
 // - contractMissingOf(ctx): the run summary's `contract_missing` (workflow.js finish), {} when the run went on
 //   with everything the issue names.
-// The run's gate on them: packages/engine/engine/run/issue-preconditions.js.
+// - describeMissing(missing): what is missing, in English, for the run's log and its end.
+// The run's gate on them: packages/engine/engine/run/issue-preconditions.js; the mockups an issue links or only names:
+// issue-mockups.js (#938).
 
 'use strict';
 
@@ -326,9 +328,15 @@ function contractMissingOf(ctx) {
   return Array.isArray(missing) && missing.length ? { contract_missing: missing } : {};
 }
 
+/** @param {Array<Record<string, any>>} missing a mockup's says why (`message`, issue-mockups.js) */
+const describeMissing = (missing) => missing.map((m) => `${m.path} (${m.message || `looked for in ${m.looked_in}`})`).join('; ');
+
 module.exports = {
   contractMissingOf,
+  createdBy,
+  describeMissing,
   missingNamed,
   namedPaths,
+  NEW_BEFORE,
   refreshClone,
 };

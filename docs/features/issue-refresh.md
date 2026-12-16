@@ -18,6 +18,26 @@ The Product Owner's answer follows one contract (#956), the same in its instruct
 - Its assumptions go under `## Assumptions`, or `## Suposições` in Portuguese. The engine merges them into the issue's own section, after the tasks and before the dependency links. An item that repeats an existing one, or starts with its whole text and extends it, takes its place. Any other item is added after the existing ones, and none is lost.
 - It has no `Depends on`, `Blocks` or owner decisions section, no `Related:` line and no refinement stamp: the issue keeps its own.
 
+#### Mockup links
+
+A refresh keeps every mockup the issue links, at the same commit (#938). If the answer points at the same image in another
+way or at another commit, the engine puts the issue's own link back. If the answer leaves out a link that only the old technical
+section had, the link moves to the `Mockups` section of the product part, with the signed decision written under it.
+The correction turn follows the same rule.
+
+These links are checked twice. Create issues checks the images the spec cites before filing
+(see Mockups in the issues, under Documents). The start of a run checks the links of its issues:
+
+- Before any agent starts, the engine reads each linked mockup at its commit and copies it to the run's
+  `evidence/mockups`. The developer and the UI reviewer get the same files. It reads the clones you already have of the
+  documents and of the project, so a private repository needs no other access. A real run downloads a mockup
+  from anywhere else (up to 10 MB, 20 seconds). A simulated run keeps the link.
+- A mockup that is missing or cannot be read, or one the issue gives only by name, stops the run at a gate with the file and the
+  reason. **Try again** updates the documents and looks again. **Go on without it** is recorded in the run's report.
+  **Stop the run** ends it. An image given only by name needs a link in the issue and a new run.
+- A resumed or recovered run reads the images again and does not repeat a question you answered.
+- An issue without mockups has no section, warning or gate.
+
 #### When the answer is rejected
 
 An answer that breaks the contract is rejected with every problem at once: the rule, and the exact path or section. The issue on the platform does not change. The item keeps the rejected text, its problems and the base commit it was checked against, also after a restart or an edit of the roadmap, until the refinement succeeds or you start the item as it is.
