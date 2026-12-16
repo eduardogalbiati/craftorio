@@ -294,12 +294,18 @@ module.exports = (ctx) => {
         const id = project(projectId);
         const p = projects.readProject(ctx.ws.projects, id);
         const simulated = !!mock || simulation.simulationOnly();
-        // #975: the first question of a process parses every workflow: on its own, before the backlog and the runs
-        productOwnerWorkflows(ctx, p, workflow);
-        await new Promise((resolve) => setImmediate(resolve));
-        const base = askOptions(id, simulated, workflow);
-        // #180: its progress is pushed on chat:progress; chat:cancel ('po', id) stops it
+        // #180: its progress is pushed on chat:progress; chat:cancel ('po', id) stops it, from the call on
         const turn = ctx.chatTurns.start('po', id);
+        let base;
+        try {
+          // #975: the first question of a process parses every workflow: on its own, before the backlog and the runs
+          productOwnerWorkflows(ctx, p, workflow);
+          await new Promise((resolve) => setImmediate(resolve));
+          base = askOptions(id, simulated, workflow);
+        } catch (e) {
+          turn.end('failed');
+          throw e;
+        }
         let out;
         try {
           out = await productOwner.ask({

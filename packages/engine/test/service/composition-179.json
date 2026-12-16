@@ -493,6 +493,8 @@
   "openableFolders",
   "pendingWork",
   "prepareRestart",
+  "reportEarlierStalls",
+  "reportStall",
   "runDir",
   "setWorkspace",
   "shutdown",

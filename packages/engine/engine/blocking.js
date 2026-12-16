@@ -51,7 +51,8 @@ const stack = [];
 let context = null;
 // the named work inside the callback that runs now (ms): the rest of it has no name
 let inside = 0;
-/** @type {{ work: (names: string[]) => void, waiting: (channels: string[]) => void } | null} */
+/** @typedef {{ work: (names: string[]) => void, waiting: (channels: string[]) => void } | null} Follower */
+/** @type {Follower} */
 let follower = null;
 
 function timed(/** @type {string} */ what, /** @type {() => any} */ fn) {
@@ -85,7 +86,10 @@ const unnamed = (/** @type {string} */ kind) => kindName.get(kind) || kindName.s
 
 function ended(/** @type {typeof callbacks[number]} */ c) {
   const ms = performance.now() - c.start;
-  if (c.name) { stack.pop(); follower?.work(stack); noteHeld(later(c.name), ms); } else if (ms > inside) noteHeld(unnamed(c.kind), ms - inside);
+  stack.pop();
+  follower?.work(stack);
+  if (c.name) noteHeld(later(c.name), ms);
+  else if (ms > inside) noteHeld(unnamed(c.kind), ms - inside);
   context = c.outer;
   inside = c.inside + ms;
 }
@@ -93,12 +97,15 @@ function ended(/** @type {typeof callbacks[number]} */ c) {
 const hook = createHook({
   init(_id, _type, _trigger, /** @type {any} */ resource) { if (context) resource[NAME] = context; },
   before(id) {
-    const resource = /** @type {any} */ (executionAsyncResource());
-    const name = resource?.[NAME] || null;
-    callbacks.push({ id, name, kind: name ? '' : resource?.constructor?.name || 'unknown', start: performance.now(), outer: context, inside });
+    /** @type {{ [NAME]?: string }} */
+    const resource = executionAsyncResource() || {};
+    const name = resource[NAME] || null;
+    const kind = name ? '' : resource.constructor?.name || 'unknown';
+    callbacks.push({ id, name, kind, start: performance.now(), outer: context, inside });
     context = name;
     inside = 0;
-    if (name) { stack.push(later(name)); follower?.work(stack); }
+    stack.push(name ? later(name) : unnamed(kind));
+    follower?.work(stack);
   },
   after(id) {
     // a callback that threw has no `after`: it ends with the one around it
@@ -116,13 +123,14 @@ function traceWork() {
     on = false;
     if (--tracing) return;
     hook.disable();
+    stack.length = Math.max(0, stack.length - callbacks.length);
     callbacks.length = 0;
   };
 }
 
 /**
  * `follow` is told the work in progress and the channels waiting as they change; null: nobody is.
- * @param {typeof follower} follow
+ * @param {Follower} follow
  */
 function followWork(follow) { follower = follow; }
 /** The channels not answered yet, for the follower. @param {() => string[]} channels */

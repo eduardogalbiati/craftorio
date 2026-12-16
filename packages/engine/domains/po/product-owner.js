@@ -127,9 +127,8 @@ const {
   readConflictMap,
   withConflictMap,
 } = require('../project/conflict-map');
-const { conflictsOf } = require('../project/repo-performance');
 const { storeFor } = require('../workspace/store');
-const { lightEvents, warmLight } = require('../../engine/run-log');
+const { logFacts, warmLogs } = require('./po-run-logs');
 const I18n = require('@craftorio/shared/i18n');
 const Language = require('@craftorio/shared/language');
 const TimeZone = require('../analytics/time-zone');
@@ -285,42 +284,7 @@ const SELECTION_RULES = [
 
 const minutes = (ms) => Math.round((ms || 0) / 60e3);
 
-// Whether a run hit the context limit (the engine's "context limit: ..." logs) or a test step ran out
-// of time (a timeout on a step whose id names tests): a split signal for issues of its size (#124).
-function limitsOf(runDir) {
-  let hitContext = false;
-  let hitTestTime = false;
-  let events = [];
-  try { events = lightEvents(runDir); } catch { /* a run without its log */ }
-  for (const e of events) {
-    const msg = String(e.message || e.error || '');
-    if (e.type === 'log' && /^context limit/i.test(msg)) hitContext = true;
-    if (/test/i.test(String(e.stepId || e.step || '')) && /timed? ?out|time budget|ran far longer/i.test(msg)) hitTestTime = true;
-  }
-  return { hitContext, hitTestTime };
-}
-
-// #975: what the history reads in a run's log, kept while the log stays the same
-const historyFacts = new Map(); // run folder → { sig, facts }
-function logFacts(runDir) {
-  let sig = '-';
-  try { const st = fs.statSync(path.join(runDir, 'events.jsonl')); sig = `${st.mtimeMs}:${st.size}`; } catch { /* none */ }
-  const hit = historyFacts.get(runDir);
-  if (hit?.sig === sig) return hit.facts;
-  const facts = { conflicts: conflictsOf(runDir), ...limitsOf(runDir) };
-  historyFacts.set(runDir, { sig, facts });
-  return facts;
-}
 const inHistory = (runs) => (runs || []).filter((r) => !r.mock && r.status !== 'interrupted' && r.finishedAt).slice(0, HISTORY_RUNS);
-
-/** Reads the logs runHistory asks in slices, one run after the other, so that it answers from memory (#975). */
-async function warmHistory(runs) {
-  for (const r of inHistory(runs)) {
-    if (!r.runDir || historyFacts.has(r.runDir)) continue;
-    await warmLight(r.runDir);
-    logFacts(r.runDir);
-  }
-}
 
 /**
  * The project's finished runs, newest first (at most HISTORY_RUNS, simulated runs left out): issues,
@@ -342,7 +306,7 @@ function runHistory(runs, issues) {
         agentMinutes: minutes((r.durationMs || 0) - (r.gateWaitMs || 0)),
         costUsd: r.costUsd || 0,
         tokens: r.tokens?.total || 0,
-        ...(r.runDir ? logFacts(r.runDir) : { conflicts: { count: 0, files: [], messages: [] }, hitContext: false, hitTestTime: false }),
+        ...logFacts(r.runDir),
       };
     });
 }
@@ -1337,7 +1301,7 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
   // #169: the attached issues the backlog knows (plan mode only); #207: by issueKey ("L-<n>" a local issue, as the Board sends it); a bare number resolves against the backlog
   const known = new Set((data?.issues || []).map(RoadmapModel.issueKey));
   const selected = issueMode ? [] : [...new Set((selection || []).map((n) => RoadmapModel.issueKeyOf(n, { issues: data?.issues })))].filter((n) => known.has(n));
-  await warmHistory(runs); // #975
+  await warmLogs(inHistory(runs)); // #975
   const history = runHistory(runs, data?.issues);
   const where = { backlogDir, projectId, runsDir };
   let thread = issueMode ? threadOf(previous, projectId) : null;

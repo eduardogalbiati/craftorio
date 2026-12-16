@@ -532,6 +532,7 @@ async function rebuildIndexAsync(runsDir, { pauseMs = 0 } = {}) {
 }
 
 // #975: one answer that lists the runs more than once reads them once (engine/read-once.js), each asker its own array
+/** @type {(runsDir: string) => any} */
 const listRuns = (runsDir) => [...once(`runs of ${runsDir}`, () => listRunsNow(runsDir))];
 function listRunsNow(runsDir) {
   let ids = [];

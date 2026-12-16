@@ -514,6 +514,8 @@ const MODULE_PATHS = {
     'engine/machine-slot.js',
     'engine/manifests.js',
     'engine/push-access.js',
+    'engine/read-once.js',
+    'engine/run-log.js',
     'engine/run/field-rules.js',
     'engine/simulation.js',
     'engine/task-list.js',
@@ -613,7 +615,8 @@ const MODULE_PATHS = {
     'engine/suite-counts.js',
     'engine/suite-failures.js',
   ],
-  transport: ['bin/', 'control/', 'server/'],
+  // #975: engine-guard.js is the served process's parent: it starts the bin and stops its process tree
+  transport: ['bin/', 'control/', 'domains/machine/engine-guard.js', 'server/'],
   // #177: cli-trust.js trusts the workspace's own folders (its layout): a workspace rule, not a platform one
   workspace: ['domains/account/', 'domains/cli/cli-trust.js', 'domains/session/'],
   // #177: the git runner, the closing trailer and the run's owner are what worktrees build on

@@ -27,6 +27,11 @@ module.exports = {
    */
   get deepAnalysisNotice() { return require('./notifications').deepAnalysisNotice; },
   /**
+   * The notice of a served engine that answered nothing for a while (#975).
+   * @returns {typeof import('./notifications').engineStallNotice}
+   */
+  get engineStallNotice() { return require('./notifications').engineStallNotice; },
+  /**
    * The workspace's folders and files.
    * @returns {typeof import('./workspace').layout}
    */

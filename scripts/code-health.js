@@ -137,9 +137,8 @@ const DUPLICATION_BASELINE = {
   'fronts/plan/views/duo/duo.js': 2,
   'packages/engine/service/areas/chain.js': 1,
   'packages/engine/service/areas/insights.js': 1,
-  'packages/engine/service/areas/live-roadmap.js': 2,
+  'packages/engine/service/areas/live-roadmap.js': 1,
   'packages/engine/service/channels/nightwatch.js': 1,
-  'packages/engine/service/channels/product-owner.js': 1,
 };
 
 // ---------- the metric ----------

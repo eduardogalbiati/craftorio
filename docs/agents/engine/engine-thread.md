@@ -4,6 +4,14 @@ The engine serves every screen and every run from one thread: what may run on it
 
 - **The rule**: while a synchronous call runs, no channel answers, so the app draws no menu and no
   list. Work that grows with the project (reading or parsing its files) never runs on that thread.
+- **The limit** (#975): no channel and no periodic check holds the thread for more than **200 ms** at a time.
+  The exceptions are listed under "Over the limit" below.
+- **A run's log** (`events.jsonl`, up to hundreds of MB) is never read whole on the thread. `run-log.js` keeps what it
+  read and reads only what the log grew: `lightEvents` (without the streamed output), `warmLight` and `eachEvent` (in
+  slices), `whenRead` (a channel that draws from logs). The automatic retrospectives read theirs in a worker
+  (`domains/night/retrospective-evidence.js`), and only for a finding the caps let start.
+- **One answer reads a thing once**: inside `readOnce(fn)`, `once(key, read)` (`read-once.js`) gives each run, workflow
+  and project default read before. Forgotten when the answer ends.
 - **The import graph** (affected-tests.js) goes through `packages/engine/engine/import-graph.js`:
   `testMap`, `affectedTests`, `relatedTests` and `classifyFailures` with the same arguments and result
   as a Promise, run in one worker thread (`import-graph-worker.js`). Engine code never calls those
@@ -33,12 +41,28 @@ The engine serves every screen and every run from one thread: what may run on it
   (`run/templates.js`: a template is drawn in one go), the ship guard and the local docs' commits. All
   are short git calls, counted by the measurement.
 
+## Over the limit
+
+Measured on a synthetic workspace (1,200 runs, logs of 40 MB, 900 issues), none was left over 200 ms; the longest was
+143 ms (the first `runs:list`, which reads every run). What stays synchronous and grows with the workspace, so look here first:
+
+| Piece | Measured | Why it stays |
+|---|---|---|
+| `po:ask`, reading the backlog and the runs | 134 ms | One picture of the project per question. The runs' logs are read in slices before it |
+| `roadmap:pause`, and the roadmap's dispatch | 118 ms | Nothing may run between its reads and its writes: two dispatches never interleave. Its logs are read in slices before it |
+| `backlog:get` | 97 ms | One draw of the whole backlog, over files already read |
+| `releases:list` | 96 ms | Short git calls, each named |
+
 ## Measuring it
 
 - **While the app runs** (`service/areas/engine-load.js`): every channel is timed and a beat every 100 ms
   tells how late the event loop runs. The engine's log has an `engine load: …` line for an answer that
   took 500 ms or more and for a hold of 250 ms or more, with what held it and the channels that waited.
-  The channel `engine:load` gives the whole report (times and names, never an argument).
+  The channel `engine:load` gives the whole report (times and names, never an argument). Each line has its time.
+- **What is timed** (#975, `blocking.js`): the channels; what `timed`, `named` and `timedAs` run (git, the periodic
+  checks, the listeners, the recovery, the dispatch); and what those start, after an `await` or in a callback, as
+  `<name> (later)`. Short calls of a name are summed. Work nobody named reads `callback <kind>`. **A new timer or
+  listener goes through `timedAs(what, fn)`**.
 - **On demand**: `npm run engine:load` starts seven simulated runs on a clone of this repository, asks the
   menu's and the lists' channels and prints each one's p50, p95 and longest answer. `-- --busy N` adds N
   processes that only use CPU. It exits 1 when a channel is over **the target: 95 answers in 100 in
@@ -51,3 +75,20 @@ The engine serves every screen and every run from one thread: what may run on it
 - **A test** proves it by order, never by a clock: ask a channel again and again while the work runs
   and count the answers given before it ends
   (`packages/engine/test/service/engine-answers-during-test-graph-657.test.js`).
+
+## When it does not answer (the served engine, #975)
+
+- **The watchdog** (`domains/machine/engine-watchdog.js`) is a thread beside the engine's. It reads a beat, the work in
+  progress and the channels waiting from shared memory, so it goes on while the engine's thread is held. It only
+  reports: it restarts nothing and answers no gate. The desktop app has none.
+- **Its health check**: `GET http://127.0.0.1:<port + 10000>/health` ([served-engine.md](served-engine.md)).
+- **A stall** is 30 s without a beat. Its record is `<workspace>/engine-stalls/<start>.json`, written while the thread is
+  still held: `startedAt`, `endedAt`, `lastedMs`, `work` (outermost first), `waiting` (channels), `reported`. The newest
+  50 are kept.
+  - `endedAt: null`: the engine was ended, or is still held. `lastedMs` is then right to 5 s.
+  - `work: ["start-up"]`: it was not listening yet. An empty `work`: no JavaScript was running (a native call, or the
+    garbage collector between two callbacks).
+  - A computer that slept is no stall: both threads stopped.
+- **It is told once** (`service/areas/engine-stalls.js`): a notification and a line in the Oracle's panel, when the
+  engine answers again or at its next start. No model is called.
+- **The two hangs of 2026-12-16** (over 5 minutes) have no known cause: the next one leaves a record.

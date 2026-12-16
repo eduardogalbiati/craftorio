@@ -28,6 +28,7 @@ const GROUPS = {
     areas: [
       'cli-setup',
       'engine-load',
+      'engine-stalls',
       'findings',
       'index-db',
       'interface-language',

@@ -892,7 +892,7 @@ module.exports = (ctx) => {
   // cache's entries no worktree links any more (#198: unused for 14 days, or over the size cap)
   let cleaning = null;
   const cleanupRunWorktrees = () => {
-    cleaning ??= cleanupPass().finally(() => { cleaning = null; });
+    cleaning ??= named('worktree cleanup', cleanupPass).finally(() => { cleaning = null; });
     return cleaning;
   };
   // the worktree folders the runs of `active` use (a resumed run's is the earlier run's, #406)

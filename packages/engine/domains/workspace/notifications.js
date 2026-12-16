@@ -218,6 +218,18 @@ function findingsWaitingNotice({ text = '' } = {}) {
   };
 }
 
+// #975: the served engine answered nothing for `length` from `at` on (a screen's words for both); `ended`: it was ended
+// meanwhile and this is its next start. `work`: the names of what was in progress, '' when not known.
+/** @param {{ at: string, length: string, work?: string, ended?: boolean }} stall */
+function engineStallNotice({ at, length, work = '', ended = false }) {
+  return {
+    kind: 'oracle', event: 'engine-stalled',
+    title: t('notify.stall_title', { length }),
+    body: clip(`${t(ended ? 'notify.stall_ended' : 'notify.stall_body', { at, length })}${work ? ` ${t('notify.stall_work', { work })}` : ''}`, 400),
+    target: { openOracle: true },
+  };
+}
+
 // The notice for a run's chain (#134, packages/engine/service/areas/chain.js): `state` started | paused | done,
 // `message` what happened; opens the run (paused: to resume or drop the chain), or the next run.
 const CHAIN_TITLE = { done: () => t('notify.chain_done'), paused: () => t('notify.chain_paused'), started: () => t('notify.chain_started') };
@@ -442,6 +454,7 @@ module.exports = {
   DEEP_ANALYSES,
   deepAnalysisNotice,
   docAnswersNotice,
+  engineStallNotice,
   findingsWaitingNotice,
   interruptedNotice,
   isRunLifecycle,

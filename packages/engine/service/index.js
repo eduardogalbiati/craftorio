@@ -170,6 +170,9 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
     clearPastedImages: () => { if (ctx.ws?.attachments) chat.clearPending(chat.pendingDir(ctx.ws)); },
     // the runs the app had in progress when it last closed, as notifications (call at startup)
     notifyInterruptedRun: ctx.notifyInterruptedRun,
+    // #975: the times the served engine answered nothing, each said once (areas/engine-stalls.js)
+    reportStall: ctx.reportStall,
+    reportEarlierStalls: ctx.reportEarlierStalls,
     // before a restart (the code changed on disk, #83), see packages/engine/service/areas/runs.js
     prepareRestart: ctx.prepareRestart,
     // the owner's answer from a paired phone (#226, packages/engine/domains/workspace/mobile-gates.js): never a channel

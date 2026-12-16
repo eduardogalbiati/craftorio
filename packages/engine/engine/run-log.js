@@ -180,14 +180,14 @@ const eventsReader = (/** @type {(event: Record<string, any>) => void} */ fn) =>
 /**
  * `fn()` once the logs it reads were read: at once when little is left, else after reading them in slices.
  * @template T @param {{ reader: { unread(file: string): number, warm(file: string): Promise<any> }, runDir: string }[]} parts
- * @param {() => T} fn @returns {T | Promise<Awaited<T>>}
+ * @param {() => T} fn @returns {T | Promise<T>}
  */
 function whenRead(parts, fn) {
   const cold = parts.map((p) => ({ ...p, file: logOf(p.runDir) })).filter((p) => p.reader.unread(p.file) > 0);
   if (cold.reduce((sum, p) => sum + p.reader.unread(p.file), 0) <= READ_NOW) return fn();
   return (async () => {
     for (const p of cold) await p.reader.warm(p.file);
-    return /** @type {Promise<Awaited<T>>} */ (/** @type {unknown} */ (fn()));
+    return fn();
   })();
 }
 

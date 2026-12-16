@@ -116,7 +116,10 @@ function historyOf(runs, workflow, { issues = [], prices = {} } = {}) {
     .filter((r) => Object.keys(r.steps).length || Object.keys(r.tokens).length);
 }
 
-/** historyOf, each workflow's past runs read once (#975): for a plan's or a roadmap's many estimates from the same runs. */
+/**
+ * historyOf, each workflow's past runs read once (#975): for a plan's or a roadmap's many estimates from the same runs.
+ * @param {any[] | null | undefined} runs @param {{ issues?: any[] | null, prices?: object }} [options]
+ */
 function historyReader(runs, { issues = [], prices = {} } = {}) {
   const read = new Map();
   return (workflow) => {

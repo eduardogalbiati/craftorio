@@ -62,7 +62,7 @@ const {
   clientError,
   refuseConfiguring,
 } = require('../common');
-const { timedAs } = require('../../engine/blocking');
+const { named, timedAs } = require('../../engine/blocking');
 
 // #587: how often a running roadmap is looked at for a free slot an event missed (checkStillRoadmaps)
 const STILL_CHECK_MS = 60e3;
@@ -74,7 +74,7 @@ function openIssues(cache) {
 }
 
 module.exports = (ctx) => {
-  const dispatchRoadmaps = timedAs('roadmap dispatch', (/** @type {{ readPrs?: boolean } | undefined} */ options) => dispatchNow(options));
+  const dispatchRoadmaps = (/** @type {{ readPrs?: boolean }} */ options = {}) => named('roadmap dispatch', () => dispatchNow(options));
   // a call while one is going runs again right after it (a run that ends meanwhile is never missed)
   let roadmapBusy = false;
   let roadmapAgain = false;

@@ -1,3 +1,4 @@
+// @ts-check
 // What an automatic retrospective reads in the run logs (#728), reduced in a worker thread (#975): a log of hundreds of
 // MB held the engine's thread for seconds. `retrospectiveLogs` is the engine's side: one call per log, answered by
 // retrospective-evidence-worker.js (a worker kept for the next calls, domains/machine/worker-client.js).

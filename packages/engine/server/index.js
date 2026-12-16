@@ -198,9 +198,9 @@ async function callChannel(fn, arg) {
  *                 `tailscale serve` forwards, #541); exact, case-insensitive, any port
  * @param wsPingIntervalMs  the WebSocket ping / heartbeat period (#603)
  * @param mockupLiveLinks  serve GET /mockups/live/<token> (#837); off (403) until the security review #466–#470
- * @returns an http.Server, not listening yet
+ * @returns {import('http').Server} not listening yet
  */
-function createServer({ service, auth = null, token, root = appRoot(), ui = uiDir(), allowedHosts = [], wsPingIntervalMs = WS_PING_INTERVAL_MS, mockupLiveLinks = false }) {
+function createServer(/** @type {{ service: any, auth?: any, token: string, root?: string, ui?: string, allowedHosts?: string[], wsPingIntervalMs?: number, mockupLiveLinks?: boolean }} */ { service, auth = null, token, root = appRoot(), ui = uiDir(), allowedHosts = [], wsPingIntervalMs = WS_PING_INTERVAL_MS, mockupLiveLinks = false }) {
   const served = staticDirs(root, ui);
   const allowed = [...new Set(allowedHosts.map(normalizeHostName).filter(Boolean))];
   if (!token || String(token).length < 16) throw new Error('The server needs a token of at least 16 characters.');

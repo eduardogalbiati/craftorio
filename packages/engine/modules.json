@@ -138,6 +138,8 @@
         "engine/machine-slot.js",
         "engine/manifests.js",
         "engine/push-access.js",
+        "engine/read-once.js",
+        "engine/run-log.js",
         "engine/run/field-rules.js",
         "engine/simulation.js",
         "engine/task-list.js"
@@ -378,6 +380,7 @@
       "paths": [
         "service/areas/cli-setup.js",
         "service/areas/engine-load.js",
+        "service/areas/engine-stalls.js",
         "service/areas/findings.js",
         "service/areas/index-db.js",
         "service/areas/interface-language.js",
@@ -421,6 +424,7 @@
       "paths": [
         "bin/",
         "control/",
+        "domains/machine/engine-guard.js",
         "server/"
       ]
     },
