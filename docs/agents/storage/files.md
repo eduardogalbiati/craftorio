@@ -47,11 +47,20 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   creates the folder. `config.json`: `accounts` (`id`, `name`, `provider`, `type` `subscription | api`, `dir`),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
   `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse` and `revision`. `state.json`: per
-  account id, `blockedUntil` (when a blocked account returns), and its own `revision`. `ledger.jsonl`, one line
-  per call, comes with a later issue. A write names the revision it was based on and an outdated one is refused
-  (`STALE_REVISION`); `write.slot` and `*.wait` are the lock between processes, gone after the write. A field
-  the store's schemas do not list is refused, so no credential is ever saved: a new field is added to the schema.
-  A damaged file is reported and never replaced; `<file>.bak` holds the version before the last write.
+  account id, `blockedUntil` (when a blocked account returns), and its own `revision`. A write of these two names the
+  revision it was based on and an outdated one is refused (`STALE_REVISION`); `write.slot` and `*.wait` are the
+  lock between processes, gone after the write. A field the store's schemas do not list is refused, so no
+  credential is ever saved: a new field is added to the schema. A damaged file is reported and never replaced;
+  `<file>.bak` holds the version before the last write.
+- `accounts/ledger.jsonl` (#903, `packages/engine/domains/accounts/ledger.js`): what each call used, one JSON line
+  per call; nothing in the app writes it yet. Fields: `id`, `time` (UTC ISO), `accountId` (`simulation:<id>` for a
+  simulated call, apart from the real totals), `model`, `tokens` (`input`, `output`, `cache_read`, `cache_write`;
+  null when none were reported), `usd`, `source` and `runId` (null outside a run). `source`: `official` (the
+  reported cost, zero included), `estimate` (from the tokens, at the price of `settings.prices` or the CLI's table)
+  or `unknown` (`usd` null: the account's spending is incomplete). It is append-only, with no revision and no
+  `.bak`: the first record of an `id` stays, and the lock is a slot of its own (`ledger.slot`). Another field is
+  refused, as in the store. A damaged line is left as it is and counted in the totals' `unreadable`. `readTotals`
+  cuts the day, the week (from Monday) and the month in the workspace time zone, and never creates the folder.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),

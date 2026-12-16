@@ -1,0 +1,211 @@
+// @ts-check
+// What each call used (#903): <workspace>/accounts/ledger.jsonl, next to the accounts' store (store.js), one JSON
+// object per line:
+//   { id, time, accountId, model, tokens, usd, source, runId }
+// - id: the call's; the first record of an id is kept, a later one changes nothing. time: UTC ISO.
+// - accountId: prefixed with `simulation:` for a simulated call, so it never counts for the real account.
+// - tokens: { input, output, cache_read, cache_write }, or null when the call reported none.
+// - usd and source: `official` (the cost the call reported, zero included), `estimate` (calculated from its tokens
+//   at the model's price) or `unknown` (usd null: no tokens, or no known price).
+// - runId: null for a call outside a run.
+// recordCall(ws, call) appends; the search for the id and the append hold a slot of their own inside the folder
+// (`ledger`), so two processes record a call once and nobody waits for a configuration write. It throws when the
+// call was not recorded. Only the fields above are accepted, so a credential cannot be kept by mistake; a refusal
+// names the field, never its value.
+// readTotals(ws, { accountId, period }) adds up the day, week or month in the workspace's time zone; it never
+// creates the folder. A damaged line is left as it is and counted in `unreadable`; the next call starts on a new line.
+
+const fs = require('fs');
+const path = require('path');
+const {
+  priceOf,
+  runCost,
+  tokensCost,
+  totalTokens,
+} = require('@craftorio/shared/session-cost');
+const { acquireSlot } = require('../../engine/machine-slot');
+const { SIMULATION_KEY } = require('../../engine/run/accounts');
+const TimeZone = require('../analytics/time-zone');
+const { readSettings, validateSchema } = require('../workspace');
+
+/**
+ * @typedef {{ root: string, settings: string }} Workspace the workspace layout
+ * @typedef {{ input: number, output: number, cache_read: number, cache_write: number }} Tokens
+ * @typedef {{ id: string, time: string, accountId: string, model: string, tokens?: Partial<Tokens> | null,
+ *   usd?: number | null, runId?: string | null, simulated?: boolean }} Call usd: the cost the call reported
+ * @typedef {'official' | 'estimate' | 'unknown'} CostSource
+ * @typedef {{ id: string, time: string, accountId: string, model: string, tokens: Tokens | null, usd: number | null,
+ *   source: CostSource, runId: string | null }} Line
+ * @typedef {'day' | 'week' | 'month'} Period
+ * @typedef {{ input: number, output: number, cache: number, total: number }} TokenFigure total: input + output
+ * @typedef {{ usd: number, complete: boolean, estimated: boolean, tokens: TokenFigure }} Spending complete: false when
+ *   a call's cost is unknown; estimated: some of the dollars were calculated from tokens
+ * @typedef {Spending & { byModel: (Spending & { model: string, share: number })[], unreadable: number }} Totals share:
+ *   0 to 1 of the account's tokens, the cache apart; unreadable: the damaged lines of the whole file
+ */
+
+const ID = { type: 'string', minLength: 1 };
+const COUNT = { type: 'integer', minimum: 0 };
+const TOKEN_FIELDS = { input: COUNT, output: COUNT, cache_read: COUNT, cache_write: COUNT };
+// patterns, not enums: an enum's refusal repeats the value it was given
+const COMMON = {
+  id: ID,
+  time: { type: 'string', title: 'UTC ISO time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$' },
+  accountId: ID,
+  model: ID,
+  tokens: { type: ['object', 'null'], properties: TOKEN_FIELDS, additionalProperties: false },
+  usd: { type: ['number', 'null'], minimum: 0 },
+  runId: { type: ['string', 'null'], minLength: 1 },
+};
+const CALL = {
+  type: 'object',
+  properties: { ...COMMON, simulated: { type: 'boolean' } },
+  required: ['id', 'time', 'accountId', 'model'],
+  additionalProperties: false,
+};
+const LINE = {
+  type: 'object',
+  properties: {
+    ...COMMON,
+    tokens: { ...COMMON.tokens, required: Object.keys(TOKEN_FIELDS) },
+    source: { type: 'string', title: 'cost source', pattern: '^(official|estimate|unknown)$' },
+  },
+  required: ['id', 'time', 'accountId', 'model', 'tokens', 'usd', 'source', 'runId'],
+  additionalProperties: false,
+};
+
+/** @type {Record<Period, (now: number, tz: string) => [number, number]>} the period's start, and its end (excluded) */
+const PERIODS = {
+  day: (now, tz) => [TimeZone.startOfDay(now, tz), TimeZone.nextDay(now, tz)],
+  week: (now, tz) => {
+    const start = TimeZone.startOfWeek(now, tz);
+    // by the calendar: a week with a clock change is not 7 × 24 h
+    return [start, TimeZone.startOfDayKey(TimeZone.shiftDay(TimeZone.dayKey(start, tz), 7), tz)];
+  },
+  month: (now, tz) => [TimeZone.startOfMonth(now, tz), TimeZone.nextMonth(now, tz)],
+};
+
+const ledgerFile = (/** @type {Workspace} */ ws) => path.join(ws.root, 'accounts', 'ledger.jsonl');
+
+// The problems of a call or a line, with what its schema cannot say
+function problemsOf(value, schema) {
+  const problems = validateSchema(value, schema, '');
+  if (problems.length) return problems;
+  if (Number.isNaN(Date.parse(value.time))) problems.push('time: not a valid UTC ISO time');
+  // JSON would save NaN and Infinity as null, an unknown cost
+  if (value.usd != null && !Number.isFinite(value.usd)) problems.push('usd: not a finite number');
+  return problems;
+}
+
+// One line of the file, null when it is damaged
+/** @returns {Line | null} */
+function parseLine(/** @type {string} */ text) {
+  try {
+    const line = JSON.parse(text);
+    return problemsOf(line, LINE).length ? null : line;
+  } catch { return null; }
+}
+
+// The ledger as saved, empty when there is none: { lines, unreadable, cut (the last line has no end) }
+function readLedger(/** @type {Workspace} */ ws) {
+  let text = '';
+  try { text = fs.readFileSync(ledgerFile(ws), 'utf8'); } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  const parsed = text.split('\n').filter((l) => l.trim()).map(parseLine);
+  const lines = parsed.filter((l) => l !== null);
+  return { lines, unreadable: parsed.length - lines.length, cut: text !== '' && !text.endsWith('\n') };
+}
+
+/** @returns {{ usd: number | null, source: CostSource }} */
+function costOf(/** @type {Workspace} */ ws, /** @type {Call} */ { model, tokens, usd }) {
+  if (usd != null) return { usd, source: 'official' };
+  const price = tokens && totalTokens(tokens) > 0 ? priceOf(model, readSettings(ws).prices) : null;
+  const estimate = tokens && price ? tokensCost(tokens, price) : NaN;
+  // not a number either when the owner's price is not one
+  return Number.isFinite(estimate) ? { usd: estimate, source: 'estimate' } : { usd: null, source: 'unknown' };
+}
+
+/** @returns {Line} */
+function lineOf(/** @type {Workspace} */ ws, /** @type {Call} */ call) {
+  const { id, time, accountId, model, tokens, runId, simulated } = call;
+  return {
+    id,
+    time,
+    accountId: simulated ? `${SIMULATION_KEY}${accountId}` : accountId,
+    model,
+    // field by field: a count given as undefined is a zero too, or JSON would leave it out and the line be unreadable
+    tokens: tokens ? {
+      input: tokens.input ?? 0,
+      output: tokens.output ?? 0,
+      cache_read: tokens.cache_read ?? 0,
+      cache_write: tokens.cache_write ?? 0,
+    } : null,
+    ...costOf(ws, call),
+    runId: runId ?? null,
+  };
+}
+
+/**
+ * Records a call once: resolved when the call is in the ledger, also when its id already was. Throws when the call
+ * is refused (nothing is written) or could not be recorded; the message can be shown to the owner.
+ * @param {Workspace} ws
+ * @param {Call} call
+ * @param {{ waitMs?: number }} [options] waitMs: how long to wait for another process's write
+ * @returns {Promise<void>}
+ */
+async function recordCall(ws, call, { waitMs = 15e3 } = {}) {
+  const problems = problemsOf(call, CALL);
+  if (problems.length) throw new Error(`Refused to record a call in the accounts ledger: ${problems.join('; ')}`);
+  const file = ledgerFile(ws);
+  try {
+    const line = lineOf(ws, call);
+    // in the workspace, not the machine's locks folder: that one follows TMP, which can differ between two processes
+    const slot = await acquireSlot('ledger', { dir: path.dirname(file), holder: 'accounts ledger', pollMs: 50, waitMs, maxHoldMs: 30e3 });
+    try {
+      const { lines, cut } = readLedger(ws);
+      if (lines.some((l) => l.id === line.id)) return;
+      fs.appendFileSync(file, `${cut ? '\n' : ''}${JSON.stringify(line)}\n`);
+    } finally {
+      slot.release();
+    }
+  } catch (e) {
+    throw new Error(`The call was not recorded in the accounts ledger (${file}): ${e.message}`, { cause: e });
+  }
+}
+
+/** @returns {Spending} */
+function spendingOf(/** @type {Line[]} */ lines) {
+  return {
+    usd: lines.reduce((sum, l) => sum + (l.usd ?? 0), 0),
+    complete: lines.every((l) => l.source !== 'unknown'),
+    estimated: lines.some((l) => l.source === 'estimate'),
+    // its tokens only: its dollars take a reported zero for no cost
+    tokens: runCost(lines, null).tokens,
+  };
+}
+
+/**
+ * What an account used in the day, week (from Monday) or month of `now`, in the workspace's time zone; zero and
+ * complete without calls. A simulated account is read by its prefixed id. Throws when the file cannot be read.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, period: Period, now?: number }} query
+ * @returns {Totals}
+ */
+function readTotals(ws, { accountId, period, now = Date.now() }) {
+  if (!Object.hasOwn(PERIODS, period)) throw new Error(`The accounts ledger has no period "${period}": use day, week or month`);
+  const [start, end] = PERIODS[period](now, readSettings(ws).timeZone);
+  const { lines, unreadable } = readLedger(ws);
+  const calls = lines.filter((l) => l.accountId === accountId && Date.parse(l.time) >= start && Date.parse(l.time) < end);
+  const all = spendingOf(calls);
+  const byModel = [...new Set(calls.map((l) => l.model))].map((model) => {
+    const own = spendingOf(calls.filter((l) => l.model === model));
+    return { model, ...own, share: all.tokens.total ? own.tokens.total / all.tokens.total : 0 };
+  });
+  return { ...all, byModel, unreadable };
+}
+
+module.exports = {
+  readTotals,
+  recordCall,
+};

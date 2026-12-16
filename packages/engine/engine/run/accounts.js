@@ -37,7 +37,7 @@ const {
 
 // setTimeout's longest delay: a longer wait for credits is waited in several parts
 const MAX_SLEEP_MS = 2 ** 31 - 1;
-// #651: the prefix of a simulation's entries in accounts-out.json
+// #651: the prefix of a simulation's entries in accounts-out.json, and in the accounts ledger (#903)
 const SIMULATION_KEY = 'simulation:';
 
 const methods = {
@@ -181,4 +181,5 @@ const methods = {
 module.exports = {
   DEFAULT_COOLDOWN_MS,
   methods,
+  SIMULATION_KEY,
 };
