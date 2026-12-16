@@ -38,7 +38,9 @@ const prConflictMethods = {
   // #667: one read's conflict → true when the run worked on it this read (the auto-merge and the fix note wait for
   // the next read, which sees the pushed branch), false when it stays out
   async conflictStep(step, r, target) {
-    const branch = String(this.ctx.run_branch || this.worktree?.branch || '').trim();
+    // a run resumed at pr_monitor carries its PR steps (ensureRunBranch never ran) and its recreated worktree names
+    // the branch in `ref`: the developer's branch is the run's, as pr-fix.js reads it
+    const branch = String(this.ctx.run_branch || developerOutput(this.ctx.steps).branch || this.worktree?.branch || this.worktree?.ref || '').trim();
     if (!this.conflictOwn(target) || !conflictToResolve(r) || !branch) return false;
     const base = (step.base ? render(step.base, this.ctx).trim() : '') || this.worktree?.base || this.ctx.inputs?.base_branch || '';
     if (!base) return false;
