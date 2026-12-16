@@ -13,6 +13,8 @@
 // - The entry goes when the run ends (releaseRun). One whose process is dead on this host does not count and goes with
 //   the next write; the process of another host cannot be checked, so its entry counts until its run ends.
 // - A simulated run's entry never counts for a real run.
+// - The runs in progress of each account, for Smart (smart.js, #915), are counted inside the slot, so two processes never
+//   pick on the same count. The run's own entry is left out.
 // - `turns` (#911) has the last account used, one per provider and `simulated` value, for Alternating (alternating.js).
 //   Every new pick records it in the same write, whatever the strategy; a run that goes on with its account and a wait do
 //   not. It stays when the run ends. A file without `turns` is valid.
@@ -48,7 +50,8 @@ const {
  * @typedef {{ id: string, reason: string }} Keep the account a recovered run was on, and why it was picked
  * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: Keep | null, signal?: AbortSignal,
  *   out?: Map<string, number> }} Request out: the accounts the run knows are out -> until when (epoch ms)
- * @typedef {{ account: Account, reason: string, wait?: undefined }} Picked
+ * @typedef {{ account: Account, reason: string, comparison?: import('./smart').Comparison, wait?: undefined }} Picked
+ *   comparison: of a new pick under Smart; never in the run's entry
  */
 
 const TEXT = { type: 'string', minLength: 1 };
@@ -99,6 +102,8 @@ function readSaved(/** @type {Workspace} */ ws) {
 }
 
 const counts = (/** @type {Entry} */ { pid, host }) => host !== os.hostname() || pidAlive(pid);
+/** @returns {Entry[]} the ones that count for a real run, or for a simulated one */
+const inProgress = (/** @type {Entry[]} */ runs, /** @type {boolean} */ simulated) => runs.filter((e) => (simulated || !e.simulated) && counts(e));
 
 /**
  * @template T
@@ -119,7 +124,7 @@ async function locked(ws, signal, change) {
  * @returns {Entry[]}
  */
 function runsInProgress(ws, { simulated }) {
-  return readSaved(ws).runs.filter((e) => (simulated || !e.simulated) && counts(e));
+  return inProgress(readSaved(ws).runs, simulated);
 }
 
 /**
@@ -132,6 +137,13 @@ function findAccount(ws, id) {
   return readConfig(ws).accounts.find((a) => a.id === id) ?? null;
 }
 
+/** @returns {Map<string, number>} how many of these entries each account has */
+function countByAccount(/** @type {Entry[]} */ entries) {
+  const count = new Map();
+  for (const { accountId } of entries) count.set(accountId, (count.get(accountId) ?? 0) + 1);
+  return count;
+}
+
 /** The account's index among all the accounts of its provider in the owner's order. */
 function placeOf(/** @type {Workspace} */ ws, /** @type {Account} */ { id, provider }) {
   const place = inOrder(readConfig(ws)).filter((a) => a.provider === provider).findIndex((a) => a.id === id);
@@ -140,11 +152,12 @@ function placeOf(/** @type {Workspace} */ ws, /** @type {Account} */ { id, provi
 
 /**
  * Inside the slot: records the account the run is already on, when it still exists, else the one `choose` picks after
- * the last one used, which takes the turn. `leave`: never the account the run is already on. A wait drops the run's entry.
+ * the last one used, which takes the turn. `choose` also gets the other runs in progress by account. `leave`: never the
+ * account the run is already on. A wait drops the run's entry.
  * @template {Picked | import('./choice').Wait | null} R
  * @param {Workspace} ws
  * @param {Request & { leave?: boolean }} request
- * @param {(last: Turn | undefined) => R} choose
+ * @param {(last: Turn | undefined, running: Map<string, number>) => R} choose
  * @returns {Picked | R}
  */
 function record(ws, { runId, provider, simulated, keep, leave = false }, choose) {
@@ -158,7 +171,7 @@ function record(ws, { runId, provider, simulated, keep, leave = false }, choose)
   };
   const last = turns.find((turn) => turn.provider === provider && turn.simulated === simulated);
   const kept = leave ? null : still(own && { id: own.accountId, reason: own.reason }) ?? still(keep);
-  const pick = kept ?? choose(last);
+  const pick = kept ?? choose(last, countByAccount(inProgress(runs.filter((e) => e !== own), simulated)));
   // the run's other entries may still name the process it was recovered from
   const others = runs.filter((e) => e !== own && (e.runId === runId || counts(e)));
   if (!pick || pick.wait) {
@@ -194,7 +207,7 @@ function record(ws, { runId, provider, simulated, keep, leave = false }, choose)
  */
 function pickAccount(ws, { model, ...request }) {
   const { runId, provider, signal, out } = request;
-  return locked(ws, signal, () => record(ws, request, (last) => chooseAccount(ws, { provider, model, runId, last, out })));
+  return locked(ws, signal, () => record(ws, request, (last, running) => chooseAccount(ws, { provider, model, runId, last, out, running })));
 }
 
 /**

@@ -114,6 +114,7 @@ const CHECKED = [
   'packages/engine/domains/accounts/limits.js',
   'packages/engine/domains/accounts/readings.js',
   'packages/engine/domains/accounts/run-choice.js',
+  'packages/engine/domains/accounts/smart.js',
   'packages/engine/domains/accounts/store.js',
   'packages/engine/domains/accounts/support-turn.js',
   'packages/engine/domains/agents/learnings-inbox.js',

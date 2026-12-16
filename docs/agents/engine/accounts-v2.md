@@ -1,6 +1,6 @@
 # Accounts v2: the distributed accounts (#908)
 
-Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, and the turns of Alternating.
+Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, the turns of Alternating and the scores of Smart.
 
 - **Accounts v2 in a run (#908)**: with the flag `accountsV2` on when the run starts, Settings' accounts
   ("Accounts per provider", [providers.md](providers.md)) do not apply. The
@@ -38,6 +38,17 @@ Which registered account a run's turns and the calls outside a run use with `acc
   pick moves the turn, also one made under Priority; later agents of a run, a recovered run and a wait do not, and
   simulated runs have a turn of their own. A child run takes its own turn. With the flag off the choice is Priority's and
   the saved strategy stays.
+- **Smart (#915)**: with that strategy saved and the flag `accountsSmart` on, a pick takes the subscription with the most
+  quota to use per hour until renewal (`packages/engine/domains/accounts/smart.js`): (threshold - used percent - expected
+  use) / hours left, at least one minute, of the weekly window, or of the 5-hour one when the weekly has no limit. With
+  none below its threshold the enabled reserve is scored up to 100%. A tie follows the owner's order. Under
+  `subscriptions-and-api` that subscription shares the work with the prepaid accounts (a minimum balance set) by fewest
+  runs in progress, counted inside the `runs` slot; a tie goes to the subscription, and postpaid accounts come last. Under
+  `api-reserve` the API accounts come after every subscription, in the owner's order. When a subscription in the comparison
+  has no percentage or no renewal in a window that applies, or no such window, Priority decides, with postpaid still last.
+  The pick's `comparison` has the scores, the runs of each competitor and the accounts that lack data; it is not saved,
+  and `reason` stays the code of the pass. An account that only lost the comparison is not in `skipped`. No caller gives
+  the expected use yet. With the flag off the choice is Priority's and the saved strategy stays.
 - **Accounts v2 outside a run (#914)**: with the flag on, read at each call, the Supervisor (run analysis, sessions report,
   chat, watch), Join both, the mockup designer and its review run through `supportTurn`
   (`packages/engine/domains/accounts/support-turn.js`): the general budget, the account, then `guardTurn`, before **every**

@@ -2,7 +2,7 @@
 // Which account takes the work, in the owner's order (#906). A run with Accounts v2 on gets its account from
 // chooseAccount, through run-choice.js (#908), and so does a call outside a run (support-turn.js, #914), which also uses
 // describeAccount and nextAttemptOf; service/areas/accounts.js uses describeAccount and inOrder (#907).
-// chooseAccount(ws, { provider, model, runId, now, last }) looks only at the accounts of `provider` and answers with one of:
+// chooseAccount(ws, { provider, model, runId, now, last, running, expectedUse }) looks only at the accounts of `provider` and answers with one of:
 // - { account, reason, skipped }: the pick. Its reason:
 //     below-threshold  a subscription with every known window under the account's threshold
 //     unknown-quota    a subscription with no known figure, neither empty nor unlimited: the provider's notice stops it
@@ -12,7 +12,8 @@
 // - { wait: { reason, nextAttempt }, skipped }: `no-accounts` of this provider, or `none-eligible`. nextAttempt (UTC
 //   ISO) is the earliest known return among the accounts that only time holds back, null when none is known.
 // skipped: the accounts passed over, [{ accountId, state, reasons }]: the ones before the pick in the owner's order (in
-// the turn's under Alternating) and the ones an earlier pass tried; every account when the answer is a wait.
+// the turn's under Alternating) and the ones an earlier pass tried; every account when the answer is a wait. Under Smart:
+// every account that could not take part in the choice, never one that only lost the comparison.
 // describeAccount(ws, { accountId, now }) gives { state, available, reasons }. The choice starts from the same
 // description, so the two cannot disagree. A reason with a state (the first one in this order is the account's):
 //   paused           paused            the owner paused it
@@ -32,7 +33,14 @@
 //   then, also for `nextAttempt`: a simulated run's limit is not in state.json.
 // - Alternating starts at the account after `last`, the last one used (alternating.js, #911), which run-choice.js reads and
 //   gives; the passes stay the same. With its flag off it chooses as Priority (`strategyInForce`).
-// - Smart chooses as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
+// - Smart (smart.js, #915) takes the subscription with the most quota to use per hour until renewal: the ones below their
+//   threshold, else the reserve. Under `subscriptions-and-api` that one shares the work with the prepaid accounts (the
+//   ones with a minimum balance) by `running`, the runs in progress by account id, and postpaid comes last. Under
+//   `api-reserve` the API accounts follow in the owner's order. `expectedUse`: the quota points the queue and the work of
+//   an account will use, by id; no caller knows them yet. The pick has `comparison`, which says why; `reason` stays the
+//   code of the pass. When a subscription in the comparison lacks data Priority decides, with postpaid still last. With
+//   its flag off it chooses as Priority.
+// - `exclusiveUse` is not read and `runId` is not used until their issues.
 // - chooseAccount, describeAccount and nextAttemptOf only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
@@ -41,6 +49,10 @@ const { readSettings } = require('../workspace-files/settings');
 const { inTurn } = require('./alternating');
 const { CAPS, checkLimits } = require('./limits');
 const { readAccount } = require('./readings');
+const {
+  compareSubscriptions,
+  shareByRuns,
+} = require('./smart');
 const { readConfig } = require('./store');
 
 /**
@@ -55,13 +67,17 @@ const { readConfig } = require('./store');
  * @typedef {{ state: AccountStateName, available: boolean, reasons: AccountReason[] }} Description
  * @typedef {{ accountId: string, state: AccountStateName, reasons: SkipReason[] }} Skipped
  * @typedef {'below-threshold' | 'unknown-quota' | 'reserve' | 'within-limits' | 'next-in-turn'} PickReason
- * @typedef {{ account: Account, reason: PickReason, skipped: Skipped[], wait?: undefined }} Pick
+ * @typedef {import('./smart').Comparison} Comparison
+ * @typedef {{ account: Account, reason: PickReason, skipped: Skipped[], comparison?: Comparison, wait?: undefined }} Pick
+ *   comparison: only under Smart
  * @typedef {{ wait: { reason: 'no-accounts' | 'none-eligible', nextAttempt: string | null }, skipped: Skipped[] }} Wait
  * @typedef {{ state: AccountStateName, reasons: AccountReason[], aboveThreshold: boolean, unknownQuota: boolean,
- *   returnsAt: number | null }} Evaluation returnsAt: when all its quota and caps have renewed (epoch ms), null when
- *   one is not known or there is none
+ *   returnsAt: number | null, threshold: number, windows: import('./readings').AccountReading['windows'],
+ *   prepaid: boolean }} Evaluation returnsAt: when all its quota and caps have renewed (epoch ms), null when one is not
+ *   known or there is none. threshold: the account's own, else the global one. prepaid: an API account with a minimum balance
  * @typedef {Omit<Evaluation, 'reasons'> & { account: Account, reasons: SkipReason[] }} Candidate
- * @typedef {{ types: Account['type'][], reserve?: boolean }} Pass reserve: subscriptions above their threshold too
+ * @typedef {{ types: Account['type'][], reserve?: boolean, postpaidLater?: boolean }} Pass reserve: subscriptions above
+ *   their threshold too. postpaidLater: of the API accounts, only the prepaid ones
  */
 
 /** @type {Partial<Record<AccountReason, AccountStateName>>} */
@@ -84,6 +100,11 @@ const PASSES = {
   'subscriptions-only': [{ types: ['subscription'] }, RESERVE],
   'api-reserve': [{ types: ['subscription'] }, RESERVE, { types: ['api'] }],
   'subscriptions-and-api': [{ types: ['subscription', 'api'] }, RESERVE],
+};
+/** @type {Record<Policy, Pass[]>} Priority as Smart falls back to it: postpaid stays last */
+const SMART_FALLBACK = {
+  ...PASSES,
+  'subscriptions-and-api': [{ types: ['subscription', 'api'], postpaidLater: true }, RESERVE, { types: ['api'] }],
 };
 
 /** @returns {Evaluation} */
@@ -120,6 +141,9 @@ function evaluate(/** @type {Workspace} */ ws, /** @type {Config} */ config, /**
     aboveThreshold: at(threshold).length > 0,
     unknownQuota: limited.length > 0 && limited.every((w) => w.usedPercent === null),
     returnsAt: Number.isFinite(last) ? last : null,
+    threshold,
+    windows,
+    prepaid: !!limits?.balance,
   };
 }
 
@@ -193,14 +217,76 @@ function nextAttemptOf(ws, { accountId, reasons, now = Date.now() }) {
 }
 
 /**
- * The first account of the provider that can take the work, or why none can and when to try again. `last`: the last
+ * The first candidate that a pass takes, with the pass.
+ * @param {Candidate[]} candidates
+ * @param {Pass[]} passes
+ * @returns {{ candidate: Candidate, pass: Pass, skipped: Skipped[] } | null}
+ */
+function pickInPasses(candidates, passes) {
+  /** @type {Set<Candidate>} */
+  const tried = new Set();
+  for (const pass of passes) {
+    for (const [i, candidate] of candidates.entries()) {
+      const { account, reasons, aboveThreshold, prepaid } = candidate;
+      if (!pass.types.includes(account.type)) continue;
+      if (pass.postpaidLater && account.type === 'api' && !prepaid) continue;
+      const left = account.type === 'subscription' && aboveThreshold && !pass.reserve;
+      if (reasons.length || left) {
+        tried.add(candidate);
+        continue;
+      }
+      const skipped = candidates.filter((c, j) => c !== candidate && (j < i || tried.has(c))).map(skippedEntry);
+      return { candidate, pass, skipped };
+    }
+  }
+  return null;
+}
+
+/**
+ * The pick of Smart, null when no candidate is eligible.
+ * @param {Candidate[]} candidates in the owner's order
+ * @param {{ policy: Policy, now: number, running: Map<string, number>, expectedUse: Map<string, number> }} query
+ * @returns {Pick | null}
+ */
+function pickSmart(candidates, { policy, now, running, expectedUse }) {
+  const eligible = candidates.filter((c) => !c.reasons.length);
+  const subscriptions = eligible.filter((c) => c.account.type === 'subscription');
+  const below = subscriptions.filter((c) => !c.aboveThreshold);
+  const reserve = !below.length;
+  const kept = reserve ? subscriptions : below;
+  const { best, missing, ...scores } = compareSubscriptions(kept.map(({ account: { id }, windows, threshold }) => (
+    { accountId: id, windows, limit: reserve ? 100 : threshold, expectedUse: expectedUse.get(id) ?? 0 })), now);
+  if (missing.length) {
+    const pick = pickInPasses(candidates, SMART_FALLBACK[policy]);
+    return pick && { account: pick.candidate.account, reason: pickReason(pick.candidate, pick.pass), skipped: pick.skipped, comparison: { ...scores, missing } };
+  }
+
+  const prepaid = policy === 'subscriptions-and-api' ? eligible.filter((c) => c.prepaid) : [];
+  const { winner, runs } = shareByRuns(best, prepaid.map((c) => c.account.id), running);
+  // with no winner only API accounts are left, and the first one in the owner's order takes the work
+  const competitors = winner === null ? eligible : [...kept, ...prepaid];
+  const candidate = winner === null ? eligible[0] : competitors.find((c) => c.account.id === winner);
+  if (!candidate) return null;
+  return {
+    account: candidate.account,
+    reason: pickReason(candidate, { types: [], reserve }),
+    skipped: candidates.filter((c) => !competitors.includes(c)).map(skippedEntry),
+    comparison: { ...scores, ...(prepaid.length && { runs }) },
+  };
+}
+
+/**
+ * The account of the provider that takes the work, or why none can and when to try again. `last`: the last
  * account used, which only Alternating looks at. `out`: the accounts the run knows are out -> until when (epoch ms).
+ * `running` and `expectedUse`, which only Smart looks at: the runs in progress and the quota points that are already
+ * spoken for, by account id; an account that is not there has none.
  * @param {Workspace} ws
  * @param {{ provider: string, model: string, runId?: string | null, now?: number,
- *   last?: import('./alternating').Last | null, out?: Map<string, number> }} request
+ *   last?: import('./alternating').Last | null, out?: Map<string, number>, running?: Map<string, number>,
+ *   expectedUse?: Map<string, number> }} request
  * @returns {Pick | Wait}
  */
-function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out = new Map() }) {
+function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out = new Map(), running = new Map(), expectedUse = new Map() }) {
   const config = readConfig(ws);
   const alternating = config.strategyInForce === 'alternating';
   const accounts = inOrder(config).filter((a) => a.provider === provider);
@@ -218,20 +304,12 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out
     return { ...evaluation, account, reasons };
   });
 
-  /** @type {Set<Candidate>} */
-  const tried = new Set();
-  for (const pass of passes) {
-    for (const [i, candidate] of candidates.entries()) {
-      const { account, reasons, aboveThreshold } = candidate;
-      if (!pass.types.includes(account.type)) continue;
-      const left = account.type === 'subscription' && aboveThreshold && !pass.reserve;
-      if (reasons.length || left) {
-        tried.add(candidate);
-        continue;
-      }
-      const skipped = candidates.filter((c, j) => c !== candidate && (j < i || tried.has(c))).map(skippedEntry);
-      return { account, reason: alternating ? 'next-in-turn' : pickReason(candidate, pass), skipped };
-    }
+  if (config.strategyInForce === 'smart') {
+    const pick = pickSmart(candidates, { policy: config.policy, now, running, expectedUse });
+    if (pick) return pick;
+  } else {
+    const pick = pickInPasses(candidates, passes);
+    if (pick) return { account: pick.candidate.account, reason: alternating ? 'next-in-turn' : pickReason(pick.candidate, pick.pass), skipped: pick.skipped };
   }
 
   const returns = candidates.flatMap((c) => backAt(c.reasons, c.returnsAt) ?? []);
