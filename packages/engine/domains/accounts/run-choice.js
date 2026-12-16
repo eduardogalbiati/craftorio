@@ -4,7 +4,12 @@
 // runAccounts()) and keeps the account it gets (engine/run/accounts.js).
 // - pickAccount chooses (choice.js) and records in one operation under a slot, so two processes never lose an entry.
 //   The run's own entry, or else the account its log names (`keep`), comes before a new choice while that account exists.
+// - moveAccount (#912) leaves the account the run is on and chooses again: it drops the run's own entry and ignores
+//   `keep`. Both leave out the accounts the run knows are out (`out`), and a wait leaves no entry of the run for the
+//   provider, so a restart never picks the limited account from it.
+// - recordLimit (#912) saves a provider's limit in state.json (readings.js), so other runs skip the account.
 // - The slot is `runs`, never the store's `write`: writeState takes that one itself and would wait on this operation.
+//   recordLimit takes `write`, so it is never called inside `runs`.
 // - The entry goes when the run ends (releaseRun). One whose process is dead on this host does not count and goes with
 //   the next write; the process of another host cannot be checked, so its entry counts until its run ends.
 // - A simulated run's entry never counts for a real run.
@@ -27,6 +32,7 @@ const {
   chooseAccount,
   inOrder,
 } = require('./choice');
+const { recordFailure } = require('./readings');
 const {
   readConfig,
   UTC_TIME,
@@ -40,7 +46,8 @@ const {
  * @typedef {import('./alternating').Last & { provider: string, simulated: boolean }} Turn
  * @typedef {{ runs: Entry[], turns?: Turn[] }} Saved
  * @typedef {{ id: string, reason: string }} Keep the account a recovered run was on, and why it was picked
- * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: Keep | null, signal?: AbortSignal }} Request
+ * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: Keep | null, signal?: AbortSignal,
+ *   out?: Map<string, number> }} Request out: the accounts the run knows are out -> until when (epoch ms)
  * @typedef {{ account: Account, reason: string, wait?: undefined }} Picked
  */
 
@@ -133,15 +140,16 @@ function placeOf(/** @type {Workspace} */ ws, /** @type {Account} */ { id, provi
 
 /**
  * Inside the slot: records the account the run is already on, when it still exists, else the one `choose` picks after
- * the last one used, which takes the turn.
+ * the last one used, which takes the turn. `leave`: never the account the run is already on. A wait drops the run's entry.
  * @template {Picked | import('./choice').Wait | null} R
  * @param {Workspace} ws
- * @param {Request} request
+ * @param {Request & { leave?: boolean }} request
  * @param {(last: Turn | undefined) => R} choose
  * @returns {Picked | R}
  */
-function record(ws, { runId, provider, simulated, keep }, choose) {
-  const { runs, turns = [] } = readSaved(ws);
+function record(ws, { runId, provider, simulated, keep, leave = false }, choose) {
+  const saved = readSaved(ws);
+  const { runs, turns = [] } = saved;
   const own = runs.find((e) => e.runId === runId && e.provider === provider);
   /** @returns {Picked | null} */
   const still = (/** @type {Keep | null | undefined} */ on) => {
@@ -149,9 +157,14 @@ function record(ws, { runId, provider, simulated, keep }, choose) {
     return on && account ? { account, reason: on.reason } : null;
   };
   const last = turns.find((turn) => turn.provider === provider && turn.simulated === simulated);
-  const kept = still(own && { id: own.accountId, reason: own.reason }) ?? still(keep);
+  const kept = leave ? null : still(own && { id: own.accountId, reason: own.reason }) ?? still(keep);
   const pick = kept ?? choose(last);
-  if (!pick || pick.wait) return pick;
+  // the run's other entries may still name the process it was recovered from
+  const others = runs.filter((e) => e !== own && (e.runId === runId || counts(e)));
+  if (!pick || pick.wait) {
+    if (pick && own) writeJsonSafe(runsFile(ws), { ...saved, runs: others });
+    return pick;
+  }
   const { account, reason } = /** @type {Picked} */ (pick);
   /** @type {Entry} */
   const entry = {
@@ -165,8 +178,6 @@ function record(ws, { runId, provider, simulated, keep }, choose) {
     host: os.hostname(),
     simulated,
   };
-  // the run's other entries may still name the process it was recovered from
-  const others = runs.filter((e) => e !== own && (e.runId === runId || counts(e)));
   /** @type {Saved} */
   const next = { runs: [...others, entry], turns };
   if (!kept) next.turns = [...turns.filter((turn) => turn !== last), { provider, simulated, accountId: account.id, place: placeOf(ws, account) }];
@@ -175,15 +186,37 @@ function record(ws, { runId, provider, simulated, keep }, choose) {
 }
 
 /**
- * The run's account for the provider, recorded: the one it is on, else the owner's distribution's pick. Nothing is
- * recorded for a wait. Throws when a file is damaged.
+ * The run's account for the provider, recorded: the one it is on, else the owner's distribution's pick. A wait
+ * records nothing. Throws when a file is damaged.
+ * @param {Workspace} ws
+ * @param {Request & { model: string, leave?: boolean }} request
+ * @returns {Promise<Picked | import('./choice').Wait>}
+ */
+function pickAccount(ws, { model, ...request }) {
+  const { runId, provider, signal, out } = request;
+  return locked(ws, signal, () => record(ws, request, (last) => chooseAccount(ws, { provider, model, runId, last, out })));
+}
+
+/**
+ * Another pick for a run that leaves its account, or that waited for one (#912): the one it was on is chosen only when
+ * it is eligible again.
  * @param {Workspace} ws
  * @param {Request & { model: string }} request
  * @returns {Promise<Picked | import('./choice').Wait>}
  */
-function pickAccount(ws, { model, ...request }) {
-  const { runId, provider, signal } = request;
-  return locked(ws, signal, () => record(ws, request, (last) => chooseAccount(ws, { provider, model, runId, last })));
+function moveAccount(ws, request) {
+  return pickAccount(ws, { ...request, leave: true });
+}
+
+/**
+ * Saves that the provider stopped the account at `now`, for the other runs. Nothing for a simulated run, an account
+ * removed meanwhile or with the flag off by then.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, type: string, message: string, now: number, simulated: boolean }} limit type: the provider's
+ * @returns {Promise<void>}
+ */
+async function recordLimit(ws, limit) {
+  if (findAccount(ws, limit.accountId)) await recordFailure(ws, limit);
 }
 
 /**
@@ -213,7 +246,9 @@ async function releaseRun(ws, runId) {
 
 module.exports = {
   findAccount,
+  moveAccount,
   pickAccount,
+  recordLimit,
   releaseRun,
   renewRun,
   runsInProgress,

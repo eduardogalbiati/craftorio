@@ -5,7 +5,9 @@
 // replaced. Most runs are not simulated, because a simulated call never counts for the real account and skips the
 // general budget.
 // The contract this file pins:
-// - a refused call fails the run with the account's name and the limit (daily, weekly, monthly, minimum) or the ledger.
+// - a call refused by the general budget or the ledger fails the run with the reason.
+// - a call refused by the account's own limits never starts, and the run's log has the account's name and the limit (daily,
+//   weekly, monthly, minimum). With no other account and no fallback the run waits (#912, run-wait-fallback.test.js).
 // - a ledger line's accountId is the account's id (`simulation:<id>` in a simulated run), its runId the run's.
 require('../../domains/run').useRunComposition();
 const test = require('node:test');
@@ -15,7 +17,7 @@ const os = require('os');
 const path = require('path');
 const { readTotals, recordCall } = require('../../domains/accounts/ledger');
 const { updateBalance } = require('../../domains/accounts/limits');
-const { readConfig, writeConfig } = require('../../domains/accounts/store');
+const { readConfig, readState, writeConfig } = require('../../domains/accounts/store');
 const { readSettings, writeSettings } = require('../../domains/workspace/settings');
 const { setupWorkspace } = require('../../domains/workspace/workspace');
 const providers = require('../../engine/providers');
@@ -63,8 +65,9 @@ async function waitFor(fn, what, ms = 20000) {
   }
 }
 
-// A workspace with one Claude account, `main`: an API one with the limits given, unless `account` says otherwise
-async function setup(t, { on = true, account = {}, limits = { dailyUsd: 100 } } = {}) {
+// A workspace with one Claude account, `main`: an API one with the limits given, unless `account` says otherwise.
+// others: accounts after it
+async function setup(t, { on = true, account = {}, limits = { dailyUsd: 100 }, others = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-call-limits-909-'));
   const ws = setupWorkspace(path.join(root, 'ws'), { persist: false });
   const opened = [];
@@ -79,7 +82,7 @@ async function setup(t, { on = true, account = {}, limits = { dailyUsd: 100 } } 
   const main = { id: 'main', name: 'Work key', provider: 'claude', type: 'api', dir: null, ...account };
   if (on) {
     await change({
-      accounts: [main], order: ['main'], policy: 'subscriptions-and-api', limits: { main: limits }, importedAt: new Date().toISOString(),
+      accounts: [main, ...others], order: ['main', ...others.map((a) => a.id)], policy: 'subscriptions-and-api', limits: { main: limits }, importedAt: new Date().toISOString(),
     });
   }
   return {
@@ -151,6 +154,19 @@ async function succeeds(run) {
   assert.equal(result.status, 'success', result.error);
 }
 
+// the account's own limit refused a call, for these reasons, and the run waits: its one account is blocked
+async function blocked(run, ...reasons) {
+  const waits = () => run.of('run.waiting_credits');
+  await waitFor(() => waits().length || run.of('workflow.finished').length, 'the wait for an account');
+  assert.equal(waits().length, 1, `the run waits: ${run.of('workflow.finished')[0]?.error}`);
+  assert.equal(waits()[0].reason, 'account-limit');
+  const errors = run.of('log').filter((e) => e.level === 'error').map((e) => e.message);
+  assert.equal(errors.some((m) => reasons.every((reason) => reason.test(m))), true, `the log says why: ${errors.join(' | ')}`);
+  run.run.stop();
+  await waitFor(() => run.of('workflow.finished').length, 'the end of the run');
+  assert.equal(run.of('workflow.finished')[0].status, 'cancelled');
+}
+
 // the run failed because a call was refused: for this reason, with no other way tried
 async function refused(run, ...reasons) {
   const result = await run.end();
@@ -172,27 +188,32 @@ for (const { limit, limits, says } of [
     if (limits.minBalanceUsd) await updateBalance(s.ws, { accountId: 'main', usd: 7, now: Date.now() - 1000 });
     const calls = fakeCalls(t, () => answer({ text: 'the long answer', costUsd: 3 }));
     const run = start(s, TWO_STEPS);
-    await refused(run, /Work key/, says);
+    await blocked(run, /Work key/, says);
     assert.equal(calls.length, 1);
     assert.deepEqual(run.of('session.message_received').map((e) => [e.step_id, e.text]), [['first', 'the long answer']]);
     assert.deepEqual(s.lines().map((l) => l.usd), [3]);
   });
 }
 
-test('#909 the next attempt of the same turn is refused too: no retry, fallback or wait', async (t) => {
-  const s = await setup(t, { limits: { dailyUsd: 2 } });
-  const calls = fakeCalls(t, () => { throw stopped('Process exited with code 1. boom', { usage: null, costUsd: 2, modelCalls: 1 }); });
+test('#909 the next attempt of the same turn is refused too: no retry on the account, the fallback takes the turn', async (t) => {
+  const s = await setup(t, { limits: { dailyUsd: 2 }, others: [{ id: 'codex', name: 'Codex', provider: 'codex', type: 'subscription', dir: null }] });
+  const calls = fakeCalls(t, (o) => {
+    if (o.hint.provider === 'codex') return answer();
+    throw stopped('Process exited with code 1. boom', { usage: null, costUsd: 2, modelCalls: 1 });
+  });
   const run = start(s, workflow([turn('work')], { agent: `${RETRIES}, fallbacks: ["codex:gpt-6-luna"]` }));
-  await refused(run, /Work key/, /daily/i);
-  assert.equal(calls.length, 1);
+  await succeeds(run);
+  assert.deepEqual(calls.map((o) => o.hint.provider), ['claude', 'codex']);
+  assert.match(run.of('agent.fallback')[0].reason, /Work key.*daily/i);
 });
 
-test('#909 an account named like a usage-limit message is refused as any other, without a wait or a fallback', async (t) => {
+test('#909 an account named like a usage-limit message is refused as any other, never as the provider\'s limit', async (t) => {
   const s = await setup(t, { account: { name: 'Claude usage limit reached' }, limits: { dailyUsd: 1 } });
   const calls = fakeCalls(t, () => answer());
-  const run = start(s, workflow([turn('first'), turn('second')], { agent: `${RETRIES}, fallbacks: ["codex:gpt-6-luna"]` }));
-  await refused(run, /Claude usage limit reached/, /daily/i);
+  const run = start(s, workflow([turn('first'), turn('second')], { agent: RETRIES }));
+  await blocked(run, /Claude usage limit reached/, /daily/i);
   assert.equal(calls.length, 1);
+  assert.equal(readState(s.ws).accounts.main?.blockedUntil ?? null, null, 'the provider blocked nothing');
 });
 
 // ---- Open session ----------------------------------------------------------------------------------------------------
@@ -204,7 +225,7 @@ test('#909 a session opened before the limit was reached is checked on its next 
   await run.atGate();
   await s.spend(9);
   run.approve();
-  await refused(run, /Work key/, /daily/i);
+  await blocked(run, /Work key/, /daily/i);
   assert.equal(calls.length, 1);
 });
 
@@ -215,7 +236,7 @@ test('#909 the account\'s type is read at each call: one changed to API during t
   await run.atGate();
   await s.change({ accounts: [{ ...s.main, type: 'api' }] });
   run.approve();
-  await refused(run, /Work key/, /daily/i);
+  await blocked(run, /Work key/, /daily/i);
   assert.equal(calls.length, 1);
 });
 
@@ -253,22 +274,20 @@ const supervised = (provider) => `${workflow([turn('first'), turn('second')], { 
 const bySupervisor = (o) => o.hint.stepId.endsWith(':supervisor');
 const RETRY = '```json\n{ "action": "retry", "explanation": "try again" }\n```';
 
-test('#909 a supervisor with room of its own that repeats the step starts no call on the blocked account', async (t) => {
+test('#909 with a supervisor that has room of its own, the run waits and no call starts on the blocked account', async (t) => {
   const s = await setup(t, { limits: { dailyUsd: 2 } });
   const calls = fakeCalls(t, (o) => answer(bySupervisor(o) ? { text: RETRY } : { costUsd: 3 }));
   const run = start(s, supervised('helper'));
-  await refused(run, /Work key/, /daily/i);
-  assert.equal(run.of('supervisor.decision').length > 0, true, 'the supervisor decided');
+  await blocked(run, /Work key/, /daily/i);
   assert.deepEqual(calls.filter((o) => !bySupervisor(o)).map((o) => o.hint.stepId), ['first']);
   assert.deepEqual(s.lines().map((l) => l.usd), [3]);
 });
 
-test('#909 a supervisor on the blocked account makes no call either, and the run ends with the reason', async (t) => {
+test('#909 a supervisor on the blocked account makes no call either, and the run waits with the reason', async (t) => {
   const s = await setup(t, { limits: { dailyUsd: 2 } });
   const calls = fakeCalls(t, () => answer({ costUsd: 3 }));
   const run = start(s, supervised('claude'));
-  await refused(run, /Work key/, /daily/i);
-  assert.equal(run.of('supervisor.started').length, 1);
+  await blocked(run, /Work key/, /daily/i);
   assert.equal(calls.length, 1);
 });
 
@@ -341,7 +360,8 @@ test('#909 a simulated run is checked against the real spending and its own call
   assert.equal(s.today().usd, 0);
   await s.spend(10);
   run.approve();
-  await refused(run, /Work key/, /daily/i);
+  await blocked(run, /Work key/, /daily/i);
+  assert.deepEqual(run.of('session.message_received').map((e) => e.step_id), ['first']);
 });
 
 // ---- Stopped call --------------------------------------------------------------------------------------------------------

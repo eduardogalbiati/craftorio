@@ -573,8 +573,8 @@ for (const [what, accounts] of /** @type {[string, any][]} */ ([
   });
 }
 
-test('#908 a usage limit does not move the run to another account of the provider: it waits', async (t) => {
-  const s = await setup(t);
+test('#908 a usage limit with no other eligible account does not move the run: it waits', async (t) => {
+  const s = await setup(t, { accounts: { second: { paused: true } } });
   const run = start(s, ONE_TURN, { accountCooldownMs: HOUR, mockSequences: { usage_limits: ['claude@First'] } });
   await run.waiting();
   run.run.stop();
@@ -583,8 +583,8 @@ test('#908 a usage limit does not move the run to another account of the provide
   assert.equal(run.events.some((e) => e.type === 'agent.account_switch'), false);
 });
 
-test('#908 after a usage limit the run continues on the same account', { timeout: 60000 }, async (t) => {
-  const s = await setup(t);
+test('#908 after a usage limit the run continues on the same account, the only eligible one', { timeout: 60000 }, async (t) => {
+  const s = await setup(t, { accounts: { second: { paused: true } } });
   const cli = fakeCli(t, s);
   const limit = path.join(s.profile('first'), 'limit');
   fs.writeFileSync(limit, `Claude AI usage limit reached|${Math.ceil(Date.now() / 1000) + 4}`);
@@ -598,14 +598,15 @@ test('#908 after a usage limit the run continues on the same account', { timeout
   assert.deepEqual(cli.calls().map((c) => c.configDir), Array(3).fill(s.profile('first')), 'the limit, the same turn again, the next one');
 });
 
-test('#908 a usage limit takes the configured fallback, whose provider gets its own pick', async (t) => {
+test('#908 a usage limit of every account takes the configured fallback, whose provider gets its own pick', async (t) => {
   const s = await setup(t);
   const providers = 'providers:\n  claude: { type: claude-code }\n  codex: { type: codex-cli }\n';
   const run = start(s, workflow('fallback-908', [agent('a', ', fallbacks: ["codex:gpt-6-luna"]')], [turn('work'), GATE], providers), { mockSequences: { usage_limits: ['claude'] } });
   await run.atGate();
   assert.deepEqual(idsOf(run.events, 'work'), ['codex']);
-  assert.equal(run.events.some((e) => e.type === 'agent.account_switch'), false);
-  assert.deepEqual(s.entries().map((e) => `${e.provider} ${e.accountId}`).sort(), ['claude first', 'codex codex']);
+  // #912: the provider's other account comes before the fallback
+  assert.deepEqual(run.events.filter((e) => e.type === 'agent.account_switch').map((e) => [e.from, e.to]), [['First', 'Second']]);
+  assert.deepEqual(s.entries().filter((e) => e.provider === 'codex').map((e) => e.accountId), ['codex']);
 });
 
 test('#908 a run with the flag on neither reads nor writes accounts-out.json', async (t) => {

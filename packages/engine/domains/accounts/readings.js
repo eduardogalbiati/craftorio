@@ -1,7 +1,8 @@
 // @ts-check
 // How much of each account is left and where the figure comes from (#904). It interprets what its caller already
-// has and starts no CLI, scan or probe. The accounts' service uses readAccount and recordSignIn (#907), and
-// agent-turn.js recordFailure for a usage limit (#913); nothing in the app records a turn's readings yet.
+// has and starts no CLI, scan or probe. The accounts' service uses readAccount and recordSignIn (#907). A provider's
+// limit is saved with recordFailure by a run (#912, run-choice.js recordLimit) and by the Oracle, the Product Owner and
+// the refactor ranking (#913, agent-turn.js); nothing records a turn's readings yet.
 // The record functions save into state.json (store.js), per account id:
 //   { blockedUntil, windows: { 'five-hour' | weekly: { reading, reference } }, signIn: { state, at } }
 // - reading: { usedPercent, readAt, end, noLimit }, the last official one. usedPercent: 0 to 100, null when the
