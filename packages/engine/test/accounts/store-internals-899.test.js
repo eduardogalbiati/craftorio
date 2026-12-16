@@ -75,6 +75,32 @@ test('#899 two writes at once in one process: one saved, one refused, and no loc
   assert.deepEqual(fs.readdirSync(accountsDir(ws)), ['config.json']);
 });
 
+const imported = (fields) => /** @type {any} */ ({ id: 'a1', name: 'System default', provider: 'claude', dir: null, ...fields });
+
+test('#902 an account whose type is to be confirmed is saved with type null', async (t) => {
+  const ws = newWorkspace(t);
+  await writeConfig(ws, { accounts: [imported({ type: null })] }, { revision: 0 });
+  assert.deepEqual(readConfig(ws).accounts, [imported({ type: null })]);
+});
+
+for (const [what, fields] of /** @type {[string, object][]} */ ([['no type', {}], ['an empty type', { type: '' }], ['an unknown type', { type: KEY }]])) {
+  test(`#902 an account with ${what} is still refused`, async (t) => {
+    const ws = newWorkspace(t);
+    await assert.rejects(writeConfig(ws, { accounts: [imported(fields)] }, { revision: 0 }), (e) => /type/.test(e.message) && !e.message.includes(KEY));
+    assert.equal(fs.existsSync(accountsDir(ws)), false);
+  });
+}
+
+test('#902 importedAt is absent until an import records it, and later changes keep it', async (t) => {
+  const ws = newWorkspace(t);
+  const importedAt = '2026-12-16T10:00:00.000Z';
+  assert.equal('importedAt' in readConfig(ws), false);
+  await writeConfig(ws, /** @type {any} */ ({ importedAt }), { revision: 0 });
+  await writeConfig(ws, { threshold: 75 }, { revision: 1 });
+  assert.equal(/** @type {any} */ (readConfig(ws)).importedAt, importedAt);
+  await assert.rejects(writeConfig(ws, /** @type {any} */ ({ importedAt: 5 }), { revision: 2 }), /importedAt/);
+});
+
 test('#899 the defaults handed out are copies: changing them does not change the next read', (t) => {
   const ws = newWorkspace(t);
   readConfig(ws).accounts.push(/** @type {any} */ ({ id: 'x' }));

@@ -16,13 +16,15 @@ const { writeJsonSafe } = require('../workspace-files/atomic-state');
 
 /**
  * @typedef {{ root: string, settings: string }} Workspace the workspace layout
- * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api', dir?: string | null }} Account
+ * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, dir?: string | null }} Account
+ *   type null: to confirm, not available for distribution until the owner sets it (#902)
  * @typedef {'priority' | 'alternating' | 'smart'} Strategy
  * @typedef {'subscriptions-only' | 'api-reserve' | 'subscriptions-and-api'} Policy
  * @typedef {{ threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }} AccountLimits
  * @typedef {{ accountId: string, since?: string, until?: string | null }} ExclusiveUse until null: until turned off
  * @typedef {{ accounts: Account[], order: string[], strategy: Strategy, threshold: number, reserve: boolean, policy: Policy,
- *   limits: Record<string, AccountLimits>, exclusiveUse: ExclusiveUse | null, revision: number }} SavedConfig
+ *   limits: Record<string, AccountLimits>, exclusiveUse: ExclusiveUse | null, importedAt?: string, revision: number }} SavedConfig
+ *   importedAt: when the accounts the owner already had were imported (import.js), absent before that
  * @typedef {SavedConfig & { strategyInForce: Strategy }} Config strategyInForce: the one today's flags allow, never saved
  * @typedef {{ accounts: Record<string, { blockedUntil?: string | null }>, revision: number }} State
  * @typedef {{ name: string, defaults: Record<string, any>, properties: Record<string, any> }} StoredFile
@@ -59,7 +61,8 @@ const CONFIG = {
         id: ID,
         name: { type: 'string' },
         provider: ID,
-        type: oneOf('account type', ['subscription', 'api']),
+        // null: to confirm, not available for distribution; a missing or unknown type is refused
+        type: { ...oneOf('account type', ['subscription', 'api']), type: ['string', 'null'] },
         dir: { type: ['string', 'null'] }, // the CLI's config folder
       }, ['id', 'name', 'provider', 'type']),
     },
@@ -76,6 +79,7 @@ const CONFIG = {
       ...only({ accountId: ID, since: { type: 'string' }, until: { type: ['string', 'null'] } }, ['accountId']),
       type: ['object', 'null'],
     },
+    importedAt: { type: 'string' }, // ISO time; no default: absent until the import (import.js)
   },
 };
 

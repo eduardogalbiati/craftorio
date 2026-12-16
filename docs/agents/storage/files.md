@@ -44,14 +44,21 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
 - `accounts/` (#899, `packages/engine/domains/accounts/store.js`): the new accounts' data, apart from the `providers`
   accounts of `settings.json`. Nothing uses it while the flag `accountsV2` is off (`accountsAlternating` and
   `accountsSmart` are the strategies' flags; all three are set in `settings.json` only), and the first write
-  creates the folder. `config.json`: `accounts` (`id`, `name`, `provider`, `type` `subscription | api`, `dir`),
+  creates the folder. `config.json`: `accounts` (`id`, `name`, `provider`, `type` `subscription | api`, or
+  null: to confirm, not available for distribution; `dir`, null for the CLI's own default folder),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
-  `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse` and `revision`. `state.json`: per
+  `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse`, `importedAt` and `revision`. `state.json`: per
   account id, `blockedUntil` (when a blocked account returns), and its own `revision`. A write of these two names the
   revision it was based on and an outdated one is refused (`STALE_REVISION`); `write.slot` and `*.wait` are the
   lock between processes, gone after the write. A field the store's schemas do not list is refused, so no
   credential is ever saved: a new field is added to the schema. A damaged file is reported and never replaced;
   `<file>.bak` holds the version before the last write.
+- The import of the accounts the owner already has (#902, `packages/engine/domains/accounts/import.js`): runs once, in
+  the background, when `settings:set` turns `accountsV2` on or a workspace opens with it on and no `importedAt` (ISO
+  time) in `accounts/config.json`. It adds the `providers` accounts of `settings.json`, then each CLI signed in on its
+  default folder as `System default` with `dir: null`, all with `type: null`. An import that found nothing is recorded
+  too: later accounts are added by the owner. The settings' own list and the CLIs' folders are never changed, and runs
+  keep using that list. An error (a damaged `config.json`) is logged and the next opening tries again.
 - `accounts/ledger.jsonl` (#903, `packages/engine/domains/accounts/ledger.js`): what each call used, one JSON line
   per call; nothing in the app writes it yet. Fields: `id`, `time` (UTC ISO), `accountId` (`simulation:<id>` for a
   simulated call, apart from the real totals), `model`, `tokens` (`input`, `output`, `cache_read`, `cache_write`;

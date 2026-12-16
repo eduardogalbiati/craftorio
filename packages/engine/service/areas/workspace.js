@@ -76,6 +76,8 @@ module.exports = (ctx) => {
     // #599: the projects that exist when this version first opens the workspace stay active (an old wizard closed
     // before Finish too), once; the projects created later are active once their import's questions end
     try { projects.keepProjectsActive(ws.projects); } catch (e) { console.error('projects kept active:', e); }
+    // #902: the flag set in settings.json itself: the import it still owes, in the background (areas/settings.js)
+    ctx.importAccounts?.();
     // after an app update's restart (#279, areas/app-update.js): the roadmaps it paused run again,
     // before the dispatch below starts their stage
     ctx.appUpdateAfterRestart?.();

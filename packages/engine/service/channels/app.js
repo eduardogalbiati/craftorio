@@ -163,11 +163,14 @@ module.exports = (ctx) => [
     params: 'patch',
     schema: { params: OPTIONS, result: OBJECT },
     fn: (patch) => {
+      const hadAccountsV2 = workspace.readSettings(ctx.ws).accountsV2 === true;
       const next = workspace.writeSettings(ctx.ws, patch);
       // a higher limit of concurrent runs frees slots for the roadmaps (#446: the plain queue is retired)
       if (patch && ('concurrentRuns' in patch || 'machineProfile' in patch)) Promise.resolve().then(() => ctx.dispatchRoadmaps?.()).catch((e) => console.error('roadmap dispatch:', e));
       // #129: the guard turned on starts its stray-process watch now (turned off, configuring it stopped it)
       if (patch && 'memoryGuard' in patch) ctx.watchStrayProcesses?.();
+      // #902: Accounts v2 turned on: the accounts the owner already has come in, in the background (areas/settings.js)
+      if (!hadAccountsV2 && next.accountsV2 === true) ctx.importAccounts();
       // the desktop app re-checks Keep awake (#162, apps/desktop/host/main.js)
       ctx.events.emit('settings:changed', next);
       return next;
