@@ -117,6 +117,39 @@ test('#903 each model has its own dollars, marks and share; no share is calculat
   ]);
 });
 
+// #904: readWindow(ws, { accountId, start, end }) (epoch ms, the end excluded; the name is an assumption) →
+// { tokens: { input, output, cache, total }, unreported: how many of the calls reported no tokens }
+const readWindow = (ws, query) => /** @type {any} */ (require('../../domains/accounts/ledger')).readWindow(ws, query);
+const FROM = Date.parse('2026-12-16T09:17:00.000Z');
+const TO = Date.parse('2026-12-16T14:17:00.000Z');
+const WINDOW = { accountId: 'a1', start: FROM, end: TO };
+
+test('#904 the tokens between two instants include a call at the start and leave out one at the end', async (t) => {
+  const ws = newWorkspace(t);
+  const times = { before: FROM - 1, start: FROM, last: TO - 1, end: TO };
+  for (const [i, [id, time]] of Object.entries(times).entries()) {
+    await recordCall(ws, { ...CALL, id, time: new Date(time).toISOString(), tokens: { input: 10 ** i, output: 0, cache_read: 5, cache_write: 2 } });
+  }
+  await recordCall(ws, { ...CALL, id: 'other', accountId: 'a2', time: new Date(FROM).toISOString() });
+  await recordCall(ws, { ...CALL, id: 'simulated', simulated: true, time: new Date(FROM).toISOString() });
+  assert.deepEqual(readWindow(ws, WINDOW), { tokens: { input: 110, output: 0, cache: 14, total: 110 }, unreported: 0 });
+});
+
+test('#904 the calls between two instants that reported no tokens are counted apart', async (t) => {
+  const ws = newWorkspace(t);
+  await recordCall(ws, { ...CALL, id: 'c1' });
+  await recordCall(ws, { ...CALL, id: 'c2', tokens: null });
+  await recordCall(ws, { ...CALL, id: 'c3', tokens: null, time: new Date(TO).toISOString() });
+  const { tokens, unreported } = readWindow(ws, WINDOW);
+  assert.deepEqual([tokens.total, unreported], [150, 1]);
+});
+
+test('#904 reading between two instants with no ledger gives zero and creates no folder', (t) => {
+  const ws = newWorkspace(t);
+  assert.deepEqual(readWindow(ws, WINDOW), { tokens: { input: 0, output: 0, cache: 0, total: 0 }, unreported: 0 });
+  assert.equal(fs.existsSync(path.join(ws.root, 'accounts')), false);
+});
+
 test('#903 the simulated calls are read by the prefixed id, and an unknown period is refused', async (t) => {
   const ws = newWorkspace(t);
   await recordCall(ws, { ...CALL, simulated: true });

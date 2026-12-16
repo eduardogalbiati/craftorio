@@ -147,7 +147,8 @@ unattended run may not start the CLIs, not even `--version`).
 | Expired session | Sample messages only (`signInPattern`) | Sample messages only | Assumed messages only |
 
 **Claude's proof**: the `stream-json` output of the ordinary Claude turns of the run that made this
-change (no extra call). The parser hands the event on as a `raw` stream item; nothing reads it yet.
+change (no extra call). The parser hands the event on as a `raw` stream item.
+`packages/engine/domains/accounts/readings.js` (`recordClaudeEvent`, #904) interprets it; no run hands it the event yet.
 It was seen with one account, whose type was not checked: an API account may not send it.
 
 **Evidence of the account type** (spec D12): none is accepted yet. `plan_type` is the candidate for a

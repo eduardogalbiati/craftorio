@@ -6,6 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { layout } = require('../../domains/workspace/workspace');
+const { writeSettings } = require('../../domains/workspace/settings');
+const { recordCall } = require('../../domains/accounts/ledger');
 const { readConfig, readState, writeConfig, writeState } = require('../../domains/accounts/store');
 
 const KEY = 'sk-test-899-never-shown';
@@ -100,6 +102,64 @@ test('#902 importedAt is absent until an import records it, and later changes ke
   assert.equal(/** @type {any} */ (readConfig(ws)).importedAt, importedAt);
   await assert.rejects(writeConfig(ws, /** @type {any} */ ({ importedAt: 5 }), { revision: 2 }), /importedAt/);
 });
+
+test('#904 a state.json with only blockedUntil, saved before the readings, is still read and written', async (t) => {
+  const ws = newWorkspace(t);
+  const accounts = { a1: { blockedUntil: '2026-12-16T12:00:00.000Z' }, a2: { blockedUntil: null } };
+  saveByHand(ws, 'state.json', { accounts, revision: 3 });
+  assert.deepEqual(readState(ws), { accounts, revision: 3 });
+  assert.deepEqual(await writeState(ws, { accounts }, { revision: 3 }), { accounts, revision: 4 });
+});
+
+// the state as readings.js saves it: a reading, a window that reached its limit and the sign-in state
+async function savedReadings(ws) {
+  const { recordClaudeEvent, recordSignIn } = require('../../domains/accounts/readings'); // absent before #904
+  writeSettings(ws, { accountsV2: true });
+  const now = Date.parse('2026-12-16T09:00:00.000Z');
+  await recordCall(ws, { id: 'c1', time: '2026-12-16T06:00:00.000Z', accountId: 'a1', model: 'model-a', tokens: { input: 900, output: 100 } });
+  const event = { type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 1, resetsAt: Date.parse('2026-12-16T10:00:00.000Z') / 1000 } } } };
+  await recordClaudeEvent(ws, { accountId: 'a1', event, now });
+  await recordSignIn(ws, { accountId: 'a1', status: { signedIn: true }, now });
+  return readState(ws);
+}
+// every object inside a value, the value included (an array only for what it holds: JSON drops its other keys)
+const objectsIn = (value) => (value && typeof value === 'object' ? [...(Array.isArray(value) ? [] : [value]), ...Object.values(value).flatMap(objectsIn)] : []);
+
+test('#904 the readings of an account are saved in state.json and written back unchanged', async (t) => {
+  const ws = newWorkspace(t);
+  const { accounts, revision } = await savedReadings(ws);
+  assert.equal(objectsIn(accounts.a1).length > 1, true);
+  assert.deepEqual((await writeState(ws, { accounts }, { revision })).accounts, accounts);
+});
+
+test('#904 an unknown field anywhere in an account\'s state is refused by name, without its value', async (t) => {
+  const ws = newWorkspace(t);
+  const { accounts, revision } = await savedReadings(ws);
+  const count = objectsIn(accounts.a1).length;
+  for (let i = 0; i < count; i++) {
+    const changed = structuredClone(accounts);
+    /** @type {any} */ (objectsIn(changed.a1)[i]).apiKey = KEY;
+    await assert.rejects(writeState(ws, { accounts: changed }, { revision }), (e) => /apiKey/.test(e.message) && !e.message.includes(KEY), `object ${i}`);
+  }
+  assert.deepEqual(readState(ws), { accounts, revision });
+});
+
+const READING = { usedPercent: 42, readAt: '2026-12-16T09:00:00.000Z', end: null, noLimit: false };
+for (const [what, state, field] of /** @type {[string, object, RegExp][]} */ ([
+  ['a percentage above 100', { windows: { weekly: { reading: { ...READING, usedPercent: 101 } } } }, /usedPercent/],
+  ['a reading time that is not one', { windows: { weekly: { reading: { ...READING, readAt: KEY } } } }, /readAt/],
+  ['a reading that does not say its renewal', { windows: { weekly: { reading: { ...READING, end: undefined } } } }, /end/],
+  ['a reference with negative tokens', { windows: { weekly: { reference: { end: READING.readAt, tokens: -1, unreported: 0 } } } }, /tokens/],
+  ['a window of another length', { windows: { monthly: { reading: READING } } }, /monthly/],
+  ['an unknown sign-in state', { signIn: { state: KEY, at: READING.readAt } }, /signIn\.state/],
+])) {
+  test(`#904 an account's state with ${what} is refused without repeating the value, and creates no folder`, async (t) => {
+    const ws = newWorkspace(t);
+    const patch = /** @type {any} */ ({ accounts: { a1: state } });
+    await assert.rejects(writeState(ws, patch, { revision: 0 }), (e) => field.test(e.message) && !e.message.includes(KEY));
+    assert.equal(fs.existsSync(accountsDir(ws)), false);
+  });
+}
 
 test('#899 the defaults handed out are copies: changing them does not change the next read', (t) => {
   const ws = newWorkspace(t);
