@@ -44,6 +44,7 @@ const {
   isCreditsOut,
   isQuotaError,
   quotaResetAt,
+  STDERR_TAIL,
 } = require('./provider-limits');
 const { emptyUsage } = require('@craftorio/shared/providers/usage');
 
@@ -549,7 +550,7 @@ function runCli(opts, parser) {
       if (acc.cut && !opts.hint?.maxRequests) acc.error ||= 'Claude returned an error: error_max_turns (the --max-turns of its args)';
       // #860: the tail of what the CLI printed on stderr says why the turn failed
       const tail = stderr.trim() ? stderr.slice(-800).trim() : '';
-      if (acc.error) return finish(new Error(tail ? `${acc.error}\n\nstderr: ${tail}` : acc.error));
+      if (acc.error) return finish(new Error(tail ? `${acc.error}${STDERR_TAIL}${tail}` : acc.error));
       if (code !== 0 && !acc.text && !acc.cut) return finish(new Error(`Process exited with code ${code}. ${stderr.slice(-800)}`));
       finish(null, { ...turnResult(acc), exitCode: code });
     });

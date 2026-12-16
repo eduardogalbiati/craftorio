@@ -1,5 +1,11 @@
 {
   "modules": {
+    "accounts": {
+      "layer": 2,
+      "paths": [
+        "engine/provider-limits.js"
+      ]
+    },
     "agents": {
       "layer": 3,
       "paths": [
@@ -164,7 +170,6 @@
         "engine/mock-plan.js",
         "engine/mock-spec.js",
         "engine/mock-tasks.js",
-        "engine/provider-limits.js",
         "engine/providers.js"
       ]
     },
