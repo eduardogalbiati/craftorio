@@ -173,6 +173,7 @@ function routineNotice(ev, kind, { nightWatch = false } = {}) {
  */
 function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), bannerOf = /** @type {((runId: string) => any) | null} */ (null), onAdvice = /** @type {((runId: string, approvalId: string, advice: any) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
   let batch = [];
+  const flushing = new Set(); // the batches taken by flush() whose wake-up has not ended: still pending
   let timer = null;
   const invalid = new Map(); // `${runId} ${step}` → invalid outputs seen
   // #451: the gates each run waits at, by what they ask (gateKey → their approval ids): a gate asked again
@@ -217,7 +218,9 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
     clearTimeout(timer);
     timer = null;
     if (!batch.length) return null;
-    let taken = batch;
+    const whole = batch;
+    let taken = whole;
+    flushing.add(whole);
     batch = [];
     const wakes = taken.filter((b) => !b.notice && !b.review && !b.gate && !b.banner);
     let res;
@@ -256,6 +259,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
         ...(banners.length ? { banners } : {}),
       });
     } catch { res = { deferred: true }; }
+    flushing.delete(whole);
     // the notices an answer already posted (`notices`) are not put back: only the lines and reviews wait
     if (res?.deferred && taken.length) { batch = [...(res.notices ? taken.filter((b) => !b.notice) : taken), ...batch]; arm(); }
     return res;
@@ -370,7 +374,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
   return {
     take,
     flush,
-    pending: () => batch.filter((b) => !b.banner).map((b) => b.line),
+    pending: () => [...flushing, batch].flat().filter((b) => !b.banner).map((b) => b.line),
     state: () => ({ ...read(), ...wakeSettings(settings()) }),
 
     /** Watches a run ({ runId }) or a project's roadmap ({ projectId }) until it ends; `on: false` stops. */
