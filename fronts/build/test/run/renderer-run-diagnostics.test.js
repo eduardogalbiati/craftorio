@@ -18,7 +18,7 @@ function diagnostics(api = {}) {
   });
   window.RunActivityModel = { build: view => view.rows };
   window.RunActivity = { inspect: m => inspected.push(m), close() {} };
-  window.RunOverview = { snapshot: view => view.run };
+  window.RunOverview = { snapshot: view => view.run, visitStatus: s => s.outcome || (s.status === 'done' ? 'success' : s.status) };
   window.RunTimeline = { render: () => '', bind() {}, close() {} };
   window.RunChatModel = require('../../views/runchat/run-chat-model');
   const context = vm.createContext(sandbox);
@@ -66,6 +66,18 @@ test('A machine visit shows recorded exit status and protects public analysis fr
   assert.equal($('.rd-stream img'), null);
   close();
   assert.equal($('[role="dialog"]'), null);
+  assert.deepEqual(errors, []);
+});
+
+// #822: the dialog a visit opens says what its row says
+test('#822 A visit that routed on a failure reads the same in its row and in its dialog', () => {
+  const { $, render, errors } = diagnostics();
+  const step = { step: 'ci', type: 'agent', visit: 1, ts: 1, durationMs: 10, status: 'done', outcome: 'failed' };
+  render({ run: { ...run('ci'), steps: [step] }, events: [], rows: [] });
+  assert.ok($('[data-rd-step="0"] [data-status="failed"]'));
+  $('[data-rd-step="0"]').click();
+  const pill = $('[role="dialog"] [data-testid="status-label"]');
+  assert.equal(pill.getAttribute('data-status'), 'failed');
   assert.deepEqual(errors, []);
 });
 

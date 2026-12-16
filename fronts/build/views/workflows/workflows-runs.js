@@ -3,7 +3,8 @@
 // Workflows › Runs (the redesigned screen; it replaced the shared run list there, which Projects ›
 // Project still uses): it reads window.RunsBoardData (workflows-runs-data.js: the engine's runs:board and
 // runs:board-detail) and draws a summary strip (now, waiting for you, last 24 h, spent today, average
-// duration), the "Needs you" band (open gates, paused runs, failures nobody resumed), the status chips
+// duration), the "Needs you" band (open gates, paused runs, runs out of credits, failures nobody resumed;
+// #821: the same runs as the "Waiting for you" card and the Waiting chip), the status chips
 // and filters, the run queue and the runs that only wait (#424: runs:board's queue, areas/runs.js runQueue; texts from
 // run-queue.js RunQueue), the runs in progress in one lane per workflow with the Roadmap's stations as columns,
 // the finished runs by the owner's day (a parent's child runs under it; older days as totals until
@@ -229,7 +230,7 @@
     const head = `<div class="rnb-grid-run rnb-head" style="${grid}" aria-hidden="true"><span>${t('runsboard.col_run')}</span>${cols.map((c) => `<span class="rnb-c text-cut" title="${esc(stationName(c))}">${esc(stationName(c))}</span>`).join('')}<span>${t('runsboard.col_progress')}</span><span></span></div>`;
     const row = (r) => {
       const by = new Map(r.stations.map((st) => [st.key, st]));
-      const activity = r.chip === 'waiting'
+      const activity = r.waitsCredits ? `<span class="text-cut">${t('runsboard.attention_credits')}</span>` : r.chip === 'waiting'
         ? `<button type="button" class="link-btn" data-rb-act="review" data-rb-id="${esc(r.id)}">${t('runsboard.open_review')}</button>`
         : r.at ? `<span class="text-cut">${esc(stationName(r.at))}${r.at.agents?.length ? ` · ${esc(r.at.agents.join(', '))}` : ''}${r.rounds > 1 ? ` · ${t('runsboard.round_n', { n: r.rounds })}` : ''}</span>` : '';
       const header = `<div class="fit-box">${titleLine(r)}

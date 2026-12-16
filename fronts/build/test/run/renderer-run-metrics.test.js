@@ -54,6 +54,18 @@ test('Overview totals exclude cached and duplicate reasoning tokens while exposi
   assert.match(html, /Cache writes \(partial\)/);
 });
 
+// #820: every kind the session recorded is in the Tokens details, so any other screen's number can be traced there
+test('#820 Overview says its total is input + output; its details list every kind and the total with cache', () => {
+  const tokens = { input: 113037, output: 21674, cache_read: 58945, cache_write: 17913, reasoning: 12711 };
+  const html = overview().summary({ id: 'cached', startedAt: 1000, finishedAt: 4200, sessions: new Map([['d1', { ...priced, tokens }]]) });
+  assert.equal(value(html, 'tokens'), '134,711');
+  assert.match(html, /Tokens \(input \+ output\)/);
+  const details = findEl(html, (el) => el.attrs['data-testid'] === 'run-overview-cache').inner;
+  for (const [kind, shown] of [['input', '113,037'], ['output', '21,674'], ['cache read', '58,945'], ['cache write', '17,913'], ['reasoning', '12,711'], ['with cache', '211,569']]) {
+    assert.ok(details.includes(shown), `the details show the ${kind} tokens (${shown})`);
+  }
+});
+
 test('An unpriced or not-yet-started run never looks free and session metadata is escaped', () => {
   const metrics = overview();
   for (const sessions of [[], [{ ...unpriced, model: '<img src=x>' }]]) {

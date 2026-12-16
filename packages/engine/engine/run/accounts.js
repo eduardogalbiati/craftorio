@@ -69,6 +69,7 @@ const methods = {
     this.accountCooldownMs = Number(cooldownMs) > 0 ? Number(cooldownMs) : DEFAULT_COOLDOWN_MS;
     this.accountOut = new Map(); // `${provider}|${name}` -> epoch ms the account is back
     this.accountsOutFile = outFile || null; // #651
+    this.creditWaits = new Set(); // #821: { since } (epoch ms) of each turn that waits for credits now
     // #908
     this.accountsV2 = recover ? startedAccountsV2(recover.events) : accountsV2 === true;
     this.accountsWorkspace = accountsWorkspace || null;
@@ -263,7 +264,13 @@ const methods = {
       agent: agentName, step_id: stepId || null, provider, until: Number.isFinite(back) && back > 0 ? new Date(back).toISOString() : null,
     });
     this.setStatus(this.orchestrator, 'waiting');
-    await sleep(Math.min(MAX_SLEEP_MS, Math.max(0, back - Date.now())), this.abort.signal);
+    const wait = { since: Date.now() };
+    this.creditWaits.add(wait);
+    try {
+      await sleep(Math.min(MAX_SLEEP_MS, Math.max(0, back - Date.now())), this.abort.signal);
+    } finally {
+      this.creditWaits.delete(wait);
+    }
     this.setStatus(this.orchestrator, 'active');
   },
 

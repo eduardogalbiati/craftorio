@@ -307,7 +307,8 @@ function planWorst(p) {
   return v.length ? Math.max(...v) : null;
 }
 
-// Recent runs table, shared by Usage > Recent runs and Workflows > Runs.
+// Recent runs table, shared by Usage > Recent runs and Workflows > Runs. #820: a run's tokens are its
+// `figure` (input + output), the Run screen's total.
 function runsTableHtml(u) {
   const runs = u.runs || [];
   if (!runs.length) return `<div class="s-row"><div class="s-label"><span>${t('usage_widget.no_runs_recorded_yet_simulation_runs')}</span></div></div>`;
@@ -318,10 +319,10 @@ function runsTableHtml(u) {
       <td class="nowrap">${r.startedAt ? esc(dateOf(r.startedAt)) : '—'}</td>
       <td>${esc(r.workflow || '—')}</td>
       <td>${r.status ? StatusPill.statusPill(r.status) : '<span class="pill pill-idle">—</span>'}</td>
-      <td class="num mono">${fmtTok(r.tokens)}</td>
+      <td class="num mono">${fmtTok(r.figure)}</td>
       <td class="num mono"><span data-testid="usage-run-cost"${r.costApprox && !costInTokens() ? approxTitle() : ''}>${costInTokens() ? fmtTokCost(r.figure) : usageRunPrice(r)}</span>${runPriceHtml(r.costUsd, r.costApprox)}</td>
       <td><div class="u-split">${Object.entries(r.byProvider || {}).map(([id, v]) =>
-        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.tokens)} · ${usageRunPrice(v)}`}</span>`).join('')}</div></td>
+        `<span class="badge p-${esc(id)}" title="${esc(names[id] || id)}">${esc(id)} ${costInTokens() ? fmtTokCost(v.figure) : `${fmtTok(v.figure)} · ${usageRunPrice(v)}`}</span>`).join('')}</div></td>
     </tr>`).join('')}</tbody>
   </table>`;
 }

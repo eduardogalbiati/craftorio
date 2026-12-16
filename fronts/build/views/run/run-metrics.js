@@ -45,6 +45,7 @@ window.RunMetrics = (() => {
   function cacheDetail(list, tokens, open) {
     const read = list.reduce((n, s) => n + (s.tokens?.cache_read || 0), 0);
     const write = tokens.cache - read;
+    const reasoning = list.reduce((n, s) => n + (s.tokens?.reasoning || 0), 0);
     const input = tokens.input + tokens.cache;
     // A normalized zero can also mean the adapter never receives a write count.
     const missing = list.filter((s) => window.Providers?.resolve(s.provider)?.cacheWritesReported === false && !s.tokens?.cache_write);
@@ -56,6 +57,8 @@ window.RunMetrics = (() => {
       ${row(t('run.metrics_output'), fmtNum(tokens.output), 'run-overview-output')}
       ${row(t('run.metrics_read'), fmtNum(read), 'run-overview-cache-read')}
       ${row(t('run.metrics_write') + suffix, writes, 'run-overview-cache-write')}
+      ${row(t('run.metrics_with_cache'), fmtNum(tokens.total + tokens.cache), 'run-overview-with-cache')}
+      ${row(t('run.metrics_reasoning'), fmtNum(reasoning), 'run-overview-reasoning')}
       ${row(t('run.metrics_hit'), input ? I18n.formatPercent(read / input) : '—', 'run-overview-hit')}</dl>
       <span>${t('run.metrics_info')}</span></div>`;
   }
@@ -76,7 +79,7 @@ window.RunMetrics = (() => {
     return `<section class="ro-metrics-summary" data-testid="run-overview-metrics"><dl class="ro-metrics-stats">
       ${metric('clock', t('run.metrics_duration'), elapsed, 'run-overview-duration')}
       ${metric('tag', t('run.metrics_cost'), price(sum, !list.length && run.finishedAt == null), 'run-overview-cost')}
-      ${metric('layers', t('run.metrics_tokens') + button, fmtNum(sum.tokens.total), 'run-overview-tokens')}
+      ${metric('layers', t('run.metrics_tokens_total') + button, fmtNum(sum.tokens.total), 'run-overview-tokens')}
       <div class="ro-metrics-map"><dt class="sr-only">${t('run.workflow_stations')}</dt><dd></dd></div>
       </dl>${cacheDetail(list, sum.tokens, open)}${counts(run.steps || [])}</section>`;
   }

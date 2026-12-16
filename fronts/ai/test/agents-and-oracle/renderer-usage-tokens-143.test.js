@@ -98,3 +98,14 @@ test('#143 Usage with Dollars: the month cost and run\'s row read in US$ while t
     assert.doesNotMatch(x[key], /tokens/, key);
   }
 });
+
+// #820: the Run screen's total (input + output), in the Tokens column and in each CLI's badge
+for (const costUnit of ['tokens', 'dollars']) {
+  test(`#820 Usage in ${costUnit}: a recent run's row never counts the cache as its tokens`, async (t) => {
+    const { runRow } = await usageTexts(t, { costUnit });
+    assert.match(runRow, /1[.,]2M/);
+    assert.match(runRow, /claude 900k/i);
+    assert.match(runRow, /codex 300k/i);
+    assert.doesNotMatch(runRow, /5[.,]7M|4[.,]4M|1[.,]3M/);
+  });
+}

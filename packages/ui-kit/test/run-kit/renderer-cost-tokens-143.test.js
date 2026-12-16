@@ -117,3 +117,13 @@ test('#143 the setting applies at once: the next draw of the same page reads in 
   page.run("state.settings = { ...state.settings, costUnit: 'dollars' }");
   assert.match(partText(rowHtml(page, row), 'run-list-cost'), /\$0\.93/);
 });
+
+test('#820 run list: the row\'s and its sessions\' token columns show the Run screen\'s total, the cache left out', async (t) => {
+  const page = await pageWith({ costUnit: 'dollars' });
+  const html = rowHtml(page, listedRun(t));
+  const meta = [...html.matchAll(/<span class="pr-meta"><label>tokens<\/label>([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(meta.map((x) => /^1[.,]2M$/.test(x)), [true], `the row reads 1.2M: ${meta}`);
+  const total = findEl(html, (e) => e.name === 'tr' && /pr-total/.test(e.attrs.class || ''));
+  assert.match(visibleText(total.inner), /1[.,]2M/);
+  assert.doesNotMatch(visibleText(html), WITH_CACHE);
+});

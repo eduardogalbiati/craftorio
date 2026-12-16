@@ -47,6 +47,20 @@ window.RunOverview = (() => {
     return waits;
   }
 
+  // #822: a visit that ended without an error can still have routed on a failure: what its output says, as a
+  // status pill id; null when the visit simply succeeded. The trail's own status stays (the timeline reads it).
+  // A review answers `verdict` or `approved`, its own or one per reviewer in `results`; a human gate's `approved`
+  // is the owner's decision, never a review.
+  const asksChanges = (answer) => answer?.verdict === 'changes_requested' || answer?.approved === false;
+  function routedOutcome(step, output) {
+    const ci = window.RunDeliveries.ciState(output);
+    if (ci && ci !== 'success') return ci;
+    if (RunMetrics.stepType(step) !== 'ai') return null;
+    return [output, ...Object.values(output?.results || {})].some(asksChanges) ? 'sent_back' : null;
+  }
+  /** The pill of a visit, here and in Diagnostics. */
+  const visitStatus = (s) => s.outcome || (s.status === 'done' ? 'success' : s.status);
+
   // The shared trail describes visits. Only the matching finish event can tell us
   // a test was skipped or give us the test counts for that particular attempt.
   function snapshot(view) {
@@ -63,7 +77,10 @@ window.RunOverview = (() => {
     }
     const steps = (view.trail?.steps || []).map(s => {
       const event = outcomes.get(s.step + ':' + (s.visit || 1));
-      if (!event || s.status !== 'done' || RunMetrics.stepType(s) !== 'machine') return s;
+      if (!event || s.status !== 'done') return s;
+      const outcome = event.error ? null : routedOutcome(s, event.output);
+      if (outcome) return { ...s, outcome };
+      if (RunMetrics.stepType(s) !== 'machine') return s;
       const result = window.RunChatModel.machineOutcome(event);
       return result === 'passed' ? s : { ...s, status: result === 'not_run' ? 'skipped' : result };
     });
@@ -83,10 +100,11 @@ window.RunOverview = (() => {
     const rows = run.steps.slice(-4).reverse().map((s, i) => {
       const name = agentLabel(s.step, run.stepNames);
       const label = s.visit > 1 ? t('run.timeline_visit', { name, number: s.visit }) : name;
-      const glyph = { done: 'circle-check', failed: 'circle-alert', waiting: 'user' }[s.status] || 'clock';
+      const status = visitStatus(s);
+      const glyph = { success: 'circle-check', failed: 'circle-alert', sent_back: 'refresh', waiting: 'user' }[status] || 'clock';
       return `<li><time>${clock(Date.parse(s.ts) + (s.durationMs || 0))}</time>
         <button type="button" data-overview="${run.steps.length - 1 - i}" class="ro-item text-prose" data-testid="run-overview-recent-step">
-        ${icon(glyph)}${esc(label)}${StatusPill.statusPill(s.status === 'done' ? 'success' : s.status)}</button></li>`;
+        ${icon(glyph)}${esc(label)}${StatusPill.statusPill(status)}</button></li>`;
     });
     if (run.status === 'success') rows.unshift(`<li><time>${clock(run.finishedAt)}</time><span>${icon('circle-check')}${t('run.timeline_complete')}</span></li>`);
     return `<section class="ro-recent"><header><h3>${t('run.overview_recent')}</h3>${run.steps.length ? link('steps', t('run.overview_steps')) : ''}</header>
@@ -184,5 +202,5 @@ window.RunOverview = (() => {
     const duration = document.querySelector('[data-testid="run-overview-duration"]');
     if (duration && run.startedAt && !run.finishedAt) duration.textContent = RunMetrics.duration(Math.max(0, Date.now() - run.startedAt));
   }
-  return { render, tick, snapshot };
+  return { render, tick, snapshot, visitStatus };
 })();

@@ -30,10 +30,14 @@ window.RunDeliveries = (() => {
     return { issues, checks: [...checks.values()], tests: [...tests], reported, commit, version, summary, pr };
   }
 
+  // #822: a CI result as a status pill id, the one map (Recent activity and Diagnostics read it too)
+  const CI_STATE = { success: 'success', failed: 'failed', pending: 'waiting_ci', untested: 'not_run' };
+  const ciState = output => CI_STATE[output?.ci_status];
+
   function checkState(event) {
     const out = event.output || {};
     if (event.error) return 'failed';
-    if (out.ci_status) return ({ success: 'success', failed: 'failed', pending: 'pending', untested: 'not_run' })[out.ci_status];
+    if (out.ci_status) return ciState(out);
     if (!out.status) return null;
     const result = window.RunChatModel.machineOutcome(event);
     return result === 'passed' ? 'success' : result;
@@ -46,7 +50,7 @@ window.RunDeliveries = (() => {
       const state = checkState(event);
       const round = event.output?.round;
       const attempt = Number.isInteger(round) && round > 1 ? `<small class="muted">${t('run.delivery_attempt', { round })}</small>` : '';
-      const pill = !state ? '—' : state === 'not_run' ? t('run.delivery_not_run') : StatusPill.statusPill(state);
+      const pill = state ? StatusPill.statusPill(state) : '—';
       return `<li><span>${esc(name)}</span>${attempt}${pill}</li>`;
     });
     return `<section><h3>${t('run.delivery_checks')}</h3>
@@ -249,5 +253,5 @@ window.RunDeliveries = (() => {
     files?.setRun(runId);
     return files;
   }
-  return { render, refreshSearch, filesFor, facts, ref };
+  return { render, refreshSearch, filesFor, facts, ref, ciState };
 })();

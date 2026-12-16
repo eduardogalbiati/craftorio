@@ -18,7 +18,7 @@ window.RunDiagnostics = (() => {
     const [glyph, type] = kind(step);
     const open = step.status === 'running' || step.status === 'waiting';
     const duration = !open && Number.isFinite(step.durationMs) ? RunMetrics.duration(step.durationMs) : '—';
-    const status = step.status === 'done' ? 'success' : step.status;
+    const status = window.RunOverview.visitStatus(step);
     return `<li data-result="${esc(status)}"><button type="button" class="rd-step" data-testid="run-diagnostic-step" data-rd-step="${index}" aria-haspopup="dialog">
       <time>${clock(stamp(step.ts ?? step.startedAt))}</time>${icon(glyph)}<b class="text-prose">${esc(label(step, run))}</b>
       <small>${type}</small>${StatusPill.statusPill(status)}<time>${duration}</time>${icon('chevron-right')}</button></li>`;
@@ -118,7 +118,7 @@ window.RunDiagnostics = (() => {
     const code = finish?.output?.exit_code;
     const exit = Number.isInteger(code) ? `<p>${t('run.diagnostics_code')} · ${code}</p>` : '';
     return `<small class="muted">${kind(step)[1]} · ${times.join(' – ')}</small>
-      <p>${StatusPill.statusPill(step.status === 'done' ? 'success' : step.status)}</p>${exit}`;
+      <p>${StatusPill.statusPill(window.RunOverview.visitStatus(step))}</p>${exit}`;
   }
 
   function machineSummary(matches) {

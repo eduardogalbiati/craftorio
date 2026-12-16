@@ -39,7 +39,8 @@ test('Deliveries uses the last suite attempt, never treats a skipped or unreport
   assert.equal($('.rd-heading img'), null);
   assert.equal($('.rd-checks script'), null);
   assert.equal($('.rd-checks [data-status="success"]'), null);
-  for (const state of ['failed', 'pending', 'skipped']) assert.ok($('.rd-checks [data-status="' + state + '"]'));
+  // #822: a pending CI reads as in Recent activity ("Waiting for CI")
+  for (const state of ['failed', 'waiting_ci', 'skipped']) assert.ok($('.rd-checks [data-status="' + state + '"]'));
   assert.equal($('.rd-checks').querySelectorAll('li').length, 6);
   assert.deepEqual(errors, []);
 });

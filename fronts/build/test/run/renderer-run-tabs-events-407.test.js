@@ -411,6 +411,44 @@ test('Overview maps machine outcomes like the run chat without interpreting agen
   });
 });
 
+// #822: a step that ended without an error but routed on a failure: the badge follows its result, not the step's status
+for (const [step, field, results] of [
+  ['ci', 'ci_status', [['failed', /Failed/], ['pending', /Waiting|Pending/], ['success', /Succeeded/]]],
+  ['review', 'verdict', [['changes_requested', /Sent back|Changes requested/i], ['approved', /Succeeded/]]],
+]) {
+  test(`#822 Recent activity: each ${step} visit's badge follows its ${field}`, { timeout: 60000 }, async () => {
+    const page = await openRun('en', { [RUN_ID]: [EVENTS[0], ...results.flatMap(([result], i) => [
+      ev(2 + 2 * i, 'step.started', { step_id: step, visit: i + 1, step_type: 'agent' }),
+      ev(3 + 2 * i, 'step.finished', { step_id: step, visit: i + 1, output: { [field]: result }, duration_ms: 800 }),
+    ])] });
+    const badges = results.map((_, i) => flat(page.$('#run-overview').querySelector(`[data-overview="${i}"] [data-testid="status-label"]`)));
+    results.forEach(([result, label], i) => assert.match(badges[i], label, `visit ${i + 1} (${result}) of: ${badges.join(' | ')}`));
+  });
+}
+
+// #822: every answer the bundled workflows' reviews give when they send the change back, and a CI that never ran
+for (const [name, type, output, label] of [
+  ['feature.yaml, the reviewer', 'agent', { results: { reviewer: { verdict: 'changes_requested' }, ui_reviewer: { verdict: 'approved' } } }, 'Sent back'],
+  ['feature.yaml, the second reviewer', 'agent', { results: { reviewer: { verdict: 'approved' }, second_reviewer: { verdict: 'changes_requested' } } }, 'Sent back'],
+  ['feature.yaml, all approved', 'agent', { results: { reviewer: { verdict: 'approved' }, second_reviewer: { verdict: 'approved' } } }, 'Succeeded'],
+  ['fix.yaml, not approved', 'agent', { approved: false, findings: ['a.js:1: wrong'] }, 'Sent back'],
+  ['fix.yaml, approved', 'agent', { approved: true, findings: [] }, 'Succeeded'],
+  ['a human gate that was rejected', 'human_approval', { approved: false }, 'Succeeded'],
+  ['a CI that did not run', 'agent', { ci_status: 'untested' }, 'Not run'],
+]) {
+  test(`#822 Recent activity and Diagnostics: ${name} reads "${label}"`, { timeout: 60000 }, async () => {
+    const page = await openRun('en', { [RUN_ID]: [
+      EVENTS[0],
+      ev(2, 'step.started', { step_id: 'code_review', visit: 1, step_type: type }),
+      ev(3, 'step.finished', { step_id: 'code_review', visit: 1, output, duration_ms: 800 }),
+    ] });
+    assert.equal(flat(page.$('#run-overview').querySelector('[data-overview="0"] [data-testid="status-label"]')), label);
+    tabNamed(page, /^diagnostics\b/i).click();
+    await settle(20);
+    assert.equal(flat(page.$('#run-diagnostics').querySelector('[data-rd-step="0"] [data-testid="status-label"]')), label);
+  });
+}
+
 test('Merged PR fills one shared receipt with its recorded details and opens Deliveries', { timeout: 60000 }, async () => {
   const page = await openRun('en', { [RUN_ID]: [
     EVENTS[0],

@@ -117,7 +117,7 @@ function runCardRow(r) {
     esc, console,
     state: { runMeta: new Map() },
     RunBadges: { defaultTitle: () => '', prBadgeHtml: () => '' },
-    StatusPill: require('../../status-pill.js'),
+    StatusPill: require('../../status-pill.js'), SessionCost: require('@craftorio/shared/session-cost'),
     stepName: (id) => String(id || ''), runProgressStrip: () => '',
     fmtDur: () => '1m', fmtTok: () => '10', fmtUsd: () => '$0.10', dateOf: (s) => String(s).slice(0, 10),
     runCostText: (cost, fmt) => fmt(cost.usd, cost.approx), // #117: the run's cost text (run-list.js)
