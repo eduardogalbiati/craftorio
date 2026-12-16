@@ -85,6 +85,37 @@ for (const ui of ['en', 'pt-BR']) {
   }
 }
 
+// #804 a document run is told by its workflow, never by an output field: a workflow that works on the project and
+// answers a `source_text` (a code snippet, say) keeps the agents' language for its whole JSON
+const SNIPPET_WORKFLOW = [
+  'apiVersion: craftorio/v1',
+  'kind: Workflow',
+  'metadata: { name: fixture-snippet-804 }',
+  'inputs:',
+  '  repo_path: { type: string, required: true }',
+  '  docs_repo: { type: string }',
+  'agents:',
+  '  dev: { provider: claude, model: m, session: ephemeral }',
+  'steps:',
+  '  - id: snippet',
+  '    agent: dev',
+  '    prompt: "Quote the function."',
+  '    output_schema: { type: object, required: [source_text], properties: { source_text: { type: string } } }',
+].join('\n');
+
+test('#804 a workflow that writes no document is not taken for a document run by its source_text output', { timeout: 60000 }, async (t) => {
+  const { project, docs, runsDir } = folders(t, true);
+  const file = path.join(path.dirname(project), 'snippet.yaml');
+  fs.writeFileSync(file, SNIPPET_WORKFLOW);
+  const run = new WorkflowRun({ file, inputs: { repo_path: project, docs_repo: docs }, mock: true, runsDir, language: () => ({ interface: 'en' }) });
+  const events = [];
+  run.on('event', (ev) => events.push(ev));
+  await run.start();
+  const prompt = events.find((e) => e.type === 'session.message_sent' && e.step_id === 'snippet')?.prompt || '';
+  assert.match(prompt, /Your final message must end with that JSON object/);
+  assert.doesNotMatch(prompt, /write the document's source text/);
+});
+
 // #806 the decision labels in each file's language, and a decision as three paragraphs: the writer's system prompt and
 // the draft step's prompt (interview branch) of workflows/write-doc.yaml, rendered as the engine renders them
 const yaml = require('js-yaml');

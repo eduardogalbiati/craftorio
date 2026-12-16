@@ -84,3 +84,28 @@ test('#704 a document path under docs/work is a document even when the documents
   const task = 'The design is `docs/work/652/design.md`.';
   assert.deepEqual(missingNamed({ text: task, docsRepo: '', repo: where.repo }), [{ path: 'docs/work/652/design.md', where: 'repo', kind: 'document', looked_in: where.repo }]);
 });
+
+// ---- #804 a file the issue says is new is never a precondition
+
+// #795's shape: the file under Expected files with its mark, named again by its bare name on a task about the
+// documents repository
+const issue795 = (mark) => [
+  '## Expected files', '', `- \`packages/engine/test/run/write-doc-language-795.test.js\` ${mark}: the prompts of a run`, '',
+  '## Tasks', '', '- [ ] **Tests**: `write-doc-language-795.test.js` covers a separate documents repository.',
+].join('\n');
+
+for (const mark of ['(new)', '**(new)**', '(to create)']) {
+  test(`#804 a file marked ${mark} under Expected files, named again by its bare name, starts without a gate`, async (t) => {
+    const { run, asked } = runOf(repos(t), issue795(mark));
+    assert.equal(await run.checkIssueContract(), null);
+    assert.deepEqual(asked.map((a) => a.message), [], 'no gate');
+  });
+}
+
+test('#804 a missing existing design still opens the gate, next to a file marked as new', async (t) => {
+  const { run, asked } = runOf(repos(t), `The design is \`intents/652/mockup.html\` of the documents repository.\n\n${issue795('(new)')}`);
+  await run.checkIssueContract();
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].message, /intents\/652\/mockup\.html/);
+  assert.doesNotMatch(asked[0].message, /write-doc-language-795/);
+});
