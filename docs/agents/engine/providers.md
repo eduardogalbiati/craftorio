@@ -90,10 +90,10 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   The app never switches provider by itself (owner, 2026-10-08). A resumed run continues a session
   only on the account that opened it. Simulation: a `usage_limits` entry `'<provider>@<account name>'`
   limits only that account.
-- **Accounts v2 (#908, #909, #911, #914)**: with the flag `accountsV2` on, a run's turns and the calls outside a run of the
-  Supervisor, Join both and the mockup designer do not follow the item above: the owner's distribution picks the account
+- **Accounts v2 (#908, #909, #911, #913, #914)**: with the flag `accountsV2` on, a run's turns and the calls outside a run (the Oracle,
+  the Product Owner, the refactor ranking, the Supervisor, Join both, the mockup designer) do not follow the item above: the owner's distribution picks the account
   and each call is checked and recorded ([accounts-v2.md](accounts-v2.md)).
-- **Accounts outside a run (#896)**: with Accounts v2 off (the Product Owner and the Oracle: always), a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
+- **Accounts outside a run (#896)**: with Accounts v2 off, a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
   the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
   accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.
   A usage limit marks the account out in the same `accounts-out.json` as the runs and repeats the turn once

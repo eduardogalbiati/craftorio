@@ -15,7 +15,8 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `analysis/`, `attachments/`, `filed/`), not a run; it has no `events.jsonl` or `summary.json`,
   so run listings skip it.
 - `oracle/` (#122, `packages/engine/domains/oracle/oracle.js`): the Oracle's conversation `messages.jsonl` (kept across
-  resets), `state.json` (provider session, context size, compaction due), `memory.md` (saved only
+  resets), `state.json` (provider session, context size, compaction due; `accountId`, the account of the session, only with
+  `accountsV2` on, #913), `memory.md` (saved only
   by the owner), `session.md` (the current session's opening prompt), `handoffs/<stamp>-<reason>.md`,
   `usage.jsonl` (one line per real answer; added to Usage and the monthly budgets as one
   summary-like run per day, `usageRuns`) and `owner.json` (the one app process that answers, a
@@ -66,8 +67,9 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   default folder as `System default` with `dir: null`, all with `type: null`. An import that found nothing is recorded
   too: later accounts are added by the owner. The settings' own list and the CLIs' folders are never changed, and runs
   started with the flag off keep using that list. An error (a damaged `config.json`) is logged and the next opening tries again.
-- An account's readings in `accounts/state.json` (#904, `packages/engine/domains/accounts/readings.js`; only
-  `accounts:resume` writes yet, the `signIn` it found): `windows["five-hour"]` and `windows.weekly`, each with `reading` (`usedPercent`, 0 to 100 or
+- An account's readings in `accounts/state.json` (#904, `packages/engine/domains/accounts/readings.js`;
+  `accounts:resume` writes the `signIn` it found, and a usage limit in a call of the Oracle, the Product Owner or the
+  refactor ranking its `blockedUntil`, #913): `windows["five-hour"]` and `windows.weekly`, each with `reading` (`usedPercent`, 0 to 100 or
   null; `readAt`; `end`, the renewal or null; `noLimit`, true when the provider confirmed there is no such limit) and
   `reference` (`end`, `tokens`, `unreported`: the last window that reached its limit, which the estimate compares
   with). `signIn`: `state` (`signed-in | sign-in-again | unavailable`) and `at`. Only what was read is saved:
@@ -75,8 +77,9 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   reading is outdated from `now` and the ledger. No message text or e-mail is saved.
 - `accounts/ledger.jsonl` (#903, `packages/engine/domains/accounts/ledger.js`): what each call used, one JSON line
   per call. Runs with `accountsV2` on write it, one line per attempt (#909, `guarded-turn.js`), and so do
-  the calls of the Supervisor and the document helpers outside a run (#914, `support-turn.js`; not the Product Owner's and
-  the Oracle's yet), with `runId` null also when they are about a run. A line that could not be written waits in memory for
+  the calls outside a run of the Supervisor and the document helpers (#914, `support-turn.js`) and of the Oracle, the
+  Product Owner and the refactor ranking (#913, `agent-turn.js`; `oracle/usage.jsonl` and `product-owner.usage.jsonl` still
+  feed the monthly budgets), with `runId` null also when they are about a run. A line that could not be written waits in memory for
   the next guarded call. Fields: `id`, `time` (UTC ISO), `accountId` (`simulation:<id>` for a
   simulated call, apart from the real totals), `model`, `tokens` (`input`, `output`, `cache_read`, `cache_write`;
   null when none were reported), `usd`, `source` and `runId` (null outside a run). `source`: `official` (the
@@ -89,7 +92,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   creates the folder.
 - The limits of an API account (#905, `packages/engine/domains/accounts/limits.js`) have no file of their own: `checkLimits`
   reads `limits` of `config.json` (set by `accounts:setLimits`), `balance` of `state.json` and the ledger on every
-  check, and writes nothing. With `accountsV2` on, a run (#909) and a call outside one (#914) check them before each call.
+  check, and writes nothing. With `accountsV2` on, a run (#909) and a call outside one (#913, #914) check them before each call.
 - The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; runs and, since #914, calls outside one use it with `accountsV2` on) has no
   file either: `chooseAccount` and `describeAccount` read `config.json`, `state.json`, the ledger and `prices` of
   `settings.json` each time, and write nothing. A damaged file throws, never a pick or a wait. The states and the
@@ -104,7 +107,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   last account used, one per provider and `simulated` value: `provider`, `simulated`, `accountId` and `place` (its index
   among all the accounts of the provider in the owner's order, paused ones included, when it was picked). Each new pick
   writes it together with the run's entry, under every strategy, and it stays when the run ends. A call outside a run
-  (#914) picks under an id of its own (`support-<uuid>`), released before the call starts: it moves the turn and leaves no
+  (#913, #914) picks under an id of its own (`support-<uuid>`), released before the call starts: it moves the turn and leaves no
   entry. One about a live run that has no account yet records the run's own entry.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git

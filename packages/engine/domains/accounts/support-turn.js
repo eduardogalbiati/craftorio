@@ -8,7 +8,8 @@
 //      - the live run's (`runId`, a run that started with Accounts v2 on): its entry in runs.json, also when the owner
 //        paused it. With none yet the pick is recorded under the run's id, and the run uses it later. At its limit the
 //        call is refused: it never moves to another account.
-//      - the conversation's (`accountId`), while describeAccount says it is available.
+//      - the conversation's (`accountId`), while describeAccount says it is available (`keepPaused`: also when the owner
+//        paused it).
 //      - a new pick, under an id of its own that is released at once: Alternating moves on, no entry stays.
 //   3. Call: guardTurn (guarded-turn.js) checks the account's limits, makes it once and records it with `runId` null.
 // - `call({ account, options })` makes the turn: `options` go to runTurn as they are, and `account` tells a caller that
@@ -17,7 +18,9 @@
 //   gets `account` null and no options, and runTurn follows Settings' accounts (engine/turn-account.js).
 // - Whatever keeps the call from starting is a refusal: { code: CALL_REFUSED, reason, nextAttempt (UTC ISO, null when not
 //   known) }, with a one-line message that has the time in the owner's zone.
-// - A usage limit the provider reports during the call ends it with the provider's message: it is not repeated.
+// - A usage limit the provider reports during the call ends it with the provider's message: it is not repeated here.
+//   The Oracle, the Product Owner and the refactor ranking repeat it on another account: agent-turn.js (#913).
+// accountsWorkspace(type): the workspace whose accounts the calls of a provider type follow now, null when they follow Settings'.
 // handoffNote(messages, nameOf): the summary that opens a new session of a conversation, with no model call.
 
 const crypto = require('crypto');
@@ -48,7 +51,8 @@ const {
  *   blockOnLimit: boolean }} Budget
  * @typedef {{ workspace: () => Workspace | null, liveRun: (runId: string) => any,
  *   budget: (ws: Workspace, provider: string) => Promise<Budget | null> }} Source
- * @typedef {{ type: string, model: string, runId?: string | null, accountId?: string | null, signal?: AbortSignal | null }} Request
+ * @typedef {{ type: string, model: string, runId?: string | null, accountId?: string | null, keepPaused?: boolean,
+ *   signal?: AbortSignal | null }} Request
  *   type: the provider's type; runId: the run the call is about; accountId: the account the conversation is on
  * @typedef {{ provider: string, model: string, signal?: AbortSignal }} Choice
  * @typedef {{ account: Account | null, options: { accountEnv?: Record<string, string>, onSpawn?: () => void } }} Turn
@@ -140,9 +144,9 @@ async function accountOfRun(/** @type {Workspace} */ ws, /** @type {any} */ run,
 }
 
 /** @returns {Promise<Account>} */
-async function accountOfConversation(/** @type {Workspace} */ ws, /** @type {string | null | undefined} */ accountId, /** @type {Choice} */ choice) {
+async function accountOfConversation(/** @type {Workspace} */ ws, /** @type {string | null | undefined} */ accountId, /** @type {boolean} */ keepPaused, /** @type {Choice} */ choice) {
   const own = accountId ? findAccount(ws, accountId) : null;
-  if (own?.provider === choice.provider && describeAccount(ws, { accountId: own.id }).available) return own;
+  if (own?.provider === choice.provider && describeAccount(ws, { accountId: own.id }).reasons.every((r) => keepPaused && r === 'paused')) return own;
   const id = `support-${crypto.randomUUID()}`;
   try { return await pick(ws, id, choice); } finally { await release(ws, id); }
 }
@@ -153,6 +157,12 @@ function refusedByGuard(/** @type {Workspace} */ ws, /** @type {Account} */ acco
   return refusal(ws, error.message, null, error);
 }
 
+/** @returns {Workspace | null} */
+function accountsWorkspace(/** @type {string} */ type) {
+  const ws = source?.workspace();
+  return ws && registry.byType(type)?.cli && readSettings(ws).accountsV2 === true ? ws : null;
+}
+
 /**
  * Makes one model call outside a run → what `call` returned.
  * @template T
@@ -160,11 +170,11 @@ function refusedByGuard(/** @type {Workspace} */ ws, /** @type {Account} */ acco
  * @param {(turn: Turn) => Promise<T>} call
  * @returns {Promise<T>}
  */
-async function supportTurn({ type, model, runId = null, accountId = null, signal = null }, call) {
+async function supportTurn({ type, model, runId = null, accountId = null, keepPaused = false, signal = null }, call) {
   const from = source;
-  const ws = from?.workspace();
+  const ws = accountsWorkspace(type);
   const adapter = registry.byType(type);
-  if (!from || !ws || !adapter?.cli || readSettings(ws).accountsV2 !== true) return call({ account: null, options: {} });
+  if (!from || !ws || !adapter) return call({ account: null, options: {} });
 
   const live = runId ? from.liveRun(runId) : null;
   const run = live?.accountsV2 ? live : null;
@@ -178,7 +188,7 @@ async function supportTurn({ type, model, runId = null, accountId = null, signal
     try {
       budget = await from.budget(ws, adapter.id);
       checkBudget(ws, budget);
-      account = run ? await accountOfRun(ws, run, choice) : await accountOfConversation(ws, accountId, choice);
+      account = run ? await accountOfRun(ws, run, choice) : await accountOfConversation(ws, accountId, keepPaused, choice);
     } catch (e) {
       // a file that cannot be read starts no call either
       throw signal?.aborted || e.code === CALL_REFUSED ? e : refusal(ws, e.message, null, e);
@@ -222,6 +232,7 @@ function handoffNote(messages, nameOf) {
 }
 
 module.exports = {
+  accountsWorkspace,
   followSupport,
   handoffNote,
   supportTurn,

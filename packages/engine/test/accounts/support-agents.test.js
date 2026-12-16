@@ -28,7 +28,7 @@ const providers = require('../../engine/providers');
 const { proposeJoin, stacked } = require('../../fronts/plan/domains/docs-join');
 const { designerTurn, reviewTurn } = require('../../fronts/plan/domains/mockup-designer');
 const { createScreen, readChat } = require('../../fronts/plan/domains/mockups');
-const { allowRealRuns, makeService, roadmapProject } =require('../service/helpers');
+const { allowRealRuns, makeService } = require('../service/helpers');
 
 const MODEL = 'claude-haiku-5-5'; // it has a price, so an API account can take it
 const SKILLS = path.join(__dirname, '..', '..', '..', '..', 'skills');
@@ -631,23 +631,6 @@ test('#914 with Accounts v2 off no caller gets an account of the distribution, a
   assert.equal(s.cli.calls.length, Object.keys(CALLERS).length);
   assert.deepEqual([s.lines(), s.entries()], [[], []]);
 });
-
-const NOT_MOVED = {
-  'the Oracle': (s) => s.api['oracle:ask']({ question: 'What happened today?', mock: false }),
-  'the Product Owner': async (s, t) => {
-    const project = await roadmapProject(s.api, s.ws, t, [1, 2], 'support-914');
-    return s.api['po:ask']({ projectId: project.id, question: 'Analyze the backlog', mock: false, mode: 'plan', attachments: [], issues: [] });
-  },
-};
-for (const [name, ask] of Object.entries(NOT_MOVED)) {
-  test(`#914 ${name} keeps its current path with Accounts v2 on`, TIMEOUT, async (t) => {
-    const s = await setup(t, { oldEnabled: true });
-    const { message } = await ask(s, t);
-    assert.equal(message.error ?? null, null, message.text);
-    assert.equal(s.cli.calls.length > 0 && s.cli.calls.every((o) => o.accountEnv === undefined), true);
-    assert.deepEqual([s.lines(), s.entries()], [[], []]);
-  });
-}
 
 test('#914 simulated calls cost nothing and write nothing to the accounts', TIMEOUT, async (t) => {
   const s = await setup(t, { real: false });

@@ -2,7 +2,7 @@
 // that reads a project's backlog and proposes which issues to run together, which must not run in
 // parallel, in what order, how big each group is and which issues to enrich first.
 //
-// One agent call per question, read-only, in the project folder (it may grep the code to estimate
+// One agent call per question (guarded, #913: accounts/agent-turn.js), read-only, in the project folder (it may grep the code to estimate
 // the files an issue touches). The context is bounded (po-backlog-report.js): the report is capped, with
 // every open issue listed and the bodies that fit (#307: the turn reads the others from files), and only the
 // last exchanges of the conversation are repeated. The answer is structured (ANSWER_SCHEMA); sizes, estimates and size
@@ -1531,7 +1531,7 @@ async function callAgent({ mode = 'plan', question = '', report, textsDir, previ
   // the run modules, not engine/workflow: the engine reaches this module through refactor-priority (#378)
   const { extractJson, validateSchema } = require('../../engine/run/outputs');
   const { render } = require('../../engine/run/templates');
-  const { runTurn, isImagePath } = require('../../engine/providers');
+  const { isImagePath } = require('../../engine/providers');
   const { resolveSkill, skillPrompt } = require('../agents/skills');
   const { providerArgs, normalize, dedupeFlags } = require('../../engine/capabilities');
   const { PROVIDERS } = require('../workflow/workflow-builder');
@@ -1569,7 +1569,7 @@ async function callAgent({ mode = 'plan', question = '', report, textsDir, previ
     others.length ? `## Files the owner attached (read them)\n${others.map((f) => `- ${f}`).join('\n')}` : '',
     `\n---\nAt the end of your response you MUST include a \`\`\`json block with an object that validates against this JSON Schema:\n\`\`\`json\n${JSON.stringify(schema, null, 2)}\n\`\`\``,
   ].filter(Boolean).join('\n\n');
-  const res = await runTurn({
+  const res = await require('../accounts/agent-turn').runAgentTurn({
     provider, model: agent.model, effort: agent.effort && agent.effort !== 'default' ? agent.effort : undefined, prompt, cwd: folder, extraArgs, attachments: images,
     timeoutMs: 15 * 60e3, render, hint: { stepId: turn.stepId, visit: 1, agent: 'product-owner', schema }, onItem, signal,
   });

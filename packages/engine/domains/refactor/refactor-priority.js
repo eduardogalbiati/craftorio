@@ -5,7 +5,8 @@
 // and the roadmap's unfinished items: a proposal on files such an item will change goes later (#150).
 // `mock` (and CRAFTORIO_SIMULATION_ONLY, decided by the service) answers with mockPriority: no model
 // call, no cost. Kept out of packages/engine/domains/po/product-owner.js (at its size ceiling): the turn copies callAgent's
-// shape and records its usage with the Product Owner's (recordUsage, checkBudget).
+// shape and records its usage with the Product Owner's (recordUsage, checkBudget). readOnlyTurn is the guarded call of
+// packages/engine/domains/accounts/agent-turn.js (#913): with Accounts v2 on it picks an account and respects its limits.
 // rankProject assembles what the turn reads from the workspace and saves the ranking: the Refactor
 // tab (refactor:prioritize) and the Refactor proposals workflow (#378) both rank through it.
 
@@ -163,7 +164,7 @@ function runPriorityTurn({ data, folder, agent, skillsDirs, resolveCommand, lang
 async function readOnlyTurn({ data, folder, agent, skillsDirs, resolveCommand, language, onItem = null, signal = null, skills: skillNames, rules, schema, stepId, timeoutMs }) {
   const fs = require('fs');
   const { render } = require('../../engine/run/templates');
-  const { runTurn } = require('../../engine/providers');
+  const { runAgentTurn } = require('../accounts/agent-turn');
   const { resolveSkill, skillPrompt } = require('../agents/skills');
   const { providerArgs, normalize, dedupeFlags } = require('../../engine/capabilities');
   const { PROVIDERS } = require('../workflow/workflow-builder');
@@ -180,7 +181,7 @@ async function readOnlyTurn({ data, folder, agent, skillsDirs, resolveCommand, l
     data,
     `\n---\nAt the end of your response you MUST include a \`\`\`json block with an object that validates against this JSON Schema:\n\`\`\`json\n${JSON.stringify(schema, null, 2)}\n\`\`\``,
   ].join('\n\n');
-  return runTurn({
+  return runAgentTurn({
     provider, model: agent.model, effort: agent.effort && agent.effort !== 'default' ? agent.effort : undefined, prompt, cwd: folder, extraArgs,
     timeoutMs, render, hint: { stepId, visit: 1, agent: 'product-owner', schema },
     onItem: onItem || (() => {}), signal, // #728: the caller's progress and cancel reach the turn

@@ -40,5 +40,14 @@ Which registered account a run's turns and the calls outside a run use with `acc
   opened with the flag on is not resumed with it off, nor the opposite. Nothing eligible: no CLI starts and the error has
   `code` `CALL_REFUSED`, `reason` and `nextAttempt` (UTC ISO or null). A usage limit reported during the call ends it, with
   no retry on another account. The service gives the workspace, the live runs and the budget (`followSupport`,
-  `packages/engine/service/index.js`). Simulated calls, the Product Owner and the Oracle do not go through it. A new
-  assistant wraps its `runTurn` in `supportTurn` and spreads the `options` it gets.
+  `packages/engine/service/index.js`). Simulated calls do not go through it. A new assistant wraps its `runTurn` in
+  `supportTurn` and spreads the `options` it gets.
+- **The Oracle, the Product Owner and the refactor ranking (#913)**: each real turn is `runAgentTurn(opts)`
+  (`packages/engine/domains/accounts/agent-turn.js`), `supportTurn` plus a repeat. A usage limit reported during the call
+  blocks that account (`recordFailure`: until the time stated, else Settings' cooldown) and the call is repeated at once, at
+  most once on each other eligible account; with none left it is refused with the next attempt. A cancel, a timeout or
+  any other error is not repeated and blocks nothing. A real call refused by simulation-only picks no account. Each
+  Product Owner question, ranking, gate analysis and review is a conversation of its own. The Oracle's chat keeps its
+  account (`accountId` in `oracle/state.json`) while its session is resumed, also when the owner pauses it; on another
+  account, or when the flag changed, a new session starts from the skill, the memory and `state.md`. With the flag on the
+  Oracle writes the rotation only after the answer, so a refused question leaves the saved session as it was.
