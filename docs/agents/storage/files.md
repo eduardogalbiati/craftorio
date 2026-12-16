@@ -92,12 +92,15 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `settings.json` each time, and write nothing. A damaged file throws, never a pick or a wait. The states and the
   reason codes are in the module's header.
 - `accounts/runs.json` (#908, `packages/engine/domains/accounts/run-choice.js`): the account of each run in progress that
-  started with `accountsV2` on, `{ runs: [...] }`, one entry per run and provider: `runId`, `provider`, `accountId`, `name`,
+  started with `accountsV2` on, `{ runs: [...], turns: [...] }`, one entry per run and provider: `runId`, `provider`, `accountId`, `name`,
   `reason` (the choice's), `time` (UTC ISO), `pid`, `host` and `simulated`. Never the account's folder. Choosing and
   recording are one operation under a slot of its own (`runs.slot`). The entry goes when the run ends, whatever its
   status; a failure to remove it is logged and changes nothing else in the run. An entry whose process is dead on this
   host does not count and goes with the next write, and a simulated one never counts for a real run. It has no
-  revision; a damaged file fails the turn that needs an account and is left as it is.
+  revision; a damaged file fails the turn that needs an account and is left as it is. `turns` (#911, optional) has the
+  last account used, one per provider and `simulated` value: `provider`, `simulated`, `accountId` and `place` (its index
+  among all the accounts of the provider in the owner's order, paused ones included, when it was picked). Each new pick
+  writes it together with the run's entry, under every strategy, and it stays when the run ends.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),

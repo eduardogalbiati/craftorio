@@ -1,14 +1,17 @@
 // @ts-check
-// The account of each run in progress (#908), in <workspace>/accounts/runs.json: { runs: [entry] }, one entry per run
-// and provider. The run calls it through its step registry (engine/run/step-registry.js runAccounts()) and keeps
-// the account it gets (engine/run/accounts.js).
+// The account of each run in progress (#908), in <workspace>/accounts/runs.json: { runs: [entry], turns: [turn] },
+// one entry per run and provider. The run calls it through its step registry (engine/run/step-registry.js
+// runAccounts()) and keeps the account it gets (engine/run/accounts.js).
 // - pickAccount chooses (choice.js) and records in one operation under a slot, so two processes never lose an entry.
 //   The run's own entry, or else the account its log names (`keep`), comes before a new choice while that account exists.
 // - The slot is `runs`, never the store's `write`: writeState takes that one itself and would wait on this operation.
 // - The entry goes when the run ends (releaseRun). One whose process is dead on this host does not count and goes with
 //   the next write; the process of another host cannot be checked, so its entry counts until its run ends.
 // - A simulated run's entry never counts for a real run.
-// - An entry never has the account's folder or a credential: a field the schema does not list makes the file damaged.
+// - `turns` (#911) has the last account used, one per provider and `simulated` value, for Alternating (alternating.js).
+//   Every new pick records it in the same write, whatever the strategy; a run that goes on with its account and a wait do
+//   not. It stays when the run ends. A file without `turns` is valid.
+// - An entry or a turn never has the account's folder or a credential: a field the schema does not list makes the file damaged.
 //   A damaged file throws with its path and is left as it is, as in store.js.
 
 const fs = require('fs');
@@ -20,7 +23,10 @@ const {
   pidAlive,
 } = require('../../engine/machine-slot');
 const { writeJsonSafe } = require('../workspace-files/atomic-state');
-const { chooseAccount } = require('./choice');
+const {
+  chooseAccount,
+  inOrder,
+} = require('./choice');
 const {
   readConfig,
   UTC_TIME,
@@ -31,6 +37,8 @@ const {
  * @typedef {import('./store').Account} Account
  * @typedef {{ runId: string, provider: string, accountId: string, name: string, reason: string, time: string, pid: number,
  *   host: string, simulated: boolean }} Entry time: when the account was picked (UTC ISO)
+ * @typedef {import('./alternating').Last & { provider: string, simulated: boolean }} Turn
+ * @typedef {{ runs: Entry[], turns?: Turn[] }} Saved
  * @typedef {{ id: string, reason: string }} Keep the account a recovered run was on, and why it was picked
  * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: Keep | null, signal?: AbortSignal }} Request
  * @typedef {{ account: Account, reason: string, wait?: undefined }} Picked
@@ -48,9 +56,17 @@ const ENTRY = {
   host: { type: 'string' },
   simulated: { type: 'boolean' },
 };
+const TURN = {
+  provider: TEXT,
+  simulated: { type: 'boolean' },
+  accountId: TEXT,
+  place: { type: 'integer', minimum: 0 },
+};
+const listOf = (/** @type {object} */ properties) => (
+  { type: 'array', items: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } });
 const SCHEMA = {
   type: 'object',
-  properties: { runs: { type: 'array', items: { type: 'object', properties: ENTRY, required: Object.keys(ENTRY), additionalProperties: false } } },
+  properties: { runs: listOf(ENTRY), turns: listOf(TURN) },
   required: ['runs'],
   additionalProperties: false,
 };
@@ -58,12 +74,12 @@ const SCHEMA = {
 const folder = (/** @type {Workspace} */ ws) => path.join(ws.root, 'accounts');
 const runsFile = (/** @type {Workspace} */ ws) => path.join(folder(ws), 'runs.json');
 
-/** @returns {Entry[]} every entry of the file, none when there is no file */
-function readEntries(/** @type {Workspace} */ ws) {
+/** @returns {Saved} the whole file, with no run when there is none */
+function readSaved(/** @type {Workspace} */ ws) {
   const file = runsFile(ws);
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e.code === 'ENOENT') return [];
+    if (e.code === 'ENOENT') return { runs: [] };
     throw e;
   }
   const damaged = (/** @type {string} */ why) => new Error(`${file} is damaged and was left as it is: ${why}`);
@@ -72,7 +88,7 @@ function readEntries(/** @type {Workspace} */ ws) {
   try { saved = JSON.parse(text); } catch { throw damaged('not valid JSON'); }
   const problems = validateSchema(saved, SCHEMA, '');
   if (problems.length) throw damaged(problems.join('; '));
-  return saved.runs;
+  return saved;
 }
 
 const counts = (/** @type {Entry} */ { pid, host }) => host !== os.hostname() || pidAlive(pid);
@@ -96,7 +112,7 @@ async function locked(ws, signal, change) {
  * @returns {Entry[]}
  */
 function runsInProgress(ws, { simulated }) {
-  return readEntries(ws).filter((e) => (simulated || !e.simulated) && counts(e));
+  return readSaved(ws).runs.filter((e) => (simulated || !e.simulated) && counts(e));
 }
 
 /**
@@ -109,23 +125,32 @@ function findAccount(ws, id) {
   return readConfig(ws).accounts.find((a) => a.id === id) ?? null;
 }
 
+/** The account's index among all the accounts of its provider in the owner's order. */
+function placeOf(/** @type {Workspace} */ ws, /** @type {Account} */ { id, provider }) {
+  const place = inOrder(readConfig(ws)).filter((a) => a.provider === provider).findIndex((a) => a.id === id);
+  return Math.max(place, 0); // another process can remove it right after the pick: config.json has its own lock
+}
+
 /**
- * Inside the slot: records the account the run is already on, when it still exists, else the one `choose` picks.
+ * Inside the slot: records the account the run is already on, when it still exists, else the one `choose` picks after
+ * the last one used, which takes the turn.
  * @template {Picked | import('./choice').Wait | null} R
  * @param {Workspace} ws
  * @param {Request} request
- * @param {() => R} choose
+ * @param {(last: Turn | undefined) => R} choose
  * @returns {Picked | R}
  */
 function record(ws, { runId, provider, simulated, keep }, choose) {
-  const entries = readEntries(ws);
-  const own = entries.find((e) => e.runId === runId && e.provider === provider);
+  const { runs, turns = [] } = readSaved(ws);
+  const own = runs.find((e) => e.runId === runId && e.provider === provider);
   /** @returns {Picked | null} */
   const still = (/** @type {Keep | null | undefined} */ on) => {
     const account = on ? findAccount(ws, on.id) : null;
     return on && account ? { account, reason: on.reason } : null;
   };
-  const pick = still(own && { id: own.accountId, reason: own.reason }) ?? still(keep) ?? choose();
+  const last = turns.find((turn) => turn.provider === provider && turn.simulated === simulated);
+  const kept = still(own && { id: own.accountId, reason: own.reason }) ?? still(keep);
+  const pick = kept ?? choose(last);
   if (!pick || pick.wait) return pick;
   const { account, reason } = /** @type {Picked} */ (pick);
   /** @type {Entry} */
@@ -141,8 +166,11 @@ function record(ws, { runId, provider, simulated, keep }, choose) {
     simulated,
   };
   // the run's other entries may still name the process it was recovered from
-  const others = entries.filter((e) => e !== own && (e.runId === runId || counts(e)));
-  writeJsonSafe(runsFile(ws), { runs: [...others, entry] });
+  const others = runs.filter((e) => e !== own && (e.runId === runId || counts(e)));
+  /** @type {Saved} */
+  const next = { runs: [...others, entry], turns };
+  if (!kept) next.turns = [...turns.filter((turn) => turn !== last), { provider, simulated, accountId: account.id, place: placeOf(ws, account) }];
+  writeJsonSafe(runsFile(ws), next);
   return pick;
 }
 
@@ -155,7 +183,7 @@ function record(ws, { runId, provider, simulated, keep }, choose) {
  */
 function pickAccount(ws, { model, ...request }) {
   const { runId, provider, signal } = request;
-  return locked(ws, signal, () => record(ws, request, () => chooseAccount(ws, { provider, model, runId })));
+  return locked(ws, signal, () => record(ws, request, (last) => chooseAccount(ws, { provider, model, runId, last })));
 }
 
 /**
@@ -169,16 +197,17 @@ async function renewRun(ws, request) {
 }
 
 /**
- * Removes the entries of a run that ended.
+ * Removes the entries of a run that ended. The last turns stay.
  * @param {Workspace} ws
  * @param {string} runId
  * @returns {Promise<void>}
  */
 async function releaseRun(ws, runId) {
   // a run that picked no account creates no folder
-  if (!readEntries(ws).some((e) => e.runId === runId)) return;
+  if (!readSaved(ws).runs.some((e) => e.runId === runId)) return;
   await locked(ws, undefined, () => {
-    writeJsonSafe(runsFile(ws), { runs: readEntries(ws).filter((e) => e.runId !== runId && counts(e)) });
+    const saved = readSaved(ws);
+    writeJsonSafe(runsFile(ws), { ...saved, runs: saved.runs.filter((e) => e.runId !== runId && counts(e)) });
   });
 }
 

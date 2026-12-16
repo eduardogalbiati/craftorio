@@ -101,6 +101,13 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   account. `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so
   a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
   the app has no account.
+- **Alternating (#911)**: with that strategy saved and the flag `accountsAlternating` on, each new run takes the next
+  eligible account of the provider after the last one used (`packages/engine/domains/accounts/alternating.js`): with A, B
+  paused and C, runs go to A, C, A, C. The turn only orders the accounts inside each pass of the choice: one above its
+  threshold, or an API account under `api-reserve`, still waits for the others. The reason is `next-in-turn`. Only a new
+  pick moves the turn, also one made under Priority; later agents of a run, a recovered run and a wait do not, and
+  simulated runs have a turn of their own. A child run takes its own turn. With the flag off the choice is Priority's and
+  the saved strategy stays.
 - **Accounts outside a run (#896)**: a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
   the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
   accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.
