@@ -20,7 +20,9 @@
 // undated id and reads its dated folder (resolveItem), readDoc answering with the dated id;
 // - applyDraft(dir, { item, doc, source, translation }) → { commit, problems }: the writer's whole
 //   draft, written only when it passes the machine lint (DocModel.lintDoc), else the skeleton stays; #580
-//   `translation` null: the source alone;
+//   `translation` null: the source alone; #897 with `images` (the run's, [{ name, path }]) and `run` (its id), they are
+//   in the same commit, linked in both languages (docs-images.js), `missing` the names of those that could not be read;
+// - #894 restoreDoc(dir, { item, doc, source, translation }): the files back to these texts, no commit;
 // - applyRequest(dir, { item, doc, messageId, request?, source: { lines, text }, translation: { lines, text } })
 //   → { commit, problems }: the lines swapped in <doc>.md and <doc>.pt-BR.md, ONE commit whose message
 //   has the request (subject) and the `Doc-Request: <messageId>` trailer; problems: the lint after it;
@@ -62,6 +64,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('@craftorio/engine/engine/engine-git');
 const DocModel = require('@craftorio/shared/doc-model');
+const { linkImages, saveImages } = require('./docs-images');
 const { DOCS_FOLDER, workItemFolder } = require('@craftorio/engine/engine/work-item');
 const { parseRepoUrl } = require('@craftorio/shared/platforms');
 const { compareSemver, releaseSemver } = require('@craftorio/engine/domains/releases');
@@ -338,7 +341,9 @@ function lint(doc, source, translation) {
 }
 
 // #580 `translation` null (a writer's answer without one): the source alone is linted and written
-function applyDraft(dir, { item, doc, source, translation, folder }) {
+// #897 `images`: the run's attached images ([{ name, path }]), saved in the item's images/ folder in the draft's commit
+// and linked where the draft cites them, once it passed the lint
+function applyDraft(dir, { item, doc, source, translation, folder, images = [], run }) {
   const f = files(dir, item, doc, DOCS, folder);
   const en = String(source ?? '');
   const pt = translation == null || translation === '' ? null : String(translation);
@@ -346,11 +351,24 @@ function applyDraft(dir, { item, doc, source, translation, folder }) {
   if (pt === null && readText(f.full(f.translation)) !== null) return { commit: null, problems: [`The draft has no translation, but ${f.translation} is kept beside it: answer translation_text too.`] };
   const problems = lint(doc, en, pt);
   if (problems.length) return { commit: null, problems };
-  const written = pt === null ? [f.source] : [f.source, f.translation];
-  fs.writeFileSync(f.full(f.source), en);
-  if (pt !== null) fs.writeFileSync(f.full(f.translation), pt);
-  if (!git(dir, ['status', '--porcelain', '--', ...written])) return { commit: null, problems };
-  return { commit: commit(dir, written, `docs(${f.item}): draft the ${doc}`), problems };
+  const saved = saveImages(path.join(workDir(dir, folder), f.item, 'images'), images, String(run || 'draft'));
+  const shots = saved.files.map((name) => `${docsFolder(folder)}/${f.item}/images/${name}`);
+  const written = [f.source, ...(pt === null ? [] : [f.translation]), ...shots];
+  const missing = saved.missing.length ? { missing: saved.missing } : {};
+  fs.writeFileSync(f.full(f.source), linkImages(en, saved.links));
+  if (pt !== null) fs.writeFileSync(f.full(f.translation), linkImages(pt, saved.links));
+  // -f: a project that ignores images still gets the ones its document links to
+  if (shots.length) git(dir, ['add', '-f', '--', ...shots]);
+  if (!git(dir, ['status', '--porcelain', '--', ...written])) return { commit: null, problems, ...missing };
+  return { commit: commit(dir, written, `docs(${f.item}): draft the ${doc}`), problems, ...missing };
+}
+
+// #894 a document's files back to these texts after a write that failed halfway (no commit)
+function restoreDoc(dir, { item, doc, source, translation, folder }) {
+  const f = files(dir, item, doc, DOCS, folder);
+  fs.writeFileSync(f.full(f.source), source);
+  if (translation !== null) fs.writeFileSync(f.full(f.translation), translation);
+  gitOrNull(dir, ['add', '--', f.source, ...(translation === null ? [] : [f.translation])]);
 }
 
 const checkLines = (l, what) => {
@@ -670,6 +688,7 @@ module.exports = {
   readAt,
   readDoc,
   recordIncident,
+  restoreDoc,
   undoChange,
   unreviewed,
   withDelivery,

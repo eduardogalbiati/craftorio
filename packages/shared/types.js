@@ -149,6 +149,7 @@
  * @typedef {EventEnvelope & { type: 'oracle.gate_analysis', runId: string, approvalId: string, text: string, baseProof: { verdict: 'inconclusive on base' | 'green on base' | 'red on base', command?: string | null, output: string } | null, model: string, costUsd: number | null, durationMs: number, sessionId?: string, simulated?: boolean, tokens?: object }} OracleGateAnalysisEvent
  * @typedef {{ state: 'thinking' | 'ready' | 'none' | 'failed', option?: string, reason: string, evidence: { kind: string, label: string, ref?: string }[], level: number | null, confidence: 'high' | 'medium' | 'low', at: string, reason_key?: string, reason_params?: object, dropped?: { option: string, why: string } }} OracleAdvice
  * @typedef {EventEnvelope & { type: 'oracle.advice', approval_id?: string, key?: 'banner' | 'wait', step_id?: string, reason_key?: string, oracleAdvice: OracleAdvice | null, cleared?: true, model?: string, costUsd?: number | null, durationMs?: number, sessionId?: string, simulated?: boolean }} OracleAdviceEvent
+ * @typedef {EventEnvelope & { type: 'document.review', step_id: string, status: 'applied' | 'partly_applied' | 'not_applied' | 'no_change', applied: string[], omitted: { section: string, reason: string, problems?: string[], message?: string }[], commit?: string }} DocumentReviewEvent issue 894: what a write-doc run's automatic review changed in the document, and what it left out
  * @typedef {EventEnvelope & { type: 'file.saved', step_id: string, path: string, agent?: string }} FileSavedEvent
  * @typedef {EventEnvelope & { type: 'decision.logged', agent: string, step_id: string, count: number, path: string }} DecisionLoggedEvent
  * @typedef {EventEnvelope & { type: 'screenshots.waiting', step_id: string, holder_pid: number | null, holder: string | null }} ScreenshotsWaitingEvent
@@ -183,7 +184,7 @@
  *   | ActionExecutedEvent | ReleaseShippedEvent | WorktreeMergedEvent | WorktreeHistoryCleanedEvent | WorktreeReadyEvent | WorktreeRebasedEvent | DepsReadyEvent
  *   | WorktreeRemovedEvent | WorktreeKeptEvent | WorktreeProcessesStoppedEvent | LimitExceededEvent
  *   | LimitsExpandedEvent | BudgetExceededEvent | ApprovalRequestedEvent | ApprovalResolvedEvent | OracleAdviceEvent | OracleGateAnalysisEvent
- *   | FileSavedEvent | DecisionLoggedEvent | ScreenshotsWaitingEvent | MemoryHoldEvent | ChildStartedEvent
+ *   | DocumentReviewEvent | FileSavedEvent | DecisionLoggedEvent | ScreenshotsWaitingEvent | MemoryHoldEvent | ChildStartedEvent
  *   | ChildFinishedEvent | SessionOpenedEvent | SessionStatusEvent | SessionClosedEvent | SessionUpdatedEvent
  *   | MessageSentEvent | SessionStreamEvent | MessageReceivedEvent | AttemptStoppedEvent | ProcessKilledEvent
  *   | TestsRefusedEvent | TestsAutocommittedEvent | AgentFallbackEvent | AgentAccountSwitchEvent
@@ -419,6 +420,7 @@
     'budget.exceeded',
     'decision.logged',
     'deps.ready',
+    'document.review',
     'file.saved',
     'handoff.saved',
     'limit.exceeded',

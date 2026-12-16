@@ -74,6 +74,10 @@
 //   ([] when none; the preview's per-step count); stepPlan({ files, proof }, step) → { files, proof }:
 //   the files the step names (all of them when it names none) and the Proof's parts about them or its requirements
 //   (else the whole Proof) as one sentence ('' without a Proof).
+// - bodyRows(markdown): [{ text, line, fenced }] the body's lines, front matter left out; alignRows(a, b): [[i, j]] the
+//   equal lines of two lists, in order.
+// - #829 automaticReviewSignature(markdown): what the automatic review may not change, as one string; #894
+//   protectedRows(markdown): the body's rows with the `kind` that protects each (doc-automatic-review.js reads them).
 // Browser: window.DocModel; Node: module.exports.
 (function (root) {
   'use strict';
@@ -729,15 +733,29 @@
   // automatic review. Compare these parts independently in the source and its translation.
   function automaticReviewSignature(markdown) {
     const all = lines(markdown);
-    const body = bodyRows(markdown);
-    const protectedRows = [];
+    return JSON.stringify([
+      all.slice(0, frontMatterEnd(all)).map((row) => row.text),
+      protectedRows(markdown).filter((row) => row.kind).map((row) => [row.kind, row.text]),
+    ]);
+  }
+
+  // #894 the body's rows with what protects each from the automatic review (the one list of protected parts):
+  // `kind` 'fence' | 'heading' | 'label' (a **R1.** / **D1.** line) | 'risk' | 'decision' (the rows of a decision), null
+  // for an ordinary row
+  function protectedRows(markdown) {
     let inRisks = false;
-    for (const [i, row] of body.entries()) {
-      if (!row.fenced && /^#{1,2} /.test(row.text)) inRisks = /^## (Risks|Riscos)\s*$/i.test(row.text);
-      if (inRisks || row.fenced || HEADING.test(row.text) || LABEL.test(row.text)) protectedRows.push(row.text);
-      if (isDecisionRow(row)) protectedRows.push(...decisionTexts(body, i));
-    }
-    return JSON.stringify([all.slice(0, frontMatterEnd(all)).map((row) => row.text), protectedRows]);
+    let inDecision = false;
+    return bodyRows(markdown).map((row) => {
+      if (row.fenced) return { ...row, kind: 'fence' };
+      const heading = HEADING.test(row.text);
+      const label = LABEL.test(row.text);
+      if (/^#{1,2} /.test(row.text)) inRisks = /^## (Risks|Riscos)\s*$/i.test(row.text);
+      if (heading || label) inDecision = isDecisionRow(row);
+      if (heading) return { ...row, kind: 'heading' };
+      if (label) return { ...row, kind: 'label' };
+      if (inRisks) return { ...row, kind: 'risk' };
+      return { ...row, kind: inDecision ? 'decision' : null };
+    });
   }
 
   // #319 an item card's one-line summary: the first paragraph under the document's first H2, '' without one
@@ -792,8 +810,10 @@
     VERDICT_KEYS,
     addTableRow,
     alignedLines,
+    alignRows,
     automaticReviewSignature,
     blocks,
+    bodyRows,
     datedItem,
     decisionCount,
     decisionEnd,
@@ -818,6 +838,7 @@
     planProof,
     planStatus,
     progressRows,
+    protectedRows,
     replaceLines,
     requestSubject,
     rowDone,

@@ -60,7 +60,7 @@ function setup(t) {
   });
   const item = () => call('docs:list', { projectId: 'app' }).find((i) => i.item === ITEM);
   const read = () => call('docs:read', { projectId: 'app', item: ITEM, doc: 'intent', runId: run.runId });
-  return { repo, run, runs, call, draft, item, read };
+  return { repo, run, runs, active: ctx.active, call, draft, item, read };
 }
 
 test('#800 a draft that misses a section: the log names it, docs:list and docs:read say the draft was not written and why', (t) => {
@@ -99,6 +99,41 @@ test('#800 Write the draft again (docs:apply-draft with the run) writes a draft 
   assert.equal(read().draftRefused, undefined);
   assert.equal(item().draftRefused, undefined);
   assert.equal(read().source.markdown, GOOD);
+});
+
+// #897 the run's attached image, stored in its folder, and a draft that cites it
+function attach({ runs, run }) {
+  const file = path.join(runs, run.runId, 'attachments', 'item', 'List.png');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'the image');
+  run.attachments = { item: [{ name: 'List.png', path: file }] };
+  return (text) => text.replace('Large files export.', 'Large files export. [List.png]');
+}
+const IMAGE = `docs/work/${ITEM}/images/List.png`;
+const againOf = (source, run) => ({ projectId: 'app', item: ITEM, doc: 'intent', source, translation: null, runId: run.runId });
+
+test('#897 a refused draft saves no image; Write the draft again saves it, linked, in the draft\'s commit', (t) => {
+  const s = setup(t);
+  const citing = attach(s);
+  s.draft(citing(MISSING));
+  assert.equal(fs.existsSync(path.join(s.repo.dir, path.dirname(IMAGE))), false);
+  assert.equal(s.call('docs:apply-draft', againOf(citing(MISSING), s.run)).commit, null);
+  assert.equal(fs.existsSync(path.join(s.repo.dir, path.dirname(IMAGE))), false);
+
+  assert.ok(s.call('docs:apply-draft', againOf(citing(GOOD), s.run)).commit);
+  assert.match(s.read().source.markdown, /\[List\.png\]\(images\/List\.png\)/);
+  assert.deepEqual(s.repo.git('show', '--name-only', '--format=', 'HEAD').split('\n'), [IMAGE, `docs/work/${ITEM}/intent.md`]);
+});
+
+test('#897 Write the draft again in a run no longer in memory finds the images its first event recorded', (t) => {
+  const s = setup(t);
+  const citing = attach(s);
+  s.draft(citing(MISSING));
+  const started = { seq: 1, type: 'workflow.started', run_id: s.run.runId, attachments: s.run.attachments };
+  fs.writeFileSync(path.join(s.runs, s.run.runId, 'events.jsonl'), `${JSON.stringify(started)}\n`);
+  s.active.clear();
+  assert.ok(s.call('docs:apply-draft', againOf(citing(GOOD), s.run)).commit);
+  assert.equal(s.repo.git('show', `HEAD:${IMAGE}`), 'the image');
 });
 
 test('#800 a draft that passes the lint is written and committed at the end of draft, with no refusal', (t) => {

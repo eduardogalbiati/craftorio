@@ -25,6 +25,11 @@ project, and the accepted plan's issues are still filed in the project's reposit
 are empty and `docs/work`, as before.
 The document is written in the language the project declares (`.craftorio/project.yaml` `language:`), and every prompt of the run (the writer's, the reviewer's, the `[Language]` line and the JSON instruction) says that same language (#795), even when the documents live in another repository.
 
+Attached images (#897): the images you attach when you start the run are kept in the item's `images/`
+folder, in the same commit as the first draft, and each one the document names is a link to its file, in both
+languages. An image with the name of an earlier, different one is saved as `<run>-<name>`, so older documents
+keep theirs. Images attached to a change request stay in the run.
+
 Publishing (#652, #290): with **Commit and push automatically** on (Project Settings › Documents), every
 act of the Documents screen is one commit pushed at once, and a run's record pushes the documents
 repository (`push_docs`); never a force push. It is **on by default** for documents in a separate
@@ -57,7 +62,7 @@ what to do (create it on the platform, add it to the workspace, pick it in Setti
 | compete | up to 5 writers **in parallel** (`writers` 2-5 only) | **Arena mode** ("Several writers", #648): each writer drafts the document on its own; at least one must answer |
 | draft | writer | Writes the first draft and its translation (`document.md` in the run folder); in Arena mode it merges the best of the drafts into one |
 | automatic_review | reviewer | Checks the draft for corrections supported by the available evidence. Uncertain suggestions are omitted. |
-| automatic_apply | writer | Applies verified changes before the document opens, preserving decisions and their answers. This step is skipped when there are no suggestions. |
+| automatic_apply | writer | Applies verified changes before the document opens, fix by fix (#894): the safe ones are written in one commit, and a fix on protected text (a requirement, a decision and its answer, a risk, a code block) or without a match in the translation is left out of both languages. An answer that adds, removes or moves protected text, or changes a heading or the front matter, is refused whole. The run's events record what was applied, what was not and why (`document.review`). This step is skipped when there are no suggestions. |
 | edit | you + the writer | Ask for changes to a selection or section without restarting review. Answer required questions, then sign off. **I don't know** is a valid answer. |
 
 ## From the Plan to the Roadmap
