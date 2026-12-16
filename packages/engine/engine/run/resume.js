@@ -11,7 +11,8 @@
 // at its last finished turn. `recoveryStateFromEvents` adds what that needs to the resume state (each
 // step's last output, each session's last snapshot, the turn the crash cut); `seedRecovery`
 // (constructor) puts it back in the engine, the gate clock included (`gateClockFromEvents`, #10), and the wait clock
-// (`waitClockFromEvents`, `seedWaitClock`, #644: the pull request, a `wait:`'s polls, the engine off),
+// (`waitClockFromEvents`, `seedWaitClock`, #644: the pull request, a `wait:`'s polls, the engine off;
+// #912: the waits for an account), the wait for an account it was in and the accounts out (`accountsFromEvents`, #912),
 // `startRecovered` (start) records the recovery and the lost turn, after reopening the gate the run waited at
 // as it was (#451, gates.js restoreGate). The service's start-up picks the runs (packages/engine/service/areas/recover.js). The worktree
 // reuse is in packages/engine/engine/run/checkout.js (setupWorktree); the dialog and its channels in packages/engine/domains/supervisor/supervisor.js.
@@ -25,6 +26,7 @@ const { checkAttachments, emptyUsage, seedClaudeTotal } = require('../providers'
 const { attemptSummary, noteToolCall } = require('./turns');
 const { unknownUsd } = require('@craftorio/shared/session-cost');
 const { slotAsksFromEvents } = require('../suite-slot');
+const { outUntil } = require('../turn-account');
 const { GATE } = require('./field-rules');
 const { prMonitorSeed } = require('./transitions');
 const { tryGit } = require('../git-exec');
@@ -202,12 +204,14 @@ function gateClockFromEvents(events) {
 // written before #644 too): between two events the run waited when a gate was open, when it was in a pr_monitor step
 // (`monitors`, the workflow's ids) with no agent turn running (a message_sent its message_received has not answered), when
 // a `wait:` step (`waitSteps`) slept between its polls (a step.waiting, until its interval ends or the next event), and
-// before a run.recovered (the engine off). Overlaps count once. → { total (ms, up to the log's last event), since (the
+// before a run.recovered (the engine off), or while an agent waited for an account with Accounts v2 on (#912, noteAccountWait)
+// with no agent turn running. Overlaps count once. → { total (ms, up to the log's last event), since (the
 // last event, ms: the engine is off from then on, until the recovery's own clock stops it), null for an empty log }
 /** @param {any[]} events @param {{ monitors?: string[], waitSteps?: string[] }} [steps] @returns {{ total: number, since: number | null }} */
 function waitClockFromEvents(events, { monitors = [], waitSteps = [] } = {}) {
   const gates = { gates: new Map(), cursor: null };
   const turns = new Map(); // `${session}\n${turn}` -> the open turn (noteTurnEvent)
+  const accountWaits = new Map(); // #912: agent -> its open wait (noteAccountWait)
   let monitor = null;
   let sleepUntil = null;
   let total = 0;
@@ -216,12 +220,13 @@ function waitClockFromEvents(events, { monitors = [], waitSteps = [] } = {}) {
   for (const ev of events || []) {
     const at = Date.parse(ev.ts);
     if (!Number.isFinite(at)) continue;
-    if (prev != null && at > prev) total += idleBetween(prev, at, { gated: gates.gates.size > 0, off: ev.type === 'run.recovered', monitor: !!monitor && !turns.size, sleepUntil });
+    if (prev != null && at > prev) total += idleBetween(prev, at, { gated: gates.gates.size > 0, off: ev.type === 'run.recovered', monitor: !!monitor && !turns.size, sleepUntil: Math.max(sleepUntil ?? 0, turns.size ? 0 : lastWaitEnd(accountWaits)) });
     if (GATE_CLOCK_EVENTS.includes(ev.type)) RUN_STATE_REDUCERS[ev.type](gates, ev);
     monitor = monitorAfter(monitor, ev, monitors);
     // the agent turns running: noteTurnEvent's rule, and a recovery (the crash cut them) or the run's end closes them all
     if (ev.type === 'run.recovered' || ev.type === 'workflow.finished') turns.clear();
     else noteTurnEvent(turns, ev);
+    noteAccountWait(accountWaits, ev);
     sleepUntil = ev.type === 'step.waiting' && waitSteps.includes(ev.step_id) ? at + (+ev.interval_ms || 0) : null;
     prev = prev == null ? at : Math.max(prev, at);
   }
@@ -231,7 +236,66 @@ function waitClockFromEvents(events, { monitors = [], waitSteps = [] } = {}) {
 // #644: the part of [from, to] the run waited (waitClockFromEvents)
 function idleBetween(from, to, { gated, off, monitor, sleepUntil }) {
   if (gated || off || monitor) return to - from;
-  return sleepUntil == null ? 0 : Math.max(0, Math.min(to, sleepUntil) - from);
+  return Math.max(0, Math.min(to, sleepUntil) - from);
+}
+
+// #912: the waits for an account still open after one event (agent -> { provider, reason, stepId, until } ms), of a run
+// with Accounts v2 on (the only one that records `next_attempt`): a wait ends with the agent's next session, its step or
+// the run. A recovery keeps it, as the recovered run goes on with it
+function noteAccountWait(waits, ev) {
+  if (ev.type === 'run.waiting_credits' && ev.next_attempt) {
+    waits.set(ev.agent, { provider: ev.provider, reason: ev.reason, stepId: ev.step_id, until: Date.parse(ev.next_attempt) });
+  } else if (ev.type === 'session.opened') waits.delete(ev.session?.agent);
+  else if (ev.type === 'step.finished') { for (const [agent, w] of waits) if (w.stepId === ev.step_id) waits.delete(agent); }
+  else if (ev.type === 'workflow.finished') waits.clear();
+}
+
+const lastWaitEnd = (waits) => Math.max(0, ...[...waits.values()].map((w) => w.until));
+
+// #912: what a run with Accounts v2 on knew of its accounts, from its log (a simulation's limits are nowhere else):
+// - waits: the waits for an account still open, by agent (noteAccountWait)
+// - out: account id -> until when (ms) its provider's limit lasts. The log's `usage_limit` line tells such a limit from one
+//   of the account's own, which is read again at each choice. A wait says only the earliest return of every account: the
+//   limited one may be tried that early
+// - left: the accounts the run left and opened no session on since: it must not go back to one without a new choice
+// typeOf: the type of a provider of the workflow, to read the reset time in its message
+function accountsFromEvents(events, { cooldownMs, typeOf }) {
+  const waits = new Map();
+  const out = new Map();
+  const left = new Set();
+  const on = new Map(); // agent -> the account of its last session
+  const limited = new Map(); // agent -> the account its provider stopped, until its next session or its fallback
+  const leave = (id) => { if (id) left.add(id); };
+  const steps = {
+    'session.opened': ({ session }) => {
+      on.set(session.agent, session.account_id);
+      left.delete(session.account_id);
+      limited.delete(session.agent);
+    },
+    log: (ev, at) => {
+      if (ev.kind !== 'usage_limit' || !on.get(ev.agent)) return;
+      limited.set(ev.agent, on.get(ev.agent));
+      out.set(on.get(ev.agent), at + cooldownMs);
+    },
+    'agent.account_switch': (ev) => {
+      leave(ev.from_id);
+      if (ev.until && limited.get(ev.agent) === ev.from_id) out.set(ev.from_id, Date.parse(ev.until));
+    },
+    'agent.fallback': (ev, at) => {
+      leave(on.get(ev.agent));
+      if (limited.has(ev.agent)) out.set(limited.get(ev.agent), outUntil(typeOf(ev.from.split(':')[0]), ev.reason, cooldownMs, at));
+      limited.delete(ev.agent); // the next fallback or wait is about the provider it moved to
+    },
+    'run.waiting_credits': (ev) => {
+      leave(on.get(ev.agent));
+      if (limited.has(ev.agent) && ['usage-limit', 'out-of-credits'].includes(ev.reason)) out.set(limited.get(ev.agent), Date.parse(ev.next_attempt));
+    },
+  };
+  for (const ev of events || []) {
+    steps[ev.type]?.(ev, Date.parse(ev.ts));
+    noteAccountWait(waits, ev);
+  }
+  return { left, out, waits };
 }
 
 // #644: the pr_monitor step the run is in after one event (its step.started), null once another step starts or it ends
@@ -516,7 +580,7 @@ const methods = {
     if (state.vars.release_wait) this.ctx.release = structuredClone(state.vars.release_wait);
     this.restoreLightPath();
     for (const [agent, note] of Object.entries(state.handoffs)) this.handoffNotes.set(agent, note);
-    this.seedAccounts(Object.values(state.snapshots)); // #908
+    this.seedAccounts(Object.values(state.snapshots), accountsFromEvents(events, { cooldownMs: this.accountCooldownMs, typeOf: (name) => this.wf.providers?.[name]?.type })); // #908, #912
     for (const snap of Object.values(state.snapshots)) {
       const s = sessionFromSnapshot(snap, this.runDir, state.instructionFiles.get(snap.id));
       // #312: the folder of the account that opened it; an account gone since keeps the conversation
@@ -719,6 +783,7 @@ const methods = {
 };
 
 module.exports = {
+  accountsFromEvents,
   cutConversation,
   folderWork,
   gateClockFromEvents,

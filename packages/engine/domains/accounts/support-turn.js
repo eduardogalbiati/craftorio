@@ -129,7 +129,7 @@ async function pick(/** @type {Workspace} */ ws, /** @type {string} */ runId, /*
   throw refusal(ws, why, picked.wait.nextAttempt);
 }
 
-/** @returns {Promise<Account>} the live run's account, which only a removal changes */
+/** @returns {Promise<Account>} the live run's account, which a call about it never changes */
 async function accountOfRun(/** @type {Workspace} */ ws, /** @type {any} */ run, /** @type {Choice} */ choice) {
   const entry = runsInProgress(ws, { simulated: false }).find((e) => e.runId === run.runId && e.provider === choice.provider);
   const account = (entry && findAccount(ws, entry.accountId))

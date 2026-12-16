@@ -218,6 +218,13 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   run chat shows it (`run-waiting-credits`) and a `fallback` notice is sent. The owner can add or
   enable an account for the next run, or Stop (the run ends `cancelled`). It is not a gate: nothing
   is answered, and a human gate still waits for its answer as before.
+  **With Accounts v2 on (#912)** the run waits only after every eligible account of the provider and the fallbacks, also
+  when out of credits. The event also has `reason` (after a stopped call `usage-limit`, `out-of-credits` or
+  `account-limit`, the API account's own limits; `none-eligible` or `no-accounts` when a session could not open) and
+  `next_attempt` (the same instant as `until`): the earliest known return, else now plus `accountCooldownMinutes`, the
+  owner's interval. Then the run chooses again among the accounts as they are by then, and each new wait is an event of
+  its own. The wait is no work for `max_total_duration` (`asWait`). The general budget, the ledger and a damaged accounts
+  file still fail the step.
 - **Parked roadmap items** (#395, Move on): a roadmap item whose run waits at a human gate (live, or
   interrupted there by a closed app) can be parked: `roadmap:item` `action: 'park'`, a stage's
   `roadmap:park-stage` (its gate items parked, its planned items skipped; refused while one of its

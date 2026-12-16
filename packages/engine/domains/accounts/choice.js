@@ -28,6 +28,8 @@
 //   unknown-price        an API account and a model with no known price
 //   policy               an API account the policy leaves out, or keeps for after the subscriptions
 //   quota                also a subscription above its threshold left for the reserve: available, but passed over
+// - `out` (#912): the accounts a run knows are out, by id, and until when. Each counts as a block of its provider until
+//   then, also for `nextAttempt`: a simulated run's limit is not in state.json.
 // - Alternating starts at the account after `last`, the last one used (alternating.js, #911), which run-choice.js reads and
 //   gives; the passes stay the same. With its flag off it chooses as Priority (`strategyInForce`).
 // - Smart chooses as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
@@ -85,8 +87,10 @@ const PASSES = {
 };
 
 /** @returns {Evaluation} */
-function evaluate(/** @type {Workspace} */ ws, /** @type {Config} */ config, /** @type {Account} */ account, /** @type {number} */ now) {
-  const { windows, blockedUntil, signIn } = readAccount(ws, { accountId: account.id, now });
+function evaluate(/** @type {Workspace} */ ws, /** @type {Config} */ config, /** @type {Account} */ account, /** @type {number} */ now, /** @type {number} */ out = 0) {
+  const { windows, blockedUntil: saved, signIn } = readAccount(ws, { accountId: account.id, now });
+  // the later of the block in state.json and the one only the run knows (#912)
+  const blockedUntil = out > Math.max(now, Date.parse(saved ?? '') || 0) ? new Date(out).toISOString() : saved;
   const threshold = config.limits[account.id]?.threshold ?? config.threshold;
   const limited = Object.values(windows).filter((w) => !w.noLimit);
   const at = (/** @type {number} */ percent) => limited.filter((w) => w.usedPercent !== null && w.usedPercent >= percent);
@@ -190,13 +194,13 @@ function nextAttemptOf(ws, { accountId, reasons, now = Date.now() }) {
 
 /**
  * The first account of the provider that can take the work, or why none can and when to try again. `last`: the last
- * account used, which only Alternating looks at.
+ * account used, which only Alternating looks at. `out`: the accounts the run knows are out -> until when (epoch ms).
  * @param {Workspace} ws
  * @param {{ provider: string, model: string, runId?: string | null, now?: number,
- *   last?: import('./alternating').Last | null }} request
+ *   last?: import('./alternating').Last | null, out?: Map<string, number> }} request
  * @returns {Pick | Wait}
  */
-function chooseAccount(ws, { provider, model, now = Date.now(), last = null }) {
+function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out = new Map() }) {
   const config = readConfig(ws);
   const alternating = config.strategyInForce === 'alternating';
   const accounts = inOrder(config).filter((a) => a.provider === provider);
@@ -205,7 +209,7 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null }) {
   const priced = hasPrice(ws, model);
   /** @type {Candidate[]} */
   const candidates = (alternating ? inTurn(accounts, last) : accounts).map((account) => {
-    const evaluation = evaluate(ws, config, account, now);
+    const evaluation = evaluate(ws, config, account, now, out.get(account.id));
     /** @type {SkipReason[]} */
     const reasons = [...evaluation.reasons];
     if (modelProvider !== provider) reasons.push('model-not-supported');

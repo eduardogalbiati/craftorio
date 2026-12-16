@@ -92,7 +92,8 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   limits only that account.
 - **Accounts v2 (#908, #909, #911, #914)**: with the flag `accountsV2` on, a run's turns and the calls outside a run of the
   Supervisor, Join both and the mockup designer do not follow the item above: the owner's distribution picks the account
-  and each call is checked and recorded ([accounts-v2.md](accounts-v2.md)).
+  and each call is checked and recorded ([accounts-v2.md](accounts-v2.md)). At a limit a run switches account, then takes
+  the chain above, then waits (#912), also when out of credits or at an API account's own limits.
 - **Accounts outside a run (#896)**: with Accounts v2 off (the Product Owner and the Oracle: always), a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
   the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
   accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.

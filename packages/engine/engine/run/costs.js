@@ -352,7 +352,7 @@ const methods = {
   },
 
   // #644: a wait that is not a gate opens or closes: `key` is a pr_monitor step's id, or `<step>:poll` for the
-  // sleep between a `wait:`'s polls (transitions.js); closeWait() with no key closes them all (the step ended)
+  // sleep between a `wait:`'s polls (transitions.js), or the wait for an account itself (#912, accounts.js); closeWait() with no key closes them all (the step ended)
   openWait(key) {
     (this.waitsOpen ??= new Set()).add(key);
     this.syncWaitClock();

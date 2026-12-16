@@ -49,7 +49,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `paused` (#906), optional: absent means not paused; Pause and Resume set it),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
   `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse`, `importedAt` and `revision`. `state.json`: per
-  account id, `blockedUntil` (when a blocked account returns), `windows`, `signIn` (the next item) and `balance` (#905:
+  account id, `blockedUntil` (when a blocked account returns; a run writes it at a real provider's limit, #912, never at the account's own limits or in a simulation), `windows`, `signIn` (the next item) and `balance` (#905:
   `usd` and `updatedAt`, UTC ISO, what the owner gave with `accounts:updateBalance`; absent: unknown), all optional, and its own
   `revision`. The balance is not in `config.json` so that it can change during exclusive use, when the minimum is
   locked. A write of these two names the
@@ -97,7 +97,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
 - `accounts/runs.json` (#908, `packages/engine/domains/accounts/run-choice.js`): the account of each run in progress that
   started with `accountsV2` on, `{ runs: [...], turns: [...] }`, one entry per run and provider: `runId`, `provider`, `accountId`, `name`,
   `reason` (the choice's), `time` (UTC ISO), `pid`, `host` and `simulated`. Never the account's folder. Choosing and
-  recording are one operation under a slot of its own (`runs.slot`). The entry goes when the run ends, whatever its
+  recording are one operation under a slot of its own (`runs.slot`). The entry changes when the run switches account and goes while it waits for one (#912), and when the run ends, whatever its
   status; a failure to remove it is logged and changes nothing else in the run. An entry whose process is dead on this
   host does not count and goes with the next write, and a simulated one never counts for a real run. It has no
   revision; a damaged file fails the turn that needs an account and is left as it is. `turns` (#911, optional) has the

@@ -501,6 +501,7 @@ const methods = {
         message: `[${agentName}] idle for ${Math.round((Date.now() - warm.lastTurnAt) / 60e3)} min (fresh_after_idle ${agent.fresh_after_idle}): this turn starts a fresh session from its handoff note`,
       });
     }
+    this.leaveOutSession(agentName, agent); // #912
     // the provider this turn starts, chosen by the run's machine adapter (#353): the simulated one
     // gives every agent the mock provider, its session records the agent's own as `simulates`
     const provider = this.machine.provider(agent, this.wf.providers);
@@ -510,15 +511,15 @@ const methods = {
       // #262: the first session after a fallback records what it fell back from
       const fallback = this.fallbackAt.get(agentName);
       // #312: the provider account it runs on (packages/engine/engine/run/accounts.js), the same in a simulation
-      const account = await this.turnAccount(agentName, agent, stepId);
+      const account = await this.turnAccount(agentName, agent, stepId, def);
+      // #912: no account of its provider can take the work and the agent moved to its fallback: the turn starts again there
+      if (account?.fellBack) return this.agentTurn(agentName, prompt, turnOpts);
       session = this.openSession({
         agent: agentName, provider: simulated ? 'mock' : agent.provider, model: agent.model, effort: agent.effort || null,
         parentId: this.orchestrator.id, stepId, mode, simulates: simulated ? agent.provider : null, fallbackFrom: fallback?.pending || null, account,
       });
       if (fallback) fallback.pending = null;
-      if (persistent) this.agentSessions.set(agentName, session.id);
-      // #320: shown in the session's cache state (a fresh session from the note past this idle time)
-      if (persistent && agent.fresh_after_idle !== undefined) session.freshAfterIdleMs = parseDuration(agent.fresh_after_idle, null);
+      if (persistent) this.keepAgentSession(agentName, agent, session);
       this.resumeSession(agentName, session, persistent);
     }
     // #651: turnOpts.cutTurn, what the agent's turn a stop or a crash cut left (resume.js lostTurnNote): this
@@ -642,7 +643,8 @@ const methods = {
       res = await this.workingTurn(call, turn, fullPrompt); // #644: work, even while the run waits for its PR
     } catch (e) {
       // #312 / #262: out of credits / past its usage limit: the next account of the provider, else the
-      // fallback chain, else a wait for credits, each in a fresh session (packages/engine/engine/run/accounts.js)
+      // fallback chain, else a wait for credits, each in a fresh session (packages/engine/engine/run/accounts.js);
+      // #912: the same at the account's own limits with Accounts v2 on
       return this.recoverTurn(e, { session, persistent, agentName, agent, def, providerType, stepId, prompt, turnOpts });
     }
 
@@ -680,6 +682,13 @@ const methods = {
     // #320: the snapshot after the whole turn (its note saved, its last request done)
     else this.emitEvent('session.updated', { session_id: session.id, session: this.snapshot(session) });
     return res;
+  },
+
+  // a persistent agent's new session: its next turns go on in it
+  keepAgentSession(agentName, agent, session) {
+    this.agentSessions.set(agentName, session.id);
+    // #320: shown in the session's cache state (a fresh session from the note past this idle time)
+    if (agent.fresh_after_idle !== undefined) session.freshAfterIdleMs = parseDuration(agent.fresh_after_idle, null);
   },
 
   // A turn that ended without its note, when the next one needs it: one cheap follow-up in the

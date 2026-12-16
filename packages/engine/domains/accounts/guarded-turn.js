@@ -11,6 +11,8 @@
 //      nothing spent.
 // - Whatever fails in step 1 is a refusal: an error with the code CALL_REFUSED (provider-limits.js). The caller goes by
 //   the code, never by the message: an account's name is free text and may read like a provider's usage limit.
+//   Only a refusal by the account's own limits has `accountLimit` ({ nextAttempt }, UTC ISO or null): the run then goes on
+//   on another account, its fallback or after a wait (#912). The budget, the ledger and a damaged file still fail it.
 // - A record that cannot be written never costs the call its answer: it stays in memory with its id, `warn` says so,
 //   and the next guarded call of the workspace writes it first. Until then API calls are refused and subscriptions go
 //   on. If the app closes meanwhile, the line is missing from the ledger.
@@ -25,6 +27,7 @@ const {
   isQuotaError,
   isSignInError,
 } = require('../../engine/provider-limits');
+const { nextAttemptOf } = require('./choice');
 const {
   checkWritable,
   recordCall,
@@ -93,7 +96,9 @@ async function checkAccount(/** @type {Workspace} */ ws, /** @type {string} */ a
   }
   if (!api) return;
   const check = checkLimits(ws, { accountId });
-  if (!check.allowed) throw new Error(`The API account "${account.name}" starts no new call: ${blockedText(check)}.`);
+  if (check.allowed) return;
+  const accountLimit = { nextAttempt: nextAttemptOf(ws, { accountId, reasons: check.blockedBy }) };
+  throw Object.assign(new Error(`The API account "${account.name}" starts no new call: ${blockedText(check)}.`), { accountLimit });
 }
 
 // the ledger's four counts: a turn's usage has others
@@ -122,7 +127,7 @@ async function guardTurn(ws, { accountId, model, providerType, runId, simulated,
     checkBudget();
     if (accountId) await checkAccount(ws, accountId, warn);
   } catch (e) {
-    throw Object.assign(new Error(e.message, { cause: e }), { code: CALL_REFUSED });
+    throw Object.assign(new Error(e.message, { cause: e }), { code: CALL_REFUSED, ...(e.accountLimit ? { accountLimit: e.accountLimit } : {}) });
   }
   if (!accountId) return call();
 

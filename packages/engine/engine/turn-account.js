@@ -65,10 +65,10 @@ function writeOutFile(file, key, until) {
   fs.writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(kept).map(([k, at]) => [k, new Date(at).toISOString()])), null, 2));
 }
 
-/** Until when a limit message puts its account out: the reset time it gives, when in the future, else the cooldown. @param {string} type @param {any} message @param {number} cooldownMs */
-function outUntil(type, message, cooldownMs) {
-  const reset = quotaResetAt(type, message);
-  return reset && reset > Date.now() ? reset : Date.now() + cooldownMs;
+/** Until when a limit message puts its account out: the reset time it gives, when in the future, else the cooldown. @param {string} type @param {any} message @param {number} cooldownMs @param {number} [now] */
+function outUntil(type, message, cooldownMs, now = Date.now()) {
+  const reset = quotaResetAt(type, message, now);
+  return reset && reset > now ? reset : now + cooldownMs;
 }
 
 // ---- the turns outside a run ---------------------------------------------------------------------------

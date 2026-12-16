@@ -40,11 +40,16 @@
  * What the run calls to get its accounts with Accounts v2 on (#908: packages/engine/domains/accounts/run-choice.js).
  * @typedef {{ root: string, settings: string }} AccountsWorkspace the workspace layout, as far as the accounts need it
  * @typedef {{ id: string, name: string, dir?: string | null }} RunAccount dir null: the CLI's default folder
- * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: { id: string, reason: string } | null, signal?: AbortSignal }} RunAccountRequest
- *   keep: the account a recovered run was on
+ * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: { id: string, reason: string } | null, signal?: AbortSignal, out?: Map<string, number> }} RunAccountRequest
+ *   keep: the account a recovered run was on; out (#912): the accounts the run knows are out -> until when (epoch ms)
+ * @typedef {{ account: RunAccount, reason: string, wait?: undefined } | { wait: { reason: string, nextAttempt: string | null } }} RunAccountChoice
  * @typedef {object} RunAccountsPort
  * @property {(ws: AccountsWorkspace, id: string) => RunAccount | null} findAccount
- * @property {(ws: AccountsWorkspace, request: RunAccountRequest & { model: string }) => Promise<{ account: RunAccount, reason: string, wait?: undefined } | { wait: { nextAttempt: string | null } }>} pickAccount
+ * @property {(ws: AccountsWorkspace, request: RunAccountRequest & { model: string }) => Promise<RunAccountChoice>} moveAccount leaves the
+ *   account the run is on and chooses again (#912)
+ * @property {(ws: AccountsWorkspace, request: RunAccountRequest & { model: string }) => Promise<RunAccountChoice>} pickAccount
+ * @property {(ws: AccountsWorkspace, limit: { accountId: string, type: string, message: string, now: number, simulated: boolean }) => Promise<void>} recordLimit
+ *   a provider's limit, for the other runs (#912)
  * @property {(ws: AccountsWorkspace, runId: string) => Promise<void>} releaseRun
  * @property {(ws: AccountsWorkspace, request: RunAccountRequest) => Promise<void>} renewRun
  */
@@ -62,7 +67,7 @@
  * @property {(message: string) => void} warn
  * @typedef {object} GuardedTurnPort
  * @property {(ws: AccountsWorkspace, guarded: GuardedCall) => Promise<any>} guardTurn throws an error with the code
- *   CALL_REFUSED when the call may not start
+ *   CALL_REFUSED when the call may not start, and `accountLimit` ({ nextAttempt }) when the account's own limits refused it (#912)
  */
 /**
  * What the run is handed at start (#499).

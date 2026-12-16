@@ -6,20 +6,28 @@ Which registered account a run's turns and the calls outside a run use with `acc
   ("Accounts per provider", [providers.md](providers.md)) do not apply. The
   owner's distribution picks the account (`chooseAccount`, through the `runAccounts` service: step-registry.md) with the
   model of the first agent that needs the provider, and the run keeps it for that provider until it ends, also when the
-  order changes or the account is paused. Only an account removed meanwhile is picked again. The session records
-  `account`, `account_id` and `choice_reason`; `accounts/runs.json` has the runs in progress (../storage/files.md). No
-  account can take the work (none registered included): `run.waiting_credits` until the choice's next attempt, else for
-  `accountCooldownMinutes`, then it asks again. A usage limit never moves the run to another account of the provider: the
-  fallback chain applies, and its provider gets its own pick; with no chain the run waits and goes on on the same
-  account. `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so
-  a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
+  order changes or the account is paused. Only a limit (next item) or a removal makes it choose again. The session records
+  `account`, `account_id` and `choice_reason`; `accounts/runs.json` has the runs in progress (../storage/files.md).
+  `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
   the app has no account.
-  **Before each call (#909)**: every attempt of every turn (the handoff follow-up and the supervisor's included) goes through
+- **At a limit (#912)**: a call stopped by the provider's usage limit, out of credits or the API account's own limits moves
+  the run (`recoverOnAccounts`, `packages/engine/engine/run/accounts.js`), in this order: the next eligible account of the
+  provider (`moveAccount`), the agent's fallback chain, whose provider gets its own pick, and a wait
+  ([gates-and-run-end.md](gates-and-run-end.md)). The same turn repeats in a new conversation from the agent's handoff note.
+  A session that cannot open because no account is eligible (none registered included) takes the fallback or waits too.
+  An agent with an open conversation on an account another agent left at its provider's limit makes no call on it while it
+  is out, also after a restart: its next turn opens a new conversation the same way.
+  `agent.account_switch` also has `from_id`, `to_id` and `choice_reason`, with `until` null when no return is known; going
+  back to the same account records none. Agents stopped on the same account share one new pick. The provider's limit goes
+  to `state.json` (`recordLimit`) for the other runs, and the run keeps its own list (`accountOut`), as a simulation
+  writes nothing there. An automatic retrospective still makes one turn only.
+- **Before each call (#909)**: every attempt of every turn (the handoff follow-up and the supervisor's included) goes through
   `guardTurn` (`packages/engine/domains/accounts/guarded-turn.js`): check, call, record. The general budget is checked
   before each attempt, not once per turn (never in a simulation). An `api` account also needs a ledger that can be written
   and room in its limits (`checkLimits`); a subscription is not stopped by dollar limits. A call in progress may end above
-  a limit; the next one is refused with the code `CALL_REFUSED`, and the step fails with the account's name and the limit:
-  no retry, fallback or wait. Go by the code, never by the message: the account's name is free text. The call is recorded
+  a limit; the next one is refused with the code `CALL_REFUSED`, never retried on the account. A refusal by the account's own
+  limits has `accountLimit` and moves the run (the item above); one by the budget, the ledger or a damaged file fails the
+  step. Go by the code and the field, never by the message: the account's name is free text. The call is recorded
   when it ends, also after a timeout, a cancel or a crash. A record that fails never costs the answer: the run logs a
   warning, the next guarded call writes it, and API calls are refused until then. A simulated run is checked against
   the real account and recorded under `simulation:`.
