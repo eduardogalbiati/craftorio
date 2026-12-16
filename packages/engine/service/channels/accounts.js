@@ -62,7 +62,7 @@ module.exports = (/** @type {any} */ ctx) => {
     change('accounts:setLimits', 'setAccountLimits', { accountId: ACCOUNT_ID, limits: LIMITS }, async (data) => ctx.setAccountLimits(data)),
     // only the keys given are saved
     change('accounts:saveDistribution', 'saveAccountDistribution', { strategy: STRATEGY, threshold: NUMBER, reserve: BOOL, policy: POLICY, order: listOf(STRING) }, async (data) => ctx.saveDistribution(data), { optional: true }),
-    // a saved change or a finished import; no data: list again
+    // a saved change, a finished import or the check after a sign-in terminal closed (#910); no data: list again
     { event: 'accounts:changed', method: 'onAccountsChanged' },
   ];
 };

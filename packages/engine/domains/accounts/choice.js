@@ -1,16 +1,17 @@
 // @ts-check
 // Which account takes the work, in the owner's order (#906). A run with Accounts v2 on gets its account from
 // chooseAccount, through run-choice.js (#908); service/areas/accounts.js uses describeAccount and inOrder (#907).
-// chooseAccount(ws, { provider, model, runId, now }) looks only at the accounts of `provider` and answers with one of:
+// chooseAccount(ws, { provider, model, runId, now, last }) looks only at the accounts of `provider` and answers with one of:
 // - { account, reason, skipped }: the pick. Its reason:
 //     below-threshold  a subscription with every known window under the account's threshold
 //     unknown-quota    a subscription with no known figure, neither empty nor unlimited: the provider's notice stops it
 //     reserve          a subscription at or above its threshold and under 100%, with the reserve on
 //     within-limits    an API account under its own limits
+//     next-in-turn     every pick made by Alternating, whatever its pass (#911)
 // - { wait: { reason, nextAttempt }, skipped }: `no-accounts` of this provider, or `none-eligible`. nextAttempt (UTC
 //   ISO) is the earliest known return among the accounts that only time holds back, null when none is known.
-// skipped: the accounts passed over, [{ accountId, state, reasons }]: the ones before the pick in the owner's order
-// and the ones an earlier pass tried; every account when the answer is a wait.
+// skipped: the accounts passed over, [{ accountId, state, reasons }]: the ones before the pick in the owner's order (in
+// the turn's under Alternating) and the ones an earlier pass tried; every account when the answer is a wait.
 // describeAccount(ws, { accountId, now }) gives { state, available, reasons }. The choice starts from the same
 // description, so the two cannot disagree. A reason with a state (the first one in this order is the account's):
 //   paused           paused            the owner paused it
@@ -25,12 +26,15 @@
 //   unknown-price        an API account and a model with no known price
 //   policy               an API account the policy leaves out, or keeps for after the subscriptions
 //   quota                also a subscription above its threshold left for the reserve: available, but passed over
-// - Alternating and Smart choose as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
-// - Both only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
+// - Alternating starts at the account after `last`, the last one used (alternating.js, #911), which run-choice.js reads and
+//   gives; the passes stay the same. With its flag off it chooses as Priority (`strategyInForce`).
+// - Smart chooses as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
+// - chooseAccount and describeAccount only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
 const { priceOf, tokensCost } = require('@craftorio/shared/session-cost');
 const { readSettings } = require('../workspace-files/settings');
+const { inTurn } = require('./alternating');
 const { CAPS, checkLimits } = require('./limits');
 const { readAccount } = require('./readings');
 const { readConfig } = require('./store');
@@ -46,7 +50,7 @@ const { readConfig } = require('./store');
  * @typedef {AccountReason | 'model-not-supported' | 'unknown-price' | 'policy'} SkipReason
  * @typedef {{ state: AccountStateName, available: boolean, reasons: AccountReason[] }} Description
  * @typedef {{ accountId: string, state: AccountStateName, reasons: SkipReason[] }} Skipped
- * @typedef {'below-threshold' | 'unknown-quota' | 'reserve' | 'within-limits'} PickReason
+ * @typedef {'below-threshold' | 'unknown-quota' | 'reserve' | 'within-limits' | 'next-in-turn'} PickReason
  * @typedef {{ account: Account, reason: PickReason, skipped: Skipped[], wait?: undefined }} Pick
  * @typedef {{ wait: { reason: 'no-accounts' | 'none-eligible', nextAttempt: string | null }, skipped: Skipped[] }} Wait
  * @typedef {{ state: AccountStateName, reasons: AccountReason[], aboveThreshold: boolean, unknownQuota: boolean,
@@ -137,7 +141,7 @@ function skippedEntry(/** @type {Candidate} */ { account, state, reasons }) {
   return { accountId: account.id, state, reasons: reasons.length ? reasons : later };
 }
 
-/** @returns {PickReason} */
+/** @returns {PickReason} the reason of the pass */
 function pickReason(/** @type {Candidate} */ { account, unknownQuota }, /** @type {Pass} */ pass) {
   if (account.type === 'api') return 'within-limits';
   if (pass.reserve) return 'reserve';
@@ -160,18 +164,22 @@ function describeAccount(ws, { accountId, now = Date.now() }) {
 }
 
 /**
- * The first account of the provider that can take the work, or why none can and when to try again.
+ * The first account of the provider that can take the work, or why none can and when to try again. `last`: the last
+ * account used, which only Alternating looks at.
  * @param {Workspace} ws
- * @param {{ provider: string, model: string, runId?: string | null, now?: number }} request
+ * @param {{ provider: string, model: string, runId?: string | null, now?: number,
+ *   last?: import('./alternating').Last | null }} request
  * @returns {Pick | Wait}
  */
-function chooseAccount(ws, { provider, model, now = Date.now() }) {
+function chooseAccount(ws, { provider, model, now = Date.now(), last = null }) {
   const config = readConfig(ws);
+  const alternating = config.strategyInForce === 'alternating';
+  const accounts = inOrder(config).filter((a) => a.provider === provider);
   const passes = PASSES[config.policy];
   const modelProvider = resolve(model)?.id ?? provider;
   const priced = hasPrice(ws, model);
   /** @type {Candidate[]} */
-  const candidates = inOrder(config).filter((a) => a.provider === provider).map((account) => {
+  const candidates = (alternating ? inTurn(accounts, last) : accounts).map((account) => {
     const evaluation = evaluate(ws, config, account, now);
     /** @type {SkipReason[]} */
     const reasons = [...evaluation.reasons];
@@ -193,7 +201,7 @@ function chooseAccount(ws, { provider, model, now = Date.now() }) {
         continue;
       }
       const skipped = candidates.filter((c, j) => c !== candidate && (j < i || tried.has(c))).map(skippedEntry);
-      return { account, reason: pickReason(candidate, pass), skipped };
+      return { account, reason: alternating ? 'next-in-turn' : pickReason(candidate, pass), skipped };
     }
   }
 
