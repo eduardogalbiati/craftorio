@@ -246,6 +246,7 @@ module.exports = {
   lineText,
   machineSlotDir,
   MAX_HOLD_MS,
+  pidAlive,
   SCREENSHOT_SLOT,
   SCREENSHOT_SLOT_ENV,
   seatFile,

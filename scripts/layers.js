@@ -70,6 +70,7 @@ const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/session/app-sessions.js',
   'packages/engine/domains/session/session-cache.js',
   'packages/engine/domains/workspace-files/atomic-state.js',
+  'packages/engine/domains/workspace-files/settings.js',
   'packages/engine/domains/workspace/app-root.js',
   'packages/engine/domains/workspace/json-schema.js',
   'packages/engine/domains/workspace/settings.js',

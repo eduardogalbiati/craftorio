@@ -44,6 +44,8 @@
  * @property {string} [simulates]
  * @property {{ from: string, reason: string }} [fallback_from]
  * @property {string} [account] the provider account's name (#312; never its folder)
+ * @property {string} [account_id] its id in accounts/config.json, when Accounts v2 is on for the run (#908)
+ * @property {string} [choice_reason] why that account was picked (#908, domains/accounts/choice.js)
  * @property {string[]} [instructions] the repository's instruction files the engine gave it (#45; empty: none found)
  * @property {string | null} [last_turn_at] the cache state (#320): not on the orchestrator's session
  * @property {number | null} [context_tokens]
@@ -120,7 +122,7 @@
  */
 
 /**
- * @typedef {EventEnvelope & { type: 'workflow.started', workflow: string, version: any, project_id: string | null, file: string, inputs: Record<string, any>, mock: boolean, run_dir: string, cost_accounting: 'per_turn', agent_names: object, agents: Record<string, { provider: string, model: string, effort: string | null }>, display: object, steps: { id: string, type: string, agent: string | null }[], groups: any, issues?: object[], issue_tasks?: IssueTasks, tests_plan?: object[], attachments?: object[], resumed_from?: { run_id: string, step: string }, carried_steps?: Record<string, { output: any, visits: number }>, then?: object, from?: object, parent_run?: object, personas?: object, agent_overrides?: object, run_settings?: { auto_merge?: object } }} WorkflowStartedEvent
+ * @typedef {EventEnvelope & { type: 'workflow.started', workflow: string, version: any, project_id: string | null, file: string, inputs: Record<string, any>, mock: boolean, run_dir: string, cost_accounting: 'per_turn', agent_names: object, agents: Record<string, { provider: string, model: string, effort: string | null }>, display: object, steps: { id: string, type: string, agent: string | null }[], groups: any, issues?: object[], issue_tasks?: IssueTasks, tests_plan?: object[], attachments?: object[], resumed_from?: { run_id: string, step: string }, carried_steps?: Record<string, { output: any, visits: number }>, then?: object, from?: object, parent_run?: object, personas?: object, agent_overrides?: object, run_settings?: { auto_merge?: object }, accounts_v2?: true }} WorkflowStartedEvent
  * @typedef {EventEnvelope & { type: 'workflow.finished', status: RunSummary['status'], error: string | null, summary: RunSummary, outputs?: Record<string, any>, then?: object, missing_tasks?: string[] }} WorkflowFinishedEvent
  * @typedef {EventEnvelope & { type: 'workflow.resumed', resumed_by: { run_id: string, at: string } }} WorkflowResumedEvent issue 789: a later run continued this one
  * @typedef {EventEnvelope & { type: 'run.then', then: object, by: string }} RunThenEvent
@@ -393,7 +395,7 @@
 /**
  * The fields of a WorkflowRun its constructor does not set: its areas' (packages/engine/engine/run/) and
  * the service's (`owner`, `pr`).
- * @typedef {{ accountCooldownMs?: number, accountsOutFile?: string | null, agentOverrides?: any, idleWarnMs?: number, owner?: any, endStatus?: { status: string, message: string } | null, ownerAgents?: any, personas?: any, pr?: any,
+ * @typedef {{ accountCooldownMs?: number, accountsOutFile?: string | null, accountsV2?: boolean, accountsWorkspace?: { root: string, settings: string } | null, agentOverrides?: any, idleWarnMs?: number, owner?: any, endStatus?: { status: string, message: string } | null, ownerAgents?: any, personas?: any, pr?: any,
  *   providerAccounts?: any, recovered?: any, resumeImages?: any, sensitiveApproved?: boolean, sensitivePaths?: string[], serverForegroundMs?: number, stoppedFor?: 'owner' | 'restart' }} RunFields
  */
 

@@ -1,6 +1,6 @@
 // @ts-check
-// Which account takes the work, in the owner's order (#906). Only describeAccount and inOrder are
-// in use (#907, service/areas/accounts.js); nothing in the app calls chooseAccount yet.
+// Which account takes the work, in the owner's order (#906). A run with Accounts v2 on gets its account from
+// chooseAccount, through run-choice.js (#908); service/areas/accounts.js uses describeAccount and inOrder (#907).
 // chooseAccount(ws, { provider, model, runId, now }) looks only at the accounts of `provider` and answers with one of:
 // - { account, reason, skipped }: the pick. Its reason:
 //     below-threshold  a subscription with every known window under the account's threshold
@@ -26,11 +26,11 @@
 //   policy               an API account the policy leaves out, or keeps for after the subscriptions
 //   quota                also a subscription above its threshold left for the reserve: available, but passed over
 // - Alternating and Smart choose as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
-// - Both only read: whoever starts the work records the pick. A damaged file throws, never a pick or a wait.
+// - Both only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
 const { priceOf, tokensCost } = require('@craftorio/shared/session-cost');
-const { readSettings } = require('../workspace');
+const { readSettings } = require('../workspace-files/settings');
 const { CAPS, checkLimits } = require('./limits');
 const { readAccount } = require('./readings');
 const { readConfig } = require('./store');

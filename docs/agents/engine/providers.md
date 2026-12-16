@@ -90,6 +90,17 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   The app never switches provider by itself (owner, 2026-10-08). A resumed run continues a session
   only on the account that opened it. Simulation: a `usage_limits` entry `'<provider>@<account name>'`
   limits only that account.
+- **Accounts v2 in a run (#908)**: with the flag `accountsV2` on when the run starts, the item above does not apply. The
+  owner's distribution picks the account (`chooseAccount`, through the `runAccounts` service: step-registry.md) with the
+  model of the first agent that needs the provider, and the run keeps it for that provider until it ends, also when the
+  order changes or the account is paused. Only an account removed meanwhile is picked again. The session records
+  `account`, `account_id` and `choice_reason`; `accounts/runs.json` has the runs in progress (../storage/files.md). No
+  account can take the work (none registered included): `run.waiting_credits` until the choice's next attempt, else for
+  `accountCooldownMinutes`, then it asks again. A usage limit never moves the run to another account of the provider: the
+  fallback chain applies, and its provider gets its own pick; with no chain the run waits and goes on on the same
+  account. `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so
+  a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
+  the app has no account.
 - **Accounts outside a run (#896)**: a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
   the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
   accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.

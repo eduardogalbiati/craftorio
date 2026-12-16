@@ -453,13 +453,14 @@ test('#907 a removal keeps the exclusive use of another account', async (t) => {
 });
 
 // A run recorded by another process of the app (pid: its owner) with one session.
-// account: the name Settings gave the session, none for the CLI's default folder
-function recordedRun(s, { pid = process.ppid, mock = false, provider = 'claude', account = undefined, closed = false, finished = false } = {}) {
+// account: the name Settings gave the session, none for the CLI's default folder; accountId: the id a run with the
+// flag on records with it (#908)
+function recordedRun(s, { pid = process.ppid, mock = false, provider = 'claude', account = undefined, accountId = undefined, closed = false, finished = false } = {}) {
   const dir = path.join(s.ws.runs, '20261216-100000-0000907a');
   const ts = new Date().toISOString();
   const session = {
     id: 's1', agent: 'a', provider, model: 'm', status: closed ? 'closed' : 'idle', opened_at: ts, closed_at: closed ? ts : null,
-    turns: 1, tokens: { input: 1, output: 1 }, cost_usd: 0, ...(account ? { account } : {}),
+    turns: 1, tokens: { input: 1, output: 1 }, cost_usd: 0, ...(account ? { account } : {}), ...(accountId ? { account_id: accountId } : {}),
   };
   const events = [
     { ts, type: 'workflow.started', workflow: 'w', file: 'w.yaml', inputs: {}, mock },
@@ -553,6 +554,37 @@ for (const [what, run] of /** @type {[string, any][]} */ ([
     await s.accepts('accounts:remove', { accountId: 'work' });
   });
 }
+
+// #908: a session of a run with the flag on names its account by id
+for (const [what, settings] of /** @type {[string, (s: any) => any][]} */ ([
+  ['recorded under the name it had before a rename', () => inSettings()],
+  ['when Settings has that name on another folder', (s) => inSettings(['Work', path.join(s.home, 'profiles', 'other')])],
+])) {
+  test(`#908 a live run blocks the removal of its account by id ${what}`, async (t) => {
+    const s = await setup(t);
+    await s.accepts('accounts:rename', { accountId: 'work', name: 'Renamed' });
+    writeSettings(s.ws, settings(s));
+    recordedRun(s, { account: 'Work', accountId: 'work' });
+    await s.refuses('accounts:remove', { accountId: 'work' }, 'live-run');
+  });
+}
+
+test('#908 a live run on another account does not block the removal, even under this one\'s name', async (t) => {
+  const s = await setup(t);
+  recordedRun(s, { account: 'Work', accountId: 'key' });
+  await s.accepts('accounts:remove', { accountId: 'work' });
+});
+
+test('#908 a live run of this process blocks the removal of its account after a rename', async (t) => {
+  const s = await setup(t);
+  const runId = await runAtGate(t, s, { session: 'persistent', mock: false });
+  await s.accepts('accounts:rename', { accountId: 'work', name: 'Renamed' });
+  writeSettings(s.ws, inSettings());
+  await s.refuses('accounts:remove', { accountId: 'work' }, 'live-run');
+  s.api['run:stop']({ runId });
+  await untilTrue(() => s.api['runs:active']().length === 0);
+  await s.accepts('accounts:remove', { accountId: 'work' });
+});
 
 // ---- No credential, damaged files ---------------------------------------------------------------------------
 

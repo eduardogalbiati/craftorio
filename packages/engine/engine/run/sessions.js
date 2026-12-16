@@ -123,13 +123,14 @@ const methods = {
   // ---- sessions -------------------------------------------------------------
   // simulates: a simulated session's workflow provider (provider is `mock`), shown instead of it (#262);
   // fallbackFrom: { from: '<provider>:<model>', reason } the session an agent fell back from (#262);
-  // account: { name, dir } the provider account it runs on (#312; its folder is never recorded)
+  // account: { name, dir } the provider account it runs on (#312; its folder is never recorded), with its id and
+  // the reason it was picked when Accounts v2 is on (#908)
   openSession({ agent, provider, model, effort = null, parentId, stepId, mode = null, simulates = null, fallbackFrom = null, account = null }) {
-    const acct = /** @type {{ name?: string, dir?: string } | null} */ (account);
+    const acct = /** @type {{ name?: string, dir?: string | null, id?: string, reason?: string } | null} */ (account);
     const s = {
       id: agent === 'orchestrator' ? 'orchestrator' : `s${++this.nSession}`,
       agent, provider, model, effort, parentId, stepId, mode, simulates, fallbackFrom,
-      account: acct?.name || null, accountDir: acct?.dir || null,
+      account: acct?.name || null, accountDir: acct?.dir || null, accountId: acct?.id || null, choiceReason: acct?.reason || null,
       openedAt: Date.now(), closedAt: null,
       turns: 0, activeMs: 0, tokens: emptyUsage(), costUsd: 0,
       status: 'idle', providerSessionId: null,
@@ -174,6 +175,8 @@ const methods = {
       ...(s.fallbackFrom ? { fallback_from: s.fallbackFrom } : {}),
       // #312: the name of the provider account the session runs on (Settings' accounts)
       ...(s.account ? { account: s.account } : {}),
+      // #908: with Accounts v2 on, the account's id and why it was picked
+      ...(s.accountId ? { account_id: s.accountId, choice_reason: s.choiceReason } : {}),
       // #45: the instruction files of the repository the engine gave it (sessionInstructions)
       ...(s.instructions ? { instructions: [...s.instructions.files] } : {}),
       ...this.cacheState(s),

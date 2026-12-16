@@ -32,11 +32,13 @@ module.exports = {
     return [require('../releases/release-machine'), require('../security/security-machine')];
   },
   // the functions of those modules the run's own steps call: security's dependency guard (the dependency check, its
-  // gate and the run's dependency install, #166) and the night's limits (the run's cost limits, #337)
+  // gate and the run's dependency install, #166), the night's limits (the run's cost limits, #337) and the
+  // accounts of the runs in progress (#908)
   get services() {
     return {
       dependencyGuard: require('../security/dependency-guard'),
       nightLimits: require('../night/night-limits'),
+      runAccounts: require('../accounts/run-choice'),
     };
   },
 };

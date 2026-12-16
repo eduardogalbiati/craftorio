@@ -65,7 +65,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   time) in `accounts/config.json`. It adds the `providers` accounts of `settings.json`, then each CLI signed in on its
   default folder as `System default` with `dir: null`, all with `type: null`. An import that found nothing is recorded
   too: later accounts are added by the owner. The settings' own list and the CLIs' folders are never changed, and runs
-  keep using that list. An error (a damaged `config.json`) is logged and the next opening tries again.
+  started with the flag off keep using that list. An error (a damaged `config.json`) is logged and the next opening tries again.
 - An account's readings in `accounts/state.json` (#904, `packages/engine/domains/accounts/readings.js`; only
   `accounts:resume` writes yet, the `signIn` it found): `windows["five-hour"]` and `windows.weekly`, each with `reading` (`usedPercent`, 0 to 100 or
   null; `readAt`; `end`, the renewal or null; `noLimit`, true when the provider confirmed there is no such limit) and
@@ -87,10 +87,17 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
 - The limits of an API account (#905, `packages/engine/domains/accounts/limits.js`) have no file of their own: `checkLimits`
   reads `limits` of `config.json` (set by `accounts:setLimits`), `balance` of `state.json` and the ledger on every
   check, and writes nothing.
-- The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; no run uses it yet) has no
+- The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; a run with `accountsV2` on uses it) has no
   file either: `chooseAccount` and `describeAccount` read `config.json`, `state.json`, the ledger and `prices` of
   `settings.json` each time, and write nothing. A damaged file throws, never a pick or a wait. The states and the
   reason codes are in the module's header.
+- `accounts/runs.json` (#908, `packages/engine/domains/accounts/run-choice.js`): the account of each run in progress that
+  started with `accountsV2` on, `{ runs: [...] }`, one entry per run and provider: `runId`, `provider`, `accountId`, `name`,
+  `reason` (the choice's), `time` (UTC ISO), `pid`, `host` and `simulated`. Never the account's folder. Choosing and
+  recording are one operation under a slot of its own (`runs.slot`). The entry goes when the run ends, whatever its
+  status; a failure to remove it is logged and changes nothing else in the run. An entry whose process is dead on this
+  host does not count and goes with the next write, and a simulated one never counts for a real run. It has no
+  revision; a damaged file fails the turn that needs an account and is left as it is.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),

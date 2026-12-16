@@ -1,6 +1,7 @@
 // @ts-check
 // Service area: the accounts of Accounts v2 (#907): their list and each change the owner makes, one at a time
-// (channels/accounts.js; the data: packages/engine/domains/accounts/store.js). Runs still use the accounts of Settings.
+// (channels/accounts.js; the data: packages/engine/domains/accounts/store.js). A run started with the flag on takes its
+// account from them (#908, domains/accounts/run-choice.js); one started with it off uses the accounts of Settings.
 // - A change names the revision of config.json it was based on and answers { ok: true, revision }. Each saved one
 //   emits accounts:changed, with no account data: a window lists again.
 // - A refusal is an answer, { ok: false, reason, message }, since the server sends only an error's message. It changes
@@ -21,8 +22,8 @@
 //   order-not-priority  another order while the strategy that results from the same save is not Priority
 // - Add never creates or reads the profile folder. Remove never deletes it, and keeps the account's readings and ledger
 //   lines: an id is never used again.
-// - A run records the name Settings gives the account, never the id here: removal compares provider and folder, or
-//   provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
+// - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
+//   Settings gives the account: provider and folder, or provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
 
 const registry = require('@craftorio/shared/providers');
 const {
@@ -69,7 +70,7 @@ const { turnAccountOptions } = require('../../engine/run-settings');
  * @typedef {{ ok: true, revision: number }} Saved
  * @typedef {{ ok: false, reason: RefusalReason, message: string, reasons?: string[] }} Refused
  * @typedef {{ revision: number, accountId: string }} OnAccount
- * @typedef {{ provider: string, account?: string, closed_at: string | null, id: string }} Session a run's, as recorded
+ * @typedef {{ provider: string, account?: string, account_id?: string, closed_at: string | null, id: string }} Session a run's, as recorded
  */
 
 /** A change that is not made: thrown by the checks, answered by `answering`. */
@@ -264,7 +265,9 @@ module.exports = (/** @type {any} */ ctx) => {
     const folder = account.dir ?? defaultDirs[account.provider];
     return sessions.some((s) => {
       // the orchestrator's is open for the whole run and starts no CLI
-      if (s.closed_at || s.id === 'orchestrator' || providerOf(s.provider) !== account.provider) return false;
+      if (s.closed_at || s.id === 'orchestrator') return false;
+      if (s.account_id) return s.account_id === account.id;
+      if (providerOf(s.provider) !== account.provider) return false;
       const dir = s.account ? inSettings[s.provider]?.find((a) => a.name === s.account)?.dir : defaultDirs[account.provider];
       return dir ? samePath(dir, folder) : s.account === account.name;
     });

@@ -349,12 +349,16 @@ function noteStreamItem(t, item) {
   if (typeof item.costUsd === 'number') t.costUsd = (t.costUsd || 0) + item.costUsd;
 }
 
+// Whether two conversations are on one account ({ id, name } each): by id (#908) when both have one, else by name (#312)
+const sameAccount = (a, b) => (a.id && b.id ? a.id === b.id : (a.name || null) === (b.name || null));
+
 // #651: whether a new session may continue the conversation a cut turn ran in (resume: { providerSessionId,
-// provider, account }): the same provider, which resumes a conversation by its id (`resume_args`), the same
+// provider, account, accountId }): the same provider, which resumes a conversation by its id (`resume_args`), the same
 // account (#312: a conversation never moves to another one), and a real run
 function cutConversation({ resume, session, providers, simulated }) {
   if (!resume?.providerSessionId || simulated || session.providerSessionId) return false;
-  if (resume.provider !== session.provider || (resume.account || null) !== (session.account || null)) return false;
+  if (resume.provider !== session.provider) return false;
+  if (!sameAccount({ id: resume.accountId, name: resume.account }, { id: session.accountId, name: session.account })) return false;
   return (providers?.[session.provider]?.resume_args || []).length > 0;
 }
 
@@ -381,13 +385,16 @@ function instructionsFromSnapshot(files, sessionId, runDir) {
   return !file || fs.existsSync(file) ? { files, file } : undefined;
 }
 
+// its provider account (#312), with its id and why it was picked (#908); the folder is never recorded
+const accountFromSnapshot = (snap) => ({ account: snap.account || null, accountDir: null, accountId: snap.account_id || null, choiceReason: snap.choice_reason || null });
+
 // #607: a session as the engine holds it, back from its last recorded snapshot (sessions.js openSession)
 function sessionFromSnapshot(snap, runDir, loggedFiles) {
   const at = (v) => (v ? Date.parse(v) : null);
   return {
     id: snap.id, agent: snap.agent, provider: snap.provider, model: snap.model, effort: snap.effort || null,
     parentId: snap.parent_id ?? null, stepId: snap.step_id ?? null, mode: snap.mode || null,
-    simulates: snap.simulates || null, fallbackFrom: snap.fallback_from || null, account: snap.account || null, accountDir: null,
+    simulates: snap.simulates || null, fallbackFrom: snap.fallback_from || null, ...accountFromSnapshot(snap),
     openedAt: at(snap.opened_at) ?? Date.now(), closedAt: at(snap.closed_at),
     turns: snap.turns || 0, activeMs: snap.active_ms || 0, tokens: { ...emptyUsage(), ...(snap.tokens || {}) }, costUsd: snap.cost_usd || 0,
     status: snap.status || 'idle', providerSessionId: snap.provider_session_id ?? null, cwd: snap.cwd || null,
@@ -509,13 +516,14 @@ const methods = {
     if (state.vars.release_wait) this.ctx.release = structuredClone(state.vars.release_wait);
     this.restoreLightPath();
     for (const [agent, note] of Object.entries(state.handoffs)) this.handoffNotes.set(agent, note);
+    this.seedAccounts(Object.values(state.snapshots)); // #908
     for (const snap of Object.values(state.snapshots)) {
       const s = sessionFromSnapshot(snap, this.runDir, state.instructionFiles.get(snap.id));
       // #312: the folder of the account that opened it; an account gone since keeps the conversation
       // behind (it never moves to another account): the agent opens a new session from its handoff note
-      s.accountDir = (s.account && this.enabledAccounts(s.provider).find((a) => a.name === s.account)?.dir) || null;
+      const goesOn = this.restoreSessionAccount(s);
       this.sessions.set(s.id, s);
-      if (s.closedAt || (s.mode && s.mode !== 'persistent') || (s.account && !s.accountDir)) continue;
+      if (s.closedAt || (s.mode && s.mode !== 'persistent') || !goesOn) continue;
       this.agentSessions.set(s.agent, s.id);
       // #233: the CLI's running total of that conversation, so its next turn costs only its own part
       if (!this.machine.simulated && s.providerSessionId && s.cliTotalUsd != null) seedClaudeTotal(s.providerSessionId, s.cliTotalUsd);
@@ -609,7 +617,7 @@ const methods = {
     const st = lost.step_id && this.ctx.steps[lost.step_id];
     const note = () => ({
       text: attemptSummary(new Map(lost.calls.map((c) => [c.id, c])), err, lost.attempt), since: lost.since || null,
-      resume: lost.providerSessionId ? { providerSessionId: lost.providerSessionId, provider: session.provider, account: session.account || null } : null,
+      resume: lost.providerSessionId ? { providerSessionId: lost.providerSessionId, provider: session.provider, account: session.account || null, accountId: session.accountId || null } : null,
     });
     // a persistent session cut in its first turn has no conversation recorded yet: the stream named it
     if (lost.providerSessionId && !session.closedAt && !session.providerSessionId) session.providerSessionId = lost.providerSessionId;
@@ -680,8 +688,9 @@ const methods = {
   // conversation never moves to another account; the agent starts from its handoff note instead)
   resumeSession(agentName, session, persistent) {
     this.resumeSessions ??= { ...(this.resume?.sessions || {}) };
-    const sameAccount = (this.resume?.sessionAccounts?.[agentName] || null) === (session.account || null);
-    const previous = persistent && !this.machine.simulated && sameAccount && this.resumeSessions[agentName];
+    const opened = { id: this.resume?.sessionAccountIds?.[agentName], name: this.resume?.sessionAccounts?.[agentName] };
+    const same = sameAccount(opened, { id: session.accountId, name: session.account });
+    const previous = persistent && !this.machine.simulated && same && this.resumeSessions[agentName];
     delete this.resumeSessions[agentName];
     if (previous) {
       session.providerSessionId = previous; session.turns = 1;

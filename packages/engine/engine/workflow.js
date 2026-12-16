@@ -179,10 +179,9 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   recorded as workflow.started `agents.<agent>.from`.
   // fallbacks (#262): { <provider>: ["<provider>:<model>", ...] } Settings' chains per provider, for an agent whose
   //   workflow declares no `fallbacks` (see fallbackChain).
-  // accounts (#312): { <provider>: [{ name, dir, enabled }] } Settings' accounts per provider, in order (an
-  //   account is a CLI config folder); accountCooldownMs: how long an account at its usage limit stays out
-  //   when the message gives no reset time (default 1 h); accountsOutFile (#651): the workspace's file of the
-  //   accounts out and until when (null: kept in this run only). See packages/engine/engine/run/accounts.js.
+  // accounts (#312): { <provider>: [{ name, dir, enabled }] } Settings' accounts (CLI config folders), in order; accountCooldownMs: how
+  //   long one at its limit stays out when no reset time is given (default 1 h); accountsOutFile (#651): the accounts out (null: this run only).
+  //   accountsV2, accountsWorkspace (#908): the owner's distribution picks instead, in that workspace. See packages/engine/engine/run/accounts.js.
   // models (#262): { <model id>: { timeout_factor?, max_total_cost_usd? } } Settings' limits per model; the
   //   workflow's own `models` win per model (see modelLimits).
   // nightLimits (#337): () => tonight's limits ({ multiplier } | { values }) or null, called at each check
@@ -201,7 +200,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   //   its own id at its last finished turn (packages/engine/engine/run/resume.js seedRecovery); not a resume
   // orchestrator, bundledWorkflow (#97): settings.orchestratorProvider and whether the file is a bundled
   //   default (undefined = by the workflow's name); a resumed/recovered run keeps its recorded one (run/orchestrator-choice.js).
-  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, sensitivePaths, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs, retrospectiveTrigger, admitRetrospective, retrospectiveEvidence }) {
+  constructor(/** @type {import('../../shared/types').RunOptions} */ { file, inputs, mock, runsDir, skillsDirs, budget, prices, projectId, sensitivePaths, issues, issue, issueTasks, resume, recover, worktreesDir, mockSequences, notices, stopProcesses, probe, waitForSlot, fixRequest, actionsQuota, peerSessions, idleWarnMs, serverForegroundMs, personas, localPreview, attachments, then, from, parent, startChild, memoryGuard, agentOverrides, ownerCopy, fallbacks, accounts, accountCooldownMs, accountsOutFile, accountsV2, accountsWorkspace, models, nightLimits, contextGuardRail, testWorkers, suiteWorkers, machine, architectureOracle, refactorPriorityOptions, language, ignoreInstallScripts, orchestrator, bundledWorkflow, docs, retrospectiveTrigger, admitRetrospective, retrospectiveEvidence }) {
     super();
     refreshWindowsPath(); // actions (e.g. gh pr merge) need the refreshed PATH
     this.file = file;
@@ -283,7 +282,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     this.models = { ...(models || {}), ...(this.wf.models || {}) };
     this.providerFallbacks = fallbacks || {};
     this.fallbackAt = new Map(); // agent -> { chain, index } of its fallback chain (fallbackChain)
-    this.setupAccounts(accounts, accountCooldownMs, accountsOutFile); // #312, #651 (packages/engine/engine/run/accounts.js)
+    this.setupAccounts(accounts, accountCooldownMs, accountsOutFile, { accountsV2, accountsWorkspace, recover }); // #312, #651, #908 (packages/engine/engine/run/accounts.js)
     // #337: tonight's limits, read at each check (effectiveLimits); the highest granted so far stays
     this.nightLimits = typeof nightLimits === 'function' ? nightLimits : null;
     this.grantedLimits = null;
@@ -431,7 +430,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       resumed_from: this.resume ? { run_id: this.resume.runId, step: this.resume.fromStep } : undefined,
       carried_steps: this.carriedStepsField(), // #446 (run/resume.js)
       then: this.then || undefined,
-      from: this.from || undefined, ...orchestratorChoice.startedFields(this),
+      from: this.from || undefined, ...orchestratorChoice.startedFields(this), ...this.accountsStartedFields(),
       parent_run: this.parent || undefined,
       personas: Object.keys(this.personas).length ? this.personas : undefined,
       agent_names: this.agentNames(),
@@ -501,6 +500,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     // #651: stopped for the engine's restart (stop, run/resume.js): no end, the next start recovers it as it was
     if (this.stoppedFor === 'restart') return this.leaveForRestart();
     const uiFiles = await this.closeWorktree(status);
+    await this.releaseAccounts(); // #908
     this.finish(status, error, uiFiles);
   }
 
@@ -869,7 +869,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     const child = new WorkflowRun({
       file: found, inputs, mock: this.mock, runsDir: this.ctx.runs_dir, skillsDirs: this.skillsDirs.filter((d) => d !== BUNDLED_SKILLS),
       budget: this.budget, prices: this.prices, projectId: this.projectId, worktreesDir: this.worktreesDir, parent, sensitivePaths: this.sensitivePaths,
-      accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, accountsOutFile: this.accountsOutFile, orchestrator: this.orchestratorAI, // #97
+      accounts: this.providerAccounts, accountCooldownMs: this.accountCooldownMs, accountsOutFile: this.accountsOutFile, ...this.childAccountOptions(), orchestrator: this.orchestratorAI, // #908, #97
       contextGuardRail: this.contextGuardRail, // #309: the child pauses at the parent's guard rail
       ...(this.stopProcesses === null ? { stopProcesses: null } : {}), idleWarnMs: this.idleWarnMs, serverForegroundMs: this.serverForegroundMs, testWorkers: this.workers?.testWorkers, suiteWorkers: this.workers?.suite,
       notices: [{ level: 'info', message: `Child run of ${this.runId} (step ${parent.step_id}${label ? `, ${label}` : ''}).` }],

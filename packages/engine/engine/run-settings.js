@@ -4,7 +4,8 @@
 // callbacks, child runs, the PR probe, peer sessions) stay in runs.js.
 //
 //   runOptionsFromSettings({ settings, ws, mock, activeRuns }) -> { memoryGuard, idleWarnMs, models, fallbacks,
-//     accounts, accountCooldownMs, accountsOutFile, language, testWorkers, suiteWorkers, orchestrator, contextGuardRail }
+//     accounts, accountCooldownMs, accountsOutFile, accountsV2, accountsWorkspace, language, testWorkers, suiteWorkers,
+//     orchestrator, contextGuardRail }
 //     activeRuns (#272): () => the real runs active in the engine now (missing: the run is alone)
 //   configureGuardFromSettings(settings) -> the shared memory guard (#276), or null when turned off
 //   turnAccountOptions(ws) -> { accounts, accountCooldownMs, accountsOutFile, timeLabel }: the same accounts for the
@@ -74,6 +75,9 @@ function runOptionsFromSettings({ settings, ws, mock, activeRuns = null }) {
     models: settings.models || {},
     fallbacks: settingsFallbacks(settings),
     ...accountOptions(settings, ws),
+    // #908: Accounts v2, and the workspace its choice reads; not in accountOptions: the turns outside a run do not follow it
+    accountsV2: settings.accountsV2 === true,
+    accountsWorkspace: ws?.root ? { root: ws.root, settings: ws.settings } : null,
     // #327: Settings › Language, read at each turn (a change reaches the run at its next turn)
     language: () => readSettings(ws).language,
     // #367: the machine profile's test workers per run (auto from this machine, or the owner's)

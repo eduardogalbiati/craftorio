@@ -675,6 +675,8 @@ module.exports = (ctx) => {
         ...runOptionsFromSettings({ settings, ws, mock, activeRuns: () => Math.max(1, slotHolders([...active.values()]).length) }),
         // #97: a child run's parent's orchestrator AI over the setting (a resumed or recovered run keeps its recorded one)
         ...(orchestrator ? { orchestrator } : {}),
+        // #908: and its parent's Accounts v2 flag and workspace (a resumed child too)
+        ...active.get(parent?.run_id)?.childAccountOptions(),
         // #337: tonight's limits, read at each check (a raise reaches the run at its next one)
         nightLimits: () => nightLimits.tonightLimits(ws.oracle || path.join(ws.root, 'oracle')),
         // `type: workflow` steps (#174): each child is a normal run of this service, linked to this one

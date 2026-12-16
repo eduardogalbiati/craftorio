@@ -26,10 +26,11 @@ const {
   tokensCost,
   totalTokens,
 } = require('@craftorio/shared/session-cost');
+const { validateSchema } = require('@craftorio/shared/json-schema');
+const TimeZone = require('@craftorio/shared/time-zone');
 const { acquireSlot } = require('../../engine/machine-slot');
-const { SIMULATION_KEY } = require('../../engine/run/accounts');
-const TimeZone = require('../analytics/time-zone');
-const { readSettings, validateSchema } = require('../workspace');
+const { SIMULATION_KEY } = require('../../engine/turn-account');
+const { readSettings } = require('../workspace-files/settings');
 const { UTC_TIME } = require('./store');
 
 /**

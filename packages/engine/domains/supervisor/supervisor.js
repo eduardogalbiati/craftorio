@@ -366,6 +366,7 @@ function resumeSpec(runDir, fromStep) {
   const handoffs = {};
   const cliTotals = {};
   const sessionAccounts = {}; // #312: agent -> the account of its conversation (null: none)
+  const sessionAccountIds = {}; // #908: agent -> that account's id, only when the run recorded one
   // #262: the run's agent overrides, then the fallbacks its agents took
   const agentOverrides = { ...(started.agent_overrides || {}) };
   // its `type: workflow` steps' child runs (#175): a resume reuses the ones that succeeded and resumes the others
@@ -375,7 +376,7 @@ function resumeSpec(runDir, fromStep) {
     if (ev.type === 'workflow.child_started' && ev.child_run_id) childRuns.set(ev.child_run_id, { run_id: ev.child_run_id, step_id: ev.step_id, ...(ev.index !== undefined ? { index: ev.index } : {}), label: ev.label ?? null, status: 'running' });
     if (ev.type === 'workflow.child_finished' && childRuns.has(ev.child_run_id)) childRuns.get(ev.child_run_id).status = ev.status;
     if (ev.session?.agent && ev.session.provider_session_id && ev.session.provider !== 'mock') sessions[ev.session.agent] = ev.session.provider_session_id;
-    noteSessionAccount(ev, sessionAccounts);
+    noteSessionAccount(ev, sessionAccounts, sessionAccountIds);
     // #233: the CLI's running total per CLI session, so the resumed turn costs only its own part
     if (ev.session?.provider_session_id && ev.session.cli_total_cost_usd != null) cliTotals[ev.session.provider_session_id] = ev.session.cli_total_cost_usd;
     if (ev.type === 'handoff.saved' && ev.agent && ev.note) handoffs[ev.agent] = { text: ev.note, step: ev.step_id, visit: ev.visit, path: ev.path };
@@ -387,7 +388,7 @@ function resumeSpec(runDir, fromStep) {
   // orchestrator (#97): the orchestrator AI the run recorded, which its resume keeps (run/orchestrator-choice.js)
   return { runId: path.basename(runDir), file: started.file, inputs: startedInputs(started), attachments: started.attachments || null, mock: !!started.mock, projectId: started.project_id || null, orchestrator: started.orchestrator_ai,
     // runs recorded before groups have a single `issue`
-    issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, cliTotals, handoffs, worktree: resumeWorktree(events),
+    issues: started.issues || (started.issue ? [started.issue] : null), personas: started.personas || null, fromStep, stoppedAt: stoppedStep(events), steps, sessions, sessionAccounts, sessionAccountIds, cliTotals, handoffs, worktree: resumeWorktree(events),
     childRuns: [...childRuns.values()], lightPath: lightPathOf(events), issueContract: issueContractOf(events), issueTasks: started.issue_tasks, agentOverrides: Object.keys(agentOverrides).length ? agentOverrides : null };
 }
 
@@ -443,8 +444,12 @@ function stoppedStep(events) {
 
 // #312: the account (its name, null for none) of the conversation resumeSpec keeps for an agent: a
 // resumed run continues it only on that account (resumeSession, packages/engine/engine/run/resume.js)
-function noteSessionAccount(ev, accounts) {
-  if (ev.session?.agent && ev.session.provider_session_id && ev.session.provider !== 'mock') accounts[ev.session.agent] = ev.session.account || null;
+function noteSessionAccount(ev, accounts, ids) {
+  const s = ev.session;
+  if (!s?.agent || !s.provider_session_id || s.provider === 'mock') return;
+  accounts[s.agent] = s.account || null;
+  if (s.account_id) ids[s.agent] = s.account_id;
+  else delete ids[s.agent];
 }
 
 /**

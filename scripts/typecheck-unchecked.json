@@ -245,7 +245,6 @@
   "packages/engine/domains/workspace/mobile-gates-progress.js",
   "packages/engine/domains/workspace/mobile-gates.js",
   "packages/engine/domains/workspace/notifications.js",
-  "packages/engine/domains/workspace/settings.js",
   "packages/engine/domains/workspace/state-file.js",
   "packages/engine/domains/workspace/store.js",
   "packages/engine/domains/workspace/workspace-instructions.js",

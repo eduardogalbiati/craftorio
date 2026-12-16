@@ -28,6 +28,8 @@ const {
 
 // how long an account stays out when its limit message gives no reset time (Settings' accountCooldownMinutes)
 const DEFAULT_COOLDOWN_MS = 60 * 60e3;
+// #651: the prefix of a simulation's entries in accounts-out.json, and in the accounts ledger (#903)
+const SIMULATION_KEY = 'simulation:';
 
 /**
  * @typedef {{ name: string, dir: string, enabled?: boolean }} Account
@@ -146,6 +148,7 @@ module.exports = {
   outUntil,
   readOutFile,
   runOnAccount,
+  SIMULATION_KEY,
   turnAccountName,
   writeOutFile,
 };

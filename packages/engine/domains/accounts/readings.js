@@ -27,7 +27,7 @@ const {
   STDERR_TAIL,
 } = require('../../engine/provider-limits');
 const { DEFAULT_COOLDOWN_MS } = require('../../engine/turn-account');
-const { readSettings } = require('../workspace');
+const { readSettings } = require('../workspace-files/settings');
 const { callTimes, readWindow } = require('./ledger');
 const { readConfig, readState, writeState } = require('./store');
 

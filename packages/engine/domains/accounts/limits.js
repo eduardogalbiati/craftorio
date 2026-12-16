@@ -17,8 +17,8 @@
 // - A check only reads. It throws when a file cannot be trusted, also one this account's limits do not need: an
 //   error never means the call may start.
 
-const TimeZone = require('../analytics/time-zone');
-const { readSettings } = require('../workspace');
+const TimeZone = require('@craftorio/shared/time-zone');
+const { readSettings } = require('../workspace-files/settings');
 const { readSince, readTotals } = require('./ledger');
 const { readConfig, readState, writeState } = require('./store');
 

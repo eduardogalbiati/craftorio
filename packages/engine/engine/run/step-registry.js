@@ -15,9 +15,9 @@
 //   machine step would fall into the agent branch);
 // - machineOperations(kind, helpers): the operations those modules add to the real or the simulated adapter
 //   (machine-actions.js; helpers: the real adapter's runCommand, the simulated one's { sequences });
-// - dependencyGuard() / nightLimits(): the functions of those modules the run's own steps call (security's
-//   dependency guard in checkout.js, gates.js and dependency-check-step.js; the night's limits in costs.js), typed by
-//   the ports below: the run declares what it calls, the modules above it provide it.
+// - dependencyGuard() / nightLimits() / runAccounts(): the functions of those modules the run's own steps call (security's
+//   dependency guard in checkout.js, gates.js and dependency-check-step.js; the night's limits in costs.js;
+//   the accounts of the runs in progress in accounts.js, #908), typed by the ports below: the run declares what it calls, the modules above it provide it.
 
 'use strict';
 
@@ -36,12 +36,24 @@
  * @property {(day: any, tonight: any, granted?: any) => { context?: number, cost?: number, duration?: number, turns: number }} effectiveLimits
  */
 /**
+ * What the run calls to get its accounts with Accounts v2 on (#908: packages/engine/domains/accounts/run-choice.js).
+ * @typedef {{ root: string, settings: string }} AccountsWorkspace the workspace layout, as far as the accounts need it
+ * @typedef {{ id: string, name: string, dir?: string | null }} RunAccount dir null: the CLI's default folder
+ * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: { id: string, reason: string } | null, signal?: AbortSignal }} RunAccountRequest
+ *   keep: the account a recovered run was on
+ * @typedef {object} RunAccountsPort
+ * @property {(ws: AccountsWorkspace, id: string) => RunAccount | null} findAccount
+ * @property {(ws: AccountsWorkspace, request: RunAccountRequest & { model: string }) => Promise<{ account: RunAccount, reason: string, wait?: undefined } | { wait: { nextAttempt: string | null } }>} pickAccount
+ * @property {(ws: AccountsWorkspace, runId: string) => Promise<void>} releaseRun
+ * @property {(ws: AccountsWorkspace, request: RunAccountRequest) => Promise<void>} renewRun
+ */
+/**
  * What the run is handed at start (#499).
  * @typedef {object} RunComposition
  * @property {Record<string, Function>[]} methods the WorkflowRun methods of the steps: the run's own (run/steps.js), then the module-owned ones
  * @property {Record<string, string>} machineSteps the plain machine steps: step type → WorkflowRun method (#179)
  * @property {{ real: Function, simulated: Function }[]} machine the machine adapter's operations of those modules
- * @property {{ dependencyGuard: DependencyGuardPort, nightLimits: NightLimitsPort }} services what the run's own steps call
+ * @property {{ dependencyGuard: DependencyGuardPort, nightLimits: NightLimitsPort, runAccounts: RunAccountsPort }} services what the run's own steps call
  * @property {Record<string, Function>} filters the template filters of those modules ({ <filter name>: fn })
  */
 
@@ -65,7 +77,7 @@ function requireComposition(what) {
 }
 
 // a service of the modules, which a run without its composition cannot call
-const service = (/** @type {'dependencyGuard' | 'nightLimits'} */ name) => requireComposition(name).services[name];
+const service = (/** @type {'dependencyGuard' | 'nightLimits' | 'runAccounts'} */ name) => requireComposition(name).services[name];
 
 /** @param {RunComposition} given */
 function useComposition(given) {
@@ -109,6 +121,11 @@ function nightLimits() {
   return /** @type {NightLimitsPort} */ (service('nightLimits'));
 }
 
+/** @returns {RunAccountsPort} the accounts of the runs in progress (#908), for a run with Accounts v2 on */
+function runAccounts() {
+  return /** @type {RunAccountsPort} */ (service('runAccounts'));
+}
+
 module.exports = {
   dependencyGuard,
   machineOperations,
@@ -116,6 +133,7 @@ module.exports = {
   onComposition,
   plainMachineSteps,
   requireComposition,
+  runAccounts,
   stepMethods,
   useComposition,
 };

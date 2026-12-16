@@ -55,6 +55,7 @@ function inputValues(inputs, raw) {
 const methods = {
   /** @param {string} current */
   async prepareFirstStep(current) {
+    await this.renewAccounts(); // #908 a recovered run is in progress again on its accounts (run/accounts.js)
     if (current !== 'end' && current !== 'fail' && !await this.approveSensitivePaths(current)) return 'end';
     await this.setupWorktree();
     const next = this.restoreRunThrowawayCopy(current); // #598: a resumed or recovered probe's copy

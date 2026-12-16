@@ -11,9 +11,10 @@
 
 const fs = require('fs');
 const path = require('path');
+const { validateSchema } = require('@craftorio/shared/json-schema');
 const { acquireSlot } = require('../../engine/machine-slot');
-const { readSettings, validateSchema } = require('../workspace');
 const { writeJsonSafe } = require('../workspace-files/atomic-state');
+const { readSettings } = require('../workspace-files/settings');
 
 /**
  * @typedef {{ root: string, settings: string }} Workspace the workspace layout

@@ -18,16 +18,17 @@ hands them to the run.
   real or the simulated machine adapter (`machine-actions.js` merges them). It requires nothing
   above the run (#499): whoever starts runs hands it the composition with `useComposition()`, once
   per process, and the parts that read it at load (`workflow.js` for the step methods,
-  `run/templates.js` for the filters) register with `onComposition(fn)`. `dependencyGuard()` and `nightLimits()` give the functions
-  of those modules the run's own steps call, typed by ports the run declares (`DependencyGuardPort`,
-  `NightLimitsPort`): security's dependency guard (in `run/checkout.js`, `run/gates.js` and
-  `run/dependency-check-step.js`, #166) and the night's limits (in `run/costs.js`, #337).
+  `run/templates.js` for the filters) register with `onComposition(fn)`. `dependencyGuard()`, `nightLimits()` and `runAccounts()` give the functions
+  of those modules the run itself calls, typed by ports the run declares (`DependencyGuardPort`,
+  `NightLimitsPort`, `RunAccountsPort`): security's dependency guard (in `run/checkout.js`, `run/gates.js` and
+  `run/dependency-check-step.js`, #166), the night's limits (in `run/costs.js`, #337) and
+  the accounts of the runs in progress (in `run/accounts.js`, #908, only with Accounts v2 on).
 - `packages/engine/domains/run/run-steps.js`: the composition's list: each module's step methods
   (`domains/security/security-rerun-step.js`, `domains/releases/release-steps.js`,
   `domains/refactor/refactor-proposals-steps.js`) and machine operations
   (`domains/releases/release-machine.js`, `domains/security/security-machine.js`), and the
   `services` the run's own steps call (`domains/security/dependency-guard.js`,
-  `domains/night/night-limits.js`). It requires those files, not the modules' entries, inside its
+  `domains/night/night-limits.js`, `domains/accounts/run-choice.js`). It requires those files, not the modules' entries, inside its
   getters: the entries keep their contracts (#178), and `scripts/deep-imports.json` counts them.
 - `packages/engine/domains/run/run-filters.js`: the template filters the same modules own
   (`version_major`, `dependency_*`, `security_*`, `release_flow_template`), added to the
