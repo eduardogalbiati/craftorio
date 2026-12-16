@@ -33,13 +33,8 @@ const { runsOnPullRequests } = require('./ci-triggers');
 const { captureScreenshots } = require('./screenshot-step');
 const { capturePreview } = require('./preview-capture');
 const suiteStep = require('./suite-step');
-const {
-  affectedTests,
-  changedFiles,
-  guardFiles,
-  isTest,
-  relatedTests,
-} = require('./affected-tests');
+const { guardFiles, isTest } = require('./affected-tests');
+const { affectedTests, changedFiles, relatedTests } = require('./import-graph'); // #657: off the engine's thread
 const {
   affectedCargoCommand,
   affectedCrates,
@@ -172,9 +167,9 @@ function real() {
     // #736: plus the repository-wide guards (test/guards.json), in every affected selection;
     // #444 remote: the run's worktree.remote, how a branch base resolves (origin/<base> first)
     // #175 scope: 'module', the module selection (a file list, as an affected one)
-    affectedTests({ root, base, failed = [], remote = true, scope = 'affected' }) {
+    async affectedTests({ root, base, failed = [], remote = true, scope = 'affected' }) {
       if (!root || !base) return { mode: 'all', files: [], reasons: {}, changed: [], slow: [], why: 'the run has no worktree or base branch: the whole suite' };
-      const sel = affectedTests({ root, base, remote, scope });
+      const sel = await affectedTests({ root, base, remote, scope });
       const listed = sel.mode !== 'all';
       for (const f of failed) {
         if (!listed || !isTest(f) || sel.files.includes(f) || !fs.existsSync(path.join(root, f))) continue;
@@ -191,9 +186,9 @@ function real() {
     },
     // #614 `scope: changed` (tests on the project's CI): only the test files the run wrote or changed since the
     // base (deleted ones left out) plus the repository-wide guards; never the whole suite, never an E2E scenario
-    changedTests({ root, base, remote = true }) {
+    async changedTests({ root, base, remote = true }) {
       if (!root || !base) return { mode: 'changed', files: [], reasons: {}, changed: [], why: 'the run has no worktree or base branch: no test file of the run to run' };
-      const changed = changedFiles(root, base, { remote });
+      const changed = await changedFiles(root, base, { remote });
       const reasons = {};
       for (const f of changed) if (isTest(f) && fs.existsSync(path.join(root, f))) reasons[f] = 'written or changed by the run';
       const own = Object.keys(reasons).length;
@@ -208,7 +203,7 @@ function real() {
       const cmd = command || suiteStep.detectTestCommand(root) || '';
       if (!affectedCargoCommand(cmd, ['_'])) return null;
       let changed;
-      try { changed = changedFiles(root, base, { remote }); } catch { return null; }
+      try { changed = await changedFiles(root, base, { remote }); } catch { return null; }
       const metadata = await cargoMetadata(root, { env });
       const crates = metadata ? affectedCrates({ metadata, changedFiles: changed }) : null;
       // every member affected (a change in the base crate): the whole run decides, no round twice as long

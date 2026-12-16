@@ -73,6 +73,7 @@ function runCommand({ command, cwd, env, timeoutMs, stallMs = null, pollMs = nul
     child.stderr?.on('data', (d) => { watch?.touch(); out.write(d); });
     const timer = Number.isFinite(timeoutMs) && timeoutMs > 0 ? setTimeout(() => cut(false), timeoutMs) : null;
     signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop(); // #657: aborted before the command started: the event never comes
     const done = async (code, err) => {
       if (finished) return;
       finished = true;

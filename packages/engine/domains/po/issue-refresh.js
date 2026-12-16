@@ -8,7 +8,8 @@ const TimeZone = require('../analytics/time-zone');
 const { taskProgress } = require('../backlog/issues');
 const MARK = 'refine-on-pull';
 const STAMP = /^Refined against the code on (\d{4}-\d\d-\d\d) \((.+) ([a-f0-9]{7,64})\)\.?\s*$/im;
-const TECH = /^(?:#{1,3}\s+|\*\*)(?:technical part|technical details|parte técnica|implementação técnica|expected files|arquivos esperados)(?:\*\*)?\s*$/im;
+// #940: new issues use "Technical part" / "Parte técnica"; the other headings are the ones older issues have
+const TECH = /^(?:#{1,3}\s+|\*\*)(?:technical part|technical details|technical notes|parte técnica|implementação técnica|notas técnicas|expected files|arquivos esperados)(?:\*\*)?\s*$/im;
 const LINKS = /^(?:## (?:Assumptions|Suposições|Depends on|Blocks|Owner decisions|Decisões)|Related:)\s*/im;
 const DECISION = /^(?:[-*] )?\*\*(?:Decision|Decisão|Owner decision)\b/im;
 // #891: the day is the owner's (settings.timeZone), UTC with no zone; the sha says how fresh the issue is

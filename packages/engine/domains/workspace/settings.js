@@ -120,6 +120,12 @@ const DEFAULT_SETTINGS = {
   providers: {},
   // #312: how long an account stays out after a usage limit whose message gives no reset time
   accountCooldownMinutes: 60,
+  // #899: the new accounts (packages/engine/domains/accounts/store.js), off = the accounts above, unchanged; their
+  // Alternating and Smart strategies have flags of their own (off: Priority applies). Only set in this file for now.
+  // Flat booleans: a partly saved nested object would be replaced whole
+  accountsV2: false,
+  accountsAlternating: false,
+  accountsSmart: false,
   // #262: limits that follow the model an agent runs on: { <model id>: { timeout_factor?, max_total_cost_usd? } }
   // (the workflow's own `models` win per model)
   models: {},

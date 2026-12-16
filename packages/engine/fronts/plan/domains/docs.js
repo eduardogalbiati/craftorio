@@ -61,8 +61,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('@craftorio/engine/engine/engine-git');
+const { gitSync } = require('@craftorio/engine/engine/engine-git');
 const DocModel = require('@craftorio/shared/doc-model');
 const { linkImages, saveImages } = require('./docs-images');
 const { DOCS_FOLDER, workItemFolder } = require('@craftorio/engine/engine/work-item');
@@ -89,7 +88,7 @@ const workDir = (dir, folder) => path.join(dir, ...docsFolder(folder).split('/')
 const statusOf = (value) => String(value || '').replace(/\s+#.*$/, '').trim();
 
 function git(dir, args) {
-  return execFileSync('git', withSafeGit(args), { env: engineGitEnv(), cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
+  return gitSync(dir, args, { stderr: 'pipe' }).trim();
 }
 const gitOrNull = gitOut;
 

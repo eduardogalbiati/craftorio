@@ -5260,6 +5260,7 @@
   "nav.areas": "Áreas",
   "nav.collapse_menu": "Recolher menu",
   "nav.expand_menu": "Expandir menu",
+  "nav.opening_screen": "Abrindo {screen}",
   "nav.open_pending": { "one": "{count} pendência · Abrir fila", "other": "{count} pendências · Abrir fila" },
   "nav.rail.queue": "Execuções",
   "nav.arena": "Arena de IA",

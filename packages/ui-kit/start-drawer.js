@@ -518,6 +518,15 @@ async function sendStart({ wf, inputs, mock, project, baseChoice }) {
   return api.startRun({ file: wf.file, workspace: true, inputs, mock, ...(project?.id ? { projectId: project.id } : {}), then: drawerChain().value(), ...(attachments ? { attachments } : {}), ...(Object.keys(agentOverrides).length ? { agentOverrides } : {}), ...(baseChoice ? { baseChoice } : {}) });
 }
 
+// The view of the run just started. #657: the engine may answer before the run's first event arrives, so a run the
+// window does not know yet is followed from here, else it would not open.
+function startedView(runId, wf, project) {
+  if (runId && !state.runs.has(runId)) followRunActivity(runId, wf.name);
+  const view = state.runs.get(runId);
+  if (view?.run && project) view.run.project = project.name;
+  return view;
+}
+
 // `keepOpen` (Start and create another): the drawer stays open on the same workflow, project and
 // parameters, with the main field cleared, and the shown run does not change.
 // #805 `baseChoice`: the answer to the notice below, for a local run whose base is behind origin.
@@ -547,8 +556,7 @@ async function startRun({ keepOpen = false, baseChoice = null } = {}) {
     if (out?.confirm && out.baseCheck) return showBaseNotice(out.baseCheck, keepOpen);
     const { runId } = out;
     state.settings = await api.setSettings({ lastWorkflow: wf.file, lastProject: project?.id || null });
-    const view = state.runs.get(runId);
-    if (view?.run && project) view.run.project = project.name;
+    const view = startedView(runId, wf, project);
     const main = mainField();
     if (main) main.value = state.wf?.inputs?.[state.mainKey]?.default ?? '';
     pasteFields().forEach(PasteImage.clear);

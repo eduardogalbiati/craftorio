@@ -9,8 +9,7 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
+const { tryGit } = require('../../engine/git-exec');
 const fs = require('fs');
 const path = require('path');
 const { escapeRegExp } = require('../../engine/source-text');
@@ -37,11 +36,7 @@ async function previousReleaseTag(dir, version) {
   if (!dir || !fs.existsSync(dir)) return '';
   const tag = await previousTag(dir, version);
   if (tag || releaseSemver(version)) return tag || '';
-  try {
-    return execFileSync('git', withSafeGit(['describe', '--tags', '--abbrev=0', 'HEAD']), { env: engineGitEnv(), cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return '';
-  }
+  return (await tryGit(['describe', '--tags', '--abbrev=0', 'HEAD'], dir, { timeout: 30000 })) || '';
 }
 
 const methods = {

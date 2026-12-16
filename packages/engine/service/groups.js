@@ -27,6 +27,7 @@ const GROUPS = {
   workspace: {
     areas: [
       'cli-setup',
+      'engine-load',
       'findings',
       'index-db',
       'interface-language',

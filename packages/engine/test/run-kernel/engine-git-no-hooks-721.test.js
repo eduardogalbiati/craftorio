@@ -30,6 +30,17 @@ test('#721 starting the engine 10 times leaves no hooks folder once each exits',
   assert.deepEqual(left(dir), []);
 });
 
+test('#657 #721 an engine whose worker thread ran git too leaves no hooks folder once it exits', (t) => {
+  const dir = tmp(t);
+  const code = `const { safeGitArgs } = require(${JSON.stringify(ENGINE_GIT)}); safeGitArgs();
+    const { Worker } = require('worker_threads');
+    const w = new Worker(${JSON.stringify(`require(${JSON.stringify(ENGINE_GIT)}).safeGitArgs(); require('worker_threads').parentPort.on('message', () => {}).postMessage(1);`)}, { eval: true });
+    w.once('message', () => { console.log(require('fs').readdirSync(process.env.TMPDIR).length); process.exit(0); });`;
+  const during = execFileSync(process.execPath, ['-e', code], { env: envFor(dir), encoding: 'utf8' });
+  assert.equal(during.trim(), '2', 'the engine and its worker each made one');
+  assert.deepEqual(left(dir), []);
+});
+
 test('#721 engines killed 10 times leave at most one hooks folder (the next start removes the earlier ones)', (t) => {
   const dir = tmp(t);
   for (let i = 0; i < 10; i++) start(dir, { kill: true });

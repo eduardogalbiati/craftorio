@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { cliConfigDirs, cliSessionDirs } = require('../cli/cli-config-dirs');
 const { pathKey } = require('../machine/platform-paths');
-const { workerClient } = require('../workspace/worker-client');
+const { workerClient } = require('../machine/worker-client');
 
 // A pause longer than this between two messages is idle time (the person was away), not active time.
 const IDLE_GAP_MS = 5 * 60e3;

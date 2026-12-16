@@ -190,6 +190,50 @@ test('#841 a marked issue is refreshed once and retains its product text, decisi
   assert.deepEqual(issue, original);
 });
 
+// #940: the sections of an issue cut from a plan, whose old instructions sit under "Technical notes".
+const PLANNED = [
+  '## Product',
+  '',
+  'Show the owner a weekly expense summary.',
+  '',
+  '## Decisions that apply',
+  '',
+  '- D1: a week starts on Monday.',
+].join('\n');
+const DESIGN = [
+  '## Design',
+  '',
+  '- [Summary](https://example.com/app/blob/a1b2c3d4e/mockups/summary.html)',
+  '- ![Empty state](https://example.com/app/raw/a1b2c3d4e/mockups/empty.png)',
+].join('\n');
+
+const planned = [
+  { name: 'Technical notes', product: PLANNED, notes: '## Technical notes', heading: '## Technical part' },
+  { name: 'Notas técnicas', product: PLANNED, notes: '## Notas técnicas', heading: '## Parte técnica' },
+  { name: 'Technical notes after pinned mockups', product: PLANNED + '\n\n' + DESIGN, notes: '## Technical notes', heading: '## Technical part' },
+];
+for (const { name, product, notes, heading } of planned) {
+  test('#940 a refresh replaces the old technical section: ' + name, async () => {
+    const old = TECHNICAL.replace('## Technical part', notes);
+    const technical = REFRESHED.replace('## Technical part', heading);
+    const issue = { ...sample({ labels: ['refine-on-pull'] }), body: [product, old, SUFFIX].join('\n\n') };
+    const result = await refreshIssue({ ...request(issue), base: 'main', sha: NEXT_SHA, ask: async () => ({ technical }) });
+    assert.equal(result.state, 'updated', result.error);
+    const { body } = result.issue;
+    assert.doesNotMatch(body, /Technical notes|Notas técnicas|legacy/);
+    // Everything around the technical part is kept as it was, and nothing is left between them.
+    assert.equal(body.replace(/\n\nRefined against the code on .+$/, ''), [product, technical, SUFFIX].join('\n\n'));
+  });
+}
+
+test('#940 an issue whose only Portuguese heading is "Notas técnicas" is refreshed in Portuguese', () => {
+  const { refreshLanguage } = require('../../service/issue-refresh');
+  const body = '## Notas técnicas\n\n## Expected files';
+  assert.deepEqual(refreshLanguage({ agents: 'en', issues: 'en' }, body), { agents: 'pt-BR', issues: 'pt-BR' });
+  const repo = { repository: 'en' };
+  assert.equal(refreshLanguage(repo, body), repo);
+});
+
 test('#841 a decision for the owner returns a question and keeps the unrefreshed issue', async () => {
   const issue = sample({ labels: ['refine-on-pull'] });
   const question = 'Should the report use the saved currency or the account currency?';

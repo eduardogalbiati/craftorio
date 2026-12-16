@@ -38,6 +38,7 @@ const upstreamLine = (p) => window.ForkSync.statusLine(p, { button: 'data-act="s
 
 async function refreshProjects() {
   state.projects = await api.listProjects();
+  window.LastState?.save('projects', state.projects);
   window.CurrentProject.refresh();
   renderProjects();
 }

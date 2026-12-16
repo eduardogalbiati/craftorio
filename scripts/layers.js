@@ -57,6 +57,7 @@ const ENGINE_ROOT_UTILITIES = [
   'packages/engine/domains/machine/pool.js',
   'packages/engine/domains/machine/shell.js',
   'packages/engine/domains/machine/tool-download.js',
+  'packages/engine/domains/machine/worker-client.js',
   'packages/engine/domains/project/lock-entries.js',
   'packages/engine/domains/project/npm-workspaces.js',
   'packages/engine/domains/run/run-owner.js',
@@ -450,8 +451,6 @@ function frontEnginePaths(root = ROOT) {
 // or file listed here leaves the module of its own name. Paths relative to packages/engine; one that does not
 // exist is left out of the map.
 const MODULE_PATHS = {
-  // #900: what a provider's CLI tells about an account (its limits, credits and sign-in), and the account's folder
-  accounts: ['engine/provider-limits.js'],
   checks: [
     'engine/affected-tests.js',
     'engine/build-cache.js',
@@ -466,6 +465,8 @@ const MODULE_PATHS = {
     'engine/flaky-tests.js',
     'engine/format-only.js',
     'engine/front-module-selection.js',
+    'engine/import-graph-worker.js',
+    'engine/import-graph.js',
     'engine/json-file.js',
     'engine/measure-step.js',
     'engine/scenarios.js',
@@ -503,10 +504,12 @@ const MODULE_PATHS = {
     'domains/machine/',
     'domains/workspace/app-root.js',
     'domains/workspace/legacy-env.js',
-    'domains/workspace/worker-client.js',
     'engine/base-ref.js',
+    'engine/blocking.js',
     'engine/child-env.js',
     'engine/engine-git.js',
+    'engine/git-head.js',
+    'engine/login-path.js',
     'engine/machine-slot.js',
     'engine/manifests.js',
     'engine/push-access.js',
@@ -524,8 +527,8 @@ const MODULE_PATHS = {
   // #177: committing a discovery card files and splits the backlog's issues, as the product owner does
   po: ['domains/discovery/discovery-commit.js'],
   project: ['domains/discovery/', 'domains/local/', 'domains/seed/'],
-  // #177: the agents' capabilities and the mock provider's plan are the providers' own
-  providers: ['engine/capabilities.js', 'engine/mock-interview.js', 'engine/mock-plan.js', 'engine/mock-spec.js', 'engine/mock-tasks.js', 'engine/providers.js'],
+  // #177: the agents' capabilities and the mock provider's plan are the providers' own; #584: their limits too
+  providers: ['engine/capabilities.js', 'engine/mock-interview.js', 'engine/mock-plan.js', 'engine/mock-spec.js', 'engine/mock-tasks.js', 'engine/provider-limits.js', 'engine/providers.js'],
   // #177: the push of local work (the base pushed, the issues it closes and the platform left open) is what a
   // release ships (releases.js re-exports it), so project requires no backlog file for it
   releases: ['domains/local/local-push.js'],

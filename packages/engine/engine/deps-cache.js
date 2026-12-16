@@ -72,7 +72,7 @@ const { subfolders, workspaceFolders } = require('./project-folders');
 const { runShim } = require('../domains/machine/shell');
 const { childEnv: allowlistedEnv } = require('./child-env');
 const { AGENT_ENV } = require('./capabilities');
-const { engineGitEnv, withSafeGit } = require('./engine-git');
+const { gitSync } = require('./engine-git');
 const { ensurePythonDeps, pythonDepsLines } = require('./python-deps'); // #575, pythonDepsLines for checkout.js
 // #773: each manager's install and the "installed" rule, shared with the onboarding and the import (re-exported)
 const {
@@ -619,8 +619,7 @@ const EXCLUDE_WHY = {
 };
 function excludeDepsLink(workDir, log = () => {}, name = DEPS_EXCLUDE) {
   try {
-    const { execFileSync } = require('child_process');
-    const rel = execFileSync('git', withSafeGit(['rev-parse', '--git-path', 'info/exclude']), { env: engineGitEnv(), cwd: workDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    const rel = gitSync(workDir, ['rev-parse', '--git-path', 'info/exclude'], { timeout: 10000 }).trim();
     if (!rel) return false;
     const file = path.resolve(workDir, rel);
     const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';

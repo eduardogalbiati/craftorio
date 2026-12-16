@@ -106,6 +106,14 @@ module.exports = (ctx) => [
     schema: { result: shape({ app: STRING, contract: STRING }, ['app', 'contract']) },
     fn: () => ({ app: ctx.host.appVersion, contract: ctx.contract }),
   },
+  // #657: how fast the engine answers since it started (areas/engine-load.js): each channel's calls, p50, p95 and longest
+  // answer in ms, the times its thread was held (`late`) and its synchronous calls (`sync`)
+  {
+    channel: 'engine:load',
+    method: 'engineLoad',
+    schema: { result: shape({ since: STRING, channels: listOf(OBJECT), late: OBJECT, sync: listOf(OBJECT) }, ['since', 'channels', 'late', 'sync']) },
+    fn: () => ctx.engineLoad(),
+  },
   // the code this process started with and the code on disk now (changed: a restart is needed, #83)
   { channel: 'app:codeVersion', method: 'codeVersion', schema: { result: OBJECT }, fn: () => ctx.code.check() },
   { channel: 'settings:get', method: 'getSettings', schema: { result: OBJECT }, fn: () => workspace.readSettings(ctx.ws) },

@@ -232,6 +232,7 @@ module.exports = {
     arg: ({ projectId }) => ({ projectId, item: 'contract-plan', runId: null, created: [{ number: 1, title: 'A contract issue' }], epic: null }),
     invalid: { arg: { projectId: 'p', item: 'contract-plan', created: 'not a list' } },
   },
+  'engine:load': { arg: null },
   'env:check': { arg: null },
   'env:details': { arg: null },
   'findings:list': { arg: null },

@@ -363,7 +363,16 @@
     wr().runs = res?.runs || [];
     noteRunMeta(wr().runs);
   }
+  // #657: the board as it last showed for the same filters, drawn until the engine answers; { query, data }. Only the
+  // board without filters is kept for the next window, which starts on it (#310: a filter is not saved)
+  const queryKey = (query = rb.query) => JSON.stringify({ ...query, open: null });
+  const unfiltered = (key) => key === queryKey({ ...DEFAULT_QUERY, showSim: rb.query.showSim });
+  function recall() {
+    const last = rb.data ? null : window.LastState?.read('runs-board');
+    if (last?.query === queryKey()) rb.data = last.data;
+  }
   async function load() {
+    const query = queryKey();
     const seq = ++rb.seq;
     rb.lastLoad = Date.now();
     try {
@@ -374,6 +383,7 @@
       const detail = rb.selected ? await D().detail(rb.selected) : null;
       if (seq !== rb.seq) return;
       rb.data = data;
+      window.LastState?.save('runs-board', { query, data }, { disk: unfiltered(query) });
       rb.detail = detail;
       rb.error = null;
     } catch (e) {
@@ -489,7 +499,7 @@
     rb.simFor = on;
     rb.query.showSim = on;
   }
-  function show() { wire(); decideSim(); render(); load(); startRefresh(); }
+  function show() { wire(); decideSim(); recall(); render(); load(); startRefresh(); }
   // a deep link (app.js openPastRun, Home): every period, the run's day listed, its card open, scrolled to
   function showRun(runId) {
     rb.simFor = simulationMode();

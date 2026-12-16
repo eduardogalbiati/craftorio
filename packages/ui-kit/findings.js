@@ -87,14 +87,14 @@
     button.addEventListener('click', (e) => { e.stopPropagation(); open(); });
   }
 
-  // #622 in Automation's Developer-mode group (nav-groups.js), at its end. The first refresh runs as this file
-  // loads, before view-registry.js draws the areas: a later one moves the button there from the menu's root,
-  // where it would show in every area
+  // #622 in Automation's Developer-mode group (nav-groups.js), at its end, and nowhere else in the menu (#657: at the
+  // menu's root it showed in every area). The first refresh may run before view-registry.js draws the areas: the
+  // button waits for the page to be parsed. A page without the menu holds it in its body
   function placeButton() {
     const menu = document.querySelector('nav.sidebar .area-list[data-area="automation"] .nav-group[data-group="developer"] .nav-group-items')
-      || document.querySelector('nav.sidebar .sidebar-menu')
-      || document.body;
-    if (button.parentNode !== menu) menu.appendChild(button);
+      || (document.querySelector('nav.sidebar') ? null : document.body);
+    if (menu && button.parentNode !== menu) menu.appendChild(button);
+    if (!menu && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', placeButton, { once: true });
   }
 
   async function refresh() {

@@ -79,6 +79,7 @@
    "clipboard:saveImage",
    "depsCache:clear",
    "depsCache:info",
+   "engine:load",
    "env:check",
    "env:details",
    "findings:file",

@@ -5260,6 +5260,7 @@
   "nav.areas": "Areas",
   "nav.collapse_menu": "Collapse menu",
   "nav.expand_menu": "Expand menu",
+  "nav.opening_screen": "Opening {screen}",
   "nav.open_pending": { "one": "{count} pending action · Open queue", "other": "{count} pending actions · Open queue" },
   "nav.rail.queue": "Runs",
   "nav.arena": "AI Arena",

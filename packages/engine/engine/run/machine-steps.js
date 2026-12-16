@@ -36,7 +36,8 @@ const { screenEntries, slotWaitTeller } = require('../screenshot-step');
 const suiteStep = require('../suite-step');
 const { routedStatus } = require('../suite-no-command'); // #71
 const { blockedScriptsOf } = require('../suite-environment'); // #232
-const { changedFiles, selectionLines } = require('../affected-tests');
+const { selectionLines } = require('../affected-tests');
+const { changedFiles } = require('../import-graph'); // #657: off the engine's thread
 const { flakyListPath } = require('../base-health-store'); // #697
 const { recordRoundGreen } = require('../flaky-tests'); // #697
 const { runWorkflowStep } = require('../workflow-step');
@@ -312,7 +313,8 @@ const methods = {
       return output;
     }
     // #364: what this round tests, taken before it runs (output.commit, output.clean)
-    const tested = testedTree(this.ctx.worktree_dir);
+    const tested = await testedTree(this.ctx.worktree_dir);
+    const changed = await this.filesChangedNow();
     const once = async (extra = {}) => {
       const onStop = (ev) => stopped.push(ev);
       // a simulated suite spawns nothing (no onSpawn): its watch starts here, without a process tree
@@ -360,10 +362,7 @@ const methods = {
           // first, listed) runs bare, and coverage-summary.md stays the last whole run's (about a quarter
           // of the suite's time on this repository: 270 s bare, 341 s with coverage)
           coverage: step.coverage === true && extra.files === undefined,
-          changedFiles: () => {
-            const base = this.worktree?.base;
-            return this.ctx.worktree_dir && base ? changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false }) : null;
-          },
+          changedFiles: changed,
           onSpawn,
           // #697: the project's known flaky tests, recorded when one fails in the round and passes alone
           flakyList: flakyList(root, this),
@@ -429,7 +428,8 @@ const methods = {
   async affectedRound(step, st, once, tested, scope = 'affected') {
     const whole = this.wholeSuiteRun?.commit ? this.wholeSuiteRun : null;
     const red = this.suiteRedRound?.commit && (!whole || this.suiteRedRound.round > whole.round) ? this.suiteRedRound : null;
-    const selection = this.affectedRoundSelection(whole, red, scope);
+    const selection = await this.affectedRoundSelection(whole, red, scope);
+    if (this.abort.signal.aborted) throw new Error('Cancelled'); // #657: Stop pressed during the selection (whose errors select the whole suite)
     this.emitEvent('log', { level: 'info', kind: 'suite', step_id: step.id, message: `${step.id}: ${selectionLines(selection).slice(0, 6).join('\n')}` });
     const listed = selection.mode !== 'all';
     // #787 `full_fallback: false` (fix.yaml's hotfix_tests): a whole-suite selection never widens (affected-round.js)
@@ -473,9 +473,20 @@ const methods = {
       ? await stabilityRuns(once, { files, selection, logName: `${step.id}-${st.visits}`, runs: Number(step.runs), seq: this.mockSequences?.suite?.[step.id], execution, mockResult, signal: this.abort.signal })
       : await once({ files, selection, logName: `${step.id}-${st.visits}`, mockResult: step.expect === 'red' && mockResult === 'broken' ? 'fail' : mockResult, ...(step.expect ? { base: null } : {}) });
     output.missing = missing;
-    if (step.expect === 'red') output = this.redCheckOutput(output, files, mockResult);
+    if (step.expect === 'red') output = await this.redCheckOutput(output, files, mockResult);
     if (step.expect === 'green') output = this.greenCheckOutput(output, cwd, given, files, missing);
     return output;
+  },
+
+  // What a suite round asks for the run's changed files: a function that gives them, null without a checkout or a base,
+  // or throws why git could not list them. Read before the round, off the engine's thread (#657).
+  async filesChangedNow() {
+    const base = this.worktree?.base;
+    if (!this.ctx.worktree_dir || !base) return () => null;
+    try {
+      const files = await changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false });
+      return () => files;
+    } catch (e) { return () => { throw e; }; }
   },
 
   // `scope: failed` (#324, release.yaml's e2e step): the first visit runs the whole suite; a later
@@ -488,12 +499,13 @@ const methods = {
   // round that changed nothing), the green focused run completes the round: that whole run's result
   // stands for the other files, no whole rerun (a whole pass, the focused run in `affected`, that run in
   // `whole_run`). A commit or change since then, or a whole round without a commit, keeps the rerun.
-  async failedFirstRound(step, st, once, tested = testedTree(this.ctx.worktree_dir)) {
+  async failedFirstRound(step, st, once, testedNow) {
     const prev = st.outputs?.at(-1);
     if (!prev) return once();
+    const tested = testedNow || await testedTree(this.ctx.worktree_dir);
     const failed = [...new Set((prev.failures || []).map((f) => f.file).filter(Boolean))];
     const base = this.worktree?.base;
-    const changed = this.ctx.worktree_dir && base ? changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false }).filter((f) => f.endsWith('.feature') && !failed.includes(f)) : [];
+    const changed = this.ctx.worktree_dir && base ? (await changedFiles(this.ctx.worktree_dir, base, { remote: this.worktree?.remote !== false })).filter((f) => f.endsWith('.feature') && !failed.includes(f)) : [];
     const files = [...failed, ...changed];
     if (prev.status !== 'fail' || !failed.length) {
       return once({ selection: { mode: 'all', files: [], reasons: {}, why: `no file failed in round ${prev.round} (${prev.status}): the whole suite` } });
@@ -653,7 +665,7 @@ const methods = {
   // the branch the diff starts from; `from`: the step whose `left_out` excuses a doc (default develop).
   // Output: { kind: 'docs_check', status: pass | missing | skipped, expected, touched, declared,
   // missing, message, round }; skipped without docs to expect or without a checkout.
-  runDocsCheckStep(step, st) {
+  async runDocsCheckStep(step, st) {
     const dir = this.ctx.worktree_dir;
     const base = (step.base ? render(String(step.base), this.ctx).trim() : '') || 'HEAD';
     const leftOut = this.ctx.steps?.[step.from || 'develop']?.output?.left_out || [];
@@ -662,7 +674,7 @@ const methods = {
     let why = '';
     if (!dir || !fs.existsSync(dir)) why = 'the run has no checkout';
     else {
-      try { changed = changedFiles(dir, base); } catch (e) { why = `the diff could not be read (${String(e.message).split('\n')[0]})`; }
+      try { changed = await changedFiles(dir, base); } catch (e) { why = `the diff could not be read (${String(e.message).split('\n')[0]})`; }
     }
     let output = { kind: 'docs_check', round: st.visits, ...expectedFiles.checkExpectedDocs({ text, changed, leftOut }) };
     if (why && output.status !== 'skipped') output = { ...output, status: 'skipped', missing: [], message: `${output.message.split('\n')[0]} Docs check skipped: ${why}.` };
@@ -735,12 +747,12 @@ const methods = {
   // A suite output turned into the red check of tests written before the code (#220): red_check,
   // affected_tests (+ affected_reasons), status broken | pass (| blocked), and a message for the
   // next prompt that names the already-green files.
-  redCheckOutput(output, files, mockResult) {
+  async redCheckOutput(output, files, mockResult) {
     if (['blocked', 'not_run'].includes(output.status)) return output;
     const check = this.machine.redCheck(output, files, { mockResult });
     let related = { files: [], reasons: {}, why: '' };
     if (files.length) {
-      try { related = this.machine.relatedTests({ root: this.ctx.worktree_dir, tests: files }); } catch (e) { related.why = `the related tests could not be listed (${e.message.split('\n')[0]})`; }
+      try { related = await this.machine.relatedTests({ root: this.ctx.worktree_dir, tests: files }); } catch (e) { related.why = `the related tests could not be listed (${e.message.split('\n')[0]})`; }
     }
     const lines = [`Red check of ${files.length} test file(s) written before the code (\`${output.command}\`):`];
     if (check.red.length) lines.push(`- red, as expected: ${check.red.join(', ')}`);

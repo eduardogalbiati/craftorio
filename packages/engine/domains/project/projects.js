@@ -42,11 +42,9 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { fileURLToPath } = require('url');
 const {
-  engineGitEnv,
-  withSafeGit,
+  gitSync,
 } = require('../../engine/engine-git');
 const {
   cloneArgs,
@@ -409,7 +407,8 @@ const localDocsDir = (projectsDir, id) => path.join(path.dirname(path.resolve(pr
 function initLocalDocs(folder) {
   if (fs.existsSync(path.join(folder, '.git'))) return;
   fs.mkdirSync(folder, { recursive: true });
-  const git = (args) => execFileSync('git', withSafeGit(args), { cwd: folder, env: engineGitEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // #657: synchronous, the project's record is written in the same turn: once for a project, on an empty repository
+  const git = (args) => gitSync(folder, args, { timeout: 10000, stderr: 'pipe' });
   git(['init', '-q']);
   git(['symbolic-ref', 'HEAD', 'refs/heads/main']);
   // the run identity's rule (worktree.js identityArgs): the user's own when git has one, else the fixed one

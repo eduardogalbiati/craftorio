@@ -56,6 +56,7 @@ const nightLimits = require('../../domains/night/night-limits');
 const machineProfile = require('../../domains/machine/machine-profile');
 const DocModel = require('@craftorio/shared/doc-model');
 const { createRunQueue, givesSlotBack } = require('../run-queue');
+const { createRunQueuePush } = require('../run-queue-push');
 const { createRunsOverview } = require('../runs-overview');
 const { prActions, prCardChanged, prMonitorProbe } = require('../run-pr-actions');
 const {
@@ -107,6 +108,7 @@ module.exports = (ctx) => {
     for (const t of dispatchTimers) clearTimeout(t);
     dispatchTimers.clear();
     stopOverviewPush();
+    stopQueuePush();
     if (memoryRetry) { clearInterval(memoryRetry); memoryRetry = null; }
     // the stray check (#390) runs again with the next workspace
     sharedMemoryGuard()?.watchStrays(null);
@@ -304,6 +306,7 @@ module.exports = (ctx) => {
   }
 
   const { addWaiter, childEntry, dropWaiter, runQueue } = createRunQueue({ active, onlyWaits, runLabel, isDocumentRun: isDocumentOnHold, ctx }); // #424, #741
+  const { queueMoved, stopQueuePush } = createRunQueuePush({ runQueue: () => runQueue(), ctx }); // #657
 
   // #423: a run that only waited has work again (a human gate's answer, a PR monitor's fix round): it waits for a
   // free slot like any run (not counted meanwhile), then counts again in the tick its reservation goes
@@ -312,6 +315,7 @@ module.exports = (ctx) => {
     const slot = { mock: !!run.mock, projectId: run.projectId || null, parentRunId: parentOf(run), file: run.file, wf: run.wf };
     const signal = run.abort?.signal || null;
     Object.assign(run, { slotQueued: true, slotQueuedAt: Date.now() }); // #424: the run queue's "since"
+    queueMoved();
     try {
       await waitForSlot(slot, signal, (busy) => run.emitEvent?.('log', { level: 'info', message: `Waiting for a free run slot before working again: ${busy}` }));
     } catch (e) {
@@ -319,6 +323,7 @@ module.exports = (ctx) => {
       throw e;
     } finally {
       run.slotQueued = false;
+      queueMoved();
       reserved.delete(slot);
     }
   }
@@ -786,10 +791,10 @@ module.exports = (ctx) => {
     let told = false;
     for (let busy = slotProblem(slot, slot); busy; busy = slotProblem(slot, slot)) {
       if (signal?.aborted) break;
-      if (!told) { told = true; onWait?.(busy); addWaiter(slot, queued); }
+      if (!told) { told = true; onWait?.(busy); addWaiter(slot, queued); queueMoved(); }
       await new Promise((resolve) => setTimeout(resolve, SLOT_POLL_MS));
     }
-    dropWaiter(slot);
+    if (dropWaiter(slot)) queueMoved();
     if (signal?.aborted) throw new Error('Cancelled: the parent run was stopped before this child run could start.');
     reserved.add(slot);
   }

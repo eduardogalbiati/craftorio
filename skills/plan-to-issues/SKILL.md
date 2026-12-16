@@ -105,7 +105,8 @@ engine reads.
 - **Product part**: who is affected and what they will see, from the intent and the spec; the
   requirements it serves as `R<n>` and one concise statement of each applicable signed decision's
   effect, with the source document and decision ID or section.
-- **Technical part**: the cause or the place, confirmed in the code; the design choices from the
+- **`## Technical part`** (`## Parte técnica` in Portuguese; no other heading), after the product
+  decisions and before `## Expected files`: the cause or the place, confirmed in the code; the design choices from the
   spec that apply; the plan's risk for this unit and what must not change.
 - **`## Expected files`**: full paths, checked on the current base, `(new)` for files to create.
 - **`## Tasks`**: the acceptance criteria, including the plan's proof for this unit (each proof

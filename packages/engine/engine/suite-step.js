@@ -834,7 +834,7 @@ async function runSuite({ command, cwd, runDir, round, env, mock, mockResult = '
     const tail = clean(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-ERROR_LINES).join('\n');
     out.failures.push({ test: '(unrecognized failure)', file: '', error: `exit ${out.exit_code ?? '?'}${tail ? `: ${tail}` : ''}`.slice(0, 400) });
   }
-  classifyOutput(out, { mock, cwd, changedFiles, stepId });
+  await classifyOutput(out, { mock, cwd, changedFiles, stepId });
   // #570: a stopped round none of whose tests failed (nothing for a healer or a developer to fix)
   markNoFailedTest(out);
   Object.assign(out, { status: out.failures.length ? 'fail' : 'pass' }, environmentFailure(out.failures, blockedScripts)); // #232: blockedScripts

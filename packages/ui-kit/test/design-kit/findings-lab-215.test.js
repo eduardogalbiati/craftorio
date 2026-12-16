@@ -84,7 +84,8 @@ test('#622 the button drawn before the areas moves to Automation\'s Developer mo
   const menu = add(add(o.document.body, 'nav', 'sidebar'), 'div', 'sidebar-menu');
   const button = () => o.document.querySelector('[data-testid="findings-button"]');
   await o.sandbox.Findings.refresh();
-  assert.equal(button().parentNode === menu, true, 'no area drawn yet: the menu holds it');
+  // #657: never at the menu's root, where it showed in every area
+  assert.equal(menu.querySelector('[data-testid="findings-button"]'), null, 'no area drawn yet: not in the menu');
   const group = add(add(menu, 'div', 'area-list', { area: 'automation' }), 'div', 'nav-group', { group: 'developer' });
   const items = add(group, 'div', 'nav-group-items');
   await o.sandbox.Findings.refresh();

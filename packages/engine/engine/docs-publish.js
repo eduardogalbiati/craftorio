@@ -42,8 +42,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFile, execFileSync } = require('child_process');
-const { engineGitEnv, withSafeGit } = require('./engine-git');
+const { execFile } = require('child_process');
+const { engineGitEnv, gitSync, withSafeGit } = require('./engine-git');
 const {
   currentBranch,
   defaultBase,
@@ -103,7 +103,7 @@ const show = async (repo, rev, file) => { const r = await run(['show', `${rev}:$
 /** @param {string} repo */
 function stateFile(repo) {
   try {
-    const dir = execFileSync('git', withSafeGit(['rev-parse', '--git-common-dir']), { cwd: repo, env: engineGitEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    const dir = gitSync(repo, ['rev-parse', '--git-common-dir'], { timeout: 10000 }).trim();
     return dir ? path.resolve(repo, dir, STATE_FILE) : null;
   } catch { return null; }
 }

@@ -1,9 +1,9 @@
 {
   "modules": {
     "accounts": {
-      "layer": 2,
+      "layer": 3,
       "paths": [
-        "engine/provider-limits.js"
+        "domains/accounts/"
       ]
     },
     "agents": {
@@ -40,6 +40,8 @@
         "engine/flaky-tests.js",
         "engine/format-only.js",
         "engine/front-module-selection.js",
+        "engine/import-graph-worker.js",
+        "engine/import-graph.js",
         "engine/json-file.js",
         "engine/measure-step.js",
         "engine/scenarios.js",
@@ -127,10 +129,12 @@
         "domains/platform/",
         "domains/workspace/app-root.js",
         "domains/workspace/legacy-env.js",
-        "domains/workspace/worker-client.js",
         "engine/base-ref.js",
+        "engine/blocking.js",
         "engine/child-env.js",
         "engine/engine-git.js",
+        "engine/git-head.js",
+        "engine/login-path.js",
         "engine/machine-slot.js",
         "engine/manifests.js",
         "engine/push-access.js",
@@ -170,6 +174,7 @@
         "engine/mock-plan.js",
         "engine/mock-spec.js",
         "engine/mock-tasks.js",
+        "engine/provider-limits.js",
         "engine/providers.js"
       ]
     },
@@ -369,6 +374,7 @@
       "layer": 4,
       "paths": [
         "service/areas/cli-setup.js",
+        "service/areas/engine-load.js",
         "service/areas/findings.js",
         "service/areas/index-db.js",
         "service/areas/interface-language.js",
