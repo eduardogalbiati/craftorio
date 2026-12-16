@@ -234,9 +234,15 @@
  * @property {string} [dependsOn] the id of the earlier item it builds on, issue 738 (its run starts from that branch)
  * @property {boolean} [waiting] in memory only, never stored
  * @property {object} [run] in memory only, never stored
- * @property {{state:string, key:string, issueKey?:string|number, question?:string, recommendation?:string, decision?:{question:string,answer:string}, error?:string}} [issueRefresh] PO check before the developer starts (#841).
+ * @property {{state:string, key:string, issueKey?:string|number, question?:string, recommendation?:string, decision?:{question:string,answer:string}, error?:string, sha?:string, proposal?:string, problems?:IssueRefreshProblem[], turnError?:string}} [issueRefresh] PO check before the developer starts (#841). #956: `state` correcting while a rejected `proposal` is being corrected; its `problems` against the base commit `sha`; `turnError` when the correction turn itself failed.
  * @property {{ files: string[], changes: { kind: 'moved' | 'split' | 'gone', from: string, to: string[] }[], review: string[], question?: { text: string, answer?: string[] } }} [fileMap] its expected files checked against the main branch (#640); the issue's text is not rewritten. #698 `question`: its issues name no file ("Which files will this change?"), `answer` the files the Product Owner named (written into the issue)
  * @property {string[]} [changedFiles] what its running run really changed (#640), in memory only, never stored
+ */
+
+/**
+ * Why a refined issue text was rejected (#956), shown on the item and sent to its correction: `path` the invalid entry
+ * of Expected files (marked `(new)` but on the base, or missing on it), `section` the protected section it has.
+ * @typedef {{ rule: 'heading' | 'protected' | 'stamp' | 'tasks' | 'no_files' | 'new_exists' | 'missing', path?: string, section?: string }} IssueRefreshProblem
  */
 
 /**

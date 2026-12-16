@@ -608,6 +608,13 @@ module.exports = (ctx) => {
     };
   }
 
+  // The issues read before a start, kept in the item's copy and (#956, read from the platform) in the synced backlog,
+  // so a save of the roadmap before the next sync never brings an older text back
+  function keepRead(projectId, read, real) {
+    roadmaps.refreshCopies(ctx.ws.backlog, projectId, read);
+    if (real) backlog.cacheReadIssues(ctx.ws.backlog, projectId, read);
+  }
+
   async function advanceRoadmap(projectId) {
     const { ws } = ctx;
     const before = roadmaps.readRoadmap(ws.backlog, projectId);
@@ -653,7 +660,7 @@ module.exports = (ctx) => {
         // from what was read and the item's copy updated (a simulation reads the synced cache only)
         const platform = backlog.platformOf(project, cache?.platform || workspace.readSettings(ws).backlogPlatform);
         const { issues: read, warnings } = await backlog.freshIssues({ item, platform, repo: project.repo, cache, fromPlatform: fromPlatform(item) });
-        roadmaps.refreshCopies(ws.backlog, projectId, read);
+        keepRead(projectId, read, fromPlatform(item));
         // a closed issue of a group is left out; the others start
         const open = read.filter((i) => i.state !== 'closed');
         if (!open.length) {

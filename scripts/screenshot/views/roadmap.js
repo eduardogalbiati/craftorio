@@ -63,6 +63,19 @@ function demoWorkItems(folder) {
       `# Plan: ${w.title}`, '', '## Progress', '', '| Step | Status | Run | Last commit |', '| --- | --- | --- | --- |', ...rows, ''].join('\n'));
   }
 }
+// #956 (--roadmap refresh): a refinement rejected for an invalid file of each kind and a protected section
+const REJECTED = {
+  state: 'failed', key: 'demo', issueKey: 12, sha: '139e0976e7f61c40a03797d221e2796d858ed73c', error: 'The refinement was rejected.',
+  problems: [
+    { rule: 'protected', section: 'Depends on' },
+    { rule: 'missing', path: 'packages/engine/server/reports/weekly/formatters/monthly-summary-with-a-very-long-file-name-for-the-export.js' },
+    { rule: 'new_exists', path: 'packages/engine/server/routes.js' },
+  ],
+  proposal: ['## Technical part', '', 'Register the <health> route beside the export.', '', '## Expected files', '',
+    '- `packages/engine/server/reports/weekly/formatters/monthly-summary-with-a-very-long-file-name-for-the-export.js`: the formatter',
+    '- `packages/engine/server/routes.js` (new): the two routes', '', '## Tasks', '', '- [ ] **Health**: the endpoint answers 200', '', '## Depends on', '', '- #9'].join('\n'),
+};
+const rejectedRefinement = (more) => (more === 'refresh' ? { issueRefresh: REJECTED } : {});
 function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
   const states = more === 'states';
   const at = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString(); };
@@ -123,6 +136,7 @@ function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
         modeReason: 'Auto: server code with no screen to try.',
         ...(merge ? { files: [MERGE_FILES[0], 'packages/engine/server/health.js'] } : {}),
         ...question(['packages/engine/server/health.js', 'packages/engine/server/report-export.js']),
+        ...rejectedRefinement(more),
         origin: new Date(Date.UTC(2026, 0, 20, 10, 1, 50)).toISOString(), // the demo Product Owner's plan answer
         inputs: { language: 'js', mode: 'auto', unit_tests: 'run_existing', e2e_tests: 'write', screenshots: 'off', ...(tonight ? { base_branch: 'release/2026-01-reports-and-health-with-a-very-long-branch-name-for-the-roadmap-card' } : {}) },
         cost: { level: 1, name: 'Economy', inputs: { unit_tests: 'run_existing', e2e_tests: 'write', screenshots: 'off' }, grouping: 'Grouped to pay the run overhead once (same area or files).', notAdjustable: ['Agents: not adjustable (the workflow has no model or effort input)'] },

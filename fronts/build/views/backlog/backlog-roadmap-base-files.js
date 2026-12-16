@@ -7,6 +7,8 @@
 // built again from the map (`roadmap.fileOrder`: who waits for whom and why, what changed since the last time, where
 // the order set by hand clashes with a dependency) and the free lane (`roadmap.freeLane`: small or technical-debt
 // issues that meet nothing at work, or why the lane stays empty). Each part is drawn only with something to say.
+// #956 a rejected refinement (`item.issueRefresh.problems`): how many problems, one line each, and the rejected
+// proposal (model output: read-only, escaped) closed behind its summary; it stays open over a redraw.
 // Uses app.js globals (esc, t). The engine side: domains/roadmap/roadmap-files.js and roadmap-schedule.js.
 (() => {
   const code = (p) => `<code>${esc(p)}</code>`;
@@ -29,15 +31,37 @@
     return detail + moved + review + questionHtml(map.question);
   }
 
+  /** @type {Set<string>} the items whose rejected proposal is open */
+  const openProposals = new Set();
+
+  function problemHtml(p) {
+    const name = p.path || p.section;
+    return `<li data-testid="rm-refresh-problem"${name ? ` title="${esc(name)}"` : ''}>${name ? `${code(name)} ` : ''}<span>${esc(t('backlog_roadmap.refresh.problem.' + p.rule))}</span></li>`;
+  }
+
+  function rejectedHtml(x, buttons) {
+    const r = x.issueRefresh;
+    return `<b class="rm-refresh-rejected" data-testid="rm-refresh-rejected">${esc(t('backlog_roadmap.refresh.rejected', { count: r.problems.length }))}</b>
+      <ul class="rm-files-list rm-problems">${r.problems.map(problemHtml).join('')}</ul>
+      ${r.turnError ? `<div data-testid="rm-refresh-turn-error">${esc(t('backlog_roadmap.refresh.not_corrected', { error: r.turnError }))}</div>` : ''}
+      <details class="rm-proposal" data-testid="rm-refresh-proposal"${openProposals.has(x.id) ? ' open' : ''}><summary data-rm-refresh="proposal" data-item="${esc(x.id)}">${esc(t('backlog_roadmap.refresh.proposal'))}</summary><pre tabindex="0" role="region" aria-label="${esc(t('backlog_roadmap.refresh.proposal'))}">${esc(r.proposal)}</pre></details>
+      <div class="rm-form-actions">${buttons}</div>`;
+  }
+
   function refreshHtml(x) {
     const r = x?.issueRefresh;
     const tagged = (x?.issues || [x]).some(i => i?.labels?.some(l => (l.name || l) === 'refine-on-pull'));
     const hint = (key) => `<span class="badge">${esc(t('backlog_roadmap.refresh.' + key))}</span>`;
     if (r?.state === 'refreshing') return hint('busy');
+    if (r?.state === 'correcting') return hint('correcting');
     if (!['failed', 'question'].includes(r?.state)) return tagged ? hint('needed') : '';
     const btn = (action) => `<button type="button" class="btn sm" data-testid="rm-refresh-${action}" data-rm-refresh="${action}" data-item="${esc(x.id)}">${esc(t('backlog_roadmap.refresh.' + action))}</button>`;
+    const failed = () => {
+      const buttons = btn('retry') + ' ' + btn('as_is');
+      return r.proposal && r.problems?.length ? rejectedHtml(x, buttons) : esc(r.error) + ' ' + buttons;
+    };
     const content = r.state === 'failed'
-      ? esc(r.error) + ' ' + btn('retry') + ' ' + btn('as_is')
+      ? failed()
       : `<b>${esc(r.question)}</b> <p>${esc(t('backlog_roadmap.refresh.suggestion'))} ${esc(r.recommendation)}</p>
         <input data-testid="rm-refresh-choice" aria-label="${esc(r.question)}" maxlength="4000"> ${btn('answer')}`;
     return `<div class="rm-files small" data-rm-refresh-gate>${content}</div>`;
@@ -75,6 +99,11 @@
   const orderHtml = (r) => (r ? fileOrderHtml(r.fileOrder) + freeLaneHtml(r.freeLane) : '');
 
   async function refreshClick({ ctx }, el) {
+    if (el.dataset.rmRefresh === 'proposal') { // the browser opens and closes it; kept for the next redraw
+      if (el.parentElement.open) openProposals.delete(el.dataset.item);
+      else openProposals.add(el.dataset.item);
+      return;
+    }
     const field = el.closest('[data-rm-refresh-gate]')?.querySelector('input');
     if (field && !field.value.trim()) return field.focus({ preventScroll: true });
     const args = field ? [false, false, field.value.trim()] : [];

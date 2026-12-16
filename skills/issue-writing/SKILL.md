@@ -204,7 +204,8 @@ form with proper controls and Save/Cancel).
 - Style: the `human-writing` skill (#432): concrete names, numbers, paths, ids; no filler.
 - `## Expected files` lists only the files the change is expected to modify or create, one
   repository-relative path per line in backticks, a file to create marked `(new)`; files read as
-  evidence or context stay in the context. It is an estimate: the project city's impact preview
+  evidence or context stay in the context. Start the line with the path: what comes after it
+  describes the change, and a path named only there is context. It is an estimate: the project city's impact preview
   reads it first and measures it against the run's diff (#429), and the roadmap uses it to keep
   two runs off the same files, so a missing or malformed section holds the item back. Write full
   paths, never a bare file name, also in the tasks: a bare name can be read as a document the
@@ -219,8 +220,12 @@ form with proper controls and Save/Cancel).
   without `complexity:n` is sized as 3 by every run.
 - No secrets, tokens, personal data or internal URLs that are not already in the repository.
 - Don't blame people or agents; describe what happened and why.
-- Unattended agents record compatible assumptions in context. A contradiction with a signed
-  requirement or constraint needs reconciliation before filing.
+- Unattended agents record compatible assumptions under `## Assumptions` (`## Suposições` in
+  Portuguese), one list item each, after the tasks and before the dependency links. A refresh merges
+  them into the issue's section: repeat an existing item only to extend it, starting with its whole
+  text. It leaves out `## Depends on`, `## Blocks`, owner decisions, the "Related:" line and the
+  freshness line, which the issue keeps. A contradiction with a signed requirement or constraint
+  needs reconciliation before filing.
 
 ## Done when
 

@@ -95,6 +95,7 @@ const ISSUE_WORKFLOWS = namesOf('issue.yaml');
 // a closing keyword ("Fixes #12") or a link to the issue in the description, or "#12" in the title
 // (this repository's own convention: "Add X (#12)"): referencedIssues, shared with the PR review (#421).
 const { referencedIssues } = require('@craftorio/shared/issue-refs');
+const { parseIssueLinks } = require('@craftorio/shared/issue-links');
 
 /**
  * Every open PR (GitHub) or MR (GitLab) of the repository with the issues it refers to:
@@ -452,6 +453,23 @@ function updateCachedIssue(dir, projectId, issue) {
   data.issues = (data.issues || []).map((i) => (i.number === issue.number ? { ...i, ...issue, ...trustFields(i), pullRequests: i.pullRequests || [] } : i));
   fs.writeFileSync(cacheFile(dir, projectId), JSON.stringify(data, null, 2));
   return data;
+}
+
+/**
+ * #956: the synced cache takes the text of issues just read from the platform (a start's fresh read, a refreshed issue),
+ * so a save of the roadmap before the next sync never brings an older text back. Left as they are: local issues, reads
+ * that fell back (freshIssues), an issue the cache does not have and one a sync read later. Writes only a change.
+ */
+function cacheReadIssues(dir, projectId, issues) {
+  const cached = new Map((readCache(dir, projectId)?.issues || []).map((i) => [i.number, i]));
+  for (const read of issues) {
+    const old = cached.get(read.number);
+    if (!old || isLocalRef(read) || read.fallback || String(old.updatedAt || '') > String(read.updatedAt || '')) continue;
+    const { number, title, body = '', state = old.state, labels = [], updatedAt = null } = read;
+    const next = { title, body, state, labels, updatedAt };
+    if (Object.entries(next).every(([k, v]) => JSON.stringify(v) === JSON.stringify(old[k]))) continue;
+    updateCachedIssue(dir, projectId, { number, ...next, links: parseIssueLinks(body), tasks: taskProgress(body) });
+  }
 }
 
 // ---- archive and restore (#238) ------------------------------------------------------------------
@@ -887,6 +905,7 @@ module.exports = {
   approveOutsideIssue,
   archiveIssues,
   backlogState,
+  cacheReadIssues,
   cliTarget,
   dependencyNote, // #381: the issues' order for the Product Owner's report (roadmap-schedule.js)
   fetchIssue,

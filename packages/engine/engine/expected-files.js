@@ -25,6 +25,8 @@
 // (`### Expected files`) is read the same. textEntries(text): the paths an issue names anywhere in its text (code spans,
 // words that look like a path, `file.js:123` mentions), for an issue with no section; the Roadmap keeps only the ones
 // on the base or marked `(new)` (domains/roadmap/roadmap-files.js). norm(path): a path with forward slashes, no `./`.
+// #956 listedEntries(text): the entries of expectedEntries a line lists, without the ones only its description names
+// (after "docs/files.md:", a workspace file it explains); the refresh of an issue checks only these on the base.
 
 'use strict';
 
@@ -101,16 +103,13 @@ function addLine(out, paths, { lead: first = true } = {}) {
 }
 
 /**
- * #640: the entries under every `## Expected files` section, in order, each path once: `isNew` when the
- * issue marks it `(new)`, inside the backticks or right after them (a file the issue creates).
- * #647: every path of a line counts, in any position; `lead` when the path is the first of its line (the
- * only one read before, what the docs check still expects).
- * #698: list items and bare lines, with or without backticks (a line without backticks: its words that look like a path).
+ * The lines under every `## Expected files` section: a list item's text, `more` (an indented line that continues the
+ * item above) or `bare` (a line without a marker).
  * @param {string} text
- * @returns {Array<{ path: string, isNew: boolean, lead: boolean }>}
+ * @returns {Array<{ kind: 'item' | 'more' | 'bare', line: string }>}
  */
-function expectedEntries(text) {
-  /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
+function sectionLines(text) {
+  /** @type {Array<{ kind: 'item' | 'more' | 'bare', line: string }>} */
   const out = [];
   let inSection = false;
   let afterItem = false;
@@ -125,17 +124,101 @@ function expectedEntries(text) {
     const item = LIST_ITEM.exec(line);
     if (item) {
       afterItem = true;
-      addLine(out, linePaths(item[1]));
+      out.push({ kind: 'item', line: item[1] });
     } else if (afterItem && /^\s/.test(line)) {
-      // an indented line under a list item continues it: its paths are context, never the first of a line
-      addLine(out, linePaths(line), { lead: false });
+      out.push({ kind: 'more', line });
     } else {
-      // a line without a marker: only what looks like a path (a folder or an extension), never a bare word in backticks
       afterItem = false;
-      addLine(out, linePaths(line).filter((e) => pathOf(e.path, true)));
+      out.push({ kind: 'bare', line });
     }
   }
   return out;
+}
+
+/**
+ * #640: the entries under every `## Expected files` section, in order, each path once: `isNew` when the
+ * issue marks it `(new)`, inside the backticks or right after them (a file the issue creates).
+ * #647: every path of a line counts, in any position; `lead` when the path is the first of its line (the
+ * only one read before, what the docs check still expects).
+ * #698: list items and bare lines, with or without backticks (a line without backticks: its words that look like a path).
+ * @param {string} text
+ * @returns {Array<{ path: string, isNew: boolean, lead: boolean }>}
+ */
+function expectedEntries(text) {
+  /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
+  const out = [];
+  for (const { kind, line } of sectionLines(text)) {
+    if (kind === 'item') addLine(out, linePaths(line));
+    // an indented line under a list item continues it: its paths are context, never the first of a line
+    else if (kind === 'more') addLine(out, linePaths(line), { lead: false });
+    // a line without a marker: only what looks like a path (a folder or an extension), never a bare word in backticks
+    else addLine(out, linePaths(line).filter((e) => pathOf(e.path, true)));
+  }
+  return out;
+}
+
+// #956: what may stand between two paths of one list: separators and the words that join it (English, Portuguese)
+const JOINS = /^(?:[\s,;&+|/[\]*_]|\b(?:and|or|e|ou)\b)*$/i;
+// a remark in parentheses, never `(new)`; a code span is matched first, so its own parentheses stay
+const REMARK = /(`[^`]*`)|\((?!\s*new\s*\))[^()]*\)/gi;
+const withoutRemarks = (/** @type {string} */ line) => line.replace(REMARK, (_, code) => code || ' ');
+
+/**
+ * #956: the paths a line lists: its first one of `known` and the ones joined to it; the first other word starts the
+ * line's description.
+ * @param {string} line
+ * @param {Set<string>} known the paths expectedEntries reads
+ * @returns {string[]}
+ */
+function listedPaths(line, known) {
+  const text = withoutRemarks(line);
+  const spans = [...text.matchAll(CODE)];
+  if (!spans.length) return listedWords(line);
+  /** @type {string[]} */
+  const out = [];
+  let end = 0;
+  for (const span of spans) {
+    const p = cleanPath(span[1].replace(NEW_MARK, ''));
+    if (out.length ? !JOINS.test(text.slice(end, span.index)) : !known.has(p)) {
+      if (out.length) break;
+      continue;
+    }
+    out.push(p);
+    end = span.index + span[0].length;
+  }
+  return out;
+}
+
+/** listedPaths of a line without backticks: a path that ends with ":" closes the list too. @param {string} line */
+function listedWords(line) {
+  /** @type {string[]} */
+  const out = [];
+  for (const word of withoutRemarks(cityImpact.linkText(line)).split(/[\s,;]+/)) {
+    const mark = /^\(new\)/i.test(word);
+    const p = !mark && word ? pathOf(word) : null;
+    if (p) out.push(p);
+    if (out.length && ((!p && !mark && !JOINS.test(word)) || word.endsWith(':'))) break;
+  }
+  return out;
+}
+
+/**
+ * #956: the entries of expectedEntries the lines list, without the ones only a description names (context: a file of
+ * the workspace, a setting). A continuation line goes on with its item, so it lists a path only when the item's list is
+ * still open.
+ * @param {string} text
+ */
+function listedEntries(text) {
+  const entries = expectedEntries(text);
+  const known = new Set(entries.map((e) => e.path));
+  /** @type {string[]} */
+  const lines = [];
+  for (const { kind, line } of sectionLines(text)) {
+    if (kind === 'more') lines[lines.length - 1] += ` ${line.trim()}`;
+    else lines.push(line);
+  }
+  const listed = new Set(lines.flatMap((line) => listedPaths(line, known)));
+  return entries.filter((e) => listed.has(e.path));
 }
 
 /**
@@ -274,6 +357,7 @@ module.exports = {
   docsEntries,
   expectedDocs,
   expectedEntries,
+  listedEntries,
   norm,
   parseExpectedFiles,
   present,

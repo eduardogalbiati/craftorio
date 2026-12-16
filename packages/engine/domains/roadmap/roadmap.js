@@ -63,6 +63,7 @@ const { itemIssues, withSyncedText } = require('../backlog/issues');
 const issueAuthor = require('../backlog/issue-author');
 const {
   issueOf,
+  issueRefreshField,
   issuesByKey,
   keepLocal,
   withLocalCopies,
@@ -296,7 +297,7 @@ function cleanItem(raw, known, previous) {
     inputs: Object.fromEntries(Object.entries(raw.inputs && typeof raw.inputs === 'object' ? raw.inputs : {}).filter(([, v]) => typeof v !== 'string' || v.trim())), mock: !!raw.mock, // #785: never a blank input
     ...(reason ? { reason } : {}), ...(modeReason ? { modeReason } : {}), ...(origin ? { origin } : {}), ...(source ? { source } : {}), ...(then ? { then } : {}), ...(cost ? { cost } : {}), ...sharedFilesField(raw, old),
     // #738: the item it builds on (roadmap-dependency.js), #807: stacks on, #159: Security findings (#161: prioritizedAt), #278: workflow fallback
-    ...(agentOverrides ? { agentOverrides } : {}), ...dependsOnField(raw, old), ...stacksOnField(raw, old), ...findingsField(raw, old), ...workflowFallbackField(raw, old, workflow), ...fileMapField(old),
+    ...(agentOverrides ? { agentOverrides } : {}), ...dependsOnField(raw, old), ...stacksOnField(raw, old), ...findingsField(raw, old), ...workflowFallbackField(raw, old, workflow), ...fileMapField(old), ...issueRefreshField(old, issues),
     ...issues[0], issues,
     ...runState(state),
   };
