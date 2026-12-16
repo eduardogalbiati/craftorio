@@ -2,7 +2,7 @@
 name: issue-writing
 description: Writes a GitHub/GitLab issue that someone else (a person or an agent) can pick up and finish without asking - a product part (who is affected, what they see, what they must see, the decisions taken) and a technical part refined against the code (the real cause, the files that change, the side effects), then a checklist of verifiable acceptance criteria. Use when filing a bug, an enhancement or a follow-up, and for each issue cut from a plan.
 summary: "Issue structure: a product part and a technical part refined against the code, decisions taken, verifiable acceptance criteria, dependency links"
-used_by: "via `uses`; Write & Review (`document_skill`); issue (issue_writer); the Product Owner (Register an issue); plan-to-issues (each issue cut from a plan)"
+used_by: "via `uses`; Write & Review (`document_skill`); issue (issue_writer); write-doc (issue_refiner); test, sdlc-test (issue_filer); backlog-refresh (refresher); the Product Owner (Register an issue); plan-to-issues (each issue cut from a plan)"
 uses: [human-writing]
 ---
 
@@ -88,9 +88,11 @@ prefixes, no trailing period, no document prefixes ("Plan:", "Intent:").
 
 <What must be true after: the behaviour in the person's words. Out of scope, when it helps.>
 
-<Technical: where the cause is (file and function, confirmed in the code), the side effects
- checked, the risks and what must not change. A small table when the issue compares roles,
- options, states or modes.>
+## Technical part   ← `## Parte técnica` in a Portuguese issue; no other heading
+
+<Where the cause is (file and function, confirmed in the code), the side effects checked, the
+ risks and what must not change. A small table when the issue compares roles, options, states or
+ modes.>
 
 ## Expected files
 
@@ -122,6 +124,10 @@ Refined against the code on <date> (<base branch> <short sha>).
 
 Put the product part first and keep it free of file names: the person who decides reads it; the
 developer reads both.
+
+`## Technical part` (`## Parte técnica` in Portuguese) is required, with exactly that text, after
+the product decisions and before `## Expected files`: a later refresh replaces the issue from that
+heading on, so instructions under any other name may survive beside the new ones.
 
 The "Refined against the code" line is the issue's freshness stamp. An issue that waits on files
 another issue will create keeps a provisional technical part and the `refine-on-pull` label (the

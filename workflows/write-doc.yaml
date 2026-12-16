@@ -255,7 +255,7 @@ agents:
     model: claude-fable-5-2
     session: ephemeral
     working_dir: "{{ worktree_dir }}"
-    skills: [plan-to-issues]
+    skills: [issue-writing, issue-triage, plan-to-issues]
     capabilities: *read_only
 
   writer:
@@ -762,7 +762,8 @@ steps:
       marker and all affected issue keys. The service adds that delivery note to the epic and
       affected issues. Omit this metadata for recommendations, proposals and per-step PRs.
 
-      Include ## Expected files in the body. Supply its paths in expected_files: existing for a
+      Put ## Technical part (## Parte técnica in Portuguese) after the product decisions and
+      ## Expected files after it, in every body. Supply its paths in expected_files: existing for a
       verified path on the base, certain for a new path fixed by the design. Omit uncertain paths.
       If a dependency creates what a later issue needs, set provisional with that dependency key
       and describe what it creates. Keep only known facts in the later issue's technical part.

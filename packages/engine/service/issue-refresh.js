@@ -27,7 +27,7 @@ const {
 // The issue's prose may differ from the language of the workspace that pulled it.
 function refreshLanguage(language, body) {
   if (language?.repository) return language;
-  if (!/^(?:\*\*Parte técnica\*\*|## (?:Parte técnica|Suposições|Decisões))\s*$/im.test(body)) return language;
+  if (!/^(?:\*\*(?:Parte técnica|Notas técnicas)\*\*|## (?:Parte técnica|Notas técnicas|Suposições|Decisões))\s*$/im.test(body)) return language;
   return {...language, agents:'pt-BR', issues:'pt-BR'};
 }
 

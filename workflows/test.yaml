@@ -190,7 +190,7 @@ agents:
     model: claude-sonnet-5-5
     session: ephemeral
     capabilities: *read_vcs
-    skills: ["issue-creator-{{ inputs.git_platform }}"]
+    skills: [issue-writing, issue-triage, "issue-creator-{{ inputs.git_platform }}"]
     system_prompt: |
       You are the issue filer of a test run: you file one `fix` issue per real bug its new tests
       found, with {% if inputs.git_platform == 'gl' %}glab{% else %}gh{% endif %}, and report the URLs.
@@ -313,9 +313,11 @@ steps:
     prompt: |
       The new tests of the test issue {{ inputs.issue or inputs.task }} found real bugs in the code:
       {{ steps.write_tests.output.bug_report }}
-      File one `fix` issue per real bug, in the project's repository: a title that names the wrong
+      File one `fix` issue per real bug, in the project's repository, laid out as the issue-writing
+      skill says (the cause under its technical heading): a title that names the wrong
       behaviour, a body with the failing test, the file, the error, the probable cause and how to
       reproduce it, and a "Found by" line with the test issue. Create no label. Change no file.
+      Leave out the "Refined against the code" line: you cannot read the revision here.
       Answer with `filed` (each issue created: action, number, url, title) and `summary` (one
       sentence for the test writer).
     output_schema:

@@ -82,7 +82,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:8054a103288c -->
+<!-- skill: issue-writing sha256:a42128f85ac8 -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -107,8 +107,9 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   and decision ID or section. Preserve identifiers, values and engine-read sections across
   languages. Keep optional suggestions outside the acceptance criteria.
 - Body: a product part first (who is affected, what they see today and after, why it matters, no
-  file names), the evidence, the decisions verbatim (`**Decision (who, date): …**`), a technical
-  part (the cause confirmed, side effects, what must not change), `## Expected files` (full paths,
+  file names), the evidence, the decisions verbatim (`**Decision (who, date): …**`), then
+  `## Technical part` (`## Parte técnica` in Portuguese, no other heading: a refresh replaces the
+  issue from there; the cause confirmed, side effects, what must not change), `## Expected files` (full paths,
   one per line, `(new)` for a file to create; the city's impact preview and the roadmap read it,
   #429), `## Tasks` (a bold lead and one verifiable criterion each, an "Unchanged" task, named
   tests, docs, a measure task when a gain is claimed), `Related: #n`, and the closing line
