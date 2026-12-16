@@ -82,7 +82,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:61c181c8b403 -->
+<!-- skill: issue-writing sha256:2e2f42772a62 -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -117,7 +117,8 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   agent assumed, one list item each), the dependency links, `Related: #n`, and the closing line
   "Refined against the code on <date> (<base> <sha>)" — the issue's freshness stamp.
 - A refresh merges its assumptions into the issue's section and leaves out what the issue keeps:
-  dependency links, owner decisions, the "Related:" line and the freshness line (#956).
+  dependency links, owner decisions, the "Related:" line and the freshness line (#956). Mockup links
+  it repeats are copied exactly, commit included (#938).
 - Dependency links (#381): `## Depends on` when the issue cannot start before another one, `## Blocks`
   on the other side; one `- #n` line each. An issue waiting on files an earlier one creates keeps a
   provisional technical part and the `refine-on-pull` label (plan-to-issues), refreshed when pulled.
