@@ -30,6 +30,7 @@ const { parseExpectedFiles } = require('../expected-files');
 const testPaths = require('../test-paths');
 const { bundledDir } = require('../../domains/workspace/app-root');
 const chain = require('@craftorio/shared/chain-model');
+const { isWriteDocRun } = require('@craftorio/shared/doc-model');
 const Language = require('@craftorio/shared/language');
 const registry = require('@craftorio/shared/providers');
 const { changedFiles } = require('../affected-tests');
@@ -391,11 +392,12 @@ const methods = {
     return Language.agentsLanguage({ language: this.languageSetting() });
   },
 
-  // #795: the language of the document a workflow writes (a step's output_schema carries `source_text`, write-doc):
-  // the repository's, else the agents'; null for the other workflows (their output instruction is unchanged)
+  // #795: the language of the document a write-doc run writes: the repository's, else the agents'; null for the other
+  // workflows (their output instruction is unchanged). #804 told by the workflow, the one rule for a write-doc run,
+  // never by an output field. Not by writesDocsRepo: a write-doc run may keep its documents in the project, and
+  // sdlc-record writes the documents repository without answering a document
   documentsLanguageCode() {
-    const writesDocument = (this.wf?.steps || []).some((s) => s.output_schema?.properties?.source_text);
-    return writesDocument ? this.repositoryLanguageCode() || this.agentsLanguageCode() : null;
+    return isWriteDocRun(this) ? this.repositoryLanguageCode() || this.agentsLanguageCode() : null;
   },
 
   // #45: the file with the repository's instructions for an isolated session whose CLI loads none by

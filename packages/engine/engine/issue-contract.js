@@ -12,9 +12,9 @@
 //   'repo'; `within` is the folder named before it on the same line ("`designs/cart/`: `mockup.html`"). A path with a
 //   folder is named without its line or anchor (`:12`, `:12-20`, `:12:5`, `#L12`, `#section`, #945), once however many
 //   lines cite it. Not looked for:
-//   - a mention marked as new (`(new)` after it, "new file", "create" or "add" right before it, or the target of
-//     "move … to", "rename … to", "split … into"), and the `## Expected files` sections (the files the change touches,
-//     expected-files.js);
+//   - a mention marked as new (`(new)` after it, #804 in bold or as `(to create)` too, "new file", "create" or "add"
+//     right before it, or the target of "move … to", "rename … to", "split … into"), and the `## Expected files`
+//     sections (the files the change touches, expected-files.js);
 //   - #945 anywhere in the text, what the issues create (createdBy): a path marked `(new)` under `## Expected files` or
 //     in a checklist task, or one a checklist task says to create, add, save or write (taskCreates; never one it only
 //     reads or changes: "add a case to …", "create the card from …"); with it its bare file name, what is inside a
@@ -43,7 +43,7 @@ const { withoutLine } = require('@craftorio/shared/city-impact');
 const { HEADING } = require('@craftorio/shared/issue-links');
 const { tryGit } = require('./git-exec');
 const { updateBranch } = require('./branch-update');
-const { expectedEntries, touches } = require('./expected-files');
+const { expectedEntries, plainMarks, touches } = require('./expected-files');
 const { DOCS_FOLDER: DOCS_WORK } = require('./work-item');
 
 // when the clone's files were last brought from its remote: its last fetch, else its HEAD commit
@@ -236,9 +236,10 @@ const saysRepo = (line, name) => !!name && new RegExp(`(^|[^\\w-])${name.replace
 function namedPaths(text, { docsName = '' } = {}) {
   /** @type {Array<{ path: string, where: 'docs' | 'repo', within?: string }>} */
   const out = [];
-  const created = createdBy(String(text || ''));
+  const plain = plainMarks(text); // #804 `**(new)**` and `(to create)` read as `(new)`
+  const created = createdBy(plain);
   let expected = false;
-  for (const line of String(text || '').split(/\r?\n/)) {
+  for (const line of plain.split(/\r?\n/)) {
     const heading = HEADING.exec(line);
     if (heading) { expected = EXPECTED.test(heading[1]); continue; }
     if (expected || !CONTRACT_LINE.test(line)) continue;

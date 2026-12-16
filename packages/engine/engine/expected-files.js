@@ -27,6 +27,8 @@
 // on the base or marked `(new)` (domains/roadmap/roadmap-files.js). norm(path): a path with forward slashes, no `./`.
 // #956 listedEntries(text): the entries of expectedEntries a line lists, without the ones only its description names
 // (after "docs/files.md:", a workspace file it explains); the refresh of an issue checks only these on the base.
+// #804 plainMarks(text): `(to create)` and a mark in bold or italics (`**(new)**`) written as `(new)`, so every reader
+// here and the issue contract (issue-contract.js) take them for the same mark.
 
 'use strict';
 
@@ -38,6 +40,10 @@ const EXPECTED = /^expected files\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 
 const norm = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
+
+// #804: a new file's mark however it is written, `**(new)**` or `(to create)`, as the plain `(new)` the rules below read
+const ANY_NEW_MARK = /([*_]{0,3})\((?:new|to create)\)\1/gi;
+const plainMarks = (/** @type {unknown} */ text) => String(text || '').replace(ANY_NEW_MARK, '(new)');
 
 const NEW_MARK = /\s*\(new\)\s*$/i;
 const CODE = /`([^`]+)`(\s*\(new\))?/gi;
@@ -113,7 +119,7 @@ function sectionLines(text) {
   const out = [];
   let inSection = false;
   let afterItem = false;
-  for (const line of String(text || '').split(/\r?\n/)) {
+  for (const line of plainMarks(text).split(/\r?\n/)) {
     const heading = HEADING.exec(line);
     if (heading) {
       inSection = EXPECTED.test(heading[1]);
@@ -231,7 +237,7 @@ function listedEntries(text) {
 function textEntries(text) {
   /** @type {Array<{ path: string, isNew: boolean, lead: boolean }>} */
   const out = [];
-  for (const line of String(text || '').split(/\r?\n/)) {
+  for (const line of plainMarks(text).split(/\r?\n/)) {
     if (!line.trim() || HEADING.test(line)) continue;
     const item = LIST_ITEM.exec(line);
     // every path of a prose line counts (no #647 rule: the tree decides)
@@ -360,6 +366,7 @@ module.exports = {
   listedEntries,
   norm,
   parseExpectedFiles,
+  plainMarks,
   present,
   textEntries,
   touches,
