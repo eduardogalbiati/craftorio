@@ -12,8 +12,9 @@
 // (`ledger`), so two processes record a call once and nobody waits for a configuration write. It throws when the
 // call was not recorded. Only the fields above are accepted, so a credential cannot be kept by mistake; a refusal
 // names the field, never its value.
-// readTotals(ws, { accountId, period }) adds up the day, week or month in the workspace's time zone; it never
-// creates the folder. A damaged line is left as it is and counted in `unreadable`; the next call starts on a new line.
+// readTotals(ws, { accountId, period }) adds up the day, week or month in the workspace's time zone, and says when it
+// ends; readSince(ws, { accountId, since }) adds up from an instant on (#905). They never create the folder.
+// A damaged line is left as it is and counted in `unreadable`; the next call starts on a new line.
 // readWindow(ws, { accountId, start, end }) adds up the tokens between two instants, for a provider's window, which
 // starts at any minute; callTimes(ws, { accountId, since }) says when the calls were, to find where one starts (#904).
 
@@ -29,7 +30,7 @@ const { acquireSlot } = require('../../engine/machine-slot');
 const { SIMULATION_KEY } = require('../../engine/run/accounts');
 const TimeZone = require('../analytics/time-zone');
 const { readSettings, validateSchema } = require('../workspace');
-const { TIME } = require('./store');
+const { UTC_TIME } = require('./store');
 
 /**
  * @typedef {{ root: string, settings: string }} Workspace the workspace layout
@@ -43,8 +44,9 @@ const { TIME } = require('./store');
  * @typedef {{ input: number, output: number, cache: number, total: number }} TokenFigure total: input + output
  * @typedef {{ usd: number, complete: boolean, estimated: boolean, tokens: TokenFigure }} Spending complete: false when
  *   a call's cost is unknown; estimated: some of the dollars were calculated from tokens
- * @typedef {Spending & { byModel: (Spending & { model: string, share: number })[], unreadable: number }} Totals share:
- *   0 to 1 of the account's tokens, the cache apart; unreadable: the damaged lines of the whole file
+ * @typedef {Spending & { byModel: (Spending & { model: string, share: number })[], end: number, unreadable: number }} Totals
+ *   share: 0 to 1 of the account's tokens, the cache apart; end: when the period ends and the next one starts (epoch
+ *   ms); unreadable: the damaged lines of the whole file
  */
 
 const ID = { type: 'string', minLength: 1 };
@@ -53,7 +55,7 @@ const TOKEN_FIELDS = { input: COUNT, output: COUNT, cache_read: COUNT, cache_wri
 // patterns, not enums: an enum's refusal repeats the value it was given
 const COMMON = {
   id: ID,
-  time: TIME,
+  time: UTC_TIME,
   accountId: ID,
   model: ID,
   tokens: { type: ['object', 'null'], properties: TOKEN_FIELDS, additionalProperties: false },
@@ -209,7 +211,21 @@ function readTotals(ws, { accountId, period, now = Date.now() }) {
     const own = spendingOf(calls.filter((l) => l.model === model));
     return { model, ...own, share: all.tokens.total ? own.tokens.total / all.tokens.total : 0 };
   });
-  return { ...all, byModel, unreadable };
+  return { ...all, byModel, end, unreadable };
+}
+
+/**
+ * What an account used from an instant on (included), over any number of months. Throws when the file cannot be read
+ * or the instant is not one: no call would count from it.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, since: string }} query since: UTC ISO
+ * @returns {Spending & { unreadable: number }}
+ */
+function readSince(ws, { accountId, since }) {
+  const start = Date.parse(since);
+  if (Number.isNaN(start)) throw new Error('The accounts ledger cannot add up the calls: the instant to start from is not a valid time');
+  const { lines, unreadable } = readLedger(ws);
+  return { ...spendingOf(lines.filter((l) => l.accountId === accountId && Date.parse(l.time) >= start)), unreadable };
 }
 
 /**
@@ -235,6 +251,7 @@ function callTimes(ws, { accountId, since }) {
 
 module.exports = {
   callTimes,
+  readSince,
   readTotals,
   readWindow,
   recordCall,
