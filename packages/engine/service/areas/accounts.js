@@ -24,6 +24,8 @@
 //   lines: an id is never used again.
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
 //   Settings gives the account: provider and folder, or provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
+// - The sign-in terminal (#910, areas/terminals.js) asks here which account it opens on. Its refusals are client errors
+//   (status 400), since term:open answers a terminal. When it closes, the account's sign-in is checked again and saved.
 
 const registry = require('@craftorio/shared/providers');
 const {
@@ -57,6 +59,7 @@ const {
 } = require('../../domains/platform');
 const { readSettings } = require('../../domains/workspace');
 const { turnAccountOptions } = require('../../engine/run-settings');
+const { clientError } = require('../common');
 
 /**
  * @typedef {import('../../domains/accounts/store').Workspace & { runs: string }} Workspace
@@ -77,6 +80,7 @@ const { turnAccountOptions } = require('../../engine/run-settings');
 class Refusal extends Error {
   constructor(/** @type {RefusalReason} */ reason, /** @type {string} */ message, /** @type {{ reasons?: string[] }} */ more = {}) {
     super(message);
+    this.status = 400; // where it is thrown to the window instead of answered (accountToSignIn)
     this.answer = /** @type {Refused} */ ({ ok: false, reason, message, ...more });
   }
 }
@@ -133,6 +137,14 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
 }
 
 module.exports = (/** @type {any} */ ctx) => {
+  const onDefaultFolder = (/** @type {Pick<Account, 'provider' | 'dir'>} */ { provider, dir }) => (
+    dir == null || samePath(dir, /** @type {Record<string, string>} */ (cliConfigDirs(ctx.host.cliHome))[provider]));
+
+  // Whether the account is signed in, checked now. Only the check of a default folder asks the macOS Keychain
+  /** @returns {Promise<{ signedIn: boolean, account?: string }>} */
+  const checkSignIn = async (/** @type {Pick<Account, 'provider' | 'dir'>} */ { provider, dir }) => (
+    onDefaultFolder({ provider, dir }) ? { signedIn: await ctx.signedInOnDefault(provider) } : ctx.accountStatus({ provider, dir }));
+
   /**
    * @template T
    * @param {() => Promise<T>} work
@@ -210,7 +222,7 @@ module.exports = (/** @type {any} */ ctx) => {
     const { provider, dir, paused } = accountIn(configAt(ws, revision), accountId);
     if (!paused) return { ok: true, revision };
     // nothing records a sign-in as it changes: the saved one may be old
-    const status = dir == null ? { signedIn: await ctx.signedInOnDefault(provider) } : await ctx.accountStatus({ provider, dir });
+    const status = await checkSignIn({ provider, dir });
     await recordSignIn(ws, { accountId, status });
     const config = configAt(ws, revision); // the probe takes a while
     const blockers = describeAccount(ws, { accountId }).reasons.filter((r) => !RESUMES_WITH.has(r));
@@ -219,6 +231,34 @@ module.exports = (/** @type {any} */ ctx) => {
     if (reasons.length) throw new Refusal('cannot-resume', `The account stays paused: ${reasons.join(', ')}.`, { reasons });
     return save(ws, config, withAccount(config, accountId, { paused: false }));
   });
+
+  // After a sign-in terminal: never rejects, nobody waits for it and the app may be closing
+  async function signInClosed(/** @type {Workspace} */ ws, /** @type {Account} */ account) {
+    try {
+      const status = await checkSignIn(account);
+      if (!readConfig(ws).accounts.some((a) => a.id === account.id)) return; // removed meanwhile
+      await recordSignIn(ws, { accountId: account.id, status });
+      changed();
+    } catch (e) { console.error('account sign-in check:', e); }
+  }
+
+  /**
+   * The account a sign-in terminal opens on (areas/terminals.js), or a client error that says why not. The connection
+   * types refused are the ones docs/agents/engine/providers.md says must not be offered.
+   * @param {string} accountId
+   * @returns {{ provider: string, dir: string | null, onClose: () => void }} onClose: to call once the terminal closed
+   */
+  function accountToSignIn(accountId) {
+    const ws = enabledWorkspace(ctx); // kept: the owner may open another one before the terminal closes
+    const account = accountIn(readConfig(ws), accountId);
+    const { provider, type, dir = null } = account;
+    if (type === 'api') throw clientError('The app cannot sign in to an API account: this connection type is not proved yet.');
+    const adapter = registry.byId(provider);
+    if (process.platform === 'darwin' && adapter?.macKeychainSignIn && !onDefaultFolder(account)) {
+      throw clientError(`On macOS the app can sign in to one ${adapter.label} account only, the one on the CLI's default folder: its sign-in is kept in the Keychain, not in the account's folder.`);
+    }
+    return { provider, dir, onClose: () => { signInClosed(ws, account); } };
+  }
 
   const updateAccountBalance = (/** @type {OnAccount & { usd: number }} */ { revision, accountId, usd }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
@@ -292,6 +332,7 @@ module.exports = (/** @type {any} */ ctx) => {
   });
 
   return {
+    accountToSignIn,
     addAccount,
     confirmAccountType,
     listAccounts,

@@ -267,6 +267,8 @@
     },
     // #312: the variable that gives the CLI its config folder (one account per folder)
     configDirEnv: 'CLAUDE_CONFIG_DIR',
+    // #910: on macOS its sign-in is in the login Keychain, not in that folder: one account there
+    macKeychainSignIn: true,
     costReported: true,
     installNote: 'then run `claude` once to log in',
     // its conversations: <config>/projects/<project>/<id>.jsonl (packages/engine/domains/cli/cli-sessions.js, packages/engine/domains/local/local-usage.js)
