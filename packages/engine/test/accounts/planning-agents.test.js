@@ -2,7 +2,7 @@
 // run on an account of the owner's distribution, respect the limits before each call, go to another account at a
 // provider's usage limit and are recorded in the accounts ledger.
 // Seams: the service's channels (oracle:ask, po:ask, refactor:prioritize), the functions that are one call each
-// (askSplitFiles, the Oracle's oneTurn and questionTurn), <workspace>/accounts/ (ledger.jsonl, runs.json, the state) and
+// (askSplitFiles, proposeCommit, planPrioritized, the Oracle's oneTurn, questionTurn and wake), <workspace>/accounts/ (ledger.jsonl, runs.json, the state) and
 // the Oracle's own files. No model is called: providers.runTurn, the system boundary, is replaced, or the CLI is
 // test/fixtures/fake-claude-account.js.
 // What the issue leaves open and this file pins:
@@ -20,6 +20,7 @@ const { updateBalance } = require('../../domains/accounts/limits');
 const { readConfig, readState, writeConfig, writeState } = require('../../domains/accounts/store');
 const { createOracle } = require('../../domains/oracle/oracle');
 const { askSplitFiles } = require('../../domains/po/po-split-files');
+const { planPrioritized, proposeCommit } = require('../../domains/po/product-owner');
 const { rankProject } = require('../../domains/refactor/refactor-priority');
 const { PROVIDERS } = require('../../domains/workflow/workflow-builder');
 const { writeSettings } = require('../../domains/workspace/settings');
@@ -154,13 +155,16 @@ async function ranking(s) {
   if (s.cli) s.cli.fields.ranking = [{ id: proposal.id, rank: 1, reason: 'It is long.', complexity: 2 }];
   return rejects(() => s.api['refactor:prioritize']({ projectId: id }));
 }
-async function splitFiles(s) {
+// a function of the Product Owner that takes its options: one call
+const direct = (call, input) => async (s) => {
   const { id, folder } = await projectOf(s);
-  return rejects(() => askSplitFiles({
-    path: 'src/', candidates: ['src/a.js', 'src/b.js'], issues: [{ number: 1, title: 'Issue 1', body: 'Do it' }], mock: false,
-    backlogDir: s.ws.backlog, projectId: id, folder, agent: { model: MODEL }, skillsDirs: [SKILLS], resolveCommand: () => true, budget: null,
+  return rejects(() => call({
+    ...input, mock: false, backlogDir: s.ws.backlog, projectId: id, folder, agent: { model: MODEL }, skillsDirs: [SKILLS], resolveCommand: () => true, budget: null,
   }));
-}
+};
+const splitFiles = direct(askSplitFiles, { path: 'src/', candidates: ['src/a.js', 'src/b.js'], issues: [{ number: 1, title: 'Issue 1', body: 'Do it' }] });
+const cardCommit = direct(proposeCommit, { workflows: [], card: { id: 'c1', title: 'Weekly totals', type: 'prd', document: '## Acceptance criteria\n\n- [ ] Totals per week' } });
+const prioritizedQueue = direct(planPrioritized, { queue: [{ number: 1, title: 'Split it', source: 'quality', files: ['src/a.js'] }], roadmap: { stages: [] } });
 // an Oracle of its own in `dir`, as the app makes one when it starts
 function openOracle(s, dir = path.join(s.ws.root, 'oracle-913')) {
   return createOracle({
@@ -169,6 +173,14 @@ function openOracle(s, dir = path.join(s.ws.root, 'oracle-913')) {
     agent: () => ({ model: MODEL, effort: 'high' }), settings: () => ({ oracle: { dailyBudgetUsd: 1000 } }),
   });
 }
+
+const GATE = { runId: 'run-913', approvalId: 'approval-913', brief: 'The suite failed in test/queue.test.js.' };
+// the analysis of a gate: what it posts in the chat
+const gateAnalysis = (oracle) => async () => {
+  await oracle.wake({ gates: [GATE], mock: false });
+  return posted({ message: oracle.history().findLast((m) => m.approvalId === GATE.approvalId) });
+};
+const wakeUp = (oracle) => async (line) => posted(await oracle.wake({ lines: [line], mock: false }));
 
 // one caller for each of the three files
 const AGENTS = { 'the Oracle': oracleChat, 'the Product Owner': productOwner('plan'), 'the refactor ranking': ranking };
@@ -179,6 +191,10 @@ const CALLERS = {
   'the question about a split path': splitFiles,
   'an Oracle analysis': (s) => rejects((prompt) => openOracle(s).oneTurn({ prompt, model: MODEL, startReason: 'review' })),
   'an Oracle question turn': (s) => rejects((prompt) => openOracle(s).questionTurn(prompt)),
+  'an Oracle gate analysis': (s) => gateAnalysis(openOracle(s)),
+  'an Oracle wake-up': (s) => wakeUp(openOracle(s)),
+  'the commit of a discovery card': cardCommit,
+  'the plan of the prioritized queue': prioritizedQueue,
 };
 
 // ---- Account per conversation, and its record ----------------------------------------------------------------------------
@@ -247,6 +263,18 @@ test('#913 with Alternating each new conversation takes the next turn, a resumed
   answered(await oracle('After the reset'));
   answered(await po('A question'));
   assert.deepEqual(accountsOf(s).slice(-2), ['acc-1', 'acc-2']);
+  assert.deepEqual(s.entries(), []);
+});
+
+test('#913 a wake-up continues the Oracle\'s chat on its account; a gate analysis takes a turn of its own and leaves the chat as it is', TIMEOUT, async (t) => {
+  const s = await setup(t, { strategy: 'alternating' });
+  keepSessions(s);
+  const oracle = openOracle(s);
+  t.after(() => oracle.release());
+  const chat = async (question) => posted(await oracle.ask({ question, mock: false }));
+  for (const ask of [chat, gateAnalysis(oracle), wakeUp(oracle), chat]) answered(await ask('What happened?'));
+  assert.deepEqual(accountsOf(s), ['acc-1', 'acc-2', 'acc-1', 'acc-1']);
+  assert.deepEqual(s.cli.calls.map(sessionOf), [null, null, 'session-1', 'session-1']);
   assert.deepEqual(s.entries(), []);
 });
 
@@ -449,6 +477,37 @@ for (const [name, caller] of Object.entries(AGENTS)) {
   });
 }
 
+test('#913 an Oracle gate analysis goes to the other account at a usage limit, and with none left the chat says when to try again', TIMEOUT, async (t) => {
+  const s = await setup(t);
+  const oracle = openOracle(s);
+  t.after(() => oracle.release());
+  const analyze = gateAnalysis(oracle);
+  const times = [inSeconds(5 * HOUR), inSeconds(3 * HOUR)];
+  s.cli.reply = () => {
+    if (s.cli.calls.length === 1) throw failure(limitMessage(times[0]), {});
+    return s.cli.answer();
+  };
+  answered(await analyze());
+  s.cli.reply = () => { throw failure(limitMessage(times[1]), {}); };
+  assert.match((await analyze()).refused ?? '', new RegExp(`\\b${localTime(times[1])}\\b`));
+  assert.deepEqual(accountsOf(s), ['acc-1', 'acc-2', 'acc-2']);
+  assert.deepEqual(s.lines().map((l) => l.accountId), ['acc-2']);
+});
+
+test('#913 with three accounts a call at its usage limit goes through the others in order, once each', TIMEOUT, async (t) => {
+  const s = await setup(t);
+  s.dirs['acc-3'] = path.join(s.ws.root, 'profiles', 'acc-3');
+  await s.change({ accounts: [...s.list, { ...s.list[0], id: 'acc-3', name: 'Third', dir: s.dirs['acc-3'] }], order: ['acc-1', 'acc-2', 'acc-3'] });
+  const ask = await AGENTS['the Product Owner'](s);
+  s.cli.reply = () => {
+    if (s.cli.calls.length < 3) throw failure(limitMessage(inSeconds(HOUR)), {});
+    return s.cli.answer();
+  };
+  answered(await ask('Question one'));
+  assert.deepEqual(accountsOf(s), ['acc-1', 'acc-2', 'acc-3']);
+  assert.deepEqual(s.lines().map((l) => l.accountId), ['acc-3']);
+});
+
 test('#913 a usage limit in a resumed Oracle session opens a new session on the other account, from the summary', TIMEOUT, async (t) => {
   const s = await setup(t);
   keepSessions(s);
@@ -465,6 +524,7 @@ test('#913 a usage limit in a resumed Oracle session opens a new session on the 
   const { prompt } = s.cli.calls[2];
   assert.match(prompt, /Where the conversation stands[\s\S]*Question one/);
   assert.equal(prompt.includes('Question two'), true, 'the question is asked again');
+  assert.deepEqual(readLines(path.join(s.oracleDir, 'usage.jsonl')).map((l) => l.startReason ?? null), ['first', 'account-change', null]);
 });
 
 // ---- Record of a resumed session -----------------------------------------------------------------------------------------------
