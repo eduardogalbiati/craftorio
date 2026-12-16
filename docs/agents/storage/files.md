@@ -49,7 +49,9 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   null: to confirm, not available for distribution; `dir`, null for the CLI's own default folder;
   `paused` (#906), optional: absent means not paused; Pause and Resume set it),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
-  `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse`, `importedAt` and `revision`. `state.json`: per
+  `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse` (#917: `accountId`, `since` and `until`, UTC ISO,
+  `until` null until turned off; null: none. From `until` on, or with its account not in the list, it does not apply,
+  although it stays in the file: no timer clears it), `importedAt` and `revision`. `state.json`: per
   account id, `blockedUntil` (when a blocked account returns; a run writes it at a real provider's limit, #912, never at the account's own limits or in a simulation), `windows`, `signIn` (the next item) and `balance` (#905:
   `usd` and `updatedAt`, UTC ISO, what the owner gave with `accounts:updateBalance`; absent: unknown), all optional, and its own
   `revision`. The balance is not in `config.json` so that it can change during exclusive use, when the minimum is

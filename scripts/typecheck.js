@@ -109,6 +109,7 @@ const CHECKED = [
   'packages/engine/domains/accounts/agent-turn.js',
   'packages/engine/domains/accounts/alternating.js',
   'packages/engine/domains/accounts/choice.js',
+  'packages/engine/domains/accounts/exclusive.js',
   'packages/engine/domains/accounts/guarded-turn.js',
   'packages/engine/domains/accounts/import.js',
   'packages/engine/domains/accounts/ledger.js',

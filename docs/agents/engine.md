@@ -7,7 +7,7 @@ documents the same features for users; these topics are the implementer's summar
 Which field is valid where, its type and the loader's message: [the field reference](engine/field-reference.md)
 (generated from the loader's rule table, #352; gitignored like the code map).
 
-- [Accounts v2: the distributed accounts (#908)](engine/accounts-v2.md): Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, the turns of Alternating and the scores of Smart.
+- [Accounts v2: the distributed accounts (#908)](engine/accounts-v2.md): Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, the turns of Alternating, the scores of Smart and exclusive use.
 - [Agents and steps](engine/agents-and-steps.md): What agents and steps declare: skills, fan-out, transitions, gates, inputs and agent options (the machine steps and the guards around a turn are their own topics).
 - [Rust build cache](engine/build-cache.md): The shared Cargo target per project and toolchain, sccache, the affected crates first and the cache's cap (#200).
 - [Chaining: declared outputs and `then` (#134)](engine/chaining.md): Declared run outputs and `then`: what a finished run hands to the next one, and how the service starts it.

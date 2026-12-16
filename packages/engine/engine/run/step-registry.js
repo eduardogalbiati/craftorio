@@ -42,8 +42,10 @@
  * @typedef {{ id: string, name: string, dir?: string | null }} RunAccount dir null: the CLI's default folder
  * @typedef {{ runId: string, provider: string, simulated: boolean, keep?: { id: string, reason: string } | null, signal?: AbortSignal, out?: Map<string, number> }} RunAccountRequest
  *   keep: the account a recovered run was on; out (#912): the accounts the run knows are out -> until when (epoch ms)
- * @typedef {{ account: RunAccount, reason: string, wait?: undefined } | { wait: { reason: string, nextAttempt: string | null } }} RunAccountChoice
+ * @typedef {{ account: RunAccount, reason: string, wait?: undefined } | { wait: { reason: string, nextAttempt: string | null, exclusiveUse?: string } }} RunAccountChoice
+ *   exclusiveUse (#917): the id of the account in exclusive use, only when the wait comes from it
  * @typedef {object} RunAccountsPort
+ * @property {(ws: AccountsWorkspace) => string | null} exclusiveAccount the id of the account in exclusive use now (#917)
  * @property {(ws: AccountsWorkspace, id: string) => RunAccount | null} findAccount
  * @property {(ws: AccountsWorkspace, request: RunAccountRequest & { model: string }) => Promise<RunAccountChoice>} moveAccount leaves the
  *   account the run is on and chooses again (#912)

@@ -25,7 +25,8 @@
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
 //   Settings gives the account: provider and folder, or provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
 // - nextRunAccount (#916) tells the account the next new run of the queue should use, and changes nothing: the queue gives
-//   the run (areas/runs.js nextQueuedRun), engine/run/first-agent.js its agent, forecastAccount the choice. A run it
+//   the run (areas/runs.js nextQueuedRun), engine/run/first-agent.js its agent, forecastAccount the choice. A wait that
+//   comes from exclusive use (#917) is the answer, with no fallback tried; the answer does not name it. A run it
 //   cannot tell has `unavailable` with a fixed message, since an error's own text can quote an input or an override:
 //     parent-accounts-v2-off  a child run whose parent started with Accounts v2 off
 //     resumed-run             a child run that goes on from an earlier one, whose conversations keep their account
@@ -252,13 +253,16 @@ module.exports = (/** @type {any} */ ctx) => {
     const untold = (/** @type {keyof typeof UNAVAILABLE} */ reason) => ({ ok: true, next: { run, unavailable: { reason, message: UNAVAILABLE[reason] } } });
     const found = await choicesOf(queued);
     if ('unavailable' in found) return untold(found.unavailable);
-    // as a start with no eligible account does: the agent's fallbacks, then the wait of the last one (run/accounts.js openAccount)
+    // as a start with no eligible account does: the agent's fallbacks, then the wait of the last one (run/accounts.js openAccount);
+    // under exclusive use (#917) the first wait, as no fallback is taken
     let waiting = {};
     for (const { provider, model } of found.choices) {
       if (!provider) return untold('no-account-provider');
       const pick = forecastAccount(ws, { provider, model, simulated });
       if (!pick.wait) return { ok: true, next: { run, provider, model, account: { id: pick.account.id, name: pick.account.name }, reason: pick.reason } };
-      waiting = { provider, model, wait: pick.wait };
+      const { reason, nextAttempt, exclusiveUse } = pick.wait;
+      waiting = { provider, model, wait: { reason, nextAttempt } };
+      if (exclusiveUse) break;
     }
     return { ok: true, next: { run, ...waiting } };
   });

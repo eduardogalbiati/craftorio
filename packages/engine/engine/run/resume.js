@@ -251,12 +251,16 @@ function idleBetween(from, to, { gated, off, monitor, sleepUntil }) {
   return Math.max(0, Math.min(to, sleepUntil) - from);
 }
 
-// #912: the waits for an account still open after one event (agent -> { provider, reason, stepId, until } ms), of a run
+// #912: the waits for an account still open after one event (agent -> { provider, reason, stepId, until } ms, and
+// `exclusiveUse` when it comes from exclusive use, #917), of a run
 // with Accounts v2 on (the only one that records `next_attempt`): a wait ends with the agent's next session, its step or
 // the run. A recovery keeps it, as the recovered run goes on with it
 function noteAccountWait(waits, ev) {
   if (ev.type === 'run.waiting_credits' && ev.next_attempt) {
-    waits.set(ev.agent, { provider: ev.provider, reason: ev.reason, stepId: ev.step_id, until: Date.parse(ev.next_attempt) });
+    waits.set(ev.agent, {
+      provider: ev.provider, reason: ev.reason, stepId: ev.step_id, until: Date.parse(ev.next_attempt),
+      ...(ev.exclusive_use ? { exclusiveUse: ev.exclusive_use } : {}),
+    });
   } else if (ev.type === 'session.opened') waits.delete(ev.session?.agent);
   else if (ev.type === 'step.finished') { for (const [agent, w] of waits) if (w.stepId === ev.step_id) waits.delete(agent); }
   else if (ev.type === 'workflow.finished') waits.clear();
@@ -268,7 +272,8 @@ const lastWaitEnd = (waits) => Math.max(0, ...[...waits.values()].map((w) => w.u
 // - waits: the waits for an account still open, by agent (noteAccountWait)
 // - out: account id -> until when (ms) its provider's limit lasts. The log's `usage_limit` line tells such a limit from one
 //   of the account's own, which is read again at each choice. A wait says only the earliest return of every account: the
-//   limited one may be tried that early
+//   limited one may be tried that early. Under exclusive use (#917) that time can be the end of exclusive
+//   use, so the account's own return is in `limited_until`; a wait that goes on after a restart does not repeat it
 // - left: the accounts the run left and opened no session on since: it must not go back to one without a new choice
 // typeOf: the type of a provider of the workflow, to read the reset time in its message
 function accountsFromEvents(events, { cooldownMs, typeOf }) {
@@ -276,7 +281,7 @@ function accountsFromEvents(events, { cooldownMs, typeOf }) {
   const out = new Map();
   const left = new Set();
   const on = new Map(); // agent -> the account of its last session
-  const limited = new Map(); // agent -> the account its provider stopped, until its next session or its fallback
+  const limited = new Map(); // agent -> the account its provider stopped, until its next session, its fallback or a `limited_until`
   const leave = (id) => { if (id) left.add(id); };
   const steps = {
     'session.opened': ({ session }) => {
@@ -300,7 +305,10 @@ function accountsFromEvents(events, { cooldownMs, typeOf }) {
     },
     'run.waiting_credits': (ev) => {
       leave(on.get(ev.agent));
-      if (limited.has(ev.agent) && ['usage-limit', 'out-of-credits'].includes(ev.reason)) out.set(limited.get(ev.agent), Date.parse(ev.next_attempt));
+      const back = ev.exclusive_use ? ev.limited_until : ev.next_attempt;
+      if (back && limited.has(ev.agent) && ['usage-limit', 'out-of-credits'].includes(ev.reason)) out.set(limited.get(ev.agent), Date.parse(back));
+      // #917: its own return is known: a fallback taken once exclusive use ends has no reset time in its message
+      if (ev.limited_until) limited.delete(ev.agent);
     },
   };
   for (const ev of events || []) {

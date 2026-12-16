@@ -9,7 +9,7 @@
 //        paused it. With none yet the pick is recorded under the run's id, and the run uses it later. At its limit the
 //        call is refused: it never moves to another account.
 //      - the conversation's (`accountId`), while describeAccount says it is available (`keepPaused`: also when the owner
-//        paused it).
+//        paused it) and no other account is in exclusive use (#917): then the conversation moves.
 //      - a new pick, under an id of its own that is released at once: Alternating moves on, no entry stays.
 //   3. Call: guardTurn (guarded-turn.js) checks the account's limits, makes it once and records it with `runId` null.
 // - `call({ account, options })` makes the turn: `options` go to runTurn as they are, and `account` tells a caller that
@@ -17,7 +17,7 @@
 // - Accounts v2 off, no service open (followSupport) or a provider that is no CLI of the app (the simulated one): `call`
 //   gets `account` null and no options, and runTurn follows Settings' accounts (engine/turn-account.js).
 // - Whatever keeps the call from starting is a refusal: { code: CALL_REFUSED, reason, nextAttempt (UTC ISO, null when not
-//   known) }, with a one-line message that has the time in the owner's zone.
+//   known) }, with a one-line message that has the time in the owner's zone. Under exclusive use it names the account.
 // - A usage limit the provider reports during the call ends it with the provider's message: it is not repeated here.
 //   The Oracle, the Product Owner and the refactor ranking repeat it on another account: agent-turn.js (#913).
 // accountsWorkspace(type): the workspace whose accounts the calls of a provider type follow now, null when they follow Settings'.
@@ -37,6 +37,7 @@ const {
 } = require('./choice');
 const { guardTurn } = require('./guarded-turn');
 const {
+  exclusiveAccount,
   findAccount,
   pickAccount,
   releaseRun,
@@ -77,6 +78,7 @@ const WHY = {
   'model-not-supported': 'does not have this model',
   'unknown-price': 'has no known price for this model',
   policy: 'is left out by the policy',
+  'exclusive-use': 'is left out while another account is in exclusive use',
 };
 
 /** @type {Source | null} */
@@ -123,11 +125,22 @@ async function release(/** @type {Workspace} */ ws, /** @type {string} */ runId)
   try { await releaseRun(ws, runId); } catch (e) { console.error(`accounts: could not remove ${runId} from the runs in progress:`, e.message); }
 }
 
+// Why a choice under exclusive use (#917) is a wait: what holds its account back, or the provider it is not of
+function whyExclusive(/** @type {Workspace} */ ws, /** @type {import('./choice').Wait} */ { wait, skipped }, /** @type {string} */ provider, /** @type {string} */ label) {
+  const id = wait.exclusiveUse ?? '';
+  const account = findAccount(ws, id);
+  const name = account?.name ?? id;
+  const reasons = skipped.find((s) => s.accountId === id)?.reasons ?? [];
+  const why = account?.provider === provider && reasons.length ? whyOf(name, reasons) : `this call needs a ${label} account`;
+  return `Exclusive use of "${name}" is on, so no other account can take this call, and ${why}.`;
+}
+
 /** @returns {Promise<Account>} */
 async function pick(/** @type {Workspace} */ ws, /** @type {string} */ runId, /** @type {Choice} */ choice, /** @type {import('./run-choice').Keep | null} */ keep = null) {
   const picked = await pickAccount(ws, { ...choice, runId, simulated: false, keep });
   if (!picked.wait) return picked.account;
   const label = registry.byId(choice.provider)?.label ?? choice.provider;
+  if (picked.wait.exclusiveUse) throw refusal(ws, whyExclusive(ws, picked, choice.provider, label), picked.wait.nextAttempt);
   const accounts = picked.skipped.map(({ accountId, reasons }) => whyOf(findAccount(ws, accountId)?.name ?? accountId, reasons));
   const why = accounts.length ? `No ${label} account can take this call: ${accounts.join('; ')}.` : `No ${label} account is registered.`;
   throw refusal(ws, why, picked.wait.nextAttempt);
@@ -146,7 +159,9 @@ async function accountOfRun(/** @type {Workspace} */ ws, /** @type {any} */ run,
 /** @returns {Promise<Account>} */
 async function accountOfConversation(/** @type {Workspace} */ ws, /** @type {string | null | undefined} */ accountId, /** @type {boolean} */ keepPaused, /** @type {Choice} */ choice) {
   const own = accountId ? findAccount(ws, accountId) : null;
-  if (own?.provider === choice.provider && describeAccount(ws, { accountId: own.id }).reasons.every((r) => keepPaused && r === 'paused')) return own;
+  const exclusive = exclusiveAccount(ws);
+  const stays = own?.provider === choice.provider && (exclusive === null || exclusive === own.id);
+  if (own && stays && describeAccount(ws, { accountId: own.id }).reasons.every((r) => keepPaused && r === 'paused')) return own;
   const id = `support-${crypto.randomUUID()}`;
   try { return await pick(ws, id, choice); } finally { await release(ws, id); }
 }

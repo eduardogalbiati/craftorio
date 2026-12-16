@@ -98,7 +98,9 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
   account and the CLI's default folder (`dir: null`) go on, a removed one is picked again. The run is recorded again in
   `accounts/runs.json` under the new process (`renewAccounts`). A run closed while it waited for an account (#912,
   `accountsFromEvents`) goes on waiting with the same `reason` and `next_attempt`, makes no call of that agent before
-  then, and chooses at once when the time already passed. Its log also says which accounts it knew were out and which it
+  then, and chooses at once when the time already passed. A wait that came from exclusive use (`exclusive_use`, #917) keeps
+  its account's id, so it ends within a minute after exclusive use does, or at once when that happened with the app closed.
+  Its `next_attempt` can be the end of exclusive use, so the return of the limited account is read from `limited_until`. Its log also says which accounts it knew were out and which it
   left: it never goes back to one of those without a new choice, and a run that had switched stays on its new account. *Resume from step* is a new run: it reads the current flag
   and picks again, and continues a conversation only on the account that opened it, compared by id when both sides have
   one (`sessionAccountIds`), else by name. A run that waited for the machine's suite slot keeps its place in the line (#645,

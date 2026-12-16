@@ -20,6 +20,9 @@
 //   not. It stays when the run ends. A file without `turns` is valid.
 // - forecastAccount (#916) tells what a new run would get now: the same choice on the same two readings as a pick, with no
 //   slot and nothing written. It promises nothing: the start chooses again.
+// - Exclusive use (exclusive.js, #917) holds for every new choice here, through choice.js. A run that is on an account of
+//   the provider keeps it until a limit, as its entry or `keep` comes first. exclusiveAccount tells a waiting run whether
+//   the exclusive use it waits for is still in force.
 // - An entry or a turn never has the account's folder or a credential: a field the schema does not list makes the file damaged.
 //   A damaged file throws with its path and is left as it is, as in store.js.
 
@@ -36,6 +39,7 @@ const {
   chooseAccount,
   inOrder,
 } = require('./choice');
+const { exclusiveUseAt } = require('./exclusive');
 const { recordFailure } = require('./readings');
 const {
   readConfig,
@@ -137,6 +141,15 @@ function runsInProgress(ws, { simulated }) {
  */
 function findAccount(ws, id) {
   return readConfig(ws).accounts.find((a) => a.id === id) ?? null;
+}
+
+/**
+ * The id of the account in exclusive use now (#917), null without any. Throws when config.json is damaged.
+ * @param {Workspace} ws
+ * @returns {string | null}
+ */
+function exclusiveAccount(ws) {
+  return exclusiveUseAt(readConfig(ws), Date.now())?.accountId ?? null;
 }
 
 /** @returns {Map<string, number>} how many of these entries each account has */
@@ -278,6 +291,7 @@ async function releaseRun(ws, runId) {
 }
 
 module.exports = {
+  exclusiveAccount,
   findAccount,
   forecastAccount,
   moveAccount,

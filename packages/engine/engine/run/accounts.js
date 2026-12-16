@@ -16,6 +16,10 @@
 // - The wait (`run.waiting_credits`, with `reason` and `next_attempt`) ends at the earliest known return, else after the
 //   cooldown, the owner's interval. Then the run chooses again, never from the account it remembers (`accountsLeft`). It is
 //   no work for max_total_duration, and a recovered run goes on with it (`accountWaits`, resume.js accountsFromEvents).
+// - #917: a wait that comes from exclusive use (`wait.exclusiveUse`, the chosen account's id; domains/accounts/exclusive.js)
+//   takes no fallback. It also ends within a minute after exclusive use ends or changes account, and the run chooses again
+//   with the rules in force then. A recovered one that is over by then is not waited at all. Its next attempt can be the end
+//   of exclusive use, so after a provider's limit the event also has `limited_until`, the limited account's own return.
 // - The provider's limits are kept in the run too (`accountOut`, by account id): a simulated one is not in state.json.
 // - The general budget, the ledger, a damaged file and any other error still fail the step: no switch, fallback or wait.
 // - Neither Settings' list of accounts nor accounts-out.json is read or written.
@@ -64,6 +68,8 @@ const { runAccounts } = require('./step-registry');
 
 // setTimeout's longest delay: a longer wait for credits is waited in several parts
 const MAX_SLEEP_MS = 2 ** 31 - 1;
+// #917: how often a wait that comes from exclusive use looks whether it is still in force
+const EXCLUSIVE_CHECK_MS = 60e3;
 // #908: the choice's next attempt came while it answered: ask again after this long
 const RETRY_MS = 1000;
 
@@ -122,7 +128,7 @@ const methods = {
         return kept;
       }
       const why = { message: `No ${agent.provider} account can take the work now (${kept.wait.reason}).` };
-      if (def && !this.retrospectiveTrigger && this.takeFallback(agentName, agent, def, stepId, why)) return { fellBack: true };
+      if (def && !kept.wait.exclusiveUse && !this.retrospectiveTrigger && this.takeFallback(agentName, agent, def, stepId, why)) return { fellBack: true };
       await this.waitForAccount(agentName, agent.provider, stepId, kept.wait);
     }
   },
@@ -201,6 +207,7 @@ const methods = {
     const next = await this.accountAfter(provider, id, agent.model);
     if (!err.accountLimit) {
       await runAccounts().recordLimit(this.accountsWorkspace, { accountId: id, type: providerType, message: err.message, now, simulated: !!this.machine.simulated });
+      if (next.wait?.exclusiveUse) return { wait: { ...next.wait, limitedUntil: new Date(until).toISOString() } };
     }
     return next;
   },
@@ -231,17 +238,25 @@ const methods = {
   },
 
   // #912: waits for an account until the choice's next attempt, else for the owner's interval
-  async waitForAccount(agentName, provider, stepId, { nextAttempt, reason }) {
+  async waitForAccount(agentName, provider, stepId, { nextAttempt, reason, exclusiveUse, limitedUntil }) {
     const next = Date.parse(nextAttempt ?? '');
     const now = Date.now();
-    await this.waitForCredits(agentName, provider, stepId, next > now ? next : now + (Number.isNaN(next) ? this.accountCooldownMs : RETRY_MS), reason);
+    await this.waitForCredits(agentName, provider, stepId, next > now ? next : now + (Number.isNaN(next) ? this.accountCooldownMs : RETRY_MS), reason, { exclusiveUse, limitedUntil });
+  },
+
+  // #917: whether the exclusive use a wait comes from is still in force; true for any other wait. With a config.json that
+  // cannot be read the wait ends: the next choice reads it again and fails with its name
+  stillExclusive(/** @type {string | undefined} */ exclusiveUse) {
+    if (!exclusiveUse) return true;
+    try { return runAccounts().exclusiveAccount(this.accountsWorkspace) === exclusiveUse; } catch { return false; }
   },
 
   // #912: the wait the agent was in when the app closed, whatever provider it starts on now; nothing once its time passed
   async goOnWaiting(agentName, stepId) {
     const wait = this.accountWaits.get(agentName);
     this.accountWaits.delete(agentName);
-    if (wait?.until > Date.now()) await this.waitForCredits(agentName, wait.provider, stepId, wait.until, wait.reason);
+    if (!(wait?.until > Date.now()) || !this.stillExclusive(wait.exclusiveUse)) return;
+    await this.waitForCredits(agentName, wait.provider, stepId, wait.until, wait.reason, wait);
   },
 
   // #912: recoverTurn with Accounts v2 on
@@ -254,7 +269,7 @@ const methods = {
     if (this.abort.signal.aborted) return this.failTurn(err, t);
     this.closeSession(session, 'failed');
     if (persistent) this.agentSessions.delete(agentName);
-    if (next.wait && !this.takeFallback(agentName, agent, def, stepId, err)) {
+    if (next.wait && (next.wait.exclusiveUse || !this.takeFallback(agentName, agent, def, stepId, err))) {
       await this.waitForAccount(agentName, agent.provider, stepId, { ...next.wait, reason });
     }
     return this.agentTurn(agentName, t.prompt, t.turnOpts);
@@ -394,20 +409,24 @@ const methods = {
   // No account of the provider left: the run waits (the orchestrator `waiting`) until the first one
   // is back; stop() ends the wait (Cancelled). Gates are not involved: a gate still waits for its answer.
   // until (#908) and reason (#912): the time to wait for and why, with Accounts v2 on, where the wait is no work (asWait).
-  async waitForCredits(agentName, provider, stepId, /** @type {number | null} */ until = null, /** @type {string | null} */ reason = null) {
+  // exclusiveUse (#917): the chosen account's id when the wait comes from exclusive use, which it never outlasts.
+  // limitedUntil: when the account that reached its provider's limit returns, only with it.
+  async waitForCredits(agentName, provider, stepId, /** @type {number | null} */ until = null, /** @type {string | null} */ reason = null, /** @type {{ exclusiveUse?: string, limitedUntil?: string }} */ { exclusiveUse, limitedUntil } = {}) {
     const back = until ?? this.firstBackAt(provider);
     const at = Number.isFinite(back) && back > 0 ? new Date(back).toISOString() : null;
     this.emitEvent('run.waiting_credits', {
-      agent: agentName, step_id: stepId || null, provider, until: at, ...(reason ? { reason, next_attempt: at } : {}),
+      agent: agentName, step_id: stepId || null, provider, until: at, ...(reason ? { reason, next_attempt: at } : {}), ...(exclusiveUse ? { exclusive_use: exclusiveUse } : {}),
+      ...(limitedUntil ? { limited_until: limitedUntil } : {}),
     });
     this.setStatus(this.orchestrator, 'waiting');
     const wait = { since: Date.now() };
     this.creditWaits.add(wait);
     try {
-      const nap = () => sleep(Math.min(MAX_SLEEP_MS, Math.max(0, back - Date.now())), this.abort.signal);
+      const longest = exclusiveUse ? EXCLUSIVE_CHECK_MS : MAX_SLEEP_MS;
+      const nap = () => sleep(Math.min(longest, Math.max(0, back - Date.now())), this.abort.signal);
       if (!reason) await nap();
       // the wait itself is the key: two agents can wait at once. A timer may end a moment early
-      else do await this.asWait(wait, nap()); while (Date.now() < back);
+      else do await this.asWait(wait, nap()); while (Date.now() < back && this.stillExclusive(exclusiveUse));
     } finally {
       this.creditWaits.delete(wait);
     }

@@ -1,6 +1,6 @@
 # Accounts v2: the distributed accounts (#908)
 
-Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, the turns of Alternating and the scores of Smart.
+Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, the turns of Alternating, the scores of Smart and exclusive use.
 
 - **Accounts v2 in a run (#908)**: with the flag `accountsV2` on when the run starts, Settings' accounts
   ("Accounts per provider", [providers.md](providers.md)) do not apply. The
@@ -13,7 +13,7 @@ Which registered account a run's turns and the calls outside a run use with `acc
 - **At a limit (#912)**: a call stopped by the provider's usage limit, out of credits or the API account's own limits moves
   the run (`recoverOnAccounts`, `packages/engine/engine/run/accounts.js`), in this order: the next eligible account of the
   provider (`moveAccount`), the agent's fallback chain, whose provider gets its own pick, and a wait
-  ([gates-and-run-end.md](gates-and-run-end.md)). The same turn repeats in a new conversation from the agent's handoff note.
+  ([gates-and-run-end.md](gates-and-run-end.md)); under exclusive use (below) only its account or a wait. The same turn repeats in a new conversation from the agent's handoff note.
   A session that cannot open because no account is eligible (none registered included) takes the fallback or waits too.
   An agent with an open conversation on an account another agent left at its provider's limit makes no call on it while it
   is out, also after a restart: its next turn opens a new conversation the same way.
@@ -49,13 +49,31 @@ Which registered account a run's turns and the calls outside a run use with `acc
   The pick's `comparison` has the scores, the runs of each competitor and the accounts that lack data; it is not saved,
   and `reason` stays the code of the pass. An account that only lost the comparison is not in `skipped`. No caller gives
   the expected use yet. With the flag off the choice is Priority's and the saved strategy stays.
+- **Exclusive use (#917)**: for the time the owner chose, all work runs on one account, or waits
+  (`packages/engine/domains/accounts/exclusive.js`; `exclusiveUse` of `config.json`, ../storage/files.md). The durations are
+  `window-renewal` (the account's 5-hour window, only with a known renewal), `five-hours` (elapsed, the default),
+  `midnight` (the workspace's time zone) and `until-turned-off`. The end is fixed at the start and compared with the
+  time of each choice, with no timer. Start and end write only `exclusiveUse`: the saved strategy, order and policy are
+  passed over meanwhile and apply again after it, and no account is paused.
+  - Every new pick is the chosen account, with the reason `exclusive-use`, or a wait with `exclusiveUse` (its id). Its own
+    pause, sign-in, type, model, price, balance, caps and threshold (100% with the reserve on) still hold it back. Every
+    other account, of any provider, is in `skipped` with `exclusive-use`; `describeAccount` never gives that reason.
+  - Work of another provider waits, and no fallback is taken, neither when a session cannot open nor at a limit.
+  - The next attempt is the earlier of the chosen account's known return and the end (null when the return is not known);
+    for another provider, the end (null until turned off).
+  - A run in progress finishes on its account, also after a restart. At a limit it goes only to the chosen account, or
+    waits. A provider it needs for the first time is a new pick. The wait notices the end: [gates-and-run-end.md](gates-and-run-end.md).
+  - Outside a run, a conversation on another account starts a new session on the chosen one; a refusal names exclusive
+    use. A Supervisor call about a live run stays on that run's account.
+  - A run with Accounts v2 off ignores it. No channel or screen starts it yet.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on
   (`packages/engine/engine/run/first-agent.js`), settled by the constructor's own `settleAgents`; `skip:`, `agent_when` and
   transitions are not evaluated. The choice is `forecastAccount` (`packages/engine/domains/accounts/run-choice.js`): `chooseAccount` on the same
   last turn and runs in progress as a pick, with no slot and nothing written. With no eligible account the agent's fallback
-  chain is tried as at the start, then the answer is the wait. A run it cannot tell has `unavailable` with a reason (the
+  chain is tried as at the start, then the answer is the wait. Under exclusive use (#917) the first wait is the answer, with
+  no fallback tried, and it does not name exclusive use. A run it cannot tell has `unavailable` with a reason (the
   list is in `packages/engine/service/areas/accounts.js`), and the next entry is not tried. It promises nothing: the issues
   are read again at the start, an account can reach its limit and another run can take the turn. The start chooses by itself
   and never receives the forecast. The start data (inputs, overrides) stays in the service, out of `runs:queue` and of the answer.
@@ -63,7 +81,7 @@ Which registered account a run's turns and the calls outside a run use with `acc
   chat, watch), Join both, the mockup designer and its review run through `supportTurn`
   (`packages/engine/domains/accounts/support-turn.js`): the general budget, the account, then `guardTurn`, before **every**
   call. The account is the live run's for that provider (analysis and watch; also when paused, never another one, and
-  picked under the run's id when it has none yet), else the conversation's while it is available, else a new pick that
+  picked under the run's id when it has none yet), else the conversation's while it is available and no other account is in exclusive use, else a new pick that
   leaves no entry in `runs.json`. The chat and the designer save the account's id (`accountId`); an account removed or
   not available starts a fresh session from a note of the last messages (`startReason: 'account-change'`), and a session
   opened with the flag on is not resumed with it off, nor the opposite. Nothing eligible: no CLI starts and the error has

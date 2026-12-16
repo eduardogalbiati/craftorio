@@ -9,6 +9,7 @@
 //     reserve          a subscription at or above its threshold and under 100%, with the reserve on
 //     within-limits    an API account under its own limits
 //     next-in-turn     every pick made by Alternating, whatever its pass (#911)
+//     exclusive-use    the account in exclusive use (#917)
 // - { wait: { reason, nextAttempt }, skipped }: `no-accounts` of this provider, or `none-eligible`. nextAttempt (UTC
 //   ISO) is the earliest known return among the accounts that only time holds back, null when none is known.
 // skipped: the accounts passed over, [{ accountId, state, reasons }]: the ones before the pick in the owner's order (in
@@ -27,6 +28,7 @@
 // Only a choice gives these, and they never change the state:
 //   model-not-supported  the model is known to be another provider's; an unrecognized name excludes nobody
 //   unknown-price        an API account and a model with no known price
+//   exclusive-use        another account is in exclusive use (#917); besides the account's own reasons
 //   policy               an API account the policy leaves out, or keeps for after the subscriptions
 //   quota                also a subscription above its threshold left for the reserve: available, but passed over
 // - `out` (#912): the accounts a run knows are out, by id, and until when. Each counts as a block of its provider until
@@ -40,13 +42,21 @@
 //   an account will use, by id; no caller knows them yet. The pick has `comparison`, which says why; `reason` stays the
 //   code of the pass. When a subscription in the comparison lacks data Priority decides, with postpaid still last. With
 //   its flag off it chooses as Priority.
-// - `exclusiveUse` is not read and `runId` is not used until their issues.
+// - Exclusive use (exclusive.js, #917), while it is in force, comes before the strategy, the order and the policy: only its
+//   account can take the work, also an API one under `subscriptions-only`. Its own limits still hold it back: the state
+//   reasons above (so with the reserve off it stops at its threshold, with it on at 100%), the model and the price.
+//   `skipped` then has every other account, of any provider. The wait has `exclusiveUse`, the chosen account's id (absent
+//   otherwise), which tells the caller to use no fallback. Its nextAttempt: for the chosen account's provider, the earlier
+//   of its known return and the end of exclusive use, null when the return is not known; for another provider, the end,
+//   null until turned off. There the chosen account is in `skipped` with its own reasons only, maybe none.
+// - `runId` is not used yet.
 // - chooseAccount, describeAccount and nextAttemptOf only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
 const { priceOf, tokensCost } = require('@craftorio/shared/session-cost');
 const { readSettings } = require('../workspace-files/settings');
 const { inTurn } = require('./alternating');
+const { exclusiveUseAt } = require('./exclusive');
 const { CAPS, checkLimits } = require('./limits');
 const { readAccount } = require('./readings');
 const {
@@ -63,14 +73,15 @@ const { readConfig } = require('./store');
  * @typedef {'paused' | 'session-expired' | 'provider-unavailable' | 'limit-reached' | 'protected-balance' | 'cap-reached'
  *   | 'connected'} AccountStateName
  * @typedef {'paused' | 'sign-in-again' | 'unavailable' | 'quota' | 'type-to-confirm' | import('./limits').BlockReason} AccountReason
- * @typedef {AccountReason | 'model-not-supported' | 'unknown-price' | 'policy'} SkipReason
+ * @typedef {AccountReason | 'model-not-supported' | 'unknown-price' | 'policy' | 'exclusive-use'} SkipReason
  * @typedef {{ state: AccountStateName, available: boolean, reasons: AccountReason[] }} Description
  * @typedef {{ accountId: string, state: AccountStateName, reasons: SkipReason[] }} Skipped
- * @typedef {'below-threshold' | 'unknown-quota' | 'reserve' | 'within-limits' | 'next-in-turn'} PickReason
+ * @typedef {'below-threshold' | 'unknown-quota' | 'reserve' | 'within-limits' | 'next-in-turn' | 'exclusive-use'} PickReason
  * @typedef {import('./smart').Comparison} Comparison
  * @typedef {{ account: Account, reason: PickReason, skipped: Skipped[], comparison?: Comparison, wait?: undefined }} Pick
  *   comparison: only under Smart
- * @typedef {{ wait: { reason: 'no-accounts' | 'none-eligible', nextAttempt: string | null }, skipped: Skipped[] }} Wait
+ * @typedef {{ wait: { reason: 'no-accounts' | 'none-eligible', nextAttempt: string | null, exclusiveUse?: string },
+ *   skipped: Skipped[] }} Wait exclusiveUse: the id of the account in exclusive use, only when the wait comes from it
  * @typedef {{ state: AccountStateName, reasons: AccountReason[], aboveThreshold: boolean, unknownQuota: boolean,
  *   returnsAt: number | null, threshold: number, windows: import('./readings').AccountReading['windows'],
  *   prepaid: boolean }} Evaluation returnsAt: when all its quota and caps have renewed (epoch ms), null when one is not
@@ -276,6 +287,34 @@ function pickSmart(candidates, { policy, now, running, expectedUse }) {
 }
 
 /**
+ * The account in exclusive use when it can take the work, else a wait: no other account does.
+ * @param {Candidate[]} candidates every account, of any provider
+ * @param {import('./store').ExclusiveUse} exclusiveUse
+ * @param {string} provider the one the work needs
+ * @returns {Pick | Wait}
+ */
+function chooseExclusive(candidates, { accountId, until = null }, provider) {
+  const skipped = candidates.map(({ account, state, reasons }) => (
+    { accountId: account.id, state, reasons: account.id === accountId ? reasons : [...reasons, /** @type {const} */ ('exclusive-use')] }));
+  const ofProvider = candidates.filter((c) => c.account.provider === provider);
+  const chosen = ofProvider.find((c) => c.account.id === accountId);
+  if (chosen && !chosen.reasons.length) {
+    return { account: chosen.account, reason: 'exclusive-use', skipped: skipped.filter((s) => s.accountId !== accountId) };
+  }
+  const end = until === null ? Infinity : Date.parse(until);
+  const back = chosen ? backAt(chosen.reasons, chosen.returnsAt) : end;
+  const next = back === null ? Infinity : Math.min(back, end);
+  return {
+    wait: {
+      reason: ofProvider.length ? 'none-eligible' : 'no-accounts',
+      nextAttempt: Number.isFinite(next) ? new Date(next).toISOString() : null,
+      exclusiveUse: accountId,
+    },
+    skipped,
+  };
+}
+
+/**
  * The account of the provider that takes the work, or why none can and when to try again. `last`: the last
  * account used, which only Alternating looks at. `out`: the accounts the run knows are out -> until when (epoch ms).
  * `running` and `expectedUse`, which only Smart looks at: the runs in progress and the quota points that are already
@@ -289,20 +328,27 @@ function pickSmart(candidates, { policy, now, running, expectedUse }) {
 function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out = new Map(), running = new Map(), expectedUse = new Map() }) {
   const config = readConfig(ws);
   const alternating = config.strategyInForce === 'alternating';
-  const accounts = inOrder(config).filter((a) => a.provider === provider);
   const passes = PASSES[config.policy];
-  const modelProvider = resolve(model)?.id ?? provider;
+  const modelProvider = resolve(model)?.id;
   const priced = hasPrice(ws, model);
-  /** @type {Candidate[]} */
-  const candidates = (alternating ? inTurn(accounts, last) : accounts).map((account) => {
+  /** @returns {Candidate} what holds the account back for this model, whatever the policy */
+  const candidateOf = (/** @type {Account} */ account) => {
     const evaluation = evaluate(ws, config, account, now, out.get(account.id));
     /** @type {SkipReason[]} */
     const reasons = [...evaluation.reasons];
-    if (modelProvider !== provider) reasons.push('model-not-supported');
+    if (modelProvider && modelProvider !== account.provider) reasons.push('model-not-supported');
     if (account.type === 'api' && !priced) reasons.push('unknown-price');
-    if (account.type === 'api' && !passes.some((p) => p.types.includes('api'))) reasons.push('policy');
     return { ...evaluation, account, reasons };
-  });
+  };
+
+  const exclusiveUse = exclusiveUseAt(config, now);
+  if (exclusiveUse) return chooseExclusive(inOrder(config).map(candidateOf), exclusiveUse, provider);
+
+  const accounts = inOrder(config).filter((a) => a.provider === provider);
+  const candidates = (alternating ? inTurn(accounts, last) : accounts).map(candidateOf);
+  for (const { account, reasons } of candidates) {
+    if (account.type === 'api' && !passes.some((p) => p.types.includes('api'))) reasons.push('policy');
+  }
 
   if (config.strategyInForce === 'smart') {
     const pick = pickSmart(candidates, { policy: config.policy, now, running, expectedUse });

@@ -225,6 +225,9 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   owner's interval. Then the run chooses again among the accounts as they are by then, and each new wait is an event of
   its own. The wait is no work for `max_total_duration` (`asWait`). The general budget, the ledger and a damaged accounts
   file still fail the step.
+  **Under exclusive use (#917)** the run waits with no fallback tried, and the event also has `exclusive_use`, the chosen
+  account's id, and after a provider's limit `limited_until`, the limited account's own return (both absent otherwise). The wait looks every minute whether exclusive use still holds for that account: when it
+  expired, was turned off or changed account, the run chooses again with the rules in force then, fallback included.
 - **Parked roadmap items** (#395, Move on): a roadmap item whose run waits at a human gate (live, or
   interrupted there by a closed app) can be parked: `roadmap:item` `action: 'park'`, a stage's
   `roadmap:park-stage` (its gate items parked, its planned items skipped; refused while one of its
