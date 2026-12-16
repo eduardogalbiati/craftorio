@@ -21,8 +21,8 @@
 //   roadmap.js stageStep's items to start, or the roadmap paused with that text.
 // #640 Files as they are now: an item's checked `fileMap` (roadmap-files.js) replaces its issues' lists, a running
 // item's `changedFiles` (what its run really changed) count too, a folder meets a file under it (#647: and a pattern the
-// files it matches; every path of an Expected files line counts, not only the first); an item with files to
-// review never starts beside another ('files to review: lost.js'); rebuildOrder(roadmap, previous): who waits for whom
+// files it matches; every path an Expected files line lists counts, not only the first; #967: one its description
+// names does not, expected-files.js listedEntries); an item with files to review never starts beside another ('files to review: lost.js'); rebuildOrder(roadmap, previous): who waits for whom
 // and why, what changed since `previous`, the clashes with the order set by hand (sameOrder: nothing new);
 // freeLane(roadmap, { issues }): small or technical-debt issues that meet nothing at work, offered while an item waits.
 
@@ -38,7 +38,7 @@ const {
 } = require('@craftorio/shared/roadmap-model');
 const { complexityOf } = require('@craftorio/shared/issue-complexity');
 const { issueTypeOf } = require('@craftorio/shared/issue-types');
-const { parseExpectedFiles, touches } = require('../../engine/expected-files');
+const { listedEntries, touches } = require('../../engine/expected-files');
 const { itemIssues } = require('../backlog/issues');
 const { parentWaits } = require('./roadmap-dependency');
 const {
@@ -95,8 +95,10 @@ function findCycles(numbers, deps) {
 /** @param {Map<number, number[]>} deps @param {number} n @returns {number[]} */
 const depsOf = (deps, n) => deps.get(n) || [];
 
+// #967: the files an issue's body lists, without the ones a description only names
+const listedFiles = (body) => listedEntries(body).map((e) => e.path);
 // #640: an issue's files: the checked map's (`files`, asIssue) else its body's list
-const filesOf = (i) => i.files || parseExpectedFiles(i.body);
+const filesOf = (i) => i.files || listedFiles(i.body);
 // #640: two entries meet: the same path, or a file under a folder entry (either side; `src/home/` never meets `src/home-page/x.js`);
 // #647: or a file a pattern entry matches (`src/*.js` meets `src/a.js`)
 const meet = (a, b) => a === b || touches(a, b) || touches(b, a);
@@ -411,7 +413,7 @@ function freeLane(roadmap, { issues = [] } = {}) {
   const taken = { planned: plannedKeys(roadmap) };
   const small = (Array.isArray(issues) ? issues : [])
     .filter((i) => pickable(i, taken) && isSmall(i))
-    .map((i) => ({ i, files: parseExpectedFiles(i.body) }))
+    .map((i) => ({ i, files: listedFiles(i.body) }))
     .filter(({ files }) => files.length);
   const offers = small.filter(({ files }) => !near.some((r) => sharedFiles({ files }, r).length))
     .slice(0, FREE_LANE_OFFERS).map(({ i, files }) => ({ number: i.number, title: String(i.title || ''), files }));

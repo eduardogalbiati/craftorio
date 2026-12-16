@@ -13,6 +13,8 @@
 // - gone (deleted, or never there; a glob nothing matches): a `gone` change, to review.
 // → { files, changes: [{ kind, from, to }], review }: roadmap-schedule.js uses `files` instead of the issues' lists,
 // and an item with paths to `review` never starts beside another. The issue's own text is never rewritten.
+// #967: only the paths a line lists count (expected-files.js listedEntries, the refinement's parser); one its
+// description names is context: never in the map, never asked about.
 // #698: an item with no `## Expected files` is checked with the paths its text names elsewhere (expected-files.js
 // textEntries), only the ones on the base or marked `(new)`; one that names no path at all gets
 // `question: { text: FILES_QUESTION }` (no files: it waits for nobody), which the service asks once.
@@ -25,7 +27,7 @@ const path = require('path');
 const { present } = require('../../engine/expected-files');
 const { LOG_ARGS, parseLog } = require('@craftorio/shared/architecture-model');
 const { gitSync } = require('../../engine/engine-git');
-const { expectedEntries, textEntries } = require('../../engine/expected-files');
+const { listedEntries, textEntries } = require('../../engine/expected-files');
 const { itemIssues } = require('../backlog/issues');
 
 // #698: what an item that names no file asks (the service asks the Product Owner once, service/roadmap-files.js)
@@ -142,7 +144,7 @@ async function checkItemFiles(item, { repo, base, ask }) {
   if (!commit) throw new Error(`The base ${base} is not a commit of ${repo}.`);
   const tree = await treeOf(repo, commit);
   const text = itemIssues(item).map((i) => i?.body || '').join('\n');
-  const section = expectedEntries(text);
+  const section = listedEntries(text);
   // #698: no `## Expected files`: the paths the text names elsewhere, only the ones on the base or marked new (a path
   // the text only mentions is never one to review)
   const entries = section.length ? section : textEntries(text).filter((e) => e.isNew || present(e.path, tree));

@@ -149,6 +149,15 @@ test('#640 right before a start, an item whose file is gone from main does not s
   assert.deepEqual([s.starts, fileMap?.review, waitReason.includes('files to review'), waitReason.includes('lost.js')], [[1], ['src/lost.js'], true, true]);
 });
 
+test('#967 a stored map with a description\'s path to review is computed again by a new engine\'s first dispatch: the item starts beside another', async (t) => {
+  const s = await setup(t, [['`src/a.js`'], ['`src/b.js`: when an entry of `accounts/runs.json` goes']], { files: ['src/a.js', 'src/b.js'] });
+  const entry = 'accounts/runs.json';
+  const stale = { files: ['src/b.js'], changes: [{ kind: 'gone', from: entry, to: [] }], review: [entry] };
+  s.edit((r) => ({ ...r, stages: r.stages.map((x) => ({ ...x, items: x.items.map((i) => (i.number === 2 ? { ...i, fileMap: stale } : i)) })) }));
+  await s.dispatch();
+  assert.deepEqual([s.starts, s.stored()[1].fileMap], [[1, 2], { files: ['src/b.js'], changes: [], review: [] }]);
+});
+
 test('#640 after a merge the roadmap shows what changed in its order, still there after a dispatch with nothing new on main', async (t) => {
   const s = await setup(t, [['`src/old.js`'], ['`src/new.js` (new)']], { files: ['src/old.js'], state: 'planned' });
   await s.dispatch();

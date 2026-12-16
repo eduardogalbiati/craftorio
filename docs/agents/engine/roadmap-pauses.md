@@ -78,6 +78,9 @@ the roadmap keeps running (`stageStep` does not pause on it). The owner's Skip g
   its trailing slash), `split` (a folder whose files went to several folders, or a file deleted in a commit
   that adds one beside it or with its name: "rewritten") or `gone`. `(new)` paths are not expected to exist.
   The new path replaces the old one in the item's `fileMap`; the issue's text is never rewritten.
+- Only the paths a line lists count (#967): `` `src/a.js`, `src/b.js`: why `` lists both; in `` `src/a.js`: reads
+  `accounts/runs.json` `` the second is context, never a file of the item nor one to review. The refinement's parser
+  (`expected-files.js` `listedEntries`), also for an item with no `fileMap` yet and the free lane's issues.
 - Model: only for a `split` path, in the background (never in a simulation, never inside the dispatch);
   until it answers, or with no answer, the path stays in `review`. The question carries the text of all the
   item's issues; the answer is per item and stays in the map (the change's `chosen`): a restart does not ask again.

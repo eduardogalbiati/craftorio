@@ -87,6 +87,36 @@ test('#640 advance: of two planned items, one with files to review, only the fir
   assert.deepEqual([order(lost(), sure()), order(sure(), lost())], [['lost'], ['sure']]);
 });
 
+// #967: a path the line's description names is context (`src/x.js` here), never a file of the item
+const mentions = (p) => `## Expected files\n- \`${p}\`: reads \`src/x.js\`\n`;
+
+test('#967 advance: with no file map yet, a path only a description names makes nobody wait', () => {
+  const step = roadmaps().advance(plan(started('a', 413, { body: files('src/x.js') }), item('b', 412, { body: mentions('src/b.js') })), { runOf: running() });
+  assert.deepEqual([startedIds(step), reasonOf(step, 'b')], [['b'], '']);
+});
+
+test('#967 filesWait: paths listed in parentheses before any other count; a remark in parentheses does not', () => {
+  const { filesWait } = require('../../domains/roadmap/roadmap-schedule');
+  const waits = (line, file) => !!filesWait({ number: 2, body: files(file) }, [{ number: 1, body: `## Expected files\n- ${line}\n` }]);
+  const listed = [
+    '(`src/roadmap.js`, `src/cards/*.js`) and `docs/renderer.md`',
+    'the screen (`src/roadmap.js`, `src/cards/*.js`) and `docs/renderer.md`',
+    'the screen (`src/roadmap.js` (new), `src/cards/*.js`) and `docs/renderer.md`: why',
+    'the screen (src/roadmap.js, src/cards/*.js) and docs/renderer.md',
+  ];
+  for (const line of listed) assert.deepEqual(['src/roadmap.js', 'src/cards/one.js', 'docs/renderer.md'].map((f) => waits(line, f)), [true, true, true], line);
+  const remarks = [
+    'the screen (see `src/x.js`): `src/roadmap.js`',
+    'the settings (`src/x.js`): `src/roadmap.js`',
+    'the settings (`src/x.js`) — `src/roadmap.js` (new)',
+    'the settings (src/x.js): src/roadmap.js',
+    'the screen (`src/roadmap.js`): reads `src/x.js`',
+    '`src/roadmap.js` (`src/x.js`), `docs/renderer.md`',
+    '`src/roadmap.js` (with `src/x.js`): why',
+  ];
+  for (const line of remarks) assert.deepEqual(['src/roadmap.js', 'src/x.js'].map((f) => waits(line, f)), [true, false], line);
+});
+
 test('#640 saveStages keeps an item\'s file map when the screen does not send it', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roadmap-640-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -185,6 +215,11 @@ test('#640 freeLane: while an item waits, small work and technical debt that mee
 test('#640 freeLane: an issue that meets what the running item really changed is not offered, and why names the running item', () => {
   const lane = freeLane(waiting(['src/one.js']), { issues: [issue(1, ['complexity:1'], files('src/one.js'))] });
   assert.deepEqual([lane.offers, lane.why.includes('#413')], [[], true]);
+});
+
+test('#967 freeLane: an issue whose description names a file at work is offered, with only the files it lists', () => {
+  const lane = freeLane(waiting(), { issues: [issue(1, ['complexity:1'], mentions('src/one.js'))] });
+  assert.deepEqual(lane.offers, [{ number: 1, title: 'Issue 1', files: ['src/one.js'] }]);
 });
 
 test('#640 freeLane: never offers an epic, queued or busy issue, one to enrich first, nor one that meets the waiting item\'s files', () => {

@@ -26,7 +26,11 @@
 // words that look like a path, `file.js:123` mentions), for an issue with no section; the Roadmap keeps only the ones
 // on the base or marked `(new)` (domains/roadmap/roadmap-files.js). norm(path): a path with forward slashes, no `./`.
 // #956 listedEntries(text): the entries of expectedEntries a line lists, without the ones only its description names
-// (after "docs/files.md:", a workspace file it explains); the refresh of an issue checks only these on the base.
+// (after "docs/files.md:", a workspace file it explains). Its readers: the refresh of an issue, which checks only these
+// on the base (domains/po/issue-refresh.js), and #967 the Roadmap: an item's file map, its fallback with no map yet and
+// the free lane (domains/roadmap/roadmap-files.js, roadmap-schedule.js). The others read every path of a line. A remark in
+// parentheses is description too, except parentheses with only paths before any other path of the line: its list,
+// unless a colon or a dash and a path follow them (the list is what follows).
 // #804 plainMarks(text): `(to create)` and a mark in bold or italics (`**(new)**`) written as `(new)`, so every reader
 // here and the issue contract (issue-contract.js) take them for the same mark.
 
@@ -164,10 +168,23 @@ function expectedEntries(text) {
 }
 
 // #956: what may stand between two paths of one list: separators and the words that join it (English, Portuguese)
-const JOINS = /^(?:[\s,;&+|/[\]*_]|\b(?:and|or|e|ou)\b)*$/i;
+const JOINS = /^(?:[\s,;&+|/[\])*_]|\b(?:and|or|e|ou)\b)*$/i;
 // a remark in parentheses, never `(new)`; a code span is matched first, so its own parentheses stay
 const REMARK = /(`[^`]*`)|\((?!\s*new\s*\))[^()]*\)/gi;
-const withoutRemarks = (/** @type {string} */ line) => line.replace(REMARK, (_, code) => code || ' ');
+// #967: parentheses with only paths, before any path of the line, are its list: "the screen (`src/a.js`, `src/b.js`)"
+const onlyPaths = (/** @type {string} */ text) => linePaths(text).length > 0
+  && text.replace(CODE, ' ').split(/[\s,;()]+/).every((word) => JOINS.test(word) || pathOf(word));
+// a colon or a dash and then a path: the list starts there, "the settings (`accounts/runs.json`): `src/a.js`"
+const LIST_AFTER = /^\s*(?:[:—–]|-\s)\s*(?:`([^`]+)`|([^\s,;]+))/;
+const listAfter = (/** @type {string} */ rest) => {
+  const [, code, word] = LIST_AFTER.exec(rest) || [];
+  return !!pathOf((code || word || '').replace(NEW_MARK, ''), !!code);
+};
+const withoutRemarks = (/** @type {string} */ line) => line.replace(REMARK, (group, code, at) => {
+  if (code) return code;
+  const isList = onlyPaths(group) && !linePaths(line.slice(0, at)).length && !listAfter(line.slice(at + group.length));
+  return isList ? group : ' ';
+});
 
 /**
  * #956: the paths a line lists: its first one of `known` and the ones joined to it; the first other word starts the

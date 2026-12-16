@@ -166,6 +166,26 @@ test('#640 a glob with many stars in Expected files does not stall the check', a
   assert.deepEqual([got.files, got.review], [['src/a*.js'], [stars]]);
 });
 
+// ---- #967: a path the line's description names is context, never a file of the item
+test('#967 a path named only in a description, on its line or on an indented one, is in none of files, changes and review', async (t) => {
+  const repo = repoWith(t, 'docs/agents/storage/files.md', 'src/a.js', 'src/b.js', 'src/c.js');
+  const lines = [
+    '`docs/agents/storage/files.md`: when an entry of `accounts/runs.json` goes',
+    '`src/a.js`, `src/b.js`: read `accounts/runs.json`',
+    '`src/c.js`: writes the totals\n  to `accounts/totals.json`',
+  ];
+  const got = await check({ ...item(), body: expected(...lines) }, { repo, base: 'main' });
+  assert.deepEqual(got, { files: ['docs/agents/storage/files.md', 'src/a.js', 'src/b.js', 'src/c.js'], changes: [], review: [] });
+});
+
+test('#967 a split folder named only in a description is asked to nobody', async (t) => {
+  const repo = splitHome(t);
+  const asked = [];
+  const planned = { ...item(), body: expected('`src/ai/chat.js`: it came from `src/home/`') };
+  const got = await check(planned, { repo, base: 'main', ask: async (q) => { asked.push(q.path); return null; } });
+  assert.deepEqual([asked, got], [[], { files: ['src/ai/chat.js'], changes: [], review: [] }]);
+});
+
 test('#640 an issue whose list was corrected has nothing to review any more', async (t) => {
   const repo = repoWith(t, 'src/a.js');
   const before = await check(item('src/never.js'), { repo, base: 'main' });
