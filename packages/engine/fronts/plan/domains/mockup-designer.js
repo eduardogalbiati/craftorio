@@ -15,16 +15,19 @@
 //   → { commit, problems, reply, costUsd, sessionId, startReason, totalUsd }.
 // reviewTurn({ workspace, projectId, slug, axe, projectFolder, model, simulated, runTurn }) → { findings, costUsd,
 //   model } (#836 Review this screen, on demand: never called by a designer turn).
+// #914: with Accounts v2 on, the turns of both are guarded calls (packages/engine/domains/accounts/support-turn.js). The
+// designer's conversation stays on its account, whose id the session file keeps (`accountId`, then no `account`), until
+// it is removed or not available. A refused turn rejects with CALL_REFUSED, after the owner's message was kept.
 
 const fs = require('fs');
 const path = require('path');
 const MockupModel = require('@craftorio/shared/mockup-model');
+const accounts = require('@craftorio/engine/domains/accounts/support-turn');
 const agentsUsage = require('@craftorio/engine/domains/agents/agents-usage');
 const mockups = require('./mockups');
 
 const FRESH_AFTER_IDLE_MS = 55 * 60 * 1000;
 const TIMEOUT_MS = 10 * 60 * 1000;
-const HANDOFF_MESSAGES = 12;
 // #194 a turn with no model given uses the designer's default (Fable 5.2); the channel passes the screen's own
 const DEFAULT_MODEL = MockupModel.DEFAULT_DESIGNER_MODEL;
 const RULES = [
@@ -44,10 +47,7 @@ function writeSession(dir, slug, st) {
 }
 
 // a fresh session's handoff note: the chat's last messages, oldest first (the current one excluded)
-function handoffNote(history) {
-  const lines = history.slice(-HANDOFF_MESSAGES).map((m) => `- ${m.role === 'user' ? 'Owner' : 'Designer'}: ${String(m.text || '').replace(/\s+/g, ' ').slice(0, 400)}`);
-  return lines.length ? `## Handoff note (the conversation so far)\n${lines.join('\n')}` : '';
-}
+const handoffNote = (history) => accounts.handoffNote(history, (m) => (m.role === 'user' ? 'Owner' : 'Designer'));
 
 function skillBody(skillsDirs) {
   try {
@@ -67,7 +67,9 @@ function accountOf(providerId) {
 }
 
 // #194 `providerId`: the CLI of the turn (claude, codex, grok: the workflow builder's definitions by id)
-async function modelTurn({ dir, slug, prompt, sessionId, sessionAccount = null, freshPrompt, model, projectFolder, runTurn, providerId = 'claude' }) {
+// #914 `accountId`: the account the conversation is on; `open(account)`: the turn's { prompt, sessionId, sessionAccount,
+// freshPrompt }, once its account is known (null: Settings' accounts, or the CLI's own folder)
+async function modelTurn({ dir, model, projectFolder, runTurn, providerId = 'claude', accountId = null, open }) {
   const { PROVIDERS } = require('@craftorio/engine/domains/workflow/workflow-builder');
   const id = PROVIDERS[providerId] ? providerId : 'claude';
   const provider = PROVIDERS[id];
@@ -77,14 +79,17 @@ async function modelTurn({ dir, slug, prompt, sessionId, sessionAccount = null, 
   const { readOnlyTurnArgs } = require('@craftorio/engine/engine/capabilities');
   const providers = require('@craftorio/engine/engine/providers');
   const claude = id === 'claude';
-  // #233: a resumed session reports its cumulative cost; the turn costs its own
-  if (claude && sessionId) providers.seedClaudeTotal?.(sessionId, agentsUsage.readLines(path.join(dir, 'chat', 'usage.jsonl')).filter((u) => u.sessionId === sessionId).at(-1)?.cumulativeUsd);
   // read-only: Claude's own tool flags; another CLI gets its read-only capability flags
   const repo = claude && projectFolder && fs.existsSync(projectFolder) ? ['--add-dir', projectFolder] : [];
   const extraArgs = readOnlyTurnArgs(provider, { claude, extra: repo });
-  return (runTurn || realRunTurn())({
-    provider, model, providerSessionId: sessionId, sessionAccount, freshPrompt, prompt, cwd: dir, extraArgs, timeoutMs: TIMEOUT_MS, render,
-    hint: { stepId: 'mockup-designer', visit: 1, agent: 'designer' },
+  return accounts.supportTurn({ type: provider.type, model, accountId }, ({ account, options }) => {
+    const { prompt, sessionId = null, sessionAccount = null, freshPrompt } = open(account);
+    // #233: a resumed session reports its cumulative cost; the turn costs its own
+    if (claude && sessionId) providers.seedClaudeTotal?.(sessionId, agentsUsage.readLines(path.join(dir, 'chat', 'usage.jsonl')).filter((u) => u.sessionId === sessionId).at(-1)?.cumulativeUsd);
+    return (runTurn || realRunTurn())({
+      provider, model, providerSessionId: sessionId, sessionAccount, freshPrompt, prompt, cwd: dir, extraArgs, timeoutMs: TIMEOUT_MS, render,
+      hint: { stepId: 'mockup-designer', visit: 1, agent: 'designer' }, ...options,
+    });
   });
 }
 
@@ -107,12 +112,13 @@ async function e2eHooks() {
   if (simulatedTurns <= sim.e2eDesignerFail()) throw new Error('The simulated designer failed (e2e): the model answered no html');
 }
 
-// whether the next turn resumes the saved session `st`, else why a fresh one starts
-function sessionPlan(st, { provider, model, account, now }) {
+// whether the next turn resumes the saved session `st`, else why a fresh one starts. on: { account } (its name in
+// Settings) or, with Accounts v2 on, { accountId } (#914): a session opened with one is not resumed with the other
+function sessionPlan(st, { provider, model, on, now }) {
   if (!st.sessionId) return { resume: false, startReason: 'first' };
   if (st.lastAt != null && now - Number(st.lastAt) > FRESH_AFTER_IDLE_MS) return { resume: false, startReason: 'idle' };
   if (st.model !== model || (st.provider || 'claude') !== provider) return { resume: false, startReason: 'model-change' };
-  if ((st.account || null) !== account) return { resume: false, startReason: 'account-change' };
+  if ((st.account || null) !== (on.account || null) || (st.accountId || null) !== (on.accountId || null)) return { resume: false, startReason: 'account-change' };
   return { resume: true, startReason: null };
 }
 
@@ -121,17 +127,24 @@ async function designerTurn({ workspace, projectId, slug, payload, projectFolder
   const history = mockups.readChat(workspace, projectId, slug);
   const st = readSession(dir, slug);
   mockups.appendChat(workspace, projectId, slug, { role: 'user', text: payload.message, payload });
-  // after the owner's entry: it throws when no account may run the turn
-  const account = simulated ? st.account || null : accountOf(provider);
-  const { resume, startReason } = sessionPlan(st, { provider, model, account, now });
   const message = `## This turn\n${JSON.stringify(payload)}`;
   const freshPrompt = () => [RULES, skillBody(skillsDirs), handoffNote(history), `The screen: screens/${slug}/index.html`, message].filter(Boolean).join('\n\n');
+  // the turn's account, as the session file keeps it, and its plan
+  let on = st.accountId ? { accountId: st.accountId } : { account: st.account || null };
+  let plan = sessionPlan(st, { provider, model, on, now });
+  // after the owner's entry: it throws when no account may run the turn
+  const open = (account) => {
+    on = account ? { accountId: account.id } : { account: accountOf(provider) };
+    plan = sessionPlan(st, { provider, model, on, now });
+    return { prompt: plan.resume ? message : freshPrompt(), sessionId: plan.resume ? st.sessionId : null, sessionAccount: on.account ?? null, freshPrompt };
+  };
   if (simulated) await e2eHooks();
   const res = simulated
-    ? simulatedTurn({ html: mockups.screenHtml(workspace, projectId, slug), payload, sessionId: resume ? st.sessionId : null })
-    : await modelTurn({ dir, slug, prompt: resume ? message : freshPrompt(), sessionId: resume ? st.sessionId : null, sessionAccount: account, freshPrompt, model, projectFolder, runTurn, providerId: provider });
+    ? simulatedTurn({ html: mockups.screenHtml(workspace, projectId, slug), payload, sessionId: plan.resume ? st.sessionId : null })
+    : await modelTurn({ dir, model, projectFolder, runTurn, providerId: provider, accountId: st.accountId, open });
+  const { resume, startReason } = plan;
   const sessionId = res.providerSessionId || (resume ? st.sessionId : null);
-  writeSession(dir, slug, { sessionId, provider, model, account: res.account ?? account, lastAt: now });
+  writeSession(dir, slug, { sessionId, provider, model, ...on, ...(res.account ? { account: res.account } : {}), lastAt: now });
   const startedBy = res.startedFresh ? 'account-change' : startReason;
   const costUsd = res.costUsd == null ? null : Number(res.costUsd) || 0;
   try {
@@ -173,7 +186,7 @@ async function reviewTurn({ workspace, projectId, slug, axe = [], projectFolder 
   const dir = mockups.ensureProject(workspace, projectId);
   const known = free.length ? `## Already found (do not repeat)\n${JSON.stringify(free)}` : '';
   const prompt = [REVIEW_RULES, `The screen: screens/${slug}/index.html`, known].filter(Boolean).join('\n\n');
-  const res = await modelTurn({ dir, slug, prompt, sessionId: null, model, projectFolder, runTurn });
+  const res = await modelTurn({ dir, model, projectFolder, runTurn, open: () => ({ prompt }) });
   const costUsd = res.costUsd == null ? null : Number(res.costUsd) || 0;
   try {
     agentsUsage.appendTurn(path.join(dir, 'chat', 'usage.jsonl'), { agent: 'reviewer', projectId, model, tokens: res.usage || {}, costUsd, sessionId: res.providerSessionId || null, startReason: 'first', extra: { slug } });

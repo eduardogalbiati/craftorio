@@ -4,6 +4,7 @@
 // packages/engine/domains/agents/agents-usage.js: what the Oracle, the Product Owner and the Supervisor chat cost).
 // `agentUsageRuns` is the spend that is in no run folder, for Usage and every monthly budget check; #721:
 // `agentUsageTurns`, the same spend per turn, for the day's and the night's budget (areas/budget.js budgetNow).
+// `supportBudget` (#914): a provider's monthly budget for a call outside a run (packages/engine/domains/accounts/support-turn.js).
 
 const path = require('path');
 const {
@@ -76,6 +77,18 @@ module.exports = (ctx) => {
   // kept in the workspace's index: the main process never blocks on them. #408: under host.cliHome when
   // set (tests), the user's home otherwise
   const localUsage = () => readLocalUsageAsync({ home: ctx.host.cliHome, index: storeFor(ctx.ws.runs)?.path });
+
+  // #914: the provider's monthly budget and what counts in it now, null when it has none: the finished runs, the agents'
+  // turns, the sessions of the runs in progress and, with countOutside, the CLIs' own logs
+  async function supportBudget(ws, provider) {
+    const settings = workspace.readSettings(ws);
+    const own = settings.budgets?.[provider];
+    if (!own?.monthlyUsd && !own?.monthlyTokens) return null;
+    const local = own.countOutside ? await localUsage() : null;
+    if (ctx.ws !== ws) throw new Error('The workspace changed.');
+    const baseline = usage.budgetBaseline({ runsDir: ws.runs, settings, local, extraRuns: agentUsageRuns() });
+    return usage.withPeerUsage(baseline, ctx.activePeerSessions?.() || [], settings.prices)[provider];
+  }
 
   // the totals are computed in the usage worker (#389), from the run folders and the CLIs' transcripts
   async function usageSnapshot(scope = 'orchestrator') {
@@ -180,6 +193,7 @@ module.exports = (ctx) => {
     repositoryPerformance,
     setBudget,
     setPrice,
+    supportBudget,
     usageSnapshot,
   };
 };

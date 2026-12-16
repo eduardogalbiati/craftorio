@@ -63,7 +63,7 @@ function isSignInError(type, message) {
 // #312: the CLI process's variable that selects an account ({ name, dir }): its config folder
 // through the adapter's configDirEnv; {} for no account or a CLI without one. Never agentEnv (printed
 // in prompts and allow rules)
-/** @param {string} type @param {{ name?: string, dir?: string } | null | undefined} account @returns {Record<string, string>} */
+/** @param {string} type @param {{ name?: string, dir?: string | null } | null | undefined} account @returns {Record<string, string>} */
 function accountEnv(type, account) {
   const name = registry.byType(type)?.configDirEnv;
   return account?.dir && name ? { [name]: account.dir } : {};

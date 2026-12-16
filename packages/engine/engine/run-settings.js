@@ -75,7 +75,8 @@ function runOptionsFromSettings({ settings, ws, mock, activeRuns = null }) {
     models: settings.models || {},
     fallbacks: settingsFallbacks(settings),
     ...accountOptions(settings, ws),
-    // #908: Accounts v2, and the workspace its choice reads; not in accountOptions: the turns outside a run do not follow it
+    // #908: Accounts v2, and the workspace its choice reads; not in accountOptions: the turns outside a run that
+    // follow it read it at each call (domains/accounts/support-turn.js, #914)
     accountsV2: settings.accountsV2 === true,
     accountsWorkspace: ws?.root ? { root: ws.root, settings: ws.settings } : null,
     // #327: Settings › Language, read at each turn (a change reaches the run at its next turn)

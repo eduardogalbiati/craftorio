@@ -16,6 +16,10 @@
 //   they were used for, their complexity, patterns and suggestions;
 // - by a person who watches a running run (packages/engine/domains/supervisor/supervisor-watch.js): updates in a chat on each batch
 //   of meaningful events (timelineLine), and answers in the same conversation.
+//
+// With Accounts v2 on, each model call of analyzeRun and analyzeSessions (the second one, after an answer that does not
+// validate, included) is guarded: supportTurn (packages/engine/domains/accounts/support-turn.js, #914) picks its account, the
+// live run's for a run in progress, checks the limits and records it. A refused call rejects with CALL_REFUSED.
 
 const fs = require('fs');
 const path = require('path');
@@ -24,6 +28,7 @@ const registry = require('@craftorio/shared/providers');
 const Language = require('@craftorio/shared/language');
 const OrchestratorModels = require('@craftorio/shared/orchestrator-models');
 const { effectiveWorktreeBase } = require('../../engine/base-ref');
+const { supportTurn } = require('../accounts/support-turn');
 
 // The supervisor's words reach the person and decisions.tsv, and its instructions reach the agents, so
 // the language is pinned instead of following the task's (#94, #121): English, or the AI agents
@@ -487,6 +492,14 @@ function supervisorConfig(runDir, workflowsDir) {
 const DEFAULT_PROVIDER = (({ type, command, args, skill_args }) => ({ type, command, args, skill_args }))(registry.byId('claude').definition);
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 
+// #914: the guarded calls of one analysis, (text) => result: the second one stays on the first one's account
+function analysisTurn(request, run) {
+  let accountId = null;
+  return (text) => supportTurn({ ...request, accountId }, ({ account, options }) => {
+    accountId = account?.id ?? null;
+    return run(text, options);
+  });
+}
 
 /**
  * Asks the supervisor about a run (a person's question from the UI). Simulated runs use the mock
@@ -498,8 +511,8 @@ const DEFAULT_MODEL = 'claude-sonnet-5-5';
 async function analyzeRun({ runDir, question, workflowsDir, skillsDirs, resolveCommand, attachments = [], language = null }) {
   const { extractJson, validateSchema } = require('../../engine/run/outputs');
   const { render } = require('../../engine/run/templates');
-  const { runTurn, storeAttachments } = require('../../engine/providers');
-  const images = storeAttachments(attachments, path.join(runDir, 'supervisor', 'attachments'));
+  const providers = require('../../engine/providers');
+  const images = providers.storeAttachments(attachments, path.join(runDir, 'supervisor', 'attachments'));
   const { resolveSkill, skillPrompt } = require('../agents/skills');
   const cfg = supervisorConfig(runDir, workflowsDir);
   const skill = resolveSkill(skillsDirs, 'run-supervisor');
@@ -520,10 +533,10 @@ async function analyzeRun({ runDir, question, workflowsDir, skillsDirs, resolveC
   const { providerArgs, normalize, dedupeFlags } = require('../../engine/capabilities');
   const readOnly = providerArgs(provider.type, { caps: normalize({ tools: ['read'] }) }).args;
   const extraArgs = dedupeFlags([...readOnly, ...(provider.skill_args || []).map((x) => render(x, { skill_dir: skill.path }))], provider.args || []);
-  const turn = (text) => runTurn({
+  const turn = analysisTurn({ type: provider.type, model: cfg.model, runId: path.basename(runDir) }, (text, options) => providers.runTurn({
     provider, model: cfg.model, prompt: text, cwd: runDir, extraArgs, timeoutMs: 15 * 60e3, render, attachments: images,
-    hint: { stepId: 'supervisor', visit: 1, schema }, onItem: () => {},
-  });
+    hint: { stepId: 'supervisor', visit: 1, schema }, onItem: () => {}, ...options,
+  }));
   let res = await turn(prompt);
   let cost = res.costUsd || 0;
   let analysis;
@@ -579,8 +592,8 @@ function sessionsReportMarkdown(r, { from, to, scope, model } = {}) {
 async function analyzeSessions({ report, from, to, scope, question, reportsDir, skillsDirs, resolveCommand, mock = false, provider: forced, model: forcedModel, attachments = [], language = null }) {
   const { extractJson, validateSchema } = require('../../engine/run/outputs');
   const { render } = require('../../engine/run/templates');
-  const { runTurn, storeAttachments } = require('../../engine/providers');
-  const images = storeAttachments(attachments, path.join(reportsDir, 'attachments'));
+  const providers = require('../../engine/providers');
+  const images = providers.storeAttachments(attachments, path.join(reportsDir, 'attachments'));
   const { resolveSkill, skillPrompt } = require('../agents/skills');
   const skill = resolveSkill(skillsDirs, 'run-supervisor');
   const schema = SESSIONS_REPORT_SCHEMA;
@@ -601,10 +614,10 @@ async function analyzeSessions({ report, from, to, scope, question, reportsDir, 
   const { providerArgs, normalize, dedupeFlags } = require('../../engine/capabilities');
   const readOnly = providerArgs(provider.type, { caps: normalize({ tools: ['read'] }) }).args;
   const extraArgs = dedupeFlags([...readOnly, ...(provider.skill_args || []).map((x) => render(x, { skill_dir: skill.path }))], provider.args || []);
-  const turn = (text) => runTurn({
+  const turn = analysisTurn({ type: provider.type, model }, (text, options) => providers.runTurn({
     provider, model, prompt: text, cwd: reportsDir, extraArgs, timeoutMs: 15 * 60e3, render, attachments: images,
-    hint: { stepId: 'supervisor', visit: 1, schema }, onItem: () => {},
-  });
+    hint: { stepId: 'supervisor', visit: 1, schema }, onItem: () => {}, ...options,
+  }));
   let res = await turn(prompt);
   let cost = res.costUsd || 0;
   let out;

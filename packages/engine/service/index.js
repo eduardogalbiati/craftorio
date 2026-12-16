@@ -44,6 +44,7 @@ const { EventEmitter } = require('events');
 const { warmLoginShellPath } = require('../engine/login-path');
 const { followAccounts } = require('../engine/providers');
 const { turnAccountOptions } = require('../engine/run-settings');
+const { followSupport } = require('../domains/accounts/support-turn');
 const chat = require('../domains/chat');
 const projects = require('../domains/project/projects');
 const { createCodeVersion } = require('../domains/workspace/code-version');
@@ -107,6 +108,12 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
 
   // #896: the turns outside a run (the Product Owner, the Oracle…) follow the open workspace's accounts
   const unfollowAccounts = followAccounts(() => (ctx.ws ? turnAccountOptions(ctx.ws) : null));
+  // #914: with Accounts v2 on, the Supervisor and the document helpers follow the owner's distribution instead
+  const unfollowSupport = followSupport({
+    workspace: () => ctx.ws,
+    liveRun: (runId) => ctx.liveRun?.(runId) ?? null,
+    budget: async (ws, provider) => ctx.supportBudget?.(ws, provider) ?? null,
+  });
 
   const entries = loadChannels(ctx, served, undefined, only?.channels);
   // Every channel needs an open workspace, and a channel with named params an object argument whose
@@ -176,6 +183,7 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
     // #179: each call is optional, a partial composition (`groups`) may not have the area that answers it
     shutdown() {
       unfollowAccounts();
+      unfollowSupport();
       ctx.stopPhoneGates?.();
       ctx.stopPrTimer?.();
       ctx.stopBacklogWatch?.();

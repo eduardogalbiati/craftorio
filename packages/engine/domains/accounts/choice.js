@@ -1,6 +1,7 @@
 // @ts-check
 // Which account takes the work, in the owner's order (#906). A run with Accounts v2 on gets its account from
-// chooseAccount, through run-choice.js (#908); service/areas/accounts.js uses describeAccount and inOrder (#907).
+// chooseAccount, through run-choice.js (#908), and so does a call outside a run (support-turn.js, #914), which also uses
+// describeAccount and nextAttemptOf; service/areas/accounts.js uses describeAccount and inOrder (#907).
 // chooseAccount(ws, { provider, model, runId, now, last }) looks only at the accounts of `provider` and answers with one of:
 // - { account, reason, skipped }: the pick. Its reason:
 //     below-threshold  a subscription with every known window under the account's threshold
@@ -20,6 +21,7 @@
 //   quota            limit-reached     a block still in force, a window at 100%, or at the threshold with the reserve off
 //   min-balance      protected-balance
 //   daily-cap, weekly-cap, monthly-cap  cap-reached
+// nextAttemptOf(ws, { accountId, reasons, now }) gives when one account returns, by the rule of `nextAttempt`.
 // The others leave it `connected` and not available: `type-to-confirm`, `unknown-balance` and `no-limits` (limits.js).
 // Only a choice gives these, and they never change the state:
 //   model-not-supported  the model is known to be another provider's; an unrecognized name excludes nobody
@@ -29,7 +31,7 @@
 // - Alternating starts at the account after `last`, the last one used (alternating.js, #911), which run-choice.js reads and
 //   gives; the passes stay the same. With its flag off it chooses as Priority (`strategyInForce`).
 // - Smart chooses as Priority, `exclusiveUse` is not read and `runId` is not used until their issues.
-// - chooseAccount and describeAccount only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
+// - chooseAccount, describeAccount and nextAttemptOf only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
 const { priceOf, tokensCost } = require('@craftorio/shared/session-cost');
@@ -117,6 +119,11 @@ function evaluate(/** @type {Workspace} */ ws, /** @type {Config} */ config, /**
   };
 }
 
+// When an account held back by these reasons returns (epoch ms), null when one does not go away by itself or is not known
+function backAt(/** @type {SkipReason[]} */ reasons, /** @type {Evaluation['returnsAt']} */ returnsAt) {
+  return reasons.every((r) => RENEWS.has(r)) ? returnsAt : null;
+}
+
 // The rule of the ledger's costOf: a price that is not a number is not known
 function hasPrice(/** @type {Workspace} */ ws, /** @type {string} */ model) {
   const price = priceOf(model, readSettings(ws).prices);
@@ -148,6 +155,13 @@ function pickReason(/** @type {Candidate} */ { account, unknownQuota }, /** @typ
   return unknownQuota ? 'unknown-quota' : 'below-threshold';
 }
 
+/** @returns {Account} */
+function accountIn(/** @type {Config} */ config, /** @type {string} */ accountId) {
+  const account = config.accounts.find((a) => a.id === accountId);
+  if (!account) throw new Error(`No account "${accountId}" in config.json`);
+  return account;
+}
+
 /**
  * The state of an account at `now`, and everything that keeps it from being used. Throws for an account that is not
  * in config.json and when a file is damaged.
@@ -157,10 +171,21 @@ function pickReason(/** @type {Candidate} */ { account, unknownQuota }, /** @typ
  */
 function describeAccount(ws, { accountId, now = Date.now() }) {
   const config = readConfig(ws);
-  const account = config.accounts.find((a) => a.id === accountId);
-  if (!account) throw new Error(`No account "${accountId}" in config.json`);
-  const { state, reasons } = evaluate(ws, config, account, now);
+  const { state, reasons } = evaluate(ws, config, accountIn(config, accountId), now);
   return { state, available: !reasons.length, reasons };
+}
+
+/**
+ * When an account that `reasons` hold back can be tried again (UTC ISO), null when it is not known. `reasons`: the ones
+ * of describeAccount that stop the caller. Throws as describeAccount does.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, reasons: SkipReason[], now?: number }} query
+ * @returns {string | null}
+ */
+function nextAttemptOf(ws, { accountId, reasons, now = Date.now() }) {
+  const config = readConfig(ws);
+  const at = backAt(reasons, evaluate(ws, config, accountIn(config, accountId), now).returnsAt);
+  return at === null ? null : new Date(at).toISOString();
 }
 
 /**
@@ -205,9 +230,7 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null }) {
     }
   }
 
-  const returns = candidates
-    .filter((c) => c.reasons.every((r) => RENEWS.has(r)))
-    .flatMap((c) => c.returnsAt ?? []);
+  const returns = candidates.flatMap((c) => backAt(c.reasons, c.returnsAt) ?? []);
   return {
     wait: {
       reason: candidates.length ? 'none-eligible' : 'no-accounts',
@@ -221,4 +244,5 @@ module.exports = {
   chooseAccount,
   describeAccount,
   inOrder,
+  nextAttemptOf,
 };

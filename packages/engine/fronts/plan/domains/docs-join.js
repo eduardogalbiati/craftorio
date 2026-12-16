@@ -7,10 +7,13 @@
 // (agents-usage.js appendTurn, agent writer) and its cost returned. A turn that fails or answers no text gives the two
 // versions one after the other with `error` (the person edits them into one). Simulated (CRAFTORIO_SIMULATION_ONLY):
 // no model call, the two versions one after the other, $0.
+// #914: with Accounts v2 on the turn is a guarded call (packages/engine/domains/accounts/support-turn.js) on an account of
+// the owner's distribution; a refused one gives the two versions with its message as `error`.
 // proposeJoin({ conflict: { section, mine: { text }, theirs: { text, author } }, cwd, language, simulated, runTurn,
 //   provider, model, usageFile, projectId }) → { text, costUsd, simulated?, error? }; never throws for the turn.
 'use strict';
 
+const { supportTurn } = require('@craftorio/engine/domains/accounts/support-turn');
 const agentsUsage = require('@craftorio/engine/domains/agents/agents-usage');
 
 const DEFAULT_PROVIDER = 'claude';
@@ -62,10 +65,10 @@ async function proposeJoin({ conflict, cwd, language = 'en', simulated = false, 
   ].join('\n\n');
   let res = null;
   try {
-    res = await (runTurn || require('@craftorio/engine/engine/providers').runTurn)({
+    res = await supportTurn({ type: cli.provider.type, model: chosen }, ({ options }) => (runTurn || require('@craftorio/engine/engine/providers').runTurn)({
       provider: cli.provider, model: chosen, providerSessionId: null, prompt, cwd, extraArgs: cli.extraArgs, timeoutMs: TIMEOUT_MS, render,
-      hint: { stepId: 'docs-join', visit: 1, agent: 'writer' },
-    });
+      hint: { stepId: 'docs-join', visit: 1, agent: 'writer' }, ...options,
+    }));
   } catch (e) {
     return { text: stacked(conflict), costUsd: null, error: String(e?.message || e).split('\n')[0] };
   }

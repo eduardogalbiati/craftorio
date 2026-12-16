@@ -1,0 +1,44 @@
+# Accounts v2: the distributed accounts (#908)
+
+Which registered account a run's turns and the calls outside a run use with `accountsV2` on, how each call is checked against the limits and recorded, and the turns of Alternating.
+
+- **Accounts v2 in a run (#908)**: with the flag `accountsV2` on when the run starts, Settings' accounts
+  ("Accounts per provider", [providers.md](providers.md)) do not apply. The
+  owner's distribution picks the account (`chooseAccount`, through the `runAccounts` service: step-registry.md) with the
+  model of the first agent that needs the provider, and the run keeps it for that provider until it ends, also when the
+  order changes or the account is paused. Only an account removed meanwhile is picked again. The session records
+  `account`, `account_id` and `choice_reason`; `accounts/runs.json` has the runs in progress (../storage/files.md). No
+  account can take the work (none registered included): `run.waiting_credits` until the choice's next attempt, else for
+  `accountCooldownMinutes`, then it asks again. A usage limit never moves the run to another account of the provider: the
+  fallback chain applies, and its provider gets its own pick; with no chain the run waits and goes on on the same
+  account. `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so
+  a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
+  the app has no account.
+  **Before each call (#909)**: every attempt of every turn (the handoff follow-up and the supervisor's included) goes through
+  `guardTurn` (`packages/engine/domains/accounts/guarded-turn.js`): check, call, record. The general budget is checked
+  before each attempt, not once per turn (never in a simulation). An `api` account also needs a ledger that can be written
+  and room in its limits (`checkLimits`); a subscription is not stopped by dollar limits. A call in progress may end above
+  a limit; the next one is refused with the code `CALL_REFUSED`, and the step fails with the account's name and the limit:
+  no retry, fallback or wait. Go by the code, never by the message: the account's name is free text. The call is recorded
+  when it ends, also after a timeout, a cancel or a crash. A record that fails never costs the answer: the run logs a
+  warning, the next guarded call writes it, and API calls are refused until then. A simulated run is checked against
+  the real account and recorded under `simulation:`.
+- **Alternating (#911)**: with that strategy saved and the flag `accountsAlternating` on, each new run takes the next
+  eligible account of the provider after the last one used (`packages/engine/domains/accounts/alternating.js`): with A, B
+  paused and C, runs go to A, C, A, C. The turn only orders the accounts inside each pass of the choice: one above its
+  threshold, or an API account under `api-reserve`, still waits for the others. The reason is `next-in-turn`. Only a new
+  pick moves the turn, also one made under Priority; later agents of a run, a recovered run and a wait do not, and
+  simulated runs have a turn of their own. A child run takes its own turn. With the flag off the choice is Priority's and
+  the saved strategy stays.
+- **Accounts v2 outside a run (#914)**: with the flag on, read at each call, the Supervisor (run analysis, sessions report,
+  chat, watch), Join both, the mockup designer and its review run through `supportTurn`
+  (`packages/engine/domains/accounts/support-turn.js`): the general budget, the account, then `guardTurn`, before **every**
+  call. The account is the live run's for that provider (analysis and watch; also when paused, never another one, and
+  picked under the run's id when it has none yet), else the conversation's while it is available, else a new pick that
+  leaves no entry in `runs.json`. The chat and the designer save the account's id (`accountId`); an account removed or
+  not available starts a fresh session from a note of the last messages (`startReason: 'account-change'`), and a session
+  opened with the flag on is not resumed with it off, nor the opposite. Nothing eligible: no CLI starts and the error has
+  `code` `CALL_REFUSED`, `reason` and `nextAttempt` (UTC ISO or null). A usage limit reported during the call ends it, with
+  no retry on another account. The service gives the workspace, the live runs and the budget (`followSupport`,
+  `packages/engine/service/index.js`). Simulated calls, the Product Owner and the Oracle do not go through it. A new
+  assistant wraps its `runTurn` in `supportTurn` and spreads the `options` it gets.

@@ -74,8 +74,10 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `readAccount` works out `source` (`official | estimate | unknown`), the window's start, its tokens and whether the
   reading is outdated from `now` and the ledger. No message text or e-mail is saved.
 - `accounts/ledger.jsonl` (#903, `packages/engine/domains/accounts/ledger.js`): what each call used, one JSON line
-  per call. Runs with `accountsV2` on write it, one line per attempt (#909, `guarded-turn.js`); calls outside a run do
-  not yet. A line that could not be written waits in memory for the next call of a run. Fields: `id`, `time` (UTC ISO), `accountId` (`simulation:<id>` for a
+  per call. Runs with `accountsV2` on write it, one line per attempt (#909, `guarded-turn.js`), and so do
+  the calls of the Supervisor and the document helpers outside a run (#914, `support-turn.js`; not the Product Owner's and
+  the Oracle's yet), with `runId` null also when they are about a run. A line that could not be written waits in memory for
+  the next guarded call. Fields: `id`, `time` (UTC ISO), `accountId` (`simulation:<id>` for a
   simulated call, apart from the real totals), `model`, `tokens` (`input`, `output`, `cache_read`, `cache_write`;
   null when none were reported), `usd`, `source` and `runId` (null outside a run). `source`: `official` (the
   reported cost, zero included), `estimate` (from the tokens, at the price of `settings.prices` or the CLI's table)
@@ -87,8 +89,8 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   creates the folder.
 - The limits of an API account (#905, `packages/engine/domains/accounts/limits.js`) have no file of their own: `checkLimits`
   reads `limits` of `config.json` (set by `accounts:setLimits`), `balance` of `state.json` and the ledger on every
-  check, and writes nothing. A run with `accountsV2` on checks them before each call (#909).
-- The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; a run with `accountsV2` on uses it) has no
+  check, and writes nothing. With `accountsV2` on, a run (#909) and a call outside one (#914) check them before each call.
+- The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; runs and, since #914, calls outside one use it with `accountsV2` on) has no
   file either: `chooseAccount` and `describeAccount` read `config.json`, `state.json`, the ledger and `prices` of
   `settings.json` each time, and write nothing. A damaged file throws, never a pick or a wait. The states and the
   reason codes are in the module's header.
@@ -101,7 +103,9 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   revision; a damaged file fails the turn that needs an account and is left as it is. `turns` (#911, optional) has the
   last account used, one per provider and `simulated` value: `provider`, `simulated`, `accountId` and `place` (its index
   among all the accounts of the provider in the owner's order, paused ones included, when it was picked). Each new pick
-  writes it together with the run's entry, under every strategy, and it stays when the run ends.
+  writes it together with the run's entry, under every strategy, and it stays when the run ends. A call outside a run
+  (#914) picks under an id of its own (`support-<uuid>`), released before the call starts: it moves the turn and leaves no
+  entry. One about a live run that has no account yet records the run's own entry.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),

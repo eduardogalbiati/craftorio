@@ -1,7 +1,8 @@
 // @ts-check
 // The provider account of a turn outside a run (#896): the Product Owner, the Oracle, the supervisor's chat
 // and watch, the mockup designer, every caller of providers.runTurn that gives no `accountEnv` (a run always
-// gives its own, run/accounts.js). And the rules both share over Settings' `providers.<provider>.accounts`
+// gives its own, run/accounts.js). With Accounts v2 on, the Supervisor and the document helpers give theirs too
+// (domains/accounts/support-turn.js, #914): only the Product Owner and the Oracle still come here. And the rules both share over Settings' `providers.<provider>.accounts`
 // (#312) and <workspace>/accounts-out.json (#651): the usable accounts, which are out and until when.
 //
 // followAccounts(source): the service gives the open workspace's accounts, read again at each turn

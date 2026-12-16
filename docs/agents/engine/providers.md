@@ -90,34 +90,10 @@ Turn timeouts, per-run agent overrides, fallback chains, limits per model, retri
   The app never switches provider by itself (owner, 2026-10-08). A resumed run continues a session
   only on the account that opened it. Simulation: a `usage_limits` entry `'<provider>@<account name>'`
   limits only that account.
-- **Accounts v2 in a run (#908)**: with the flag `accountsV2` on when the run starts, the item above does not apply. The
-  owner's distribution picks the account (`chooseAccount`, through the `runAccounts` service: step-registry.md) with the
-  model of the first agent that needs the provider, and the run keeps it for that provider until it ends, also when the
-  order changes or the account is paused. Only an account removed meanwhile is picked again. The session records
-  `account`, `account_id` and `choice_reason`; `accounts/runs.json` has the runs in progress (../storage/files.md). No
-  account can take the work (none registered included): `run.waiting_credits` until the choice's next attempt, else for
-  `accountCooldownMinutes`, then it asks again. A usage limit never moves the run to another account of the provider: the
-  fallback chain applies, and its provider gets its own pick; with no chain the run waits and goes on on the same
-  account. `accounts-out.json` is neither read nor written. `workflow.started` has `accounts_v2: true` (absent: off), so
-  a change in Settings never reaches a run in progress, and a child run follows its parent. A provider that is no CLI of
-  the app has no account.
-  **Before each call (#909)**: every attempt of every turn (the handoff follow-up and the supervisor's included) goes through
-  `guardTurn` (`packages/engine/domains/accounts/guarded-turn.js`): check, call, record. The general budget is checked
-  before each attempt, not once per turn (never in a simulation). An `api` account also needs a ledger that can be written
-  and room in its limits (`checkLimits`); a subscription is not stopped by dollar limits. A call in progress may end above
-  a limit; the next one is refused with the code `CALL_REFUSED`, and the step fails with the account's name and the limit:
-  no retry, fallback or wait. Go by the code, never by the message: the account's name is free text. The call is recorded
-  when it ends, also after a timeout, a cancel or a crash. A record that fails never costs the answer: the run logs a
-  warning, the next guarded call writes it, and API calls are refused until then. A simulated run is checked against
-  the real account and recorded under `simulation:`.
-- **Alternating (#911)**: with that strategy saved and the flag `accountsAlternating` on, each new run takes the next
-  eligible account of the provider after the last one used (`packages/engine/domains/accounts/alternating.js`): with A, B
-  paused and C, runs go to A, C, A, C. The turn only orders the accounts inside each pass of the choice: one above its
-  threshold, or an API account under `api-reserve`, still waits for the others. The reason is `next-in-turn`. Only a new
-  pick moves the turn, also one made under Priority; later agents of a run, a recovered run and a wait do not, and
-  simulated runs have a turn of their own. A child run takes its own turn. With the flag off the choice is Priority's and
-  the saved strategy stays.
-- **Accounts outside a run (#896)**: a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
+- **Accounts v2 (#908, #909, #911, #914)**: with the flag `accountsV2` on, a run's turns and the calls outside a run of the
+  Supervisor, Join both and the mockup designer do not follow the item above: the owner's distribution picks the account
+  and each call is checked and recorded ([accounts-v2.md](accounts-v2.md)).
+- **Accounts outside a run (#896)**: with Accounts v2 off (the Product Owner and the Oracle: always), a turn whose caller gives `runTurn` no `accountEnv` (the Product Owner,
   the Oracle, the supervisor's chat, watch and reports, the mockup designer, Join both) follows the same
   accounts (`packages/engine/engine/turn-account.js`), read from the open workspace's Settings at each turn.
   A usage limit marks the account out in the same `accounts-out.json` as the runs and repeats the turn once
