@@ -178,6 +178,65 @@ test('#967 a path named only in a description, on its line or on an indented one
   assert.deepEqual(got, { files: ['docs/agents/storage/files.md', 'src/a.js', 'src/b.js', 'src/c.js'], changes: [], review: [] });
 });
 
+// the real `## Expected files` of #912 and #913 (fixtures/expected-files-<n>.md, as on GitHub on 2026-12-16). Their paths
+// are written here by hand, never read with the parser under test: on the base at 7288aca2c, or marked `(new)`
+const REAL_LISTS = {
+  912: {
+    onBase: [
+      'packages/engine/engine/run/accounts.js',
+      'packages/engine/engine/run/sessions.js',
+      'packages/engine/engine/run/resume.js',
+      'packages/engine/engine/run/step-registry.js',
+      'packages/engine/domains/accounts/run-choice.js',
+      'packages/engine/domains/accounts/choice.js',
+      'packages/engine/domains/accounts/guarded-turn.js',
+      'packages/shared/types.js',
+      'packages/engine/test/accounts/run-choice.test.js',
+      'packages/engine/test/accounts/run-call-limits.test.js',
+      'docs/agents/engine/gates-and-run-end.md',
+      'docs/agents/engine/resume.md',
+      'docs/agents/engine/providers.md',
+      'docs/agents/storage/files.md',
+    ],
+    created: ['packages/engine/test/accounts/run-wait-fallback.test.js', '.changeset/accounts-switch-wait-912.md'],
+    count: 16,
+  },
+  913: {
+    onBase: [
+      'packages/engine/engine/turn-account.js',
+      'packages/engine/engine/run-settings.js',
+      'packages/engine/domains/oracle/oracle.js',
+      'packages/engine/domains/po/product-owner.js',
+      'packages/engine/domains/refactor/refactor-priority.js',
+      'scripts/typecheck.js',
+      'docs/agents/engine/providers.md',
+      'docs/agents/storage/files.md',
+    ],
+    created: [
+      'packages/engine/domains/accounts/agent-turn.js',
+      'packages/engine/test/accounts/planning-agents.test.js',
+      '.changeset/accounts-planning-agents-913.md',
+    ],
+    count: 11,
+  },
+};
+const realItem = (number) => ({ ...item(), number, body: fs.readFileSync(path.join(__dirname, '../fixtures', `expected-files-${number}.md`), 'utf8') });
+
+for (const [number, { onBase, created, count }] of Object.entries(REAL_LISTS)) {
+  test(`#967 the real Expected files of #${number}: its ${count} files and nothing to review, accounts/runs.json being only context`, async (t) => {
+    const repo = repoWith(t, ...onBase);
+    const { files, changes, review } = await check(realItem(number), { repo, base: 'main' });
+    assert.deepEqual([files.length, [...files].sort(), changes, review], [count, [...onBase, ...created].sort(), [], []]);
+  });
+
+  test(`#967 the real Expected files of #${number}: a file it lists, not marked (new), missing on the base is still to review`, async (t) => {
+    const lost = 'docs/agents/storage/files.md';
+    const repo = repoWith(t, ...onBase.filter((f) => f !== lost));
+    const { files, changes, review } = await check(realItem(number), { repo, base: 'main' });
+    assert.deepEqual([files.includes(lost), files.length, changes, review], [false, count - 1, [{ kind: 'gone', from: lost, to: [] }], [lost]]);
+  });
+}
+
 test('#967 a split folder named only in a description is asked to nobody', async (t) => {
   const repo = splitHome(t);
   const asked = [];
