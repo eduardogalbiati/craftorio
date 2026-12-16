@@ -101,6 +101,33 @@ test('#902 importedAt is absent until an import records it, and later changes ke
   await assert.rejects(writeConfig(ws, /** @type {any} */ ({ importedAt: 5 }), { revision: 2 }), /importedAt/);
 });
 
+const BALANCE = { usd: 5, updatedAt: '2026-12-16T10:00:00.000Z' };
+
+test('#905 state.json keeps the balance of an account next to when it returns', async (t) => {
+  const ws = newWorkspace(t);
+  const accounts = { a1: { blockedUntil: null, balance: BALANCE }, a2: { balance: { ...BALANCE, usd: 0 } } };
+  await writeState(ws, /** @type {any} */ ({ accounts }), { revision: 0 });
+  assert.deepEqual(readState(ws).accounts, accounts);
+});
+
+for (const [what, balance, field] of /** @type {[string, object, RegExp][]} */ ([
+  ['an unknown field', { ...BALANCE, apiKey: KEY }, /balance\W+apiKey/],
+  ['a negative amount', { ...BALANCE, usd: -1 }, /balance\.usd/],
+  ['an amount that is not a number', { ...BALANCE, usd: KEY }, /balance\.usd/],
+  ['no amount', { updatedAt: BALANCE.updatedAt }, /balance\W+usd/],
+  ['no time', { usd: 5 }, /balance\W+updatedAt/],
+])) {
+  test(`#905 a balance with ${what} is refused by its name, never its value, and creates no folder`, async (t) => {
+    const ws = newWorkspace(t);
+    await assert.rejects(writeState(ws, /** @type {any} */ ({ accounts: { a1: { balance } } }), { revision: 0 }), (e) => {
+      assert.match(e.message, field);
+      assert.equal(e.message.includes(KEY), false);
+      return true;
+    });
+    assert.equal(fs.existsSync(accountsDir(ws)), false);
+  });
+}
+
 test('#899 the defaults handed out are copies: changing them does not change the next read', (t) => {
   const ws = newWorkspace(t);
   readConfig(ws).accounts.push(/** @type {any} */ ({ id: 'x' }));

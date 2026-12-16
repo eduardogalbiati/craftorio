@@ -1,7 +1,8 @@
 // @ts-check
 // The new accounts' data (#899, behind the accountsV2 flag of settings.json), apart from today's
 // `providers.<provider>.accounts`: <workspace>/accounts/config.json (what the owner set) and state.json (what
-// the app learned about each account). The folder is created by the first write, never by a read.
+// the app learned about each account, and its balance: limits.js). The folder is created by the first
+// write, never by a read.
 // - A write names the revision it was based on; an outdated one is refused (code STALE_REVISION). The check and
 //   the write hold a slot inside the folder (engine/machine-slot.js), so two processes cannot both pass it.
 // - Only the fields of the schemas below are saved or read, so a credential cannot be kept by mistake. A refusal
@@ -26,7 +27,8 @@ const { writeJsonSafe } = require('../workspace-files/atomic-state');
  *   limits: Record<string, AccountLimits>, exclusiveUse: ExclusiveUse | null, importedAt?: string, revision: number }} SavedConfig
  *   importedAt: when the accounts the owner already had were imported (import.js), absent before that
  * @typedef {SavedConfig & { strategyInForce: Strategy }} Config strategyInForce: the one today's flags allow, never saved
- * @typedef {{ accounts: Record<string, { blockedUntil?: string | null }>, revision: number }} State
+ * @typedef {{ accounts: Record<string, { blockedUntil?: string | null, balance?: Balance }>, revision: number }} State
+ * @typedef {{ usd: number, updatedAt: string }} Balance what the owner read at the provider, and when (UTC ISO)
  * @typedef {{ name: string, defaults: Record<string, any>, properties: Record<string, any> }} StoredFile
  */
 
@@ -39,6 +41,7 @@ const USD = { type: 'number', minimum: 0 };
 const THRESHOLD = { type: 'number', enum: [50, 55, 60, 65, 70, 75, 80, 85, 90, 95] };
 // a pattern, not an enum: an enum's refusal repeats the value it was given
 const oneOf = (title, values) => ({ type: 'string', title, pattern: `^(${values.join('|')})$` });
+const UTC_TIME = { type: 'string', title: 'UTC ISO time', pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$' };
 const only = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
 /** @type {StoredFile} */
@@ -88,7 +91,14 @@ const STATE = {
   name: 'state.json',
   defaults: { accounts: {} },
   properties: {
-    accounts: { type: 'object', additionalProperties: only({ blockedUntil: { type: ['string', 'null'] } }) },
+    accounts: {
+      type: 'object',
+      additionalProperties: only({
+        blockedUntil: { type: ['string', 'null'] },
+        // here and not in config.json: it changes during exclusive use, when the minimum is locked (#905)
+        balance: only({ usd: USD, updatedAt: UTC_TIME }, ['usd', 'updatedAt']),
+      }),
+    },
   },
 };
 
@@ -162,7 +172,7 @@ async function writeConfig(ws, patch, { revision }) {
 }
 
 /**
- * What the app learned about each account (when a blocked one returns). Throws when state.json is damaged.
+ * What the app learned about each account (when a blocked one returns) and its balance. Throws when state.json is damaged.
  * @param {Workspace} ws
  * @returns {State}
  */
@@ -184,6 +194,7 @@ async function writeState(ws, patch, { revision }) {
 module.exports = {
   readConfig,
   readState,
+  UTC_TIME,
   writeConfig,
   writeState,
 };

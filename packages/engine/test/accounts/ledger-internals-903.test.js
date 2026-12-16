@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { layout } = require('../../domains/workspace/workspace');
 const { writeSettings } = require('../../domains/workspace/settings');
-const { readTotals, recordCall } = require('../../domains/accounts/ledger');
+const { readSince, readTotals, recordCall } = require('../../domains/accounts/ledger');
 
 const KEY = 'sk-test-903-never-shown';
 const NOW = Date.parse('2026-12-16T15:00:00.000Z');
@@ -102,7 +102,33 @@ for (const [period, end] of [
     await recordCall(ws, { ...CALL, id: 'next', time: end, usd: 4 });
     assert.equal(readTotals(ws, { accountId: 'a1', period, now: Date.parse('2026-03-08T18:00:00.000Z') }).usd, 1);
   });
+
+  test(`#905 in New York the totals say the ${period} of 8 March 2026 ends at ${end}, also without calls`, (t) => {
+    const ws = newWorkspace(t, { timeZone: 'America/New_York' });
+    const totals = readTotals(ws, { accountId: 'a1', period, now: Date.parse('2026-03-08T18:00:00.000Z') });
+    assert.equal(new Date(totals.end).toISOString(), end);
+  });
 }
+
+test('#905 the sum from an instant has the call at that instant and the later months, not the other accounts', async (t) => {
+  const ws = newWorkspace(t);
+  const since = '2026-10-30T12:00:00.000Z';
+  for (const [id, time, usd] of [['before', '2026-10-30T11:59:59.999Z', 100], ['at', since, 1], ['later', CALL.time, 2]]) {
+    await recordCall(ws, { ...CALL, id, time, usd });
+  }
+  await recordCall(ws, { ...CALL, id: 'other', accountId: 'a2', usd: 100 });
+  await recordCall(ws, { ...CALL, id: 'simulated', usd: 100, simulated: true });
+  fs.appendFileSync(ledgerFile(ws), '{"id":"cut\n');
+  const { usd, complete, estimated, unreadable } = readSince(ws, { accountId: 'a1', since });
+  assert.deepEqual({ usd, complete, estimated, unreadable }, { usd: 3, complete: true, estimated: false, unreadable: 1 });
+});
+
+test('#905 the sum from an instant that is not one is refused, and one without a ledger is zero and creates no folder', (t) => {
+  const ws = newWorkspace(t);
+  assert.throws(() => readSince(ws, { accountId: 'a1', since: '2026-13-01T00:00:00.000Z' }), /ledger.*valid time/);
+  assert.equal(readSince(ws, { accountId: 'a1', since: CALL.time }).usd, 0);
+  assert.equal(fs.existsSync(path.join(ws.root, 'accounts')), false);
+});
 
 test('#903 each model has its own dollars, marks and share; no share is calculated without tokens', async (t) => {
   const ws = newWorkspace(t, { prices: { 'model-b': { input: 2, output: 10 } } });

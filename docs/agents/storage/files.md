@@ -48,7 +48,9 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   null: to confirm, not available for distribution; `dir`, null for the CLI's own default folder),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
   `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse`, `importedAt` and `revision`. `state.json`: per
-  account id, `blockedUntil` (when a blocked account returns), and its own `revision`. A write of these two names the
+  account id, `blockedUntil` (when a blocked account returns) and `balance` (#905: `usd` and `updatedAt`, UTC ISO, what the
+  owner gave with Update balance; absent: unknown), and its own `revision`. The balance is not in `config.json` so that
+  it can change during exclusive use, when the minimum is locked. A write of these two names the
   revision it was based on and an outdated one is refused (`STALE_REVISION`); `write.slot` and `*.wait` are the
   lock between processes, gone after the write. A field the store's schemas do not list is refused, so no
   credential is ever saved: a new field is added to the schema. A damaged file is reported and never replaced;
@@ -67,7 +69,10 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   or `unknown` (`usd` null: the account's spending is incomplete). It is append-only, with no revision and no
   `.bak`: the first record of an `id` stays, and the lock is a slot of its own (`ledger.slot`). Another field is
   refused, as in the store. A damaged line is left as it is and counted in the totals' `unreadable`. `readTotals`
-  cuts the day, the week (from Monday) and the month in the workspace time zone, and never creates the folder.
+  cuts the day, the week (from Monday) and the month in the workspace time zone and gives the period's `end`; `readSince`
+  adds up from an instant on, across months. Neither creates the folder.
+- The limits of an API account (#905, `packages/engine/domains/accounts/limits.js`) have no file of their own: `checkLimits`
+  reads `limits` of `config.json`, `balance` of `state.json` and the ledger on every check, and writes nothing.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),
