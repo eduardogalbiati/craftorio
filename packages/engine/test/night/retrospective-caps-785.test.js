@@ -47,15 +47,20 @@ test('#785 at most perDay retrospectives start in 24 hours; the next one waits',
 });
 
 test('#785 the switch: on always, only at night while Night watch watches, off never', () => {
+  assert.equal(retrospectivesAllowed(undefined, () => true), false);
   assert.equal(retrospectivesAllowed({ mode: 'on' }, () => false), true);
   assert.equal(retrospectivesAllowed({ mode: 'night' }, () => false), false);
   assert.equal(retrospectivesAllowed({ mode: 'night' }, () => true), true);
   assert.equal(retrospectivesAllowed({ mode: 'off' }, () => true), false);
 });
 
-test('#785 the settings default to on, 5 a day and 2 per run, and refuse an unknown mode', (t) => {
+test('#785 the settings default to off, 5 a day and 2 per run, and refuse an unknown mode', (t) => {
   const ws = { settings: path.join(root(t), 'settings.json') };
-  assert.deepEqual(readSettings(ws).retrospectives, { mode: 'on', perDay: 5, perRun: 2 });
+  assert.deepEqual(readSettings(ws).retrospectives, { mode: 'off', perDay: 5, perRun: 2 });
+  writeSettings(ws, { retrospectives: { perRun: 2 } });
+  assert.equal(readSettings(ws).retrospectives.mode, 'off');
+  writeSettings(ws, { retrospectives: { mode: 'on' } });
+  assert.equal(readSettings(ws).retrospectives.mode, 'on');
   writeSettings(ws, { retrospectives: { mode: 'night' } });
   assert.deepEqual(readSettings(ws).retrospectives, { mode: 'night', perDay: 5, perRun: 2 });
   assert.throws(() => writeSettings(ws, { retrospectives: { mode: 'sometimes' } }), /Invalid automatic retrospectives/);
@@ -67,7 +72,7 @@ test('#785 Self-improvement lists the retrospectives with their settings, and a 
   const workspace = service.workspace().root;
   await reserveRetrospective(workspace, trigger('run-729', 'suite'), { ...limits, perDay: 5, perRun: 2 }, () => ({ runId: 'retro-1' }));
   const view = await api['skills:selfImprovement']();
-  assert.deepEqual(view.settings, { mode: 'on', perDay: 5, perRun: 2 });
+  assert.deepEqual(view.settings, { mode: 'off', perDay: 5, perRun: 2 });
   assert.equal(view.retrospectives.length, 1);
   assert.deepEqual({ ...view.retrospectives[0], queuedAt: 0 }, {
     kind: 'repeat', workflow: 'feature.yaml', step: 'suite', runId: 'run-729', retrospectiveRunId: 'retro-1', queuedAt: 0,

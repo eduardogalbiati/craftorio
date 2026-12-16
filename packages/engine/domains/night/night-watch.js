@@ -464,7 +464,7 @@ function regressionFindings(runs, /** @type {{ issues?: any[], prices?: any, thr
 // #785: whether automatic retrospectives may start now, by the owner's switch (settings `retrospectives.mode`, Skills ›
 // Self-improvement): 'on' always, 'night' only while Night watch watches (`watching()`), 'off' never
 function retrospectivesAllowed(policy, watching) {
-  const mode = policy?.mode ?? 'on';
+  const mode = policy?.mode ?? 'off';
   return mode === 'on' || (mode === 'night' && !!watching());
 }
 

@@ -53,7 +53,7 @@ function setup(t, { started, lines = 5 }) {
   for (let i = 0; i < FINDINGS; i++) writeRun(ws, sourceId(i), lines);
   // without a price the estimate is infinite and no finding ever starts
   const { model } = loadWorkflow(path.join(BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml')).agents.retro;
-  writeSettings(ws, { prices: { [model]: { input: 1, output: 1 } } });
+  writeSettings(ws, { retrospectives: { mode: 'on' }, prices: { [model]: { input: 1, output: 1 } } });
   runs.listRuns(ws.runs); // indexed, as in an engine that is already running
   fs.writeFileSync(path.join(ws.root, 'learnings-inbox.json'), JSON.stringify({
     items: [],

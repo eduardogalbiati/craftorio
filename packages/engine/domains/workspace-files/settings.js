@@ -111,7 +111,7 @@ const DEFAULT_SETTINGS = {
   // #785: automatic retrospectives (packages/engine/service/channels/nightwatch.js checkRetrospectives), set in Skills ›
   // Self-improvement: mode 'on' | 'night' (only while Night watch watches) | 'off', independent of Night watch;
   // perDay, the most started in 24 h; perRun, the most started for one finished run
-  retrospectives: { mode: 'on', perDay: 5, perRun: 2 },
+  retrospectives: { mode: 'off', perDay: 5, perRun: 2 },
   // USD per 1M tokens, for CLIs that do not report cost: { model: { input, output, cache_read } }
   prices: {},
   // #262: per provider, the ordered fallback chain of an agent whose workflow declares none:

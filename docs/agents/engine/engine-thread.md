@@ -8,7 +8,8 @@ The engine serves every screen and every run from one thread: what may run on it
   The exceptions are listed under "Over the limit" below.
 - **A run's log** (`events.jsonl`, up to hundreds of MB) is never read whole on the thread. `run-log.js` keeps what it
   read and reads only what the log grew: `lightEvents` (without the streamed output), `warmLight` and `eachEvent` (in
-  slices), `whenRead` (a channel that draws from logs). The automatic retrospectives read theirs in a worker
+  slices), `whenRead` (a channel that draws from logs). Automatic retrospectives are off by default. When enabled in
+  Skills > Self-improvement, they read logs in a worker
   (`domains/night/retrospective-evidence.js`), and only for a finding the caps let start.
 - **One answer reads a thing once**: inside `readOnce(fn)`, `once(key, read)` (`read-once.js`) gives each run, workflow
   and project default read before. Forgotten when the answer ends.
