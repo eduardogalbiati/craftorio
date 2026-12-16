@@ -115,6 +115,7 @@ const {
 } = require('./roadmap-stack');
 const {
   mergedPullRequest,
+  mergeLog,
   withStatus,
 } = require('./roadmap-status');
 
@@ -965,6 +966,7 @@ module.exports = {
   itemsToStart,
   markStarted,
   mergedPullRequest,
+  mergeLog,
   moveLeftoverQueues,
   normalizeItem,
   openStages,

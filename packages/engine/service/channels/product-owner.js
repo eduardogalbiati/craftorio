@@ -37,6 +37,7 @@ const productOwner = require('../../domains/po/product-owner');
 const projects = require('../../domains/project/projects');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const runs = require('../../domains/run/runs');
+const { readOnce } = require('../../engine/read-once');
 const simulation = require('../../engine/simulation');
 const usage = require('../../domains/usage/usage');
 const workspace = require('../../domains/workspace/workspace');
@@ -130,7 +131,9 @@ module.exports = (ctx) => {
     };
   };
   // What every question to the Product Owner reads: the synced backlog, the runs, the workflows, its agent and budget.
-  const askOptions = (id, simulated, chosen = null) => {
+  // #975: the runs, the workflows and the project's run defaults read once for all of it (engine/read-once.js)
+  const askOptions = (id, simulated, chosen = null) => readOnce(() => optionsOf(id, simulated, chosen));
+  const optionsOf = (id, simulated, chosen) => {
     const p = projects.readProject(ctx.ws.projects, id);
     const data = ctx.withIssueRuns(backlog.projectBacklog(ctx.ws.backlog, p)); // #35: or the local backlog
     if (!data) throw new Error('Sync the backlog first: the Product Owner reads the synced issues.');
@@ -291,6 +294,9 @@ module.exports = (ctx) => {
         const id = project(projectId);
         const p = projects.readProject(ctx.ws.projects, id);
         const simulated = !!mock || simulation.simulationOnly();
+        // #975: the first question of a process parses every workflow: on its own, before the backlog and the runs
+        productOwnerWorkflows(ctx, p, workflow);
+        await new Promise((resolve) => setImmediate(resolve));
         const base = askOptions(id, simulated, workflow);
         // #180: its progress is pushed on chat:progress; chat:cancel ('po', id) stops it
         const turn = ctx.chatTurns.start('po', id);

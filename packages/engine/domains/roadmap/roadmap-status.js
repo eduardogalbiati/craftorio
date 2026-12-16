@@ -1,14 +1,15 @@
 // @ts-check
 // A roadmap item's status from its run (#112), pure but for mergedPullRequest (it reads the run's
-// events). Split from roadmap.js (#797), which re-exports what the service asks for.
+// events, each part of the log once: #975, engine/run-log.js). Split from roadmap.js (#797), which re-exports
+// what the service asks for.
 // A run that succeeded with a PR a person merges on the platform (#797): `run.pr` is that PR, and the
 // item waits for its merge (`waiting_merge`, derived, never stored) until the service's read says it
 // merged (`run.merged`, the item is done with `run.mergedCommit`) or closed (`run.prClosed`, it failed).
 // #807: so does a run still waiting at its PR's review gate (pr_review), `waiting` kept for Move on (#395);
 // #809: and a run in its PR monitor (pr_monitor), its PR with the monitor's card.
 
-const fs = require('fs');
 const path = require('path');
+const { logReader } = require('../../engine/run-log');
 const { isFinished } = require('@craftorio/shared/roadmap-model');
 
 const runFailure = (runId, run) => (run.prClosed ? `PR #${run.pr.number} was closed without merging`
@@ -75,26 +76,31 @@ function withStatus(roadmap, runOf) {
   };
 }
 
+// #975: what a log says of its PR's merge, kept with how far it was read (the Roadmap asks it of each item at every
+// draw): { merged: by its action or from the app, monitored: seen by its PR monitor }
+const mergeLog = logReader({
+  start: () => ({ merged: false, monitored: false }),
+  add: (state, line) => {
+    if (!line.includes('"pr.merge"') && !line.includes('"pr.monitor"') && !line.includes('"action.executed"')) return;
+    let ev;
+    try { ev = JSON.parse(line); } catch { return; }
+    if (ev.type === 'pr.merge') state.merged ||= ev.merged === true;
+    else if (ev.type === 'pr.monitor') state.monitored ||= ev.state === 'merged';
+    else if (ev.exit_code === 0 && !ev.skipped && /\b(gh\s+pr|glab\s+mr)\s+merge\b/.test(ev.command || '')) state.merged = true;
+  },
+});
+
 /** Whether a run's events show a PR/MR merged by its action (`gh pr merge` / `glab mr merge`, exit 0), or by a
  * merge from the app that landed (#810: `pr.merge` merged; one that did not land never counts). With `monitored`
  * (#285), a merge done on the platform that the run's PR monitor saw (`pr.monitor` state merged) counts too. */
 function mergedPullRequest(runDir, { monitored = false } = {}) {
-  let text;
-  try { text = fs.readFileSync(path.join(runDir, 'events.jsonl'), 'utf8'); } catch { return false; }
-  return text.split('\n').some((l) => {
-    const fromApp = l.includes('"pr.merge"');
-    const seen = monitored && l.includes('"pr.monitor"');
-    if (!fromApp && !seen && !l.includes('"action.executed"')) return false;
-    try {
-      const ev = JSON.parse(l);
-      if (ev.type === 'pr.merge') return ev.merged === true;
-      if (ev.type === 'pr.monitor') return monitored && ev.state === 'merged';
-      return ev.exit_code === 0 && !ev.skipped && /\b(gh\s+pr|glab\s+mr)\s+merge\b/.test(ev.command || '');
-    } catch { return false; }
-  });
+  let seen;
+  try { seen = mergeLog.read(path.join(runDir, 'events.jsonl')); } catch { return false; }
+  return seen.merged || (monitored && seen.monitored);
 }
 
 module.exports = {
   mergedPullRequest,
+  mergeLog,
   withStatus,
 };

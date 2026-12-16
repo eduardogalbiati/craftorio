@@ -290,8 +290,8 @@ async function syncBacklog({ dir, project, platform: asked, exec, onProgress, fo
 // as run.issues; runs recorded before groups have run.issue) or, for runs started by hand, when
 // its task or one of its text inputs mentions the issue's URL or "#<number>". Simulated runs only
 // count through the explicit link.
-function mentions(run, issue) {
-  const text = [run.task, ...Object.values(run.inputs || {})].filter((v) => typeof v === 'string').join('\n');
+const runText = (run) => [run.task, ...Object.values(run.inputs || {})].filter((v) => typeof v === 'string').join('\n');
+function mentions(text, issue) {
   // #207: a local issue is mentioned as "L-<n>": "#<n>" names the platform's issue or PR
   if (isLocalRef(issue)) return new RegExp(`(^|[^\\w/&-])${issueLabel(issue)}(?!\\d)`).test(text);
   return (!!issue.url && text.includes(issue.url)) || new RegExp(`(^|[^\\w/&])#${issue.number}(?!\\d)`).test(text);
@@ -301,7 +301,27 @@ const runIssues = (run) => (Array.isArray(run?.issues) ? run.issues : run?.issue
 // #207: by url when the ref has one, else by the local identity or the platform's number (issueKey): never a
 // local issue for a platform ref with its number, nor the other way round
 const sameIssue = (a, issue) => (a.url ? a.url === issue.url : issueKey(a) === issueKey(issue));
-const startedFor = (run, issue) => runIssues(run).some((a) => sameIssue(a, issue));
+// #975: issue → the runs that work on it, in the order of `runs`. Each run is read once, not once per issue: its refs
+// by url or key (sameIssue), else the text of a run started by hand, only for the issues it can name.
+function runsByIssue(runs) {
+  const byUrl = new Map();
+  const byKey = new Map();
+  const byHand = [];
+  const add = (map, key, n) => (map.get(key) || map.set(key, new Set()).get(key)).add(n);
+  runs.forEach((r, n) => {
+    const refs = runIssues(r);
+    for (const a of refs) add(a.url ? byUrl : byKey, a.url || issueKey(a), n);
+    if (refs.length || r.mock || ISSUE_WORKFLOWS.includes(r.workflow)) return;
+    const text = runText(r);
+    if (/:\/\/|[#-]\d/.test(text)) byHand.push({ n, text });
+  });
+  return (issue) => {
+    const found = new Set([...(byUrl.get(issue.url) || []), ...(byKey.get(issueKey(issue)) || [])]);
+    const number = String(issue.number);
+    for (const { n, text } of byHand) if (!found.has(n) && (text.includes(number) || (issue.url && text.includes(issue.url))) && mentions(text, issue)) found.add(n);
+    return [...found].sort((a, b) => a - b).map((n) => runs[n]);
+  };
+}
 
 // #207: a run whose recorded refs were saved before #207 (a local issue's with no url and no `local`) names that local issue
 function withLocalRefs(run, mark) {
@@ -343,8 +363,9 @@ function columnOf(issue, latest, local) {
 function linkRuns(issues, runs, local = null) {
   const mark = localIssues.localRefMarker(issues);
   const sorted = runs.map((r) => withLocalRefs(r, mark)).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+  const runsOf = runsByIssue(sorted);
   return issues.map((issue) => {
-    const linked = sorted.filter((r) => startedFor(r, issue) || (!r.mock && !ISSUE_WORKFLOWS.includes(r.workflow) &&!runIssues(r).length && mentions(r, issue)))
+    const linked = runsOf(issue)
       .map((r) => {
         // a run started for a group: the other issues it implements ("grouped with #a, #b")
         const others = runIssues(r).filter((a) => !sameIssue(a, issue)).map((a) => a.number);

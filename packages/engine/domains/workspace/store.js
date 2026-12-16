@@ -37,6 +37,7 @@
 
 const path = require('path');
 const { pathKey } = require('../machine/platform-paths');
+const { forget, once } = require('../../engine/read-once');
 
 // loaded on first use: a process that never opens a store (scripts/run.js, unit tests) never loads it
 let sqlite = null;
@@ -159,7 +160,15 @@ function openStore(ws) {
   }
 
   // ---- runs (a cache of runs/<id>/) ------------------------------------------------------------
-  const runRow = (r) => ({ runId: r.run_id, sig: r.sig, info: parse(r.info), summary: r.summary });
+  // #975: each row's `info` parsed once while its text stays the same (a listing reads every row); its reader gets
+  // a copy of the object, whose lists it never changes
+  let parsedRows = new Map(); // run id → { text, info }
+  function runRow(r) {
+    let hit = parsedRows.get(r.run_id);
+    if (hit?.text !== r.info) parsedRows.set(r.run_id, hit = { text: r.info, info: parse(r.info) });
+    return { runId: r.run_id, sig: r.sig, info: hit.info && { ...hit.info }, summary: r.summary };
+  }
+  const resumersKey = `resumed runs of ${ws.root}`;
   const store = {
     ws,
     path: ws.index || path.join(ws.root, 'index.db'),
@@ -167,10 +176,13 @@ function openStore(ws) {
 
     /** run id → { sig, info } of every indexed run. */
     runEntries() {
-      return new Map(db.prepare('SELECT run_id, sig, info FROM runs').all().map((r) => [r.run_id, runRow(r)]));
+      const rows = new Map(db.prepare('SELECT run_id, sig, info FROM runs').all().map((r) => [r.run_id, runRow(r)]));
+      if (parsedRows.size > rows.size) parsedRows = new Map([...parsedRows].filter(([id]) => rows.has(id))); // deleted runs
+      return rows;
     },
     /** Indexes one run: `info` is runs.readRun's object, `summary` the text of its summary.json (or null). */
     putRun(info, sig, summary = null) {
+      forget(resumersKey);
       db.prepare(`INSERT INTO runs (run_id, workflow, version, project_id, issues, status, mock, started_at, finished_at,
           duration_ms, tokens, cost_usd, pr_url, resumed_from, sig, info, summary, indexed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -194,7 +206,10 @@ function openStore(ws) {
     },
     /** The latest indexed run that resumed `runId` (its workflow.started resumed_from, #384), or null. */
     runResumedBy(runId) {
-      return db.prepare('SELECT run_id FROM runs WHERE resumed_from = ? ORDER BY started_at DESC LIMIT 1').get(String(runId))?.run_id ?? null;
+      // #975: the column has no index, so one answer that asks it for many runs reads the resumed runs once
+      const resumers = once(resumersKey, () => new Map(db.prepare('SELECT run_id, resumed_from FROM runs WHERE resumed_from IS NOT NULL ORDER BY started_at').all()
+        .map((r) => [r.resumed_from, r.run_id])));
+      return resumers.get(String(runId)) ?? null;
     },
     deleteRuns(ids) {
       const del = db.prepare('DELETE FROM runs WHERE run_id = ?');

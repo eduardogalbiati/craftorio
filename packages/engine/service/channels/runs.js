@@ -2,8 +2,11 @@
 // events, answering a gate and resuming a run from a step. Several runs can be in progress (Settings ›
 // Execution › Concurrent runs): the channels that act on one take its runId.
 
+const fs = require('fs');
+const path = require('path');
 const backlog = require('../../domains/backlog/backlog');
 const runs = require('../../domains/run/runs');
+const { READ_NOW } = require('../../engine/run-log');
 const { logTail } = require('../../domains/session/session-tail');
 const { runProjectId, withProjectDefaults } = require('../seed-runs');
 const {
@@ -51,6 +54,13 @@ function liveRunOf(ctx, opts, what, optional = false) {
   if (optional) return null;
   throw clientError(`Run ${runId} is not in progress: there is nothing to ${what}.`);
 }
+
+// #975: a log of some size is read in slices, the channel answering with a Promise
+const eventsOf = (runDir, opts) => {
+  let size = 0;
+  try { ({ size } = fs.statSync(path.join(runDir, 'events.jsonl'))); } catch { /* read as none */ }
+  return size > READ_NOW ? runs.runEventsAsync(runDir, opts) : runs.runEvents(runDir, opts);
+};
 
 // A gate of run `runId` answered before (#603): { already_answered, answered_at } from its
 // approval.resolved event (the run going on or ended), else false
@@ -202,7 +212,7 @@ module.exports = (ctx) => [
     method: 'runEvents',
     params: ['runId', '...opts'],
     schema: { params: args({ runId: RUN_ID, activity: FLAG }, ['runId']), result: listOf(OBJECT) },
-    fn: ({ runId, activity }) => runs.runEvents(ctx.runFolder(requireId(runId, 'run id')), { activity: !!activity }),
+    fn: ({ runId, activity }) => eventsOf(ctx.runFolder(requireId(runId, 'run id')), { activity: !!activity }),
   },
   // #795: the end of a deterministic step's log (`path` relative to the run, only under its logs/), for
   // the run chat's orchestrator message: { text, size }; a log not written yet gives ''

@@ -41,6 +41,7 @@ const {
 } = require('../domains/project/project-manifest');
 const runDefaults = require('../domains/project/project-run-defaults');
 const { samePath } = require('../domains/machine/platform-paths');
+const { once } = require('../engine/read-once');
 const simulation = require('../engine/simulation');
 const { loadWorkflow } = require('../engine/workflow');
 const {
@@ -207,7 +208,8 @@ async function runDefaultsOf(ctx, project) {
  * own default), synchronous, so a run start (run:start, the Backlog's queue, the Roadmap) reserves
  * its run at once, with no await between reading its state and starting it. */
 function runDefaultsNow(ctx, project) {
-  return runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) });
+  // #975: a roadmap's draw asks it for each item: the project's files are read once (engine/read-once.js)
+  return { ...once(`run defaults of ${project.id}`, () => runDefaults.runDefaultsWith({ project, profile: runDefaults.savedProfile(seedsRoot(ctx), project.id) })) };
 }
 
 const MODE_KINDS = ['feature', 'fix'];
@@ -363,7 +365,7 @@ function projectRead(ctx, projectId, file) {
   if (!projectId) return null;
   try {
     const project = projects.readProject(ctx.ws.projects, projectId);
-    const wf = loadWorkflow(ctx.projectWorkflowFile(projectId, file));
+    const wf = once(`workflow ${file} of ${projectId}`, () => loadWorkflow(ctx.projectWorkflowFile(projectId, file)));
     return project?.folder && wf?.inputs ? { project, wf } : null;
   } catch { return null; }
 }

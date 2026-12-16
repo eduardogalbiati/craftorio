@@ -13,6 +13,7 @@
 // With the service's index open (packages/engine/domains/workspace/store.js) listRuns reads unchanged runs from it (`indexRun`,
 // `rebuildIndex`, `runSummaries` for Usage and Analytics); deleting index.db loses nothing.
 // The run lists use listRunsAsync (#200: async stats, never blocking the process) and findRun (one run).
+// #975: a log is read once (run-log.js): a changed run costs what its log grew; the asynchronous ones read it in slices.
 
 const fs = require('fs');
 const path = require('path');
@@ -28,9 +29,15 @@ const {
   walkFiles,
 } = require('./run-artifacts');
 const { readRunSummary } = require('./run-record');
+const {
+  eachEvent,
+  light,
+  lightEvents,
+} = require('../../engine/run-log');
 const { sessionsOfEvents, upgradeRunRecord } = require('@craftorio/shared/run-record');
 const { runCost } = require('@craftorio/shared/session-cost');
 const { breakingRun } = require('../../engine/conventional-commits');
+const { once } = require('../../engine/read-once');
 
 // #288: a breaking run (summary.json's, else its input or a breaking issue): the run screen's badge
 function runIsBreaking(summary, inputs, issues) {
@@ -79,11 +86,12 @@ function fromEvents(file) {
   const key = `${st.mtimeMs}:${st.size}`;
   const hit = derived.get(file);
   if (hit?.key === key) return hit;
-  const all = readEvents(file);
+  let all = [];
+  try { all = light.read(file); } catch { /* gone, or not readable: no events */ }
   const events = all.filter((e) => e.type !== 'session.stream');
   // the sessions' latest snapshots in the current shape (#350: each turn's own cost, #233, #277 from
   // the turns' usage items)
-  const upgraded = upgradeRunRecord({ events: all.filter((e) => e.type !== 'session.stream' || e.item?.kind === 'usage') }).events;
+  const upgraded = upgradeRunRecord({ events: all }).events;
   const merged = events.findLast((e) => e.type === 'worktree.merged');
   const localMerge = merged ? { branch: merged.branch, base: merged.base, commit: merged.commit } : null;
   // the supervisor's latest recovery from a failed merge/action ("went back to develop at 00:10 because ...")
@@ -102,6 +110,16 @@ function fromEvents(file) {
   const out = { key, sessions: sessionsOfEvents(upgraded), progress: trailOf(events), localMerge, recovery, pr: prOfEvents(events), childRuns: [...children.values()], error, prMonitor };
   derived.set(file, out);
   return out;
+}
+
+// #975: what reading a run takes from its log and from the logs of the runs it resumes, read in slices beforehand
+async function warmRun(runsDir, runId, depth = 0) {
+  const file = path.join(runsDir, path.basename(String(runId)), 'events.jsonl');
+  let key = null;
+  try { const st = await fs.promises.stat(file); key = `${st.mtimeMs}:${st.size}`; } catch { return; }
+  if (derived.get(file)?.key !== key) { await light.warm(file); fromEvents(file); }
+  const from = firstEvent(file)?.resumed_from?.run_id;
+  if (from && depth <= 20) await warmRun(runsDir, from, depth + 1);
 }
 
 // A resumed run without a PR or a title of its own shows those of the run it resumes (the chain,
@@ -375,6 +393,7 @@ async function listRunsAsync(runsDir, { live } = {}) {
   for (let i = 0; i < ids.length; i++) {
     const row = currentRow(runsDir, ids[i], rows.get(ids[i]), sigs[i], live);
     if (row) { list.push(row); continue; }
+    await warmRun(runsDir, ids[i]);
     const s = storeFor(runsDir); // the workspace may have changed meanwhile
     list.push(s ? indexRunIn(s, runsDir, ids[i]) : readRun(runsDir, ids[i]));
     await nextTick();
@@ -500,6 +519,8 @@ async function rebuildIndexAsync(runsDir, { pauseMs = 0 } = {}) {
     if (storeFor(runsDir) !== store) return count;
     const row = store.runEntry(id);
     if (row?.info && row.sig === sig) continue;
+    await warmRun(runsDir, id);
+    if (storeFor(runsDir) !== store) return count;
     if (indexRunIn(store, runsDir, id)) count++;
     await pause();
   }
@@ -510,7 +531,9 @@ async function rebuildIndexAsync(runsDir, { pauseMs = 0 } = {}) {
   return count;
 }
 
-function listRuns(runsDir) {
+// #975: one answer that lists the runs more than once reads them once (engine/read-once.js), each asker its own array
+const listRuns = (runsDir) => [...once(`runs of ${runsDir}`, () => listRunsNow(runsDir))];
+function listRunsNow(runsDir) {
   let ids = [];
   try { ids = fs.readdirSync(runsDir); } catch { return []; }
   const store = storeFor(runsDir);
@@ -617,9 +640,27 @@ const ACTIVITY_TEXT = 4000;
 const ACTIVITY_INPUT = 600;
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
 function runEvents(runDir, { activity = false, raw = false, strict = false } = {}) {
+  if (!raw && !activity) {
+    // #975: read once, then what the log grew
+    try { return lightEvents(runDir).filter((e) => e.type !== 'session.stream'); } catch (e) {
+      if (strict) throw e;
+      return [];
+    }
+  }
   const events = readEvents(path.join(runDir, 'events.jsonl'), strict);
-  if (raw) return events;
-  if (!activity) return events.filter((e) => e.type !== 'session.stream');
+  return raw ? events : activityOf(events);
+}
+
+/** runEvents of a log of any size without holding the thread (#975): the run chat's, read in slices. */
+async function runEventsAsync(runDir, { activity = false } = {}) {
+  const file = path.join(runDir, 'events.jsonl');
+  if (!activity) { await light.warm(file); return runEvents(runDir); }
+  const events = [];
+  await eachEvent(file, (e) => { events.push(e); }).catch(() => {});
+  return activityOf(events);
+}
+
+function activityOf(events) {
   const out = [];
   let thinking = null; // the thinking event being merged, while the same turn keeps thinking
   for (const e of events) {
@@ -659,10 +700,12 @@ module.exports = {
   rebuildIndexAsync,
   runArtifacts,
   runEvents,
+  runEventsAsync,
   runPr,
   runScratch,
   runsForProject,
   runSummaries,
   runTitle,
+  warmRun,
   writeChain,
 };

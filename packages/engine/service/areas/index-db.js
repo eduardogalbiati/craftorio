@@ -6,6 +6,7 @@
 const { releaseUsageIndex } = require('../../domains/local/local-usage');
 const runs = require('../../domains/run/runs');
 const { openStore } = require('../../domains/workspace/store');
+const { timedAs } = require('../../engine/blocking');
 
 // #389: the background rebuild of the run index starts once the window had time for its first reads,
 // and pauses between two runs so that what the screens ask for answers first
@@ -38,9 +39,9 @@ module.exports = (ctx) => {
     } catch (e) { console.error('index.db gates:', e.message); }
     // the run index catches up with runs/ in the background (a new or rebuilt index, or a new
     // READ_VERSION, reads every run once, one at a time: #389), after the window's first reads
-    setTimeout(() => {
+    setTimeout(timedAs('run index rebuild', () => {
       if (ctx.ws) runs.rebuildIndexAsync(ctx.ws.runs, { pauseMs: REBUILD_PAUSE_MS }).catch((e) => console.error('run index:', e.message));
-    }, REBUILD_DELAY_MS).unref?.();
+    }), REBUILD_DELAY_MS).unref?.();
   }
 
   function closeIndex() {

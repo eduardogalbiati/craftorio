@@ -113,11 +113,13 @@ module.exports = (ctx) => {
       params: ['projectId'],
       schema: { params: ON_PROJECT, result: BACKLOG },
       fn: ({ projectId }) => {
-        ctx.checkWaitingPrs(project(projectId));
         // #845 E2E hook: the project stands for a GitHub repository never read yet, so there is no cache (null, as before
         // a first sync) and the reader syncs, which fails as gh does; a local import alone would answer its local backlog
         if (e2eIssuesFail(projectOf(projectId)) && !backlog.readBacklog(ctx.ws.backlog, project(projectId))?.syncedAt) return null;
-        return current(projectId);
+        return ctx.whenRoadmapRead(projectId, () => {
+          ctx.checkWaitingPrs(project(projectId));
+          return current(projectId);
+        });
       },
     },
     // #491: the Roadmap's live reloads read only what changes while runs go (packages/engine/domains/backlog/backlog.js backlogState)

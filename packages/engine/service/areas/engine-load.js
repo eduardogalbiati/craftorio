@@ -8,12 +8,21 @@
 //   the process no time is not the engine's doing: only the time the loop was busy counts (eventLoopUtilization).
 // - engineLoad() (channel engine:load): the report since the engine started: each channel's calls, p50, p95, longest
 //   answer and longest synchronous part; the longest times the thread was held; the synchronous calls' totals.
-// The log says each subject at most once per SAID_MS (the report counts them all). Times only: never an argument.
+// - #975: the work outside the channels and the code after an `await` are timed too, under their own names
+//   (engine/blocking.js named, traceWork); the channels waiting are shared with the watchdog of a served engine.
+// The log says each subject at most once per SAID_MS (the report counts them all), with the time. Names and times only:
+// never an argument.
 
 'use strict';
 
 const { performance } = require('perf_hooks');
-const { heldSince, heldTotals, timed } = require('../../engine/blocking');
+const {
+  heldSince,
+  heldTotals,
+  named,
+  shareWaiting,
+  traceWork,
+} = require('../../engine/blocking');
 
 const BEAT_MS = 100;
 const LATE_MS = 250;
@@ -46,14 +55,18 @@ module.exports = () => {
     const now = performance.now();
     if (now - (said.get(subject) ?? -Infinity) < SAID_MS) return;
     said.set(subject, now);
-    console.warn(`engine load: ${text}`);
+    console.warn(`engine load: ${new Date().toISOString()} ${text}`);
   }
   const list = (/** @type {{ what: string, ms: number }[]} */ by) => by.slice(0, NAMED).map((h) => `${h.what} ${h.ms} ms`).join(', ');
+
+  const waitingNow = () => [...new Set([...waiting.values()].map((c) => c.channel))];
+  const stopTrace = traceWork();
 
   function answered(/** @type {symbol} */ id) {
     const call = waiting.get(id);
     if (!call) return;
     waiting.delete(id);
+    shareWaiting(waitingNow);
     const ms = performance.now() - call.at;
     const c = channels.get(call.channel);
     if (!c) return;
@@ -74,11 +87,12 @@ module.exports = () => {
     const id = Symbol(channel);
     const at = performance.now();
     waiting.set(id, { channel, at });
+    shareWaiting(waitingNow);
     if (!channels.has(channel)) channels.set(channel, { count: 0, times: [], max: 0, syncMax: 0 });
     const c = /** @type {{ syncMax: number }} */ (channels.get(channel));
     let out;
     try {
-      out = timed(`channel ${channel}`, run);
+      out = named(`channel ${channel}`, run);
     } catch (e) {
       answered(id);
       throw e;
@@ -123,7 +137,7 @@ module.exports = () => {
       late: { count: late.count, total: Math.round(late.total), max: Math.round(late.max), worst: worst.map((w) => ({ ...w })) },
       sync: heldTotals(),
     }),
-    stopEngineLoad: () => clearInterval(beat),
+    stopEngineLoad: () => { clearInterval(beat); stopTrace(); },
     timeCall,
   };
 };

@@ -17,6 +17,7 @@ const path = require('path');
 const runs = require('../../domains/run/runs');
 const runOwner = require('../../domains/run/run-owner');
 const supervisor = require('../../domains/supervisor/supervisor');
+const { timedAs } = require('../../engine/blocking');
 const simulation = require('../../engine/simulation');
 const {
   notStartedYet,
@@ -110,7 +111,7 @@ module.exports = (ctx) => {
   }
 
   return {
-    claimLiveRuns,
-    recoverLiveRuns,
+    claimLiveRuns: timedAs('run recovery', claimLiveRuns),
+    recoverLiveRuns: timedAs('run recovery', recoverLiveRuns),
   };
 };

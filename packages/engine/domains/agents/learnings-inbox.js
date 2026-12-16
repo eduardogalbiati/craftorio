@@ -522,11 +522,21 @@ function reconcileRetrospectives(root, outcome) {
   if (fs.existsSync(stateFile(root))) withInboxLock(root, () => reconcileReservations(root, outcome));
 }
 
+// what reconcileRetrospectives asks the outcome of: a reservation still pending after RECONCILE_MS
+const RECONCILE_MS = 5 * 60_000;
+const toReconcile = (entry) => entry.pending && Date.now() - entry.queuedAt >= RECONCILE_MS;
+
+/** The retrospectives' runs reconcileRetrospectives asks the outcome of now (#975: their logs are read before). */
+function unreconciledRuns(root) {
+  if (!fs.existsSync(stateFile(root))) return [];
+  return withInboxLock(root, () => readState(root).occurrences.filter((entry) => toReconcile(entry) && entry.retrospectiveRunId).map((entry) => entry.retrospectiveRunId));
+}
+
 function reconcileReservations(root, outcome) {
   const state = readState(root);
   let changed = false;
   state.occurrences = state.occurrences.filter((entry) => {
-    if (!entry.pending || Date.now() - entry.queuedAt < 5 * 60_000) return true;
+    if (!toReconcile(entry)) return true;
     const status = entry.retrospectiveRunId ? outcome(entry.retrospectiveRunId) : 'unstarted';
     if (!status) return true;
     changed = true;
@@ -585,29 +595,52 @@ function occurrenceExists(state, key, runId) {
     entry.linked?.some((id) => state.items.some((item) => item.id === id && item.state === 'proposed'))));
 }
 
-/** @param {string} root @param {Trigger} trigger @param {string} key @param {Limits} limits */
-function reserveOccurrence(root, trigger, key, limits) {
-  const state = readState(root);
+/**
+ * Whether a finding could start now by the owner's caps, asked before its run's log is read (#975): over a cap it is
+ * kept or dropped as its reservation would (#785). With the `limits` of the least it can cost, by the budgets too.
+ * @param {string} root @param {Trigger} trigger @param {Pick<Limits, 'perDay' | 'perRun'> & Partial<Limits>} limits
+ */
+function mayReserve(root, trigger, limits) {
+  const key = triggerKey(trigger);
+  return withInboxLock(root, () => {
+    const state = readState(root);
+    if (occurrenceExists(state, key, trigger.runId)) return false;
+    const { over, changed } = keepDeferred(state, trigger, key, limits);
+    if (changed) writeJsonSafe(stateFile(root), state);
+    return !over && (limits.estimatedCostUsd === undefined || affordable(state, /** @type {Limits} */ (limits)));
+  });
+}
+
+/** @param {{ occurrences: Occurrence[] }} state @param {Limits} limits */
+function affordable(state, limits) {
   const cost = limits.estimatedCostUsd;
-  const tokens = limits.estimatedTokens ?? 0;
   const reserved = reservedUsage(state);
-  if (occurrenceExists(state, key, trigger.runId)) return false;
+  return Number.isFinite(cost) && cost >= 0 && fits(limits, { usd: cost + reserved.usd, tokens: (limits.estimatedTokens ?? 0) + reserved.tokens });
+}
+
+// The finding among the deferred ones, or dropped when its finished run had its share (#785: not kept for later)
+// → { over: the cap that stops it or null, changed: the state is to be written }
+function keepDeferred(state, trigger, key, limits) {
   // Retain the finding even if the baseline changes or the dispatcher has no free slot.
   const deferred = state.deferred || [];
   const changed = !deferred.some((entry) => triggerKey(entry) === key && entry.runId === trigger.runId);
   if (changed) state.deferred = [...deferred.filter((entry) => triggerKey(entry) !== key), trigger];
   const over = overCaps(state, trigger, limits);
-  if (over === 'run') {
-    // #785: the finished run had its share: this finding is dropped, not kept for later
-    state.deferred = (state.deferred || []).filter((entry) => triggerKey(entry) !== key || entry.runId !== trigger.runId);
-    writeJsonSafe(stateFile(root), state);
-    return false;
-  }
-  if (over || !Number.isFinite(cost) || cost < 0 || !fits(limits, { usd: cost + reserved.usd, tokens: tokens + reserved.tokens })) {
+  if (over !== 'run') return { over, changed };
+  state.deferred = (state.deferred || []).filter((entry) => triggerKey(entry) !== key || entry.runId !== trigger.runId);
+  return { over, changed: true };
+}
+
+/** @param {string} root @param {Trigger} trigger @param {string} key @param {Limits} limits */
+function reserveOccurrence(root, trigger, key, limits) {
+  const state = readState(root);
+  if (occurrenceExists(state, key, trigger.runId)) return false;
+  const { over, changed } = keepDeferred(state, trigger, key, limits);
+  if (over || !affordable(state, limits)) {
     if (changed) writeJsonSafe(stateFile(root), state);
     return false;
   }
-  const occurrence = { key, runId: trigger.runId, pending: true, cost, tokens, queuedAt: Date.now() };
+  const occurrence = { key, runId: trigger.runId, pending: true, cost: limits.estimatedCostUsd, tokens: limits.estimatedTokens ?? 0, queuedAt: Date.now() };
   state.occurrences.push(occurrence);
   writeJsonSafe(stateFile(root), state);
   return true;
@@ -619,6 +652,7 @@ module.exports = {
   deferredRetrospectives,
   dismissLearning,
   listLearnings,
+  mayReserve,
   publishProposals,
   readRetrospectiveScan,
   reconcileRetrospectives,
@@ -631,4 +665,5 @@ module.exports = {
   saveRetrospectiveScan,
   targetFile,
   triggerKey,
+  unreconciledRuns,
 };

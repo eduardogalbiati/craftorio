@@ -502,8 +502,9 @@ function appendFailureRetrospectives(candidates, finished, failures, isRecent) {
   }
 }
 
+// `mayStart(trigger)`: whether a finding could start now, asked before `prepare` reads its run's log (#975)
 async function queueRetrospectives(root, { runs, runEvents, limits, enqueue, regressionOptions = {}, since = -Infinity,
-  scan, prepare = async () => ({ limits }) }) {
+  scan, mayStart = () => true, prepare = async () => ({ limits }) }) {
   const finished = runEvents.flatMap(({ runId, events }) => {
     const head = events.find((ev) => ev.type === 'workflow.started');
     const end = events.findLast((ev) => ev.type === 'workflow.finished');
@@ -536,6 +537,7 @@ async function queueRetrospectives(root, { runs, runEvents, limits, enqueue, reg
   for (const trigger of newest.values()) {
     if (unread.has(trigger.runId)) continue;
     try {
+      if (!mayStart(trigger)) continue;
       const prepared = await prepare(trigger);
       await reserveRetrospective(root, trigger, prepared.limits, (entry) => enqueue(entry, prepared));
     } catch (error) {

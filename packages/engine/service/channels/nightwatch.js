@@ -33,7 +33,8 @@
 // item also records the finding in docs/work/<item>/maintain.md (ctx.recordDocIncident, the plan front).
 // Automatic retrospectives (#728, #785): after a run ends, checkRetrospectives queues retrospective.yaml on its
 // findings when the owner's switch allows it (settings `retrospectives`: on, only at night, off; Skills ›
-// Self-improvement) and within its caps (perDay, perRun: learnings-inbox.js reserveOccurrence) and the budgets.
+// Self-improvement) and within its caps (perDay, perRun: learnings-inbox.js reserveOccurrence) and the budgets. #975: both are
+// asked before a finding's log is read, and the logs are read in a worker thread.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -45,23 +46,26 @@ const {
   priceOf,
   tokensCost,
 } = require('@craftorio/shared/session-cost');
+const { named, timedAs } = require('../../engine/blocking');
 const { RETROSPECTIVE_OUTPUT_TOKENS } = require('../../engine/capabilities');
 const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
 const { loadWorkflow } = require('../../engine/run/load');
 const backlog = require('../../domains/backlog/backlog');
 const {
+  mayReserve,
   readRetrospectiveScan,
   reconcileRetrospectives,
   retrospectiveFits,
   retrospectiveSince,
-  targetFile,
   triggerKey,
+  unreconciledRuns,
 } = require('../../domains/agents/learnings-inbox');
 const intents = require('../../domains/discovery/intents');
 const actions = require('../../domains/oracle/oracle-actions');
 const night = require('../../domains/night/night-watch');
 const nightLimits = require('../../domains/night/night-limits');
 const demo = require('../../domains/night/night-watch-demo');
+const { retrospectiveLogs } = require('../../domains/night/retrospective-evidence');
 const notifier = require('../../domains/workspace/notifications');
 const projects = require('../../domains/project/projects');
 const roadmaps = require('../../domains/roadmap/roadmap');
@@ -303,22 +307,32 @@ module.exports = (ctx) => {
     try { return JSON.parse(fs.readFileSync(regressionsFile(), 'utf8')).flagged || []; } catch { return []; }
   };
   // the run list and what prices it (the issues' complexity labels, the settings' prices)
-  function regressionInputs() {
-    const issues = projects.listProjects(ctx.ws.projects).flatMap((p) => backlog.readBacklog(ctx.ws.backlog, p.id)?.issues || []);
-    return { list: runs.listRuns(ctx.ws.runs), opts: { issues, prices: settings().prices || {} } };
+  const regressionOptions = () => ({
+    issues: projects.listProjects(ctx.ws.projects).flatMap((p) => backlog.readBacklog(ctx.ws.backlog, p.id)?.issues || []),
+    prices: settings().prices || {},
+  });
+  async function regressionInputs() {
+    const { ws } = ctx;
+    const list = await runs.listRunsAsync(ws.runs); // #975
+    if (ctx.ws !== ws) throw new Error('The workspace changed.');
+    return { list, opts: regressionOptions() };
   }
   // every step regressed now (flagged or not): the morning card's lines
-  function currentRegressions() {
+  async function currentRegressions() {
     try {
-      const { list, opts } = regressionInputs();
+      const { list, opts } = await regressionInputs();
       return night.regressionFindings(list, opts);
     } catch (e) { console.error('Step regressions:', e.message); return []; }
   }
   // after a run: a new regression is logged once; the flagged keys are the ones regressed now (a
   // recovered step leaves the list, so its next rise is reported again)
-  function checkRegressions() {
+  // #975: one check at a time, as it reads the runs without holding the thread: two runs that end together never
+  // log the same regression twice
+  let regressionCheck = Promise.resolve();
+  const checkRegressions = () => (regressionCheck = regressionCheck.then(checkRegressionsNow));
+  async function checkRegressionsNow() {
     try {
-      const { list, opts } = regressionInputs();
+      const { list, opts } = await regressionInputs();
       const flagged = readFlagged();
       const fresh = night.regressionFindings(list, { ...opts, flagged });
       const byId = new Map(list.map((r) => [r.runId, r]));
@@ -338,6 +352,8 @@ module.exports = (ctx) => {
       runsDir: ws.runs, settings: config, local, extraRuns: ctx.agentUsageRuns(),
     });
     const monthly = usage.withPeerUsage(baseline, ctx.activePeerSessions?.() || [], config.prices)[provider];
+    await new Promise((resolve) => { setImmediate(resolve); }); // #975: each of the two reads every recorded run
+    if (ctx.ws !== ws) throw new Error('The workspace changed.');
     const spending = ctx.budgetNow();
     const remaining = (limit, spent) => limit ? Math.max(0, limit - spent) : Infinity;
     const remainingTokens = remaining(monthly?.limitTokens, monthly?.usedTokens);
@@ -355,6 +371,8 @@ module.exports = (ctx) => {
   }
 
   const startedAt = Date.now();
+  // what a retrospective's prompt weighs besides its evidence, at most
+  const PROMPT_BYTES = 32_768;
   const deferredPromptSizes = new WeakMap();
 
   function retrospectiveEstimate(model, input, prices) {
@@ -369,26 +387,13 @@ module.exports = (ctx) => {
     return { usd: inputUsd + tokensCost({ output }, price), tokens: input + output };
   }
 
-  function retrospectiveEvent(event, includeTools) {
-    const { type, ts } = event;
-    if (type === 'workflow.started') return { type, ts, workflow: event.workflow, mock: event.mock };
-    if (type === 'workflow.finished') return { type, ts, status: event.status };
-    if (type === 'step.started') return { type, ts, step_id: event.step_id, step_type: event.step_type, visit: event.visit };
-    if (type === 'step.finished') return {
-      type, ts, step_id: event.step_id, visit: event.visit, iteration: event.iteration, error: event.error,
-      output: { ...night.selfHealingEvent(event)?.event.output, status: event.output?.status, round: event.output?.round },
-    };
-    return includeTools ? night.selfHealingEvent(event)?.event : null;
-  }
-
-  function recentRetrospectiveEvents(ws, recent, isNewlyFinished) {
+  // #975: the logs are read in a worker (domains/night/retrospective-evidence.js), one after the other
+  async function recentRetrospectiveEvents(ws, recent, isNewlyFinished) {
     const history = [];
     const unreadIds = [];
     for (const run of recent) {
       const { runId } = run;
-      const dir = path.join(ws.runs, runId);
-      const includeTools = isNewlyFinished(run);
-      const events = runs.runEvents(dir, { raw: includeTools }).map((event) => retrospectiveEvent(event, includeTools)).filter(Boolean);
+      const events = await retrospectiveLogs.history({ dir: path.join(ws.runs, runId), tools: isNewlyFinished(run) });
       if (events.some((event) => event.type === 'workflow.started') && events.some((event) => event.type === 'workflow.finished')) {
         history.push({ runId, events });
       } else {
@@ -398,92 +403,17 @@ module.exports = (ctx) => {
     return { history, unreadIds };
   }
 
-  // Keep the step's original position so that an excerpt can produce a diff against the full file.
-  function workflowExcerpt(text, step, limit) {
-    const lines = text.split(/\r?\n/);
-    const steps = lines.findIndex((line) => /^steps:\s*(?:#.*)?$/.test(line));
-    if (steps < 0) return undefined;
-    const start = lines.findIndex((line, index) => index > steps && /^\s*-\s+id:\s*/.test(line) &&
-      line.replace(/^\s*-\s+id:\s*/, '').replace(/\s+#.*$/, '').trim().replace(/^['"]|['"]$/g, '') === step);
-    if (start < 0) return undefined;
-    const indent = lines[start].indexOf('-');
-    let end = start + 1;
-    let bytes = Buffer.byteLength(lines[start]) + 1;
-    while (end < lines.length) {
-      const line = lines[end];
-      if (line.trim() && line.search(/\S/) <= indent) break;
-      bytes += Buffer.byteLength(JSON.stringify(line));
-      if (bytes > limit) break;
-      end++;
+  // What became of the retrospectives queued before this process: run id → 'dispatched' | 'unstarted'
+  async function retrospectiveOutcomes(ws, byId) {
+    const outcomes = new Map();
+    for (const id of unreconciledRuns(ws.root)) {
+      const run = byId.get(id);
+      if (!run || (!run.finishedAt && run.status !== 'interrupted')) continue;
+      const seen = await retrospectiveLogs.outcome({ dir: path.join(ws.runs, id) }).catch(() => null);
+      if (seen?.dispatched) outcomes.set(id, 'dispatched');
+      else if (seen?.finished || (run.status === 'interrupted' && seen?.started)) outcomes.set(id, 'unstarted');
     }
-    return { startLine: start + 1, text: lines.slice(start, end).join('\n') };
-  }
-
-  function retrospectiveSource(ws, runId) {
-    const source = path.join(fs.realpathSync(ws.runs), requireId(runId, 'source run id'));
-    const log = path.join(source, 'events.jsonl');
-    if (fs.realpathSync(log) !== log || !fs.statSync(log).isFile()) {
-      throw Object.assign(new Error('Invalid retrospective source log.'), { code: 'RETROSPECTIVE_SOURCE_GONE' });
-    }
-    return runs.runEvents(source, { raw: true, strict: true });
-  }
-
-  function retrospectiveEvidence(ws, trigger) {
-    const events = retrospectiveSource(ws, trigger.runId);
-    const head = events.find((event) => event.type === 'workflow.started');
-    const candidates = new Set();
-    const workflow = head?.file || head?.workflow;
-    if (typeof workflow === 'string') candidates.add(`workflows/${/\.ya?ml$/.test(workflow) ? workflow : `${workflow}.yaml`}`);
-    const evidence = retrospectiveLogExcerpts(events, candidates, trigger);
-    return JSON.stringify({ events: evidence, files: retrospectiveFiles(ws.root, candidates, trigger.step) });
-  }
-
-  function retrospectiveLogExcerpts(events, candidates, { step, focus }) {
-    const evidence = [];
-    const correlate = night.correlateCommands();
-    for (const event of events) {
-      const { type, ts, status, error, message, output, item } = event;
-      const { command, step: eventStep } = correlate(event);
-      const skill = type === 'log' && /^skill "([\w.-]+)" loaded from /.exec(message || '');
-      if (skill) candidates.add(`skills/${skill[1]}/SKILL.md`);
-      const tool = type === 'session.stream' && (item?.is_error || (item?.kind === 'tool_call' && command));
-      if (type?.startsWith('step.') || type === 'workflow.finished' || type === 'process.killed' ||
-          (type === 'log' && ['warn', 'error'].includes(event.level)) || tool) {
-        evidence.push({
-          ts, type, step_id: eventStep, status: status ?? output?.status,
-          command: command?.trim().slice(0, 299),
-          detail: String(error || message || (item?.is_error && command ? `${command}: ${item.output || ''}` :
-            command || item?.output) || '').slice(0, 600),
-          duration_ms: event.duration_ms,
-        });
-      }
-    }
-    const stepEvents = evidence.filter((event) => event.step_id === step);
-    const triggerEvents = stepEvents.filter((event) => event.command && focus.includes(event.command));
-    const selected = new Set([...triggerEvents.slice(-32), ...stepEvents.slice(0, 32), ...stepEvents.slice(-32), ...evidence.slice(-64)]);
-    return evidence.filter((event) => selected.has(event));
-  }
-
-  function retrospectiveFiles(root, candidates, step) {
-    const files = {};
-    let remaining = 120_000;
-    for (const candidate of candidates) {
-      try {
-        const file = targetFile(root, candidate);
-        const text = fs.readFileSync(file, 'utf8');
-        let contents;
-        if (Buffer.byteLength(JSON.stringify(text)) <= remaining) contents = text;
-        else if (candidate.startsWith('workflows/') && remaining > 0) {
-          const excerpt = workflowExcerpt(text, step, Math.min(remaining, 80_000));
-          if (excerpt) contents = excerpt;
-        }
-        if (contents && Buffer.byteLength(JSON.stringify(contents)) <= remaining) {
-          files[candidate] = contents;
-          remaining -= Buffer.byteLength(JSON.stringify(contents));
-        }
-      } catch { /* only current regular workspace files are eligible */ }
-    }
-    return files;
+    return outcomes;
   }
 
   async function checkRetrospectives(ws) {
@@ -495,23 +425,16 @@ module.exports = (ctx) => {
     const unread = new Set(previous?.unreadIds || []);
     const isNewlyFinished = (run) => Date.parse(run.finishedAt) >= since ||
       (unread.has(run.runId) && Date.parse(run.finishedAt) >= floor);
-    const { list, opts } = regressionInputs();
+    const list = await runs.listRunsAsync(ws.runs);
     const byId = new Map(list.map((run) => [run.runId, run]));
-    reconcileRetrospectives(ws.root, (id) => {
-      const run = byId.get(id);
-      if (!run || (!run.finishedAt && run.status !== 'interrupted')) return undefined;
-      let events;
-      try { events = runs.runEvents(path.join(ws.runs, id), { strict: true }); }
-      catch { return undefined; }
-      if (events.some((event) => event.type === 'retrospective.dispatched')) return 'dispatched';
-      if (events.some((event) => event.type === 'workflow.finished') ||
-        (run.status === 'interrupted' && events.some((event) => event.type === 'workflow.started'))) return 'unstarted';
-      return undefined;
-    });
+    const outcomes = await retrospectiveOutcomes(ws, byId);
+    if (ctx.ws !== ws) return;
+    reconcileRetrospectives(ws.root, (id) => outcomes.get(id));
     const finished = list.filter((run) => !run.mock && run.finishedAt && !night.isRetrospective(run.file));
     const recent = finished.filter((run) => isNewlyFinished(run) || unread.has(run.runId) || (!previous && run.status === 'failed'));
     const next = recent.reduce((cursor, run) => Math.max(cursor, Date.parse(run.finishedAt) + 1), since);
-    const { history, unreadIds } = recentRetrospectiveEvents(ws, recent, isNewlyFinished);
+    const { history, unreadIds } = await recentRetrospectiveEvents(ws, recent, isNewlyFinished);
+    if (ctx.ws !== ws) return;
     const provider = orchestratorOf(settings().orchestratorProvider);
     const supported = providers.byId(provider)?.requestLimit;
     const model = supported ? loadWorkflow(path.join(BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml')).agents.retro.model : null;
@@ -521,18 +444,25 @@ module.exports = (ctx) => {
     const limits = { nightlyRemainingUsd: 0, monthlyRemainingUsd: 0, estimatedCostUsd: Infinity };
     await night.queueRetrospectives(ws.root, {
       runs: recent.length ? list : [],
-      regressionOptions: opts,
+      regressionOptions: recent.length ? regressionOptions() : {},
       runEvents: history,
       since,
       scan: recent.length || unread.size ? { previous, next, floor, unreadIds } : undefined,
       limits,
+      // #975: before its log is read: a finding over a cap (#785) waits, or is dropped, at no cost
+      mayStart: (trigger) => ctx.ws === ws && mayReserve(ws.root, trigger, settings().retrospectives),
       prepare: async (trigger) => {
         if (!supported) return { limits };
-        const evidence = retrospectiveEvidence(ws, trigger);
+        // nor is it read for one that no budget (or price) lets start, whatever its evidence
+        const least = await retrospectiveLimits(ws, provider, retrospectiveEstimate(model, PROMPT_BYTES, settings().prices));
+        if (!mayReserve(ws.root, trigger, least)) return { limits: least };
+        requireId(trigger.runId, 'source run id');
+        const evidence = await retrospectiveLogs.evidence({ root: ws.root, runs: ws.runs, trigger });
+        if (ctx.ws !== ws) throw new Error('The workspace changed.');
         const key = triggerKey(trigger);
         const fingerprint = crypto.createHash('sha256').update(trigger.runId).update(evidence).digest('hex');
         const refused = promptSizes.get(key);
-        const input = refused?.fingerprint === fingerprint ? refused.input : Buffer.byteLength(evidence) + 32_768;
+        const input = refused?.fingerprint === fingerprint ? refused.input : Buffer.byteLength(evidence) + PROMPT_BYTES;
         const estimate = retrospectiveEstimate(model, input, settings().prices);
         return { evidence, fingerprint, key, limits: await retrospectiveLimits(ws, provider, estimate) };
       },
@@ -560,7 +490,7 @@ module.exports = (ctx) => {
   function scheduleRetrospectives() {
     if (retrospectiveCheck || !ctx.ws || simulation.simulationOnly()) return;
     const ws = ctx.ws;
-    retrospectiveCheck = checkRetrospectives(ws)
+    retrospectiveCheck = named('retrospective check', () => checkRetrospectives(ws))
       .catch((error) => console.error('Automatic retrospective:', error.message))
       .finally(() => { retrospectiveCheck = null; });
   }
@@ -573,14 +503,14 @@ module.exports = (ctx) => {
       catch (error) { console.error('Automatic retrospective:', error.message); }
     }
     const t = setTimeout(() => {
-      try { if (ctx.ws && watch().active) checkRegressions(); } catch (e) { console.error('Step regressions:', e.message); }
+      try { if (ctx.ws && watch().active) named('step regressions', checkRegressions); } catch (e) { console.error('Step regressions:', e.message); }
       if (source) scheduleRetrospectives();
     }, REGRESSION_DELAY_MS);
     t.unref?.();
   }
   // the summary with the current regressions, as morningSummary words them (a line and its runs each)
-  const withRegressions = (summary) => {
-    const found = currentRegressions();
+  const withRegressions = async (summary) => {
+    const found = await currentRegressions();
     return { ...summary, regressions: found.map((f) => f.evidence.line), regressionRuns: found.map((f) => f.evidence.recent.runIds) };
   };
 
@@ -655,18 +585,19 @@ module.exports = (ctx) => {
 
   // ---- the metrics ---------------------------------------------------------------------------
   // the runs that may overlap the nights: their facts, cached by the events file's size and time
-  function nightFacts(from) {
+  async function nightFacts(from) {
     const out = [];
+    const { ws } = ctx;
     let ids = [];
-    try { ids = fs.readdirSync(ctx.ws.runs); } catch { return out; }
+    try { ids = await fs.promises.readdir(ws.runs); } catch { return out; }
     for (const id of ids) {
-      const file = path.join(ctx.ws.runs, id, 'events.jsonl');
+      const file = path.join(ws.runs, id, 'events.jsonl');
       let st;
-      try { st = fs.statSync(file); } catch { continue; }
+      try { st = await fs.promises.stat(file); } catch { continue; }
       if (st.mtimeMs < from) continue;
       const sig = `${st.size} ${st.mtimeMs}`;
       let c = factsCache.get(file);
-      if (c?.sig !== sig) { c = { sig, facts: night.runFacts(id, runs.runEvents(path.dirname(file))) }; factsCache.set(file, c); }
+      if (c?.sig !== sig) { c = { sig, facts: night.runFacts(id, await runs.runEventsAsync(path.dirname(file))) }; factsCache.set(file, c); }
       out.push(c.facts);
     }
     return out;
@@ -714,7 +645,7 @@ module.exports = (ctx) => {
     const nights = windowsOf(log).slice(-NIGHTS_SHOWN);
     const waiting = proposed();
     if (!nights.length) return { nights: [], baseline: night.BASELINE };
-    const facts = nightFacts(Math.min(...nights.map((n) => Date.parse(n.startedAt))));
+    const facts = await nightFacts(Math.min(...nights.map((n) => Date.parse(n.startedAt))));
     const usage = readUsage();
     const latest = lastMorning(log);
     const list = [];
@@ -730,7 +661,7 @@ module.exports = (ctx) => {
         summary.selfHealing = night.selfHealingSummary(m.selfHealing);
       }
       const forLatest = n.startedAt === latest?.startedAt && !!n.selfHealing === !!latest?.selfHealing;
-      list.push({ ...m, summary: forLatest ? withRegressions(summary) : summary });
+      list.push({ ...m, summary: forLatest ? await withRegressions(summary) : summary });
     }
     return { nights: list, baseline: night.BASELINE };
   }
@@ -786,8 +717,8 @@ module.exports = (ctx) => {
     return m ? { window: m.window, summary: m.summary } : null;
   }
 
-  ctx.events.on('run:event', onRunEvent);
-  ctx.events.on('run:event', onRunFinished);
+  ctx.events.on('run:event', timedAs('night watch event', onRunEvent));
+  ctx.events.on('run:event', timedAs('night watch event', onRunFinished));
   ctx.events.on('run:interrupted', onInterrupted);
   ctx.events.on('settings:changed', syncSelfHealing);
   ctx.events.on('nightwatch:ended', async (w) => {
@@ -822,7 +753,7 @@ module.exports = (ctx) => {
       } catch (e) { console.error('Release train:', p.id, e.message); }
     }
   }
-  const timer = setInterval(tick, TICK_MS);
+  const timer = setInterval(timedAs('night watch check', tick), TICK_MS);
   timer.unref?.();
 
   return [

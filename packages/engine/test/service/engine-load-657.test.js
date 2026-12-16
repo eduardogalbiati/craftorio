@@ -52,6 +52,20 @@ test('#657 the thread held by a synchronous program is reported and logged with 
   assert.equal(lines.some((l) => /slow:channel answered in \d+ ms; held by: git fixture-657/.test(l)), true, lines.join('\n'));
 });
 
+test('#975 a hold made of many short calls names them, with their sum', async (t) => {
+  const load = createEngineLoad();
+  t.after(() => load.stopEngineLoad());
+  const lines = await warned(t, async () => {
+    await sleep(150); // a beat before the hold
+    for (let i = 0; i < 300; i++) timed('short fixture-975', () => hold(2)); // each one under blocking.js KEPT_MS
+    await sleep(150); // and one after it
+  });
+  const said = lines.filter((l) => l.includes('nothing was answered'));
+  assert.equal(said.length, 1, lines.join('\n'));
+  assert.match(said[0], /held by: short fixture-975 \d{3,} ms/);
+  assert.equal(load.engineLoad().late.worst[0].by[0]?.what, 'short fixture-975');
+});
+
 test('#657 a channel that fails is timed too and its error is unchanged', async (t) => {
   const load = createEngineLoad();
   t.after(() => load.stopEngineLoad());

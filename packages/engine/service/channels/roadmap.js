@@ -120,7 +120,7 @@ module.exports = (ctx) => {
     return withEdit(projectId, edit);
   };
   return [
-    { channel: 'roadmap:get', method: 'getRoadmap', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: ({ projectId }) => ctx.roadmapView(project(projectId)) },
+    { channel: 'roadmap:get', method: 'getRoadmap', params: ['projectId'], schema: { params: ON_PROJECT, result: OBJECT }, fn: ({ projectId }) => ctx.whenRoadmapRead(projectId, () => ctx.roadmapView(project(projectId))) },
     // the edited stages ([{ id?, name, note, items: [{ id?, workflow, inputs, mock, issues }] }]); runs are kept by item id;
     // label: what the edit did, in the roadmap's words (the history's line and the toast's title).
     // #287 base: the roadmap's updatedAt the screen read. When the roadmap was written since, only what
@@ -245,7 +245,7 @@ module.exports = (ctx) => {
         if (after != null && !['stage', 'now'].includes(after)) throw new Error(`Unknown pause: ${after} (stage or now).`);
         if (!stop && after === 'stage') roadmaps.pauseAfterStage(ctx.ws.backlog, project(projectId));
         else roadmaps.setState(ctx.ws.backlog, project(projectId), stop ? 'planned' : 'paused');
-        return current(projectId);
+        return ctx.whenRoadmapRead(projectId, () => current(projectId));
       },
     },
     // #391: Cancel pause takes back a "Pause after this stage": the whole roadmap runs again

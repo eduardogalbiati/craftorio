@@ -64,6 +64,7 @@ const {
   identityNotice,
 } = require('../../domains/machine/git-identity');
 const { clientError, num, refuseConfiguring } = require('../common');
+const { named } = require('../../engine/blocking');
 
 // how often a child run waiting for a slot of Settings › Execution checks again (#175)
 const SLOT_POLL_MS = 1000;
@@ -772,7 +773,7 @@ module.exports = (ctx) => {
     }
     run.once('interrupted', () => runEnded(run)); // #651: stopped for a restart, no workflow.finished; its mark stays
     adoptResumedRun(run, resume);
-    run.start();
+    named('run', () => run.start()); // #975: what the run does later is the run's, not its start channel's
     return { runId: run.runId, runDir: run.runDir };
   }
 

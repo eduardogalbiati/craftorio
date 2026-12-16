@@ -7,6 +7,8 @@
 
 'use strict';
 
+const { timedAs } = require('../engine/blocking');
+
 const PUSH_MS = 250;
 const LOOK_MS = 5000;
 const EVENT = 'runs:queue-changed';
@@ -39,9 +41,10 @@ function createRunQueuePush({ runQueue, ctx, pushMs = PUSH_MS, lookMs = LOOK_MS 
     timer.unref?.();
   }
 
-  events.on('run:event', (/** @type {any} */ ev) => { if (CHANGES.has(ev?.type)) queueMoved(); });
-  for (const name of ['backlog:changed', 'run:meta', 'settings:changed']) events.on(name, queueMoved);
-  const beat = setInterval(look, lookMs);
+  const moved = timedAs('run queue push', queueMoved);
+  events.on('run:event', (/** @type {any} */ ev) => { if (CHANGES.has(ev?.type)) moved(); });
+  for (const name of ['backlog:changed', 'run:meta', 'settings:changed']) events.on(name, moved);
+  const beat = setInterval(timedAs('run queue push', look), lookMs);
   beat.unref?.();
 
   return {

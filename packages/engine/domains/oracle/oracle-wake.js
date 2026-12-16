@@ -34,6 +34,7 @@ const {
   issueName,
   reviewable,
 } = require('./oracle-run-review');
+const { timedAs } = require('../../engine/blocking');
 
 const BATCH_MS = 30e3;
 const WAKE_KINDS = [
@@ -368,7 +369,8 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
   }
 
   const interrupted = (info) => take({ type: 'run.interrupted', run_id: info?.runId, ts: new Date().toISOString() });
-  events.on('run:event', take);
+  const onRunEvent = timedAs('Oracle wake-ups', take);
+  events.on('run:event', onRunEvent);
   events.on('run:interrupted', interrupted);
 
   return {
@@ -399,7 +401,7 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
       return this.state();
     },
 
-    stop() { clearTimeout(timer); timer = null; events.off('run:event', take); events.off('run:interrupted', interrupted); },
+    stop() { clearTimeout(timer); timer = null; events.off('run:event', onRunEvent); events.off('run:interrupted', interrupted); },
   };
 }
 

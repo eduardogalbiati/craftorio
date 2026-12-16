@@ -48,6 +48,8 @@ const roadmaps = require('../../domains/roadmap/roadmap');
 const { freeLane, markWaits } = require('../../domains/roadmap/roadmap-schedule');
 const roadmapFiles = require('../roadmap-files');
 const runs = require('../../domains/run/runs');
+const { once, readOnce } = require('../../engine/read-once');
+const { whenRead } = require('../../engine/run-log');
 const runPr = require('../../domains/run/run-pr');
 const notifier = require('../../domains/workspace/notifications');
 const seedRuns = require('../seed-runs');
@@ -60,6 +62,7 @@ const {
   clientError,
   refuseConfiguring,
 } = require('../common');
+const { timedAs } = require('../../engine/blocking');
 
 // #587: how often a running roadmap is looked at for a free slot an event missed (checkStillRoadmaps)
 const STILL_CHECK_MS = 60e3;
@@ -71,6 +74,7 @@ function openIssues(cache) {
 }
 
 module.exports = (ctx) => {
+  const dispatchRoadmaps = timedAs('roadmap dispatch', (/** @type {{ readPrs?: boolean } | undefined} */ options) => dispatchNow(options));
   // a call while one is going runs again right after it (a run that ends meanwhile is never missed)
   let roadmapBusy = false;
   let roadmapAgain = false;
@@ -109,6 +113,21 @@ module.exports = (ctx) => {
   // #640: a project's runs in progress (roadmap:get lists none), each as `running` for linkRuns
   const liveRuns = (projectId) => (typeof ctx.activeRuns === 'function' ? ctx.activeRuns() : [])
     .filter((r) => r.projectId === path.basename(String(projectId))).map((r) => ({ ...r, status: 'running' }));
+
+  // #975: `fn` once the logs the roadmap's draw asks (whether an ended run's PR merged: mergedPullRequest) were read:
+  // at once when little is left to read, as after the first draw; else a Promise, the logs read in slices. Each run,
+  // workflow and the project's run defaults are read once for the answer (engine/read-once.js)
+  const whenRoadmapRead = (projectId, fn) => readOnce(() => whenLogsRead(projectId, () => readOnce(fn)));
+  function whenLogsRead(projectId, fn) {
+    const { ws } = ctx;
+    const ended = roadmaps.readRoadmap(ws.backlog, path.basename(String(projectId))).stages.flatMap((s) => s.items)
+      .filter((x) => x.runId && (!RoadmapModel.isFinished(x) || x.status === 'parked') && !ctx.active.has(x.runId))
+      .map((x) => findRun(resumedItem(x).runId)).filter((r) => r?.status === 'success' && !r.mock && !r.localMerge);
+    return whenRead(ended.map((r) => ({ reader: roadmaps.mergeLog, runDir: r.runDir })), () => {
+      if (ctx.ws !== ws) throw new Error('The workspace changed.');
+      return fn();
+    });
+  }
 
   // A project's roadmap for the screen: item statuses derived from their runs (#112), each running
   // item with `waiting` (at a human gate), and each item with a run its progress (#194, `run`: the
@@ -270,7 +289,7 @@ module.exports = (ctx) => {
   // #384: an item whose run was resumed (#250) shows the run that resumed it (the latest of the chain),
   // the earlier ones in its `runs`, also when its file still names the earlier run (adoptResumed, #100,
   // records it when the resume starts); a done or skipped item keeps its run, a parked one (#395) follows it
-  const findRun = (runId) => runs.findRun(ctx.ws.runs, runId);
+  const findRun = (runId) => once(`run ${runId}`, () => runs.findRun(ctx.ws.runs, runId));
   function resumedItem(x, find = findRun) {
     if (!x.runId || (RoadmapModel.isFinished(x) && x.status !== 'parked')) return x;
     const chain = [];
@@ -311,7 +330,7 @@ module.exports = (ctx) => {
 
   // #797 `readPrs: false` (a workspace that opens): the roadmaps settle on what is known, their starts
   // never wait for gh (30 s a read); the Roadmap's opening reads the PRs, and so does any later dispatch
-  async function dispatchRoadmaps({ readPrs = true } = {}) {
+  async function dispatchNow({ readPrs = true } = {}) {
     if (!ctx.ws) return;
     if (roadmapBusy) { roadmapAgain = true; return; }
     roadmapBusy = true;
@@ -321,6 +340,7 @@ module.exports = (ctx) => {
         roadmapAgain = false;
         for (const projectId of roadmaps.roadmapProjects(ctx.ws.backlog)) {
           try {
+            await whenRoadmapRead(projectId, () => {}); // #975: before anything below reads the roadmap
             // before advanceRoadmap reads the roadmap: an edit made during the read is never overwritten
             if (read && roadmaps.readRoadmap(ctx.ws.backlog, projectId).state !== 'planned') await refreshWaitingPrs(projectId);
             skipFixedSecurity(projectId);
@@ -521,10 +541,11 @@ module.exports = (ctx) => {
 
   // #807: an item's effective run mode, as its start resolves it (its inputs, the workflow's default, the
   // project's runDefaults): Stack is refused in Fork + PR mode also when the item's inputs do not say it
+  const workflowOf = (projectId, file) => once(`workflow ${file} of ${projectId}`, () => loadWorkflow(ctx.projectWorkflowFile(projectId, file)));
   function itemMode(projectId, item) {
     try {
       const project = projects.readProject(ctx.ws.projects, path.basename(String(projectId)));
-      const wf = loadWorkflow(ctx.projectWorkflowFile(project.id, item.workflow));
+      const wf = workflowOf(project.id, item.workflow);
       return String(itemInputs(item, wf, project, null, { atStart: false }).mode || '');
     } catch { return String(item?.inputs?.mode || ''); }
   }
@@ -549,7 +570,7 @@ module.exports = (ctx) => {
 
   function neverMerges(file, projectId) {
     if (!file) return false;
-    try { return loadWorkflow(ctx.projectWorkflowFile(projectId, file)).metadata?.merges === false; } catch { return false; }
+    try { return workflowOf(projectId, file).metadata?.merges === false; } catch { return false; }
   }
 
   // An item that reads its issues from the platform at its start (#168): a real item of a project with a
@@ -939,7 +960,7 @@ module.exports = (ctx) => {
   function watchStillRoadmaps() {
     if (stillClosed) return;
     stopStillRoadmaps();
-    stillTimer = setInterval(() => { checkStillRoadmaps().catch((e) => console.error('roadmap still check:', e.message)); }, STILL_CHECK_MS);
+    stillTimer = setInterval(timedAs('roadmap still check', () => { checkStillRoadmaps().catch((e) => console.error('roadmap still check:', e.message)); }), STILL_CHECK_MS);
     stillTimer.unref?.();
   }
 
@@ -961,5 +982,6 @@ module.exports = (ctx) => {
     stopStillRoadmaps,
     syncWaitingPrs,
     watchStillRoadmaps,
+    whenRoadmapRead,
   };
 };
