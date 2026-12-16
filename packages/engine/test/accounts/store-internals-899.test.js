@@ -103,6 +103,29 @@ test('#902 importedAt is absent until an import records it, and later changes ke
   await assert.rejects(writeConfig(ws, /** @type {any} */ ({ importedAt: 5 }), { revision: 2 }), /importedAt/);
 });
 
+test('#906 an account is saved as paused or not, and one without the field reads as before', async (t) => {
+  const ws = newWorkspace(t);
+  const accounts = [
+    imported({ type: 'api' }),
+    imported({ id: 'a2', type: 'api', paused: true }),
+    imported({ id: 'a3', type: 'api', paused: false }),
+  ];
+  await writeConfig(ws, { accounts }, { revision: 0 });
+  assert.deepEqual(readConfig(ws).accounts, accounts);
+});
+
+for (const [what, paused] of /** @type {[string, unknown][]} */ ([['a text', KEY], ['a number', 1], ['null', null]])) {
+  test(`#906 an account with ${what} as paused is refused by the field's name, never its value`, async (t) => {
+    const ws = newWorkspace(t);
+    await assert.rejects(writeConfig(ws, { accounts: [imported({ type: 'api', paused })] }, { revision: 0 }), (e) => {
+      assert.match(e.message, /paused: expected boolean/);
+      assert.equal(e.message.includes(KEY), false);
+      return true;
+    });
+    assert.equal(fs.existsSync(accountsDir(ws)), false);
+  });
+}
+
 test('#904 a state.json with only blockedUntil, saved before the readings, is still read and written', async (t) => {
   const ws = newWorkspace(t);
   const accounts = { a1: { blockedUntil: '2026-12-16T12:00:00.000Z' }, a2: { blockedUntil: null } };

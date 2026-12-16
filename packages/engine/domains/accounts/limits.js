@@ -140,6 +140,7 @@ async function updateBalance(ws, { accountId, usd, now = Date.now() }) {
 }
 
 module.exports = {
+  CAPS,
   checkLimits,
   limitsProblems,
   updateBalance,

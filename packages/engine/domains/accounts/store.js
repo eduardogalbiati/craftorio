@@ -17,8 +17,8 @@ const { writeJsonSafe } = require('../workspace-files/atomic-state');
 
 /**
  * @typedef {{ root: string, settings: string }} Workspace the workspace layout
- * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, dir?: string | null }} Account
- *   type null: to confirm, not available for distribution until the owner sets it (#902)
+ * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, dir?: string | null, paused?: boolean }} Account
+ *   type null: to confirm, not available for distribution until the owner sets it (#902); paused absent: not paused
  * @typedef {'priority' | 'alternating' | 'smart'} Strategy
  * @typedef {'subscriptions-only' | 'api-reserve' | 'subscriptions-and-api'} Policy
  * @typedef {{ threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }} AccountLimits
@@ -73,6 +73,7 @@ const CONFIG = {
         // null: to confirm, not available for distribution; a missing or unknown type is refused
         type: { ...oneOf('account type', ['subscription', 'api']), type: ['string', 'null'] },
         dir: { type: ['string', 'null'] }, // the CLI's config folder
+        paused: { type: 'boolean' },
       }, ['id', 'name', 'provider', 'type']),
     },
     order: { type: 'array', items: ID },

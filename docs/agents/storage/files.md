@@ -45,7 +45,8 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   accounts of `settings.json`. Nothing uses it while the flag `accountsV2` is off (`accountsAlternating` and
   `accountsSmart` are the strategies' flags; all three are set in `settings.json` only), and the first write
   creates the folder. `config.json`: `accounts` (`id`, `name`, `provider`, `type` `subscription | api`, or
-  null: to confirm, not available for distribution; `dir`, null for the CLI's own default folder),
+  null: to confirm, not available for distribution; `dir`, null for the CLI's own default folder;
+  `paused` (#906), optional: absent means not paused, and no action sets it yet),
   `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
   `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse`, `importedAt` and `revision`. `state.json`: per
   account id, `blockedUntil` (when a blocked account returns), `windows`, `signIn` (the next item) and `balance` (#905:
@@ -82,6 +83,10 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   creates the folder.
 - The limits of an API account (#905, `packages/engine/domains/accounts/limits.js`) have no file of their own: `checkLimits`
   reads `limits` of `config.json`, `balance` of `state.json` and the ledger on every check, and writes nothing.
+- The choice of an account (#906, `packages/engine/domains/accounts/choice.js`; nothing in the app calls it yet) has no
+  file either: `chooseAccount` and `describeAccount` read `config.json`, `state.json`, the ledger and `prices` of
+  `settings.json` each time, and write nothing. A damaged file throws, never a pick or a wait. The states and the
+  reason codes are in the module's header.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),
