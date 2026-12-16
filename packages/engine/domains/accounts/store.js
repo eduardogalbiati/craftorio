@@ -1,0 +1,185 @@
+// @ts-check
+// The new accounts' data (#899, behind the accountsV2 flag of settings.json), apart from today's
+// `providers.<provider>.accounts`: <workspace>/accounts/config.json (what the owner set) and state.json (what
+// the app learned about each account). The folder is created by the first write, never by a read.
+// - A write names the revision it was based on; an outdated one is refused (code STALE_REVISION). The check and
+//   the write hold a slot inside the folder (engine/machine-slot.js), so two processes cannot both pass it.
+// - Only the fields of the schemas below are saved or read, so a credential cannot be kept by mistake. A refusal
+//   names the field, never its value.
+// - A damaged file is reported (reads and writes throw) and left as it is, never replaced by an empty one.
+
+const fs = require('fs');
+const path = require('path');
+const { acquireSlot } = require('../../engine/machine-slot');
+const { readSettings, validateSchema } = require('../workspace');
+const { writeJsonSafe } = require('../workspace-files/atomic-state');
+
+/**
+ * @typedef {{ root: string, settings: string }} Workspace the workspace layout
+ * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api', dir?: string | null }} Account
+ * @typedef {'priority' | 'alternating' | 'smart'} Strategy
+ * @typedef {'subscriptions-only' | 'api-reserve' | 'subscriptions-and-api'} Policy
+ * @typedef {{ threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }} AccountLimits
+ * @typedef {{ accountId: string, since?: string, until?: string | null }} ExclusiveUse until null: until turned off
+ * @typedef {{ accounts: Account[], order: string[], strategy: Strategy, threshold: number, reserve: boolean, policy: Policy,
+ *   limits: Record<string, AccountLimits>, exclusiveUse: ExclusiveUse | null, revision: number }} SavedConfig
+ * @typedef {SavedConfig & { strategyInForce: Strategy }} Config strategyInForce: the one today's flags allow, never saved
+ * @typedef {{ accounts: Record<string, { blockedUntil?: string | null }>, revision: number }} State
+ * @typedef {{ name: string, defaults: Record<string, any>, properties: Record<string, any> }} StoredFile
+ */
+
+// the flag of settings.json each strategy needs; Priority needs none
+const STRATEGY_FLAGS = { alternating: 'accountsAlternating', smart: 'accountsSmart' };
+
+const ID = { type: 'string', minLength: 1 };
+const USD = { type: 'number', minimum: 0 };
+// percent: 50 to 95 in steps of 5 (spec D10)
+const THRESHOLD = { type: 'number', enum: [50, 55, 60, 65, 70, 75, 80, 85, 90, 95] };
+// a pattern, not an enum: an enum's refusal repeats the value it was given
+const oneOf = (title, values) => ({ type: 'string', title, pattern: `^(${values.join('|')})$` });
+const only = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+/** @type {StoredFile} */
+const CONFIG = {
+  name: 'config.json',
+  defaults: {
+    accounts: [],
+    order: [],
+    strategy: 'priority',
+    threshold: 90,
+    reserve: false,
+    policy: 'subscriptions-only',
+    limits: {},
+    exclusiveUse: null,
+  },
+  properties: {
+    accounts: {
+      type: 'array',
+      items: only({
+        id: ID,
+        name: { type: 'string' },
+        provider: ID,
+        type: oneOf('account type', ['subscription', 'api']),
+        dir: { type: ['string', 'null'] }, // the CLI's config folder
+      }, ['id', 'name', 'provider', 'type']),
+    },
+    order: { type: 'array', items: ID },
+    strategy: oneOf('strategy', ['priority', ...Object.keys(STRATEGY_FLAGS)]),
+    threshold: THRESHOLD,
+    reserve: { type: 'boolean' },
+    policy: oneOf('policy', ['subscriptions-only', 'api-reserve', 'subscriptions-and-api']),
+    limits: {
+      type: 'object',
+      additionalProperties: only({ threshold: THRESHOLD, minBalanceUsd: USD, dailyUsd: USD, weeklyUsd: USD, monthlyUsd: USD }),
+    },
+    exclusiveUse: {
+      ...only({ accountId: ID, since: { type: 'string' }, until: { type: ['string', 'null'] } }, ['accountId']),
+      type: ['object', 'null'],
+    },
+  },
+};
+
+/** @type {StoredFile} */
+const STATE = {
+  name: 'state.json',
+  defaults: { accounts: {} },
+  properties: {
+    accounts: { type: 'object', additionalProperties: only({ blockedUntil: { type: ['string', 'null'] } }) },
+  },
+};
+
+const folder = (/** @type {Workspace} */ ws) => path.join(ws.root, 'accounts');
+
+// The file as saved, the defaults at revision 0 when there is none; throws when it cannot be trusted
+function readStored(/** @type {Workspace} */ ws, /** @type {StoredFile} */ stored) {
+  const file = path.join(folder(ws), stored.name);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { ...structuredClone(stored.defaults), revision: 0 };
+    throw e;
+  }
+  const damaged = (why) => new Error(`${file} is damaged and was left as it is: ${why}`);
+  let saved;
+  // the parser's own message quotes the text of the file
+  try { saved = JSON.parse(text); } catch { throw damaged('not valid JSON'); }
+  const problems = validateSchema(saved, only({ ...stored.properties, revision: { type: 'integer', minimum: 1 } }, ['revision']), '');
+  if (problems.length) throw damaged(problems.join('; '));
+  return { ...structuredClone(stored.defaults), ...saved };
+}
+
+// Saves the patch over the file, whole keys at a time, one revision later → the file as written
+async function writeStored(/** @type {Workspace} */ ws, /** @type {StoredFile} */ stored, patch, revision) {
+  // as JSON will hold it: an undefined key is left out, NaN and Infinity become null and are refused
+  const change = JSON.parse(JSON.stringify(patch ?? null));
+  const problems = validateSchema(change, only(stored.properties), '');
+  if (problems.length) throw new Error(`Refused to write ${stored.name}: ${problems.join('; ')}`);
+  if (!Number.isInteger(revision)) throw new Error(`Refused to write ${stored.name}: the change names no revision`);
+  const current = () => {
+    const saved = readStored(ws, stored);
+    if (saved.revision !== revision) {
+      throw Object.assign(new Error(`${stored.name} changed since it was read (revision ${saved.revision}, not ${revision}): read it again`), { code: 'STALE_REVISION' });
+    }
+    return saved;
+  };
+  current(); // a write refused here creates no folder
+  // in the workspace, not the machine's locks folder: that one follows TMP, which can differ between two processes
+  const slot = await acquireSlot('write', { dir: folder(ws), holder: 'accounts store', pollMs: 50, waitMs: 15e3, maxHoldMs: 30e3 });
+  try {
+    return writeJsonSafe(path.join(folder(ws), stored.name), { ...current(), ...change, revision: revision + 1 });
+  } finally {
+    slot.release();
+  }
+}
+
+/** @returns {Config} */
+function withStrategyInForce(/** @type {Workspace} */ ws, /** @type {SavedConfig} */ config) {
+  const flag = STRATEGY_FLAGS[config.strategy];
+  return { ...config, strategyInForce: !flag || readSettings(ws)[flag] === true ? config.strategy : 'priority' };
+}
+
+/**
+ * The accounts' configuration; the defaults at revision 0 when none was saved. Throws when config.json is damaged.
+ * @param {Workspace} ws
+ * @returns {Config}
+ */
+function readConfig(ws) {
+  return withStrategyInForce(ws, /** @type {SavedConfig} */ (readStored(ws, CONFIG)));
+}
+
+/**
+ * Saves the keys of `patch` (each replaced whole, the others kept) → the configuration as saved.
+ * @param {Workspace} ws
+ * @param {Partial<Omit<SavedConfig, 'revision'>>} patch
+ * @param {{ revision: number }} basedOn the revision the change was based on
+ * @returns {Promise<Config>}
+ */
+async function writeConfig(ws, patch, { revision }) {
+  return withStrategyInForce(ws, /** @type {SavedConfig} */ (await writeStored(ws, CONFIG, patch, revision)));
+}
+
+/**
+ * What the app learned about each account (when a blocked one returns). Throws when state.json is damaged.
+ * @param {Workspace} ws
+ * @returns {State}
+ */
+function readState(ws) {
+  return /** @type {State} */ (readStored(ws, STATE));
+}
+
+/**
+ * Saves the keys of `patch`, by the rules of writeConfig.
+ * @param {Workspace} ws
+ * @param {Partial<Omit<State, 'revision'>>} patch
+ * @param {{ revision: number }} basedOn
+ * @returns {Promise<State>}
+ */
+async function writeState(ws, patch, { revision }) {
+  return /** @type {State} */ (await writeStored(ws, STATE, patch, revision));
+}
+
+module.exports = {
+  readConfig,
+  readState,
+  writeConfig,
+  writeState,
+};

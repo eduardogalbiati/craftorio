@@ -41,6 +41,17 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `lastSeen`); Revoke removes the entry. `phone-gates/secret`: the key that signs the gate links,
   created once, so a link keeps working across restarts until it expires. Pairing codes live in
   memory only: a restart voids them.
+- `accounts/` (#899, `packages/engine/domains/accounts/store.js`): the new accounts' data, apart from the `providers`
+  accounts of `settings.json`. Nothing uses it while the flag `accountsV2` is off (`accountsAlternating` and
+  `accountsSmart` are the strategies' flags; all three are set in `settings.json` only), and the first write
+  creates the folder. `config.json`: `accounts` (`id`, `name`, `provider`, `type` `subscription | api`, `dir`),
+  `order`, `strategy` (the saved one; with its flag off `readConfig` gives `strategyInForce: 'priority'`),
+  `threshold`, `reserve`, `policy`, `limits` per account id, `exclusiveUse` and `revision`. `state.json`: per
+  account id, `blockedUntil` (when a blocked account returns), and its own `revision`. `ledger.jsonl`, one line
+  per call, comes with a later issue. A write names the revision it was based on and an outdated one is refused
+  (`STALE_REVISION`); `write.slot` and `*.wait` are the lock between processes, gone after the write. A field
+  the store's schemas do not list is refused, so no credential is ever saved: a new field is added to the schema.
+  A damaged file is reported and never replaced; `<file>.bak` holds the version before the last write.
 - `discovery/<project id>/` (#256, `packages/engine/domains/discovery/discovery.js`): the discovery cards, private to the
   workspace (`discovery/.gitignore` ignores everything; never committed, never sent to the git
   platform). `board.json` (columns `{ id, title, wip }`, the card order per column),

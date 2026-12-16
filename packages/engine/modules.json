@@ -1,5 +1,11 @@
 {
   "modules": {
+    "accounts": {
+      "layer": 3,
+      "paths": [
+        "domains/accounts/"
+      ]
+    },
     "agents": {
       "layer": 3,
       "paths": [

@@ -105,6 +105,7 @@ const CHECKED = [
   'fronts/plan/views/mockups/mockups-toolbar.js',
   'packages/contract/node-globals.js',
   'packages/contract/page-globals.js',
+  'packages/engine/domains/accounts/store.js',
   'packages/engine/domains/agents/learnings-inbox.js',
   'packages/engine/domains/backlog/issue-author.js',
   'packages/engine/domains/backlog/issue-filing.js',
