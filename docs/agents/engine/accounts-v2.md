@@ -97,6 +97,13 @@ Which registered account a run's turns and the calls outside a run use with `acc
   form and the sign-in are in `packages/ui-kit/views/settings/settings-accounts-add.js`. The terminal gets the account's id
   and its size only, and how the sign-in ended comes from the list, never from the exit code. Confirm type offers both
   types: it says what an existing account is.
+- **The row's actions (#921)**: Pause, Resume, Rename and Remove of Settings › Agents and accounts are in
+  `packages/ui-kit/views/settings/settings-accounts-actions.js`, over `accounts:pause`, `accounts:resume`, `accounts:rename`
+  and `accounts:remove` with the revision of the list on screen. The screen disables nothing beforehand: the service
+  decides, and the notice says each refusal in the page's own words (`held.*` for the `reasons` of `cannot-resume`,
+  `action_refused.*` for the others; a new reason needs its text there, else the service's message is shown). After an
+  action, refused or not, the list is read again before the row's buttons work: a refused resume may have recorded a
+  sign-in with no `accounts:changed`.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

@@ -15,6 +15,7 @@
 //   close()                  closes it, with nothing sent
 //   signIn({ id, name, revision? })   opens the account's sign-in terminal, or shows the one already open. `revision`:
 //                            the list's that first has the account, when it was just added
+//   giveFocus(testid, accountId)   focuses a control of the page, found again after a list drawn again, else Add account
 //   paint()                  the page was drawn: follows the interface language
 //   signingInHtml(), signInErrorHtml(list)   the notices of the page
 // data-testid: accounts-v2-form with -provider, -type, -billing, -name, -min-balance, -daily, -weekly, -monthly, -refusal,
@@ -378,12 +379,13 @@
       </div></div>`;
   }
 
-  // It goes away once the account is signed in or no longer in the list. A list older than the account does not have it yet
+  // It goes away once the account is signed in or no longer in the list. A paused account may be signed out too, which its
+  // state does not say: its error stays until the next sign-in or until it is resumed (#921). A list older than the account does not have it yet
   function signInErrorHtml(/** @type {{ revision: number, accounts: { id: string, state: string }[] } | null} */ list) {
     if (!failed || failed.root !== state.ws?.root) return '';
     const { id, name, revision, message } = failed;
     const account = list?.accounts.find((a) => a.id === id);
-    if (account ? account.state !== 'session-expired' : list && list.revision >= revision) return '';
+    if (account ? !['paused', 'session-expired'].includes(account.state) : list && list.revision >= revision) return '';
     return `<div class="page-alerts"><div class="alert alert-error" role="alert" data-testid="accounts-v2-sign-in-error">
         <span class="alert-icon" aria-hidden="true">${window.Icons.icon('alert')}</span>
         <div class="alert-body"><b class="alert-title">${say('sign_in_failed', { name })}</b><span>${esc(message)}</span></div>
@@ -392,6 +394,7 @@
 
   window.SettingsAccountsAdd = {
     close,
+    giveFocus,
     open,
     paint: () => { if (form && form.language !== I18n.getLanguage()) draw(form); },
     signIn,

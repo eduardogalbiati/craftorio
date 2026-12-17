@@ -334,6 +334,17 @@ test('#921 the notice offers no Sign in to an API account, nor for another reaso
   assert.deepEqual([s.said('notice') !== '', !!noticeButton(s, SIGN_IN)], [true, false]);
 });
 
+// the engine's answer for a signed-out account on the CLI's default folder whose provider had failed before
+test('#921 signed out and provider unavailable together are both said, and Sign in is still offered', async () => {
+  const s = await open([account('one', held('paused', 'paused', 'unavailable')), account('two')]);
+  s.engine.answers.resume = refusal('cannot-resume', { reasons: ['sign-in-again', 'unavailable'] });
+  await s.press('one', RESUME);
+  assert.match(s.said('notice'), /signed out/i);
+  assert.match(s.said('notice'), /provider is unavailable/i);
+  await s.click(noticeButton(s, SIGN_IN));
+  assert.deepEqual(s.page.callsTo('termOpen').map(plain), [[{ kind: 'account-sign-in', accountId: 'one', cols: 80, rows: 24 }]]);
+});
+
 test('#921 a sign-in terminal that does not open says why for a paused account too', async () => {
   const s = await refusedSignedOut({}, { term: () => { throw new Error('The profile folder cannot be created.'); } });
   await s.click(noticeButton(s, SIGN_IN));

@@ -58,6 +58,8 @@ var SetupModel;
 var t;
 /** @type {typeof import('../shared/time-zone')} */
 var TimeZone;
+/** @type {typeof import('../shared/tool-labels')} */
+var ToolLabels;
 
 // ---- the engine's channels (apps/desktop/host/preload.js, apps/web/renderer/api-http.js) ----
 /** @type {Record<string, (...args: any[]) => any>} */
@@ -191,6 +193,7 @@ var api;
 /** @type {PageObject} */ var RunTimeline;
 /** @type {PageObject} */ var Select;
 /** @type {PageObject} */ var SessionsView;
+/** @type {PageObject} */ var SettingsAccountsActions; // packages/ui-kit/views/settings/settings-accounts-actions.js
 /** @type {PageObject} */ var SettingsAccountsAdd; // packages/ui-kit/views/settings/settings-accounts-add.js
 /** @type {PageObject} */ var SettingsAccountsV2; // packages/ui-kit/views/settings/settings-accounts-v2.js
 /** @type {PageObject} */ var StatusPill;

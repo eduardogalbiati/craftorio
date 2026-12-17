@@ -38,6 +38,14 @@ for a key and never keeps one. Close the terminal when you finish: the account b
 stays as Session expired with **Sign in** to try again. No work goes to it before that. Only
 subscriptions can be added today; Grok has one account only, and so does Claude on macOS.
 
+**Pause, rename or remove an account** (#921). With Accounts v2 on, each row of Settings › Agents and
+accounts has **Pause** or **Resume**, and a ⋯ menu with **Rename** and **Remove**. A paused account
+gets no new run; the runs already on it finish, and a quota that renews does not resume it. Resume
+first checks the sign-in, the quota and the balance: when one of them holds the account back it stays
+paused, and a notice says why, with **Sign in** when it is signed out. A new name changes nothing else:
+the limits and the use of the day stay. Remove asks first and takes the account off the list, never its
+folder or its history; it is refused while a run or an exclusive use is on the account.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

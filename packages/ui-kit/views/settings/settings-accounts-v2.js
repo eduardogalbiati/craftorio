@@ -11,19 +11,23 @@
 //   it (accounts:next-run), each with its reason and its next attempt in the workspace's time zone.
 // - Add account, Sign in (a subscription whose session expired) and Confirm type (an account with no type) open
 //   settings-accounts-add.js (#920): its dialog, its sign-in terminal and the two notices about it above the list.
+// - Pause or Resume on each row, its ⋯ menu (Rename, Remove) and the notice of an action refused are
+//   settings-accounts-actions.js's (#921). Session expired keeps Sign in, with no Pause.
 // - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
 // - A read that fails keeps the last list, with the error and Try again.
 // window.SettingsAccountsV2:
 //   apply()         settings.js drew the page or the settings changed: follows the flag, paints every text
 //   list()          the last accounts:list answer, null before the first
 //   refresh()       reads the accounts again
+//   readList()      the same, done once the list is drawn: it does not wait for the next run's account
+//   rowIds()        the accounts' ids in the order of the rows
 //   enabled()       whether the flag is on
 //   openTab(id)     accounts | tools | fallbacks | limits
 //   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
 //   show()          the section was opened: reads the accounts again
 //   visit()         a new visit of Settings starts at the first tab
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
-// -interval, -loading, -empty, -error, -retry; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
+// -interval, -loading, -empty, -error, -retry; #921's are in settings-accounts-actions.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
 // data-account-id).
 (function () {
   /** @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, end: string | null, noLimit: boolean }} WindowFigure */
@@ -168,14 +172,17 @@
   }
 
   // What the owner can do about the account, at the row's end
-  function actionsOf(/** @type {Account} */ { id, type, state: own }, /** @type {string} */ nameId) {
+  function actionsOf(/** @type {Account} */ account, /** @type {string} */ nameId) {
+    const { id, type, state: own } = account;
+    const actions = window.SettingsAccountsActions;
+    const off = actions.isBusy(id) ? ' aria-disabled="true"' : '';
     const button = (/** @type {string} */ testid, /** @type {string} */ key) => (
-      `<button type="button" class="btn sm" data-testid="accounts-v2-${testid}" data-account-id="${html(id)}" aria-describedby="${nameId}">${say(key)}</button>`);
-    const buttons = [
-      own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : '',
+      `<button type="button" class="btn sm" data-testid="accounts-v2-${testid}" data-account-id="${html(id)}"${off} aria-describedby="${nameId}">${say(key)}</button>`);
+    return `<div class="acv2-actions">${[
       type === null ? button('confirm-type', 'confirm_type') : '',
-    ].join('');
-    return buttons && `<div class="acv2-actions">${buttons}</div>`;
+      own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
+      actions.moreHtml(account),
+    ].join('')}</div>`;
   }
 
   function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {string | undefined} */ exclusiveId) {
@@ -188,7 +195,7 @@
     const today = todayLine(account);
     const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
     const logo = window.SetupRows?.LOGOS[provider] || window.Icons.icon('bot');
-    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}" aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
+    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
       <span class="setup-logo acv2-logo" data-logo="${html(provider)}" aria-hidden="true">${logo}</span>
       <div class="acv2-who">
         <b id="${part('name')}" class="text-cut" data-testid="accounts-v2-name" title="${html(name)}">${html(name)}</b>
@@ -197,6 +204,7 @@
       <div id="${part('state')}" class="acv2-standing">
         <span class="acv2-state" data-state="${html(shown)}" data-testid="accounts-v2-state">${say(`state.${shown}`)}</span>
         ${notes.map((note) => `<span class="acv2-line">${note}</span>`).join('')}
+        ${window.SettingsAccountsActions.checkingHtml(id)}
       </div>
       <div class="acv2-end">
         <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>
@@ -320,11 +328,13 @@
     put('head', headHtml());
     put('signing-in', window.SettingsAccountsAdd.signingInHtml());
     put('sign-in-error', window.SettingsAccountsAdd.signInErrorHtml(data.list));
+    put('notice', window.SettingsAccountsActions.noticeHtml(data.list));
     put('waiting', waitingHtml());
     put('error', errorHtml());
     put('body', bodyHtml());
     put('interval', intervalHtml());
     window.SettingsAccountsAdd.paint();
+    window.SettingsAccountsActions.paint();
   }
 
   // The name of the section, in the app's menu, in Settings' own and in the page's title. The catalog's text is markup
@@ -350,6 +360,7 @@
         <div class="acv2-head" data-acv2="head"></div>
         <div role="status" data-acv2="signing-in"></div>
         <div data-acv2="sign-in-error"></div>
+        <div data-acv2="notice"></div>
         <div role="status" data-acv2="waiting"></div>
         <div data-acv2="error"></div>
         <div data-acv2="body"></div>
@@ -381,17 +392,19 @@
 
   function onAction(/** @type {Event} */ e) {
     const button = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest?.('button[data-testid]') ?? null);
-    if (!button) return;
+    if (!button || button.getAttribute('aria-disabled') === 'true') return;
     const account = data.list?.accounts.find((a) => a.id === button.dataset.accountId);
     const what = button.dataset.testid;
     if (what === 'accounts-v2-add' || what === 'accounts-v2-empty-add') window.SettingsAccountsAdd.open(button);
     if (what === 'accounts-v2-confirm-type' && account) window.SettingsAccountsAdd.open(button, account);
     if (what === 'accounts-v2-sign-in' && account) window.SettingsAccountsAdd.signIn(account);
+    window.SettingsAccountsActions.onClick(what, account);
   }
 
   // The flag was turned off with the page drawn: today's page again
   function restore(/** @type {HTMLElement} */ root) {
     window.SettingsAccountsAdd.close();
+    window.SettingsAccountsActions.close();
     const tools = byPart('tools');
     const head = root.querySelector('.settings-clis-head');
     if (tools && head) tools.insertBefore(head, tools.firstChild);
@@ -452,9 +465,12 @@
     } else data.error = error ? errMsg(error) : value?.message || t('settings.accounts_v2.no_answer');
   }
 
-  // An answer older than one already drawn, or of a workspace no longer open, is left out
-  async function refresh() {
-    if (!visible()) return;
+  /**
+   * Reads the list and draws it. An answer older than one already drawn, or of a workspace no longer open, is left out.
+   * @returns {Promise<(() => Promise<void>) | null>} draws the rest, the next run's account, once it is known
+   */
+  async function readList() {
+    if (!visible()) return null;
     const root = state.ws?.root;
     if (root !== data.root) Object.assign(data, { root, list: null, next: null, error: null });
     const asked = ++data.asked;
@@ -464,15 +480,19 @@
     const next = read(() => api.nextRunAccount());
     const list = await read(() => api.listAccounts());
     const current = () => asked >= data.answered && state.ws?.root === root;
-    if (!current()) return;
+    if (!current()) return null;
     data.answered = asked;
     take(list);
     paint();
-    const answer = await next;
-    if (!current()) return;
-    data.next = 'value' in answer && answer.value?.ok ? answer.value.next : null;
-    paint();
+    return async () => {
+      const answer = await next;
+      if (!current()) return;
+      data.next = 'value' in answer && answer.value?.ok ? answer.value.next : null;
+      paint();
+    };
   }
+
+  async function refresh() { await (await readList())?.(); }
 
   function retry() {
     if (!data.list) data.error = null; // nothing to keep on the page: it says it is loading
@@ -522,8 +542,10 @@
     enabled,
     list: () => data.list,
     openTab,
+    readList: async () => { (await readList())?.(); },
     refresh,
     reveal,
+    rowIds: () => sorted(data.list?.accounts || []).map((a) => a.id),
     show: () => { paint(); refresh(); },
     visit: () => { openTab(TABS[0]); apply(); refresh(); },
   };
