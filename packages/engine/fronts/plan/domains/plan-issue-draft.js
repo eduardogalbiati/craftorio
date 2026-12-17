@@ -1,7 +1,7 @@
 // @ts-check
 // Validates the plan-to-issues turn before any write and materializes bodies with real issue numbers.
+const { isCatalog, validKeys } = require('@craftorio/engine/engine/edit-scopes');
 const { withIssueLinks } = require('@craftorio/shared/issue-links');
-const { isCatalog, validKeys } = require('../../../engine/edit-scopes');
 const { deliveryNote, normalizeEpic } = require('./plan-issue-epic');
 const { addMockups } = require('./plan-issue-mockups');
 
