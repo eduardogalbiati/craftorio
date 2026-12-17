@@ -33,6 +33,13 @@ test('#999 the events entry keeps its contract', async () => {
     catalogProblems: { args: [{ 'release.deploy.failed': { module: 'nowhere' } }, ['releases']] },
     // #1002: creating a hub touches no disk, so the folders need not exist
     createEventHub: { args: [{ root: path.join(__dirname, 'no-workspace'), instanceId: null, home: path.join(__dirname, 'no-home') }] },
+    // #1004: an unknown caller (null) is a valid argument of each rule
+    canSee: { args: [null, { scope: { projectId: 'shop' } }] },
+    createCallerContext: { args: [{ projects: ['shop'], globalEvents: true }] },
+    createOwnerContext: { args: [] },
+    visibleCursor: { args: [null, 'shop', null] },
+    visibleHistory: { args: [null, 'shop', { records: [], skipped: 0 }] },
+    visibleRecords: { args: [null, []] },
   };
   const r = await checkContract({ entryFile: ENTRY, fixtures, allowance: allowanceOf('events') });
   assert.deepEqual(r.problems, []);
