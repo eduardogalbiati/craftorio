@@ -6,6 +6,7 @@
 //     revokeProject(id), revoke()            take back one project, or everything; the next check already denies it
 //   createOwnerContext()                     every project and the global events: the holder of the server's token
 //   canSee(context, record)                  the rule. Call it for each record at its delivery, never once per subscription
+//   mayRead(context, projectId)              whether it may read a project at all, or the global events (null)
 //   visibleRecords(context, records)         the records it may see; count these, never the list received
 //   visibleHistory(context, projectId, history), visibleCursor(context, projectId, cursor)   what a hub's read and its
 //                                            oldestCursor may show; projectId null: the global or the instance folder
@@ -78,6 +79,7 @@ module.exports = {
   canSee,
   createCallerContext,
   createOwnerContext,
+  mayRead,
   visibleCursor,
   visibleHistory,
   visibleRecords,

@@ -420,6 +420,47 @@ test('#1005 a cursor whose last read lines are still there continues after the r
   assert.deepEqual([ids(records), resync], [[next.id], null]);
 });
 
+test('#1005 a retention that another hub does during the read is noticed', async (t) => {
+  const { root, open } = scratch(t);
+  stopClock(t);
+  const [hub, other] = [open(), open()];
+  await save(other, note());
+  const { cursor } = await read(hub);
+  t.mock.timers.setTime(NOW + DAY);
+  await save(other, wait({ time: iso(NOW + DAY) })); // the reader never sees it
+  t.mock.timers.setTime(NOW + 40 * DAY);
+  // it comes right after the first file that the read takes from the folder, whichever that is
+  let removed = false;
+  const removeAfter = (file) => {
+    if (removed || path.dirname(path.resolve(String(file))) !== path.dirname(shopFile(root, WAITS))) return;
+    removed = true;
+    other.receive(note({ time: iso(NOW + 40 * DAY) }));
+    other.flushSync();
+  };
+  const { readFileSync } = fs;
+  const { readFile } = fs.promises;
+  const readers = [
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      try {
+        return readFileSync(file, ...rest);
+      } finally {
+        removeAfter(file);
+      }
+    }),
+    t.mock.method(fs.promises, 'readFile', async (file, ...rest) => {
+      try {
+        return await readFile(file, ...rest);
+      } finally {
+        removeAfter(file);
+      }
+    }),
+  ];
+  const answer = await read(hub, cursor);
+  readers.forEach((reader) => reader.mock.restore());
+  assert.equal(await hub.oldestCursor('shop'), iso(NOW + DAY), 'the wait was removed');
+  assert.deepEqual(answer, EXPIRED);
+});
+
 test('#1005 a malformed cursor or one of an unknown version asks for a resync', async (t) => {
   const hub = scratch(t).open();
   const first = note();
@@ -457,6 +498,16 @@ test('#1005 a denied project answers as one that does not exist, the cursor incl
     assert.deepEqual([denied.records, denied.skipped, denied.resync], [[], 0, null]);
     assert.deepEqual(denied, await read(empty.open(), cursor, { ...asked, context }));
   }
+});
+
+test('#1005 a denied project whose files cannot be read answers as one that does not exist', async (t) => {
+  const [broken, empty] = [scratch(t), scratch(t)];
+  stopClock(t);
+  fs.mkdirSync(shopFile(broken.root, EVENTS), { recursive: true }); // a folder in the place of the file
+  const hub = broken.open();
+  await assert.rejects(read(hub), 'the owner gets the error');
+  const asked = { context: createCallerContext(LIMITED) };
+  assert.deepEqual(await read(hub, null, asked), await read(empty.open(), null, asked));
 });
 
 test('#1005 a revoked project shows nothing more, and its expired cursor causes no resync', async (t) => {

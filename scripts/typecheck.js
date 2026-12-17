@@ -133,6 +133,7 @@ const CHECKED = [
   'packages/engine/domains/cli/cli-models-cache.js',
   'packages/engine/domains/events/event-access.js',
   'packages/engine/domains/events/event-catalog.js',
+  'packages/engine/domains/events/event-cursor.js',
   'packages/engine/domains/events/event-hub.js',
   'packages/engine/domains/events/index.js',
   'packages/engine/domains/events/occurrences.js',

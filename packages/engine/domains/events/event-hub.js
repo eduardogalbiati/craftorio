@@ -8,11 +8,18 @@
 //                            of the events with no project); null when none did. A reader older than it missed some
 //     readProject(id), readGlobal(), readInstance()   { records, skipped }: the saved records, `events.jsonl` first,
 //                            and how many damaged lines were skipped
+//     readAfter(context, { projects, globalEvents }, cursor)   { records, skipped, cursor, resync }: what the caller may see
+//                            and was saved after the cursor (null: everything), in order, and the cursor to continue from.
+//                            resync `expired` or `malformed`: nothing is answered, read again with no cursor
 // Folders: <root>/events/projects/<projectId>/ and <root>/events/global/; with no workspace, ~/.craftorio/events/<instanceId>/.
 // Each has waits.jsonl (kind `wait`) and events.jsonl (every other kind), one record per line. An update is
 // one more line with the same id; only the daily check of old waits rewrites a file (waits.jsonl).
 // Repeats with a subject are one occurrence (#1003, occurrences.js), whose count alone is written at most once a minute
 // (always by flush and flushSync). The saved occurrences of a folder are read in the batch, before its first write.
+// Identity (#1005): the recorder's id never changes, and an occurrence continued after a restart takes the saved one.
+// Position: a number set when the event is accepted, always growing, that an update keeps; it orders an answer. A clock set
+// back is noticed at the folder's first read: what waits moves above what is saved. Lines from before have none.
+// Cursor (event-cursor.js): the last line read in each file, not a position, as a late write may save an older event.
 // Cleaning comes before the queue: secrets, home paths, link credentials and queries; outside a project's folder also
 // ids and workspace paths. A record that cannot be cleaned is kept without its free texts.
 // The queue is limited also while the disk fails: evidence goes first, then repeats of one scope are joined, then one
@@ -25,13 +32,26 @@ const { escapeRegExp } = require('../../engine/source-text');
 const { redact, scrub } = require('../evidence/findings');
 const { writeFileAtomic } = require('../workspace-files/atomic-state');
 const { DEFAULT_SETTINGS, readSettings } = require('../workspace-files/settings');
+const { mayRead, visibleHistory } = require('./event-access');
+const {
+  decodeCursor,
+  encodeCursor,
+  highestPlace,
+  inOrder,
+  linesAfter,
+  markAfter,
+  nextPosition,
+} = require('./event-cursor');
 const { createOccurrences } = require('./occurrences');
 
 /**
- * @typedef {Parameters<Parameters<typeof import('@craftorio/shared/event-record').connectHub>[0]>[0]} EventRecord a record of schema 1
+ * @typedef {Parameters<Parameters<typeof import('@craftorio/shared/event-record').connectHub>[0]>[0] & { position?: number }} EventRecord
+ *   a record of schema 1; position: the hub's (#1005), absent in the lines saved before it
  * @typedef {EventRecord['evidence']} Evidence
  * @typedef {EventRecord['scope']} Scope
  * @typedef {{ records: EventRecord[], skipped: number }} History
+ * @typedef {{ records: EventRecord[], skipped: number, cursor: string | null, resync: 'expired' | 'malformed' | null }} News
+ * @typedef {import('./event-cursor').CursorEntry} CursorEntry
  * @typedef {import('./occurrences').Occurrence} Occurrence
  * @typedef {{
  *   record: EventRecord, file: string, project: string | null, writing: boolean, occurrence: Occurrence | null,
@@ -183,7 +203,7 @@ const withoutTexts = ({ schema, id, kind, name, module, time, count, routing, re
 // --- Queue ---
 
 /** The record that counts the ones with no room, starting with this one. @param {EventRecord} record @returns {EventRecord} */
-const overflowOf = ({ schema, scope: { projectId }, time, count, evidence }) => ({
+const overflowOf = ({ schema, scope: { projectId }, time, count, evidence, position }) => ({
   schema,
   id: `evt_${randomUUID()}`,
   kind: 'failure',
@@ -199,6 +219,7 @@ const overflowOf = ({ schema, scope: { projectId }, time, count, evidence }) => 
   context: { screen: null },
   routing: { state: 'unmapped', consumers: [] },
   resolution: { state: 'open', by: null, at: null, previousId: null },
+  position,
 });
 
 /** What two records must share to be joined. @param {Entry} entry */
@@ -480,6 +501,40 @@ function historyOf(events, waits, projectId) {
   return { records: [...byId.values()], skipped: parsed.filter((record) => !record).length };
 }
 
+// --- Reads after a cursor ---
+
+/** @param {'expired' | 'malformed'} resync @returns {News} */
+const resyncFor = (resync) => ({ records: [], skipped: 0, cursor: null, resync });
+
+/** The lines that have their end: one still being written is left for a later read. @param {Buffer} bytes */
+const wholeLinesOf = (bytes) => rawLinesOf(bytes).filter((line) => line.at(-1) === NEWLINE && line.toString('utf8').trim());
+
+/**
+ * What a folder has after the cursor's entry, and the next entry; null when the entry expired. A denied project answers
+ * as one with no events.
+ * @param {unknown} context
+ * @param {{ projectId: string | null, held: CursorEntry | null, events: Buffer, waits: Buffer, oldest: string | null }} source
+ *   held: the cursor's entry @param {number} at when the read started
+ * @returns {History & { entry: CursorEntry } | null}
+ */
+function newsOf(context, { projectId, held, events, waits, oldest }, at) {
+  if (!mayRead(context, projectId)) return { records: [], skipped: 0, entry: { projectId, at, events: null, waits: null } };
+  if (held && oldest && held.at < Date.parse(oldest)) return null;
+  const [eventMark, waitMark] = [held && held.events, held && held.waits];
+  const [eventLines, waitLines] = [wholeLinesOf(events), wholeLinesOf(waits)];
+  const [newEvents, newWaits] = [linesAfter(eventLines, eventMark), linesAfter(waitLines, waitMark)];
+  if (!newEvents || !newWaits) return null;
+  const { records, skipped } = visibleHistory(context, projectId, historyOf(Buffer.concat(newEvents), Buffer.concat(newWaits), projectId));
+  const visible = new Set(records.map(({ id }) => id));
+  // a damaged line was counted in `skipped`: marked too, so it is counted once
+  const isSeen = (/** @type {Buffer} */ line) => {
+    const record = parseLine(line.toString('utf8'));
+    return !record || visible.has(record.id);
+  };
+  const entry = { projectId, at, events: markAfter(eventLines, newEvents, isSeen, eventMark), waits: markAfter(waitLines, newWaits, isSeen, waitMark) };
+  return { records, skipped, entry };
+}
+
 // --- Expired waits ---
 
 /** A wait's age counts from its end; one still open, from the last time it was seen. @param {EventRecord} record */
@@ -533,6 +588,7 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
   let batchStarted = true;
   let batchTakesAll = false; // the batch not started yet was asked for by a flush, not only by the timer
   let failing = false;
+  let lastPosition = 0;
 
   const isProject = (/** @type {unknown} */ id) => typeof id === 'string' && PROJECT_ID.test(id);
   const projectFolder = (/** @type {string} */ id) => (root && isProject(id) ? path.join(root, 'events', 'projects', id) : null);
@@ -615,6 +671,16 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     return isCheckDue(folder) ? [WAITS_FILE] : [];
   }
 
+  /** What waits for a folder never written before goes above what is saved there, in the same order. @param {Folder} folder @param {EventRecord[]} saved */
+  function moveAbove(folder, saved) {
+    const highest = highestPlace(saved);
+    const waiting = queue.held().filter((entry) => folderOf(entry) === folder).map(({ record }) => record);
+    const first = waiting.reduce((lowest, { position = Infinity }) => Math.min(lowest, position), Infinity);
+    const shift = Math.max(highest + 1 - first, 0);
+    for (const record of waiting) record.position = Number(record.position) + shift;
+    lastPosition = Math.max(lastPosition + shift, highest);
+  }
+
   /** All at once, as a synchronous flush may have done it since the files were read. @param {Folder} folder @param {Buffer[]} read the files of `unread` */
   function prepare(folder, [waits, events]) {
     let left = waits;
@@ -628,7 +694,9 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     if (folder.read || !events) return;
     folder.read = true;
     queue.dropOutdated(queue.held().filter((entry) => folderOf(entry) === folder)); // none of them was ever written
-    for (const saved of folder.occurrences.adopt(historyOf(events, left, folder.projectId).records)) change(folder, saved);
+    const { records } = historyOf(events, left, folder.projectId);
+    moveAbove(folder, records); // before the saved occurrences, which keep their positions, join the queue
+    for (const saved of folder.occurrences.adopt(records)) change(folder, saved);
   }
 
   /** @param {EventRecord} record */
@@ -660,6 +728,8 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
       cleaned = withoutTexts(record, scope); // the error is not logged: it may hold the text
     }
     cleaned.time.recordedAt = new Date().toISOString();
+    lastPosition = nextPosition(lastPosition);
+    cleaned.position = lastPosition;
     const folder = folderAt(folderPath, ownFolder ? projectId : null);
     const { changes, occurrence, repeated } = tellsApart(record.correlation.subject, cleaned.correlation.subject)
       ? folder.occurrences.decide(cleaned, projectId, queue.hasRoom)
@@ -776,16 +846,50 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     wakeForCounts(now);
   }
 
+  /** null: the events with no project. @param {string | null} projectId */
+  const readableFolder = (projectId) => (projectId === null ? globalFolder || instanceFolder : projectFolder(projectId));
+
   /** @param {string | null} projectId */
   async function oldestCursor(projectId) {
-    const folder = projectId === null ? globalFolder || instanceFolder : projectFolder(projectId);
+    const folder = readableFolder(projectId);
     return folder ? savedCursor(folder) : null;
+  }
+
+  /**
+   * @param {unknown} context a caller context (event-access.js) @param {{ projects: string[], globalEvents: boolean }} asked
+   * @param {string | null} cursor of an earlier answer; null reads everything @returns {Promise<News>}
+   */
+  async function readAfter(context, { projects, globalEvents }, cursor) {
+    const at = Date.now(); // before the files are read: what is saved meanwhile is newer than the cursor
+    const entries = cursor === null ? new Map() : decodeCursor(cursor);
+    if (!entries) return resyncFor('malformed');
+    /** @type {(string | null)[]} */
+    const asked = [...new Set(projects)].filter((id) => typeof id === 'string');
+    if (globalEvents) asked.push(null);
+    const sources = await Promise.all(asked.map(async (projectId) => {
+      // a denied project is not even read: an error of its files would tell that it exists
+      const folder = mayRead(context, projectId) ? readableFolder(projectId) : null;
+      const [events, waits] = await Promise.all([EVENTS_FILE, WAITS_FILE].map((name) => (folder ? bytesIn(path.join(folder, name)) : Buffer.alloc(0))));
+      // after the events, so that a retention between the two is noticed
+      return { projectId, held: entries.get(projectId) || null, events, waits, oldest: folder && savedCursor(folder) };
+    }));
+    // the access is checked again here, with no wait before the answer
+    const news = sources.map((source) => newsOf(context, source, at));
+    const found = news.flatMap((one) => (one ? [one] : []));
+    if (found.length < news.length) return resyncFor('expired');
+    return {
+      records: inOrder(found.flatMap(({ records }) => records)),
+      skipped: found.reduce((sum, { skipped }) => sum + skipped, 0),
+      cursor: encodeCursor(found.map(({ entry }) => entry)),
+      resync: null,
+    };
   }
 
   return {
     flush,
     flushSync,
     oldestCursor,
+    readAfter,
     readGlobal: () => readFolder(globalFolder, null),
     readInstance: () => readFolder(instanceFolder, null),
     /** @param {string} projectId */

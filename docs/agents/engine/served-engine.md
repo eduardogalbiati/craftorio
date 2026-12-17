@@ -30,5 +30,8 @@ How to ask `npm run serve` whether it answers, how it stops, its identity, and w
     `visibleHistory` (also the count of damaged lines) and `visibleCursor`. Count only the visible records.
   - Check each record at its delivery, as the hub saved it: a revocation (`revokeProject(id)`, `revoke()`) also stops a replay
     or a live delivery under way.
+  - **Continuing (#1005)**: a channel that reads events calls the hub's `readAfter(context, { projects, globalEvents }, cursor)`,
+    which applies the rule by itself, and gives its client the new `cursor` to send back. With `resync` `expired` or
+    `malformed`, the client drops what it has and reads again with no cursor: [events.md](../storage/events.md).
   - A record with a top-level `sealed` other than `false` is for nobody, the owner included.
 - What a stall leaves: [engine-thread.md](engine-thread.md).

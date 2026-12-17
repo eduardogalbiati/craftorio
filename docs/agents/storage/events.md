@@ -1,7 +1,7 @@
 # Recorded events
 
 The recorded events of each project and the global ones in `<workspace>/events/`, cleaned before they are saved (#1002).
-Repeated failures are one occurrence with a count, and only waits expire (#1003).
+Repeated failures are one occurrence with a count, and only waits expire (#1003). A reader continues from a cursor (#1005).
 
 ## The events folder (#1002)
 
@@ -76,6 +76,28 @@ of its own.
   counts it in `skipped`.
 - An id saved more than once (an update, a retried write, the synchronous flush of a fatal exit) is read once, as last
   written.
+
+## Identity, position and cursor (#1005)
+
+- **Identity**: the `id` the recorder made. It is the same in every read, after a restart and after an update.
+- **Position**: `position`, a safe integer the hub sets when it accepts the event: microseconds of the clock, or the last one
+  plus 1 when that is not greater. It orders the records of an answer. An update, and an occurrence continued after a
+  restart, keep the first one. When the clock was set back, the folder's first read moves what waits to be written above
+  what is saved. A line saved before #1005 has none: it is ordered by `time.occurredAt` and never rewritten to add one.
+- **Read**: `readAfter(context, { projects, globalEvents }, cursor)` of the hub resolves to `{ records, skipped, cursor, resync }`:
+  what `context` may see and was saved after the cursor, each id once in its latest state, by position. With a null cursor it
+  is everything. An occurrence that changed comes again with the same `id` and `position`: replace it by id. A last line
+  with no end is left for a later read. The other reads keep the order of the files.
+- **Cursor**: a text to hand back as it is (`packages/engine/domains/events/event-cursor.js`). For each project asked for, and
+  the global events, it has the time of the read and the last visible line read in each file (a digest, and which of the
+  equal lines). It has no position, as a late write or another process may save an older event after a newer one was read, and
+  no byte offset, which would show the size of hidden records. A project not in the cursor is read from its start; one not
+  asked for leaves the new cursor.
+- **Resync**: the answer has no records, a null cursor and `resync`: `expired` when a removed wait is newer than the cursor or
+  a marked line is gone, `malformed` when the text is no cursor of this version. One expired project is enough. The reader
+  drops what it has and reads again with a null cursor.
+- **Access**: the cursor is no permission; each read applies the rule of #1004. A denied project is not read, never causes a
+  resync, and leaves the same entry as a project with no events.
 
 ## Retention (#1003)
 
