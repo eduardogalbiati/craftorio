@@ -28,6 +28,7 @@ Feature: The probe is offered when a project is activated, and its report is a s
     Then a gate card waits for my approval
     When I choose "Approve" on the gate card
     Then the run ends successfully
+    Then from the Oracle result dialog the Probe screen shows the report of a simulated first probe, its tests worked and its install not asked for
     When I open "Projects" in the sidebar
     And I open the project "Sample Repo" from the Projects screen
     And I open the "Probe" project tab

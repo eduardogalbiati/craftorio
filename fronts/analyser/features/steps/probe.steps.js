@@ -122,13 +122,25 @@ Then('the probe asks {string} in the run queue panel', async ({ e2e }, question)
 
 // ---- the report ---------------------------------------------------------------------------------------------------
 
-Then('the Probe screen shows the report of a simulated first probe, its tests worked and its install not asked for', async ({ e2e }) => {
+Then(/^(from the Oracle result dialog )?the Probe screen shows the report of a simulated first probe, its tests worked and its install not asked for$/, async ({ e2e }, fromDialog) => {
   const page = e2e.window;
+  if (fromDialog) {
+    const dialog = page.getByTestId('run-result');
+    await expect(dialog).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(dialog).toHaveAccessibleName('Your probe report is ready');
+    await dialog.getByTestId('run-result-open').click();
+    await expect(dialog).toHaveCount(0);
+  }
   const screen = probeScreen(page);
   await expect(screen).toHaveAttribute('data-state', 'simulated', { timeout: LOAD_TIMEOUT });
   await expect(screen.getByTestId('probe-summary')).toContainText(/\S/);
   await expect(stepRow(page, 'suite')).toHaveAttribute('data-status', 'pass');
   await expect(stepRow(page, 'install')).toHaveAttribute('data-status', 'not_asked');
+  for (const id of ['suite', 'install']) {
+    const row = stepRow(page, id);
+    if (!(await row.isVisible())) await row.locator('xpath=ancestor::details[1]').locator('summary').click();
+    await expect(row).toBeVisible();
+  }
   const outcome = (id) => stepRow(page, id).getByTestId('probe-step-outcome').innerText();
   expect(await outcome('suite'), 'each outcome has its own words').not.toBe(await outcome('install'));
   await expect(screen.getByTestId('probe-comparison')).toContainText(/nothing to compare/i);

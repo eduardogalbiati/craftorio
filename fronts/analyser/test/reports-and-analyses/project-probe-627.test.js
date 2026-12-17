@@ -152,7 +152,7 @@ test('#627 a probe that stopped to ask is shown as waiting for an answer', async
 test('#627 the report leads with one sentence, then each step with its time and what to do, what was broken before and what nobody noticed', async () => {
   const { page } = await screen();
   assert.notEqual(textOf(page, 'probe-summary'), '');
-  assert.deepEqual(L.tids(page, 'probe-step').map((el) => [el.dataset.step, el.dataset.status]), [['copy', 'pass'], ['install', 'pass'], ['suite', 'fail']]);
+  assert.deepEqual(L.tids(page, 'probe-step').map((el) => [el.dataset.step, el.dataset.status]), [['suite', 'fail'], ['copy', 'pass'], ['install', 'pass']]);
   assert.match(L.flat(within(rowOf(page, 'suite'), 'probe-step-todo')), /Fix the cart tests\./);
   assert.match(textOf(page, 'probe-broken-before'), /cart totals rounds down/);
   assert.match(textOf(page, 'probe-unnoticed'), /src\/payments\.js/);
@@ -240,7 +240,9 @@ test('#627 the decisions are only shown: not checked, or the probe cannot see th
 
 test('#627 Run again starts one probe with the pull request choice, and uses the same launch cue', async () => {
   const { page, flight } = await screen();
-  assert.equal(textOf(page, 'probe-run'), 'Run again');
+  assert.equal(textOf(page, 'probe-options'), 'Run again');
+  assert.equal(L.shown(L.tid(page, 'probe-run')), false);
+  await press(page, 'probe-options');
   const box = L.need(page, 'probe-open-pr');
   assert.equal(box.checked, false, 'off by default');
   box.click();
@@ -254,6 +256,7 @@ test('#627 Run again starts one probe with the pull request choice, and uses the
 
 test('#627 a project without a remote repository has no pull request choice', async () => {
   const { page } = await screen({ project: { repo: null } });
+  await press(page, 'probe-options');
   assert.equal(L.shown(L.tid(page, 'probe-open-pr')), false);
   await press(page, 'probe-run');
   assert.deepEqual(page.callsTo('startRun').map(([o]) => o.inputs.open_pr), [false]);
@@ -261,6 +264,7 @@ test('#627 a project without a remote repository has no pull request choice', as
 
 test('#627 a start refused on the screen says why, with no movement', async () => {
   const { page, flight } = await screen({ start: async () => { throw new Error('1 of 1 runs in progress: wait for one to finish'); } });
+  await press(page, 'probe-options');
   await press(page, 'probe-run');
   assert.match(textOf(page, 'probe-run-error'), /1 of 1 runs in progress/);
   assert.deepEqual([flight.count(), L.cue(page).pulsing, L.cue(page).said], [0, false, '']);
@@ -283,8 +287,42 @@ test('#627 the schedule: the probe\'s config_changed trigger turned on, turned o
 test('#627 the screen in Portuguese: its own words, with no key left untranslated', async () => {
   for (const [report, label] of [[null, 'Rodar agora'], [REPORT, 'Lançar de novo']]) {
     const { page, root } = await screen({ report, lang: 'pt-BR' });
-    assert.equal(textOf(page, 'probe-run'), label);
+    assert.equal(textOf(page, report ? 'probe-options' : 'probe-run'), label);
     assert.doesNotMatch(L.flat(root), /\b[a-z]+_[a-z_]+\.[a-z_]+\b/, 'no catalog key on screen');
     assert.match(L.flat(root), /a sonda não vê isto|ainda não|sonda/i);
   }
+});
+
+test('#627 a missed change stays visible above successful execution and optional steps', async () => {
+  const report = { ...REPORT, steps: [step('suite', 'pass'), step('pr', 'not_asked')], broken_before: [],
+    unnoticed: [{ file: 'cart.js', description: 'cart.js:35: ">" became "<=" in cart' }] };
+  const { page, root } = await screen({ report });
+  const alert = root.querySelector('.probe-attention');
+  assert.ok(alert.contains(L.need(page, 'probe-unnoticed')));
+  assert.match(L.flat(alert), /cart\.js:35/);
+  assert.match(L.flat(alert), /“>” to “<=”/);
+  assert.match(textOf(page, 'probe-summary'), /original rule/);
+  assert.equal(root.querySelectorAll('.probe-progress .probe-meter .done').length, 1);
+  assert.equal(alert.querySelector('.probe-meter'), null);
+  assert.match(L.flat(root.querySelector('[data-group="not_requested"]')), /optional step not requested/);
+});
+
+test('#627 the Oracle invites only the matching probe and closing leaves the run in view', async () => {
+  const { page } = await screen();
+  page.run("state.view = 'run'; state.runId = 'old-probe'");
+  const show = (id) => page.run(`window.Actions.call('showRunResult', { projectId: 'p1', workflow: 'probe.yaml', id: '${id}' })`);
+  await show('another-probe');
+  assert.equal(page.document.querySelector('#run-result'), null);
+  await show('old-probe');
+  const dialog = L.need(page, 'run-result');
+  assert.equal(dialog.getAttribute('role'), 'dialog');
+  assert.match(L.flat(dialog), /What did the tests miss/);
+  dialog.querySelector('[data-dialog-cancel]').click();
+  assert.equal(page.document.querySelector('#run-result'), null);
+  assert.equal(page.run('state.view'), 'run');
+  await show('old-probe');
+  L.need(page, 'run-result-open').click();
+  await settle(20);
+  assert.equal(page.run('state.view'), 'project');
+  assert.equal(stateOf(page), 'finished');
 });

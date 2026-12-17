@@ -75,12 +75,16 @@ test('#627 an Undo reaches the record the page holds, its other run defaults kep
   assert.deepEqual(held, Array(2).fill({ test_command: 'npm test', mode: 'local' }));
 });
 
-test('#627 the break on purpose nobody noticed is told in its own step, never as worked', async () => {
+test('#627 the break on purpose nobody noticed is highlighted once, outside the successful steps', async () => {
   const answer = answerOf(11);
   const brk = { file: 'a.js', description: 'a + b became a - b' };
   Object.assign(answer.report, { break: { ...brk, noticed: false }, unnoticed: [brk], steps: [{ ...answer.report.steps[0], id: 'break' }] });
   const { page } = await screen({ probeReport: async () => answer });
-  assert.equal(L.flat(L.need(page, 'probe-step-outcome')), 'Nobody noticed');
+  const finding = L.need(page, 'probe-unnoticed');
+  assert.match(L.flat(finding), /The tests missed a deliberate change/);
+  assert.match(L.flat(finding), /a\.js/);
+  assert.equal(L.tids(page, 'probe-unnoticed').length, 1);
+  assert.equal(page.document.querySelector('[data-group="passed"] [data-step="break"]'), null);
 });
 
 test('#627 an Undo that fails says why, and the adjustment stays with its Undo', async () => {
