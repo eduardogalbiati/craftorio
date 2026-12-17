@@ -1,6 +1,15 @@
 /* The base styles: every other stylesheet builds on them and overrides some of their rules.
    load: early */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("./brand/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
 :root {
+  --brand-font: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+  --brand-selection: #222e49;
+  --brand-selected-text: #b6cbff;
   /* #383: native parts (a date's calendar, a select's list, scrollbars) in the dark theme */
   color-scheme: dark;
   --bg: #0e1014;
@@ -123,11 +132,13 @@ body:not(.sim-mode) .sim-only { display: none !important; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-width: 0;
   padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel);
 }
-.brand { display: inline-flex; align-items: center; font-weight: 700; font-size: 15px; }
-/* the logo mark: packages/ui-kit/logo.png (served to a browser tab with the UI kit), the app icon's centre (a margin, not gap: gap would split "Craft" from "orio") */
-.brand-logo { width: 22px; height: 22px; margin-right: 8px; flex: none; }
-.login-card .brand-logo { width: 28px; height: 28px; }
-.brand span { color: #c07afe; } /* the logo's purple */
+.brand { display: inline-flex; align-items: center; flex: none; }
+.brand-logo { width: clamp(112px, 11vw, 145px); height: auto; }
+.login-card .brand-logo { width: 170px; }
+.topbar, .sidebar, .nav-rail { font-family: var(--brand-font); }
+@media (min-width: 1100px) {
+  .topbar { padding: 16px 24px; }
+}
 .sim-only-badge {
   padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; white-space: nowrap;
   color: var(--orange); border: 1px solid currentColor;
@@ -234,7 +245,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
   color: color-mix(in srgb, var(--muted), var(--text) 16%); cursor: pointer;
 }
 .rail-btn svg { width: 20px; height: 20px; }
-.rail-label { font: 400 11.5px/16px "Segoe UI", sans-serif; }
+.rail-label { font: 500 11px/16px var(--brand-font); }
 #rail-projects { margin-top: 16px; }
 #rail-projects::before {
   content: ""; position: absolute; left: 16%; right: 16%; top: -10px;
@@ -242,11 +253,11 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 }
 .rail-btn:hover { color: var(--text); background: var(--panel-2); }
 .rail-btn[aria-current="true"], .rail-btn[aria-expanded="true"] {
-  color: color-mix(in srgb, var(--accent), var(--text) 22%);
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  color: var(--brand-selected-text);
+  background: var(--brand-selection);
 }
 .rail-btn:focus { outline: none; }
-.rail-btn:focus-visible { box-shadow: inset 3px 0 var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.rail-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; text-decoration: underline; text-underline-offset: 3px; }
 .rail-btn.hidden { display: none; }
 @media (max-height: 640px) {
   .rail-btn { min-height: 48px; padding: 4px 0; gap: 2px; }
@@ -275,15 +286,15 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 }
 .area-list { display: flex; flex-direction: column; }
 .sidebar-menu .nav-item {
-  min-height: 37px; padding: 8px 14px; border-radius: 0; gap: 10px;
+  width: calc(100% - 16px); margin-inline: 8px; min-height: 40px; padding: 8px 10px; border-radius: 8px; gap: 10px;
   font-size: 13px; font-weight: 400; color: color-mix(in srgb, var(--text) 78%, var(--muted));
 }
 .sidebar-menu .nav-item svg { color: color-mix(in srgb, var(--muted), var(--text) 15%); }
 .sidebar-menu .nav-item:hover { color: var(--text); background: var(--panel-2); }
 .sidebar-menu .nav-item.active {
-  color: color-mix(in srgb, var(--accent), var(--text) 22%);
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
-  box-shadow: inset 3px 0 var(--accent); font-weight: 600;
+  color: var(--brand-selected-text);
+  background: var(--brand-selection);
+  font-weight: 700;
 }
 .sidebar-menu .nav-item:is(.active, :hover) svg { color: inherit; }
 .sidebar-menu .nav-item:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
