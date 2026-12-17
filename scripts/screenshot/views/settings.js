@@ -6,6 +6,10 @@
 // machine-unknown (the threads cannot be read: today's defaults), machine-suggestion (auto, on, and
 // the memory guard held or stopped runs on 3 days of the last 7: the suggestion and its Apply),
 // workspace-refused (#106: Change… picked a folder with another project's files, the refusal shown).
+// accounts-v2 (#919, with --tab agents): Agents and accounts, Accounts v2 on, an account in each state, the use of the
+// day and every kind of figure (official, estimate, unknown); accounts-v2-waiting: the same with a run in progress and
+// the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
+// accounts-v2-error: a damaged accounts file.
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
 // update (a newer release out: the banner with its changelog, About's last check "new version"),
 // current (up to date: no banner, About's last check "up to date") or main (a checkout of main: off).
@@ -73,7 +77,57 @@ function demoStableRelease(ws, workspace, state) {
   workspace.writeSettings(ws, { releaseCheck: { lastCheck } });
 }
 
-function seed({ args, ws, workspace, project }) {
+const HOUR = 36e5;
+// The accounts of --mode accounts-v2 (#919), in the order of registration: the account, its limits, what the app
+// learned of it and its calls of today { tokens, usd }
+function demoAccounts(now) {
+  const at = (hours) => new Date(now + hours * HOUR).toISOString();
+  const reading = (usedPercent, hours) => ({ reading: { usedPercent, readAt: at(-0.2), end: at(hours), noLimit: false } });
+  const noLimit = { reading: { usedPercent: null, readAt: at(-0.2), end: null, noLimit: true } };
+  const windows = (fiveHour, weekly) => ({ windows: { 'five-hour': fiveHour, weekly } });
+  const balance = (usd) => ({ balance: { usd, updatedAt: at(-2) } });
+  const signedIn = { state: 'signed-in', at: at(-1) };
+  return [
+    { name: 'Personal', provider: 'claude', learned: windows(reading(38, 2.3), reading(61, 80)), calls: [{ tokens: 420000 }] },
+    { name: 'Codex team', provider: 'codex', paused: true, learned: windows(reading(72, 1.1), noLimit) },
+    { name: 'Work', provider: 'claude', learned: { ...windows(reading(100, 1.6), reading(84, 30)), blockedUntil: at(1.6) } },
+    { name: 'Projects of the whole consulting team, second subscription', provider: 'codex', learned: { ...windows(reading(12, 3), reading(20, 120)), signIn: { state: 'sign-in-again', at: at(-1) } } },
+    { name: 'Codex API', provider: 'codex', type: 'api', limits: { minBalanceUsd: 5 }, learned: balance(47.8), calls: [{ tokens: 90000, usd: 1.35 }] },
+    { name: 'Claude API', provider: 'claude', type: 'api', limits: { minBalanceUsd: 10 }, learned: balance(9.4) },
+    { name: 'Claude company', provider: 'claude', type: 'api', limits: { dailyUsd: 30, monthlyUsd: 500 }, calls: [{ tokens: 2100000, usd: 31.2 }] },
+    { name: 'Grok', provider: 'grok', calls: [{ tokens: 8300 }] },
+    { name: 'Grok reserve', provider: 'grok', learned: { signIn: { state: 'unavailable', at: at(-0.1) } } },
+    { name: 'Claude night', provider: 'claude', learned: windows(reading(4, 4.2), reading(33, 100)), exclusive: true },
+    { name: 'Old import', provider: 'codex', type: null },
+  ].map((a) => ({ type: 'subscription', ...a, id: a.name.toLowerCase().replace(/\W+/g, '-'), learned: { signIn: signedIn, ...a.learned } }));
+}
+
+async function seedAccounts(ws, workspace, mode) {
+  const { writeConfig, writeState } = require('@craftorio/engine/domains/accounts/store');
+  const { recordCall } = require('@craftorio/engine/domains/accounts/ledger');
+  const now = Date.now();
+  const list = mode === 'accounts-v2-empty' ? [] : demoAccounts(now);
+  const exclusive = list.find((a) => a.exclusive);
+  const config = {
+    accounts: list.map(({ id, name, provider, type, paused = false }) => ({ id, name, provider, type, dir: null, paused })),
+    order: list.map((a) => a.id),
+    limits: Object.fromEntries(list.filter((a) => a.limits).map((a) => [a.id, a.limits])),
+    exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until: null } : null,
+    importedAt: new Date(now).toISOString(),
+  };
+  await writeConfig(ws, config, { revision: 0 });
+  await writeState(ws, { accounts: Object.fromEntries(list.map((a) => [a.id, a.learned])) }, { revision: 0 });
+  for (const { id, provider, calls = [] } of list) {
+    for (const [n, { tokens, usd = null }] of calls.entries()) {
+      const call = { id: `demo-${id}-${n}`, time: new Date(now - 1000).toISOString(), accountId: id, model: provider };
+      await recordCall(ws, { ...call, tokens: { input: tokens, output: 0, cache_read: 0, cache_write: 0 }, usd });
+    }
+  }
+  workspace.writeSettings(ws, { accountsV2: true });
+  if (mode === 'accounts-v2-error') fs.writeFileSync(path.join(ws.root, 'accounts', 'config.json'), '{ "accounts": [');
+}
+
+async function seed({ args, ws, workspace, project }) {
   demoDepsCache(ws, project.id);
   demoBuildCache(ws, project.id);
   if (args.stable) demoStableRelease(ws, workspace, args.stable);
@@ -87,6 +141,7 @@ function seed({ args, ws, workspace, project }) {
   // this process is the app's main process: a machine whose threads cannot be read
   if (args.mode === 'machine-unknown') { os.availableParallelism = () => 0; os.cpus = () => []; }
   if (args.mode === 'workspace-refused') pickProjectFolder();
+  if (args.mode?.startsWith('accounts-v2')) await seedAccounts(ws, workspace, args.mode);
 }
 
 // --mode workspace-refused (#106): General › Workspace folder › Change… picks a folder that holds
@@ -116,6 +171,10 @@ module.exports = {
   demoBuildCache,
   demoDepsCache,
   modes: [
+    'accounts-v2',
+    'accounts-v2-empty',
+    'accounts-v2-error',
+    'accounts-v2-waiting',
     'machine-auto',
     'machine-manual',
     'machine-suggestion',

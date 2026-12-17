@@ -1,5 +1,5 @@
 {
- "hash": "5f40e50b1bab",
+ "hash": "8f4d2ca72519",
  "entries": [
   {
    "channel": "accounts:add",
@@ -393,6 +393,46 @@
         "type": "object"
        }
       },
+      "waiting": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "runId": {
+          "type": "string"
+         },
+         "title": {
+          "type": "string"
+         },
+         "agent": {
+          "type": "string"
+         },
+         "provider": {
+          "type": "string"
+         },
+         "reason": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "nextAttempt": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "runId",
+         "title",
+         "agent",
+         "provider",
+         "reason",
+         "nextAttempt"
+        ]
+       }
+      },
       "reason": {
        "type": "string"
       },
@@ -409,10 +449,10 @@
      "required": [
       "ok"
      ],
-     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, and the accounts in the owner's order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }."
+     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner's order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), and waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "bbb4efee087bfbcb"
+   "hash": "356996604ccf8e2c"
   },
   {
    "channel": "accounts:nextRun",

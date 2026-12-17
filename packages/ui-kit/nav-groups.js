@@ -104,7 +104,16 @@
     return area ? area.id : null;
   }
 
-  const api = { AREAS, areaOf };
+  // #919: with Accounts v2 on, Settings' Agents & CLIs is called Agents and accounts
+  const AGENTS = AREAS.find((a) => a.id === 'settings').items.find((i) => i.tab === 'agents');
+
+  /** Names Settings' agents item after the flag; the catalog key of its name. */
+  function followAccountsV2(on) {
+    AGENTS.label = on ? 'settings.tabs.agents_accounts' : 'settings.tabs.agents';
+    return AGENTS.label;
+  }
+
+  const api = { AREAS, areaOf, followAccountsV2 };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.NavGroups = api;
 })(typeof window !== 'undefined' ? window : globalThis);

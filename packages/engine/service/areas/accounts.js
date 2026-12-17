@@ -6,6 +6,11 @@
 //   emits accounts:changed, with no account data: a window lists again.
 // - A refusal is an answer, { ok: false, reason, message }, since the server sends only an error's message. It changes
 //   nothing, and its message never repeats a value it was given. A damaged file is an error and is left as it is.
+// - The list (#919) comes in the owner's priority order. Beside what is known of each account it has:
+//   - `position`, its index in the order of registration, which no pause, use or priority changes;
+//   - `today`, its use of the day in the workspace's time zone. `complete` is false when some of it is not known.
+//   `waiting` has the turns that wait for an account now, of the runs in progress in this process, simulated ones too.
+//   The reason is null in a run started with Accounts v2 off, the next attempt when no return is known.
 // The reasons, in the order they are checked:
 //   accounts-v2-off     the accountsV2 flag is off (the list too)
 //   stale-revision      the configuration changed since the window read it, also while this change was being checked
@@ -67,6 +72,7 @@ const {
   duplicateReason,
   newAccount,
 } = require('../../domains/accounts/import');
+const { readTotals } = require('../../domains/accounts/ledger');
 const {
   limitsProblems,
   readBalance,
@@ -199,12 +205,19 @@ function accountIn(/** @type {Config} */ config, /** @type {string} */ accountId
 const withAccount = (/** @type {Config} */ { accounts }, /** @type {string} */ id, /** @type {Partial<Account>} */ fields) => (
   { accounts: accounts.map((a) => (a.id === id ? { ...a, ...fields } : a)) });
 
+// What an account used today (#919); a damaged ledger line may hide some of it, as in limits.js readCaps
+function usedToday(/** @type {Workspace} */ ws, /** @type {{ accountId: string, now: number }} */ query) {
+  const { usd, tokens, complete, estimated, unreadable } = readTotals(ws, { ...query, period: 'day' });
+  return { usd, tokens, complete: complete && !unreadable, estimated };
+}
+
 // What is known of an account, as the list shows it. One whose type is still to confirm shows its windows
 function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config, /** @type {Account} */ account, /** @type {number} */ now) {
   const { id, name, provider, type, dir = null } = account;
   const query = { accountId: id, now };
   const limits = config.limits[id] ?? {};
-  const base = { id, name, provider, type, dir, ...describeAccount(ws, query), limits };
+  const position = config.accounts.indexOf(account);
+  const base = { id, name, provider, type, dir, position, ...describeAccount(ws, query), limits, today: usedToday(ws, query) };
   if (type === 'api') {
     return { ...base, balance: { ...readBalance(ws, query), minUsd: limits.minBalanceUsd ?? null }, periods: readCaps(ws, query) };
   }
@@ -263,6 +276,14 @@ module.exports = (/** @type {any} */ ctx) => {
     return patch ? save(ws, config, patch) : { ok: true, revision };
   });
 
+  // a slot of a run still starting has no workflow yet
+  const inProgress = () => [...ctx.active.values()].filter((r) => r.status === 'running' && r.wf);
+  const titleOf = (/** @type {any} */ run) => ctx.liveTitle(run).title || run.wf.metadata.name;
+
+  // The turns that wait for an account now (#919)
+  const waitingRuns = () => inProgress().flatMap((r) => (
+    [...r.creditWaits].map(({ agent, provider, reason, nextAttempt }) => ({ runId: r.runId, title: titleOf(r), agent, provider, reason, nextAttempt }))));
+
   const listAccounts = () => answering(async () => {
     const ws = enabledWorkspace(ctx);
     const config = readConfig(ws);
@@ -277,6 +298,7 @@ module.exports = (/** @type {any} */ ctx) => {
       distribution: { strategy, strategyInForce, threshold, reserve, policy, order: accounts.map((a) => a.id) },
       exclusiveUse: exclusiveUse && { ...exclusiveUse, until: exclusiveUse.until ?? null },
       accounts: accounts.map((a) => listedAccount(ws, config, a, now)),
+      waiting: waitingRuns(),
     };
   });
 
@@ -465,16 +487,15 @@ module.exports = (/** @type {any} */ ctx) => {
   // The agents that will wait while all work goes to an account of `provider` (the header)
   /** @returns {Promise<Waiting[]>} */
   async function waitingFor(/** @type {string} */ provider) {
-    // a slot of a run still starting has no workflow yet
-    const inProgress = [...ctx.active.values()].filter((r) => r.status === 'running' && r.wf).flatMap((r) => (
-      r.agentsToWait(provider).map((/** @type {{ agent: string, provider: string }} */ a) => ({ ...a, run: { id: r.runId, title: ctx.liveTitle(r).title || r.wf.metadata.name } }))));
+    const held = inProgress().flatMap((r) => (
+      r.agentsToWait(provider).map((/** @type {{ agent: string, provider: string }} */ a) => ({ ...a, run: { id: r.runId, title: titleOf(r) } }))));
     const queued = ctx.nextQueuedRun();
     const first = queued && await choicesOf(queued);
     // no fallback is taken under exclusive use: the agent's own provider decides
     const needed = first && 'choices' in first ? first.choices[0].provider : null;
     const next = first && 'choices' in first && needed && needed !== provider ? [{ agent: first.agent, provider: needed, run: { title: queued.run.title } }] : [];
     const assistants = provider === ASSISTANTS_PROVIDER ? [] : ASSISTANTS.map((agent) => ({ agent, provider: ASSISTANTS_PROVIDER, run: null }));
-    return [...inProgress, ...next, ...assistants];
+    return [...held, ...next, ...assistants];
   }
 
   const exclusiveUseOptions = (/** @type {{ accountId: string }} */ { accountId }) => answering(async () => {

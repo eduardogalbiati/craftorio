@@ -174,6 +174,19 @@ function demoMemoryHold(appDir, which) {
   };
 }
 
+// settings --mode accounts-v2-waiting (#919): a run in progress and the next queued one wait for an account; the runs
+// are only in the answers, since a simulated run never waits for one
+function demoAccountsWaiting(mode) {
+  if (mode !== 'accounts-v2-waiting') return null;
+  const nextAttempt = new Date(Date.now() + 96 * 60e3).toISOString();
+  const waiting = [{ runId: 'demo-run', title: 'Export the report as CSV', agent: 'developer', provider: 'claude', reason: 'usage-limit', nextAttempt }];
+  const run = { title: 'Fix the login on Windows', issue: 12, projectId: 'demo-app', itemId: 'demo-item', parentRunId: null };
+  return {
+    'accounts:list': (list) => ({ ...list, waiting }),
+    'accounts:nextRun': () => ({ ok: true, next: { run, provider: 'codex', model: 'codex', wait: { reason: 'none-eligible', nextAttempt: null } } }),
+  };
+}
+
 // --keep-awake active | error: what main answers (built by the app tree's apps/desktop/host/keep-awake.js, absent
 // at an older --ref); off and idle are the real state from the setting.
 function demoKeepAwake(appDir, which) {
@@ -188,6 +201,7 @@ function demoKeepAwake(appDir, which) {
 }
 
 module.exports = {
+  demoAccountsWaiting,
   demoKeepAwake,
   demoMemoryHold,
   demoMissingClis,

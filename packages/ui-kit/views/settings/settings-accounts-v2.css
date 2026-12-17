@@ -1,0 +1,49 @@
+/* Settings › Agents and accounts (#919, settings-accounts-v2.js): the tabs over the section's parts and the list of
+   the accounts of every provider. The notices are style.css's .page-alerts, the rows' box its .s-group. Only a state
+   that asks for something or stops work has a strong colour, and every state is also in words. */
+.settings-page.acv2-page { max-width: 1040px; }
+.acv2-tabs { margin-top: 14px; flex-wrap: wrap; gap: 0 28px; }
+.acv2-tabs .tab { padding-inline: 0; }
+/* the longer name of the page is whole in the app's menu at its narrow width */
+.sidebar-menu .nav-item[data-view="settings"][data-tab="agents"] { padding-right: 4px; }
+.acv2-page .settings-clis .s-subtitle:first-child, .acv2-page [data-agents-part] > .s-subtitle:first-child { margin-top: 4px; }
+.acv2-head { display: grid; gap: 4px; margin-bottom: 14px; }
+.acv2-head h3 { margin: 0; font-size: 15px; }
+.acv2-waits { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+
+.acv2-list { margin-top: 0; padding: 0; list-style: none; }
+.acv2-row { display: grid; grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, 2.1fr); gap: 4px 14px; align-items: center; padding: 16px; }
+.acv2-row + .acv2-row { border-top: 1px solid var(--border); }
+.acv2-row:focus-visible { outline: var(--focus-ring); outline-offset: -2px; border-radius: var(--radius); }
+.setup-logo.acv2-logo { width: 34px; height: 34px; margin-top: 0; border: 0; border-radius: 0; background: none; }
+.setup-logo.acv2-logo svg { width: 28px; height: 28px; }
+.acv2-who, .acv2-standing { display: grid; gap: 2px; min-width: 0; }
+.acv2-line { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+.acv2-state { display: flex; align-items: baseline; gap: 7px; overflow-wrap: anywhere; }
+.acv2-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
+.acv2-state { color: var(--yellow); }
+.acv2-state[data-state="connected"], .acv2-state[data-state="exclusive-use"] { color: var(--text); }
+.acv2-state[data-state="connected"]::before { background: var(--green); }
+.acv2-state[data-state="exclusive-use"]::before { background: var(--accent); }
+.acv2-state[data-state="paused"] { color: var(--muted); }
+.acv2-state[data-state="paused"]::before { background: var(--muted); }
+
+.acv2-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; min-width: 0; }
+.acv2-figure { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.acv2-figure-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 12px; }
+.acv2-figure-head b { font-variant-numeric: tabular-nums; }
+.acv2-amount .acv2-figure-head { flex-direction: column; gap: 4px; }
+.acv2-amount .acv2-figure-head b { font-size: 14px; }
+.acv2-no-limit { align-self: center; }
+.acv2-hint { grid-column: 1 / -1; }
+.acv2-bar { display: block; height: 4px; overflow: hidden; border-radius: 99px; background: var(--border); }
+.acv2-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.acv2-bar[data-full] i { background: var(--yellow); }
+.acv2-row[data-state="paused"] .acv2-bar i { background: var(--muted); }
+.acv2-today { grid-column: 1 / -1; }
+
+.acv2-times { display: flex; align-items: center; gap: 8px; margin: 0; }
+.acv2-times svg { flex: none; }
+.acv2-interval { margin-top: 16px; border-top: 1px solid var(--border); }
+.acv2-interval .s-row { padding: 16px 0; }

@@ -85,7 +85,7 @@ const methods = {
     this.accountCooldownMs = Number(cooldownMs) > 0 ? Number(cooldownMs) : DEFAULT_COOLDOWN_MS;
     this.accountOut = new Map(); // `${provider}|${name}` (the account's id with Accounts v2 on) -> epoch ms the account is back
     this.accountsOutFile = outFile || null; // #651
-    this.creditWaits = new Set(); // #821: { since } (epoch ms) of each turn that waits for credits now
+    this.creditWaits = new Set(); // #821, #919: { since (epoch ms), agent, provider, reason, nextAttempt (ISO) } of each turn that waits for credits now; the last two null when not known
     // #908
     this.accountsV2 = recover ? startedAccountsV2(recover.events) : accountsV2 === true;
     this.accountsWorkspace = accountsWorkspace || null;
@@ -431,7 +431,7 @@ const methods = {
       ...(limitedUntil ? { limited_until: limitedUntil } : {}),
     });
     this.setStatus(this.orchestrator, 'waiting');
-    const wait = { since: Date.now() };
+    const wait = { since: Date.now(), agent: agentName, provider, reason, nextAttempt: at };
     this.creditWaits.add(wait);
     try {
       const longest = exclusiveUse ? EXCLUSIVE_CHECK_MS : MAX_SLEEP_MS;

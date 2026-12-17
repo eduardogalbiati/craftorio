@@ -79,7 +79,9 @@ var api;
 // ---- the UI kit and the fronts (no types of their own yet) ----
 /** @typedef {Record<string, any>} PageObject */
 /** @typedef {(...args: any[]) => any} PageFunction */
+/** @type {PageObject} */ var AccountsSettings; // packages/ui-kit/views/settings/settings-accounts.js
 /** @type {PageObject} */ var Actions;
+/** @type {PageObject} */ var ActivityLine;
 /** @type {PageObject} */ var AgentChat;
 /** @type {PageObject} */ var ArtifactsPanel;
 /** @type {PageObject} */ var AgentColors;
@@ -120,8 +122,10 @@ var api;
 /** @type {PageObject} */ var MockupsShell;
 /** @type {PageObject} */ var MockupsToolbar;
 /** @type {PageFunction} */ var openSupervisorChat;
+/** @type {PageObject} */ var NavGroups;
 /** @type {PageObject} */ var OracleChat;
 /** @type {PageObject} */ var OracleChatModel;
+/** @type {PageObject} */ var PageBoot;
 /** @type {PageObject} */ var PasteImage;
 /** @type {PageObject} */ var PoQueue;
 /** @type {PageObject} */ var PrCard;
@@ -185,6 +189,7 @@ var api;
 /** @type {PageObject} */ var RunTimeline;
 /** @type {PageObject} */ var Select;
 /** @type {PageObject} */ var SessionsView;
+/** @type {PageObject} */ var SettingsAccountsV2; // packages/ui-kit/views/settings/settings-accounts-v2.js
 /** @type {PageObject} */ var StatusPill;
 /** @type {PageFunction} */ var supervisorChatBusy;
 /** @type {PageFunction} */ var supervisorScreenContext;

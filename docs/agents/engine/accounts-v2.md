@@ -81,6 +81,12 @@ Which registered account a run's turns and the calls outside a run use with `acc
   - The agents that will wait are those of another provider: in a run in progress, the ones whose provider has no account
     in the run yet (`agentsToWait`, its supervisor included); the first agent of the next new queued run; and the Oracle,
     the Product Owner, the refactor ranking and the Supervisor chat, which always call Claude.
+- **The list (#919)**: `accounts:list` gives each account its `position` (the order of registration, which no pause, use or
+  priority changes) and `today` (its use of the day in the workspace's time zone, `complete: false` when some is not
+  known), and `waiting`: the turns of the runs in progress in this process that wait for an account, with the reason (null
+  in a run started with the flag off) and the next attempt (null when not known), from `creditWaits`
+  (`packages/engine/engine/run/accounts.js`). Settings › Agents and accounts shows them
+  (`packages/ui-kit/views/settings/settings-accounts-v2.js`), with `accounts:nextRun` for the next queued run.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

@@ -1,0 +1,490 @@
+// @ts-check
+// Settings › Agents and accounts (#919): what Settings › Agents & CLIs becomes with Accounts v2 on
+// (settings.accountsV2): tabs over the page's parts (settings-markup.js data-agents-part), the first one with
+// every account of every provider in one list. With the flag off nothing here is drawn and no accounts channel is called.
+// - The tabs: Accounts, open first at each visit, Tools, Fallbacks and Model limits. The parts stay settings.js's and
+//   settings-clis.js's; the block of today's accounts is hidden, and the Save row is shown with the two tabs it saves.
+// - The list (accounts:list) is drawn by `position`, the order of registration, so no pause, use or priority moves a row.
+//   A row: the name and logo, the provider and type, the state and what holds the account back in words, then its use
+//   with the source of each figure. An unknown figure is said in words, never as zero, "no limit" or an empty bar.
+// - The notice: the turns that wait for an account now (`waiting`) and the next queued run when no account can take
+//   it (accounts:next-run), each with its reason and its next attempt in the workspace's time zone.
+// - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
+// - A read that fails keeps the last list, with the error and Try again.
+// window.SettingsAccountsV2:
+//   apply()         settings.js drew the page or the settings changed: follows the flag, paints every text
+//   enabled()       whether the flag is on
+//   openTab(id)     accounts | tools | fallbacks | limits
+//   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
+//   show()          the section was opened: reads the accounts again
+//   visit()         a new visit of Settings starts at the first tab
+// data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
+// -interval, -loading, -empty, -error, -retry.
+(function () {
+  /** @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, end: string | null, noLimit: boolean }} WindowFigure */
+  /** @typedef {{ period: 'day' | 'week' | 'month', usd: number | null, capUsd: number, leftUsd: number | null, source: string }} PeriodFigure */
+  /** @typedef {{ usd: number, tokens: { total: number }, complete: boolean, estimated: boolean }} Today */
+  /**
+   * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
+   *   reasons: string[], limits: { minBalanceUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
+   *   balance?: { usd: number | null, minUsd: number | null, source: string }, periods?: PeriodFigure[] }} Account
+   */
+  /** @typedef {{ accounts: Account[], exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
+
+  const TABS = ['accounts', 'tools', 'fallbacks', 'limits'];
+  const SAVED_TOGETHER = ['fallbacks', 'limits'];
+  const INTERVALS = [30, 60, 120];
+  const DEFAULT_INTERVAL = 60;
+  const REFRESH_MS = 60000;
+  const SOON_MS = 800;
+  // the run events after which a run may wait, or wait no more
+  const EVENTS = ['run.waiting_credits', 'session.status', 'workflow.finished', 'workflow.started'];
+  const WAIT_REASONS = ['account-limit', 'no-accounts', 'none-eligible', 'out-of-credits', 'usage-limit'];
+  const NOTED_REASONS = ['type-to-confirm', 'unknown-balance', 'no-limits', 'sign-in-again'];
+  const EXPIRED = 'session-expired'; // its figures are of before: how to sign in takes their place
+
+  const html = (/** @type {unknown} */ value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const say = (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => html(t(`settings.accounts_v2.${key}`, params));
+
+  let tab = TABS[0];
+  let labelled = ''; // the name the menu was last given, once the flag was on in this window
+  /** @type {{ root: unknown, list: List | null, next: any, error: string | null, asked: number, answered: number }} */
+  const data = { root: null, list: null, next: null, error: null, asked: 0, answered: 0 };
+  let intervalError = '';
+
+  const settings = () => state.settings || {};
+  const enabled = () => settings().accountsV2 === true;
+  const page = () => /** @type {HTMLElement | null} */ (document.querySelector('[data-spage="agents"]'));
+  const byPart = (/** @type {string} */ part) => /** @type {HTMLElement | null} */ (page()?.querySelector(`[data-agents-part="${part}"]`) ?? null);
+  const region = (/** @type {string} */ name) => /** @type {HTMLElement | null} */ (page()?.querySelector(`[data-acv2="${name}"]`) ?? null);
+  const built = () => !!region('tabs');
+  const panelOf = (/** @type {string} */ id) => (id === 'accounts' ? region('panel') : byPart(id));
+  const visible = () => enabled() && built() && state.view === 'settings' && !page()?.classList.contains('hidden');
+
+  // ---------- figures in words ----------
+
+  const percentText = (/** @type {number} */ percent) => I18n.formatPercent(percent / 100, undefined, { maximumFractionDigits: 0 });
+  const source = (/** @type {string} */ name) => say(`source.${['official', 'estimate'].includes(name) ? name : 'unknown'}`);
+
+  // "today", or "Thu, 17", in the workspace's time zone
+  function dayOf(/** @type {string} */ at) {
+    const zone = TimeZone.current();
+    if (TimeZone.dayKey(at, zone) === TimeZone.dayKey(Date.now(), zone)) return null;
+    return `${TimeZone.formatLocale(at, { weekday: 'short' }, zone).replace('.', '')}, ${TimeZone.formatLocale(at, { day: 'numeric' }, zone)}`;
+  }
+
+  function momentOf(/** @type {string} */ at) {
+    const day = dayOf(at);
+    const time = TimeZone.formatTime(at, TimeZone.current());
+    return day ? `${day} · ${time}` : time;
+  }
+
+  function renewal(/** @type {string} */ window, /** @type {string | null} */ end) {
+    if (!end) return '';
+    if (window === 'weekly' && !dayOf(end)) return say('renews_today', { time: momentOf(end) });
+    return say(dayOf(end) ? 'renews' : 'renews_at', { time: momentOf(end) });
+  }
+
+  function bar(/** @type {number} */ percent) {
+    const full = percent < 100 ? '' : ' data-full';
+    const width = Math.max(0, Math.min(100, percent));
+    return `<span class="acv2-bar" aria-hidden="true"${full}><i style="width:${width}%"></i></span>`;
+  }
+
+  /** One figure of a row: its name, its value and the lines under it; '' lines are left out. */
+  const figure = (/** @type {string} */ label, /** @type {string} */ value, /** @type {string[]} */ lines, percent = /** @type {number | null} */ (null), kind = '') => `<div class="acv2-figure${kind}">
+      <span class="acv2-figure-head"><span class="muted">${label}</span> <b>${value}</b></span>
+      ${percent === null ? '' : bar(percent)}
+      ${lines.filter(Boolean).map((line) => `<span class="acv2-line">${line}</span>`).join('')}
+    </div>`;
+
+  // An amount in dollars: the value under its name
+  const amountFigure = (/** @type {string} */ label, /** @type {string} */ value, /** @type {string[]} */ lines, percent = /** @type {number | null} */ (null)) => (
+    figure(label, value, lines, percent, ' acv2-amount'));
+
+  function windowFigure(/** @type {string} */ name, /** @type {WindowFigure} */ w) {
+    const label = say(`window.${name}`);
+    if (w.noLimit) return `<span class="acv2-line acv2-no-limit">${say(`no_limit.${name}`)}</span>`;
+    const renews = renewal(name, w.end);
+    if (w.usedPercent !== null) {
+      return figure(label, say('used', { percent: percentText(w.usedPercent) }), [`${say('left', { left: percentText(w.leftPercent ?? 100 - w.usedPercent) })} · ${source(w.source)}`, renews], w.usedPercent);
+    }
+    if (w.tokens === null) return figure(label, source('unknown'), [renews]);
+    return figure(label, say('tokens_used', { tokens: I18n.formatTokens(w.tokens) }), [say('capacity_unknown'), renews]);
+  }
+
+  // what is left decides which period holds the account first; one whose spending is not known goes last
+  const tightest = (/** @type {PeriodFigure[]} */ periods) => [...periods].sort((a, b) => (a.leftUsd ?? Infinity) - (b.leftUsd ?? Infinity))[0];
+
+  function periodFigure(/** @type {PeriodFigure} */ p) {
+    const label = say(`spent.${p.period}`);
+    const cap = (/** @type {string[]} */ lines) => amountFigure(say(`cap.${p.period}`), I18n.formatCost(p.capUsd), lines);
+    if (p.usd === null || p.leftUsd === null) return amountFigure(label, source('unknown'), []) + cap([]);
+    const percent = p.capUsd > 0 ? (p.usd / p.capUsd) * 100 : 100;
+    return amountFigure(label, I18n.formatCost(p.usd), [], percent) + cap([`${say('left', { left: I18n.formatCost(Math.max(0, p.leftUsd)) })} · ${source(p.source)}`]);
+  }
+
+  function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, minUsd, source: from }) {
+    const minimum = minUsd === null ? '' : amountFigure(say('minimum'), I18n.formatCost(minUsd), []);
+    return amountFigure(say('balance'), usd === null ? source('unknown') : I18n.formatCost(usd), [usd === null ? '' : source(from)]) + minimum;
+  }
+
+  // The use of the day: for an API account in dollars, for a subscription in tokens when its limits do not say it
+  function todayLine(/** @type {Account} */ { provider, type, today, periods = [], windows = {} }) {
+    const isApi = type === 'api';
+    if (isApi && tightest(periods)?.period === 'day') return ''; // the figure already says it
+    const silent = Object.values(windows).some((w) => !w.noLimit && w.usedPercent === null);
+    if (!today || !(isApi || silent || Providers.byId(provider)?.configDirEnv === null)) return '';
+    const amount = isApi ? today.usd : today.tokens.total;
+    if (!amount && (!today.complete || today.tokens.total)) return say('today_unknown');
+    if (!amount) return say('today_none');
+    const words = isApi ? I18n.formatCost(amount) : t('settings.accounts_v2.tokens', { tokens: I18n.formatTokens(amount) });
+    return `${say(today.complete ? 'today' : 'today_at_least', { amount: words })}${isApi && today.estimated ? ` · ${source('estimate')}` : ''}`;
+  }
+
+  // ---------- a row ----------
+
+  function kindOf(/** @type {Account} */ { type, balance, periods = [] }) {
+    if (type === 'subscription') return 'subscription';
+    if (type !== 'api') return 'unconfirmed';
+    if (balance?.minUsd != null) return 'prepaid';
+    return periods.length ? 'postpaid' : 'api';
+  }
+
+  function figuresOf(/** @type {Account} */ account) {
+    const { type, balance, periods = [], windows = {} } = account;
+    // the app signs in to subscriptions only: an expired API account keeps its figures
+    if (account.state === EXPIRED && type !== 'api') return [`<span class="acv2-line acv2-hint">${say('sign_in')}</span>`];
+    if (type !== 'api') return ['five-hour', 'weekly'].filter((name) => windows[name]).map((name) => windowFigure(name, windows[name]));
+    return [
+      balance && (balance.minUsd !== null || balance.usd !== null) ? balanceFigure(balance) : '',
+      periods.length ? periodFigure(tightest(periods)) : '',
+    ];
+  }
+
+  function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {string | undefined} */ exclusiveId) {
+    const { id, name, provider, state: own, available, reasons } = account;
+    const exclusive = exclusiveId === id;
+    // in exclusive use is the state only of an account nothing else holds back
+    const shown = exclusive && available ? 'exclusive-use' : own;
+    const notes = NOTED_REASONS.filter((reason) => reasons.includes(reason) && !(own === EXPIRED && reason === 'sign-in-again')).map((reason) => say(`reason.${reason}`));
+    if (exclusive && shown !== 'exclusive-use') notes.push(say('in_exclusive_use'));
+    const today = todayLine(account);
+    const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
+    const logo = window.SetupRows?.LOGOS[provider] || window.Icons.icon('bot');
+    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}" aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
+      <span class="setup-logo acv2-logo" data-logo="${html(provider)}" aria-hidden="true">${logo}</span>
+      <div class="acv2-who">
+        <b id="${part('name')}" class="text-cut" data-testid="accounts-v2-name" title="${html(name)}">${html(name)}</b>
+        <span id="${part('kind')}" class="acv2-line">${html(Providers.byId(provider)?.label || provider)} · ${say(`kind.${kindOf(account)}`)}</span>
+      </div>
+      <div id="${part('state')}" class="acv2-standing">
+        <span class="acv2-state" data-state="${html(shown)}" data-testid="accounts-v2-state">${say(`state.${shown}`)}</span>
+        ${notes.map((note) => `<span class="acv2-line">${note}</span>`).join('')}
+      </div>
+      <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>
+    </li>`;
+  }
+
+  const sorted = (/** @type {Account[]} */ accounts) => [...accounts].sort((a, b) => a.position - b.position);
+
+  // ---------- the notice ----------
+
+  function waitLine(/** @type {string} */ work, /** @type {string | null} */ reason, /** @type {string | null} */ nextAttempt) {
+    const why = say(`wait.${reason && WAIT_REASONS.includes(reason) ? reason : 'other'}`);
+    return `<li><b>${work}</b>: ${why} ${nextAttempt ? say('next_attempt', { time: momentOf(nextAttempt) }) : say('next_attempt_unknown')}</li>`;
+  }
+
+  function waitingHtml() {
+    const runs = (data.list?.waiting || []).map((w) => (
+      waitLine(`${w.title ? html(w.title) : say('a_run')} (${html(w.agent)}, ${html(Providers.byId(w.provider)?.label || w.provider)})`, w.reason, w.nextAttempt)));
+    const next = data.next?.wait
+      ? [waitLine(say('next_in_queue', { title: data.next.run?.title || t('settings.accounts_v2.a_run') }), data.next.wait.reason, data.next.wait.nextAttempt)]
+      : [];
+    const lines = [...runs, ...next];
+    if (!lines.length) return '';
+    return `<div class="page-alerts"><div class="alert alert-warning" data-testid="accounts-v2-waiting">
+        <span class="alert-icon" aria-hidden="true">${window.Icons.icon('alert')}</span>
+        <div class="alert-body"><b class="alert-title">${say('waiting')}</b><ul class="acv2-waits">${lines.join('')}</ul></div>
+      </div></div>`;
+  }
+
+  // ---------- the panel ----------
+
+  function errorHtml() {
+    if (!data.error) return '';
+    return `<div class="page-alerts"><div class="alert alert-error" role="alert" data-testid="accounts-v2-error">
+        <span class="alert-icon" aria-hidden="true">${window.Icons.icon('alert')}</span>
+        <div class="alert-body"><b class="alert-title">${say(data.list ? 'error_stale' : 'error')}</b><span>${html(data.error)}</span></div>
+        <div class="alert-actions"><button type="button" class="btn sm ghost" data-testid="accounts-v2-retry">${say('retry')}</button></div>
+      </div></div>`;
+  }
+
+  function bodyHtml() {
+    if (!data.list) return data.error ? '' : window.ActivityLine.html({ state: 'running', text: t('settings.accounts_v2.loading'), testid: 'accounts-v2-loading' });
+    const { accounts, exclusiveUse } = data.list;
+    if (!accounts.length) return `<div class="empty-state" data-testid="accounts-v2-empty"><b>${say('empty')}</b><p class="muted">${say('empty_help')}</p></div>`;
+    return `<ul class="acv2-list s-group" data-testid="accounts-v2-list" aria-label="${say('your_accounts')}">${sorted(accounts).map((a, n) => rowHtml(a, n, exclusiveUse?.accountId)).join('')}</ul>
+      <p class="muted small acv2-times">${window.Icons.icon('info')}<span>${say('times', { zone: TimeZone.current() })}</span></p>`;
+  }
+
+  function headHtml() {
+    const accounts = data.list?.accounts || [];
+    const count = accounts.length ? `<span class="muted small" data-testid="accounts-v2-count">${say('available', { available: accounts.filter((a) => a.available).length, total: accounts.length })}</span>` : '';
+    return `<h3>${say('your_accounts')}</h3>${count}`;
+  }
+
+  const intervalNow = () => Number(settings().accountCooldownMinutes) || DEFAULT_INTERVAL;
+  const intervalText = (/** @type {number} */ minutes) => (
+    minutes >= 60 && minutes % 60 === 0 ? t('settings.accounts_v2.hours', { count: minutes / 60 }) : t('settings.accounts_v2.minutes', { count: minutes }));
+
+  function intervalHtml() {
+    const now = intervalNow();
+    const options = [...new Set([...INTERVALS, now])].sort((a, b) => a - b).map((m) => [m, intervalText(m)]);
+    return `<div class="acv2-interval"><div class="s-row">
+        <div class="s-label"><b>${say('interval')}</b><span>${say('interval_help')}</span>${intervalError ? `<p class="small error" role="alert">${html(intervalError)}</p>` : ''}</div>
+        <div class="s-ctrl">${window.Select.markup(`data-testid="accounts-v2-interval" aria-label="${say('interval')}"`, options, now)}</div>
+      </div></div>`;
+  }
+
+  // ---------- drawing ----------
+
+  /** @type {WeakMap<HTMLElement, string>} */
+  const drawn = new WeakMap();
+
+  // What has the focus in a region, to give it back once the region is drawn again
+  function focusedIn(/** @type {HTMLElement} */ el) {
+    const active = /** @type {HTMLElement | null} */ (document.activeElement);
+    if (!active || !el.contains(active)) return null;
+    const { accountId, testid } = active.dataset;
+    return () => {
+      const again = [...el.querySelectorAll('[data-testid]')].find((o) => (
+        /** @type {HTMLElement} */ (o).dataset.testid === testid && /** @type {HTMLElement} */ (o).dataset.accountId === accountId));
+      /** @type {HTMLElement | undefined} */ (again || tabButton(tab))?.focus({ preventScroll: true });
+    };
+  }
+
+  // Unchanged markup is left alone: nothing is announced again and a list that is open stays open
+  function put(/** @type {string} */ name, /** @type {string} */ markup) {
+    const el = region(name);
+    if (!el || drawn.get(el) === markup) return;
+    const refocus = focusedIn(el);
+    el.innerHTML = markup;
+    drawn.set(el, markup);
+    refocus?.();
+  }
+
+  const tabButton = (/** @type {string} */ id) => /** @type {HTMLElement | null} */ (region('tabs')?.querySelector(`[data-acv2-tab="${id}"]`) ?? null);
+
+  function paintTabs() {
+    for (const id of TABS) {
+      const on = id === tab;
+      const button = tabButton(id);
+      button?.classList.toggle('active', on);
+      button?.setAttribute('aria-selected', String(on));
+      button?.setAttribute('tabindex', on ? '0' : '-1');
+      if (button) button.textContent = t(`settings.accounts_v2.tab.${id}`);
+      panelOf(id)?.classList.toggle('hidden', !on);
+    }
+    region('tabs')?.setAttribute('aria-label', t('settings.tabs.agents_accounts'));
+    byPart('save')?.classList.toggle('hidden', !SAVED_TOGETHER.includes(tab));
+  }
+
+  function paint() {
+    if (!enabled() || !built()) return;
+    paintTabs();
+    put('lead', say('lead'));
+    put('head', headHtml());
+    put('waiting', waitingHtml());
+    put('error', errorHtml());
+    put('body', bodyHtml());
+    put('interval', intervalHtml());
+  }
+
+  // The name of the section, in the app's menu, in Settings' own and in the page's title. The catalog's text is markup
+  function paintLabels(/** @type {boolean} */ on) {
+    if (!on && !labelled) return;
+    const text = t(window.NavGroups.followAccountsV2(on));
+    if (labelled !== text) window.ViewRegistry.relabelNav();
+    labelled = text;
+    const item = document.querySelector('.settings-tab[data-stab="agents"]');
+    for (const el of [item?.querySelector('b'), document.querySelector('#settings-clis-title')]) if (el) el.innerHTML = text;
+    item?.setAttribute('aria-label', item.querySelector('b')?.textContent || '');
+  }
+
+  // ---------- the page's parts under the tabs ----------
+
+  function build(/** @type {HTMLElement} */ root) {
+    const top = document.createElement('div');
+    top.dataset.acv2 = 'top';
+    top.innerHTML = `<p class="muted small" data-acv2="lead"></p>
+      <div class="tabs page-tabs acv2-tabs" role="tablist" data-acv2="tabs" data-testid="accounts-v2-tabs">${TABS.map((id) => (
+        `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}</div>
+      <div data-acv2="panel">
+        <div class="acv2-head" data-acv2="head"></div>
+        <div role="status" data-acv2="waiting"></div>
+        <div data-acv2="error"></div>
+        <div data-acv2="body"></div>
+        <div data-acv2="interval"></div>
+      </div>`;
+    root.insertBefore(top, root.firstChild);
+    const head = root.querySelector('.settings-clis-head');
+    if (head) top.insertBefore(head, top.firstChild);
+    root.classList.add('acv2-page');
+    for (const id of TABS) {
+      const panel = panelOf(id);
+      panel?.setAttribute('role', 'tabpanel');
+      panel?.setAttribute('id', `agents-panel-${id}`);
+      panel?.setAttribute('aria-labelledby', `agents-tab-${id}`);
+    }
+    byPart('accounts')?.classList.add('hidden');
+    const tabs = region('tabs');
+    tabs?.addEventListener('click', (e) => {
+      const id = /** @type {HTMLElement} */ (e.target).closest?.('[data-acv2-tab]')?.getAttribute('data-acv2-tab');
+      if (id) openTab(id);
+    });
+    tabs?.addEventListener('keydown', onTabKey);
+    region('error')?.addEventListener('click', (e) => {
+      if (/** @type {HTMLElement} */ (e.target).closest?.('[data-testid="accounts-v2-retry"]')) retry();
+    });
+    region('interval')?.addEventListener('change', (e) => { saveInterval(/** @type {HTMLSelectElement} */ (e.target)); });
+  }
+
+  // The flag was turned off with the page drawn: today's page again
+  function restore(/** @type {HTMLElement} */ root) {
+    const tools = byPart('tools');
+    const head = root.querySelector('.settings-clis-head');
+    if (tools && head) tools.insertBefore(head, tools.firstChild);
+    for (const id of TABS.slice(1)) {
+      const part = byPart(id);
+      for (const name of ['role', 'id', 'aria-labelledby']) part?.removeAttribute(name);
+      part?.classList.remove('hidden');
+    }
+    tools?.setAttribute('aria-labelledby', 'settings-clis-title');
+    for (const part of ['accounts', 'save']) byPart(part)?.classList.remove('hidden');
+    root.classList.remove('acv2-page');
+    region('top')?.remove();
+    const accounts = document.querySelector('#set-accounts');
+    if (accounts) window.AccountsSettings.render(accounts, settings()); // not drawn while the flag was on
+  }
+
+  function apply() {
+    const on = enabled();
+    const root = page();
+    if (on) follow();
+    if (root && on && !built()) build(root);
+    if (root && !on && built()) restore(root);
+    paintLabels(on);
+    paint();
+    if (visible() && !data.asked) refresh();
+  }
+
+  // ---------- the tabs ----------
+
+  function openTab(/** @type {string} */ id) {
+    tab = TABS.includes(id) ? id : TABS[0];
+    if (!enabled() || !built()) return;
+    paintTabs();
+    const body = document.querySelector('.settings-body');
+    if (body) body.scrollTop = 0;
+  }
+
+  function onTabKey(/** @type {KeyboardEvent} */ e) {
+    const at = TABS.indexOf(tab);
+    const to = { ArrowRight: (at + 1) % TABS.length, ArrowLeft: (at + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    openTab(TABS[to]);
+    tabButton(tab)?.focus({ preventScroll: true });
+  }
+
+  function reveal(/** @type {Element} */ el) {
+    const id = el.closest('[role="tabpanel"]')?.getAttribute('id')?.replace('agents-panel-', '');
+    if (id && enabled() && page()?.contains(el)) openTab(id);
+  }
+
+  // ---------- reading and saving ----------
+
+  function take(/** @type {{ value?: any, error?: any }} */ { value, error }) {
+    if (value?.ok) {
+      data.list = value;
+      data.error = null;
+    } else data.error = error ? errMsg(error) : value?.message || t('settings.accounts_v2.no_answer');
+  }
+
+  // An answer older than one already drawn, or of a workspace no longer open, is left out
+  async function refresh() {
+    if (!visible()) return;
+    const root = state.ws?.root;
+    if (root !== data.root) Object.assign(data, { root, list: null, next: null, error: null });
+    const asked = ++data.asked;
+    const read = async (/** @type {PageFunction} */ ask) => {
+      try { return { value: await ask() }; } catch (error) { return { error }; }
+    };
+    const next = read(() => api.nextRunAccount());
+    const list = await read(() => api.listAccounts());
+    const current = () => asked >= data.answered && state.ws?.root === root;
+    if (!current()) return;
+    data.answered = asked;
+    take(list);
+    paint();
+    const answer = await next;
+    if (!current()) return;
+    data.next = 'value' in answer && answer.value?.ok ? answer.value.next : null;
+    paint();
+  }
+
+  function retry() {
+    if (!data.list) data.error = null; // nothing to keep on the page: it says it is loading
+    paint();
+    refresh();
+  }
+
+  async function saveInterval(/** @type {HTMLSelectElement} */ select) {
+    const before = intervalNow();
+    intervalError = '';
+    try {
+      state.settings = await api.setSettings({ accountCooldownMinutes: Number(select.value) });
+    } catch (e) {
+      select.value = String(before);
+      intervalError = errMsg(e);
+    }
+    paint();
+  }
+
+  // ---------- following the engine ----------
+
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let soonTimer = null;
+  function soon() {
+    if (soonTimer || !visible()) return;
+    soonTimer = setTimeout(() => { soonTimer = null; refresh(); }, SOON_MS);
+  }
+
+  // Once, the first time the flag is on: with it off this page listens to nothing but the settings
+  let following = false;
+  function follow() {
+    if (following) return;
+    following = true;
+    api.onAccountsChanged?.(() => refresh());
+    api.onEvent?.((/** @type {any} */ ev) => { if (EVENTS.includes(ev?.type)) soon(); });
+    api.onRunQueueChanged?.(soon);
+    setInterval(refresh, REFRESH_MS); // a figure of the day, a renewal and a next attempt change with the clock
+  }
+
+  function start() {
+    api.onSettingsChanged?.(() => apply());
+    apply();
+  }
+
+  window.SettingsAccountsV2 = {
+    apply,
+    enabled,
+    openTab,
+    reveal,
+    show: () => { paint(); refresh(); },
+    visit: () => { openTab(TABS[0]); apply(); refresh(); },
+  };
+  // Settings' markup is also drawn without the frame, which then starts nothing
+  window.PageBoot?.register('runs', start, { layer: 4, name: 'settings accounts v2' });
+})();

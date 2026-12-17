@@ -259,6 +259,7 @@
       opening = false;
     }
     showSettingsTab(section);
+    if (highlight) window.SettingsAccountsV2?.openTab('tools'); // #919: the CLIs are in a tab
   }
 
   // settings.js's view show: every visit of the Settings screen

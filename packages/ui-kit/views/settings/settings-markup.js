@@ -14,7 +14,7 @@
 // (backlog, live roadmap), budget (every spending cap: real runs, the live roadmap's, the Oracle's),
 // oracle (repairs, wake-ups, session), data (folders, index, caches), advanced (simulation and developer
 // modes, the control channel, findings) and about. A long description shows its first sentence, the rest
-// behind "more" (shorten).
+// behind "more" (shorten). The parts of agents (data-agents-part) are what settings-accounts-v2.js puts under tabs (#919).
 (() => {
   // names, not words: the same in every language
   const INDEX_FILE = 'index.db';
@@ -163,7 +163,7 @@
 
             <div class="settings-page hidden" data-spage="agents">
               <!-- #740: the CLIs on the engine's machine (settings-clis.js), the Setup's rows, a close button, no stepper -->
-              <section class="settings-clis" data-testid="settings-clis" aria-labelledby="settings-clis-title">
+              <section class="settings-clis" data-agents-part="tools" data-testid="settings-clis" aria-labelledby="settings-clis-title">
                 <div class="row settings-clis-head">
                   <h2 id="settings-clis-title" class="settings-title">${t('settings.tabs.agents')}</h2>
                   <span class="spacer"></span>
@@ -180,9 +180,12 @@
                   <button type="button" id="btn-setup-again" class="btn sm ghost" data-testid="setup-again">${t('settings.agents.setup_again')}</button>
                 </div>
               </section>
+              <div data-agents-part="fallbacks">
               <h3 class="s-subtitle">${t('settings.fallbacks.title')}</h3>
               <p class="muted small">${t('settings.fallbacks.intro')}</p>
               <div id="set-fallbacks" class="s-group" data-testid="settings-fallbacks"></div>
+              </div>
+              <div data-agents-part="accounts">
               <h3 class="s-subtitle">${t('settings.accounts.title')}</h3>
               <p class="muted small">${t('settings.accounts.intro')}</p>
               <p class="small acct-terms" data-testid="settings-accounts-terms">${t('settings.accounts.terms')}</p>
@@ -193,10 +196,13 @@
                   <input id="set-account-cooldown" type="number" min="1" step="1" class="s-num" data-testid="settings-account-cooldown" aria-label="${t('settings.accounts.cooldown')}" />
                 </div>
               </div>
+              </div>
+              <div data-agents-part="limits">
               <h3 class="s-subtitle">${t('settings.limits.title')}</h3>
               <p class="muted small">${t('settings.limits.intro')}</p>
               <div id="set-model-limits" class="s-group" data-testid="settings-model-limits"></div>
-              <div class="row">
+              </div>
+              <div class="row" data-agents-part="save">
                 <span id="set-fallbacks-msg" class="small"></span>
                 <span class="spacer"></span>
                 <button id="btn-fallbacks-cancel" class="btn sm ghost" type="button">${t('common.cancel')}</button>
