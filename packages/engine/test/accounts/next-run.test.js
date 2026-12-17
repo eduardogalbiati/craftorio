@@ -21,6 +21,7 @@ const path = require('path');
 const { pickAccount, releaseRun } = require('../../domains/accounts/run-choice');
 const { readConfig, readState, writeConfig, writeState } = require('../../domains/accounts/store');
 const roadmaps = require('../../domains/roadmap/roadmap');
+const { validateSchema } = require('../../domains/workspace/json-schema');
 const { writeSettings } = require('../../domains/workspace/settings');
 const { makeRepo } = require('../repo-workflow-fixtures-485');
 const { makeService, roadmapIssue, slowMockTurns, startRunAtWork, until, watchRuns, watchTurns } = require('../service/helpers');
@@ -292,6 +293,81 @@ for (const [what, options, before, simulated, expected] of /** @type {[string, a
     assert.deepEqual([picked.account.id, picked.reason], expected);
   });
 }
+
+// ---- Why Smart picked it (#925) ---------------------------------------------------------------------------------------
+
+// The contract: beside account and reason, under Smart, comparison { subscriptions: [{ accountId, window, pointsLeft, hoursLeft,
+// perHour }], runs: [{ accountId, runs }] (prepaid accounts took part), missing: [accountId] (Priority decided) }, as
+// domains/accounts/smart.js gives it. Absent in every other answer
+const SMART = { strategy: 'smart' };
+const week = (id, usedPercent, hours) => subscription(id, { state: { windows: windows(usedPercent, hours) } });
+const hasComparison = (next) => Object.hasOwn(next, 'comparison');
+
+test('#925 under Smart the answer compares the subscriptions: the points left and the time until renewal of each', async (t) => {
+  const s = await setup(t, { accounts: [week('pessoal', 38, 3 + 1 / 6), week('trabalho', 70, 0.25)], config: SMART });
+  s.write(oneTurn());
+  await s.queue();
+  const next = await s.next();
+  assert.deepEqual(said(next), on('trabalho'));
+  assert.equal(hasComparison(next), true, 'the answer has the comparison');
+  const { subscriptions, ...others } = next.comparison;
+  assert.deepEqual(others, {}, 'no prepaid account took part and no data was missing');
+  const told = Object.fromEntries(subscriptions.map((x) => [x.accountId, [x.window, x.pointsLeft, Math.round(x.hoursLeft * 60)]]));
+  assert.deepEqual(told, { trabalho: ['weekly', 20, 15], pessoal: ['weekly', 52, 190] });
+});
+
+test('#925 when the prepaid accounts take part the comparison has the runs in progress of each', async (t) => {
+  const s = await setup(t, SHARED);
+  s.write(oneTurn({ model: HAIKU }));
+  await took(s, 'busy', { simulated: false, goesOn: true });
+  await s.queue();
+  const next = await s.next();
+  assert.equal(next.account.id, 'pre');
+  assert.deepEqual(next.comparison?.runs, [{ accountId: 'sub', runs: 1 }, { accountId: 'pre', runs: 0 }]);
+  assert.deepEqual(next.comparison.subscriptions.map((x) => x.accountId), ['sub']);
+});
+
+test('#925 when a subscription lacks data Priority decides, and the comparison names it', async (t) => {
+  const s = await setup(t, { accounts: [week('first', 10, 48), subscription('unread', { state: { windows: {} } })], config: SMART });
+  s.write(oneTurn());
+  await s.queue();
+  const next = await s.next();
+  assert.equal(next.account.id, 'first');
+  assert.deepEqual(next.comparison, { subscriptions: [], missing: ['unread'] });
+});
+
+test('#925 the comparison adds no account folder, run input or agent override to the answer', async (t) => {
+  const s = await setup(t, { config: SMART });
+  await queuePrivate(s);
+  const answer = await s.forecast();
+  assert.equal(hasComparison(answer.next), true, 'the answer has the comparison');
+  assertNothingPrivate(answer, s);
+});
+
+for (const [what, options, text, field] of /** @type {[string, any, string, string][]} */ ([
+  ['under Priority', {}, oneTurn(), 'account'],
+  ['under Alternating', { config: { strategy: 'alternating' } }, oneTurn(), 'account'],
+  ['under Smart with its flag off', { config: SMART, settings: { accountsSmart: false } }, oneTurn(), 'account'],
+  ['in a wait under Smart', { config: SMART, accounts: [subscription('first', { paused: true })] }, oneTurn(), 'wait'],
+  ['with no forecast under Smart', { config: SMART }, workflow('next-916', { agents: [agent('a')], steps: [GATE] }), 'unavailable'],
+])) {
+  test(`#925 guard: there is no comparison ${what}`, async (t) => {
+    const s = await setup(t, options);
+    s.write(text);
+    await s.queue();
+    const next = await s.next();
+    assert.deepEqual([Object.hasOwn(next, field), hasComparison(next)], [true, false]);
+  });
+}
+
+test('#925 the channel declares the comparison, and an answer without it is valid', (t) => {
+  const { service } = makeService(t);
+  const { result } = service.manifest.find((e) => e.channel === 'accounts:nextRun').schema;
+  const errors = (more) => validateSchema({ ok: true, next: { run: { title: 'Issue 1' }, ...more } }, result, 'result').length;
+  const score = { accountId: 'a', window: 'weekly', pointsLeft: 20, hoursLeft: 0.25, perHour: 80 };
+  assert.deepEqual([errors({}), errors({ comparison: { subscriptions: [score] } }), errors({ comparison: { subscriptions: [], missing: ['a'] } })], [0, 0, 0]);
+  assert.equal(errors({ comparison: 'words' }) > 0, true, 'a comparison of another shape is refused');
+});
 
 // ---- Without a queue -----------------------------------------------------------------------------------------------
 

@@ -87,6 +87,9 @@ const SITUATIONS = {
     calls: CALLS,
   }),
   'signed in, at 94 percent of its 5 hours': (now) => ({ learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 94, 2), weekly: readingOf(now, 30, 72) } } }),
+  // the two accounts of the Smart example (#925, domains/accounts/smart.js); the 5 hours are far from any limit
+  'signed in, at 70 percent of its week, renewing in 15 minutes': (now) => ({ learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 10, 2), weekly: readingOf(now, 70, 0.25) } } }),
+  'signed in, at 38 percent of its week, renewing in 3 h 10 min': (now) => ({ learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 10, 2), weekly: readingOf(now, 38, 3 + 1 / 6) } } }),
   'signed in, on its own folder': (now, dir) => ({ account: { dir }, learned: { signIn: 'signed-in' } }),
   'signed out': () => ({ learned: { signIn: 'sign-in-again' } }),
   paused: () => ({ account: { paused: true }, learned: { signIn: 'signed-in' } }),
@@ -112,7 +115,8 @@ function seedOf(rows, now, folderOf) {
   return seed;
 }
 
-Given('the app is open with Accounts v2 on and these accounts, the last one first in priority:', async ({ e2e }, table) => {
+// The two other strategies have flags of their own (#925), off unless the phrase names them
+Given(/^the app is open with Accounts v2(, Alternating and Smart)? on and these accounts, the last one first in priority:$/, async ({ e2e }, strategies, table) => {
   await e2e.open();
   const workspace = engine('domains/workspace/workspace');
   const { writeConfig, writeState } = engine('domains/accounts/store');
@@ -129,7 +133,7 @@ Given('the app is open with Accounts v2 on and these accounts, the last one firs
   await writeConfig(ws, { accounts, limits, order, importedAt: new Date(now).toISOString() }, { revision: 0 });
   await writeState(ws, { accounts: state }, { revision: 0 });
   for (const call of calls) await recordCall(ws, call);
-  workspace.writeSettings(ws, { accountsV2: true });
+  workspace.writeSettings(ws, { accountsV2: true, ...(strategies && { accountsAlternating: true, accountsSmart: true }) });
   await e2e.window.reload();
   await e2e.window.waitForLoadState('domcontentloaded');
 });

@@ -11,7 +11,9 @@
 //   Dollars known in part (#923, `complete: false`) say "at least" when spent and "at most" when left. A known balance is
 //   always an estimate: the provider does not tell it, and the owner gave it some time ago.
 // - The notice: the turns that wait for an account now (`waiting`) and the next queued run when no account can take
-//   it (accounts:next-run), each with its reason and its next attempt in the workspace's time zone.
+//   it (accounts:nextRun), each with its reason and its next attempt in the workspace's time zone.
+// - The same answer is Distribution's forecast (#925), read with each list; one that failed is kept apart from an empty queue.
+//   The list is also read again when a strategy's flag changes, as the strategy in force follows it.
 // - Add account, Sign in (a subscription whose session expired) and Confirm type (an account with no type) open
 //   settings-accounts-add.js (#920): its dialog, its sign-in terminal and the two notices about it above the list.
 // - Pause or Resume on each row, its ⋯ menu (Rename, Remove) and the notice of an action refused are
@@ -33,8 +35,8 @@
 //   visit()         a new visit of Settings starts at the first tab
 //   atLeast(), atMost(), bar(), momentOf(), percentText(), source(), spentPercent()   how a row writes its figures, for
 //                   its details (#922, #923)
-//   errorHtml(), figuresOf(), logoHtml(), put(), retry(), standingOf()   the read error, a row's parts and the drawing of a
-//                   region, for Distribution (#924)
+//   errorHtml(), figuresOf(), logoHtml(), put(), retry(), standingOf(), waitWords()   the read error, a row's parts, why a run
+//                   waits and the drawing of a region, for Distribution (#924, #925)
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
 // -interval, -loading, -empty, -error, -retry; #921's and the balance dialog's (#923) are in settings-accounts-actions.js,
 // the details' (#922, #923) in settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
@@ -72,8 +74,8 @@
 
   let tab = TABS[0];
   let labelled = ''; // the name the menu was last given, once the flag was on in this window
-  /** @type {{ root: unknown, list: List | null, next: any, error: string | null, asked: number, answered: number }} */
-  const data = { root: null, list: null, next: null, error: null, asked: 0, answered: 0 };
+  /** @type {{ root: unknown, list: List | null, next: any, nextFailed: boolean, error: string | null, asked: number, answered: number, strategies: string }} */
+  const data = { root: null, list: null, next: null, nextFailed: false, error: null, asked: 0, answered: 0, strategies: '' };
   let intervalError = '';
 
   const settings = () => state.settings || {};
@@ -275,10 +277,14 @@
 
   // ---------- the notice ----------
 
-  function waitLine(/** @type {string} */ work, /** @type {string | null} */ reason, /** @type {string | null} */ nextAttempt) {
-    const why = say(`wait.${reason && WAIT_REASONS.includes(reason) ? reason : 'other'}`);
-    return `<li><b>${work}</b>: ${why} ${nextAttempt ? say('next_attempt', { time: momentOf(nextAttempt) }) : say('next_attempt_unknown')}</li>`;
-  }
+  /** Why a run waits for an account, and its next attempt */
+  const waitWords = (/** @type {string | null} */ reason, /** @type {string | null} */ nextAttempt) => [
+    say(`wait.${reason && WAIT_REASONS.includes(reason) ? reason : 'other'}`),
+    nextAttempt ? say('next_attempt', { time: momentOf(nextAttempt) }) : say('next_attempt_unknown'),
+  ];
+
+  const waitLine = (/** @type {string} */ work, /** @type {string | null} */ reason, /** @type {string | null} */ nextAttempt) => (
+    `<li><b>${work}</b>: ${waitWords(reason, nextAttempt).join(' ')}</li>`);
 
   function waitingHtml() {
     const runs = (data.list?.waiting || []).map((w) => (
@@ -392,7 +398,7 @@
     window.SettingsAccountsUsage.paint(data.list);
     put('body', bodyHtml());
     put('interval', intervalHtml());
-    window.SettingsAccountsDistribution.paint(data.list);
+    window.SettingsAccountsDistribution.paint(data.list, { next: data.next, failed: data.nextFailed });
     window.SettingsAccountsAdd.paint();
     window.SettingsAccountsActions.paint();
   }
@@ -498,7 +504,7 @@
     if (root && !on && built()) restore(root);
     paintLabels(on);
     paint();
-    if (visible() && !data.asked) refresh();
+    if (visible() && (!data.asked || data.strategies !== strategiesNow())) refresh();
   }
 
   // ---------- the tabs ----------
@@ -527,6 +533,9 @@
 
   // ---------- reading and saving ----------
 
+  // The strategies the flags offer: the strategy in force of a list read under others may be old
+  const strategiesNow = () => window.SettingsAccountsDistribution.offered().join();
+
   function take(/** @type {{ value?: any, error?: any }} */ { value, error }) {
     if (value?.ok) {
       data.list = value;
@@ -542,8 +551,9 @@
   async function readList({ evenHidden = false } = {}) {
     if (!evenHidden && !visible()) return null;
     const root = state.ws?.root;
-    if (root !== data.root) Object.assign(data, { root, list: null, next: null, error: null });
+    if (root !== data.root) Object.assign(data, { root, list: null, next: null, nextFailed: false, error: null });
     const asked = ++data.asked;
+    data.strategies = strategiesNow();
     const read = async (/** @type {PageFunction} */ ask) => {
       try { return { value: await ask() }; } catch (error) { return { error }; }
     };
@@ -557,7 +567,9 @@
     return async () => {
       const answer = await next;
       if (!current()) return;
-      data.next = 'value' in answer && answer.value?.ok ? answer.value.next : null;
+      const value = 'value' in answer ? answer.value : null;
+      data.nextFailed = !value?.ok;
+      data.next = value?.ok ? value.next : null;
       paint();
     };
   }
@@ -631,6 +643,7 @@
     spentPercent,
     standingOf,
     visit: () => { openTab(TABS[0]); apply(); refresh(); },
+    waitWords,
   };
   // Settings' markup is also drawn without the frame, which then starts nothing
   window.PageBoot?.register('runs', start, { layer: 4, name: 'settings accounts v2' });

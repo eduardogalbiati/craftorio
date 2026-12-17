@@ -5,9 +5,9 @@ Feature: Distribution, the order and the limits new work follows
 
   # Simulated runs only: no CLI starts and no provider is called. The accounts are written into the
   # scratch workspace, and each run is read from its own record.
-  @issue-924
+  @issue-924 @issue-925
   Scenario: The owner changes the priority by dragging and with Move up and Move down, and the next simulated run follows it
-    Given the app is open with Accounts v2 on and these accounts, the last one first in priority:
+    Given the app is open with Accounts v2, Alternating and Smart on and these accounts, the last one first in priority:
       | account  | provider | type         | situation  |
       | Work     | claude   | subscription | signed in  |
       | Night    | claude   | subscription | paused     |
@@ -46,6 +46,10 @@ Feature: Distribution, the order and the limits new work follows
       | Client   | Session expired |
     When I start a simulated run on the accounts
     Then the simulated run uses the account "Personal"
+    # the account after the last one used, though Personal is still the first
+    When I choose the strategy "Alternating"
+    And I start a simulated run on the accounts
+    Then the simulated run uses the account "Work"
     # the Accounts tab keeps the order of registration
     When I open the "Accounts" tab of Agents and accounts
     Then the accounts list reads, top to bottom:
@@ -124,3 +128,24 @@ Feature: Distribution, the order and the limits new work follows
     When I turn the reserve "on"
     Then the reserve is "on"
     And the switching threshold is 60%
+
+  # Pessoal is first in priority, so Trabalho in the card is Smart's choice. The accounts have the owner's own names.
+  @issue-925
+  Scenario: With a run in the queue, Smart shows the account it expects and why, and the run starts on another one when that is paused
+    Given the app is open with Accounts v2, Alternating and Smart on and these accounts, the last one first in priority:
+      | account  | provider | type         | situation                                                    |
+      | Trabalho | claude   | subscription | signed in, at 70 percent of its week, renewing in 15 minutes |
+      | Pessoal  | claude   | subscription | signed in, at 38 percent of its week, renewing in 3 h 10 min |
+    And the demo roadmap holds only one stage, planning the local issues "Export the report" and "Show the service health"
+    When I open "Settings" in the sidebar
+    And I open the "Agents and accounts" settings tab
+    And I open the "Distribution" tab of Agents and accounts
+    Then Distribution shows no next run
+    When I choose the strategy "Smart"
+    And a simulated run takes the only run slot, and the roadmap waits for it
+    Then Distribution shows the next run "Export the report" on the account "Trabalho"
+    And the reason of the next run compares 20 points left of "Trabalho" with 52 of "Pessoal"
+    When the service pauses the account "Trabalho"
+    Then Distribution shows the next run "Export the report" on the account "Pessoal"
+    When the run in progress is stopped, and the queued run "Export the report" starts
+    Then the simulated run uses the account "Pessoal"

@@ -187,6 +187,30 @@ function demoAccountsWaiting(mode) {
   };
 }
 
+// settings --mode accounts-v2-next-<state> (#925): the forecast of the next queued run, for the accounts of the same mode
+// (views/settings.js nextRunAccounts). The run is only in the answer: nothing is queued, so nothing starts.
+function demoNextRun(mode) {
+  const state = /^accounts-v2-next-(.+)$/.exec(mode || '')?.[1];
+  if (!state) return null;
+  if (state === 'failed') return { 'accounts:nextRun': () => ({ ok: false, reason: 'demo', message: 'The forecast failed (demo).' }) };
+  const title = state === 'missing' ? 'Keep the session of the whole consulting team open when the login on Windows expires during a long run, and say why when it cannot' : 'Fix the login on Windows';
+  const run = { title, issue: 12, projectId: 'demo-app', itemId: 'demo-item', parentRunId: null };
+  const personal = { id: 'personal', name: 'Personal' };
+  const work = { id: 'work', name: 'Work' };
+  const subscriptions = [
+    { accountId: 'personal', window: 'weekly', pointsLeft: 52, hoursLeft: 3 + 1 / 6, perHour: 16.4 },
+    { accountId: 'work', window: 'weekly', pointsLeft: 20, hoursLeft: 0.25, perHour: 80 },
+  ];
+  const told = {
+    alternating: { account: work, reason: 'next-in-turn' },
+    missing: { account: personal, reason: 'below-threshold', comparison: { subscriptions: [], missing: ['claude-night'] } },
+    priority: { account: personal, reason: 'below-threshold' },
+    smart: { account: work, reason: 'below-threshold', comparison: { subscriptions } },
+    wait: { wait: { reason: 'none-eligible', nextAttempt: new Date(Date.now() + 96 * 60e3).toISOString() } },
+  }[state];
+  return { 'accounts:nextRun': () => ({ ok: true, next: { run, provider: 'claude', model: 'claude-sonnet-5-5', ...told } }) };
+}
+
 // settings --mode accounts-v2-add (#920): the service offers API too, which it does not today, so the form's prepaid and
 // postpaid fields can be shown. A provider with one account only keeps its reason.
 function demoAccountsAdd(mode) {
@@ -217,5 +241,6 @@ module.exports = {
   demoKeepAwake,
   demoMemoryHold,
   demoMissingClis,
+  demoNextRun,
   simulateChannels,
 };

@@ -1,4 +1,4 @@
-// Steps of features/settings/agents/distribution.feature (#924): Settings › Agents and accounts › Distribution, the
+// Steps of features/settings/agents/distribution.feature (#924, #925): Settings › Agents and accounts › Distribution, the
 // order and the limits new work follows. The accounts, the tabs and the Accounts list are accounts-v2.steps.js's.
 // Locators are roles and data-testid only (skills/ui-conventions).
 //
@@ -14,6 +14,12 @@
 //   accounts-v2-dist-policy     the radios "Subscriptions only", "API as reserve" and "Subscriptions and API", each in its label
 //   accounts-v2-dist-refusal    why a save was refused
 //   accounts-v2-limits-form     the limits dialog, with accounts-v2-limits-daily and accounts-v2-limits-save
+// and (NEW: added by #925):
+//   accounts-v2-dist-strategy   the radios "Priority", "Alternating" and "Smart", each in its label; the accessible name of the
+//                               last two has "Beta"
+//   accounts-v2-dist-next       the next run, only with a queue. Inside it accounts-v2-dist-next-run (the run's title),
+//                               accounts-v2-dist-next-model, accounts-v2-dist-next-account (the expected account) and
+//                               accounts-v2-dist-next-reason
 //
 // Every run is simulated (mock: true, and the app refuses any other). The account it uses and its wait are read from its
 // events.jsonl: the session that names an account, and run.waiting_credits. Runs are left as they are: the app ends them.
@@ -32,6 +38,13 @@ const accountId = (name) => name.toLowerCase().replace(/\W+/g, '-');
 const rowOf = (page, name) => visibleTestId(page, 'accounts-v2-dist-row').and(page.locator(`[data-account-id="${accountId(name)}"]`));
 const MOVES = { 'Move up': 'accounts-v2-dist-up', 'Move down': 'accounts-v2-dist-down' };
 const POLICIES = { 'Subscriptions only': 'subscriptions-only', 'API as reserve': 'api-reserve', 'Subscriptions and API': 'subscriptions-and-api' };
+const STRATEGIES = { Priority: 'priority', Alternating: 'alternating', Smart: 'smart' };
+const BETA = ['Alternating', 'Smart'];
+// what the owner chooses with radios: the field of config.json, the group on the page and the value of each name
+const CHOICES = {
+  'API policy': { field: 'policy', group: 'accounts-v2-dist-policy', values: POLICIES },
+  strategy: { field: 'strategy', group: 'accounts-v2-dist-strategy', values: STRATEGIES },
+};
 
 function moveButton(page, name, move) {
   if (!MOVES[move]) throw new Error(`no move "${move}" (known: ${Object.keys(MOVES).join(', ')})`);
@@ -97,13 +110,17 @@ Then('the reserve is {string}', async ({ e2e }, value) => {
   await expect.poll(() => { const { revision, reserve = false } = savedConfig(e2e); return revision && reserve; }, { timeout: LOAD_TIMEOUT }).toBe(on);
 });
 
-When('I choose the API policy {string}', async ({ e2e }, name) => {
+// A strategy's name may go on with its badge and its line: it is found by its first word
+When(/^I choose the (API policy|strategy) "([^"]+)"$/, async ({ e2e }, what, name) => {
   const page = e2e.window;
-  const radio = page.getByRole('radio', { name, exact: true });
+  const { field, group, values } = CHOICES[what];
+  if (!values[name]) throw new Error(`no ${what} "${name}" (known: ${Object.keys(values).join(', ')})`);
+  const radio = page.getByRole('radio', what === 'strategy' ? { name: new RegExp(`^${name}\\b`) } : { name, exact: true });
   // `has` is looked for inside each label, so the radio's locator cannot start from the group around the labels
-  await visibleTestId(page, 'accounts-v2-dist-policy').locator('label').filter({ has: radio }).click({ timeout: LOAD_TIMEOUT });
+  await visibleTestId(page, group).locator('label').filter({ has: radio }).click({ timeout: LOAD_TIMEOUT });
   await expect(radio).toBeChecked();
-  await expect.poll(() => savedConfig(e2e).policy, { timeout: LOAD_TIMEOUT }).toBe(POLICIES[name]);
+  if (BETA.includes(name)) await expect(radio).toHaveAccessibleName(/\bBeta\b/);
+  await expect.poll(() => savedConfig(e2e)[field], { timeout: LOAD_TIMEOUT }).toBe(values[name]);
 });
 
 // ---- the limits of an API account ------------------------------------------------------------------------------
@@ -150,7 +167,7 @@ Then('Distribution says that another window changed the accounts', async ({ e2e 
 const PRICES = Object.fromEntries(['claude-fable-5-2', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'].map((model) => [model, { input: 1, output: 5 }]));
 
 // Started as the Start panel starts one (window.api.startRun), with Settings still open
-When('I start a simulated run on the accounts', async ({ e2e }) => {
+async function startSimulatedRun(e2e) {
   const { project } = e2e;
   const res = await e2e.window.evaluate(async ({ file, inputs, prices, projectId }) => {
     try {
@@ -162,7 +179,9 @@ When('I start a simulated run on the accounts', async ({ e2e }) => {
   expect(res.thrown, 'window.api.startRun rejected').toBeFalsy();
   expect(res.runId, `the run started (${JSON.stringify(res.answer)})`).toBeTruthy();
   e2e.startedRunId = res.runId;
-});
+}
+
+When('I start a simulated run on the accounts', async ({ e2e }) => startSimulatedRun(e2e));
 
 // What the accounts did with the run first: the account of its first session on one, or "waits"
 function accountOfRun(e2e) {
@@ -183,4 +202,67 @@ Then('the simulated run uses the account {string}', async ({ e2e }, name) => {
 
 Then('the simulated run waits for an account', async ({ e2e }) => {
   await expect.poll(() => accountOfRun(e2e), { timeout: RUN_TIMEOUT }).toBe('waits');
+});
+
+// ---- the next run (#925) ---------------------------------------------------------------------------------------
+
+// The speed of the simulated turns that start from now on: the engine runs in the app's main process and reads it at
+// the start of each turn. Returns the one it had
+const setTurnDelay = (e2e, scale) => e2e.app.evaluate((_electron, value) => {
+  const before = process.env.CRAFTORIO_MOCK_DELAY_SCALE;
+  process.env.CRAFTORIO_MOCK_DELAY_SCALE = value;
+  return before;
+}, String(scale));
+
+// One run at a time, simulations included (Concurrent runs off). The run in progress stays in its first turn until the
+// step below stops it, so the started roadmap's items stay in the queue
+When('a simulated run takes the only run slot, and the roadmap waits for it', async ({ e2e }) => {
+  const page = e2e.window;
+  await page.evaluate(() => window.api.setSettings({ concurrentRuns: { enabled: false, countSimulations: true } }));
+  e2e.turnDelay = await setTurnDelay(e2e, 1e6);
+  await startSimulatedRun(e2e);
+  e2e.slotHolder = e2e.startedRunId;
+  await expect.poll(() => accountOfRun(e2e), { timeout: RUN_TIMEOUT }).toBeTruthy();
+  const queued = await page.evaluate(async (projectId) => {
+    try {
+      await window.api.startRoadmap(projectId, true, null, 'continue');
+      return (await window.api.runQueue(projectId)).queued.length;
+    } catch (e) { return { thrown: String(e?.message || e) }; }
+  }, e2e.project.id);
+  expect(queued, 'the items of the roadmap in the queue').toBeGreaterThan(0);
+});
+
+When('the run in progress is stopped, and the queued run {string} starts', async ({ e2e }, title) => {
+  await setTurnDelay(e2e, e2e.turnDelay);
+  await e2e.window.evaluate((runId) => window.api.stopRun(runId), e2e.slotHolder);
+  const startedRun = () => {
+    try {
+      const { stages } = JSON.parse(fs.readFileSync(path.join(e2e.scratch, 'workspace', 'backlog', `${e2e.project.id}.roadmap.json`), 'utf8'));
+      return stages.flatMap((s) => s.items).find((x) => x.title === title)?.runId ?? null;
+    } catch { return null; } // being replaced
+  };
+  await expect.poll(startedRun, { timeout: RUN_TIMEOUT }).toBeTruthy();
+  e2e.startedRunId = startedRun();
+});
+
+Then(/^Distribution shows (?:no next run|the next run "([^"]+)" on the account "([^"]+)")$/, async ({ e2e }, title, account) => {
+  const page = e2e.window;
+  const card = visibleTestId(page, 'accounts-v2-dist-next');
+  // the page has drawn the distribution, so a missing card is not one still to come
+  await expect(visibleTestId(page, 'accounts-v2-dist-strategy')).toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (!title) {
+    await expect(card).toHaveCount(0);
+    return;
+  }
+  await expect(card.getByTestId('accounts-v2-dist-next-account')).toContainText(account, { timeout: LOAD_TIMEOUT });
+  await expect(card.getByTestId('accounts-v2-dist-next-run')).toContainText(title);
+  await expect(card.getByTestId('accounts-v2-dist-next-model')).toHaveText(/opus|sonnet|haiku|fable/i);
+});
+
+// The times of both are in the unit tests: here the clock runs on while the scenario does
+Then('the reason of the next run compares {int} points left of {string} with {int} of {string}', async ({ e2e }, points, name, otherPoints, other) => {
+  const reason = visibleTestId(e2e.window, 'accounts-v2-dist-next-reason');
+  for (const said of [name, new RegExp(`\\b${points}\\b`), other, new RegExp(`\\b${otherPoints}\\b`)]) {
+    await expect(reason).toContainText(said, { timeout: LOAD_TIMEOUT });
+  }
 });

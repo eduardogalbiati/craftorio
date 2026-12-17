@@ -1,6 +1,6 @@
 // @ts-check
 // Settings › Agents and accounts › Distribution (#924): the order and the limits new work follows. The strategy leads, then
-// the switching threshold and the reserve, the API policy and Limits per account. settings-accounts-v2.js owns the tab, reads
+// the next run (#925), the switching threshold and the reserve, the API policy and Limits per account. settings-accounts-v2.js owns the tab, reads
 // the list and draws this panel's regions with the page's own `put`.
 // - Every choice is saved at once; only the dollars of an API account have a dialog with Save and Cancel. The choice itself is
 //   the engine's (domains/accounts/choice.js): this file only saves what it follows.
@@ -10,15 +10,24 @@
 // - accounts:setLimits replaces an account's limits as a whole: each save starts from the current ones.
 // - The order: a row is dragged (upper half of another row: before it, lower half: after it) or moved with its arrows, which
 //   are aria-disabled at the ends, never `disabled`, to keep the focus. Only Priority has an order: with another strategy in
-//   force it is locked, and with another one saved but off the first new order also saves Priority.
+//   force it is locked, which a note above the rows says, and with another one saved but off the first new order also saves Priority.
+// - The strategies (#925): Priority always, Alternating and Smart (Beta) only with their own flag on. A saved one whose flag
+//   is off is not offered; the engine then puts Priority in force, the one checked.
+// - The next run (#925): the forecast of accounts:nextRun, which the page reads with each list. With nothing queued there is no card; a
+//   forecast that could not be made is said, never taken for an empty queue. It promises nothing: the start chooses again.
+//   Every code is said in the app's words, an unknown one in general ones. Under Smart the reason compares the quota left
+//   and the time until renewal of each subscription (`comparison`, whose account ids get their names from the list).
+//   The row of the expected account is marked (data-next), and says Next run in place of Connected.
 // - The rows are not drawn again during a drag or with the list of a row's select open: what was read is drawn at the end.
 // - The limits dialog is outside the regions. What was typed stays through a refusal, a list read again and a change of
 //   language; a field not touched follows the list.
 // window.SettingsAccountsDistribution:
 //   panelHtml(), bind(panel)   the tab's content, with its live region already there, and its listeners
-//   paint(list)                the page was drawn: follows the list and the interface language
+//   offered()                  the strategies the flags offer
+//   paint(list, forecast)      the page was drawn: follows the list, the forecast { next, failed } and the interface language
 //   close()                    drops the drag, the dialog and the changes not sent yet
-// data-testid: accounts-v2-dist-strategy, -threshold, -reserve, -policy (its radios have their own), -policy-help, -list, -row
+// data-testid: accounts-v2-dist-strategy (its radios: -strategy-priority, -strategy-alternating, -strategy-smart), -next (the card)
+// with -next-run, -next-model, -next-account (only with an expected one) and -next-reason, -threshold, -reserve, -policy (its radios have their own), -policy-help, -list, -row
 // with -name, -state, -up, -down, -account-threshold and -limits (all of a row with data-account-id but the name and the state),
 // -announce, -refusal, -loading, -empty, -empty-accounts, -error, -retry; accounts-v2-limits with -form, -billing,
 // -min-balance, -daily, -weekly, -monthly, -refusal, -save, -cancel and -close.
@@ -30,6 +39,13 @@
   /** @typedef {{ distribution?: Partial<Distribution>, accountId?: string, limits?: Limits }} Request */
   /** @typedef {(list: List) => Request | null} Change what to save on this list, null when there is nothing to change */
   /** @typedef {{ reason?: string, message?: string }} Refused */
+  /** @typedef {{ accountId: string, window: string, pointsLeft: number, hoursLeft: number, perHour: number }} Score */
+  /** @typedef {{ subscriptions: Score[], runs?: { accountId: string, runs: number }[], missing?: string[] }} Comparison */
+  /**
+   * @typedef {{ run: { title: string }, provider?: string, model?: string, account?: { id: string, name: string }, reason?: string, comparison?: Comparison,
+   *   wait?: { reason: string, nextAttempt: string | null }, unavailable?: { reason: string } }} Next the next run of the queue
+   */
+  /** @typedef {{ next: Next | null, failed: boolean }} Forecast */
   /** @typedef {{ saved: boolean, refused: Refused | null }} Outcome neither saved nor refused when there was nothing to change */
   /** @typedef {{ change: Change, request: Request | null, root: unknown, done: (outcome: Outcome) => void }} Item */
   /**
@@ -38,6 +54,15 @@
    */
 
   const PRIORITY = 'priority';
+  // value, test id, icon and the flag that offers it (none: always)
+  /** @type {[string, string, string, string | null][]} */
+  const STRATEGIES = [
+    [PRIORITY, 'accounts-v2-dist-strategy-priority', 'list', null],
+    ['alternating', 'accounts-v2-dist-strategy-alternating', 'refresh', 'accountsAlternating'],
+    ['smart', 'accounts-v2-dist-strategy-smart', 'gauge', 'accountsSmart'],
+  ];
+  const PICK_REASONS = ['below-threshold', 'exclusive-use', 'next-in-turn', 'reserve', 'unknown-quota', 'within-limits'];
+  const NO_FORECAST = ['cannot-start', 'no-account-provider', 'no-agent', 'parent-accounts-v2-off', 'resumed-run', 'workflow-not-loaded'];
   const STEPS = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95];
   // each policy's test id, written whole, as in settings-accounts-add.js
   const POLICIES = [
@@ -68,11 +93,15 @@
     'not-an-api-account': 'dist.refused.not-an-api-account',
     'order-not-priority': 'dist.refused.order-not-priority',
     'stale-revision': 'dist.refused.stale-revision',
+    'strategy-off': 'dist.refused.strategy-off',
     'unknown-account': 'refused.unknown-account',
   };
 
   const text = (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => t(`settings.accounts_v2.${key}`, params);
   const say = (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => esc(text(key, params));
+  // A text whose own markup (bold figures) is kept: only its params are escaped
+  const rich = (/** @type {string} */ key, /** @type {Record<string, any>} */ params) => (
+    text(key, Object.fromEntries(Object.entries(params).map(([name, value]) => [name, esc(value)]))));
   const icon = (/** @type {string} */ name) => window.Icons.icon(name);
   const page = () => window.SettingsAccountsV2;
   const form = () => window.SettingsAccountsAdd;
@@ -254,16 +283,18 @@
   const percentText = (/** @type {number} */ percent) => page().percentText(percent);
   const stepOptions = () => STEPS.map((step) => /** @type {[string | number, string]} */ ([step, percentText(step)]));
 
+  const isOffered = (/** @type {[string, string, string, string | null]} */ [, , , flag]) => !flag || state.settings?.[flag] === true;
+  const offered = () => STRATEGIES.filter(isOffered).map(([value]) => value);
+
   const strategyHtml = (/** @type {List} */ list) => `<div class="acv2-head"><div class="acv2-head-title"><h3 id="acv2-dist-title">${say('dist.title')}</h3><span class="muted small">${say('dist.title_help')}</span></div></div>
-    <div class="acv2-strategies" role="radiogroup" aria-labelledby="acv2-dist-title" data-testid="accounts-v2-dist-strategy">
+    <div class="acv2-strategies" role="radiogroup" aria-labelledby="acv2-dist-title" data-testid="accounts-v2-dist-strategy">${STRATEGIES.filter(isOffered).map(([value, testid, look, flag]) => `
       <label class="acv2-strategy">
-        <input type="radio" name="acv2-dist-strategy" value="${PRIORITY}" data-testid="accounts-v2-dist-strategy-priority" aria-describedby="acv2-dist-priority-help"${isLocked(list) ? '' : ' checked'}>
-        <span class="acv2-strategy-name">${icon('list')}<b>${say('dist.priority')}</b></span>
+        <input type="radio" name="acv2-dist-strategy" value="${value}" data-testid="${testid}" aria-describedby="acv2-dist-${value}-help"${list.distribution.strategyInForce === value ? ' checked' : ''}>
+        <span class="acv2-strategy-name">${icon(look)}<b>${say(`dist.${value}`)}</b>${flag ? ` <span class="badge acv2-beta">${say('dist.beta')}</span>` : ''}</span>
         <span class="acv2-strategy-check" aria-hidden="true">${icon('circle-check')}</span>
-        <span id="acv2-dist-priority-help" class="muted small">${say('dist.priority_help')}</span>
-      </label>
-    </div>
-    ${isLocked(list) ? `<p class="acv2-note acv2-dist-locked">${icon('info')}<span>${say('dist.locked')}</span></p>` : ''}`;
+        <span id="acv2-dist-${value}-help" class="muted small">${say(`dist.${value}_help`)}</span>
+      </label>`).join('')}
+    </div>`;
 
   const thresholdHtml = (/** @type {Distribution} */ { threshold, reserve }) => `<div class="s-group">
       <div class="s-row">
@@ -283,10 +314,90 @@
       <p id="acv2-dist-policy-help" class="muted small" data-testid="accounts-v2-dist-policy-help">${say(`dist.policy_help.${policy}`)}</p>
     </div>`;
 
-  const settingsHtml = (/** @type {List} */ list) => strategyHtml(list) + thresholdHtml(list.distribution) + policyHtml(list.distribution);
+  const settingsHtml = (/** @type {List} */ list) => thresholdHtml(list.distribution) + policyHtml(list.distribution);
 
   const emptyHtml = () => `<div class="empty-state" data-testid="accounts-v2-dist-empty"><b>${say('empty')}</b><p class="muted">${say('dist.empty_help')}</p>
       <button type="button" class="btn" data-testid="accounts-v2-dist-empty-accounts">${say('dist.empty_action')}</button></div>`;
+
+  // ---------- the next run (#925) ----------
+
+  const nameOf = (/** @type {List} */ list, /** @type {string} */ id) => accountOf(list, id)?.name ?? text('dist.next.removed');
+  const joined = (/** @type {string[]} */ parts) => new Intl.ListFormat(I18n.getLanguage(), { type: 'conjunction' }).format(parts);
+
+  /** "15 min", "3 h 10 min" or "2 days 4 h", in the interface language's own units */
+  function durationText(/** @type {number} */ hours) {
+    const minutes = Math.max(1, Math.round(hours * 60));
+    const parts = /** @type {[string, number][]} */ ([['day', Math.floor(minutes / 1440)], ['hour', Math.floor((minutes % 1440) / 60)], ['minute', minutes % 60]]);
+    const first = parts.findIndex(([, n]) => n);
+    return parts.slice(first, first + 2).filter(([, n]) => n).map(([unit, n]) => I18n.formatNumber(n, undefined, { style: 'unit', unit, unitDisplay: 'short' })).join(' ');
+  }
+
+  // The subscription Smart took: the expected account, or the one that shared the work with the prepaid accounts
+  const bestOf = (/** @type {Comparison} */ { subscriptions, runs = [] }, /** @type {string} */ id) => (
+    subscriptions.find((s) => s.accountId === id) ?? subscriptions.find((s) => runs.some((r) => r.accountId === s.accountId)));
+
+  /** @returns {string[]} the sentences that say why this account is expected, as markup */
+  function pickWords(/** @type {List} */ list, /** @type {string} */ id, /** @type {string} */ reason, /** @type {Comparison} */ comparison) {
+    const { subscriptions, runs = [], missing = [] } = comparison;
+    const own = say(`dist.next.reason.${PICK_REASONS.includes(reason) ? reason : 'other'}`);
+    if (missing.length) return [rich('dist.next.missing', { names: joined(missing.map((m) => nameOf(list, m))) }), own];
+    const best = bestOf(comparison, id);
+    const others = subscriptions.filter((s) => s !== best).sort((a, b) => b.perHour - a.perHour);
+    const words = [];
+    if (reason === 'reserve' || (!others.length && !runs.length)) words.push(own);
+    if (best) {
+      const isSooner = others.every((s) => s.hoursLeft > best.hoursLeft);
+      if (others.length) words.push(rich(`dist.next.${isSooner ? 'sooner' : 'most_per_hour'}`, { name: nameOf(list, best.accountId) }));
+      for (const { accountId, window, pointsLeft, hoursLeft } of [best, ...others]) {
+        const count = Math.round(pointsLeft);
+        words.push(rich(`dist.next.score.${window === 'five-hour' ? 'five-hour' : 'weekly'}`, { name: nameOf(list, accountId), count, time: durationText(hoursLeft) }));
+      }
+    }
+    if (runs.length) {
+      const counts = joined(runs.map((r) => `${nameOf(list, r.accountId)} (${I18n.formatNumber(r.runs)})`));
+      words.push(rich(`dist.next.${best ? 'runs' : 'runs_prepaid'}`, { counts }));
+    }
+    return words;
+  }
+
+  // of: the line above the headline; aside: the time at the end of the headline
+  const cardHtml = (/** @type {{ look: string, of?: string, head: string, aside?: string, why: string, isPick?: boolean }} */ { look, of = '', head, aside = '', why, isPick = false }) => (
+    `<div class="acv2-next" role="group" aria-label="${say('dist.next.title')}" data-testid="accounts-v2-dist-next"${isPick ? ' data-pick' : ''}>
+      ${look}
+      <div class="acv2-who"><span class="acv2-next-of"><span>${say('dist.next.title')}</span>${of}</span>${head}</div>
+      ${aside}
+      <p data-testid="accounts-v2-dist-next-reason">${why}</p>
+      ${isPick ? `<p class="muted small">${say('dist.next.forecast')}</p>` : ''}
+    </div>`);
+
+  function nextHtml(/** @type {List} */ list, /** @type {Forecast} */ { next, failed }) {
+    const signOf = (/** @type {string} */ name) => `<span class="setup-logo acv2-logo acv2-next-sign" aria-hidden="true">${icon(name)}</span>`;
+    const headOf = (/** @type {string} */ key) => `<b class="acv2-next-head">${say(key)}</b>`;
+    if (failed) return cardHtml({ look: signOf('alert'), head: headOf('dist.next.failed'), why: say('dist.next.failed_help') });
+    if (!next) return '';
+    const { run, provider, model, account, reason = '', comparison = { subscriptions: [] }, wait, unavailable } = next;
+    const title = run.title || text('a_run');
+    const of = `<span class="text-cut" data-testid="accounts-v2-dist-next-run" title="${esc(title)}">${esc(title)}</span>${
+      model ? `<span data-testid="accounts-v2-dist-next-model" title="${esc(model)}">${esc(window.Robots.plaqueFor(model))}</span>` : ''}`;
+    if (account) {
+      const { hoursLeft } = comparison.subscriptions.find((s) => s.accountId === account.id) ?? {};
+      return cardHtml({
+        look: page().logoHtml(provider),
+        of,
+        head: `<b class="acv2-next-head text-cut" data-testid="accounts-v2-dist-next-account" title="${esc(account.name)}">${esc(account.name)}</b>`,
+        aside: hoursLeft === undefined ? '' : `<span class="acv2-next-renews">${icon('clock')}${say('dist.next.renews', { time: durationText(hoursLeft) })}</span>`,
+        why: pickWords(list, account.id, reason, comparison).join(' '),
+        isPick: true,
+      });
+    }
+    if (wait) {
+      const [why, when] = page().waitWords(wait.reason, wait.nextAttempt);
+      // the notice of the Accounts tab writes the same words after "title: "
+      return cardHtml({ look: page().logoHtml(provider), of, head: headOf('dist.next.waits'), why: `${why.charAt(0).toUpperCase()}${why.slice(1)} ${when}` });
+    }
+    const code = unavailable?.reason ?? '';
+    return cardHtml({ look: signOf('info'), of, head: headOf('dist.next.none'), why: say(`dist.next.unavailable.${NO_FORECAST.includes(code) ? code : 'other'}`) });
+  }
 
   // ---------- the rows ----------
 
@@ -313,22 +424,24 @@
     return window.Select.markup(`data-testid="accounts-v2-dist-account-threshold" data-account-id="${esc(id)}" aria-label="${say('dist.own_threshold', { name })}"`, options, limits.threshold ?? '');
   }
 
-  function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {List} */ list) {
+  function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {List} */ list, /** @type {string | undefined} */ expectedId) {
     const { id, name, provider, limits } = account;
     const locked = isLocked(list);
     const { threshold } = list.distribution;
     const { shown, notes } = page().standingOf(account);
     const nameId = `acv2-dist-${n}-name`;
+    const isNext = id === expectedId;
+    const stateText = say(isNext && shown === 'connected' ? 'dist.next.title' : `state.${shown}`); // any other state matters more
     const arrow = (/** @type {'up' | 'down'} */ way, /** @type {string} */ testid, /** @type {boolean} */ off) => {
       const label = say(`dist.${way}`, { name });
       return `<button type="button" class="icon-btn" data-testid="${testid}" data-account-id="${esc(id)}" aria-label="${label}" title="${label}"${off ? ' aria-disabled="true"' : ''}>${icon(`chevron-${way}`)}</button>`;
     };
-    return `<li class="acv2-dist-row" data-testid="accounts-v2-dist-row" data-account-id="${esc(id)}" data-state="${esc(shown)}"${locked ? '' : ' draggable="true"'}>
+    return `<li class="acv2-dist-row" data-testid="accounts-v2-dist-row" data-account-id="${esc(id)}" data-state="${esc(shown)}"${isNext ? ' data-next' : ''}${locked ? '' : ' draggable="true"'}>
       <div class="acv2-dist-moves">${arrow('up', 'accounts-v2-dist-up', locked || n === 0)}${arrow('down', 'accounts-v2-dist-down', locked || n === list.accounts.length - 1)}</div>
       ${page().logoHtml(provider)}
       <div class="acv2-who">
         <b id="${nameId}" class="text-cut" data-testid="accounts-v2-dist-name" title="${esc(name)}">${esc(name)}</b>
-        <span class="acv2-state" data-state="${esc(shown)}" data-testid="accounts-v2-dist-state">${say(`state.${shown}`)}</span>
+        <span class="acv2-state" data-state="${esc(shown)}" data-testid="accounts-v2-dist-state">${stateText}</span>
         ${notes.map((/** @type {string} */ note) => `<span class="acv2-line">${note}</span>`).join('')}
       </div>
       <div class="acv2-use">${page().figuresOf(account, limits.threshold ?? threshold).join('')}</div>
@@ -336,8 +449,9 @@
     </li>`;
   }
 
-  const rowsHtml = (/** @type {List} */ list) => `<div class="acv2-head acv2-dist-section"><div class="acv2-head-title"><h3 id="acv2-dist-accounts">${say('dist.accounts')}</h3><span class="muted small">${say('dist.accounts_help', { zone: TimeZone.current() })}</span></div></div>
-    <ol class="acv2-list s-group" data-testid="accounts-v2-dist-list" aria-labelledby="acv2-dist-accounts">${list.accounts.map((a, n) => rowHtml(a, n, list)).join('')}</ol>`;
+  const rowsHtml = (/** @type {List} */ list, /** @type {string | undefined} */ expectedId) => `<div class="acv2-head acv2-dist-section"><div class="acv2-head-title"><h3 id="acv2-dist-accounts">${say('dist.accounts')}</h3><span class="muted small">${say('dist.accounts_help', { zone: TimeZone.current() })}</span></div></div>
+    ${isLocked(list) ? `<p class="acv2-note acv2-dist-locked">${icon('info')}<span>${say('dist.locked')}</span></p>` : ''}
+    <ol class="acv2-list s-group" data-testid="accounts-v2-dist-list" aria-labelledby="acv2-dist-accounts">${list.accounts.map((a, n) => rowHtml(a, n, list, expectedId)).join('')}</ol>`;
 
   // ---------- drawing ----------
 
@@ -353,21 +467,25 @@
   // In use: a row that is dragged, or a select whose list is open, must stay the same element (select.js)
   const isHeld = () => !!dragged || !!region('dist-rows')?.querySelector('select[aria-expanded="true"]');
 
-  function paint(/** @type {List | null} */ list) {
+  function paint(/** @type {List | null} */ list, /** @type {Forecast} */ forecast) {
     const error = page().errorHtml({ testid: 'accounts-v2-dist-error', retryId: 'accounts-v2-dist-retry' });
     const view = list?.distribution ? viewOf(list) : null; // a list without it has nothing to draw here
     const empty = !view?.accounts.length;
     page().put('dist-refusal', refusalHtml());
     page().put('dist-error', error);
+    page().put('dist-strategy', empty ? '' : strategyHtml(view));
+    page().put('dist-next', empty ? '' : nextHtml(view, forecast));
     if (view) page().put('dist-settings', empty ? emptyHtml() : settingsHtml(view));
     else page().put('dist-settings', error ? '' : window.ActivityLine.html({ state: 'running', text: text('loading'), testid: 'accounts-v2-dist-loading' }));
     isBehind = isHeld();
-    if (!isBehind) page().put('dist-rows', empty ? '' : rowsHtml(view));
+    if (!isBehind) page().put('dist-rows', empty ? '' : rowsHtml(view, forecast.failed ? undefined : forecast.next?.account?.id));
     paintDialog(list);
   }
 
   const panelHtml = () => `<div data-acv2="dist-refusal"></div>
     <div data-acv2="dist-error"></div>
+    <div data-acv2="dist-strategy"></div>
+    <div data-acv2="dist-next"></div>
     <div data-acv2="dist-settings"></div>
     <div data-acv2="dist-rows"></div>
     <div class="sr-only" role="status" data-acv2="dist-announce" data-testid="accounts-v2-dist-announce"></div>`;
@@ -589,6 +707,7 @@
   window.SettingsAccountsDistribution = {
     bind,
     close,
+    offered,
     paint,
     panelHtml,
   };

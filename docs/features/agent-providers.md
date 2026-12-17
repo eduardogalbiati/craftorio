@@ -70,6 +70,15 @@ up to 100% once all of them reached that share. **API use** is **Subscriptions o
 monthly caps, at least one (postpaid). A new cap never clears what was already spent. If another window changed the
 accounts meanwhile, the change is refused and the current values are shown.
 
+**Try another strategy and see where the next run goes** (#925). Two more strategies, in Beta, are offered when their flags
+are on in `settings.json`: **Alternating** (`accountsAlternating`) gives each run to the account after the last one used,
+and **Smart** (`accountsSmart`) uses first the quota that would be lost soonest. The order of the accounts changes only
+under Priority. With a run in the queue, a card under the strategies shows that run, its model, the account it should use
+and why: under Smart, the quota left and the time until renewal of each subscription. When an account lacks that data,
+Priority decides and the card names the account. The card also says when the run would wait, and when no forecast can be
+made. The row of the expected account is marked **Next run** in **Limits per account**. It is a forecast: the start checks
+again and may use another account.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

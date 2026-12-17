@@ -129,8 +129,15 @@ Which registered account a run's turns and the calls outside a run use with `acc
   a refusal drops the changes behind it and the page goes back to the saved values. Nothing is sent again by itself. The
   first new order under a saved strategy whose flag is off also sends `strategy: 'priority'`, else the service answers
   `order-not-priority`. The rows are not drawn again during a drag or while the list of a row's select is open.
+- **The strategies and the next run's card (#925)**: the same tab offers Alternating and Smart (Beta) only with their own flag
+  on (`accountsAlternating`, `accountsSmart`); a saved one whose flag is off is not offered and the radio checked is
+  `strategyInForce`. A flag that changes reads the list again. The card shows the answer of `accounts:nextRun`, read with each
+  list and with no timer of its own: the run, the model, the expected account and the reason, the wait, or why there is no
+  forecast. `next: null` is no card; an error or a refusal is a card that says so (`data.nextFailed` in
+  `packages/ui-kit/views/settings/settings-accounts-v2.js`). Every code has a text in the catalogs (`settings.accounts_v2.dist.next.*`) and
+  an unknown one a general text: a new code needs one there and in the lists of `settings-accounts-distribution.js`.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
-  run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
+  run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason, with the pick's `comparison` under Smart (#925). A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on
   (`packages/engine/engine/run/first-agent.js`), settled by the constructor's own `settleAgents`; `skip:`, `agent_when` and
   transitions are not evaluated. The choice is `forecastAccount` (`packages/engine/domains/accounts/run-choice.js`): `chooseAccount` on the same

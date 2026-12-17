@@ -59,7 +59,8 @@
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
 //   Settings gives the account: provider and folder, or provider and name once Settings no longer has that name. A simulated run uses no profile folder: it blocks nothing.
 // - nextRunAccount (#916) tells the account the next new run of the queue should use, and changes nothing: the queue gives
-//   the run (areas/runs.js nextQueuedRun), engine/run/first-agent.js its agent, forecastAccount the choice. A wait that
+//   the run (areas/runs.js nextQueuedRun), engine/run/first-agent.js its agent, forecastAccount the choice. Under Smart the
+//   answer also has the pick's `comparison` (#925, domains/accounts/smart.js), which says why; no other answer has it. A wait that
 //   comes from exclusive use (#917) is the answer, with no fallback tried; the answer does not name it. A run it
 //   cannot tell has `unavailable` with a fixed message, since an error's own text can quote an input or an override:
 //     parent-accounts-v2-off  a child run whose parent started with Accounts v2 off
@@ -387,7 +388,10 @@ module.exports = (/** @type {any} */ ctx) => {
     for (const { provider, model } of found.choices) {
       if (!provider) return untold('no-account-provider');
       const pick = forecastAccount(ws, { provider, model, simulated });
-      if (!pick.wait) return { ok: true, next: { run, provider, model, account: { id: pick.account.id, name: pick.account.name }, reason: pick.reason } };
+      if (!pick.wait) {
+        const { account: { id, name }, reason, comparison } = pick;
+        return { ok: true, next: { run, provider, model, account: { id, name }, reason, ...(comparison && { comparison }) } };
+      }
       const { reason, nextAttempt, exclusiveUse } = pick.wait;
       waiting = { provider, model, wait: { reason, nextAttempt } };
       if (exclusiveUse) break;

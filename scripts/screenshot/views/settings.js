@@ -18,6 +18,10 @@
 // accounts-v2-distribution (#924): accounts-v2 with no account in exclusive use, which would refuse every change of the
 // Distribution tab: --click "#agents-tab-distribution"; the limits of a prepaid account: --click
 // "[data-testid=accounts-v2-dist-limits][data-account-id=codex-api]", of a postpaid one: data-account-id=claude-product.
+// accounts-v2-next-<state> (#925): the next run's card of that tab, with the two accounts of the Smart example (Personal 38% of
+// the week, Work 70% and renewing in 15 minutes) and both strategies' flags on: priority, alternating and smart (the strategy in
+// force), missing (Smart, and Claude night has no reading), wait (every Claude account at its limit) and failed (no forecast);
+// the forecasts are only in the answers (channels.js demoNextRun).
 // #984, with the command's own options: the sidebar collapsed (the compact select) is
 // --click "[data-testid=area-menu-toggle]"; the search is --fill "#set-search=language" (a name no setting has: no match).
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
@@ -142,20 +146,41 @@ function demoAccounts(now) {
   ].map((a) => ({ type: 'subscription', ...a, id: a.name.toLowerCase().replace(/\W+/g, '-'), learned: { signIn: signedIn, ...a.learned } }));
 }
 
+// The accounts of --mode accounts-v2-next-<state> (#925), in priority order: demoAccounts' with the use the forecast speaks of
+function nextRunAccounts(now, state) {
+  const at = (hours) => new Date(now + hours * HOUR).toISOString();
+  const reading = (usedPercent, hours) => ({ reading: { usedPercent, readAt: at(-0.2), end: at(hours), noLimit: false } });
+  const fiveHour = (usedPercent, hours) => (state === 'wait' ? reading(100, 1.6) : reading(usedPercent, hours));
+  const windows = {
+    personal: { 'five-hour': fiveHour(38, 2.3), weekly: reading(38, 3 + 1 / 6) },
+    work: { 'five-hour': fiveHour(60, 3.6), weekly: reading(70, 0.25) },
+    'claude-night': {},
+  };
+  const shown = ['personal', 'work', 'codex-api', 'claude-product', ...(state === 'missing' ? ['claude-night'] : [])];
+  return demoAccounts(now).filter((a) => shown.includes(a.id))
+    .map((a) => (windows[a.id] ? { ...a, exclusive: false, learned: { signIn: a.learned.signIn, windows: windows[a.id] } } : a));
+}
+
+// the strategy each of them has in force
+const NEXT_STRATEGY = { alternating: 'alternating', missing: 'smart', smart: 'smart' };
+
 async function seedAccounts(ws, workspace, mode) {
   const { writeConfig, writeState } = require('@craftorio/engine/domains/accounts/store');
   const { recordCall } = require('@craftorio/engine/domains/accounts/ledger');
   const now = Date.now();
-  const list = mode === 'accounts-v2-empty' ? [] : demoAccounts(now);
+  const next = /^accounts-v2-next-(.+)$/.exec(mode)?.[1];
+  const all = next ? nextRunAccounts(now, next) : demoAccounts(now);
+  const list = mode === 'accounts-v2-empty' ? [] : all;
   const exclusive = mode === 'accounts-v2-distribution' ? null : list.find((a) => a.exclusive);
   const config = {
     accounts: list.map(({ id, name, provider, type, paused = false }) => ({ id, name, provider, type, dir: null, paused })),
     order: list.map((a) => a.id),
+    ...(next && { strategy: NEXT_STRATEGY[next] ?? 'priority' }),
     limits: Object.fromEntries(list.filter((a) => a.limits).map((a) => [a.id, a.limits])),
     exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until: null } : null,
     importedAt: new Date(now - 72 * HOUR).toISOString(), // before every call, and after the week of Personal began (#922)
   };
-  workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES });
+  workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES, ...(next && { accountsAlternating: true, accountsSmart: true }) });
   await writeConfig(ws, config, { revision: 0 });
   await writeState(ws, { accounts: Object.fromEntries(list.map((a) => [a.id, a.learned])) }, { revision: 0 });
   for (const { id, provider, calls = [] } of list) {
@@ -220,6 +245,12 @@ module.exports = {
     'accounts-v2-distribution',
     'accounts-v2-empty',
     'accounts-v2-error',
+    'accounts-v2-next-alternating',
+    'accounts-v2-next-failed',
+    'accounts-v2-next-missing',
+    'accounts-v2-next-priority',
+    'accounts-v2-next-smart',
+    'accounts-v2-next-wait',
     'accounts-v2-waiting',
     'machine-auto',
     'machine-manual',

@@ -1,5 +1,5 @@
 {
- "hash": "62e2ea000aa6",
+ "hash": "f1fc4bd29379",
  "entries": [
   {
    "channel": "accounts:add",
@@ -618,6 +618,68 @@
         "reason": {
          "type": "string"
         },
+        "comparison": {
+         "type": "object",
+         "properties": {
+          "subscriptions": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "accountId": {
+              "type": "string"
+             },
+             "window": {
+              "type": "string"
+             },
+             "pointsLeft": {
+              "type": "number"
+             },
+             "hoursLeft": {
+              "type": "number"
+             },
+             "perHour": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "accountId",
+             "window",
+             "pointsLeft",
+             "hoursLeft",
+             "perHour"
+            ]
+           }
+          },
+          "runs": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "accountId": {
+              "type": "string"
+             },
+             "runs": {
+              "type": "integer"
+             }
+            },
+            "required": [
+             "accountId",
+             "runs"
+            ]
+           }
+          },
+          "missing": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "subscriptions"
+         ]
+        },
         "wait": {
          "type": "object",
          "properties": {
@@ -672,10 +734,10 @@
      "required": [
       "ok"
      ],
-     "description": "A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it); provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }."
+     "description": "A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it), under Smart also comparison { subscriptions, the scores { accountId, window, pointsLeft, hoursLeft, perHour }, runs, of each competitor { accountId, runs } when prepaid accounts took part, missing, the ids of the subscriptions that lack data when Priority decided because of them }; provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "f0b54dd0112914bd"
+   "hash": "7ae8c18cf8081c60"
   },
   {
    "channel": "accounts:pause",

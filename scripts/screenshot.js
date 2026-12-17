@@ -66,7 +66,9 @@
 //                      --click "[data-testid=accounts-v2-add]" --fill "[data-testid=accounts-v2-form-type]=api"
 //                      --fill "[data-testid=accounts-v2-form-billing]=postpaid"; the open sign-in: --click
 //                      "[data-testid=accounts-v2-sign-in]") |
-//                      accounts-v2-distribution (#924: no account in exclusive use; the tab: --click "#agents-tab-distribution")
+//                      accounts-v2-distribution (#924: no account in exclusive use; the tab: --click "#agents-tab-distribution") |
+//                      accounts-v2-next-priority | -alternating | -smart | -missing | -wait | -failed (#925: the same tab
+//                      with the next run's card: each strategy in force, Smart with missing data, an expected wait, no forecast)
 //   --run <mock|dir>   run-chat: a simulated software-development run (default) or a copy of a run folder
 //   --workflow <file>  the workflow of the simulated run (default software-development.yaml)
 //   --pipeline <file>  run: starts this saved pipeline instead (#135, e.g. release-then-refactors.yaml):
@@ -189,6 +191,7 @@ const {
   demoKeepAwake,
   demoMemoryHold,
   demoMissingClis,
+  demoNextRun,
   simulateChannels,
 } = require('./screenshot/channels');
 const { writeChecks } = require('./screenshot/checks');
@@ -702,7 +705,7 @@ function main() {
     }
   }
 
-  const answers = { ...demoMissingClis(appDir, args.missingClis), ...demoMemoryHold(appDir, args.roadmap), ...demoAccountsWaiting(args.mode), ...demoAccountsAdd(args.mode) };
+  const answers = { ...demoMissingClis(appDir, args.missingClis), ...demoMemoryHold(appDir, args.roadmap), ...demoAccountsWaiting(args.mode), ...demoAccountsAdd(args.mode), ...demoNextRun(args.mode) };
   simulateChannels(ipcMain, demoKeepAwake(appDir, args.keepAwake), Object.keys(answers).length ? answers : null, args.oracle === 'answering', args.po);
   require(path.join(appDir, 'apps', 'desktop', 'host', 'main'));
 }

@@ -134,7 +134,7 @@
 /* #924 Distribution (settings-accounts-distribution.js): the strategy, the policy at full width and the rows in priority order */
 .acv2-dist-section { margin-top: 24px; }
 .acv2-strategies { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.acv2-strategy { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.acv2-strategy { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: start; align-items: center; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
 .acv2-strategy:hover { border-color: var(--check-border-hover); }
 .acv2-strategy input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
 .acv2-strategy-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -145,7 +145,20 @@
 .acv2-strategy:has(input:checked) .acv2-strategy-name { color: var(--accent); }
 .acv2-strategy:has(input:checked) .acv2-strategy-check { visibility: visible; }
 .acv2-strategy:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 2px; }
-.acv2-dist-locked { margin: 0 0 16px; }
+.acv2-dist-locked { margin: 0 0 14px; }
+/* #925 the strategies still being tried, and the next run: the expected account leads, and only an expected one is tinted */
+.acv2-strategy-name { flex-wrap: wrap; }
+.acv2-beta { color: var(--accent); font-family: inherit; }
+.acv2-next { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px 14px; align-items: center; margin-bottom: 16px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.acv2-next[data-pick] { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.acv2-next-of { display: flex; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.acv2-next-of > span { flex: none; }
+.acv2-next-of > .text-cut { flex: 0 1 auto; }
+.acv2-next-of > span + span::before { content: "· "; }
+.acv2-next-head { font-size: 16px; }
+.acv2-next-sign { color: var(--muted); }
+.acv2-next-renews { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.acv2-next > p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; }
 .acv2-policy { display: grid; gap: 12px; padding: 16px; }
 .acv2-policy p { margin: 0; }
 .acv2-policy .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--bg); }
@@ -170,6 +183,9 @@
 .acv2-dist-row .acv2-state::before { display: none; }
 .acv2-dist-row .acv2-state[data-state="connected"] { color: var(--green); }
 .acv2-dist-row .acv2-state[data-state="exclusive-use"] { color: var(--accent); }
+/* #925 the account expected for the next run */
+.acv2-dist-row[data-next] { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: inset 3px 0 var(--accent); }
+.acv2-dist-row[data-next] .acv2-state[data-state="connected"] { color: var(--accent); }
 .acv2-dist-row[data-state="paused"] .acv2-bar i { background: var(--muted); }
 .acv2-dist-limit :is(select, .btn) { width: 100%; min-height: 36px; }
 /* as the selects beside it: "Restam US$ 10,00" fits on one line */
