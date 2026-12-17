@@ -413,6 +413,34 @@ test('#829 any section can stay unread while the Spec is approved', async () => 
   assert.equal(app.callsTo('acceptDoc').length, 1);
 });
 
+const readCounter = (app) => text(app.el('#docs-section-items .docs-kicker').innerHTML);
+
+// an Intent numbers its pending questions in the list, as one more section before the outcome
+test('#834 the reading counter counts the sections the list numbers, the pending questions too', async () => {
+  const markdown = '# Write doc\n\n## Problem\n\nNo list.\n\n## Proposed outcome\n\nA list.\n\n## Open questions\n\n**D1. Offline list?** Should the list work offline? **Recommended:** yes.\n';
+  const app = await editorApp({ api: { readDoc: async () => ({ item: ITEM, doc: 'intent', status: 'draft', source: { file: 'intent.md', markdown } }) } });
+  await app.run(`DocsActions.openDoc('${ITEM}', 'intent')`);
+  await app.settle(10);
+  assert.deepEqual(items(app).map((i) => i.id), ['problem', 'open-questions', 'proposed-outcome']);
+  assert.match(readCounter(app), /\b0 of 3 read$/);
+  const { pressReading } = require('./reading-steps.js');
+  app.run('window.matchMedia = () => ({ matches: true })');
+  await pressReading(app, 'mark');
+  assert.match(readCounter(app), /\b1 of 3 read$/);
+});
+
+test('#834 with no section read, the reader says once, by the reading button, that reading is optional', async () => {
+  const markdown = SPEC_MD.split('## Open questions')[0] + '## Areas of concern\n\nWatch storage.\n\n## Open questions\n\nNo open questions.\n';
+  const app = await editorApp({ api: { readDoc: async () => ({ item: ITEM, doc: 'spec', status: 'draft', source: { file: 'spec.md', markdown } }) } });
+  await openSpec(app, [EDIT_GATE]);
+  assert.equal(items(app).length, 3);
+  assert.match(readCounter(app), /\b0 of 3 read$/);
+  assert.equal(nextStep(app).disabled, false, 'the Spec cannot be signed with no section read');
+  const nav = app.el('#docs-section-nav').innerHTML;
+  assert.match(nav, /data-docs-read="mark"/);
+  assert.equal((text(nav).match(/optional/gi) || []).length, 1, `by the button: "${text(nav)}"`);
+});
+
 test('#325 Retry and Stop of a merge gate, off while the answer is on its way, say why in visible text', async () => {
   let release = () => {};
   const app = await editorApp({ api: { resolveApproval: () => new Promise((resolve) => { release = resolve; }) } });

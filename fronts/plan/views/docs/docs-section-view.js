@@ -752,7 +752,8 @@
       const src = DocsSections.split(o.data?.source?.markdown || '');
       const adjusting = new Set(reviewList(o).filter((e) => e.state === 'pending').map((e) => e.place.id));
       const stage = ctx.stage(o.doc);
-      const count = t('docs.read_count', { n: o.reviewed.length, total: list.filter((s) => !s.pending).length });
+      // #834 the sections the list numbers: the Intent's pending questions are one, a Spec's or Plan's question row is not
+      const count = t('docs.read_count', { n: o.reviewed.length, total: list.filter((s) => !s.decisionId).length });
       const head = $('#docs-section-items .docs-kicker');
       if (head) head.innerHTML = '<b>' + esc(ctx.kicker(o)) + '</b><span>' + esc(count) + '</span>'; // i18n-ignore
       editor.querySelectorAll('.docs-section-item').forEach((item, i) => {
@@ -781,9 +782,10 @@
       const enabled = open || approving(primary);
       renderFinalLink(editor, enabled, ready);
       const next = readingNext(o, state, ready, enabled);
+      const hint = (read(list[at]) ? '' : t('docs.read_optional') + ' ') + t('docs.read_prompt');
       nav.innerHTML = list[at].pending && !complete ? '' : next
         + action('writer', face('idle') + esc(t('docs.read_change')))
-        + '<p class="muted small">' + esc(t('docs.read_prompt')) + '</p>'; // i18n-ignore
+        + '<p class="muted small">' + esc(hint) + '</p>'; // i18n-ignore
       if (!ready) finish.innerHTML = '';
       if (ready) {
         drawFinish(o, primary, finish, approve, notes, r);

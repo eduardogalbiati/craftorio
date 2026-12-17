@@ -3475,6 +3475,7 @@
   "docs.read_only_approve": "Aprovar apenas {stage}",
   "docs.read_only_explain": "Isso aprova o documento {stage} sem iniciar outro.",
   "docs.read_open_intent": "Abrir Intent",
+  "docs.read_optional": "A leitura é opcional: você não precisa marcar as seções antes de assinar.",
   "docs.read_options": "Opções",
   "docs.read_pending": "Próxima seção pendente",
   "docs.read_pending_questions": "Perguntas pendentes",

@@ -3475,6 +3475,7 @@
   "docs.read_only_approve": "Approve {stage} only",
   "docs.read_only_explain": "This approves {stage} without starting another document.",
   "docs.read_open_intent": "Open Intent",
+  "docs.read_optional": "Reading is optional: you don't need to mark the sections before signing.",
   "docs.read_options": "Options",
   "docs.read_pending": "Next unread section",
   "docs.read_pending_questions": "Pending questions",
