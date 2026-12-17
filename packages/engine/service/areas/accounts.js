@@ -137,6 +137,7 @@ const BARS_EXCLUSIVE = new Set(['paused', 'type-to-confirm']);
 
 // the assistants that work outside a run (#918), all on Claude
 const ASSISTANTS = ['Oracle', 'Product Owner', 'Refactor ranking', 'Supervisor chat'];
+const ASSISTANTS_PROVIDER = registry.byId('claude').id;
 
 // why the account of the next run cannot be told (the header)
 const UNAVAILABLE = {
@@ -472,7 +473,7 @@ module.exports = (/** @type {any} */ ctx) => {
     // no fallback is taken under exclusive use: the agent's own provider decides
     const needed = first && 'choices' in first ? first.choices[0].provider : null;
     const next = first && 'choices' in first && needed && needed !== provider ? [{ agent: first.agent, provider: needed, run: { title: queued.run.title } }] : [];
-    const assistants = provider === 'claude' ? [] : ASSISTANTS.map((agent) => ({ agent, provider: 'claude', run: null }));
+    const assistants = provider === ASSISTANTS_PROVIDER ? [] : ASSISTANTS.map((agent) => ({ agent, provider: ASSISTANTS_PROVIDER, run: null }));
     return [...inProgress, ...next, ...assistants];
   }
 
