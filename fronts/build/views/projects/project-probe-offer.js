@@ -74,5 +74,44 @@
     part('limits').textContent = window.ProbeStart.limitsText(said?.limits);
   }
 
+  // Share the onboarding dialog with result providers. Each workflow supplies only its
+  // short invitation and destination, and can decline when it has no deliverable.
+  /** @param {any} run */
+  async function showRunResult(run) {
+    if (!run?.projectId || !run.workflow) return;
+    const workflow = window.RunQueue?.isProbe(run) ? 'probe' : run.workflow;
+    const provider = 'runResult:' + workflow;
+    if (!window.Actions.has(provider)) return;
+    const watching = () => state.view === 'run' && state.runId === run.id;
+    const result = await window.Actions.call(provider, run);
+    if (!result || !watching() || document.querySelector('.modal:not(.hidden), #run-result')) return;
+    const el = document.createElement('div');
+    el.id = 'run-result';
+    el.dataset.testid = el.id;
+    el.className = 'modal hidden';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'run-result-title');
+    el.setAttribute('aria-describedby', 'run-result-message');
+    el.innerHTML = `<div class="probe-offer">
+      <span class="probe-offer-face" aria-hidden="true">${window.Robots.svg('oracle', 'done', { visor: true })}</span>
+      <div class="probe-offer-card balloon-tail up">
+        <h2 class="probe-offer-title" id="run-result-title">${esc(result.title)}</h2>
+        <p class="probe-what" id="run-result-message">${esc(result.message)}</p>
+        <button type="button" class="btn primary probe-offer-run" data-testid="run-result-open">${esc(result.label)}</button>
+        <button type="button" class="link-btn probe-offer-later" data-dialog-cancel>${esc(t('common.close'))}</button>
+      </div></div>`;
+    document.body.append(el);
+    const button = /** @type {HTMLButtonElement} */ (el.querySelector('[data-testid="run-result-open"]'));
+    const close = (restore = true) => {
+      window.Dialog.close(el, { restore });
+      el.remove();
+    };
+    el.querySelector('[data-dialog-cancel]')?.addEventListener('click', () => close());
+    button.onclick = () => { close(false); result.open(); };
+    window.Dialog.open(el, { initialFocus: button });
+  }
+
+  window.Actions.register('showRunResult', showRunResult);
   window.Actions.register('offerProbe', offer);
 })();

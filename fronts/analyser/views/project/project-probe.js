@@ -459,6 +459,23 @@
     else draw();
   }
 
+  // Never invite someone to an older report if this probe stopped before writing one.
+  window.Actions.register('runResult:probe', async (/** @type {any} */ run) => {
+    if (!window.Actions.has('openProject')) return null;
+    const projectId = run.projectId;
+    const answer = await api.probeReport({ projectId }).catch(() => null);
+    const report = answer?.report;
+    if (!report || report.run_id !== run.id) return null;
+    const missed = !report.simulated && report.complete !== false && report.unnoticed.length > 0;
+    const kind = report.simulated ? 'simulated' : report.complete === false ? 'stopped' : 'finished';
+    return {
+      title: t(missed ? 'project_probe.result_interesting' : 'project_probe.result_ready'),
+      message: missed ? t('project_probe.result_missed') : sentence(report, kind),
+      label: t('project_probe.result_open'),
+      open: () => window.Actions.call('openProject', projectId, { tab: 'probe' }),
+    };
+  });
+
   window.ProjectProbe = {
     onChange,
     onClick,

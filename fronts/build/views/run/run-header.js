@@ -594,10 +594,7 @@ function renderRunTitle(r) {
   const past = view.past;
   const monitorWait = view.prMonitor && !view.approvals?.size && !view.prMerge?.merged && !window.PrCard?.ended(view.prMonitor.state);
   const sep = '<span class="run-breadcrumb-sep" aria-hidden="true">›</span>';
-  const probeLink = r.projectId && window.RunQueue?.isProbe?.(r) && window.Actions.has('openProject')
-    ? `<button type="button" class="link-btn" data-testid="run-back-probe" data-project="${esc(r.projectId)}">${esc(t('run.back_to_probe'))}</button>${sep}`
-    : '';
-  const crumb = `<nav class="run-breadcrumb" data-testid="run-breadcrumb" aria-label="${t('run.breadcrumb')}">${probeLink}<button type="button" class="link-btn" data-crumb-runs>${t('workflows.runs')}</button>${sep}`
+  const crumb = `<nav class="run-breadcrumb" data-testid="run-breadcrumb" aria-label="${t('run.breadcrumb')}"><button type="button" class="link-btn" data-crumb-runs>${t('workflows.runs')}</button>${sep}`
     + `<span class="muted run-screen-wf" title="${esc(`${r.workflow || ''}${r.version ? ` v${r.version}` : ''} · ${r.id}`)}">${esc(r.workflow || '')} · <span class="mono">${esc(runCrumbRef(r))}</span></span>${sep}<b class="run-screen-name">${runTitleHtml(r)}</b></nav>`;
   const html = `${crumb}${StatusPill.resumedLink(resumedOfRun.get(r.id)?.by)} ${prBadge(r)}`
     + `${r.mock ? ` <span class="badge p-mock">${t('run.simulated')}</span>` : ''}`
@@ -611,8 +608,6 @@ function renderRunTitle(r) {
   box._html = html;
   box.innerHTML = html;
   box.querySelectorAll('[data-testid="run-resumed-link"]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); showRun(a.dataset.run); }));
-  const probe = box.querySelector('[data-testid="run-back-probe"]');
-  if (probe) probe.onclick = () => window.Actions.call('openProject', r.projectId, { tab: 'probe' });
   const runs = box.querySelector('[data-crumb-runs]');
   if (runs) runs.onclick = () => showView('workflows', { tab: 'runs' });
 }

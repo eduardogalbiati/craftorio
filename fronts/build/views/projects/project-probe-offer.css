@@ -13,3 +13,6 @@
 .probe-offer-run:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .probe-offer-run[aria-disabled="true"] { opacity: .45; cursor: progress; }
 .probe-offer-later { align-self: center; min-height: 24px; margin-top: var(--space-3); color: var(--muted); font-size: var(--font-m); font-weight: 400; }
+
+#run-result-message { text-wrap: balance; }
+#run-result .probe-offer-later { color: var(--text-soft); }

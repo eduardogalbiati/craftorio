@@ -649,6 +649,8 @@ function runEventEffects(v, ev, effects) {
     if (fx.renderRunLists) Actions.call('renderRunListsSoon');
   }
   if (PROJECT_REFRESH_EVENTS.has(ev.type)) { window.loadProjectRunsThrottled?.(); window.loadWorkflowRunsThrottled?.(); }
+  // Only a live completion on the run in view may invite the person to its result.
+  if (ev.type === 'workflow.finished' && state.view === 'run' && state.runId === ev.run_id) Actions.call('showRunResult', v.run);
   if (RUN_ROW_EVENTS.has(ev.type)) Actions.call('refreshRunRow', ev.run_id);
   if (ev.type === 'workflow.finished' || ev.type === 'file.saved') window.loadArtifactsThrottled?.();
   if (ARTIFACT_EVENTS.has(ev.type)) window.ArtifactsPanel?.refreshRun(ev.run_id);
