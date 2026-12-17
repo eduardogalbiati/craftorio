@@ -14,6 +14,12 @@
 //   accounts-v2-form-submit  "Add and sign in": saves the account and opens its terminal in the dock
 //   accounts-v2-signing-in   the notice while that terminal is open: the account's name, and to close the terminal
 //   accounts-v2-row          a signed-out subscription has the button "Sign in" (accounts-v2-sign-in)
+// and (NEW: added by #921), by role and accessible name only:
+//   accounts-v2-row          has the button "Pause" or "Resume", and one that opens a menu (aria-haspopup="menu")
+//                            whose name includes the account's; the menu has the entries "Rename" and "Remove"
+//   the rename dialog        role dialog, with one textbox (the current name) and the button "Save"
+//   confirm-modal            the app's confirm dialog (existing), which names the account to remove
+//   the refusal notice       role alert or status inside the Accounts tab panel: the account's name and the run
 // and of the dock: region "Terminals", its tabs (role tab) with their Close button, term-pane and xterm's
 // textbox "Terminal input" (all existing).
 //
@@ -21,20 +27,32 @@
 // turned on: no CLI, no sign-in and no provider is called. importedAt is set, so the accounts of
 // today's Settings are never imported over them.
 
+const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { expect } = require('@playwright/test');
-const { Given, When, Then } = require('./fixtures');
+const {
+  After,
+  Given,
+  Then,
+  When,
+} = require('./fixtures');
 
 const LOAD_TIMEOUT = 30000;
 const HOUR = 3600e3;
 const engine = (m) => require(path.join(__dirname, '..', '..', 'packages', 'engine', m));
 const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true });
 const accountId = (name) => name.toLowerCase().replace(/\W+/g, '-');
+const configFile = (e2e) => path.join(e2e.scratch, 'workspace', 'accounts', 'config.json');
+// where the service puts the folder of an account it adds: under the app's home, which is in the scratch folder
+const profileFolder = (e2e, name) => path.join(e2e.scratch, 'home', '.craftorio', 'accounts', accountId(name));
+const HISTORY = 'history.jsonl'; // a file of the CLI in that folder
 
 // What each situation of the table saves: the account's own fields, its limits and what the app learned of it
 const SITUATIONS = {
   'signed in': () => ({ learned: { signIn: 'signed-in' } }),
+  'signed in, on its own folder': (now, dir) => ({ account: { dir }, learned: { signIn: 'signed-in' } }),
   'signed out': () => ({ learned: { signIn: 'sign-in-again' } }),
   paused: () => ({ account: { paused: true }, learned: { signIn: 'signed-in' } }),
   'at its usage limit': (now) => ({ learned: { signIn: 'signed-in', blockedUntil: new Date(now + 2 * HOUR).toISOString() } }),
@@ -42,13 +60,13 @@ const SITUATIONS = {
   'below its minimum': () => ({ limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 2 } }),
 };
 
-function seedOf(rows, now) {
+function seedOf(rows, now, folderOf) {
   const at = new Date(now).toISOString();
   const seed = { accounts: [], limits: {}, state: {} };
   for (const { account: name, provider, type, situation } of rows) {
     if (!SITUATIONS[situation]) throw new Error(`no account situation "${situation}" (known: ${Object.keys(SITUATIONS).join(', ')})`);
     const id = accountId(name);
-    const { account = {}, limits, learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now);
+    const { account = {}, limits, learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
     seed.accounts.push({ id, name, provider, type, dir: null, ...account });
     if (limits) seed.limits[id] = limits;
     seed.state[id] = { ...learned, signIn: { state: signIn, at }, ...(balance === undefined ? {} : { balance: { usd: balance, updatedAt: at } }) };
@@ -62,7 +80,11 @@ Given('the app is open with Accounts v2 on and these accounts, the last one firs
   const { writeConfig, writeState } = engine('domains/accounts/store');
   const ws = workspace.setupWorkspace(path.join(e2e.scratch, 'workspace'), { persist: false });
   const now = Date.now();
-  const { accounts, limits, state } = seedOf(table.hashes(), now);
+  const { accounts, limits, state } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
+  for (const { dir } of accounts.filter((a) => a.dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, HISTORY), '{}\n');
+  }
   const order = accounts.map((a) => a.id).reverse();
   await writeConfig(ws, { accounts, limits, order, importedAt: new Date(now).toISOString() }, { revision: 0 });
   await writeState(ws, { accounts: state }, { revision: 0 });
@@ -181,6 +203,79 @@ function filesWith(dir, text) {
 Then('the workspace and its runs keep the account {string} and no test key', async ({ e2e }, name) => {
   const workspace = path.join(e2e.scratch, 'workspace');
   expect(fs.existsSync(path.join(workspace, 'runs')), 'the runs folder is searched too').toBe(true);
-  expect(filesWith(workspace, name)).toContain(path.join(workspace, 'accounts', 'config.json'));
+  expect(filesWith(workspace, name)).toContain(configFile(e2e));
   expect(filesWith(workspace, TEST_KEY), 'the files that hold the test key').toEqual([]);
+});
+
+// ---- #921: pause, rename and remove --------------------------------------------------------------------------
+
+const rowOf = (page, name) => visibleTestId(page, 'accounts-v2-row').filter({ has: page.getByText(name, { exact: true }) });
+
+async function chooseInMenu(page, name, entry) {
+  const opener = rowOf(page, name).getByRole('button', { name }).and(page.locator('[aria-haspopup="menu"]'));
+  await opener.click({ timeout: LOAD_TIMEOUT });
+  await page.getByRole('menu').filter({ visible: true }).getByRole('menuitem', { name: entry, exact: true }).click();
+}
+
+When('I press {string} on the row of the account {string}', async ({ e2e }, action, name) => {
+  await rowOf(e2e.window, name).getByRole('button', { name: action }).click({ timeout: LOAD_TIMEOUT });
+});
+
+When('I rename the account {string} to {string}', async ({ e2e }, name, newName) => {
+  const page = e2e.window;
+  await chooseInMenu(page, name, 'Rename');
+  const dialog = page.getByRole('dialog').filter({ visible: true }).filter({ has: page.getByRole('textbox') });
+  await expect(dialog.getByRole('textbox')).toHaveValue(name);
+  await dialog.getByRole('textbox').fill(newName);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: LOAD_TIMEOUT });
+  await expect(rowOf(page, newName)).toBeVisible({ timeout: LOAD_TIMEOUT });
+});
+
+When('I ask to remove the account {string} and confirm', async ({ e2e }, name) => {
+  const page = e2e.window;
+  await chooseInMenu(page, name, 'Remove');
+  const confirm = page.getByTestId('confirm-modal');
+  await expect(confirm).toContainText(name);
+  await confirm.getByRole('button').filter({ hasNotText: /^\s*Cancel\s*$/ }).click();
+  await expect(confirm).toBeHidden();
+});
+
+Then('the folder of the removed account {string} still has its files', async ({ e2e }, name) => {
+  const saved = JSON.parse(fs.readFileSync(configFile(e2e), 'utf8')).accounts.map((a) => a.id);
+  expect(saved).not.toContain(accountId(name));
+  expect(fs.readdirSync(profileFolder(e2e, name))).toContain(HISTORY);
+});
+
+// The run as another process of the app records it: an open session on the account, and an owner that is alive. The
+// owner is a Node process that only waits: it ends with the scenario (After), or with this worker (its stdin closes).
+When('a real run of another live process is using the account {string}', async ({ e2e }, name) => {
+  const id = accountId(name);
+  e2e.savedAccounts = fs.readFileSync(configFile(e2e), 'utf8');
+  const { provider } = JSON.parse(e2e.savedAccounts).accounts.find((a) => a.id === id);
+  e2e.otherProcess = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const runId = '20261217-100000-0000921a';
+  const ts = new Date().toISOString();
+  const session = {
+    id: 's1', agent: 'developer', provider, model: 'm', status: 'idle', opened_at: ts, closed_at: null,
+    turns: 1, tokens: { input: 1, output: 1 }, cost_usd: 0, account: name, account_id: id,
+  };
+  const events = [
+    { type: 'workflow.started', workflow: 'w', file: 'w.yaml', inputs: {}, mock: false },
+    { type: 'session.opened', session_id: 's1', session },
+  ];
+  const dir = path.join(e2e.scratch, 'workspace', 'runs', runId);
+  fs.mkdirSync(dir, { recursive: true });
+  // a heartbeat ahead of the clock never goes stale during the scenario: the process decides
+  fs.writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ pid: e2e.otherProcess.pid, host: os.hostname(), started_at: ts, heartbeat_at: new Date(Date.now() + 6 * HOUR).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'events.jsonl'), `${events.map((e, i) => JSON.stringify({ seq: i + 1, run_id: runId, ts, ...e })).join('\n')}\n`);
+});
+
+After({ tags: '@issue-921' }, async ({ e2e }) => { e2e.otherProcess?.kill(); });
+
+Then('the removal of {string} is refused because of the run, and the saved accounts are unchanged', async ({ e2e }, name) => {
+  const panel = e2e.window.getByRole('tabpanel', { name: 'Accounts', exact: true });
+  const notice = panel.getByRole('alert').or(panel.getByRole('status')).filter({ visible: true }).filter({ hasText: new RegExp(`\\b${name}\\b`) });
+  await expect(notice.first()).toContainText(/\brun\b/i, { timeout: LOAD_TIMEOUT });
+  expect(fs.readFileSync(configFile(e2e), 'utf8')).toBe(e2e.savedAccounts);
 });
