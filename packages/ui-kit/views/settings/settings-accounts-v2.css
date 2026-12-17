@@ -36,7 +36,7 @@
 .acv2-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 172px; }
 .acv2-actions .btn { min-height: 28px; white-space: nowrap; }
 /* #921: one width for Pause, Resume and Sign in, so the figures beside them stay aligned; 172px (#922) holds the
-   expander, one of them and the ⋯ button, also in the row of an API account, which has no expander */
+   expander, one of them and the ⋯ button */
 .acv2-actions { align-items: center; }
 .acv2-actions .btn { min-width: 100px; justify-content: center; }
 /* Confirm type goes above the expander, Pause and the ⋯ button, which stay on one line */
@@ -52,7 +52,7 @@
 .acv2-more { width: 28px; height: 28px; }
 .acv2-more[aria-expanded="true"] { background: var(--panel-2); color: var(--text); }
 .acv2-more:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-.acv2-row[aria-busy="true"] .acv2-actions [aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.acv2-row[aria-busy="true"] :is(.acv2-actions, .acv2-usage) [aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .acv2-standing .activity-line { font-size: 12px; }
 .acv2-standing .activity-line-text { white-space: normal; }
 .acv2-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; min-width: 0; }
@@ -88,6 +88,18 @@
 .acv2-model { display: grid; grid-template-columns: minmax(0, 200px) minmax(40px, 1fr) 44px 104px; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .acv2-model-name { color: var(--text); font-family: var(--mono); text-align: left; }
 .acv2-note svg { flex: none; }
+/* #923 the details of an API account: Update balance beside the balance, the caps side by side, and the dollars of a model
+   as one more column */
+.acv2-usage-span b { color: var(--text); }
+.acv2-usage-update { display: grid; flex: 0 1 240px; justify-items: end; gap: 6px; text-align: right; }
+.acv2-usage-update .btn { min-height: 28px; }
+.acv2-periods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin: 0; padding: 0; list-style: none; }
+.acv2-usage-head + .acv2-periods { padding-top: 12px; border-top: 1px solid var(--border); }
+.acv2-period { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.acv2-period b { color: var(--text); }
+.acv2-usage-total .acv2-usage-day { margin-left: auto; }
+.acv2-spending .acv2-model { grid-template-columns: minmax(0, 200px) minmax(40px, 1fr) 44px 104px 124px; }
+.acv2-model-cost b { color: var(--text); }
 
 .acv2-times { display: flex; align-items: center; gap: 8px; margin: 0; }
 .acv2-times svg { flex: none; }
@@ -101,6 +113,7 @@
 .acv2-dialog-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--text); }
 .acv2-dialog-body { display: grid; gap: 16px; min-height: 0; padding: 20px 24px; overflow: auto; }
 .acv2-dialog-body .field { margin: 0; }
+.acv2-dialog-body > .s-row { padding: 0; }
 .acv2-dialog-body [aria-invalid="true"] { border-color: var(--red); }
 .acv2-dialog-foot { flex: none; padding: 14px 24px; border-top: 1px solid var(--border); }
 .acv2-dialog-foot .btn.ghost:not(:hover) { border-color: transparent; }

@@ -9,7 +9,9 @@
 // accounts-v2 (#919, with --tab agents): Agents and accounts, Accounts v2 on, an account in each state, the use of the
 // day and every kind of figure (official, estimate, unknown); a row expands (#922) with --click
 // "[data-testid=accounts-v2-usage-toggle][data-account-id=personal]": personal has several models in both windows, grok
-// unknown ones, old-import an outdated reading with an estimate; accounts-v2-waiting: the same with a run in progress and
+// unknown ones, old-import an outdated reading with an estimate; of the API accounts (#923), codex-api is prepaid with several
+// models today, claude-product postpaid with three caps, claude-lab has an unknown balance, claude-trial incomplete spending
+// and claude-company reached its cap; accounts-v2-waiting: the same with a run in progress and
 // the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
 // accounts-v2-error: a damaged accounts file; accounts-v2-add (#920): accounts-v2 with API offered too (channels.js
 // demoAccountsAdd) and simulation-only on, so Sign in opens a simulated terminal and never a real CLI.
@@ -89,6 +91,8 @@ function demoStableRelease(ws, workspace, state) {
 }
 
 const HOUR = 36e5;
+// the owner's prices (US$ per million tokens) of the models of Codex API, whose CLI reports no cost (#923)
+const CODEX_PRICES = { 'gpt-5.5': { input: 2, output: 10 }, 'gpt-5.5-mini': { input: 0.4, output: 2 } };
 // The accounts of --mode accounts-v2 (#919), in the order of registration: the account, its limits, what the app
 // learned of it and its calls { tokens, usd, hours (from now; just now when left out), model (the provider's name when left out) }
 function demoAccounts(now) {
@@ -106,6 +110,15 @@ function demoAccounts(now) {
     { hours: -2, model: 'claude-sonnet-5-5', tokens: 298000 },
     { hours: -1, model: 'claude-opus-5-5', tokens: 122000 },
   ];
+  // #923: no cost reported, so the dollars are calculated; then costs as reported, and a call whose cost is not known
+  const codexToday = [{ model: 'gpt-5.5', tokens: 640000 }, { model: 'gpt-5.5-mini', tokens: 210000 }];
+  const productCalls = [
+    { hours: -30, model: 'claude-opus-5-5', tokens: 1300000, usd: 60.1 },
+    { model: 'claude-opus-5-5', tokens: 460000, usd: 21.4 },
+    { model: 'claude-sonnet-5-5', tokens: 310000, usd: 9.8 },
+    { model: 'claude-haiku-5-5-20261001-batch-preview', tokens: 130000, usd: 1.5 },
+  ];
+  const partlyKnown = [{ model: 'claude-sonnet-5-5', tokens: 380000, usd: 12.4 }, { model: 'claude-preview', tokens: 90000 }];
   // a week that renewed 20 hours ago, after a limit that was reached: the next one is an estimate
   const outdatedWeek = { reading: { usedPercent: 82, readAt: at(-50), end: at(-20), noLimit: false }, reference: { end: at(-20), tokens: 900000, unreported: 0 } };
   return [
@@ -113,9 +126,12 @@ function demoAccounts(now) {
     { name: 'Codex team', provider: 'codex', paused: true, learned: windows(reading(72, 1.1), noLimit) },
     { name: 'Work', provider: 'claude', learned: { ...windows(reading(100, 1.6), reading(84, 30)), blockedUntil: at(1.6) } },
     { name: 'Projects of the whole consulting team, second subscription', provider: 'codex', learned: { ...windows(reading(12, 3), reading(20, 120)), signIn: { state: 'sign-in-again', at: at(-1) } } },
-    { name: 'Codex API', provider: 'codex', type: 'api', limits: { minBalanceUsd: 5 }, learned: balance(47.8), calls: [{ tokens: 90000, usd: 1.35 }] },
+    { name: 'Codex API', provider: 'codex', type: 'api', limits: { minBalanceUsd: 5 }, learned: balance(47.8), calls: codexToday },
     { name: 'Claude API', provider: 'claude', type: 'api', limits: { minBalanceUsd: 10 }, learned: balance(9.4) },
-    { name: 'Claude company', provider: 'claude', type: 'api', limits: { dailyUsd: 30, monthlyUsd: 500 }, calls: [{ tokens: 2100000, usd: 31.2 }] },
+    { name: 'Claude company', provider: 'claude', type: 'api', limits: { dailyUsd: 30, monthlyUsd: 500 }, calls: [{ tokens: 2100000, usd: 31.2, model: 'claude-opus-5-5' }] },
+    { name: 'Claude product', provider: 'claude', type: 'api', limits: { dailyUsd: 100, weeklyUsd: 300, monthlyUsd: 1200 }, calls: productCalls },
+    { name: 'Claude lab', provider: 'claude', type: 'api', limits: { minBalanceUsd: 10 } },
+    { name: 'Claude trial', provider: 'claude', type: 'api', limits: { dailyUsd: 40 }, calls: partlyKnown },
     { name: 'Grok', provider: 'grok', calls: [{ tokens: 8300 }] },
     { name: 'Grok reserve', provider: 'grok', learned: { signIn: { state: 'unavailable', at: at(-0.1) } } },
     { name: 'Claude night', provider: 'claude', learned: windows(reading(4, 4.2), reading(33, 100)), exclusive: true },
@@ -136,6 +152,7 @@ async function seedAccounts(ws, workspace, mode) {
     exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until: null } : null,
     importedAt: new Date(now - 72 * HOUR).toISOString(), // before every call, and after the week of Personal began (#922)
   };
+  workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES });
   await writeConfig(ws, config, { revision: 0 });
   await writeState(ws, { accounts: Object.fromEntries(list.map((a) => [a.id, a.learned])) }, { revision: 0 });
   for (const { id, provider, calls = [] } of list) {
@@ -144,7 +161,6 @@ async function seedAccounts(ws, workspace, mode) {
       await recordCall(ws, { ...call, tokens: { input: tokens, output: 0, cache_read: 0, cache_write: 0 }, usd });
     }
   }
-  workspace.writeSettings(ws, { accountsV2: true });
   if (mode === 'accounts-v2-error') fs.writeFileSync(path.join(ws.root, 'accounts', 'config.json'), '{ "accounts": [');
 }
 

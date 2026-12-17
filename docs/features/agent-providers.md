@@ -52,6 +52,14 @@ They show the quota left and where that figure comes from (official, estimate or
 started and when it ends, the total tokens, and each model from most to least used. The tokens are what the
 factory used, not the provider's quota, and they count from the day Accounts v2 was first turned on.
 
+**See what an API account spent and update its balance** (#923). The same arrow button on an API account's row opens its
+dollars: the balance and the minimum to keep (prepaid), each cap that is set with the amount spent, what is left and when
+it starts again, then today's dollars and tokens, model by model. "Estimate" marks dollars calculated from tokens, such as
+every Codex amount, and every balance. When the cost of a call is not known, the figures say "at least" for what was
+spent and "at most" for what is left. They are what the factory recorded, not the provider's bill. **Update balance**, on a
+prepaid account, takes the amount the provider shows; each call recorded after it lowers it. An account with no known
+balance gets no new call. The caps and the minimum are read-only there.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

@@ -30,7 +30,8 @@ const { readConfig, readState, writeState } = require('./store');
  * @typedef {'min-balance' | 'unknown-balance' | CapReason | 'no-limits'} BlockReason
  * @typedef {{ period: Period, usd: number, capUsd: number, resetsAt: string }} PeriodUse resetsAt: UTC ISO
  * @typedef {'official' | 'estimate' | 'unknown'} FigureSource as in readings.js
- * @typedef {Omit<PeriodUse, 'usd'> & { usd: number | null, leftUsd: number | null, source: FigureSource }} CapFigure
+ * @typedef {Omit<PeriodUse, 'usd'> & { usd: number | null, leftUsd: number | null, source: FigureSource, complete: boolean }} CapFigure
+ *   complete: false when a call of the period has no known cost or the ledger has a damaged line (#923)
  * @typedef {{ allowed: boolean, blockedBy: BlockReason[], balance: { usd: number | null, minUsd: number } | null,
  *   periods: PeriodUse[], complete: boolean, estimated: boolean, timeZone: string }} LimitsCheck
  *   balance: null without a minimum, its usd null when unknown; periods: one per cap set; complete: false when some
@@ -69,6 +70,18 @@ function readBalance(ws, { accountId, now = Date.now() }) {
 }
 
 /**
+ * Whether the cost of every call since the balance was given is known (#923): when it is not, the balance can be lower
+ * than readBalance says, never higher.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, now?: number }} query
+ * @returns {boolean}
+ */
+function isBalanceComplete(ws, { accountId, now = Date.now() }) {
+  const { since } = lowered(ws, accountId, readState(ws).accounts[accountId]?.balance, now);
+  return since.complete && since.unreadable === 0;
+}
+
+/**
  * The spending and what is left of each cap of an account (#907). Spending that is not all known is an `estimate`, the
  * least it can be; when nothing of it is known it is null and `unknown`, never zero.
  * @param {Workspace} ws
@@ -79,8 +92,9 @@ function readCaps(ws, { accountId, now = Date.now() }) {
   return checkLimits(ws, { accountId, now }).periods.map((use) => {
     const { complete, estimated, unreadable } = readTotals(ws, { accountId, period: use.period, now });
     const known = complete && !unreadable;
-    if (!known && use.usd === 0) return { ...use, usd: null, leftUsd: null, source: 'unknown' };
-    return { ...use, leftUsd: toMillionth(Math.max(0, use.capUsd - use.usd)), source: known && !estimated ? 'official' : 'estimate' };
+    if (!known && use.usd === 0) return { ...use, usd: null, leftUsd: null, source: 'unknown', complete: known };
+    const leftUsd = toMillionth(Math.max(0, use.capUsd - use.usd));
+    return { ...use, leftUsd, source: known && !estimated ? 'official' : 'estimate', complete: known };
   });
 }
 
@@ -179,6 +193,7 @@ async function updateBalance(ws, { accountId, usd, now = Date.now() }) {
 module.exports = {
   CAPS,
   checkLimits,
+  isBalanceComplete,
   limitsProblems,
   readBalance,
   readCaps,

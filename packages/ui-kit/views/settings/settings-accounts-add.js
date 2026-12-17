@@ -15,6 +15,7 @@
 //   close()                  closes it, with nothing sent
 //   signIn({ id, name, revision? })   opens the account's sign-in terminal, or shows the one already open. `revision`:
 //                            the list's that first has the account, when it was just added
+//   amountOf(text), moneyHtml(attrs, value)   the dollars typed, null when they are not an amount, and their field in US$ (#923)
 //   giveFocus(testid, accountId)   focuses a control of the page, found again after a list drawn again, else Add account
 //   paint()                  the page was drawn: follows the interface language
 //   signingInHtml(), signInErrorHtml(list)   the notices of the page
@@ -89,13 +90,16 @@
       <div id="${idOf(field)}-hint" class="hint hidden"></div>
     </div>`;
 
+  const moneyHtml = (/** @type {string} */ attrs, /** @type {string} */ value) => (
+    `<div class="s-ctrl acv2-money"><span class="muted" aria-hidden="true">${CURRENCY}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="20" ${attrs} value="${esc(value)}"></div>`);
+
   const amountHtml = (/** @type {string} */ field, /** @type {string} */ value) => `<div class="s-row">
       <div class="s-label">
         <label for="${idOf(field)}"><b>${say(`form.${field}`)}</b></label>
         <span id="${idOf(field)}-hint">${say(`form.${field}_hint`)}</span>
         ${errorOf(field)}
       </div>
-      <div class="s-ctrl acv2-money"><span class="muted" aria-hidden="true">${CURRENCY}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="20" ${attrsOf(field)} value="${esc(value)}"></div>
+      ${moneyHtml(attrsOf(field), value)}
     </div>`;
 
   const nameHtml = (/** @type {string} */ value) => `<div class="field">
@@ -268,6 +272,9 @@
     sync(form);
   }
 
+  /** @returns {number | null} */
+  const amountOf = (/** @type {string} */ typed) => (AMOUNT.test(typed) ? parseAmount(typed) : null);
+
   /** The limits typed and what is wrong, each reason a key of `invalid.` */
   function check(/** @type {Form} */ { account, values }) {
     /** @type {Record<string, string>} */
@@ -279,7 +286,7 @@
     const prepaid = values.billing === 'prepaid';
     for (const field of prepaid ? ['min-balance'] : CAPS) {
       if (!prepaid && !values[field].trim()) continue;
-      const usd = (AMOUNT.test(values[field]) ? parseAmount(values[field]) : null) ?? NaN;
+      const usd = amountOf(values[field]) ?? NaN;
       if (prepaid ? usd >= 0 : usd > 0) limits[LIMIT_OF[field]] = usd;
       else errors[field] = prepaid ? 'minimum' : 'cap';
     }
@@ -393,8 +400,10 @@
   }
 
   window.SettingsAccountsAdd = {
+    amountOf,
     close,
     giveFocus,
+    moneyHtml,
     open,
     paint: () => { if (form && form.language !== I18n.getLanguage()) draw(form); },
     signIn,

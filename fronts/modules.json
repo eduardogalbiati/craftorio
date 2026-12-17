@@ -1751,7 +1751,8 @@
         "setSettings",
         "speechStatus",
         "termKill",
-        "termOpen"
+        "termOpen",
+        "updateAccountBalance"
       ]
     },
     "shell/setup-and-clis": {

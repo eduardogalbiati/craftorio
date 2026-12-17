@@ -112,6 +112,15 @@ Which registered account a run's turns and the calls outside a run use with `acc
   `packages/ui-kit/views/settings/settings-accounts-usage.js`, which also keeps the open rows and the window chosen in each,
   since every refresh replaces the list's markup. Nothing records a real turn's readings yet, so a real account shows an
   estimate or unknown.
+- **An API account's spending (#923)**: in `accounts:list`, `today` of an API account also has `models` (`[{ model, usd, tokens,
+  share, complete, estimated }]`, most tokens first, `share` of the tokens) and `tokensComplete` (false when a call of the day
+  reported no tokens or the ledger has a damaged line; `complete` speaks of dollars only). Each period and `balance` have
+  `complete` (false when a call they count has no known cost, or with a damaged line), since `source: 'estimate'` also
+  means calculated from tokens. `readBalance` keeps its answer: the balance's comes from `isBalanceComplete`
+  (`packages/engine/domains/accounts/limits.js`). The screen writes "at least" and "at most" only for `complete: false`, and
+  "estimate" beside every known balance, also one the service calls `official`. Update balance
+  (`accounts:updateBalance`) is a dialog outside the list, which shares its code with Rename (`DIALOGS` in
+  `packages/ui-kit/views/settings/settings-accounts-actions.js`): a refresh replaces the row's markup and would erase the amount.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

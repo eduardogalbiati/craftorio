@@ -7,14 +7,16 @@
 // - The list (accounts:list) is drawn by `position`, the order of registration, so no pause, use or priority moves a row.
 //   A row: the name and logo, the provider and type, the state and what holds the account back in words, then its use
 //   with the source of each figure. An unknown figure is said in words, never as zero, "no limit" or an empty bar.
+//   Dollars known in part (#923, `complete: false`) say "at least" when spent and "at most" when left. A known balance is
+//   always an estimate: the provider does not tell it, and the owner gave it some time ago.
 // - The notice: the turns that wait for an account now (`waiting`) and the next queued run when no account can take
 //   it (accounts:next-run), each with its reason and its next attempt in the workspace's time zone.
 // - Add account, Sign in (a subscription whose session expired) and Confirm type (an account with no type) open
 //   settings-accounts-add.js (#920): its dialog, its sign-in terminal and the two notices about it above the list.
 // - Pause or Resume on each row, its ⋯ menu (Rename, Remove) and the notice of an action refused are
 //   settings-accounts-actions.js's (#921). Session expired keeps Sign in, with no Pause.
-// - The expander of a row with windows and its details, the week and the 5 hours model by model, are
-//   settings-accounts-usage.js's (#922).
+// - The expander of a row and its details are settings-accounts-usage.js's: the week and the 5 hours model by model (#922),
+//   or the balance, the caps and today's use of an API account (#923).
 // - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
 // - A read that fails keeps the last list, with the error and Try again.
 // window.SettingsAccountsV2:
@@ -28,22 +30,24 @@
 //   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
 //   show()          the section was opened: reads the accounts again
 //   visit()         a new visit of Settings starts at the first tab
-//   bar(), momentOf(), percentText(), source()   how a row writes its figures, for its details (#922)
+//   atLeast(), atMost(), bar(), momentOf(), percentText(), source(), spentPercent()   how a row writes its figures, for
+//                   its details (#922, #923)
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
-// -interval, -loading, -empty, -error, -retry; #921's are in settings-accounts-actions.js, #922's in
-// settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
+// -interval, -loading, -empty, -error, -retry; #921's and the balance dialog's (#923) are in settings-accounts-actions.js,
+// the details' (#922, #923) in settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
 // data-account-id).
 (function () {
   /**
    * @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, readAt: string | null, start: string | null,
    *   end: string | null, noLimit: boolean, models: { model: string, tokens: number, share: number }[] | null, complete: boolean, outdated: boolean }} WindowFigure
    */
-  /** @typedef {{ period: 'day' | 'week' | 'month', usd: number | null, capUsd: number, leftUsd: number | null, source: string }} PeriodFigure */
-  /** @typedef {{ usd: number, tokens: { total: number }, complete: boolean, estimated: boolean }} Today */
+  /** @typedef {{ period: 'day' | 'week' | 'month', usd: number | null, capUsd: number, leftUsd: number | null, resetsAt: string, source: string, complete?: boolean }} PeriodFigure */
+  /** @typedef {{ model: string, usd: number, tokens: number, share: number, complete: boolean, estimated: boolean }} ModelSpending */
+  /** @typedef {{ usd: number, tokens: { total: number }, complete: boolean, estimated: boolean, models?: ModelSpending[], tokensComplete?: boolean }} Today */
   /**
    * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
    *   reasons: string[], limits: { minBalanceUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
-   *   balance?: { usd: number | null, minUsd: number | null, source: string }, periods?: PeriodFigure[] }} Account
+   *   balance?: { usd: number | null, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
   /** @typedef {{ revision: number, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
 
@@ -81,6 +85,12 @@
 
   const percentText = (/** @type {number} */ percent) => I18n.formatPercent(percent / 100, undefined, { maximumFractionDigits: 0 });
   const source = (/** @type {string} */ name) => say(`source.${['official', 'estimate'].includes(name) ? name : 'unknown'}`);
+
+  // Dollars, as text: known in part, what was spent can only be more and what is left can only be less (#923)
+  const bounded = (/** @type {'at_least' | 'at_most'} */ bound) => (/** @type {number} */ usd, /** @type {boolean | undefined} */ complete) => (
+    complete === false ? t(`settings.accounts_v2.api.${bound}`, { amount: I18n.formatCost(usd) }) : I18n.formatCost(usd));
+  const atLeast = bounded('at_least');
+  const atMost = bounded('at_most');
 
   // "today", or "Thu, 17", in the workspace's time zone
   function dayOf(/** @type {string} */ at) {
@@ -134,17 +144,18 @@
   // what is left decides which period holds the account first; one whose spending is not known goes last
   const tightest = (/** @type {PeriodFigure[]} */ periods) => [...periods].sort((a, b) => (a.leftUsd ?? Infinity) - (b.leftUsd ?? Infinity))[0];
 
+  const spentPercent = (/** @type {number} */ usd, /** @type {number} */ capUsd) => (capUsd > 0 ? (usd / capUsd) * 100 : 100);
+
   function periodFigure(/** @type {PeriodFigure} */ p) {
     const label = say(`spent.${p.period}`);
     const cap = (/** @type {string[]} */ lines) => amountFigure(say(`cap.${p.period}`), I18n.formatCost(p.capUsd), lines);
     if (p.usd === null || p.leftUsd === null) return amountFigure(label, source('unknown'), []) + cap([]);
-    const percent = p.capUsd > 0 ? (p.usd / p.capUsd) * 100 : 100;
-    return amountFigure(label, I18n.formatCost(p.usd), [], percent) + cap([`${say('left', { left: I18n.formatCost(Math.max(0, p.leftUsd)) })} · ${source(p.source)}`]);
+    return amountFigure(label, html(atLeast(p.usd, p.complete)), [], spentPercent(p.usd, p.capUsd)) + cap([`${say('left', { left: atMost(Math.max(0, p.leftUsd), p.complete) })} · ${source(p.source)}`]);
   }
 
-  function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, minUsd, source: from }) {
+  function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, minUsd, complete }) {
     const minimum = minUsd === null ? '' : amountFigure(say('minimum'), I18n.formatCost(minUsd), []);
-    return amountFigure(say('balance'), usd === null ? source('unknown') : I18n.formatCost(usd), [usd === null ? '' : source(from)]) + minimum;
+    return amountFigure(say('balance'), usd === null ? source('unknown') : html(atMost(usd, complete)), [usd === null ? '' : source('estimate')]) + minimum;
   }
 
   // The use of the day: for an API account in dollars, for a subscription in tokens when its limits do not say it
@@ -557,6 +568,8 @@
 
   window.SettingsAccountsV2 = {
     apply,
+    atLeast,
+    atMost,
     bar,
     enabled,
     list: () => data.list,
@@ -569,6 +582,7 @@
     rowIds: () => sorted(data.list?.accounts || []).map((a) => a.id),
     show: () => { paint(); refresh(); },
     source,
+    spentPercent,
     visit: () => { openTab(TABS[0]); apply(); refresh(); },
   };
   // Settings' markup is also drawn without the frame, which then starts nothing

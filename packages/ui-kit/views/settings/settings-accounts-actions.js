@@ -1,17 +1,21 @@
 // @ts-check
-// Settings › Agents and accounts (#921): what the owner does on a row: Pause or Resume, and the ⋯ menu with Rename and
-// Remove. settings-accounts-v2.js draws the row and the page's regions, and passes the clicks on.
+// Settings › Agents and accounts (#921): what the owner does on a row: Pause or Resume, the ⋯ menu with Rename and
+// Remove, and Update balance in the details of a prepaid account (#923). settings-accounts-v2.js draws the row and the
+// page's regions, and passes the clicks on.
 // - Pause is one click: Resume undoes it and the runs in progress finish. Resume waits for the engine's check of the
 //   sign-in, the quota and the balance. Remove asks first; the account's folder and history stay.
 // - The engine decides when the action is sent: nothing is disabled beforehand, and a refusal says why in the notice above
-//   the list (a rename's, in its dialog). After `stale-revision` the list is read again and nothing is sent by itself.
+//   the list (a rename's or a balance's, in its dialog). After `stale-revision` the list is read again and nothing is sent by itself.
 // - A row is busy from the click until the list is read again. Its buttons are then aria-disabled, never `disabled`: a
 //   disabled button would lose the focus.
+// - Rename and Update balance are one dialog with one field (DIALOGS says what differs). It keeps what was typed through a
+//   refusal, a list read again and a change of language.
 // - The menu and the dialogs are outside the list, so a list drawn again never closes them; they find their row's button by
 //   account id. They close when their account is no longer in the list.
 // window.SettingsAccountsActions:
 //   isBusy(id)                an action on the account is being saved
 //   mainHtml(account, nameId), moreHtml(account)   Pause or Resume, and the ⋯ button
+//   updateHtml(account)       the button Update balance
 //   checkingHtml(id)          the row's line while Resume checks the account
 //   noticeHtml(list)          the last action refused or failed
 //   onClick(testid, account)  a click on one of the buttons above
@@ -19,17 +23,20 @@
 //   close()                   closes the menu and the dialogs, with nothing sent
 // data-testid: accounts-v2-pause-resume, accounts-v2-more (both with data-account-id), accounts-v2-checking,
 // accounts-v2-menu with -rename and -remove; accounts-v2-rename with -name, -refusal, -save, -cancel and -close;
+// accounts-v2-balance-update (with data-account-id), accounts-v2-balance with -amount, -refusal, -save, -cancel and -close;
 // accounts-v2-notice with -sign-in and -close. The removal's question is the app's confirm-modal.
 (function () {
   /** @typedef {{ id: string, name: string, type: string | null, state: string }} Account */
-  /** @typedef {'pause' | 'resume' | 'rename' | 'remove'} Action */
+  /** @typedef {'balance' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
   /** @typedef {{ action: Action, id: string, name: string, root: unknown, reason?: string, reasons: string[], message?: string }} Refused */
-  /** @typedef {{ id: string, name: string, el: HTMLElement, value: string, invalid: boolean, refused: Refused | null, saving: boolean, language: string }} Renaming */
+  /** @typedef {'balance' | 'rename'} DialogAction */
+  /** @typedef {{ action: DialogAction, id: string, name: string, el: HTMLElement, value: string, invalid: boolean, refused: Refused | null, saving: boolean, language: string }} FieldDialog */
 
   const NAME_MAX = 200;
   const TITLE_MAX = 40; // a name in the title of the app's confirm dialog, which does not cut it
   const MAIN = 'accounts-v2-pause-resume'; // one id for both, so the focus stays on the button when it changes
   const MORE = 'accounts-v2-more';
+  const UPDATE = 'accounts-v2-balance-update';
   // the reasons said in the interface language; another one is shown as the service wrote it
   const HOLDS = ['sign-in-again', 'unavailable', 'quota', 'min-balance', 'unknown-balance', 'daily-cap', 'weekly-cap', 'monthly-cap', 'no-limits'];
   const REFUSALS = ['exclusive-use', 'live-run', 'stale-revision'];
@@ -47,8 +54,8 @@
   let notice = null;
   /** @type {{ id: string, el: HTMLElement, bound: { close: () => void } | null } | null} */
   let menu = null;
-  /** @type {Renaming | null} */
-  let renaming = null;
+  /** @type {FieldDialog | null} */
+  let dialog = null; // Rename or Update balance
   /** @type {{ id: string, decline: any } | null} */
   let asking = null; // the removal's question; `decline` answers it, while the modal is still ours
 
@@ -63,6 +70,9 @@
 
   const moreHtml = (/** @type {Account} */ { id, name }) => (
     `<button type="button" class="icon-btn acv2-more" data-testid="accounts-v2-more" ${attrsOf(id)} aria-haspopup="menu" aria-expanded="false" aria-label="${say('action.more', { name })}">${icon('more')}</button>`);
+
+  const updateHtml = (/** @type {Account} */ { id }) => (
+    `<button type="button" class="btn sm" data-testid="accounts-v2-balance-update" ${attrsOf(id)} aria-haspopup="dialog">${say('balance_update.action')}</button>`);
 
   const checkingHtml = (/** @type {string} */ id) => (busy.get(id) === 'resume'
     ? window.ActivityLine.html({ state: 'running', text: text('action.checking'), testid: 'accounts-v2-checking' }) : '');
@@ -107,7 +117,7 @@
     const { action, id } = notice;
     notice = null;
     page().apply();
-    giveFocus(['pause', 'resume'].includes(action) ? MAIN : MORE, id);
+    giveFocus({ balance: UPDATE, pause: MAIN, remove: MORE, rename: MORE, resume: MAIN }[action], id);
   }
 
   function signIn(/** @type {Account} */ account) {
@@ -201,110 +211,144 @@
     giveFocus(MORE, id); // what the dialog gives the focus back to
     const account = page().list()?.accounts.find((/** @type {Account} */ a) => a.id === id); // its name now
     if (!account) return;
-    if (entry === 'rename') openRename(account);
+    if (entry === 'rename') openDialog('rename', account);
     if (entry === 'remove') remove(account);
   }
 
-  // ---------- rename ----------
+  // ---------- rename and update balance ----------
 
-  const renameHtml = (/** @type {Renaming} */ { name, value }) => `<form class="modal-card acv2-dialog" novalidate>
-      <header class="acv2-dialog-head">
-        <h3 id="acv2-rename-title" class="text-cut" title="${esc(name)}">${say('action.rename_title', { name })}</h3>
-        <button type="button" class="icon-btn" data-close data-testid="accounts-v2-rename-close" aria-label="${esc(t('common.close'))}">${icon('close')}</button>
-      </header>
-      <div class="acv2-dialog-body"><div class="field">
-        <label for="acv2-rename-name">${say('form.name')}</label>
-        <input type="text" id="acv2-rename-name" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" data-testid="accounts-v2-rename-name" aria-describedby="acv2-rename-error" value="${esc(value)}">
+  /**
+   * What differs between the two. opener: the button that gets the focus back; first: the value the field opens with;
+   * read: what is sent, null when the text typed is not valid.
+   * @type {Record<DialogAction, { opener: string, title: string, first: (account: Account) => string, read: (typed: string) => string | number | null,
+   *   send: (revision: number, id: string, value: any) => Promise<any>, fieldHtml: (value: string) => string }>}
+   */
+  const DIALOGS = {
+    balance: {
+      opener: UPDATE,
+      title: 'balance_update.title',
+      first: () => '',
+      read: (typed) => window.SettingsAccountsAdd.amountOf(typed),
+      send: (revision, id, usd) => api.updateAccountBalance(revision, id, usd),
+      fieldHtml: (value) => `<div class="s-row">
+        <div class="s-label">
+          <label for="acv2-balance-field"><b>${say('balance_update.amount')}</b></label>
+          <p id="acv2-balance-error" class="small error hidden">${say('balance_update.invalid')}</p>
+        </div>
+        ${window.SettingsAccountsAdd.moneyHtml('id="acv2-balance-field" data-testid="accounts-v2-balance-amount" aria-describedby="acv2-balance-error acv2-balance-help"', value)}
+      </div>
+      <p class="acv2-note">${icon('info')}<span id="acv2-balance-help">${say('balance_update.help')}</span></p>`,
+    },
+    rename: {
+      opener: MORE,
+      title: 'action.rename_title',
+      first: ({ name }) => name,
+      read: (typed) => typed.trim() || null,
+      send: (revision, id, name) => api.renameAccount(revision, id, name),
+      fieldHtml: (value) => `<div class="field">
+        <label for="acv2-rename-field">${say('form.name')}</label>
+        <input type="text" id="acv2-rename-field" autocomplete="off" spellcheck="false" maxlength="${NAME_MAX}" data-testid="accounts-v2-rename-name" aria-describedby="acv2-rename-error" value="${esc(value)}">
         <p id="acv2-rename-error" class="small error hidden">${say('invalid.name')}</p>
-      </div></div>
+      </div>`,
+    },
+  };
+
+  const dialogHtml = (/** @type {FieldDialog} */ { action, name, value }) => `<form class="modal-card acv2-dialog" novalidate>
+      <header class="acv2-dialog-head">
+        <h3 id="acv2-${action}-title" class="text-cut" title="${esc(name)}">${say(DIALOGS[action].title, { name })}</h3>
+        <button type="button" class="icon-btn" data-close data-testid="accounts-v2-${action}-close" aria-label="${esc(t('common.close'))}">${icon('close')}</button>
+      </header>
+      <div class="acv2-dialog-body">${DIALOGS[action].fieldHtml(value)}</div>
       <footer class="acv2-dialog-foot">
-        <div class="page-alerts hidden" data-part="refusal"><div class="alert alert-error" role="alert" data-testid="accounts-v2-rename-refusal">
+        <div class="page-alerts hidden" data-part="refusal"><div class="alert alert-error" role="alert" data-testid="accounts-v2-${action}-refusal">
           <span class="alert-icon" aria-hidden="true">${icon('alert')}</span><div class="alert-body"></div>
         </div></div>
         <div class="modal-actions">
-          <button type="button" class="btn ghost" data-close data-dialog-cancel data-testid="accounts-v2-rename-cancel">${esc(t('common.cancel'))}</button>
-          <button type="submit" class="btn primary" data-testid="accounts-v2-rename-save">${esc(t('common.save'))}</button>
+          <button type="button" class="btn ghost" data-close data-dialog-cancel data-testid="accounts-v2-${action}-cancel">${esc(t('common.cancel'))}</button>
+          <button type="submit" class="btn primary" data-testid="accounts-v2-${action}-save">${esc(t('common.save'))}</button>
         </div>
       </footer>
     </form>`;
 
-  const fieldOf = (/** @type {Renaming} */ { el }) => /** @type {HTMLInputElement | null} */ (el.querySelector('#acv2-rename-name'));
+  const fieldOf = (/** @type {FieldDialog} */ { el }) => /** @type {HTMLInputElement | null} */ (el.querySelector('input'));
 
   // Everything that follows the state, in place: the field keeps its focus and its caret
-  function syncRename(/** @type {Renaming} */ r) {
-    const { el, invalid, refused, saving } = r;
-    const field = fieldOf(r);
+  function syncDialog(/** @type {FieldDialog} */ d) {
+    const { action, el, invalid, refused, saving } = d;
+    const field = fieldOf(d);
     if (field) field.readOnly = saving;
     if (invalid) field?.setAttribute('aria-invalid', 'true'); else field?.removeAttribute('aria-invalid');
-    el.querySelector('#acv2-rename-error')?.classList.toggle('hidden', !invalid);
+    el.querySelector(`#acv2-${action}-error`)?.classList.toggle('hidden', !invalid);
     const body = el.querySelector('.alert-body');
     if (body) body.textContent = refused ? whyNot(refused).join(' ') : '';
     el.querySelector('[data-part="refusal"]')?.classList.toggle('hidden', !refused);
     for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (el.querySelectorAll('[data-close], [type="submit"]'))) button.disabled = saving;
   }
 
-  function drawRename(/** @type {Renaming} */ r) {
-    const held = r.el.contains(document.activeElement);
-    r.language = I18n.getLanguage();
-    r.el.innerHTML = renameHtml(r);
-    syncRename(r);
-    if (held) fieldOf(r)?.focus({ preventScroll: true });
+  function drawDialog(/** @type {FieldDialog} */ d) {
+    const held = d.el.contains(document.activeElement);
+    d.language = I18n.getLanguage();
+    d.el.innerHTML = dialogHtml(d);
+    syncDialog(d);
+    if (held) fieldOf(d)?.focus({ preventScroll: true });
   }
 
-  function openRename(/** @type {Account} */ { id, name }) {
-    closeRename();
+  function openDialog(/** @type {DialogAction} */ action, /** @type {Account} */ account) {
+    closeDialog();
+    const { id, name } = account;
     const el = document.createElement('div');
     el.className = 'modal hidden';
-    el.dataset.testid = 'accounts-v2-rename';
-    for (const [key, value] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-labelledby', 'acv2-rename-title']]) el.setAttribute(key, value);
-    const r = { id, name, el, value: name, invalid: false, refused: null, saving: false, language: '' };
-    renaming = r;
+    el.dataset.testid = `accounts-v2-${action}`;
+    for (const [key, value] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-labelledby', `acv2-${action}-title`]]) el.setAttribute(key, value);
+    const d = { action, id, name, el, value: DIALOGS[action].first(account), invalid: false, refused: null, saving: false, language: '' };
+    dialog = d;
     document.body.appendChild(el);
-    drawRename(r);
+    drawDialog(d);
     el.addEventListener('input', () => {
-      Object.assign(r, { value: fieldOf(r)?.value ?? '', invalid: false });
-      syncRename(r);
+      Object.assign(d, { value: fieldOf(d)?.value ?? '', invalid: false });
+      syncDialog(d);
     });
-    el.addEventListener('submit', (e) => { e.preventDefault(); saveName(r); });
-    el.addEventListener('click', (e) => { if (/** @type {HTMLElement} */ (e.target).closest?.('[data-close]')) leaveRename(); });
+    el.addEventListener('submit', (e) => { e.preventDefault(); save(d); });
+    el.addEventListener('click', (e) => { if (/** @type {HTMLElement} */ (e.target).closest?.('[data-close]')) leaveDialog(); });
     window.Dialog.open(el);
-    fieldOf(r)?.select?.();
+    fieldOf(d)?.select?.();
   }
 
-  function closeRename() {
-    if (!renaming) return;
-    const { el } = renaming;
-    renaming = null;
+  function closeDialog() {
+    if (!dialog) return;
+    const { el } = dialog;
+    dialog = null;
     window.Dialog.close(el, { restore: false }); // the row may have been drawn again: its button is looked for (giveFocus)
     el.remove();
   }
 
-  function leaveRename() {
-    if (!renaming || renaming.saving) return;
-    const { id } = renaming;
-    closeRename();
-    giveFocus(MORE, id);
+  function leaveDialog() {
+    if (!dialog || dialog.saving) return;
+    const { action, id } = dialog;
+    closeDialog();
+    giveFocus(DIALOGS[action].opener, id);
   }
 
-  async function saveName(/** @type {Renaming} */ r) {
-    if (r.saving) return;
-    const name = r.value.trim();
-    Object.assign(r, { invalid: !name, refused: null });
-    syncRename(r);
-    if (!name) { fieldOf(r)?.focus({ preventScroll: true }); return; }
-    if (name === r.name.trim()) { leaveRename(); return; }
-    r.saving = true;
-    syncRename(r);
-    const account = page().list()?.accounts.find((/** @type {Account} */ a) => a.id === r.id);
-    const refused = await act('rename', account ?? r, (revision) => api.renameAccount(revision, r.id, name));
-    r.saving = false;
-    if (renaming !== r) { tell(refused); return; } // the dialog was closed meanwhile
+  async function save(/** @type {FieldDialog} */ d) {
+    if (d.saving) return;
+    const { read, send } = DIALOGS[d.action];
+    const value = read(d.value);
+    Object.assign(d, { invalid: value === null, refused: null });
+    syncDialog(d);
+    if (value === null) { fieldOf(d)?.focus({ preventScroll: true }); return; }
+    if (d.action === 'rename' && value === d.name.trim()) { leaveDialog(); return; }
+    d.saving = true;
+    syncDialog(d);
+    const account = page().list()?.accounts.find((/** @type {Account} */ a) => a.id === d.id);
+    const refused = await act(d.action, account ?? d, (revision) => send(revision, d.id, value));
+    d.saving = false;
+    if (dialog !== d) { tell(refused); return; } // the dialog was closed meanwhile
     tell(null);
     if (refused) {
-      r.refused = refused;
-      syncRename(r);
-      if (!r.el.contains(document.activeElement)) fieldOf(r)?.focus({ preventScroll: true }); // Save lost it while disabled
-    } else leaveRename();
+      d.refused = refused;
+      syncDialog(d);
+      if (!d.el.contains(document.activeElement)) fieldOf(d)?.focus({ preventScroll: true }); // Save lost it while disabled
+    } else leaveDialog();
   }
 
   // ---------- remove ----------
@@ -345,16 +389,17 @@
     if (!account || busy.has(account.id)) return;
     if (testid === MAIN) pauseOrResume(account);
     if (testid === MORE) toggleMenu(account);
+    if (testid === UPDATE) openDialog('balance', account);
     if (testid === 'accounts-v2-notice-sign-in') signIn(account);
   }
 
   function paint() {
     if (asking && isGone(asking.id)) decline();
-    if (renaming && isGone(renaming.id)) {
-      const { id } = renaming;
-      closeRename();
-      giveFocus(MORE, id);
-    } else if (renaming && renaming.language !== I18n.getLanguage()) drawRename(renaming);
+    if (dialog && isGone(dialog.id)) {
+      const { action, id } = dialog;
+      closeDialog();
+      giveFocus(DIALOGS[action].opener, id);
+    } else if (dialog && dialog.language !== I18n.getLanguage()) drawDialog(dialog);
     if (menu && isGone(menu.id)) {
       const { id } = menu;
       closeMenu();
@@ -365,7 +410,7 @@
 
   function close() {
     closeMenu();
-    closeRename();
+    closeDialog();
     decline();
     notice = null;
   }
@@ -379,5 +424,6 @@
     noticeHtml,
     onClick,
     paint,
+    updateHtml,
   };
 })();

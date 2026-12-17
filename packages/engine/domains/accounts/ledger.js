@@ -19,6 +19,7 @@
 // readWindow(ws, { accountId, start, end }) adds up the tokens between two instants, for a provider's window, which
 // starts at any minute; readModels(ws, the same) says which models used them, most used first, and whether that is all
 // (#922); callTimes(ws, { accountId, since }) says when the calls were, to find where one starts (#904).
+// mostUsedFirst(models) is the order the screens show models in, those of readTotals too (#923).
 
 const fs = require('fs');
 const path = require('path');
@@ -48,9 +49,9 @@ const { UTC_TIME } = require('./store');
  * @typedef {{ usd: number, complete: boolean, estimated: boolean, tokens: TokenFigure }} Spending complete: false when
  *   a call's cost is unknown; estimated: some of the dollars were calculated from tokens
  * @typedef {Spending & { model: string, share: number }} ModelSpending
- * @typedef {Spending & { byModel: ModelSpending[], end: number, unreadable: number }} Totals
+ * @typedef {Spending & { byModel: ModelSpending[], end: number, unreadable: number, unreported: number }} Totals
  *   share: 0 to 1 of the account's tokens, the cache apart; end: when the period ends and the next one starts (epoch
- *   ms); unreadable: the damaged lines of the whole file
+ *   ms); unreadable: the damaged lines of the whole file; unreported: how many of the calls reported no tokens
  */
 
 const ID = { type: 'string', minLength: 1 };
@@ -223,6 +224,16 @@ function byModelOf(/** @type {Line[]} */ calls) {
   });
 }
 
+const unreportedIn = (/** @type {Line[]} */ calls) => calls.filter((l) => l.tokens === null).length;
+
+/**
+ * From most to least tokens, a tie by the model's id.
+ * @template {{ model: string, tokens: number }} T
+ * @param {T[]} models
+ * @returns {T[]}
+ */
+const mostUsedFirst = (models) => [...models].sort((a, b) => b.tokens - a.tokens || (a.model < b.model ? -1 : 1));
+
 /**
  * What an account used in the day, week (from Monday) or month of `now`, in the workspace's time zone; zero and
  * complete without calls. A simulated account is read by its prefixed id. Throws when the file cannot be read.
@@ -235,7 +246,7 @@ function readTotals(ws, { accountId, period, now = Date.now() }) {
   const [start, end] = PERIODS[period](now, readSettings(ws).timeZone);
   const { lines, unreadable } = readLedger(ws);
   const calls = linesBetween(lines, accountId, start, end);
-  return { ...spendingOf(calls), byModel: byModelOf(calls), end, unreadable };
+  return { ...spendingOf(calls), byModel: byModelOf(calls), end, unreadable, unreported: unreportedIn(calls) };
 }
 
 /**
@@ -260,7 +271,7 @@ function readSince(ws, { accountId, since }) {
  */
 function readWindow(ws, { accountId, start, end }) {
   const calls = linesBetween(readLedger(ws).lines, accountId, start, end);
-  return { tokens: spendingOf(calls).tokens, unreported: calls.filter((l) => l.tokens === null).length };
+  return { tokens: spendingOf(calls).tokens, unreported: unreportedIn(calls) };
 }
 
 /**
@@ -274,10 +285,8 @@ function readWindow(ws, { accountId, start, end }) {
 function readModels(ws, { accountId, start, end }) {
   const { lines, unreadable } = readLedger(ws);
   const calls = linesBetween(lines, accountId, start, end);
-  const models = byModelOf(calls)
-    .map(({ model, tokens, share }) => ({ model, tokens: tokens.total, share }))
-    .sort((a, b) => b.tokens - a.tokens || (a.model < b.model ? -1 : 1));
-  return { models, complete: unreadable === 0 && calls.every((l) => l.tokens !== null) };
+  const models = mostUsedFirst(byModelOf(calls).map(({ model, tokens, share }) => ({ model, tokens: tokens.total, share })));
+  return { models, complete: unreadable === 0 && unreportedIn(calls) === 0 };
 }
 
 /**
@@ -293,6 +302,7 @@ function callTimes(ws, { accountId, since }) {
 module.exports = {
   callTimes,
   checkWritable,
+  mostUsedFirst,
   readModels,
   readSince,
   readTotals,

@@ -11,6 +11,9 @@
 //   - `today`, its use of the day in the workspace's time zone. `complete` is false when some of it is not known.
 //   - in each window (#922), `models`, what each model used of its `tokens`, most used first (null when its start is not
 //     known), `complete`, false when some of that use is not known, and `outdated` (readings.js).
+//   - of an API account (#923), `today.models`, what each model used of the day, most used first, `today.tokensComplete`,
+//     false when some of its tokens are not known, and `complete` in each period and in the balance, false when a call
+//     they count has no known cost: more was spent than they say, and less is left.
 //   `recordedSince` is when Accounts v2 was first turned on, the start of the recorded use, null when not known.
 //   `waiting` has the turns that wait for an account now, of the runs in progress in this process, simulated ones too.
 //   The reason is null in a run started with Accounts v2 off, the next attempt when no return is known.
@@ -91,10 +94,12 @@ const {
   newAccount,
 } = require('../../domains/accounts/import');
 const {
+  mostUsedFirst,
   readModels,
   readTotals,
 } = require('../../domains/accounts/ledger');
 const {
+  isBalanceComplete,
   limitsProblems,
   readBalance,
   readCaps,
@@ -240,10 +245,14 @@ const withLimits = (/** @type {Config} */ { limits }, /** @type {string} */ id, 
 const withAccount = (/** @type {Config} */ { accounts }, /** @type {string} */ id, /** @type {Partial<Account>} */ fields) => (
   { accounts: accounts.map((a) => (a.id === id ? { ...a, ...fields } : a)) });
 
-// What an account used today (#919); a damaged ledger line may hide some of it, as in limits.js readCaps
-function usedToday(/** @type {Workspace} */ ws, /** @type {{ accountId: string, now: number }} */ query) {
-  const { usd, tokens, complete, estimated, unreadable } = readTotals(ws, { ...query, period: 'day' });
-  return { usd, tokens, complete: complete && !unreadable, estimated };
+// What an account used today (#919), an API account's by model too (#923); a damaged ledger line may hide some of it, as
+// in limits.js readCaps
+function usedToday(/** @type {Workspace} */ ws, /** @type {Account['type']} */ type, /** @type {{ accountId: string, now: number }} */ query) {
+  const { usd, tokens, complete, estimated, byModel, unreadable, unreported } = readTotals(ws, { ...query, period: 'day' });
+  const today = { usd, tokens, complete: complete && !unreadable, estimated };
+  if (type !== 'api') return today;
+  const models = byModel.map((m) => ({ model: m.model, usd: m.usd, tokens: m.tokens.total, share: m.share, complete: m.complete, estimated: m.estimated }));
+  return { ...today, models: mostUsedFirst(models), tokensComplete: !unreported && !unreadable };
 }
 
 // A window with its models (#922). With no start no call can be told to be in it: only a damaged line counts then
@@ -258,9 +267,10 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
   const query = { accountId: id, now };
   const limits = config.limits[id] ?? {};
   const position = config.accounts.indexOf(account);
-  const base = { id, name, provider, type, dir, position, ...describeAccount(ws, query), limits, today: usedToday(ws, query) };
+  const base = { id, name, provider, type, dir, position, ...describeAccount(ws, query), limits, today: usedToday(ws, type, query) };
   if (type === 'api') {
-    return { ...base, balance: { ...readBalance(ws, query), minUsd: limits.minBalanceUsd ?? null }, periods: readCaps(ws, query) };
+    const balance = { ...readBalance(ws, query), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
+    return { ...base, balance, periods: readCaps(ws, query) };
   }
   const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
   return { ...base, windows: Object.fromEntries(windows) };
