@@ -41,7 +41,20 @@
 // read at start, and --allow-host <name> (repeatable) adds names. The banner lists them; without
 // Tailscale the server starts with the loopback names only and says so.
 
-const { guard, isGuarded } = require('../domains/machine/engine-guard');
+//
+// Its identity (#1001, domains/machine/instance-identity.js): made on the first start and kept in the data folder;
+// CRAFTORIO_INSTANCE_ID sets another. Refused (another running engine has it), the engine goes on without one and says why.
+
+require('../domains/workspace/legacy-env'); // before the guard reads the data folder's variable
+const {
+  guard,
+  instanceIdentity,
+  isGuarded,
+} = require('../domains/machine/engine-guard');
 
 if (isGuarded()) require('./engine-server');
-else guard(__filename);
+else {
+  const { cause } = instanceIdentity();
+  if (cause) console.error(cause);
+  guard(__filename);
+}

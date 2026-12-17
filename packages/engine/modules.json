@@ -432,6 +432,7 @@
         "bin/",
         "control/",
         "domains/machine/engine-guard.js",
+        "domains/machine/instance-identity.js",
         "server/"
       ]
     },

@@ -9,19 +9,36 @@
 
 const { execFile, spawn } = require('child_process');
 const { processTreeCommands } = require('../../engine/processes');
+const { claimIdentity } = require('./instance-identity');
 
 // the engine's pid is this process's child only when the flag names this process: an engine started by an agent of a
 // run inherits the environment and gets a guard of its own
 const FLAG = 'CRAFTORIO_ENGINE_GUARD';
+// the guard's identity for its engine, as JSON; read only with the flag above
+const IDENTITY = 'CRAFTORIO_ENGINE_IDENTITY';
 // the orderly stop takes 3 s at most (bin/craftorio-engine.js); with the listing of the processes under 10 s in all
 const KILL_MS = 6000;
 const LIST_MS = 2500;
 const SIGNALS = ['SIGINT', 'SIGTERM'];
 
+/** @type {import('./instance-identity').Identity | null} */
+let identity = null;
+
+/**
+ * The installation's identity (#1001, instance-identity.js): claimed once by the guard, the same in the engine it
+ * started (call isGuarded() first). With none, id and folder are null and `cause` is safe to show.
+ */
+function instanceIdentity() {
+  identity ??= claimIdentity();
+  return identity;
+}
+
 /** Whether this process is the engine a guard started. The flag is taken away: what the engine starts never sees it. */
 function isGuarded() {
   const guarded = process.env[FLAG] === String(process.ppid) && typeof process.send === 'function';
+  if (guarded && process.env[IDENTITY]) identity = JSON.parse(process.env[IDENTITY]);
   delete process.env[FLAG];
+  delete process.env[IDENTITY];
   return guarded;
 }
 
@@ -42,7 +59,7 @@ async function killTree(pid) {
 /** Runs `file` with this process's arguments as the engine, until it ends. @param {string} file */
 function guard(file) {
   const child = spawn(process.execPath, [...process.execArgv, file, ...process.argv.slice(2)], {
-    env: { ...process.env, [FLAG]: String(process.pid) }, stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true,
+    env: { ...process.env, [FLAG]: String(process.pid), [IDENTITY]: JSON.stringify(instanceIdentity()) }, stdio: ['inherit', 'inherit', 'inherit', 'ipc'], windowsHide: true,
   });
   let stopping = false;
   const stop = () => {
@@ -71,6 +88,7 @@ function onStop(stop) {
 
 module.exports = {
   guard,
+  instanceIdentity,
   isGuarded,
   onStop,
 };

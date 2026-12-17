@@ -17,6 +17,11 @@ module.exports = {
    */
   get findRun() { return require('./runs').findRun; },
   /**
+   * Keeps a one-process record with a heartbeat until it is released (#1001: the claim of an engine's identity).
+   * @returns {typeof import('./run-owner').hold}
+   */
+  get hold() { return require('./run-owner').hold; },
+  /**
    * The runs of a runs folder, newest first (#859: the Documents' paused write-doc runs).
    * @returns {typeof import('./runs').listRuns}
    */

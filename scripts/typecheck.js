@@ -137,6 +137,7 @@ const CHECKED = [
   'packages/engine/domains/machine/engine-watchdog-worker.js',
   'packages/engine/domains/machine/engine-watchdog.js',
   'packages/engine/domains/machine/git-identity.js',
+  'packages/engine/domains/machine/instance-identity.js',
   'packages/engine/domains/machine/pool.js',
   'packages/engine/domains/machine/python-probe.js',
   'packages/engine/domains/machine/tool-download.js',

@@ -25,7 +25,7 @@ const workspace = require('../domains/workspace/workspace');
 const { nativeBinaryPath } = require('../domains/machine/native-bin');
 const { readProject } = require('../domains/project/projects');
 const { addedGates, BUNDLED_WORKFLOWS_DIR } = require('../domains/workflow/workflows');
-const { appRoot } = require('../domains/workspace/app-root');
+const { appRoot } = require('../domains/workspace');
 const { writeFileAtomic } = require('../domains/workspace/state-file');
 const { CHANNELS, GATE_ARGS } = require('./allowlist');
 const {
