@@ -663,7 +663,7 @@ module.exports = (ctx) => {
     if (release && await ctx.roadmapRelease(projectId, roadmap, release)) roadmapAgain = true;
     const basesChecked = new Map(); // #805: a stage's items on one base fetch once
     const memoryPass = { held: false };
-    // #640: the items at work, and the ones this step starts, for each start's last look at its files
+    // #640: the items at work, and the ones this step starts (with their run, #1035: what it changed is read), for each start's last look
     const atWork = roadmap.stages.flatMap((s) => s.items).filter((x) => x.status === 'running');
     const startedNow = [];
     for (const item of start) {
@@ -709,7 +709,7 @@ module.exports = (ctx) => {
         });
         keptWorkAllowed.delete(`${projectId}:${item.id}`);
         roadmaps.markStarted(ws.backlog, projectId, item.id, { runId: started.runId });
-        startedNow.push({ ...item, issues: open });
+        startedNow.push({ ...item, issues: open, status: 'running', runId: started.runId });
       } catch (e) {
         // #527: a base-health fix item whose issue a live run works on is skipped, the roadmap goes on
         if (item.source === 'base-health' && e.runId) {

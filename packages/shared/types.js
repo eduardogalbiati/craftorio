@@ -244,6 +244,24 @@
  */
 
 /**
+ * One planned or real edit of a file (#1035, packages/engine/engine/edit-scopes.js): `path` relative to the repository;
+ * `format` the structure its scope is written in, null when none reads the file; `operation` change stands for add, change
+ * and remove; `scope` the keys it changes, null when none is declared or they could not be read; `source` the issue's text
+ * or a run's diff.
+ * @typedef {{ path: string, format: string | null, operation: 'change', scope: string[] | null, source: 'declared' | 'diff' }} EditRecord
+ */
+
+/**
+ * Two edits of a file compared (#1035): only `independent` lets both run side by side; `edits` the two records compared.
+ * @typedef {{ verdict: 'independent' | 'conflict' | 'unknown', reason: 'keys_disjoint' | 'keys_overlap' | 'keys_missing' | 'keys_undeclared' | 'unsupported_format', edits: (EditRecord | null)[] }} EditVerdict
+ */
+
+/**
+ * Who waits for whom in the order built again (#640); #1035 `overlaps`: a file wait's verdict on each file both name.
+ * @typedef {{ number: number, waitsFor: number, files: string[], reason: string, overlaps?: { path: string, verdict: EditVerdict['verdict'], reason: EditVerdict['reason'] }[] }} RoadmapWait
+ */
+
+/**
  * Why a refined issue text was rejected (#956), shown on the item and sent to its correction: `path` the invalid entry
  * of Expected files (marked `(new)` but on the base, or missing on it), `section` the protected section it has.
  * @typedef {{ rule: 'heading' | 'protected' | 'stamp' | 'tasks' | 'no_files' | 'new_exists' | 'missing', path?: string, section?: string }} IssueRefreshProblem
@@ -287,7 +305,7 @@
  * @property {string} [budgetWaived]
  * @property {string | null} [releaseHold]
  * @property {string[]} [removedReleases]
- * @property {{ waits: object[], changes: object[], clashes: object[] }} [fileOrder] the order built again from the items' file maps (#640, roadmap-schedule.js rebuildOrder)
+ * @property {{ waits: RoadmapWait[], changes: object[], clashes: object[] }} [fileOrder] the order built again from the items' file maps (#640, roadmap-schedule.js rebuildOrder)
  * @property {{ offers: { number: number, title: string, files: string[] }[], why: string } | null} [freeLane] what may use a free lane (#640, roadmap-schedule.js freeLane), in the view only
  */
 

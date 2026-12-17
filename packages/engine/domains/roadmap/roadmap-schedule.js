@@ -25,11 +25,12 @@
 // names does not, expected-files.js listedEntries); an item with files to review never starts beside another ('files to review: lost.js'); rebuildOrder(roadmap, previous): who waits for whom
 // and why, what changed since `previous`, the clashes with the order set by hand (sameOrder: nothing new);
 // freeLane(roadmap, { issues }): small or technical-debt issues that meet nothing at work, offered while an item waits.
-// #618 Two items share a translation catalog without waiting (sharedEntries, the one rule every caller above goes
-// through) only when both name its exact path, both issues' texts declare all their keys on it (expected-files.js
-// declaredKeys) and no key meets another; a running item's must also cover the keys its run really changed
-// (`changedKeys`). Anything else shared holds as before. An item that waits for a file also gets `waitFiles`
-// ({ waitsFor, files: [{ path, why? }] }, `why`: keys_missing | keys_overlap | keys_undeclared), what the card translates.
+// #618 #1035 Two items share a file without waiting (sharedEntries, the one rule every caller above goes through) only
+// when every pair of their paths that meet is proven independent (packages/engine/engine/edit-scopes.js compareEdits: the
+// edits both issues' texts declare, a running item's against what its run really changed, `changedKeys`): today a
+// translation catalog with disjoint keys. Anything else shared holds. An item that waits for a file also gets `waitFiles`
+// ({ waitsFor, files: [{ path, why? }] }, `why`: keys_missing | keys_overlap | keys_undeclared), what the card translates;
+// a file wait of rebuildOrder keeps the verdict of each shared file (`overlaps`), never the keys of a run's diff.
 // #1036 An item whose refinement waits for the owner (roadmap-issues.js refinementStops) holds no file: startable still
 // returns it (the dispatch reads its issues again) and compares nobody with it; rebuildOrder lists no file wait for it.
 // One in refinement (inRefinement) keeps its files: markWaits names it to the later items, freeLane counts it.
@@ -47,11 +48,13 @@ const {
 const { complexityOf } = require('@craftorio/shared/issue-complexity');
 const { issueTypeOf } = require('@craftorio/shared/issue-types');
 const {
-  catalogPlace,
-  coversKeys,
-  declaredKeys,
-  isCatalog,
-  keysOverlap,
+  compareEdits,
+  diffEdits,
+  editOf,
+  firstReason,
+} = require('../../engine/edit-scopes');
+const {
+  declaredEdits,
   listedEntries,
   touches,
 } = require('../../engine/expected-files');
@@ -63,6 +66,7 @@ const {
   plannedKeys,
 } = require('./roadmap-pickable');
 
+/** @typedef {import('@craftorio/shared/types').EditVerdict} EditVerdict */
 /** @typedef {{ number: number, body?: string, links?: { dependsOn?: number[], blocks?: number[] } }} LinkedIssue */
 
 const linksOf = (/** @type {LinkedIssue} */ i) => i.links || parseIssueLinks(i.body);
@@ -122,45 +126,42 @@ const meet = (a, b) => a === b || touches(a, b) || touches(b, a);
 // the names a wait shows: each path's last part
 const baseNames = (files) => files.map((f) => path.posix.basename(f.replace(/\/$/, ''))).join(', ');
 
-// #618: the keys an issue's text declares for each catalog, read once per issue (a pass compares every pair)
+// #1035: the edit an issue's text declares for each path it lists, read once per issue (a pass compares every pair)
 const declared = new WeakMap();
-function keysOf(i) {
-  if (!declared.has(i)) declared.set(i, declaredKeys(i.body));
+function declaredOf(i) {
+  if (!declared.has(i)) declared.set(i, new Map(declaredEdits(i.body).map((e) => [e.path, e])));
   return declared.get(i);
 }
 
-// #618: why one side's keys on a catalog are no evidence, or '': its text does not declare them all, or its run changed
-// others (`changedKeys`: null when nothing could be read, a catalog's list null when that one could not)
-function keysProblem(i, file) {
-  const keys = keysOf(i).get(file);
-  const touched = (i.changed || []).includes(file);
-  if (!keys) return touched && !keysOf(i).has(file) ? 'keys_undeclared' : 'keys_missing';
-  if (!touched && i.changedKeys !== null) return '';
-  const real = i.changedKeys?.[file];
-  return Array.isArray(real) && coversKeys(keys, real) ? '' : 'keys_undeclared';
+// #1035: an issue's edits on one path: what it declares (a path only its checked map names has no scope) and what its run
+// really changed there. `changedKeys` null: the run could not be read, so it may have changed any listed file too
+function editsOn(i, file) {
+  const own = filesOf(i).includes(file) ? [declaredOf(i).get(file) || editOf(file, null, 'declared')] : [];
+  const touched = i.changedKeys === null || (i.changed || []).includes(file);
+  return [...own, ...(touched ? diffEdits({ changedFiles: [file], changedKeys: i.changedKeys }) : [])];
 }
-// why two issues that name the same catalog cannot run side by side, or '' (independent)
-const catalogWhy = (a, b, file) => keysProblem(a, file) || keysProblem(b, file) || (keysOverlap(keysOf(a).get(file), keysOf(b).get(file)) ? 'keys_overlap' : '');
 
 /**
- * The expected files two issues share, in the first one's order; #640: against the second one's files and what its run
- * really changed (`changed`, a running item's). #618: a catalog both name by its exact path, with disjoint keys, is not
- * shared; one that holds says `why`.
- * @returns {Array<{ path: string, why?: string }>}
+ * The expected files of the first issue that meet the second one's, in order, each with its verdict (edit-scopes.js
+ * compareEdits, for every pair of paths that meet; several pairs: the first reason of its table); #640: against the second
+ * one's files and what its run really changed (`changed`, a running item's).
+ * @returns {Array<{ path: string, verdict: EditVerdict['verdict'], reason: EditVerdict['reason'] }>}
  */
-function sharedEntries(a, b) {
-  const theirs = [...filesOf(b), ...(b.changed || [])];
+function overlapsOf(a, b) {
+  const theirs = [...new Set([...filesOf(b), ...(b.changed || [])])];
   return filesOf(a).flatMap((file) => {
     const met = theirs.filter((t) => meet(file, t));
-    if (!met.length) return [];
-    if (isCatalog(file) && met.every((t) => t === file)) {
-      const why = catalogWhy(a, b, file);
-      return why ? [{ path: file, why }] : [];
-    }
-    // a catalog reached through a folder or a pattern: no key says what that side changes
-    return [{ path: file, ...(catalogPlace(file) || met.every(catalogPlace) ? { why: 'keys_missing' } : {}) }];
+    return met.length ? [{ path: file, ...firstReason(met.map((t) => compareEdits(editsOn(a, file), editsOn(b, t)).reason)) }] : [];
   });
 }
+
+/**
+ * The expected files that keep two issues apart: every one that meets and is not proven independent. #618: a catalog
+ * says `why`; the card has no text for a file no format reads.
+ * @returns {Array<{ path: string, why?: string }>}
+ */
+const sharedEntries = (a, b) => overlapsOf(a, b).filter((o) => o.verdict !== 'independent')
+  .map(({ path: file, reason }) => ({ path: file, ...(reason === 'unsupported_format' ? {} : { why: reason }) }));
 const sharedFiles = (a, b) => sharedEntries(a, b).map((e) => e.path);
 
 /**
@@ -421,7 +422,7 @@ const pairKey = (w) => `${w.number}>${w.waitsFor}`;
  * A finished item holds nobody.
  * @param {any} roadmap
  * @param {{ waits?: any[] } | null} [previous] the order built last time (none: no change to tell)
- * @returns {{ waits: Array<{ number: number, waitsFor: number, files: string[], reason: string }>,
+ * @returns {{ waits: import('@craftorio/shared/types').RoadmapWait[],
  *   changes: Array<{ number: number, waitsFor: number, change: 'added' | 'removed', reason: string }>,
  *   clashes: Array<{ number: number, waitsFor: number, reason: string }> }}
  */
@@ -429,7 +430,7 @@ function rebuildOrder(roadmap, previous = null) {
   const open = roadmap.stages.flatMap((s) => s.items || []).filter((x) => !isFinished(x)).map((x) => ({ x, i: asIssue(x) })).filter(({ i }) => Number.isInteger(i.number));
   const { holder } = linkState(roadmap);
   const at = new Map(open.map(({ x }, n) => [x, n]));
-  /** @type {Map<string, { number: number, waitsFor: number, files: string[], reason: string }>} */
+  /** @type {Map<string, import('@craftorio/shared/types').RoadmapWait>} */
   const waits = new Map();
   const clashes = [];
   for (const { x, i } of open) {
@@ -446,7 +447,7 @@ function rebuildOrder(roadmap, previous = null) {
       // the owner let the waiting one run beside items that share its files (the card's "Run anyway"): no wait
       if (waiter.x.allowSharedFiles || refinementStops(held.x, { mock: simulated(roadmap, held.x) })) continue;
       const shared = filesWait(waiter.i, [held.i]);
-      const w = shared && { number: waiter.i.number, waitsFor: held.i.number, files: shared.files, reason: shared.reason };
+      const w = shared && { number: waiter.i.number, waitsFor: held.i.number, files: shared.files, reason: shared.reason, overlaps: overlapsOf(waiter.i, held.i) };
       if (w && !waits.has(pairKey(w))) waits.set(pairKey(w), w);
     }
   });

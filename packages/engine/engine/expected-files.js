@@ -35,10 +35,10 @@
 // here and the issue contract (issue-contract.js) take them for the same mark.
 // #618 the translation keys a line declares for its catalogs, what lets the Roadmap run two items beside each other on
 // one catalog (domains/roadmap/roadmap-schedule.js): `` `i18n/en.json`, `i18n/pt-BR.json`: keys `a.b`, `a.c` ``.
-// isCatalog(path): a .json file in a translations folder, never a lockfile, a changelog or a generated file
-// (catalogPlace: a pattern of them too); declaredKeys(text): each listed path → its keys, null when a line that lists it
-// declares none or declares them badly; keysOverlap, coversKeys: a key and its dotted parent are the same place;
-// changedCatalogKeys(before, after): the keys whose value differs between two contents of a catalog.
+// declaredKeys(text): each listed path → its keys, null when a line that lists it declares none or declares them badly;
+// changedCatalogKeys(before, after): the keys whose value differs between two contents of a catalog. #1035
+// declaredEdits(text): the same as edit records (edit-scopes.js, which says what a catalog is and compares the records;
+// its isCatalog and norm are exported here too).
 
 'use strict';
 
@@ -46,10 +46,17 @@
 const { HEADING } = require('@craftorio/shared/issue-links');
 const { globMatcher } = require('@craftorio/shared/globs');
 const cityImpact = require('@craftorio/shared/city-impact');
+const {
+  editOf,
+  isCatalog,
+  norm,
+  validKeys,
+} = require('./edit-scopes');
+
+/** @typedef {import('@craftorio/shared/types').EditRecord} EditRecord */
+
 const EXPECTED = /^expected files\b/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
-
-const norm = (p) => String(p ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
 
 // #804: a new file's mark however it is written, `**(new)**` or `(to create)`, as the plain `(new)` the rules below read
 const ANY_NEW_MARK = /([*_]{0,3})\((?:new|to create)\)\1/gi;
@@ -261,26 +268,9 @@ function listedLines(text, entries) {
 }
 
 // ---- #618 translation catalogs and the keys an issue declares for them
-const CATALOG_FOLDERS = new Set(['i18n', 'lang', 'locale', 'locales', 'translations']);
-// always protected, whatever their folder: lockfiles, changelogs, and generated files (no trusted record of their inputs)
-const PROTECTED_NAME = /(?:^|[._-])(?:lock|shrinkwrap)\.json$|^change-?log\b/i;
-const GENERATED_PATH = /(?:^|[/._-])generated(?:[/._-]|$)/i;
-
-/** A translation catalog, or a pattern of them. @param {string} file */
-function catalogPlace(file) {
-  const p = norm(file);
-  const folders = p.split('/');
-  const name = folders.pop() || '';
-  return /\.json$/i.test(name) && folders.some((d) => CATALOG_FOLDERS.has(d.toLowerCase())) && !PROTECTED_NAME.test(name) && !GENERATED_PATH.test(p);
-}
-/** One translation catalog, named by its exact path. @param {string} file */
-const isCatalog = (file) => catalogPlace(file) && !/[*?{}]/.test(file);
-
 // ": keys" straight after the paths, then only keys in backticks, separated by commas; a final period or "; remark"
 const KEYS_LINE = /^(.*?):\s*keys\b(.*)$/i;
 const KEYS_LIST = /^\s*(`[^`]+`(?:\s*,\s*`[^`]+`)*)\s*(?:\.\s*|;(.*))?$/;
-// dotted names, never empty between two dots, never a wildcard
-const KEY = /^[\p{L}\p{N}_$@-]+(?:\.[\p{L}\p{N}_$@-]+)*$/u;
 const SAYS_GENERATED = /\bgenerated\b|\bgerad[oa]s?\b/i;
 
 /** The keys a line declares, or null: none, not only keys, or a file the line calls generated. @param {string} line */
@@ -291,7 +281,7 @@ function lineKeys(line) {
   // "; and `c.d`": a key after the semicolon is not a remark
   if (remark.includes('`') && JOINS.test(remark.slice(0, remark.indexOf('`')))) return null;
   const keys = [...list.matchAll(CODE)].map((code) => code[1].trim());
-  return keys.every((k) => KEY.test(k)) ? keys : null;
+  return validKeys(keys) ? keys : null;
 }
 
 /**
@@ -313,11 +303,16 @@ function declaredKeys(text) {
   return out;
 }
 
-const under = (/** @type {string} */ key, /** @type {string} */ parent) => key === parent || key.startsWith(`${parent}.`);
-/** Whether two key sets meet: an equal key, or one a dotted parent of the other. @param {string[]} a @param {string[]} b */
-const keysOverlap = (a, b) => a.some((x) => b.some((y) => under(x, y) || under(y, x)));
-/** Whether every one of `keys` is declared, itself or through a parent. @param {string[]} declared @param {string[]} keys */
-const coversKeys = (declared, keys) => keys.every((k) => declared.some((d) => under(k, d)));
+/**
+ * #1035: the edits the sections declare, one record per path they list, in order: its scope only where its lines declare
+ * one for a format that reads the file, never guessed from the file's content.
+ * @param {string} text
+ * @returns {EditRecord[]}
+ */
+function declaredEdits(text) {
+  const keys = declaredKeys(text);
+  return listedEntries(text).map(({ path: p }) => editOf(p, keys.get(p), 'declared'));
+}
 
 // a catalog's values by dotted key, nested objects opened (a flat "a.b" and a nested a: { b } are the same key)
 function keyValues(/** @type {string} */ text) {
@@ -476,16 +471,14 @@ function present(entry, tree) {
 }
 
 module.exports = {
-  catalogPlace,
   changedCatalogKeys,
   checkExpectedDocs,
-  coversKeys,
+  declaredEdits,
   declaredKeys,
   docsEntries,
   expectedDocs,
   expectedEntries,
   isCatalog,
-  keysOverlap,
   listedEntries,
   norm,
   parseExpectedFiles,

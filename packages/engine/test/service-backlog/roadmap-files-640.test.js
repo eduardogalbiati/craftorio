@@ -69,6 +69,7 @@ async function workspace(t) {
       const runId = `20261211-130000-files640-${p.tag}-${number}`;
       p.starts.push(number);
       p.worktrees.set(number, recordRun(projectId, runId));
+      p.env.onStart?.(number);
       return { runId };
     },
   });
@@ -90,7 +91,8 @@ async function workspace(t) {
     ], { issues });
     if (state === 'running') roadmaps.setState(ws.backlog, p.id, 'running', { simulated: true, stage: null });
     const starts = [];
-    const env = { slots: 9 }; // how many runs of this project may start
+    /** @type {{ slots: number, onStart?: (number: number) => void }} */
+    const env = { slots: 9 }; // how many runs of this project may start; what happens while one starts
     const worktrees = new Map(); // issue number -> its run's worktree
     projects.set(p.id, { tag, repo, starts, env, worktrees });
     return {
@@ -361,6 +363,120 @@ test('#618 right before a start the issue is read again: keys that now overlap h
   s.cache(s.cached().map((i) => (i.number === 2 ? { ...i, body: keysBody('a') } : i)));
   await s.dispatch();
   assert.deepEqual([s.starts, s.stored()[1].body, s.shown(2).waitReason, whysOf(s.shown(2))], [[1], keysBody('a'), 'waits for #1: same file en.json', ['keys_overlap']]);
+});
+
+// ---- #1035 evidence that no longer matches the run or the issue holds, with no model call
+/** The Product Owner's questions (the only model calls of the file check) replaced; returns how many were asked. */
+function modelCalls(t) {
+  let calls = 0;
+  const refuse = async () => { calls += 1; throw new Error('no model call is expected'); };
+  t.mock.method(require('../../domains/po/po-split-files'), 'askSplitFiles', refuse);
+  t.mock.method(require('../../domains/po/po-item-files'), 'askItemFiles', refuse);
+  return () => calls;
+}
+const OWN_KEY = { ...BASE, 'a.new': 'New' }; // what #1 declares
+const OTHER_KEY = { ...OWN_KEY, 'c.two': 'Changed' }; // and a key it does not
+const undeclared = [{ path: EN, verdict: 'unknown', reason: 'keys_undeclared' }];
+
+test('#1035 a running item\'s worktree removed after its keys were read: its evidence is stale, the next item waits', async (t) => {
+  const calls = modelCalls(t);
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody('z.new')]);
+  s.env.slots = 1;
+  await s.dispatch();
+  fs.writeFileSync(path.join(s.worktrees.get(1), EN), catalogText(OWN_KEY));
+  await s.dispatch();
+  assert.equal(s.shown(2).waitReason, undefined, 'its declared keys, as read: nothing holds');
+  fs.rmSync(s.worktrees.get(1), { recursive: true, force: true });
+  s.env.slots = 9;
+  await s.dispatch();
+  assert.deepEqual([s.starts, s.shown(2).waitReason, whysOf(s.shown(2)), calls()], [[1], 'waits for #1: same file en.json', ['keys_undeclared'], 0]);
+});
+
+test('#1035 a running item changes a key it does not declare while the dispatch starts another: the last check holds the next one, as the card shows', async (t) => {
+  const calls = modelCalls(t);
+  const s = await setup(t, [keysBody('a.new'), ['`src/b.js`'], keysBody('z.new')], { files: [[EN, catalogText(BASE)], 'src/b.js'] });
+  s.env.slots = 1;
+  await s.dispatch();
+  s.env.slots = 9;
+  s.env.onStart = (number) => { if (number === 2) fs.writeFileSync(path.join(s.worktrees.get(1), EN), catalogText(OTHER_KEY)); };
+  await s.dispatch();
+  assert.deepEqual([s.starts, whysOf(s.shown(3)), calls()], [[1, 2], ['keys_undeclared'], 0]);
+});
+
+test('#1035 an item started in this same dispatch changes a key it does not declare: the last check holds the next one', async (t) => {
+  const calls = modelCalls(t);
+  const s = await setup(t, [keysBody('a.new'), ['`src/b.js`'], keysBody('z.new')], { files: [[EN, catalogText(BASE)], 'src/b.js'] });
+  s.env.onStart = (number) => { if (number === 2) fs.writeFileSync(path.join(s.worktrees.get(1), EN), catalogText(OTHER_KEY)); };
+  await s.dispatch();
+  assert.deepEqual([s.starts, whysOf(s.shown(3)), calls()], [[1, 2], ['keys_undeclared'], 0]);
+});
+
+test('#1035 the stored order keeps the verdict of a changed undeclared key, never the keys of the run\'s diff nor an override', async (t) => {
+  const s = await afterChange(t, catalogText(OTHER_KEY));
+  assert.deepEqual(s.storedOrder().waits.map((w) => [w.number, w.waitsFor, w.files, w.overlaps]), [[2, 1, [EN], undeclared]]);
+  assert.deepEqual([JSON.stringify(s.storedOrder()).includes('c.two'), s.stored().some((x) => 'allowSharedFiles' in x)], [false, false]);
+});
+
+test('#1035 the screen shows what the last dispatch read: a key changed since then shows only after the next one', async (t) => {
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody('z.new')]);
+  s.env.slots = 1;
+  await s.dispatch();
+  fs.writeFileSync(path.join(s.worktrees.get(1), EN), catalogText(OTHER_KEY));
+  const drawn = whysOf(s.shown(2));
+  await s.dispatch();
+  assert.deepEqual([drawn, whysOf(s.shown(2))], [undefined, ['keys_undeclared']]);
+});
+
+/** service/roadmap-files.js alone, for a real item (a question could be asked), in a project with `folder`. */
+function lastCheck(t, { folder, events = [] }) {
+  const backlogDir = fs.mkdtempSync(path.join(os.tmpdir(), 'roadmap-files-1035-'));
+  t.after(() => fs.rmSync(backlogDir, { recursive: true, force: true }));
+  t.mock.method(require('../../engine/simulation'), 'simulationOnly', () => false);
+  return require('../../service/roadmap-files')({ ws: { backlog: backlogDir }, productOwnerAgentOptions: () => ({}) }, {
+    readProject: () => ({ folder }),
+    runEvents: () => events,
+    redispatch: () => {},
+  });
+}
+const itemOf = (number, body, extra = {}) => ({ id: `i${number}`, number, mock: false, issues: [{ number, body }], ...extra });
+const atWork = (body) => itemOf(1, body, { status: 'running', runId: 'run-1' });
+
+test('#1035 with no base to read, the stored files and the issue\'s text just read are both compared: either one holds', async (t) => {
+  const calls = modelCalls(t);
+  const files = lastCheck(t, { folder: path.join(os.tmpdir(), 'no-such-project-1035') });
+  const holdOf = (text, stored) => files.startHold('proj', itemOf(2, expected(`\`${text}\``), { fileMap: { files: [stored], changes: [], review: [] } }), [atWork(expected('`src/a.js`'))]);
+  const why = 'waits for #1: same file a.js';
+  assert.deepEqual(
+    [await holdOf('src/a.js', 'src/b.js'), await holdOf('src/b.js', 'src/a.js'), await holdOf('src/b.js', 'src/b.js'), calls()],
+    [why, why, '', 0],
+  );
+});
+
+test('#1035 a running item whose worktree is not ready yet counts with the keys it declares', async (t) => {
+  const repo = scratch(t, 'canonical');
+  git(repo, 'init', '-q');
+  fs.mkdirSync(path.join(repo, path.dirname(EN)), { recursive: true });
+  commit(repo, EN, catalogText(BASE));
+  const files = lastCheck(t, { folder: repo });
+  const holdOf = (...keys) => files.startHold('proj', itemOf(2, keysBody(...keys)), [atWork(keysBody('a.new'))]);
+  assert.deepEqual([await holdOf('z.new'), await holdOf('a.new')], ['', 'waits for #1: same file en.json']);
+});
+
+test('#1035 a running item whose worktree becomes ready between two checks: the second one reads what it changed', async (t) => {
+  const repo = scratch(t, 'canonical');
+  git(repo, 'init', '-q');
+  fs.mkdirSync(path.join(repo, path.dirname(EN)), { recursive: true });
+  commit(repo, EN, catalogText(BASE));
+  const base = git(repo, 'rev-parse', 'HEAD');
+  const events = [];
+  const files = lastCheck(t, { folder: repo, events });
+  const hold = () => files.startHold('proj', itemOf(2, keysBody('z.new')), [atWork(keysBody('a.new'))]);
+  const before = await hold();
+  const dir = path.join(scratch(t, 'canonical'), 'wt');
+  git(repo, 'worktree', 'add', '-q', '-b', 'run/late', dir);
+  fs.writeFileSync(path.join(dir, EN), catalogText(OTHER_KEY));
+  events.push({ type: 'worktree.ready', dir, commit: base });
+  assert.deepEqual([before, await hold()], ['', 'waits for #1: same file en.json']);
 });
 
 /** backlog:sync of the project of `s`, its platform answering `issues`; counts the dispatches it asks for. */

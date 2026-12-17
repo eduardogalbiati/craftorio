@@ -216,7 +216,8 @@ form with proper controls and Save/Cancel).
   removed, each whole and in backticks, separated by commas, with no wildcard and no other text (a remark goes after a
   semicolon). The roadmap runs two issues on one catalog together only when both declare their keys and none overlap
   (`a.b` overlaps `a.b.c`); without them the second issue waits. Never guess a key: if one is not decided yet, list the
-  catalog without keys. Never declare keys for a catalog that a script generates.
+  catalog without keys. Never declare keys for a catalog that a script generates. This scope is optional, and `: keys` on
+  a translation catalog is the only one read today: a shared file without it, or of any other kind, makes the second issue wait.
 - `## Depends on` / `## Blocks` (#381) are the issue's dependency links, read by the Backlog, the
   roadmap's schedule and the agents: one `- #n` line per issue, nothing else in the section. Write
   `## Depends on` when the issue cannot start before another one (an order of work's "after step n",

@@ -261,19 +261,64 @@ test('#618 the wait follows the active set: it names the running item, and goes 
   assert.deepEqual([waitFiles(stepOf('run-a', 'run-c')).waitsFor, waitFiles(stepOf('run-c')).waitsFor, startedIds(stepOf())], [413, 414, ['b']]);
 });
 
-test('#618 planning, dispatch, the screen\'s copy and the last look before a start give the same answer', () => {
+// whether b waits for a running a, the same in planning, the dispatch, the screen's copy and the last look before a start
+function sameAnswer(first, second) {
   const { filesHold, markWaits, scheduleOrder } = require('../../domains/roadmap/roadmap-schedule');
+  const items = () => plan(started('a', 413, { body: first }), item('b', 412, { body: second }));
+  const step = roadmaps().advance(items(), { runOf: running() });
+  const marked = markWaits(roadmaps().withStatus(items(), running())).stages[0].items;
+  const asked = [
+    startedIds(step).length === 0, !!marked[1].waitReason, !!filesHold(marked[1], [marked[0]]), rebuildOrder(items()).waits.length > 0,
+    scheduleOrder([{ number: 413, body: first }, { number: 412, body: second }]).conflicts.length > 0,
+  ];
+  assert.deepEqual([new Set(asked).size, marked[1].waitReason, marked[1].waitFiles], [1, reasonOf(step, 'b') || undefined, waitFiles(step)], second);
+  return asked[0];
+}
+
+test('#618 planning, dispatch, the screen\'s copy and the last look before a start give the same answer', () => {
   const pairs = [[catalogs('a.b'), catalogs('a.c')], [catalogs('a.b'), catalogs()], [catalogs('a.b'), catalogs('a')], [catalogs('a.b') + files('src/x.js'), files('src/x.js') + catalogs('a.c')]];
-  for (const [first, second] of pairs) {
-    const items = () => plan(started('a', 413, { body: first }), item('b', 412, { body: second }));
-    const step = roadmaps().advance(items(), { runOf: running() });
-    const marked = markWaits(roadmaps().withStatus(items(), running())).stages[0].items;
-    const asked = [
-      startedIds(step).length === 0, !!marked[1].waitReason, !!filesHold(marked[1], [marked[0]]), rebuildOrder(items()).waits.length > 0,
-      scheduleOrder([{ number: 413, body: first }, { number: 412, body: second }]).conflicts.length > 0,
-    ];
-    assert.deepEqual([new Set(asked).size, marked[1].waitReason, marked[1].waitFiles], [1, reasonOf(step, 'b') || undefined, waitFiles(step)], second);
+  for (const [first, second] of pairs) sameAnswer(first, second);
+});
+
+// ---- #1035 the verdict of each shared file, kept in the order. An independent file beside one that holds may be listed
+// too (`overlaps` is the whole comparison): only the ones that hold are pinned here
+const holding = (w) => (w.overlaps || []).filter((o) => o.verdict !== 'independent');
+const orderOf = (first, second) => rebuildOrder(plan(item('a', 413, { body: first }), item('b', 412, { body: second }))).waits;
+
+test('#1035 one shared file not proven independent holds the item: every decision agrees, and the order names that file with its verdict', () => {
+  const unsafe = { path: 'src/x.js', verdict: 'unknown', reason: 'unsupported_format' };
+  const both = (verdict, reason) => ['i18n/en.json', 'i18n/pt-BR.json'].map((path) => ({ path, verdict, reason }));
+  const cases = [
+    [catalogs('a.b'), catalogs('a.c'), []],
+    [catalogs('a.b') + files('src/x.js'), files('src/x.js') + catalogs('a.c'), [unsafe]],
+    [catalogs('a.b'), catalogs('a'), both('conflict', 'keys_overlap')],
+    [catalogs('a.b'), catalogs(), both('unknown', 'keys_missing')],
+    [files('i18n/'), catalogs('a.b'), both('unknown', 'keys_missing')],
+  ];
+  for (const [first, second, overlaps] of cases) {
+    assert.equal(sameAnswer(first, second), overlaps.length > 0, second);
+    const waits = orderOf(first, second);
+    assert.deepEqual(waits.map((w) => [...pair(w), w.files, holding(w)]), overlaps.length ? [[412, 413, overlaps.map((o) => o.path), overlaps]] : [], second);
   }
+});
+
+test('#1035 source code, lockfiles, changelogs, generated files and other JSON still hold, whatever keys their lines declare; the card gets no new reason', () => {
+  for (const file of ['src/x.js', 'package.json', 'i18n/package-lock.json', 'i18n/CHANGELOG.json', 'i18n/generated/en.json']) {
+    const body = (key) => `## Expected files\n- \`${file}\`: keys \`${key}\`\n`;
+    const step = roadmaps().advance(plan(started('a', 413, { body: body('a.b') }), item('b', 412, { body: body('c.d') })), { runOf: running() });
+    assert.deepEqual(
+      [orderOf(body('a.b'), body('c.d')).map(holding), waitFiles(step)],
+      [[[{ path: file, verdict: 'unknown', reason: 'unsupported_format' }]], { waitsFor: 413, files: [{ path: file }] }],
+      file,
+    );
+  }
+});
+
+test('#1035 advance: a waiting item with no keys beside a run that changed undeclared ones: the reason is the run\'s', () => {
+  const step = roadmaps().advance(plan(started('a', 413, { body: catalogs('a.b') }), item('b', 412, { body: catalogs() })), {
+    runOf: () => ({ status: 'running', changedFiles: ['i18n/en.json', 'i18n/pt-BR.json'], changedKeys: { 'i18n/en.json': ['x.y'], 'i18n/pt-BR.json': ['x.y'] } }),
+  });
+  assert.deepEqual(waitFiles(step), catalogWait('keys_undeclared', 'keys_undeclared'));
 });
 
 test('#618 what the screen reads of a wait and the keys a run changed are never stored', () => {

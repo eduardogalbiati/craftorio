@@ -268,6 +268,7 @@ const CHECKED = [
   'packages/engine/engine/docs-publish.js',
   'packages/engine/engine/docs-push.js',
   'packages/engine/engine/e2e-wide.js',
+  'packages/engine/engine/edit-scopes.js',
   'packages/engine/engine/engine-git.js',
   'packages/engine/engine/expected-files.js',
   'packages/engine/engine/filtered-command.js',
