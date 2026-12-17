@@ -246,6 +246,7 @@ const CHECKED = [
   'packages/engine/domains/workflow/workflow-compose.js',
   'packages/engine/domains/workspace-files/atomic-state.js',
   'packages/engine/domains/workspace-files/settings.js',
+  'packages/engine/domains/workspace/guard-history.js',
   'packages/engine/domains/workspace/index.js',
   'packages/engine/domains/workspace/release-check.js',
   'packages/engine/domains/workspace/settings.js',

@@ -32,6 +32,11 @@ module.exports = {
    */
   get engineStallNotice() { return require('./notifications').engineStallNotice; },
   /**
+   * The memory guard's events an older version left in the runs' logs, imported into the index once (#1033).
+   * @returns {typeof import('./guard-history').importGuardEvents}
+   */
+  get importGuardEvents() { return require('./guard-history').importGuardEvents; },
+  /**
    * The workspace's folders and files.
    * @returns {typeof import('./workspace').layout}
    */

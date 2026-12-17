@@ -1,8 +1,6 @@
 // The app itself: installed CLIs, version, settings and the workspace folder.
 
-const fs = require('fs');
 const os = require('os');
-const path = require('path');
 const { resolveCommand } = require('../../engine/providers');
 const simulation = require('../../engine/simulation');
 const { exclusiveAccount } = require('../../domains/accounts/run-choice');
@@ -23,29 +21,6 @@ const {
 
 const CLI_PATH = nullable(STRING);
 const DAY_MS = 864e5;
-
-// The memory guard's events (#276: memory.hold, process.killed) of the runs written since `from`
-// (epoch ms), each with its run id; only the lines that name one are parsed.
-const MEMORY_LINE = /"type"\s*:\s*"(memory\.hold|process\.killed)"/;
-function memoryGuardEvents(runsDir, from) {
-  const out = [];
-  let ids = [];
-  try { ids = fs.readdirSync(runsDir); } catch { return out; }
-  for (const id of ids) {
-    const file = path.join(runsDir, id, 'events.jsonl');
-    let text;
-    try {
-      if (fs.statSync(file).mtimeMs < from) continue;
-      text = fs.readFileSync(file, 'utf8');
-    } catch { continue; }
-    if (!MEMORY_LINE.test(text)) continue;
-    for (const line of text.split('\n')) {
-      if (!MEMORY_LINE.test(line)) continue;
-      try { const e = JSON.parse(line); out.push({ ...e, run_id: e.run_id || id }); } catch { /* a cut line */ }
-    }
-  }
-  return out;
-}
 
 // #918: whether an account is in exclusive use now. A damaged config.json cannot tell: the owner can still turn the flag off
 function inExclusiveUse(ws) {
@@ -139,10 +114,10 @@ module.exports = (ctx) => [
       const settings = workspace.readSettings(ctx.ws);
       const resolved = machineProfile.resolveLimits(settings, machineProfile.readMachine());
       const now = Date.now();
-      const events = memoryGuardEvents(ctx.ws.runs, now - machineProfile.CONSTANTS.SUGGEST_DAYS * DAY_MS);
-      // #129: the suggestion reads the guard's history, so only while the guard is on
+      // #129: the suggestion reads the guard's history, so only while the guard is on. #1033: from the index, never from
+      // the runs' logs, which held the engine for minutes
       const suggestion = settings.concurrentRuns?.enabled && settings.memoryGuard?.enabled
-        ? machineProfile.suggestFromMemoryGuard(events, { now, concurrentRuns: resolved.concurrentRuns, timeZone: settings.timeZone })
+        ? machineProfile.suggestFromMemoryGuard(ctx.memoryGuardEvents(now - machineProfile.CONSTANTS.SUGGEST_DAYS * DAY_MS), { now, concurrentRuns: resolved.concurrentRuns, timeZone: settings.timeZone })
         : null;
       return { ...resolved, line: machineProfile.machineLine(resolved), suggestion };
     },

@@ -46,15 +46,21 @@ function demoBuildCache(ws, projectId) {
   });
 }
 
-// the memory guard's events (#276) of three runs on three days of the last week
+// the memory guard's events (#276) of three runs on three days of the last week, in the index the suggestion reads (#1033)
 function demoMemoryGuard(ws) {
+  const { openStore } = require('@craftorio/engine/domains/workspace/store');
   const at = (days, hour) => new Date(Date.now() - days * 864e5 - hour * 36e5).toISOString();
   const runs = [
     ['20261007-221402-a1b2c3d4', [{ type: 'memory.hold', ts: at(5, 2), step_id: 'suite', free_bytes: 2.1 * 1024 ** 3 }]],
     ['20261009-031155-e5f6a7b8', [{ type: 'process.killed', ts: at(3, 4), step_id: 'develop', pid: 4242, bytes: 9.4 * 1024 ** 3 }]],
     ['20261011-235930-c9d0e1f2', [{ type: 'memory.hold', ts: at(1, 1), step_id: 'suite' }, { type: 'process.killed', ts: at(1, 0), step_id: 'suite', pid: 5151 }]],
   ];
-  for (const [id, events] of runs) writeEvents(path.join(ws.runs, id), id, events);
+  const store = openStore(ws);
+  for (const [id, events] of runs) {
+    writeEvents(path.join(ws.runs, id), id, events);
+    for (const e of events) store.putGuardEvent(id, e);
+  }
+  store.close();
 }
 
 // --stable (#171): the release check's simulation hook (engine/simulation.js e2eReleaseCheck), set

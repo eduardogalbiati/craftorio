@@ -276,17 +276,34 @@ function machineLineText(mp) {
   });
 }
 
+// #1033: settings:machineProfile, one request open at a time in this window. Who asks meanwhile shares it; a save
+// (saved) needs values read after it, so it waits for the one open and shares a single new request with other saves.
+let machineProfileOpen = null;
+let machineProfileNext = null;
+let machineProfileSaves = 0;
+function readMachineProfile(saved) {
+  if (!machineProfileOpen) {
+    machineProfileOpen = api.machineProfile().catch(() => null).finally(() => { machineProfileOpen = null; });
+    return machineProfileOpen;
+  }
+  if (saved) machineProfileNext ??= machineProfileOpen.then(() => { machineProfileNext = null; return readMachineProfile(); });
+  return machineProfileNext || machineProfileOpen;
+}
+
 // Settings › Execution › Concurrent runs (settings.concurrentRuns) and the machine profile (#367,
 // settings.machineProfile, packages/engine/domains/machine/machine-profile.js through settings:machineProfile): the maximum and
 // the test workers per run follow this machine in auto; a value typed here makes them manual.
-async function renderConcurrency() {
+async function renderConcurrency(saved = false) {
   const c = state.settings.concurrentRuns || {};
   $('#set-cr-enabled').checked = !!c.enabled;
   $('#set-cr-project').value = c.perProject || '';
   $('#set-cr-sims').checked = !!c.countSimulations;
   $('#set-cr-documents').value = c.documents || 20; // #741 its own limit, kept even with concurrent runs off
   document.querySelectorAll('#set-concurrency .cr-opt').forEach((el) => el.classList.toggle('hidden', !c.enabled));
-  const mp = state.machineProfile = await api.machineProfile().catch(() => null);
+  const save = saved ? ++machineProfileSaves : machineProfileSaves;
+  const mp = await readMachineProfile(saved);
+  if (save !== machineProfileSaves) return; // saved again meanwhile: that save draws the values
+  state.machineProfile = mp;
   $('#set-cr-max').value = mp?.concurrentRuns || c.max || 2;
   $('#set-mp-workers').value = mp?.testWorkers || '';
   const st = mp?.state || 'unknown';
@@ -318,7 +335,7 @@ const crSettings = (patch = {}) => ({
 });
 async function saveMachineProfile(patch) {
   state.settings = await api.setSettings(patch);
-  await renderConcurrency();
+  await renderConcurrency(true);
   renderHeader();
 }
 

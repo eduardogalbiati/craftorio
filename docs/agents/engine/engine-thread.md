@@ -11,6 +11,10 @@ The engine serves every screen and every run from one thread: what may run on it
   slices), `whenRead` (a channel that draws from logs). Automatic retrospectives are off by default. When enabled in
   Skills > Self-improvement, they read logs in a worker
   (`domains/night/retrospective-evidence.js`), and only for a finding the caps let start.
+- **The memory guard's history** (#1033) is read from the index (`guard_events`, [index-db.md](../storage/index-db.md)),
+  never from the runs' logs: `settings:machineProfile` read 7 days of them at once and held the engine for 260 s. The
+  events of before the table are imported once, in slices (`domains/workspace/guard-history.js`). Its two time limits
+  are checked in the slow suite (`machine-profile-500-runs.slow.test.js`).
 - **One answer reads a thing once**: inside `readOnce(fn)`, `once(key, read)` (`read-once.js`) gives each run, workflow
   and project default read before. Forgotten when the answer ends.
 - **The import graph** (affected-tests.js) goes through `packages/engine/engine/import-graph.js`:

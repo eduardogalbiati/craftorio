@@ -144,6 +144,7 @@ module.exports = {
   CONSTANTS,
   machineLine,
   machineWorkers,
+  MEMORY_EVENTS,
   proposeLimits,
   readMachine,
   resolveLimits,

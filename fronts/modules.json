@@ -1661,6 +1661,7 @@
         "machineLineText",
         "machineProfileToAuto",
         "otherCap",
+        "readMachineProfile",
         "rebuildIndex",
         "refreshControlChannel",
         "renderAbout",

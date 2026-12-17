@@ -6,8 +6,8 @@
 //   read(file) is synchronous (it throws what fs throws); warm(file) reads the same in slices of SLICE bytes, with a
 //   turn of the event loop after each; unread(file) says how many bytes read(file) would read now.
 // - lightEvents(runDir): the parsed events without the streamed output (session.stream), but for its usage items.
-// - eachEvent(file, fn): every event of a log, the streamed ones too, in slices (nothing is kept). eachEventNow(file, fn):
-//   the same at once, for a worker thread.
+// - eachEvent(file, fn, wanted?): every event of a log, the streamed ones too, in slices (nothing is kept); with
+//   `wanted(line)`, only the lines it accepts are parsed. eachEventNow(file, fn): the same at once, for a worker thread.
 // - whenRead(parts, fn): fn() at once when little is left to read (READ_NOW bytes), else a Promise of it after `warm`:
 //   what a channel that draws from logs goes through, so that its synchronous part stays short.
 // A log that does not continue what was read (rewritten, cut) is read again from its start. The state belongs to the
@@ -161,16 +161,17 @@ const lightEvents = (runDir) => light.read(logOf(runDir));
 const warmLight = (runDir) => light.warm(logOf(runDir));
 
 /** Every event of `file`, in order, without holding the thread; throws when it cannot be read.
- * @param {string} file @param {(event: Record<string, any>) => void} fn */
-async function eachEvent(file, fn) {
+ * @param {string} file @param {(event: Record<string, any>) => void} fn @param {(line: string) => boolean} [wanted] */
+async function eachEvent(file, fn, wanted) {
   await fs.promises.access(file, fs.constants.R_OK);
-  await eventsReader(fn).warm(file);
+  await eventsReader(fn, wanted).warm(file);
 }
 /** eachEvent in one go: only where it holds nobody (a worker thread). @param {string} file @param {(event: Record<string, any>) => void} fn */
 function eachEventNow(file, fn) { eventsReader(fn).read(file); }
-const eventsReader = (/** @type {(event: Record<string, any>) => void} */ fn) => logReader({
+const eventsReader = (/** @type {(event: Record<string, any>) => void} */ fn, /** @type {((line: string) => boolean) | undefined} */ wanted = undefined) => logReader({
   start: () => null,
   add: (_, line) => {
+    if (wanted && !wanted(line)) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
     if (event) fn(event);
