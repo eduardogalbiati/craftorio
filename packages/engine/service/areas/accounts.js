@@ -9,6 +9,9 @@
 // - The list (#919) comes in the owner's priority order. Beside what is known of each account it has:
 //   - `position`, its index in the order of registration, which no pause, use or priority changes;
 //   - `today`, its use of the day in the workspace's time zone. `complete` is false when some of it is not known.
+//   - in each window (#922), `models`, what each model used of its `tokens`, most used first (null when its start is not
+//     known), `complete`, false when some of that use is not known, and `outdated` (readings.js).
+//   `recordedSince` is when Accounts v2 was first turned on, the start of the recorded use, null when not known.
 //   `waiting` has the turns that wait for an account now, of the runs in progress in this process, simulated ones too.
 //   The reason is null in a run started with Accounts v2 off, the next attempt when no return is known.
 // The reasons, in the order they are checked:
@@ -87,7 +90,10 @@ const {
   duplicateReason,
   newAccount,
 } = require('../../domains/accounts/import');
-const { readTotals } = require('../../domains/accounts/ledger');
+const {
+  readModels,
+  readTotals,
+} = require('../../domains/accounts/ledger');
 const {
   limitsProblems,
   readBalance,
@@ -240,6 +246,12 @@ function usedToday(/** @type {Workspace} */ ws, /** @type {{ accountId: string, 
   return { usd, tokens, complete: complete && !unreadable, estimated };
 }
 
+// A window with its models (#922). With no start no call can be told to be in it: only a damaged line counts then
+function listedWindow(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /** @type {import('../../domains/accounts/readings').WindowFigure} */ figure) {
+  const { models, complete } = readModels(ws, { accountId, start: Date.parse(figure.start ?? ''), end: Date.parse(figure.end ?? '') });
+  return { ...figure, leftPercent: percentLeft(figure.usedPercent), models: figure.start ? models : null, complete };
+}
+
 // What is known of an account, as the list shows it. One whose type is still to confirm shows its windows
 function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config, /** @type {Account} */ account, /** @type {number} */ now) {
   const { id, name, provider, type, dir = null } = account;
@@ -250,7 +262,7 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
   if (type === 'api') {
     return { ...base, balance: { ...readBalance(ws, query), minUsd: limits.minBalanceUsd ?? null }, periods: readCaps(ws, query) };
   }
-  const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, { ...figure, leftPercent: percentLeft(figure.usedPercent) }]);
+  const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
   return { ...base, windows: Object.fromEntries(windows) };
 }
 
@@ -327,6 +339,7 @@ module.exports = (/** @type {any} */ ctx) => {
       distribution: { strategy, strategyInForce, threshold, reserve, policy, order: accounts.map((a) => a.id) },
       exclusiveUse: exclusiveUse && { ...exclusiveUse, until: exclusiveUse.until ?? null },
       accounts: accounts.map((a) => listedAccount(ws, config, a, now)),
+      recordedSince: config.importedAt ?? null,
       waiting: waitingRuns(),
       connectionTypes: connectionTypes(config.accounts),
     };

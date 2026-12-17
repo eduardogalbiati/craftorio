@@ -13,6 +13,8 @@
 //   settings-accounts-add.js (#920): its dialog, its sign-in terminal and the two notices about it above the list.
 // - Pause or Resume on each row, its ⋯ menu (Rename, Remove) and the notice of an action refused are
 //   settings-accounts-actions.js's (#921). Session expired keeps Sign in, with no Pause.
+// - The expander of a row with windows and its details, the week and the 5 hours model by model, are
+//   settings-accounts-usage.js's (#922).
 // - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
 // - A read that fails keeps the last list, with the error and Try again.
 // window.SettingsAccountsV2:
@@ -26,11 +28,16 @@
 //   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
 //   show()          the section was opened: reads the accounts again
 //   visit()         a new visit of Settings starts at the first tab
+//   bar(), momentOf(), percentText(), source()   how a row writes its figures, for its details (#922)
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
-// -interval, -loading, -empty, -error, -retry; #921's are in settings-accounts-actions.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
+// -interval, -loading, -empty, -error, -retry; #921's are in settings-accounts-actions.js, #922's in
+// settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
 // data-account-id).
 (function () {
-  /** @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, end: string | null, noLimit: boolean }} WindowFigure */
+  /**
+   * @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, readAt: string | null, start: string | null,
+   *   end: string | null, noLimit: boolean, models: { model: string, tokens: number, share: number }[] | null, complete: boolean, outdated: boolean }} WindowFigure
+   */
   /** @typedef {{ period: 'day' | 'week' | 'month', usd: number | null, capUsd: number, leftUsd: number | null, source: string }} PeriodFigure */
   /** @typedef {{ usd: number, tokens: { total: number }, complete: boolean, estimated: boolean }} Today */
   /**
@@ -38,7 +45,7 @@
    *   reasons: string[], limits: { minBalanceUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
    *   balance?: { usd: number | null, minUsd: number | null, source: string }, periods?: PeriodFigure[] }} Account
    */
-  /** @typedef {{ revision: number, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
+  /** @typedef {{ revision: number, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
 
   const TABS = ['accounts', 'tools', 'fallbacks', 'limits'];
   const SAVED_TOGETHER = ['fallbacks', 'limits'];
@@ -82,8 +89,9 @@
     return `${TimeZone.formatLocale(at, { weekday: 'short' }, zone).replace('.', '')}, ${TimeZone.formatLocale(at, { day: 'numeric' }, zone)}`;
   }
 
-  function momentOf(/** @type {string} */ at) {
-    const day = dayOf(at);
+  // `write` gives another form of the day, for a moment that can be weeks away
+  function momentOf(/** @type {string} */ at, /** @type {(at: string) => string} */ write = (a) => String(dayOf(a))) {
+    const day = dayOf(at) && write(at);
     const time = TimeZone.formatTime(at, TimeZone.current());
     return day ? `${day} · ${time}` : time;
   }
@@ -94,8 +102,9 @@
     return say(dayOf(end) ? 'renews' : 'renews_at', { time: momentOf(end) });
   }
 
-  function bar(/** @type {number} */ percent) {
-    const full = percent < 100 ? '' : ' data-full';
+  // isFull: painted as a limit that was reached
+  function bar(/** @type {number} */ percent, isFull = percent >= 100) {
+    const full = isFull ? ' data-full' : '';
     const width = Math.max(0, Math.min(100, percent));
     return `<span class="acv2-bar" aria-hidden="true"${full}><i style="width:${width}%"></i></span>`;
   }
@@ -172,7 +181,7 @@
   }
 
   // What the owner can do about the account, at the row's end
-  function actionsOf(/** @type {Account} */ account, /** @type {string} */ nameId) {
+  function actionsOf(/** @type {Account} */ account, /** @type {string} */ nameId, /** @type {string} */ usageId) {
     const { id, type, state: own } = account;
     const actions = window.SettingsAccountsActions;
     const off = actions.isBusy(id) ? ' aria-disabled="true"' : '';
@@ -180,6 +189,7 @@
       `<button type="button" class="btn sm" data-testid="accounts-v2-${testid}" data-account-id="${html(id)}"${off} aria-describedby="${nameId}">${say(key)}</button>`);
     return `<div class="acv2-actions">${[
       type === null ? button('confirm-type', 'confirm_type') : '',
+      window.SettingsAccountsUsage.toggleHtml(account, usageId),
       own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
       actions.moreHtml(account),
     ].join('')}</div>`;
@@ -195,7 +205,7 @@
     const today = todayLine(account);
     const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
     const logo = window.SetupRows?.LOGOS[provider] || window.Icons.icon('bot');
-    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
+    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${window.SettingsAccountsUsage.isOpen(id) ? ' data-open' : ''}${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
       <span class="setup-logo acv2-logo" data-logo="${html(provider)}" aria-hidden="true">${logo}</span>
       <div class="acv2-who">
         <b id="${part('name')}" class="text-cut" data-testid="accounts-v2-name" title="${html(name)}">${html(name)}</b>
@@ -208,8 +218,9 @@
       </div>
       <div class="acv2-end">
         <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>
-        ${actionsOf(account, part('name'))}
+        ${actionsOf(account, part('name'), part('usage'))}
       </div>
+      ${window.SettingsAccountsUsage.detailsHtml(account, part('usage'), data.list?.recordedSince)}
     </li>`;
   }
 
@@ -331,6 +342,7 @@
     put('notice', window.SettingsAccountsActions.noticeHtml(data.list));
     put('waiting', waitingHtml());
     put('error', errorHtml());
+    window.SettingsAccountsUsage.paint(data.list);
     put('body', bodyHtml());
     put('interval', intervalHtml());
     window.SettingsAccountsAdd.paint();
@@ -390,6 +402,7 @@
       if (/** @type {HTMLElement} */ (e.target).closest?.('[data-testid="accounts-v2-retry"]')) retry();
     });
     region('panel')?.addEventListener('click', onAction);
+    region('body')?.addEventListener('change', (e) => { window.SettingsAccountsUsage.onChange(/** @type {HTMLInputElement} */ (e.target)); });
     region('interval')?.addEventListener('change', (e) => { saveInterval(/** @type {HTMLSelectElement} */ (e.target)); });
   }
 
@@ -402,12 +415,14 @@
     if (what === 'accounts-v2-confirm-type' && account) window.SettingsAccountsAdd.open(button, account);
     if (what === 'accounts-v2-sign-in' && account) window.SettingsAccountsAdd.signIn(account);
     window.SettingsAccountsActions.onClick(what, account);
+    window.SettingsAccountsUsage.onClick(what, account);
   }
 
   // The flag was turned off with the page drawn: today's page again
   function restore(/** @type {HTMLElement} */ root) {
     window.SettingsAccountsAdd.close();
     window.SettingsAccountsActions.close();
+    window.SettingsAccountsUsage.close();
     const tools = byPart('tools');
     const head = root.querySelector('.settings-clis-head');
     if (tools && head) tools.insertBefore(head, tools.firstChild);
@@ -542,14 +557,18 @@
 
   window.SettingsAccountsV2 = {
     apply,
+    bar,
     enabled,
     list: () => data.list,
+    momentOf,
     openTab,
+    percentText,
     readList: async () => { (await readList())?.(); },
     refresh,
     reveal,
     rowIds: () => sorted(data.list?.accounts || []).map((a) => a.id),
     show: () => { paint(); refresh(); },
+    source,
     visit: () => { openTab(TABS[0]); apply(); refresh(); },
   };
   // Settings' markup is also drawn without the frame, which then starts nothing

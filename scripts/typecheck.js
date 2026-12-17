@@ -483,6 +483,7 @@ const CHECKED = [
   'packages/ui-kit/release-banner.js',
   'packages/ui-kit/views/settings/settings-accounts-actions.js',
   'packages/ui-kit/views/settings/settings-accounts-add.js',
+  'packages/ui-kit/views/settings/settings-accounts-usage.js',
   'packages/ui-kit/views/settings/settings-accounts-v2.js',
   'packages/ui-kit/views/settings/settings-release.js',
   'packages/ui-kit/workflow-tiles.js',

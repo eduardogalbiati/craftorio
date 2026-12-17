@@ -308,6 +308,19 @@ test('#922 a known window with no call says there is no use yet', async () => {
   assert.equal(s.models().length, 0);
 });
 
+test('#922 a window with no model listed but use that may be missing does not say there is no use', async () => {
+  const s = await expanded({ ...WEEK, tokens: 0, models: [], complete: false });
+  assert.match(s.said('total'), /at least/i);
+  assert.doesNotMatch(s.text(), /\bno use\b|not used|no tokens/i);
+});
+
+test('#922 the bar of the only model of a window is not painted as a limit that was reached', async () => {
+  const s = await expanded();
+  await s.choose('five-hour');
+  const bars = s.models()[0].querySelectorAll('.acv2-bar');
+  assert.deepEqual([bars.length, bars[0].hasAttribute('data-full')], [1, false]);
+});
+
 test('#922 a window whose start is not known has an unknown total, not zero and not no use', async () => {
   const s = await expanded(UNREAD);
   assert.match(s.said('total'), /unknown|not known/i);
@@ -358,6 +371,14 @@ test('#922 a list read again keeps the open rows and the chosen window, with the
   assert.deepEqual([s.opened(), s.chosen('one'), s.chosen('three')], [['one', 'three'], ['five-hour'], ['weekly']]);
   assert.match(s.said('left'), /70\s?%/);
   assert.match(s.said('total'), /51k/);
+});
+
+test('#922 a chosen window that turns out to have no limit gives way to the other one, and the row stays open', async () => {
+  const s = await expanded();
+  await s.choose('five-hour');
+  await s.answers(listOf([account('one', windows(WEEK, NO_LIMIT)), account('two')]));
+  assert.deepEqual([s.opened(), s.options().length], [['one'], 0]);
+  assert.match(s.said('total'), /1\.2M/);
 });
 
 test('#922 a list read again gives the focus back to the expander and to the option of the control', async () => {

@@ -1,5 +1,5 @@
 {
- "hash": "657a782e2f3b",
+ "hash": "164ee4feb649",
  "entries": [
   {
    "channel": "accounts:add",
@@ -441,6 +441,12 @@
         "type": "object"
        }
       },
+      "recordedSince": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
       "waiting": {
        "type": "array",
        "items": {
@@ -526,10 +532,10 @@
      "required": [
       "ok"
      ],
-     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner's order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), and connectionTypes, whether each provider can add an account of each type { provider, type (subscription or api), offered, reason (null when offered, else type-not-proved, one-account-only or one-account-on-macos) }, or a refusal { ok: false, reason, message }."
+     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner's order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), each window { usedPercent, leftPercent, source, tokens, readAt, start, end, noLimit, outdated (its percentage expired; readAt says when it was read), models (what used its tokens, most used first, { model, tokens, share from 0 to 1 }; null when its start is not known), complete (false when a call reported no tokens or the ledger has a damaged line) }, recordedSince, since when use is recorded (null when not known), waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), and connectionTypes, whether each provider can add an account of each type { provider, type (subscription or api), offered, reason (null when offered, else type-not-proved, one-account-only or one-account-on-macos) }, or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "308a9e806d45f348"
+   "hash": "db7b2f91dc0b59d7"
   },
   {
    "channel": "accounts:nextRun",

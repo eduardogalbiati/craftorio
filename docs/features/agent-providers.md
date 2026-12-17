@@ -46,6 +46,12 @@ paused, and a notice says why, with **Sign in** when it is signed out. A new nam
 the limits and the use of the day stay. Remove asks first and takes the account off the list, never its
 folder or its history; it is refused while a run or an exclusive use is on the account.
 
+**See what used up a subscription** (#922). With Accounts v2 on, the arrow button on a subscription's row in
+Settings › Agents and accounts opens its details, on the week; **5 hours** switches to the shorter window.
+They show the quota left and where that figure comes from (official, estimate or unknown), when the window
+started and when it ends, the total tokens, and each model from most to least used. The tokens are what the
+factory used, not the provider's quota, and they count from the day Accounts v2 was first turned on.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

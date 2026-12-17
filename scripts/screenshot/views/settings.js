@@ -7,7 +7,9 @@
 // the memory guard held or stopped runs on 3 days of the last 7: the suggestion and its Apply),
 // workspace-refused (#106: Change… picked a folder with another project's files, the refusal shown).
 // accounts-v2 (#919, with --tab agents): Agents and accounts, Accounts v2 on, an account in each state, the use of the
-// day and every kind of figure (official, estimate, unknown); accounts-v2-waiting: the same with a run in progress and
+// day and every kind of figure (official, estimate, unknown); a row expands (#922) with --click
+// "[data-testid=accounts-v2-usage-toggle][data-account-id=personal]": personal has several models in both windows, grok
+// unknown ones, old-import an outdated reading with an estimate; accounts-v2-waiting: the same with a run in progress and
 // the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
 // accounts-v2-error: a damaged accounts file; accounts-v2-add (#920): accounts-v2 with API offered too (channels.js
 // demoAccountsAdd) and simulation-only on, so Sign in opens a simulated terminal and never a real CLI.
@@ -88,7 +90,7 @@ function demoStableRelease(ws, workspace, state) {
 
 const HOUR = 36e5;
 // The accounts of --mode accounts-v2 (#919), in the order of registration: the account, its limits, what the app
-// learned of it and its calls of today { tokens, usd }
+// learned of it and its calls { tokens, usd, hours (from now; just now when left out), model (the provider's name when left out) }
 function demoAccounts(now) {
   const at = (hours) => new Date(now + hours * HOUR).toISOString();
   const reading = (usedPercent, hours) => ({ reading: { usedPercent, readAt: at(-0.2), end: at(hours), noLimit: false } });
@@ -96,8 +98,18 @@ function demoAccounts(now) {
   const windows = (fiveHour, weekly) => ({ windows: { 'five-hour': fiveHour, weekly } });
   const balance = (usd) => ({ balance: { usd, updatedAt: at(-2) } });
   const signedIn = { state: 'signed-in', at: at(-1) };
+  // #922: the 5 hours of Personal began 2.7 hours ago, its week 88
+  const severalModels = [
+    { hours: -60, model: 'claude-opus-5-5', tokens: 1640000 },
+    { hours: -30, model: 'claude-sonnet-5-5', tokens: 910000 },
+    { hours: -26, model: 'claude-haiku-5-5-20261001-batch-preview', tokens: 130000 },
+    { hours: -2, model: 'claude-sonnet-5-5', tokens: 298000 },
+    { hours: -1, model: 'claude-opus-5-5', tokens: 122000 },
+  ];
+  // a week that renewed 20 hours ago, after a limit that was reached: the next one is an estimate
+  const outdatedWeek = { reading: { usedPercent: 82, readAt: at(-50), end: at(-20), noLimit: false }, reference: { end: at(-20), tokens: 900000, unreported: 0 } };
   return [
-    { name: 'Personal', provider: 'claude', learned: windows(reading(38, 2.3), reading(61, 80)), calls: [{ tokens: 420000 }] },
+    { name: 'Personal', provider: 'claude', learned: windows(reading(38, 2.3), reading(61, 80)), calls: severalModels },
     { name: 'Codex team', provider: 'codex', paused: true, learned: windows(reading(72, 1.1), noLimit) },
     { name: 'Work', provider: 'claude', learned: { ...windows(reading(100, 1.6), reading(84, 30)), blockedUntil: at(1.6) } },
     { name: 'Projects of the whole consulting team, second subscription', provider: 'codex', learned: { ...windows(reading(12, 3), reading(20, 120)), signIn: { state: 'sign-in-again', at: at(-1) } } },
@@ -107,7 +119,7 @@ function demoAccounts(now) {
     { name: 'Grok', provider: 'grok', calls: [{ tokens: 8300 }] },
     { name: 'Grok reserve', provider: 'grok', learned: { signIn: { state: 'unavailable', at: at(-0.1) } } },
     { name: 'Claude night', provider: 'claude', learned: windows(reading(4, 4.2), reading(33, 100)), exclusive: true },
-    { name: 'Old import', provider: 'codex', type: null },
+    { name: 'Old import', provider: 'codex', type: null, learned: { windows: { weekly: outdatedWeek } }, calls: [{ hours: -18, model: 'gpt-5.5', tokens: 300000 }] },
   ].map((a) => ({ type: 'subscription', ...a, id: a.name.toLowerCase().replace(/\W+/g, '-'), learned: { signIn: signedIn, ...a.learned } }));
 }
 
@@ -122,13 +134,13 @@ async function seedAccounts(ws, workspace, mode) {
     order: list.map((a) => a.id),
     limits: Object.fromEntries(list.filter((a) => a.limits).map((a) => [a.id, a.limits])),
     exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until: null } : null,
-    importedAt: new Date(now).toISOString(),
+    importedAt: new Date(now - 72 * HOUR).toISOString(), // before every call, and after the week of Personal began (#922)
   };
   await writeConfig(ws, config, { revision: 0 });
   await writeState(ws, { accounts: Object.fromEntries(list.map((a) => [a.id, a.learned])) }, { revision: 0 });
   for (const { id, provider, calls = [] } of list) {
-    for (const [n, { tokens, usd = null }] of calls.entries()) {
-      const call = { id: `demo-${id}-${n}`, time: new Date(now - 1000).toISOString(), accountId: id, model: provider };
+    for (const [n, { tokens, usd = null, hours = -1 / 3600, model = provider }] of calls.entries()) {
+      const call = { id: `demo-${id}-${n}`, time: new Date(now + hours * HOUR).toISOString(), accountId: id, model };
       await recordCall(ws, { ...call, tokens: { input: tokens, output: 0, cache_read: 0, cache_write: 0 }, usd });
     }
   }

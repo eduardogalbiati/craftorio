@@ -12,7 +12,8 @@
 .acv2-waits { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
 
 .acv2-list { margin-top: 0; padding: 0; list-style: none; }
-.acv2-row { display: grid; grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, 2.1fr); gap: 4px 14px; align-items: center; padding: 16px; }
+/* the last column takes what the buttons need and still holds a figure and its renewal on one line each at 1366 px */
+.acv2-row { display: grid; grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, .9fr) minmax(0, 2.7fr); gap: 4px 14px; align-items: center; padding: 16px; }
 .acv2-row + .acv2-row { border-top: 1px solid var(--border); }
 .acv2-row:focus-visible { outline: var(--focus-ring); outline-offset: -2px; border-radius: var(--radius); }
 .setup-logo.acv2-logo { width: 34px; height: 34px; margin-top: 0; border: 0; border-radius: 0; background: none; }
@@ -32,15 +33,18 @@
 /* #920: the row's buttons beside its use, under it when the two do not fit: the columns stay aligned */
 .acv2-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; min-width: 0; }
 .acv2-end .acv2-use { flex: 1 1 200px; }
-.acv2-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.acv2-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 172px; }
 .acv2-actions .btn { min-height: 28px; white-space: nowrap; }
-/* #921: one width for Pause, Resume and Sign in, so the figures beside them stay aligned */
+/* #921: one width for Pause, Resume and Sign in, so the figures beside them stay aligned; 172px (#922) holds the
+   expander, one of them and the ⋯ button, also in the row of an API account, which has no expander */
 .acv2-actions { align-items: center; }
 .acv2-actions .btn { min-width: 100px; justify-content: center; }
+/* Confirm type goes above the expander, Pause and the ⋯ button, which stay on one line */
+.acv2-actions .btn:has(+ .acv2-toggle) { flex: 1 0 100%; }
 /* #921: in a list too narrow for both, the buttons stay on the name's line and the use goes under them, at full width */
 .acv2-list { container: acv2-list / inline-size; }
 @container acv2-list (max-width: 900px) {
-  .acv2-row { grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, .9fr) 136px; row-gap: 10px; }
+  .acv2-row { grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, .9fr) 172px; row-gap: 10px; }
   .acv2-end { display: contents; }
   .acv2-actions { grid-area: 1 / 4; }
   .acv2-use { grid-area: 2 / 2 / auto / -1; }
@@ -64,6 +68,26 @@
 .acv2-bar[data-full] i { background: var(--yellow); }
 .acv2-row[data-state="paused"] .acv2-bar i { background: var(--muted); }
 .acv2-today { grid-column: 1 / -1; }
+
+/* #922 an open row (settings-accounts-usage.js): the details under it, at the list's full width, from the name's column on */
+.acv2-row[data-open] { background: var(--panel-2); }
+.acv2-toggle[aria-expanded="true"] { color: var(--accent); }
+.acv2-usage { display: grid; grid-column: 1 / -1; gap: 12px; min-width: 0; margin: 12px -16px -16px; padding: 16px 16px 16px 64px; border-top: 1px solid var(--border); background: var(--bg); }
+.acv2-row:first-child { border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.acv2-row:last-child, .acv2-row:last-child .acv2-usage { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.acv2-usage p { margin: 0; }
+.acv2-usage-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.acv2-usage-lead { display: grid; flex: 1 1 280px; gap: 4px; min-width: 0; }
+.acv2-usage-quota { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.acv2-usage-quota b { font-size: var(--font-xl); line-height: var(--line-xl); font-variant-numeric: tabular-nums; }
+.acv2-usage-span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.acv2-usage-window { font-size: 12px; }
+.acv2-usage-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
+.acv2-usage-total span { color: var(--muted); }
+.acv2-models { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.acv2-model { display: grid; grid-template-columns: minmax(0, 200px) minmax(40px, 1fr) 44px 104px; align-items: center; gap: 14px; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.acv2-model-name { color: var(--text); font-family: var(--mono); text-align: left; }
+.acv2-note svg { flex: none; }
 
 .acv2-times { display: flex; align-items: center; gap: 8px; margin: 0; }
 .acv2-times svg { flex: none; }

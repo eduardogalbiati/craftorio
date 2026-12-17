@@ -104,6 +104,14 @@ Which registered account a run's turns and the calls outside a run use with `acc
   `action_refused.*` for the others; a new reason needs its text there, else the service's message is shown). After an
   action, refused or not, the list is read again before the row's buttons work: a refused resume may have recorded a
   sign-in with no `accounts:changed`.
+- **The windows, model by model (#922)**: in `accounts:list` each window also has `models` (`[{ model, tokens, share }]`, most used
+  first, adding up to the window's `tokens`; null when its start is not known) and `complete` (false when a call in it reported
+  no tokens or the ledger has a damaged line), both from `readModels` (`packages/engine/domains/accounts/ledger.js`), and
+  `outdated` (the provider's percentage expired, `readAt` says when it was read; `readings.js`). The list has `recordedSince`,
+  the `importedAt` of `config.json`. The expander of a row and its details are in
+  `packages/ui-kit/views/settings/settings-accounts-usage.js`, which also keeps the open rows and the window chosen in each,
+  since every refresh replaces the list's markup. Nothing records a real turn's readings yet, so a real account shows an
+  estimate or unknown.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

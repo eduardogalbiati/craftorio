@@ -17,7 +17,8 @@
 // ends; readSince(ws, { accountId, since }) adds up from an instant on (#905). They never create the folder.
 // A damaged line is left as it is and counted in `unreadable`; the next call starts on a new line.
 // readWindow(ws, { accountId, start, end }) adds up the tokens between two instants, for a provider's window, which
-// starts at any minute; callTimes(ws, { accountId, since }) says when the calls were, to find where one starts (#904).
+// starts at any minute; readModels(ws, the same) says which models used them, most used first, and whether that is all
+// (#922); callTimes(ws, { accountId, since }) says when the calls were, to find where one starts (#904).
 
 const fs = require('fs');
 const path = require('path');
@@ -46,7 +47,8 @@ const { UTC_TIME } = require('./store');
  * @typedef {{ input: number, output: number, cache: number, total: number }} TokenFigure total: input + output
  * @typedef {{ usd: number, complete: boolean, estimated: boolean, tokens: TokenFigure }} Spending complete: false when
  *   a call's cost is unknown; estimated: some of the dollars were calculated from tokens
- * @typedef {Spending & { byModel: (Spending & { model: string, share: number })[], end: number, unreadable: number }} Totals
+ * @typedef {Spending & { model: string, share: number }} ModelSpending
+ * @typedef {Spending & { byModel: ModelSpending[], end: number, unreadable: number }} Totals
  *   share: 0 to 1 of the account's tokens, the cache apart; end: when the period ends and the next one starts (epoch
  *   ms); unreadable: the damaged lines of the whole file
  */
@@ -211,6 +213,16 @@ function spendingOf(/** @type {Line[]} */ lines) {
   };
 }
 
+// The same calls, model by model; share: 0 to 1 of their tokens
+/** @returns {ModelSpending[]} */
+function byModelOf(/** @type {Line[]} */ calls) {
+  const { total } = spendingOf(calls).tokens;
+  return [...new Set(calls.map((l) => l.model))].map((model) => {
+    const own = spendingOf(calls.filter((l) => l.model === model));
+    return { model, ...own, share: total ? own.tokens.total / total : 0 };
+  });
+}
+
 /**
  * What an account used in the day, week (from Monday) or month of `now`, in the workspace's time zone; zero and
  * complete without calls. A simulated account is read by its prefixed id. Throws when the file cannot be read.
@@ -223,12 +235,7 @@ function readTotals(ws, { accountId, period, now = Date.now() }) {
   const [start, end] = PERIODS[period](now, readSettings(ws).timeZone);
   const { lines, unreadable } = readLedger(ws);
   const calls = linesBetween(lines, accountId, start, end);
-  const all = spendingOf(calls);
-  const byModel = [...new Set(calls.map((l) => l.model))].map((model) => {
-    const own = spendingOf(calls.filter((l) => l.model === model));
-    return { model, ...own, share: all.tokens.total ? own.tokens.total / all.tokens.total : 0 };
-  });
-  return { ...all, byModel, end, unreadable };
+  return { ...spendingOf(calls), byModel: byModelOf(calls), end, unreadable };
 }
 
 /**
@@ -257,6 +264,23 @@ function readWindow(ws, { accountId, start, end }) {
 }
 
 /**
+ * The models an account used between two instants (epoch ms, the end excluded), from most to least tokens, a tie by the
+ * model's id. Their tokens add up to readWindow's total. Throws when the file cannot be read.
+ * @param {Workspace} ws
+ * @param {{ accountId: string, start: number, end: number }} query
+ * @returns {{ models: { model: string, tokens: number, share: number }[], complete: boolean }} tokens: input + output;
+ *   complete: false when a call reported no tokens, or a damaged line may hide one
+ */
+function readModels(ws, { accountId, start, end }) {
+  const { lines, unreadable } = readLedger(ws);
+  const calls = linesBetween(lines, accountId, start, end);
+  const models = byModelOf(calls)
+    .map(({ model, tokens, share }) => ({ model, tokens: tokens.total, share }))
+    .sort((a, b) => b.tokens - a.tokens || (a.model < b.model ? -1 : 1));
+  return { models, complete: unreadable === 0 && calls.every((l) => l.tokens !== null) };
+}
+
+/**
  * When an account's calls from `since` (epoch ms, included) on were, in order.
  * @param {Workspace} ws
  * @param {{ accountId: string, since: number }} query
@@ -269,6 +293,7 @@ function callTimes(ws, { accountId, since }) {
 module.exports = {
   callTimes,
   checkWritable,
+  readModels,
   readSince,
   readTotals,
   readWindow,

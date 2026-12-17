@@ -12,9 +12,10 @@
 //   that reported none.
 // - signIn.state: `signed-in`, `sign-in-again` (expired or missing) or `unavailable` (any other failure).
 // readAccount works out the rest from `now`, without a write. Per window: { usedPercent, source, tokens, readAt,
-// start, end, noLimit }. `source` is `official`, else `estimate` (the window's tokens over the reference's), else
+// start, end, noLimit, outdated }. `source` is `official`, else `estimate` (the window's tokens over the reference's), else
 // `unknown` with usedPercent null, never zero or unlimited.
 // - A reading is outdated from its renewal on, or one window length after it was taken when it gave no renewal.
+//   `outdated` says that its percentage expired so (#922); `readAt` is still the reading's.
 // - After a known renewal, the next window starts at the first call in the ledger and lasts the window's length.
 // - An older reading never replaces a newer one, and an identical one is not written (Claude repeats its event).
 // - Nothing is written for a simulated call or while the accountsV2 flag is off.
@@ -46,7 +47,7 @@ const { readConfig, readState, writeState } = require('./store');
  *   updatedAt: string | null }} CodexPlan of local-usage.js
  * @typedef {{ start: number, end: number }} Span epoch ms, the end excluded
  * @typedef {{ usedPercent: number | null, source: 'official' | 'estimate' | 'unknown', tokens: number | null,
- *   readAt: string | null, start: string | null, end: string | null, noLimit: boolean }} WindowFigure
+ *   readAt: string | null, start: string | null, end: string | null, noLimit: boolean, outdated: boolean }} WindowFigure
  * @typedef {{ windows: Record<WindowName, WindowFigure>, blockedUntil: string | null, signIn: SignIn['state'] | 'unknown' }} AccountReading
  */
 
@@ -301,11 +302,13 @@ function estimateOf(/** @type {Workspace} */ ws, /** @type {string} */ accountId
 /** @returns {WindowFigure} */
 function figureOf(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /** @type {WindowName} */ name, /** @type {SavedWindow | undefined} */ saved, /** @type {number} */ now) {
   const reading = saved?.reading;
+  const isValid = !!reading && now < expiryOf(name, reading);
+  const outdated = !!reading && !reading.noLimit && reading.usedPercent !== null && !isValid;
   /** @type {WindowFigure} */
-  const unknown = { usedPercent: null, source: 'unknown', tokens: null, readAt: reading?.readAt ?? null, start: null, end: null, noLimit: false };
+  const unknown = { usedPercent: null, source: 'unknown', tokens: null, readAt: reading?.readAt ?? null, start: null, end: null, noLimit: false, outdated };
   // it has no window to outlive: it holds until a plan shows the window
   if (reading?.noLimit) return { ...unknown, noLimit: true };
-  const official = reading && now < expiryOf(name, reading) ? reading.usedPercent : null;
+  const official = isValid ? reading.usedPercent : null;
   // with no renewal nothing says which window the percentage is of
   if (reading && official !== null && !reading.end) return { ...unknown, usedPercent: official, source: 'official' };
   const span = spanAt(ws, accountId, name, saved, now);
