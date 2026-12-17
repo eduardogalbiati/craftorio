@@ -1,6 +1,6 @@
 // @ts-check
 // Templates and expressions of a run (#250, from packages/engine/engine/workflow.js): the nunjucks environment
-// (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `shuffle(seed)`,
+// (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `from_json`, `shuffle(seed)`,
 // `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // #580 `declared_language`, `project_has`, `project_script`, `screenshot_command`, `doc_translation`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `check_before_answer` (#654), `expected_docs`, `issue_numbers`,
@@ -62,6 +62,11 @@ const builtinJoin = tpl.getFilter('join');
 tpl.addFilter('join', (arr, ...rest) => builtinJoin(arr ?? [], ...rest));
 tpl.addFilter('to_yaml', (v) => yaml.dump(v ?? null, { lineWidth: 120 }).trim());
 tpl.addFilter('to_json', (v) => JSON.stringify(v, null, 2));
+// #1078: what a `set:` kept with to_json (a run variable is text); null when empty or no JSON
+//   {% set pending = vars.ui_review_pending | from_json %}
+tpl.addFilter('from_json', (text) => {
+  try { return JSON.parse(String(text ?? '')); } catch { return null; }
+});
 // Deterministic shuffle: the same seed (e.g. run_id) gives the same order in every step,
 // so anonymized labels ("Proposal 2") stay consistent within a run but vary across runs.
 tpl.addFilter('shuffle', (arr, seed = '') => {

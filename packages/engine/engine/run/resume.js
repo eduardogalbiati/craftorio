@@ -53,7 +53,7 @@ function runIdFor(recover) {
 //   is not counted (WorkflowRun#endOfError); steps never visited are left out
 // - nextStep: null once the run finished (or for an empty log); a paused run's summary.paused.step;
 //   else the gate left open; else the step started or routed to last (`end`: null)
-// - vars: the `set:` of each step.transition; sessions: each agent's latest persistent session
+// - vars: those a resumed paused run carried in, then the `set:` of each step.transition; sessions: each agent's latest persistent session
 //   (never the orchestrator's), from its latest snapshot (a session event or a turn's answer); handoffs: each agent's latest note
 // - openGate: { step, approval_id } of an approval.requested no approval.resolved answered (or withdrew)
 const visitKey = (ev) => `${ev.step_id}\n${ev.visit || 1}`;
@@ -69,6 +69,8 @@ function reduceSession(acc, ev) {
 
 // one reducer per event type the resume state reads (#606); the others leave it as it is
 const RUN_STATE_REDUCERS = {
+  // #1078: the vars a resumed paused run carried in
+  'workflow.started': (acc, ev) => { Object.assign(acc.vars, structuredClone(ev.carried_vars || {})); },
   'step.started': (acc, ev) => {
     acc.visits[ev.step_id] = Math.max(acc.visits[ev.step_id] || 0, ev.visit || 1);
     acc.lastStarted = ev;
@@ -561,6 +563,9 @@ const methods = {
       Object.assign(this.ctx.steps[id], { output: v.output ?? null, outputs: v.output ? [v.output] : [], visits: v.visits || 1 });
       this.carriedSteps[id] = { output: v.output ?? null, visits: v.visits || 1 };
     }
+    // #1078: a paused run goes on with its vars (the gates approved, the returns used, the UI review due), recorded
+    // on its workflow.started (carried_vars) for its own resume or recovery. A resume from a step starts with none
+    if (resume.paused) this.restoreVars(this.carriedVars = structuredClone(resume.vars || {}));
     // #148: the light path the previous run gave up stays given up (resumeSpec's `lightPath`)
     if (resume.lightPath === 'full') this.ctx.vars.light_path = 'full';
     this.restoreLightPath();
@@ -573,6 +578,19 @@ const methods = {
   // ({ id: { output, visits } }), which resumeSpec gives back; undefined for a run that carried none
   carriedStepsField() {
     return this.carriedSteps && Object.keys(this.carriedSteps).length ? this.carriedSteps : undefined;
+  },
+
+  // #1078: workflow.started's carried_vars; undefined for a run that carried none
+  carriedVarsField() {
+    return this.carriedVars && Object.keys(this.carriedVars).length ? this.carriedVars : undefined;
+  },
+
+  // the vars of the run this one goes on from (seedResume, seedRecovery)
+  restoreVars(vars) {
+    Object.assign(this.ctx.vars, vars);
+    // #613: a version waiting for its pull request (ship-transition.js shipRelease): the monitor's link and the
+    // guard's "after the merge" come back with it
+    if (vars.release_wait) this.ctx.release = structuredClone(vars.release_wait);
   },
 
   // #607: a recovered run's engine state from its log (recover: { events, worktree }), as the process
@@ -594,10 +612,7 @@ const methods = {
       const output = state.outputs[id] ?? null;
       if (this.ctx.steps[id]) Object.assign(this.ctx.steps[id], { output, outputs: output ? [output] : [], visits });
     }
-    Object.assign(this.ctx.vars, state.vars);
-    // #613: a version waiting for its pull request (ship-transition.js shipRelease): the monitor's link and the
-    // guard's "after the merge" come back with it
-    if (state.vars.release_wait) this.ctx.release = structuredClone(state.vars.release_wait);
+    this.restoreVars(state.vars);
     this.restoreLightPath();
     for (const [agent, note] of Object.entries(state.handoffs)) this.handoffNotes.set(agent, note);
     this.seedAccounts(Object.values(state.snapshots), accountsFromEvents(events, { cooldownMs: this.accountCooldownMs, typeOf: (name) => this.wf.providers?.[name]?.type })); // #908, #912

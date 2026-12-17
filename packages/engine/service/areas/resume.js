@@ -406,7 +406,7 @@ module.exports = (ctx) => {
   // A paused run (#368) without a step continues where it paused: the step after its last finished
   // turn (the gate it waited at asks again), every step it finished seeded as the run had it (its
   // summary, the steps a resumed run carried included), the gates the owner answered before the pause
-  // kept: it is the same work going on, not a run sent back to a step.
+  // and its vars (#1078) kept: it is the same work going on, not a run sent back to a step.
   // Any other run without a step (#799) resumes at the step it stopped at (resumeSpec's stoppedAt, a
   // decided gate before it refuses as for a chosen step); only a run that ended well, with nowhere it
   // stopped, starts at the first step. Starting over stays the owner's choice of the first step.
@@ -447,7 +447,7 @@ module.exports = (ctx) => {
       file: spec.file, inputs: { ...spec.inputs, ...(inputs || {}) }, attachments: spec.attachments, mock: spec.mock || mock === true, projectId: spec.projectId, issues: spec.issues, agentOverrides,
       issueTasks: spec.issueTasks,
       // orchestrator (#97): the resumed run stays on the orchestrator AI the run recorded
-      resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, sessionAccountIds: spec.sessionAccountIds, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true } : {}), ...landed.seed },
+      resume: { runId: spec.runId, orchestrator: spec.orchestrator, fromStep, steps, sessions, sessionAccounts: spec.sessionAccounts, sessionAccountIds: spec.sessionAccountIds, cliTotals: spec.cliTotals, handoffs: spec.handoffs, instruction: instruction || null, images: Array.isArray(images) ? images : [], worktree: spec.worktree, confirmedGate, childRuns: spec.childRuns, lightPath: spec.lightPath, issueContract: spec.issueContract, ...(pausedAt ? { paused: true, vars: spec.vars } : {}), ...landed.seed },
       ...(notices.length ? { notices } : {}),
       ...(child ? { parent: child.parent, onFinished: child.onFinished, notices: child.notices, signal: child.signal, onSlotWait: child.onSlotWait } : {}),
     })).then((started) => {

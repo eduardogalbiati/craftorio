@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { WorkflowRun, loadWorkflow, evalExpr } = require('@craftorio/engine/engine/workflow');
+const { afterCapture } = require('@craftorio/engine/test/helpers/after-capture');
 process.env.CRAFTORIO_MOCK_DELAY_SCALE = '0.02';
 
 const WORKFLOW = path.join(__dirname, '..', '..', '..', 'workflows', 'feature.yaml');
@@ -112,7 +113,8 @@ const ROUTES = [
   ['issue_not_done', undefined],
 ];
 const step = (wf, id) => wf.steps.find((s) => s.id === id);
-const uiReviewerRuns = (wf, scope) => Boolean(evalExpr(step(wf, 'code_review').agent_when.ui_reviewer, scope));
+// #1078: the run's state once the capture step was visited for that change
+const uiReviewerRuns = (wf, scope) => Boolean(evalExpr(step(wf, 'code_review').agent_when.ui_reviewer, afterCapture(wf, scope)));
 
 test('ai-development-local-hero (#588): the project\'s UI folders and step definition folders are inputs, empty by default (#80)', () => {
   const wf = loadWorkflow(WORKFLOW);

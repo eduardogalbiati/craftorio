@@ -136,7 +136,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   // issues: [{ number, url, title }] the run implements (Backlog screen; several when a group of issues
   //   goes as one run), recorded the same way. `issue` (one issue, the option before groups) is still accepted.
   // resume: { runId, fromStep, steps: { id: { output, visits } }, sessions: { agent: providerSessionId }, handoffs: { agent: note },
-  //   instruction, worktree: { dir, branch }, lightPath: 'full' | null (#148), issueContract: { passed, missing } (#609) }
+  //   instruction, worktree: { dir, branch }, lightPath: 'full' | null (#148), issueContract: { passed, missing } (#609),
+  //   paused, vars (#1078: a paused run's, which goes on with them) }
   //   starts at fromStep with the previous run's step outputs, agent conversations and handoff notes
   //   (packages/engine/domains/supervisor/supervisor.js resumeSpec), in the previous run's worktree.
   // worktreesDir: where orchestrator.worktree creates the run's git worktree (<workspace>/worktrees);
@@ -427,6 +428,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       attachments: Object.keys(this.attachments).length ? this.attachments : undefined,
       resumed_from: this.resume ? { run_id: this.resume.runId, step: this.resume.fromStep } : undefined,
       carried_steps: this.carriedStepsField(), // #446 (run/resume.js)
+      carried_vars: this.carriedVarsField(), // #1078
       then: this.then || undefined,
       from: this.from || undefined, ...orchestratorChoice.startedFields(this), ...this.accountsStartedFields(),
       parent_run: this.parent || undefined,

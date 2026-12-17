@@ -41,8 +41,9 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
 - **A paused run** (#368, status `paused`): `runs:resume` without a step continues where it paused
   (summary.json `paused.step`): every step it visited is seeded from its summary (`resume.paused`:
   seedResume seeds the resumed step's finished visits too), so no finished turn runs again and the
-  outputs end as an uninterrupted run's; the gates the owner answered before the pause are kept (it is
-  the same work going on), the gate it waited at asks again. A resumed run yields once before its
+  outputs end as an uninterrupted run's; the gates the owner answered before the pause and the run's
+  `vars` are kept (it is the same work going on; #1078: `resume.vars`, recorded on the new run's
+  `workflow.started` as `carried_vars`), the gate it waited at asks again. A resumed run yields once before its
   first step, so its starter hears that gate. `resumeOptions` gives `paused: { step, next, at, turns }`
   (turns: each agent's next turn, #320, a cold cache with its `cold_resume_usd`) for the confirmation.
   The roadmap's Start/Resume resumes its paused items first (areas/roadmap.js `resumePausedItems`). Only
@@ -69,7 +70,7 @@ Resuming a run from a step: what the new run keeps, the service channels behind 
   `{ nextStep, visits, vars, sessions, handoffs, openGate }`, the same as the run held in memory:
   visits are the highest `step.started` visit per step, less the visit a cut or a pause left
   unfinished; `nextStep` is null once finished, else `summary.paused.step`, the gate left open, or
-  the step started or routed to last; `vars` come from `step.transition.set`; sessions are each
+  the step started or routed to last; `vars` come from `carried_vars` and `step.transition.set`; sessions are each
   agent's latest persistent one (never the orchestrator's); handoffs each agent's latest note; the
   open gate an `approval.requested` with no `approval.resolved`. It reduces the longest real run
   (4117 events, 5.4 MB) in under 1 ms (parsing the file takes ~30 ms), so the engine keeps its
