@@ -17,6 +17,7 @@ const { readSettings } = require('../domains/workspace');
 const { treeOf } = require('../domains/roadmap/roadmap-files');
 const maps = require('../domains/roadmap/roadmap');
 const issues = require('../domains/backlog/issues');
+const { refinementStops } = require('../domains/roadmap/roadmap-issues');
 const { trustFields } = require('../domains/backlog/issue-author');
 const { cacheReadIssues } = require('../domains/backlog/backlog');
 const local = require('../domains/backlog/local-backlog');
@@ -191,7 +192,8 @@ function createRefresh(ctx,{baseCommit,runOf,redispatch,simulateLocal = null}) {
     const token = JSON.stringify([dir,projectId,item.id]);
     if (pending.has(token)) return true;
     const state = item.issueRefresh;
-    if (state && ['failed','question'].includes(state.state) && open.some(i => issueKey(i) === state.issueKey)) return true;
+    // #1036 the schedule's own rule, on the issues just read; a simulated item was answered above
+    if (refinementStops({...item,issues:open})) return true;
     if (!open.some(i => marked(i) || STAMP.test(i.body || ''))) return false;
     const sha = await baseCommit(project);
     const tree = sha && await treeOf(project.folder,sha);

@@ -4,7 +4,9 @@
 // PRs, whose counter may later reach a local number. `issuesByKey` indexes the backlog by issueKey (the platform's
 // number, "L-<n>" for a local issue) and URL; `issueOf` resolves one ref (URL, then the local id, then the bare
 // number); `withLocalCopies` marks the item copies of local issues saved before #207. #956 `issueRefreshField`: the
-// refinement an edit keeps on an item that did not start.
+// refinement an edit keeps on an item that did not start. #1036 `refinementStops`: whether an item's refinement waits for
+// the owner, the one rule of the dispatch (service/issue-refresh.js hold) and the schedule (roadmap-schedule.js);
+// `inRefinement`: whether one is in progress.
 const { itemIssues } = require('../backlog/issues');
 const issueAuthor = require('../backlog/issue-author');
 const { localRefMarker, readLocalIssues } = require('../backlog/local-backlog');
@@ -96,10 +98,33 @@ function issueRefreshField(old, issues) {
   return refresh.issueKey == null || issues.some((i) => issueKey(i) === refresh.issueKey) ? { issueRefresh: refresh } : {};
 }
 
+/**
+ * #1036: whether a planned item's refinement keeps it from starting until the owner acts: it failed, or asks a question,
+ * about an issue the item still holds open. A simulated item (`mock`) is never refined for real: nothing stops it.
+ * @param {any} item
+ * @param {{ mock?: boolean, closed?: (key: string | number) => boolean }} [options] closed: the issue with this key is known closed
+ * @returns {boolean}
+ */
+function refinementStops(item, { mock = false, closed = () => false } = {}) {
+  const refresh = item.issueRefresh;
+  if (mock || item.runId || !['failed', 'question'].includes(refresh?.state)) return false;
+  return itemIssues(item).some((i) => issueKey(i) === refresh.issueKey) && !closed(refresh.issueKey);
+}
+
+/**
+ * #1036: whether a planned item's refinement is in progress: it ends by itself, with a new dispatch.
+ * @param {any} item
+ * @param {{ mock?: boolean }} [options]
+ * @returns {boolean}
+ */
+const inRefinement = (item, { mock = false } = {}) => !mock && !item.runId && ['refreshing', 'correcting'].includes(item.issueRefresh?.state);
+
 module.exports = {
+  inRefinement,
   issueOf,
   issueRefreshField,
   issuesByKey,
   keepLocal,
+  refinementStops,
   withLocalCopies,
 };

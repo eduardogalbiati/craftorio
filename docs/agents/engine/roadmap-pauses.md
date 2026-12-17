@@ -95,6 +95,29 @@ the roadmap keeps running (`stageStep` does not pause on it). The owner's Skip g
   not to enrich) and that meet nothing of the feature (the running items, what they changed, the waiting items)
   are offered; none start by themselves. With none, the lane says why.
 
+## An item its refinement stops (#1036)
+
+| `issueRefresh.state` of a planned item | Its files |
+|---|---|
+| `failed`, `question` (about an issue it still holds open) | Reserve nothing: it cannot start until the owner acts |
+| `refreshing`, `correcting` | Reserved: a dispatch follows its end; the later item's row names it |
+| `retry`, `bypass`, none | Reserved once selected, as any candidate |
+
+- One rule: `refinementStops` in `roadmap-issues.js`, used by the dispatch (`service/issue-refresh.js` `hold`, on the issues
+  just read), `startable` and `rebuildOrder`. A simulated item or roadmap is never stopped by it.
+- `startable` still returns a stopped item that nothing else holds, without comparing the later ones with it: the dispatch
+  reads its issues again, which is how one whose issues were all closed is skipped. Whether the failed issue of a group
+  is closed comes from the synced backlog (`closed(key, null)`); `closed(key, item)` is always false for an item read from
+  the platform.
+- A stopped item that may start after all (its failed issue just read as closed) is compared by `startHold` with what is at
+  work and what started in the same step, also in a project whose base cannot be read.
+- It still holds what depends on it, and waits itself for a running item that shares its files.
+- `markWaits` compares an item with the earlier ones in refinement that nothing holds, never with a later one. The free lane
+  counts every item in refinement as work in progress. Such a wait never pauses the roadmap as stuck: the item in
+  refinement is selected, or has no reason of its own.
+- `rebuildOrder` knows only the item's own copies of its issues, which carry no state: for a group whose failed issue was
+  closed, the order may miss a file wait until the item starts. The selection and `startHold` still hold.
+
 ## Two items on one translation catalog (#618)
 
 A shared file holds the second item, with one exception: a translation catalog whose keys both issues declare,

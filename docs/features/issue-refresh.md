@@ -49,6 +49,14 @@ The engine then asks for one correction by itself. That turn gets only the rejec
 
 Each turn is recorded with its usage and respects the budget. If the issue or the base changes before the correction, or the budget is reached, the correction does not run and the item says why.
 
+#### What other items do meanwhile
+
+An item whose refinement failed, or that waits for your answer, cannot start, so it reserves no file (#1036). The next item that can start takes the free slot, also when both change the same file and whatever their order. The stopped item keeps its message and its buttons, and a failed refinement is never retried by itself.
+
+After Retry refinement, Start as is or an answer, the item is considered again at once. If an item that shares one of its files is already running, it waits for that run, its row says so, and it goes on by itself when the run ends. An item that depends on a stopped one still waits for it.
+
+An item whose refinement is in progress keeps its files, because it may start right after. A later item that shares one of them waits, and its row names the issue and the files.
+
 #### One text everywhere
 
 After a refresh, a correction, a retry or Start as is, the issue on GitHub or GitLab, the synced backlog, the item's copy and the run's task hold the same text. The engine reads the issue again after writing it and updates the backlog and the copy from that read, so saving the roadmap before the next sync does not bring the old text back. Local issues follow the same rule. An item that already has a run keeps the text its run used.

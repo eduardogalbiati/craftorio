@@ -14,6 +14,8 @@
 //   one cannot be read (the schedule then holds).
 // - startHold(projectId, item, others): the last look right before a start: the item's files against the base as it is
 //   now (the issues just read again), against what the running items (and the ones started in the same step) changed.
+//   #1036: with no base to check, its files as known: the schedule compared nobody with an item its refinement stopped,
+//   which may start after all (the failed issue of its group was closed on the platform).
 // - baseMoved(projectId): whether the base moved since the last check (a push from outside the app): the area's
 //   minute check dispatches again.
 // A split (or rewritten) path asks the Product Owner (domains/po/po-split-files.js) in the background, never in a
@@ -224,9 +226,9 @@ module.exports = (ctx, { readProject, runEvents, redispatch }) => {
   async function startHold(projectId, item, others) {
     const project = projectOf(projectId);
     const commit = await baseCommit(project);
-    if (!commit) return '';
+    if (!commit) return filesHold(item, others);
     let fileMap;
-    try { fileMap = await mapOf(projectId, project, commit, item, !!item.mock); } catch { return ''; }
+    try { fileMap = await mapOf(projectId, project, commit, item, !!item.mock); } catch { return filesHold(item, others); }
     if (JSON.stringify(fileMap) !== JSON.stringify(item.fileMap)) {
       roadmaps.updateRoadmap(ctx.ws.backlog, projectId, (r) => {
         const it = roadmaps.findItem(r, item.id);

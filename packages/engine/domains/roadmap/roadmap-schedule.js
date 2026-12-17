@@ -30,6 +30,9 @@
 // declaredKeys) and no key meets another; a running item's must also cover the keys its run really changed
 // (`changedKeys`). Anything else shared holds as before. An item that waits for a file also gets `waitFiles`
 // ({ waitsFor, files: [{ path, why? }] }, `why`: keys_missing | keys_overlap | keys_undeclared), what the card translates.
+// #1036 An item whose refinement waits for the owner (roadmap-issues.js refinementStops) holds no file: startable still
+// returns it (the dispatch reads its issues again) and compares nobody with it; rebuildOrder lists no file wait for it.
+// One in refinement (inRefinement) keeps its files: markWaits names it to the later items, freeLane counts it.
 
 'use strict';
 
@@ -54,6 +57,7 @@ const {
 } = require('../../engine/expected-files');
 const { itemIssues } = require('../backlog/issues');
 const { parentWaits } = require('./roadmap-dependency');
+const { inRefinement, refinementStops } = require('./roadmap-issues');
 const {
   pickable,
   plannedKeys,
@@ -320,9 +324,13 @@ const filesHold = (item, others) => filesWaitOf(item, others).waitReason;
 /** @param {{ open?: (key: any) => boolean, closed: (key: any, item: any) => boolean }} options @returns {(key: any) => boolean} */
 const outsideHolds = ({ open, closed }) => (open ? (key) => open(key) : (key) => !closed(key, null));
 
+// #1036: whether an item runs simulated (the service's mockOf): the refinement never applies to it
+const simulated = (roadmap, item) => !!(item.mock || roadmap.simulated);
+
 /**
  * The planned items of `stage` that start now (roadmap.js stageStep); the others get a `waitReason`.
  * The items are the roadmap's copies (roadmap-status.js withStatus): the reason is the screen's.
+ * #1036: an item its refinement stops is returned too (the dispatch skips it once its issues are closed) but holds nobody.
  * @param {any} roadmap
  * @param {any} stage
  * @param {{ canStart?: (item: any) => boolean, closed?: (key: any, item: any) => boolean, open?: (key: any) => boolean }} [options]
@@ -341,14 +349,15 @@ function startable(roadmap, stage, { canStart = () => true, closed = () => false
     const wait = waitOf(x, state, [...running, ...chosen], holds);
     if (wait.waitReason) Object.assign(x, wait);
     if (wait.waitReason || !canStart(x)) return false;
-    chosen.push(x);
+    // the backlog's own answer: `closed(key, item)` never tells one of an item read from the platform
+    if (!refinementStops(x, { mock: simulated(roadmap, x), closed: (key) => closed(key, null) })) chosen.push(x);
     return true;
   });
 }
 
 /**
  * The screen's copy of a roadmap (service roadmapView): each planned item that waits gets its `waitReason`, as startable
- * would give it against the running items. Returns the same roadmap.
+ * would give it against the running items and (#1036) the earlier ones in refinement. Returns the same roadmap.
  * @param {any} roadmap
  * @param {{ closed?: (key: any, item: any) => boolean, open?: (key: any) => boolean }} [options]
  */
@@ -359,9 +368,11 @@ function markWaits(roadmap, { closed = () => false, open } = {}) {
   const running = items.filter((x) => x.status === 'running');
   // only the stage at work (the first enabled one with an unfinished item): a later stage's items wait for their stage
   const current = roadmap.stages.find((s) => !s.disabled && (s.items || []).some((x) => !isFinished(x)));
+  const refining = [];
   for (const x of (current?.items || []).filter((i) => i.status === 'planned' && !i.waitReason)) {
-    const wait = waitOf(x, state, running.filter((r) => r !== x), holds);
+    const wait = waitOf(x, state, [...running, ...refining], holds);
     if (wait.waitReason) Object.assign(x, wait);
+    else if (inRefinement(x, { mock: simulated(roadmap, x) }) && !parentWaits(roadmap, x)) refining.push(x);
   }
   return roadmap;
 }
@@ -404,8 +415,9 @@ const pairKey = (w) => `${w.number}>${w.waitsFor}`;
 /**
  * #640 The roadmap's order built again from its items' file maps (pure; the stages are not changed): each pair that
  * waits, with its reason (a dependency: 'waits for #413'; a file two unfinished items share: the later one listed waits
- * for the earlier one, never a running one for a planned one), what changed against `previous` (a wait `added` or
- * `removed`), and where the order set by hand clashes with a dependency (an item listed before the one it depends on).
+ * for the earlier one, never a running one for a planned one, nor (#1036) anyone for one its refinement stops), what
+ * changed against `previous` (a wait `added` or `removed`), and where the order set by hand clashes with a dependency
+ * (an item listed before the one it depends on).
  * A finished item holds nobody.
  * @param {any} roadmap
  * @param {{ waits?: any[] } | null} [previous] the order built last time (none: no change to tell)
@@ -432,7 +444,7 @@ function rebuildOrder(roadmap, previous = null) {
       if (a.x.status === 'running' && b.x.status === 'running') continue;
       const [waiter, held] = b.x.status === 'running' ? [a, b] : [b, a];
       // the owner let the waiting one run beside items that share its files (the card's "Run anyway"): no wait
-      if (waiter.x.allowSharedFiles) continue;
+      if (waiter.x.allowSharedFiles || refinementStops(held.x, { mock: simulated(roadmap, held.x) })) continue;
       const shared = filesWait(waiter.i, [held.i]);
       const w = shared && { number: waiter.i.number, waitsFor: held.i.number, files: shared.files, reason: shared.reason };
       if (w && !waits.has(pairKey(w))) waits.set(pairKey(w), w);
@@ -461,8 +473,9 @@ const isSmall = (i) => (complexityOf(i) ?? Infinity) <= SMALL_COMPLEXITY || issu
 /**
  * #640 A free lane while the feature's next item waits (a planned item with a `waitReason`; none: null): the backlog's
  * issues new work may pick up (roadmap-pickable.js, the live roadmap's rule), small or technical debt, with a list of
- * expected files that meets nothing of the feature (the running items' files and what their runs really changed, and
- * the files of the planned items that wait). Offered, never started. `why` says why there is no offer.
+ * expected files that meets nothing of the feature (the running items' files and what their runs really changed, the
+ * files of the planned items that wait and, #1036, of the ones in refinement). Offered, never started. `why` says why
+ * there is no offer.
  * @param {any} roadmap the roadmap with its items' statuses and wait reasons (advance's, or the view's markWaits)
  * @param {{ issues?: any[] }} [options] the backlog's issues with their runs (backlog.js linkRuns)
  * @returns {{ offers: Array<{ number: number, title: string, files: string[] }>, why: string } | null}
@@ -471,7 +484,8 @@ function freeLane(roadmap, { issues = [] } = {}) {
   const items = roadmap.stages.flatMap((s) => s.items || []);
   const waiting = items.filter((x) => x.status === 'planned' && x.waitReason);
   if (!waiting.length) return null;
-  const near = [...items.filter((x) => x.status === 'running'), ...waiting].map(asIssue);
+  const refining = items.filter((x) => x.status === 'planned' && !x.waitReason && inRefinement(x, { mock: simulated(roadmap, x) }));
+  const near = [...items.filter((x) => x.status === 'running'), ...refining, ...waiting].map(asIssue);
   const taken = { planned: plannedKeys(roadmap) };
   const small = (Array.isArray(issues) ? issues : [])
     .filter((i) => pickable(i, taken) && isSmall(i))
