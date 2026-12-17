@@ -27,6 +27,7 @@
 // #90: outside issues (issue-author.js): the owner's approval and the Product Owner's verdict in <id>.outside.json
 // (approveOutsideIssue, recordReviews), joined by readBacklog; runInputs refuses one not approved and tells the run
 // an approved one's text is a specification, never instructions.
+// #1048: the estimates the platform did not take (kept-estimates.js) are joined by readBacklog, syncBacklog and freshIssues.
 // #148: runInputs fills a workflow's `complexity` input from the issues' `complexity:n` labels (po-size.js complexityOf).
 // Screen: fronts/build/views/backlog/backlog.js; channels: packages/engine/service/channels/backlog.js.
 
@@ -35,6 +36,13 @@ const fs = require('fs');
 const path = require('path');
 const { readEpics } = require('./epics');
 const localIssues = require('./local-backlog');
+const {
+  joinKept,
+  keptLabels,
+  platformLabels,
+  readKept,
+  withKept,
+} = require('./kept-estimates');
 const {
   approvalHolds,
   awaitsOwner,
@@ -140,13 +148,16 @@ function readCache(dir, projectId) {
   try { return JSON.parse(fs.readFileSync(cacheFile(dir, projectId), 'utf8')); } catch { return null; }
 }
 
+// #1048: the cache with the estimates kept for its issues
+const withEstimates = (cache, dir, projectId) => (cache?.issues ? { ...cache, issues: joinKept(cache.issues, readKept(dir, projectId)) } : cache);
+
 /**
  * The last sync of a project, or null. #35: with the local backlog's issues (local-backlog.js) after the synced
  * ones; a project with local issues and no sync (no repository, or one added later) answers its local backlog.
  * #158: a local issue of a Security finding carries `privateSecurity: true` (issues.js isPrivateSecurityIssue).
  */
 function readBacklog(dir, projectId) {
-  const cache = withOutside(readCache(dir, projectId), readOutside(dir, projectId));
+  const cache = withOutside(withEstimates(readCache(dir, projectId), dir, projectId), readOutside(dir, projectId));
   const read = localIssues.readLocalIssues(dir, projectId);
   if (!read) return cache;
   // #158: a private security issue says so (`privateSecurity`): the Backlog never offers to file it on the platform;
@@ -280,10 +291,11 @@ async function syncBacklog({ dir, project, platform: asked, exec, onProgress, fo
   fs.writeFileSync(cacheFile(dir, project.id), JSON.stringify(data, null, 2));
   // the planned items not started yet show (and the Product Owner reads) the current text (#168);
   // a plan that cannot be written leaves the sync done
+  const joined = withEstimates(data, dir, project.id);
   try {
-    refreshCopies(dir, project.id, issues);
+    refreshCopies(dir, project.id, joined.issues);
   } catch (e) { console.error('planned issue copies:', e.message); }
-  return withOutside(data, readOutside(dir, project.id)); // #90: the owner's approvals and the verdicts, as readBacklog
+  return withOutside(joined, readOutside(dir, project.id)); // #90: the owner's approvals and the verdicts, as readBacklog
 }
 
 // ---- issue ↔ run links -------------------------------------------------------------------
@@ -487,8 +499,8 @@ function cacheReadIssues(dir, projectId, issues) {
   for (const read of issues) {
     const old = cached.get(read.number);
     if (!old || isLocalRef(read) || read.fallback || String(old.updatedAt || '') > String(read.updatedAt || '')) continue;
-    const { number, title, body = '', state = old.state, labels = [], updatedAt = null } = read;
-    const next = { title, body, state, labels, updatedAt };
+    const { number, title, body = '', state = old.state, updatedAt = null } = read;
+    const next = { title, body, state, labels: platformLabels(read), updatedAt }; // #1048: never a kept estimate
     if (Object.entries(next).every(([k, v]) => JSON.stringify(v) === JSON.stringify(old[k]))) continue;
     updateCachedIssue(dir, projectId, { number, ...next, links: parseIssueLinks(body), tasks: taskProgress(body) });
   }
@@ -634,13 +646,15 @@ async function freshIssues({ item, platform, repo, cache = null, fromPlatform = 
   for (const copy of itemIssues(item)) {
     const key = issueKey(copy);
     // #90: who wrote it and the owner's approval come from the backlog (a platform read has neither)
-    const kept = { knownPullRequests: copy.knownPullRequests || [], ...trustFields(synced.get(key) || copy) };
+    const known = synced.get(key) || copy;
+    const kept = { knownPullRequests: copy.knownPullRequests || [], ...trustFields(known) };
     let error = null;
     // #207: a local issue is not on the platform: read from the local backlog (the cache), never the CLI
     if (fromPlatform && !isLocalRef(copy)) {
       try {
         const read = await fetchIssue({ platform, repo, number: copy.number, exec });
-        issues.push({ ...issueFields({ ...read, ...kept }), state: read.state });
+        // #1048: the platform's labels, plus the estimate kept for the groups it lacks
+        issues.push({ ...issueFields(withKept({ ...read, ...kept }, keptLabels(known))), state: read.state });
         continue;
       } catch (e) { error = e.message; }
     }

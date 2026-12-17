@@ -8,6 +8,13 @@ appears once, in its latest form, naming what it replaced. The hard rules of
 [AGENTS.md](../../AGENTS.md) are not repeated here. This is not the `decision-log` skill (a run's
 own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 
+- **2026-12-17** (#1048): filing a new issue from the Product Owner always creates the triage labels the
+  repository lacks (`complexity:n`, `impact:n`, `area:*`), with the look of `triageLabel`; any other missing
+  label is still left out. Labels never block the filing. One that cannot be created or applied is recorded: the
+  engine keeps the estimate apart from the synced cache, a comment on the issue gives the reason, the reply
+  warns and `po.label.failed` is recorded. A label of the same group on the platform wins over the kept one.
+  Why: the estimates size the runs, and the first issues of every new project lost them.
+
 - **2026-12-16** (#985): the sidebar is the only top-level navigation of a project: its page has no tabs of
   its own. Every screen is an item of Understand or Projects, with the counts the tabs had; Code map always
   opens the City, Conflict map always the Conflict map; Tests stays a shortcut to Quality (#622). With the
@@ -165,7 +172,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   R13/R16, onboarding R9). Why: SDLC steps inside every build workflow meant two homes for the
   evidence, conditional steps, doc lint and translations able to block a code merge, model calls
   for prose in every run, and users' own workflows left out.
-- **2026-11-01** (#696): a new screen with no baseline never stops a run at a human gate. After
+- **2026-11-01** (#696, #695): a new screen with no baseline never stops a run at a human gate. After
   develop, `baseline_check` sends a new `@visual` scenario with no PNG under
   `features/__screenshots__/` back to develop (naming the file and the update command), and the
   code review treats a missing baseline as blocking. One that still reaches the E2E step is
@@ -173,7 +180,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   failure; only a difference with an existing baseline goes to the healer and `test_failed`. An
   existing baseline is never rewritten by a run. Why: #671's run stopped at `test_failed` on three
   missing baselines after an approved review, where only a person could fix them.
-- **2026-11-01** (#695): tests never read live documents: a document under `docs/work/` is copied
+  Of the same day (#695): tests never read live documents: a document under `docs/work/` is copied
   into `test/fixtures/` and the test reads the copy (`npm run check`'s `test-fixtures` rule). A
   test that reads files from disk runs when those files change: the affected-test selection counts
   a test's resolved reads (a file, a listed folder) as its dependencies. The base check files one

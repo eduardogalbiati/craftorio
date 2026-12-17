@@ -6,6 +6,7 @@
 //   with Issues turned off rejects with `issuesDisabled: true` on the error (#845, the adapter's issuesDisabled);
 // - issueCreateCommand, repoLabels, ensureLabel (a missing label created first): filing or labelling an issue;
 //   #833 triageLabel(name): the color and description a missing complexity:n / impact:n / area:* label gets;
+//   #1048 estimateGroup(name): which of those three a label is, or null;
 //   #90: each synced issue carries its author's association and `outside` (issue-author.js withAuthors);
 // - issueFields, itemIssues, withSyncedText: the read-only copies queue and roadmap items keep (#168);
 // - ARCHIVED_COLOR, sameLabel: the `archived` label of the synced and the local archive (#238, #35);
@@ -203,23 +204,29 @@ async function repoLabels({ platform, repo, exec = execCli }) {
  * GitLab creates a missing label itself). `known`: the repository's label names already read (else read here).
  * Answers the label names known after it. `optional` (#277, a filing's type label): a creation the platform
  * refuses (no right to add labels on that repository) is logged and answers the names without it, so the label is
- * skipped like any other missing one instead of failing the filing.
+ * skipped like any other missing one instead of failing the filing. #1048: `onRefused` gets that refusal's error.
+ * `force: false` is for a caller that could not read the labels: a label that turns out to exist is left as it is.
  * @param {{ platform: string, repo: string, label: { name: string, color?: string, description?: string },
- *   exec?: (cli: string, args: string[]) => Promise<any>, known?: string[] | null, optional?: boolean }} opts
+ *   exec?: (cli: string, args: string[]) => Promise<any>, known?: string[] | null, optional?: boolean, force?: boolean,
+ *   onRefused?: (error: Error) => void }} opts
  * @returns {Promise<string[] | null>}
  */
-async function ensureLabel({ platform, repo, label, exec = execCli, known = undefined, optional = false }) {
+async function ensureLabel({ platform, repo, label, exec = execCli, known = undefined, optional = false, force = true, onRefused = undefined }) {
   const p = adapterOf(platform);
   if (!p?.readsLabels) return null;
   const names = known === undefined ? await repoLabels({ platform, repo, exec }) : known;
   if ((names || []).some((n) => sameLabel(n, String(label.name).toLowerCase()))) return names;
-  const c = p.labelCreateCommand({ target: cliTarget(platform, repo), name: label.name, color: label.color, description: label.description, force: true });
+  const c = p.labelCreateCommand({ target: cliTarget(platform, repo), name: label.name, color: label.color, description: label.description, force });
   try {
     if (c) await runCommand(exec, c);
   } catch (e) {
-    if (!optional) throw e;
-    console.error(`label ${label.name}:`, e.message);
-    return names;
+    const exists = !force && /already exists/i.test(e.message);
+    if (!exists && !optional) throw e;
+    if (!exists) {
+      console.error(`label ${label.name}:`, e.message);
+      onRefused?.(e);
+      return names;
+    }
   }
   return [...(names || []), label.name];
 }
@@ -236,6 +243,15 @@ const TRIAGE_LABELS = [
 function triageLabel(name) {
   const spec = TRIAGE_LABELS.find((l) => l.test.test(String(name)));
   return spec ? { name: String(name), color: spec.color, description: spec.description } : { name: String(name) };
+}
+
+/**
+ * #1048 the group of a label that estimates or places an issue ('complexity', 'impact' or 'area'), null for any other.
+ * @param {string} name
+ */
+function estimateGroup(name) {
+  const m = /^(?:(complexity|impact):\d+|(area):.+)$/i.exec(String(name));
+  return m ? (m[1] || m[2]).toLowerCase() : null;
 }
 
 /** One issue, read again from the platform (same shape as fetchIssues). */
@@ -290,6 +306,7 @@ module.exports = {
   commandDisplay,
   DEFAULT_PLATFORM,
   ensureLabel,
+  estimateGroup,
   execCli,
   fetchIssue,
   fetchIssues,

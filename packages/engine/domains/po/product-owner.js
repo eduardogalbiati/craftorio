@@ -120,6 +120,7 @@ const {
 const poFileIssues = require('./po-file-issues');
 const { decongestIssue } = poFileIssues;
 const { draftCommand } = require('./po-draft-command');
+const { sendDraft, settleTriage } = require('./po-triage-labels');
 const { separateSharedFiles } = require('./po-hot-files');
 const { mockSteps, partialText } = require('../chat');
 const {
@@ -1103,7 +1104,8 @@ async function fileDraft({ backlogDir, projectId, runsDir, at, action, number, p
   const dir = path.join(threadDir(where, thread), 'filed');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   // #35: with no repository, the command adds to the local backlog instead of a CLI; #38: in a preview, a Create files a simulated local issue
-  const { command, body, file, target, skippedLabels } = await draftCommand({ action, issue, number, preview, platform, repo, cached, backlogDir, projectId, dir, stamp, timeZone, issuesLanguage, exec });
+  const drafted = await draftCommand({ action, issue, number, preview, platform, repo, cached, backlogDir, projectId, dir, stamp, timeZone, issuesLanguage, exec });
+  const { command, body, file, target, skippedLabels } = drafted;
   const simulatedLocal = !!command.simulated, out = { preview: !!preview && !simulatedLocal, action, command: command.display, body };
   const epic = action === 'create' && placeEpic && issue.draft?.epic ? (epicList || []).find((e) => e.id === issue.draft.epic) : null;
   if (out.preview) {
@@ -1114,13 +1116,16 @@ async function fileDraft({ backlogDir, projectId, runsDir, at, action, number, p
   // gh reads the body from it; for glab it is the record of what was sent
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, body);
-  const { url, number: n } = filedIssue(await (command.run ? command.run() : exec(command.cli, command.args)), command);
+  const { url, number: n } = filedIssue(await sendDraft(drafted, { platform, exec }), command);
   let filed;
   let text;
   if (action === 'create') {
-    filed = { action, number: n, url, title: issue.draft.title, draft: at, labels: issue.draft.labels.filter((l) => !skippedLabels.includes(l)), ...(command.local ? { local: true } : {}), ...(simulatedLocal ? { simulated: true } : {}) };
+    // #1048: the estimate of the triage labels that did not reach the issue is kept, and the reply says so
+    const triage = await settleTriage(drafted, { backlogDir, projectId, platform, repo, number: n, issuesLanguage, exec });
+    filed = { action, number: n, url, title: issue.draft.title, draft: at, labels: issue.draft.labels.filter((l) => ![...skippedLabels, ...triage.missing].includes(l)), ...(command.local ? { local: true } : {}), ...(simulatedLocal ? { simulated: true } : {}) };
     text = filedText(n, url, issue.draft.title, simulatedLocal);
     if (skippedLabels.length) text += ` ${I18n.t('po.filed_labels_left_out', { labels: skippedLabels.join(', ') })}`;
+    if (triage.text) text += ` ${triage.text}`;
     if (epic && n) {
       try {
         await epics.applyEpic({ platform, repo, epic: { id: epic.id }, issues: [n], epics: epicList, dir, issuesLanguage, exec });

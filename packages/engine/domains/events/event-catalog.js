@@ -16,6 +16,7 @@ const EVENT_CATALOG = {
   'engine.startup.failed': { module: 'transport' },
   'platform.subprocess.failed': { module: 'platform' },
   'platform.worker.failed': { module: 'platform' },
+  'po.label.failed': { module: 'po' },
   'project.clone.failed': { module: 'project' },
   'project.install.failed': { module: 'service-projects' },
   'provider.auth.failed': { module: 'providers' },

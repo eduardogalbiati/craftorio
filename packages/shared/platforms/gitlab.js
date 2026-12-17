@@ -208,6 +208,7 @@
     // ---- labels: GitLab creates a missing label itself, so none is read or created first
     labelListCommand: () => null,
     labelCreateCommand: () => null,
+    missingLabel: () => null, // glab creates the labels an issue names
     parseLabelNames: (out) => JSON.parse(out || '[]').map((l) => l.name),
 
     // ---- merge requests

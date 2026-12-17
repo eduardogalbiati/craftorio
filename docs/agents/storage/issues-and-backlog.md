@@ -21,6 +21,10 @@ owner actions write to the platform (Save to issue, create, close, epics: `packa
 
 - `backlog/<project>.json`: the sync cache (`syncedAt`, every issue with its PRs/MRs and epic),
   rewritten by each sync (`syncBacklog`); a save to an issue re-reads that one issue into it.
+- `backlog/<project>.estimates.json` (#1048): the triage labels the platform did not take when the Product Owner
+  filed an issue (`packages/engine/domains/backlog/kept-estimates.js`), by issue number. `readBacklog`, the sync's
+  answer and `freshIssues` join them to the issue as labels marked `kept: true`, only for a group (complexity,
+  impact, area) the platform has no label of; they are never written into the synced cache.
 - Roadmap items (`<project>.roadmap.json`) keep a **copy** of each issue (`number`, `url`, `title`, `body`, `labels`, `updatedAt`,
   `knownPullRequests`) so the screen and the Product Owner can show it. Each sync refreshes the
   copies of the items not started yet (`roadmap.refreshCopies`); an item

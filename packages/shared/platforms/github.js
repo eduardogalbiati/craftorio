@@ -274,6 +274,9 @@
 
     // ---- labels
     labelListCommand: (target) => cmd(['label', 'list', '--repo', target, '--limit', '500', '--json', 'name']),
+    // #1048: the label `gh issue create` says the repository does not have, or null: gh looks the labels up before it
+    // files anything, so this refusal means no issue was made
+    missingLabel: (message) => /could not add label: '(.+)' not found/i.exec(String(message || ''))?.[1] || null,
     // A label with no configured color uses gh's default. An empty --color is sent to GitHub as an invalid color.
     labelCreateCommand: ({ target, name, color, description, force }) => cmd([
       'label', 'create', name, '--repo', target,
