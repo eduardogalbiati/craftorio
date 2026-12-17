@@ -27,8 +27,18 @@ const POLICY_EVENTS = {
   'run.workflow.failed': 'run-kernel',
 };
 
-test('#999 the events entry keeps its contract', async () => {
+test('#999 the events entry keeps its contract', async (t) => {
+  // #1006: startEvents connects this process's recorder and listens to the process: both undone after the test
+  const PROCESS_EVENTS = ['uncaughtExceptionMonitor', 'exit'];
+  const before = new Map(PROCESS_EVENTS.map((name) => [name, process.listeners(name)]));
+  t.after(() => {
+    require('@craftorio/shared/event-record').connectHub(null);
+    for (const [name, kept] of before) for (const fn of process.listeners(name)) if (!kept.includes(fn)) process.removeListener(name, fn);
+  });
   const fixtures = {
+    // #1006: with no record, nothing is asked of the identity or written in the workspace
+    startEvents: { args: [{ identity: () => ({ id: null, folder: null, cause: 'no identity in this test' }) }] },
+    openWorkspaceEvents: { args: [path.join(__dirname, 'no-workspace')] },
     EVENT_CATALOG: {},
     catalogProblems: { args: [{ 'release.deploy.failed': { module: 'nowhere' } }, ['releases']] },
     // #1002: creating a hub touches no disk, so the folders need not exist

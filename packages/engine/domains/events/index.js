@@ -37,6 +37,16 @@ module.exports = {
    */
   get createOwnerContext() { return require('./event-access').createOwnerContext; },
   /**
+   * Sends the records from now on to the workspace that opens, when a host started the events (#1006).
+   * @returns {typeof import('./engine-events').openWorkspaceEvents}
+   */
+  get openWorkspaceEvents() { return require('./engine-events').openWorkspaceEvents; },
+  /**
+   * Starts the event hub of this process, before any other engine part (#1006).
+   * @returns {typeof import('./engine-events').startEvents}
+   */
+  get startEvents() { return require('./engine-events').startEvents; },
+  /**
    * A hub's oldestCursor as a caller may see it (#1004).
    * @returns {typeof import('./event-access').visibleCursor}
    */

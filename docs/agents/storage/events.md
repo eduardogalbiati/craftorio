@@ -6,7 +6,12 @@ Repeated failures are one occurrence with a count, and only waits expire (#1003)
 ## The events folder (#1002)
 
 Files only, written by `packages/engine/domains/events/event-hub.js`. They are the only copy: the events are not in the
-SQLite index. Only old waits are ever removed (Retention, below). Nothing connects the hub to the engine yet (#1006).
+SQLite index. Only old waits are ever removed (Retention, below).
+
+Each host starts the hub before any other engine part (`engine-events.js`, #1006;
+[startup order](../engine/served-engine.md)), and `setWorkspace` changes its folder. A change of workspace first writes what is in
+memory to the previous folder; earlier events are never copied or moved. With no workspace and no identity an event is
+one line on stderr and is not saved.
 
 | Event | Folder |
 |---|---|

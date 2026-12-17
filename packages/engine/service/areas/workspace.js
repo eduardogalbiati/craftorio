@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const I18n = require('@craftorio/shared/i18n');
 const backlog = require('../../domains/backlog/backlog');
+const { openWorkspaceEvents } = require('../../domains/events');
 const pipelines = require('../../domains/workflow/pipelines');
 const { readManifest } = require('../../domains/project/project-manifest');
 const projects = require('../../domains/project/projects');
@@ -43,6 +44,8 @@ module.exports = (ctx) => {
   function setWorkspace(next) {
     // #121: Settings › General shows it: the interface language
     if (ctx.isRunning?.()) throw new Error(I18n.t('dialog.workspace_busy'));
+    // #1006: first, so what fails below is recorded in this workspace
+    openWorkspaceEvents(next.root);
     ws = next;
     seedDefaults();
     // the OS notifications follow its interface language (#329, areas/interface-language.js)

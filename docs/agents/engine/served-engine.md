@@ -1,6 +1,6 @@
 # The served engine: its health and its stop (#975)
 
-How to ask `npm run serve` whether it answers, how it stops, its identity, and who may see recorded events.
+How to ask `npm run serve` whether it answers, how it stops, its identity, what a failed start leaves, and who may see recorded events.
 
 - **Two processes**: `npm run serve` is a light guard (`packages/engine/domains/machine/engine-guard.js`) and the engine,
   its child (`packages/engine/bin/engine-server.js`). Signal the guard, never the child.
@@ -20,6 +20,20 @@ How to ask `npm run serve` whether it answers, how it stops, its identity, and w
     another running installation of this user (the same override, a copied data folder) is refused.
   - Refused, or a folder that cannot be written: `instanceIdentity()` (`engine-guard.js`) gives a null `id` and `folder` and a
     `cause` with no local path. The start prints the cause on stderr and the engine goes on without an identity.
+- **Startup order (#1006)**: the event hub is the first engine part to start, right after `legacy-env` (in the desktop app,
+  `apps/desktop/host/main.js`, also after `ignoreBrokenPipe()`) and before any other engine module. Require new modules
+  below `startEvents()` (`packages/engine/domains/events/engine-events.js`). The guard is not the engine and starts no hub.
+  - Before the workspace opens, a record goes to `~/.craftorio/events/<instanceId>/`. The identity is asked for only then: the
+    desktop app claims none in a normal start. `setWorkspace` then moves the hub to the workspace's folder.
+  - No identity and no workspace: each record is one clean line on stderr, with its name and cause, and no folder is made.
+  - A hub that cannot start, or an identity that throws, is one line on stderr, and the engine goes on.
+  - A start refused with `process.exit(1)` and no error (the address, a held workspace) records `engine.startup.failed` itself,
+    with a fixed cause: no path and no address. So does the desktop app for an error while it opens, with the error's
+    message; the error is thrown again.
+- **Fatal error (#1006)**: saved as `engine.process.crashed` before the process ends, with the same exit code. It is observed with
+  `uncaughtExceptionMonitor`; never add an `uncaughtException` or `unhandledRejection` listener, which would keep the process
+  alive. In Electron the error dialog still shows, and an unhandled rejection is only a warning, so it is not recorded.
+  The process's `exit` event writes what is left in memory: Electron emits it for `app.quit()` and `app.exit()` too.
 - **Who sees recorded events (#1004)**: one rule, `canSee(context, record)` of the events entry
   (`packages/engine/domains/events/event-access.js`). No channel reads events yet; each one that will passes its caller's context.
   - The holder of the server's token is the owner (`createOwnerContext()`): every project and the global events. The Monitor

@@ -3,11 +3,14 @@
 // the options, what it serves and its token are described in craftorio-engine.js.
 
 require('../domains/workspace/legacy-env'); // MULTIAGENT_* → CRAFTORIO_* for scripts and shells written before the rename (T2b)
+// #1006: before every other engine module, so a failure from here on is recorded
+require('../domains/events').startEvents({ identity: () => require('../domains/machine/engine-guard').instanceIdentity() });
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
+const { recordEvent } = require('@craftorio/shared/event-record');
 const workspace = require('../domains/workspace/workspace');
 const { createControlChannel } = require('../control');
 const { createService, warmLoginShellPath } = require('../service');
@@ -88,10 +91,15 @@ function uiComposition() {
   return Array.isArray(def.fronts) ? def.fronts : null;
 }
 
+// #1006: a start refused without an error to throw. The cause is fixed: no address and no path, as no workspace is
+// open for the hub to take its path out
+const startRefused = (/** @type {string} */ cause) => recordEvent({ kind: 'failure', name: 'engine.startup.failed', module: 'transport', cause });
+
 const args = parseArgs(process.argv.slice(2));
 const listen = resolveListenHost(args.host, os.networkInterfaces(), { insecureHttp: args.insecureHttp });
 if (listen.error) {
   console.error(listen.error);
+  startRefused('The address to listen on was refused.');
   process.exit(1);
 }
 /** @type {{ dir: string | null, source: string | null, fallback?: string }} */
@@ -106,6 +114,7 @@ if (!lock.ok) {
   const h = lock.holder;
   console.error(`This workspace is already open${h ? ` in process ${h.pid} on ${h.host}, since ${h.started_at}` : ' in another copy of the app'}: ${ws.root}`);
   console.error('Close the desktop app (or the other server) on this computer first, or pass --workspace <another folder>.');
+  startRefused('The workspace is already open in another engine.');
   process.exit(1);
 }
 

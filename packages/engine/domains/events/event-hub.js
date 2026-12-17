@@ -143,7 +143,8 @@ function insideSource(folder) {
 /**
  * The cleaning of a record, for one home and one workspace.
  * @param {{ root: string | null, home: string, platform: string }} machine
- * @returns {{ clean: (record: EventRecord, scope: Scope) => EventRecord, withoutHome: (text: string) => string }} withoutHome: only the home path changed
+ * @returns {{ clean: (record: EventRecord, scope: Scope) => EventRecord, cleanText: (text: string) => string, withoutHome: (text: string) => string }}
+ *   cleanText: a text of no record and no project; withoutHome: only the home path changed
  */
 function cleaner({ root, home, platform }) {
   const flags = platform === 'win32' ? 'giu' : 'gu';
@@ -153,10 +154,13 @@ function cleaner({ root, home, platform }) {
   const insideRoot = rootSource && new RegExp(insideSource(rootSource), flags);
 
   const withoutHome = (/** @type {string} */ text) => (homePath ? text.replace(homePath, '~') : text);
+  // the workspace first: it is often inside the home
+  const withoutPlaces = (/** @type {string} */ text) => withoutHome(insideRoot ? text.replace(insideRoot, '<workspace>') : text);
+  const cleanText = (/** @type {string} */ text) => withoutPlaces(cleanLinks(redact(text)));
   /** @param {EventRecord} record @param {Scope} scope @returns {EventRecord} */
   const clean = (record, scope) => {
-    // the workspace first: it is often inside the home. Its folder names tell projects apart
-    const places = (/** @type {string} */ text) => withoutHome(insideRoot && !scope.projectId ? text.replace(insideRoot, '<workspace>') : text);
+    // the workspace's folder names tell projects apart
+    const places = scope.projectId ? withoutHome : withoutPlaces;
     const ofText = (/** @type {string} */ text) => places(cleanLinks(text));
     // the cut word goes first: redacting changes a text's length. `scrub` leaves the text of the keys it keeps
     const cleanTexts = (/** @type {any} */ value, /** @type {number[]} */ cutAt) => (
@@ -178,7 +182,7 @@ function cleaner({ root, home, platform }) {
       context: cleanTexts(record.context, TEXT_CUT),
     };
   };
-  return { clean, withoutHome };
+  return { clean, cleanText, withoutHome };
 }
 
 /** A record with none of its free texts, which are not even read. @param {EventRecord} record @param {Scope} scope @returns {EventRecord} */
@@ -898,4 +902,7 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
   };
 }
 
-module.exports = { createEventHub };
+module.exports = {
+  cleaner,
+  createEventHub,
+};
