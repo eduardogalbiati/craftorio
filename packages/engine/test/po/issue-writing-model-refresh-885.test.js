@@ -18,7 +18,7 @@ const SKILLS = path.join(__dirname, '..', '..', '..', '..', 'skills');
 const PROJECT = 'demo';
 const PO = { model: 'claude-sonnet-5-5', effort: 'low' };
 const OPUS = { model: 'claude-opus-5-5', effort: 'medium' };
-const FABLE = { model: 'claude-fable-5-2', effort: 'high' };
+const DEFAULT_OPUS = { model: OPUS.model, effort: 'high' };
 
 // refreshes a marked issue with the Product Owner `agent`; returns the turns it started and the item's refresh state
 async function refresh(t, agent) {
@@ -62,7 +62,7 @@ test('#885 a stale issue is refreshed on the configured issue model', async (t) 
   assert.equal(state.state, 'question'); // the stubbed answer was read: the whole path ran
 });
 
-test('#885 a stale issue is refreshed on Fable 5.2 when no issue model is configured', async (t) => {
+test('#885 a stale issue is refreshed on Opus 5.5 when no issue model is configured', async (t) => {
   const { turns, state } = await refresh(t, PO);
-  assert.deepEqual(turns, [FABLE], `refresh: ${state?.error}`);
+  assert.deepEqual(turns, [DEFAULT_OPUS], `refresh: ${state?.error}`);
 });

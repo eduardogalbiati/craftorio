@@ -2892,7 +2892,7 @@ of them when the answer needs it.
 settings panel. It is saved on the project (`issueModel: { model, effort }` in
 `<workspace>/projects/<id>.json`); a project without one uses the `issueModel` of
 `<workspace>/agents/product-owner.json` (no screen edits that one), and with neither it is
-`claude-fable-5-2` at high effort. It runs Register an issue, a question that turns a spec
+`claude-opus-5-5` at high effort. It runs Register an issue, a question that turns a spec
 (`docs/work/<item>`) into issues, the issues a discovery card becomes and the refresh of a stale issue
 before its run. Every other answer keeps the Product Owner's own model. The drawer plans and registers
 in one box: the first message of a new issue typed there runs on the Product Owner's model, because the

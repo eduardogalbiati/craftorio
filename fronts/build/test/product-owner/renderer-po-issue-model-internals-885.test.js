@@ -27,18 +27,18 @@ async function open({ updateProject = async (id, patch) => ({ id, ...patch }), p
 
 test('#885 a refused save says why and shows the saved model again', async () => {
   const { page, select, choose } = await open({ updateProject: async () => { throw new Error('The disk is full'); } });
-  await choose(OPUS);
+  await choose(FABLE);
   assert.match(page.$('#po-set-status').textContent, /The disk is full/);
-  assert.equal(select.value, FABLE);
+  assert.equal(select.value, OPUS);
 });
 
 test('#885 the panel opened again shows what was saved', async () => {
   const { page, select, choose } = await open();
-  await choose(OPUS);
+  await choose(FABLE);
   page.$('#btn-po-settings-back').click();
   page.$('#btn-po-settings').click();
   await settle();
-  assert.equal(select.value, OPUS);
+  assert.equal(select.value, FABLE);
 });
 
 test('#885 with no project chosen the issue writing model cannot be changed', async () => {
@@ -49,8 +49,8 @@ test('#885 with no project chosen the issue writing model cannot be changed', as
 
 test('#885 Register an issue names the issue writing model in the header', async () => {
   const { page, choose } = await open();
-  await choose(OPUS);
+  await choose(FABLE);
   page.$('#po-chips [data-mode="issue"]').click();
   await settle();
-  assert.equal(page.$('#po-sub').textContent, `${OPUS} · high`);
+  assert.equal(page.$('#po-sub').textContent, `${FABLE} · high`);
 });

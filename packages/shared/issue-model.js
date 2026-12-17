@@ -1,7 +1,7 @@
 // @ts-check
 // The model the Product Owner writes issues on (#885): `issueModel: { model, effort }`, saved on a project
 // (projects/<id>.json) or on the workspace's Product Owner (agents/product-owner.json).
-// DEFAULT (Claude Fable 5.2, high effort); chosen(project, agent): the project's, else the agent's, else
+// DEFAULT (Claude Opus 5.5, high effort); chosen(project, agent): the project's, else the agent's, else
 // DEFAULT; checked(choice): the choice to save, or an error saying what is wrong (checkModel, checkEffort:
 // the rules of an agent's own model and effort too, packages/engine/domains/agents/agents.js); saved(choice):
 // a stored choice, or null when it is missing or malformed (never throws).
@@ -9,9 +9,10 @@
 // another model is scaled by its assumed price (mockup-model.js modelFactor), not measured.
 // Browser: window.IssueModel; Node: module.exports.
 (function (root) {
-  const DEFAULT = Object.freeze({ model: 'claude-fable-5-2', effort: 'high' });
+  const DEFAULT = Object.freeze({ model: 'claude-opus-5-5', effort: 'high' });
   const EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh'];
   const MODEL = /^[\w.:/@-]{1,80}$/;
+  const MEASURED_MODEL = 'claude-fable-5-2';
   const MEASURED_USD = 3;
 
   function checkModel(model) {
@@ -36,7 +37,7 @@
   const mockupModel = () => (typeof module === 'object' && module.exports ? require('./mockup-model') : root.MockupModel);
   function estimateUsd(model) {
     const { modelFactor } = mockupModel();
-    return Math.round((MEASURED_USD * modelFactor(model) / modelFactor(DEFAULT.model)) * 10) / 10;
+    return Math.round((MEASURED_USD * modelFactor(model) / modelFactor(MEASURED_MODEL)) * 10) / 10;
   }
 
   const api = {

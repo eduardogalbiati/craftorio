@@ -1,4 +1,4 @@
-// #885: the model the Product Owner writes issues on is configurable per project; Claude Fable 5.2 at high
+// #885: the model the Product Owner writes issues on is configurable per project; Claude Opus 5.5 at high
 // effort stays the default. Acceptance tests written before the code. Contract the developer provides:
 // - a project (projects:update / updateProject) and the workspace's Product Owner agent (agents:save /
 //   saveAgent) each take `issueModel: { model, effort }`, validated like the agent's own model and effort;
@@ -23,7 +23,6 @@ const { makeService, roadmapProject } = require('../service/helpers');
 
 const OPUS = 'claude-opus-5-5';
 const SONNET = 'claude-sonnet-5-5';
-const FABLE = 'claude-fable-5-2';
 const HAIKU = 'claude-haiku-5-5';
 const PO = 'product-owner';
 
@@ -39,8 +38,8 @@ const pick = (a) => ({ model: a?.model, effort: a?.effort });
 const { issueModel } = require('../../domains/po/issue-refresh');
 const CONFIGURED = { model: SONNET, effort: 'low', issueModel: { model: OPUS, effort: 'medium' } };
 
-test('#885 with no issue model set, an issue is written on Fable 5.2 at high effort', () => {
-  assert.deepEqual(pick(issueModel(true, '', { model: SONNET, effort: 'low' })), { model: FABLE, effort: 'high' });
+test('#885 with no issue model set, an issue is written on Opus 5.5 at high effort', () => {
+  assert.deepEqual(pick(issueModel(true, '', { model: SONNET, effort: 'low' })), { model: OPUS, effort: 'high' });
 });
 
 test('#885 the configured issue model wins when registering an issue', () => {
@@ -116,9 +115,9 @@ test('#885 a plan question keeps the agent\'s model when the project has an issu
   assert.deepEqual(await w.ask('Analyze the backlog', 'plan'), { model: SONNET, effort: 'low' });
 });
 
-test('#885 a workspace without the setting writes issues on Fable 5.2 at high effort', async (t) => {
+test('#885 a workspace without the setting writes issues on Opus 5.5 at high effort', async (t) => {
   const w = await workspace(t);
-  assert.deepEqual(await w.ask(ISSUE, 'issue'), { model: FABLE, effort: 'high' });
+  assert.deepEqual(await w.ask(ISSUE, 'issue'), { model: OPUS, effort: 'high' });
 });
 
 test('#885 a project whose issue model is cleared writes its issues on the workspace agent\'s again', async (t) => {

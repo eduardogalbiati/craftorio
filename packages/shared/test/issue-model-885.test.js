@@ -18,7 +18,7 @@ test('#885 a choice without an effort is saved at the default one', () => {
   assert.deepEqual(IssueModel.checked({ model: ' claude-opus-5-5 ' }), { model: OPUS.model, effort: 'high' });
 });
 
-test('#885 every offered Claude model has an estimate, the default one the measured US$ 3', () => {
-  assert.equal(IssueModel.estimateUsd(IssueModel.DEFAULT.model), 3);
+test('#885 every offered Claude model has an estimate, Fable retains the measured US$ 3', () => {
+  assert.equal(IssueModel.estimateUsd('claude-fable-5-2'), 3);
   for (const m of registry.byId('claude').models) assert.ok(IssueModel.estimateUsd(m) > 0, m);
 });

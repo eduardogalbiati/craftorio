@@ -4,7 +4,7 @@
 // - #po-set-issue-model: a <select> labelled "Issue writing model", one option per Claude model
 //   (ChatModels.models('claude')), each with its estimate ("~US$ <n>") in the option's text;
 // - #po-set-issue-effort: effort buttons like #po-set-effort's ([data-effort], the chosen one .active);
-// - shown: the project's issueModel, else the Product Owner agent's, else claude-fable-5-2 / high;
+// - shown: the project's issueModel, else the Product Owner agent's, else claude-opus-5-5 / high;
 // - a change saves both fields with api.updateProject(<project>, { issueModel: { model, effort } }).
 // The engine side: packages/engine/test/po/issue-writing-model-885.test.js.
 const test = require('node:test');
@@ -49,9 +49,9 @@ test('#885 each issue writing model shows its estimated US$ per issue', async ()
   assert.deepEqual(options().filter((o) => !/~\s?US\$\s?\d/.test(o.text)).map((o) => o.value), []);
 });
 
-test('#885 with nothing set, the settings show Fable 5.2 at high effort, not the agent\'s model', async () => {
+test('#885 with nothing set, the settings show Opus 5.5 at high effort, not the agent\'s model', async () => {
   const { shown } = await openSettings();
-  assert.deepEqual(shown(), [FABLE, 'high']);
+  assert.deepEqual(shown(), [OPUS, 'high']);
 });
 
 test('#885 the settings show the project\'s issue model over the agent\'s', async () => {
@@ -66,10 +66,10 @@ test('#885 the settings show the agent\'s issue model when the project has none'
 
 test('#885 choosing an issue writing model saves it on the project only', async () => {
   const { page, select, saved } = await openSettings();
-  select.value = OPUS;
+  select.value = FABLE;
   select.dispatchEvent(new page.dom.classes.Event('change', { bubbles: true }));
   await settle();
-  assert.deepEqual(saved(), [['demo', { issueModel: { model: OPUS, effort: 'high' } }]]);
+  assert.deepEqual(saved(), [['demo', { issueModel: { model: FABLE, effort: 'high' } }]]);
   assert.equal(page.callsTo('saveAgent').length, 0);
 });
 
