@@ -121,6 +121,14 @@ Which registered account a run's turns and the calls outside a run use with `acc
   "estimate" beside every known balance, also one the service calls `official`. Update balance
   (`accounts:updateBalance`) is a dialog outside the list, which shares its code with Rename (`DIALOGS` in
   `packages/ui-kit/views/settings/settings-accounts-actions.js`): a refresh replaces the row's markup and would erase the amount.
+- **The Distribution tab (#924)**: `packages/ui-kit/views/settings/settings-accounts-distribution.js` saves the strategy, the
+  threshold, the reserve, the policy and the order at once with `accounts:saveDistribution` (only the key that changed), and
+  an account's threshold or dollars with `accounts:setLimits`, which replaces them as a whole: each save starts from the
+  account's current `limits`. Saves of one window go one at a time: a change is worked out when it is sent, on the list read
+  after the save before it, so quick changes never make each other stale. Until saved it is drawn over the list (`viewOf`);
+  a refusal drops the changes behind it and the page goes back to the saved values. Nothing is sent again by itself. The
+  first new order under a saved strategy whose flag is off also sends `strategy: 'priority'`, else the service answers
+  `order-not-priority`. The rows are not drawn again during a drag or while the list of a row's select is open.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

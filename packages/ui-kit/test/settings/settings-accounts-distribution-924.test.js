@@ -346,6 +346,21 @@ test('#924 a drag left outside the list, or dropped where the row was, saves not
   assert.deepEqual([s.sent().length, s.ids()], [0, ['a', 'b', 'c', 'd']]);
 });
 
+for (const [where, target, half] of /** @type {[string, string, string][]} */ ([
+  ['on itself', 'b', 'lower'],
+  ['on the lower half of the row before it', 'a', 'lower'],
+  ['on the upper half of the row after it', 'c', 'upper'],
+])) {
+  test(`#924 a row dropped ${where} has not moved: nothing is saved or announced`, async () => {
+    const s = await open(ABCD);
+    const drag = await s.drag('b');
+    await drag.over(target, half);
+    await drag.drop(target, half);
+    const said = textOf(s.page.document.querySelector('[data-testid="accounts-v2-dist-announce"]'));
+    assert.deepEqual([s.sent().length, s.ids(), said], [0, ['a', 'b', 'c', 'd'], '']);
+  });
+}
+
 test('#924 Move up on the first row and Move down on the last do nothing and keep the focus', async () => {
   const s = await open(ABCD);
   for (const [what, id] of [['up', 'a'], ['down', 'd']]) {
@@ -655,6 +670,19 @@ test('#924 Move down pressed twice quickly moves the account two places', async 
   first.resolve();
   await settle(60);
   assert.deepEqual([s.engine.distribution.order, s.ids(), s.shown('dist-refusal')], [['b', 'c', 'a', 'd'], ['b', 'c', 'a', 'd'], false]);
+});
+
+test('#924 two quick changes are both saved when Settings is left before the first answer', async () => {
+  const s = await open(ABCD);
+  const first = deferred();
+  s.engine.hold = first.promise;
+  await s.choose(s.part('dist-threshold'), '60');
+  await s.click(s.part('dist-reserve'));
+  s.page.run("showView('dashboard')");
+  await settle(20);
+  first.resolve();
+  await settle(60);
+  assert.deepEqual([s.engine.distribution.threshold, s.engine.distribution.reserve, s.sent().map((r) => r.revision)], [60, true, [1, 2]]);
 });
 
 // ---- A list read again while in use ----------------------------------------------------------------------------------------------------------

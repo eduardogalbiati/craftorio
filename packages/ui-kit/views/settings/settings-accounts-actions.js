@@ -21,6 +21,8 @@
 //   onClick(testid, account)  a click on one of the buttons above
 //   paint()                   the page was drawn: follows the list and the interface language
 //   close()                   closes the menu and the dialogs, with nothing sent
+//   frameHtml(frame), syncFrame(el, refusal, saving), closeFrame(el)   a dialog's head, refusal and buttons, what follows
+//                             its state, and its end: for the limits dialog too (#924)
 // data-testid: accounts-v2-pause-resume, accounts-v2-more (both with data-account-id), accounts-v2-checking,
 // accounts-v2-menu with -rename and -remove; accounts-v2-rename with -name, -refusal, -save, -cancel and -close;
 // accounts-v2-balance-update (with data-account-id), accounts-v2-balance with -amount, -refusal, -save, -cancel and -close;
@@ -253,22 +255,49 @@
     },
   };
 
-  const dialogHtml = (/** @type {FieldDialog} */ { action, name, value }) => `<form class="modal-card acv2-dialog" novalidate>
-      <header class="acv2-dialog-head">
-        <h3 id="acv2-${action}-title" class="text-cut" title="${esc(name)}">${say(DIALOGS[action].title, { name })}</h3>
-        <button type="button" class="icon-btn" data-close data-testid="accounts-v2-${action}-close" aria-label="${esc(t('common.close'))}">${icon('close')}</button>
+  /**
+   * A dialog of one account; every text and markup given is already escaped. testids: written whole by the caller.
+   * @param {{ titleId: string, title: string, hover?: string, logo?: string, body: string, saveText: string, formAttrs?: string,
+   *   testids: { cancel: string, close: string, refusal: string, save: string } }} frame
+   */
+  const frameHtml = ({ titleId, title, hover = '', logo = '', body, saveText, formAttrs = '', testids }) => `<form class="modal-card acv2-dialog" novalidate ${formAttrs}>
+      <header class="acv2-dialog-head">${logo}
+        <h3 id="${titleId}" class="text-cut" title="${hover}">${title}</h3>
+        <button type="button" class="icon-btn" data-close data-testid="${testids.close}" aria-label="${esc(t('common.close'))}">${icon('close')}</button>
       </header>
-      <div class="acv2-dialog-body">${DIALOGS[action].fieldHtml(value)}</div>
+      <div class="acv2-dialog-body">${body}</div>
       <footer class="acv2-dialog-foot">
-        <div class="page-alerts hidden" data-part="refusal"><div class="alert alert-error" role="alert" data-testid="accounts-v2-${action}-refusal">
+        <div class="page-alerts hidden" data-part="refusal"><div class="alert alert-error" role="alert" data-testid="${testids.refusal}">
           <span class="alert-icon" aria-hidden="true">${icon('alert')}</span><div class="alert-body"></div>
         </div></div>
         <div class="modal-actions">
-          <button type="button" class="btn ghost" data-close data-dialog-cancel data-testid="accounts-v2-${action}-cancel">${esc(t('common.cancel'))}</button>
-          <button type="submit" class="btn primary" data-testid="accounts-v2-${action}-save">${esc(t('common.save'))}</button>
+          <button type="button" class="btn ghost" data-close data-dialog-cancel data-testid="${testids.cancel}">${esc(t('common.cancel'))}</button>
+          <button type="submit" class="btn primary" data-testid="${testids.save}">${saveText}</button>
         </div>
       </footer>
     </form>`;
+
+  const dialogHtml = (/** @type {FieldDialog} */ { action, name, value }) => frameHtml({
+    titleId: `acv2-${action}-title`,
+    title: say(DIALOGS[action].title, { name }),
+    hover: esc(name),
+    body: DIALOGS[action].fieldHtml(value),
+    saveText: esc(t('common.save')),
+    testids: { cancel: `accounts-v2-${action}-cancel`, close: `accounts-v2-${action}-close`, refusal: `accounts-v2-${action}-refusal`, save: `accounts-v2-${action}-save` },
+  });
+
+  // refusal: its text, '' for none
+  function syncFrame(/** @type {HTMLElement} */ el, /** @type {string} */ refusal, /** @type {boolean} */ saving) {
+    const body = el.querySelector('.alert-body');
+    if (body) body.textContent = refusal;
+    el.querySelector('[data-part="refusal"]')?.classList.toggle('hidden', !refusal);
+    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (el.querySelectorAll('[data-close], [type="submit"]'))) button.disabled = saving;
+  }
+
+  function closeFrame(/** @type {HTMLElement} */ el) {
+    window.Dialog.close(el, { restore: false }); // the row may have been drawn again: its button is looked for (giveFocus)
+    el.remove();
+  }
 
   const fieldOf = (/** @type {FieldDialog} */ { el }) => /** @type {HTMLInputElement | null} */ (el.querySelector('input'));
 
@@ -279,10 +308,7 @@
     if (field) field.readOnly = saving;
     if (invalid) field?.setAttribute('aria-invalid', 'true'); else field?.removeAttribute('aria-invalid');
     el.querySelector(`#acv2-${action}-error`)?.classList.toggle('hidden', !invalid);
-    const body = el.querySelector('.alert-body');
-    if (body) body.textContent = refused ? whyNot(refused).join(' ') : '';
-    el.querySelector('[data-part="refusal"]')?.classList.toggle('hidden', !refused);
-    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (el.querySelectorAll('[data-close], [type="submit"]'))) button.disabled = saving;
+    syncFrame(el, refused ? whyNot(refused).join(' ') : '', saving);
   }
 
   function drawDialog(/** @type {FieldDialog} */ d) {
@@ -318,8 +344,7 @@
     if (!dialog) return;
     const { el } = dialog;
     dialog = null;
-    window.Dialog.close(el, { restore: false }); // the row may have been drawn again: its button is looked for (giveFocus)
-    el.remove();
+    closeFrame(el);
   }
 
   function leaveDialog() {
@@ -418,12 +443,15 @@
   window.SettingsAccountsActions = {
     checkingHtml,
     close,
+    closeFrame,
+    frameHtml,
     isBusy: (/** @type {string} */ id) => busy.has(id),
     mainHtml,
     moreHtml,
     noticeHtml,
     onClick,
     paint,
+    syncFrame,
     updateHtml,
   };
 })();

@@ -60,6 +60,16 @@ spent and "at most" for what is left. They are what the factory recorded, not th
 prepaid account, takes the amount the provider shows; each call recorded after it lowers it. An account with no known
 balance gets no new call. The caps and the minimum are read-only there.
 
+**Choose the order and the limits new work follows** (#924). With Accounts v2 on, the **Distribution** tab of Settings ›
+Agents and accounts says which account comes first, when to stop using it and when API may be used; the next run follows it.
+**Priority** uses the first available account in your order: drag a row of **Limits per account**, or use its arrows. The
+Accounts tab keeps its own order. **Switch accounts at** (50% to 95%, 90% at first) is the share of the 5-hour or weekly
+window at which work goes to another account; a subscription can have its own. **Use the subscriptions' reserve** allows use
+up to 100% once all of them reached that share. **API use** is **Subscriptions only**, **API as reserve** or
+**Subscriptions and API**. An API account's button opens its limits: the minimum to keep (prepaid) or the daily, weekly and
+monthly caps, at least one (postpaid). A new cap never clears what was already spent. If another window changed the
+accounts meanwhile, the change is refused and the current values are shown.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

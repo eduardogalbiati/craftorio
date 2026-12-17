@@ -15,6 +15,9 @@
 // the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
 // accounts-v2-error: a damaged accounts file; accounts-v2-add (#920): accounts-v2 with API offered too (channels.js
 // demoAccountsAdd) and simulation-only on, so Sign in opens a simulated terminal and never a real CLI.
+// accounts-v2-distribution (#924): accounts-v2 with no account in exclusive use, which would refuse every change of the
+// Distribution tab: --click "#agents-tab-distribution"; the limits of a prepaid account: --click
+// "[data-testid=accounts-v2-dist-limits][data-account-id=codex-api]", of a postpaid one: data-account-id=claude-product.
 // #984, with the command's own options: the sidebar collapsed (the compact select) is
 // --click "[data-testid=area-menu-toggle]"; the search is --fill "#set-search=language" (a name no setting has: no match).
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
@@ -144,7 +147,7 @@ async function seedAccounts(ws, workspace, mode) {
   const { recordCall } = require('@craftorio/engine/domains/accounts/ledger');
   const now = Date.now();
   const list = mode === 'accounts-v2-empty' ? [] : demoAccounts(now);
-  const exclusive = list.find((a) => a.exclusive);
+  const exclusive = mode === 'accounts-v2-distribution' ? null : list.find((a) => a.exclusive);
   const config = {
     accounts: list.map(({ id, name, provider, type, paused = false }) => ({ id, name, provider, type, dir: null, paused })),
     order: list.map((a) => a.id),
@@ -214,6 +217,7 @@ module.exports = {
   modes: [
     'accounts-v2',
     'accounts-v2-add',
+    'accounts-v2-distribution',
     'accounts-v2-empty',
     'accounts-v2-error',
     'accounts-v2-waiting',

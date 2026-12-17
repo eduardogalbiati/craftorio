@@ -130,3 +130,60 @@
 .acv2-money { position: relative; width: 134px; }
 .acv2-money > span { position: absolute; left: 10px; top: 50%; translate: 0 -50%; font-size: 12px; pointer-events: none; }
 .acv2-money input { padding-left: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* #924 Distribution (settings-accounts-distribution.js): the strategy, the policy at full width and the rows in priority order */
+.acv2-dist-section { margin-top: 24px; }
+.acv2-strategies { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.acv2-strategy { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.acv2-strategy:hover { border-color: var(--check-border-hover); }
+.acv2-strategy input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+.acv2-strategy-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.acv2-strategy-name b { font-size: 14px; }
+.acv2-strategy-check { color: var(--accent); visibility: hidden; }
+.acv2-strategy > .small { grid-column: 1 / -1; }
+.acv2-strategy:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.acv2-strategy:has(input:checked) .acv2-strategy-name { color: var(--accent); }
+.acv2-strategy:has(input:checked) .acv2-strategy-check { visibility: visible; }
+.acv2-strategy:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: 2px; }
+.acv2-dist-locked { margin: 0 0 16px; }
+.acv2-policy { display: grid; gap: 12px; padding: 16px; }
+.acv2-policy p { margin: 0; }
+.acv2-policy .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--bg); }
+.acv2-policy .seg label span { justify-content: center; width: 100%; padding-block: 8px; text-align: center; white-space: normal; }
+.acv2-policy .seg label input:checked + span { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.acv2-policy .seg label input:focus-visible + span { outline: var(--focus-ring); outline-offset: 2px; }
+
+.acv2-dist-row { position: relative; display: grid; grid-template-columns: 24px 34px minmax(0, 1fr) minmax(0, 2fr) 168px; gap: 4px 14px; align-items: center; padding: 12px 16px; }
+/* a renewal ("Renova dom, 20 · 23:45") still fits on one line at 1100 px */
+@container acv2-list (max-width: 900px) {
+  .acv2-dist-row { grid-template-columns: 24px 34px minmax(0, .85fr) minmax(0, 2fr) 168px; column-gap: 10px; }
+}
+.acv2-dist-row + .acv2-dist-row { border-top: 1px solid var(--border); }
+/* beside the name at every width, also where the Accounts list puts the use under it */
+.acv2-dist-row .acv2-use { grid-area: auto; }
+.acv2-dist-row[draggable="true"] { cursor: grab; }
+.acv2-dist-moves { display: grid; }
+.acv2-dist-moves .icon-btn { width: 24px; height: 24px; padding: 0; }
+.acv2-dist-moves .icon-btn:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.acv2-dist-moves .icon-btn[aria-disabled="true"] { border-color: transparent; color: var(--muted); opacity: .35; cursor: not-allowed; }
+.acv2-dist-row .acv2-state { font-size: 12px; }
+.acv2-dist-row .acv2-state::before { display: none; }
+.acv2-dist-row .acv2-state[data-state="connected"] { color: var(--green); }
+.acv2-dist-row .acv2-state[data-state="exclusive-use"] { color: var(--accent); }
+.acv2-dist-row[data-state="paused"] .acv2-bar i { background: var(--muted); }
+.acv2-dist-limit :is(select, .btn) { width: 100%; min-height: 36px; }
+/* as the selects beside it: "Restam US$ 10,00" fits on one line */
+.acv2-dist-limits { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-inline: 10px; font-weight: 400; text-align: start; }
+.acv2-dist-limits span { min-width: 0; overflow-wrap: anywhere; }
+.acv2-dist-limits .ui-icon { flex: none; width: 16px; height: 16px; }
+/* the tick of the switching threshold on a bar */
+.acv2-marked { position: relative; display: block; }
+.acv2-marked::after { content: ""; position: absolute; left: var(--mark); top: -4px; width: 2px; height: 12px; background: var(--text); }
+/* a drag: the row held, and the edge where it would land */
+.acv2-dist-row[data-dragging] { opacity: .45; }
+.acv2-dist-row[data-drop]::after { content: ""; position: absolute; right: 0; left: 0; z-index: 1; height: 2px; background: var(--accent); pointer-events: none; }
+.acv2-dist-row[data-drop="before"]::after { top: -1px; }
+.acv2-dist-row[data-drop="after"]::after { bottom: -1px; }
+
+.acv2-limit-fields .s-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.acv2-limit-fields + .acv2-line { margin: 0; }

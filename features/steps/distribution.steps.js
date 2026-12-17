@@ -99,8 +99,9 @@ Then('the reserve is {string}', async ({ e2e }, value) => {
 
 When('I choose the API policy {string}', async ({ e2e }, name) => {
   const page = e2e.window;
-  const radio = visibleTestId(page, 'accounts-v2-dist-policy').getByRole('radio', { name, exact: true });
-  await page.locator('label').filter({ has: radio }).click({ timeout: LOAD_TIMEOUT });
+  const radio = page.getByRole('radio', { name, exact: true });
+  // `has` is looked for inside each label, so the radio's locator cannot start from the group around the labels
+  await visibleTestId(page, 'accounts-v2-dist-policy').locator('label').filter({ has: radio }).click({ timeout: LOAD_TIMEOUT });
   await expect(radio).toBeChecked();
   await expect.poll(() => savedConfig(e2e).policy, { timeout: LOAD_TIMEOUT }).toBe(POLICIES[name]);
 });

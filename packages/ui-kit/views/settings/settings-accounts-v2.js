@@ -2,8 +2,9 @@
 // Settings › Agents and accounts (#919): what Settings › Agents & CLIs becomes with Accounts v2 on
 // (settings.accountsV2): tabs over the page's parts (settings-markup.js data-agents-part), the first one with
 // every account of every provider in one list. With the flag off nothing here is drawn and no accounts channel is called.
-// - The tabs: Accounts, open first at each visit, Tools, Fallbacks and Model limits. The parts stay settings.js's and
-//   settings-clis.js's; the block of today's accounts is hidden, and the Save row is shown with the two tabs it saves.
+// - The tabs: Accounts, open first at each visit, Distribution (#924, settings-accounts-distribution.js: the order and the
+//   limits new work follows), Tools, Fallbacks and Model limits. The parts of the last three stay
+//   settings.js's and settings-clis.js's; the block of today's accounts is hidden, and the Save row is shown with the two tabs it saves.
 // - The list (accounts:list) is drawn by `position`, the order of registration, so no pause, use or priority moves a row.
 //   A row: the name and logo, the provider and type, the state and what holds the account back in words, then its use
 //   with the source of each figure. An unknown figure is said in words, never as zero, "no limit" or an empty bar.
@@ -26,12 +27,14 @@
 //   readList()      the same, done once the list is drawn: it does not wait for the next run's account
 //   rowIds()        the accounts' ids in the order of the rows
 //   enabled()       whether the flag is on
-//   openTab(id)     accounts | tools | fallbacks | limits
+//   openTab(id)     accounts | distribution | tools | fallbacks | limits
 //   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
 //   show()          the section was opened: reads the accounts again
 //   visit()         a new visit of Settings starts at the first tab
 //   atLeast(), atMost(), bar(), momentOf(), percentText(), source(), spentPercent()   how a row writes its figures, for
 //                   its details (#922, #923)
+//   errorHtml(), figuresOf(), logoHtml(), put(), retry(), standingOf()   the read error, a row's parts and the drawing of a
+//                   region, for Distribution (#924)
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
 // -interval, -loading, -empty, -error, -retry; #921's and the balance dialog's (#923) are in settings-accounts-actions.js,
 // the details' (#922, #923) in settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
@@ -46,12 +49,13 @@
   /** @typedef {{ usd: number, tokens: { total: number }, complete: boolean, estimated: boolean, models?: ModelSpending[], tokensComplete?: boolean }} Today */
   /**
    * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
-   *   reasons: string[], limits: { minBalanceUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
+   *   reasons: string[], limits: { threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
    *   balance?: { usd: number | null, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
-  /** @typedef {{ revision: number, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
+  /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
+  /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
 
-  const TABS = ['accounts', 'tools', 'fallbacks', 'limits'];
+  const TABS = ['accounts', 'distribution', 'tools', 'fallbacks', 'limits'];
   const SAVED_TOGETHER = ['fallbacks', 'limits'];
   const INTERVALS = [30, 60, 120];
   const DEFAULT_INTERVAL = 60;
@@ -78,7 +82,7 @@
   const byPart = (/** @type {string} */ part) => /** @type {HTMLElement | null} */ (page()?.querySelector(`[data-agents-part="${part}"]`) ?? null);
   const region = (/** @type {string} */ name) => /** @type {HTMLElement | null} */ (page()?.querySelector(`[data-acv2="${name}"]`) ?? null);
   const built = () => !!region('tabs');
-  const panelOf = (/** @type {string} */ id) => (id === 'accounts' ? region('panel') : byPart(id));
+  const panelOf = (/** @type {string} */ id) => ({ accounts: region('panel'), distribution: region('distribution') }[id] ?? byPart(id));
   const visible = () => enabled() && built() && state.view === 'settings' && !page()?.classList.contains('hidden');
 
   // ---------- figures in words ----------
@@ -119,10 +123,14 @@
     return `<span class="acv2-bar" aria-hidden="true"${full}><i style="width:${width}%"></i></span>`;
   }
 
+  // With a tick at `mark` percent
+  const marked = (/** @type {string} */ drawnBar, /** @type {number | null} */ mark) => (
+    mark === null ? drawnBar : `<span class="acv2-marked" style="--mark:${mark}%">${drawnBar}</span>`);
+
   /** One figure of a row: its name, its value and the lines under it; '' lines are left out. */
-  const figure = (/** @type {string} */ label, /** @type {string} */ value, /** @type {string[]} */ lines, percent = /** @type {number | null} */ (null), kind = '') => `<div class="acv2-figure${kind}">
+  const figure = (/** @type {string} */ label, /** @type {string} */ value, /** @type {string[]} */ lines, percent = /** @type {number | null} */ (null), kind = '', mark = /** @type {number | null} */ (null)) => `<div class="acv2-figure${kind}">
       <span class="acv2-figure-head"><span class="muted">${label}</span> <b>${value}</b></span>
-      ${percent === null ? '' : bar(percent)}
+      ${percent === null ? '' : marked(bar(percent), mark)}
       ${lines.filter(Boolean).map((line) => `<span class="acv2-line">${line}</span>`).join('')}
     </div>`;
 
@@ -130,10 +138,15 @@
   const amountFigure = (/** @type {string} */ label, /** @type {string} */ value, /** @type {string[]} */ lines, percent = /** @type {number | null} */ (null)) => (
     figure(label, value, lines, percent, ' acv2-amount'));
 
-  function windowFigure(/** @type {string} */ name, /** @type {WindowFigure} */ w) {
+  // mark: the switching threshold, as a tick on the bar; the figure then says the percentage and the renewal only, and its
+  // source when it is not the provider (#924)
+  function windowFigure(/** @type {string} */ name, /** @type {WindowFigure} */ w, /** @type {number | null} */ mark = null) {
     const label = say(`window.${name}`);
     if (w.noLimit) return `<span class="acv2-line acv2-no-limit">${say(`no_limit.${name}`)}</span>`;
     const renews = renewal(name, w.end);
+    if (w.usedPercent !== null && mark !== null) {
+      return figure(label, html(percentText(w.usedPercent)), [w.source === 'official' ? '' : source(w.source), renews], w.usedPercent, '', mark);
+    }
     if (w.usedPercent !== null) {
       return figure(label, say('used', { percent: percentText(w.usedPercent) }), [`${say('left', { left: percentText(w.leftPercent ?? 100 - w.usedPercent) })} · ${source(w.source)}`, renews], w.usedPercent);
     }
@@ -151,6 +164,14 @@
     const cap = (/** @type {string[]} */ lines) => amountFigure(say(`cap.${p.period}`), I18n.formatCost(p.capUsd), lines);
     if (p.usd === null || p.leftUsd === null) return amountFigure(label, source('unknown'), []) + cap([]);
     return amountFigure(label, html(atLeast(p.usd, p.complete)), [], spentPercent(p.usd, p.capUsd)) + cap([`${say('left', { left: atMost(Math.max(0, p.leftUsd), p.complete) })} · ${source(p.source)}`]);
+  }
+
+  // The same period in short (#924): what is left of the cap in place of the cap
+  function shortPeriod(/** @type {PeriodFigure} */ p) {
+    const { period, usd, leftUsd, complete } = p;
+    if (usd === null || leftUsd === null) return periodFigure(p);
+    const free = leftUsd > 0 ? say('dist.free', { amount: atMost(leftUsd, complete) }) : say('dist.reached');
+    return amountFigure(say(`spent.${period}`), html(atLeast(usd, complete)), [p.source === 'official' ? '' : source(p.source)]) + amountFigure(say(`cap.${period}`), free, []);
   }
 
   function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, minUsd, complete }) {
@@ -180,11 +201,18 @@
     return periods.length ? 'postpaid' : 'api';
   }
 
-  function figuresOf(/** @type {Account} */ account) {
+  // mark: in short, for a row of Distribution, with the account's switching threshold on the bars (#924)
+  function figuresOf(/** @type {Account} */ account, /** @type {number | null} */ mark = null) {
     const { type, balance, periods = [], windows = {} } = account;
     // the app signs in to subscriptions only: an expired API account keeps its figures
     if (account.state === EXPIRED && type !== 'api') return [`<span class="acv2-line acv2-hint">${say('sign_in')}</span>`];
-    if (type !== 'api') return ['five-hour', 'weekly'].filter((name) => windows[name]).map((name) => windowFigure(name, windows[name]));
+    if (type !== 'api') return ['five-hour', 'weekly'].filter((name) => windows[name]).map((name) => windowFigure(name, windows[name], mark));
+    if (mark !== null) {
+      return [
+        ...(balance && (balance.minUsd !== null || balance.usd !== null) ? [balanceFigure({ ...balance, minUsd: null }), `<span class="acv2-line acv2-no-limit">${say(`kind.${kindOf(account)}`)}</span>`] : []),
+        periods.length ? shortPeriod(tightest(periods)) : '',
+      ];
+    }
     return [
       balance && (balance.minUsd !== null || balance.usd !== null) ? balanceFigure(balance) : '',
       periods.length ? periodFigure(tightest(periods)) : '',
@@ -206,18 +234,26 @@
     ].join('')}</div>`;
   }
 
-  function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {string | undefined} */ exclusiveId) {
-    const { id, name, provider, state: own, available, reasons } = account;
-    const exclusive = exclusiveId === id;
+  const logoHtml = (/** @type {string} */ provider) => (
+    `<span class="setup-logo acv2-logo" data-logo="${html(provider)}" aria-hidden="true">${window.SetupRows?.LOGOS[provider] || window.Icons.icon('bot')}</span>`);
+
+  /** The state shown of an account, and what else holds it back, in words */
+  function standingOf(/** @type {Account} */ { id, state: own, available, reasons }) {
+    const exclusive = data.list?.exclusiveUse?.accountId === id;
     // in exclusive use is the state only of an account nothing else holds back
     const shown = exclusive && available ? 'exclusive-use' : own;
     const notes = NOTED_REASONS.filter((reason) => reasons.includes(reason) && !(own === EXPIRED && reason === 'sign-in-again')).map((reason) => say(`reason.${reason}`));
     if (exclusive && shown !== 'exclusive-use') notes.push(say('in_exclusive_use'));
+    return { shown, notes };
+  }
+
+  function rowHtml(/** @type {Account} */ account, /** @type {number} */ n) {
+    const { id, name, provider } = account;
+    const { shown, notes } = standingOf(account);
     const today = todayLine(account);
     const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
-    const logo = window.SetupRows?.LOGOS[provider] || window.Icons.icon('bot');
     return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${window.SettingsAccountsUsage.isOpen(id) ? ' data-open' : ''}${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
-      <span class="setup-logo acv2-logo" data-logo="${html(provider)}" aria-hidden="true">${logo}</span>
+      ${logoHtml(provider)}
       <div class="acv2-who">
         <b id="${part('name')}" class="text-cut" data-testid="accounts-v2-name" title="${html(name)}">${html(name)}</b>
         <span id="${part('kind')}" class="acv2-line">${html(Providers.byId(provider)?.label || provider)} · ${say(`kind.${kindOf(account)}`)}</span>
@@ -260,12 +296,12 @@
 
   // ---------- the panel ----------
 
-  function errorHtml() {
+  function errorHtml({ testid = 'accounts-v2-error', retryId = 'accounts-v2-retry' } = {}) {
     if (!data.error) return '';
-    return `<div class="page-alerts"><div class="alert alert-error" role="alert" data-testid="accounts-v2-error">
+    return `<div class="page-alerts"><div class="alert alert-error" role="alert" data-testid="${testid}">
         <span class="alert-icon" aria-hidden="true">${window.Icons.icon('alert')}</span>
         <div class="alert-body"><b class="alert-title">${say(data.list ? 'error_stale' : 'error')}</b><span>${html(data.error)}</span></div>
-        <div class="alert-actions"><button type="button" class="btn sm ghost" data-testid="accounts-v2-retry">${say('retry')}</button></div>
+        <div class="alert-actions"><button type="button" class="btn sm ghost" data-testid="${retryId}">${say('retry')}</button></div>
       </div></div>`;
   }
 
@@ -275,9 +311,9 @@
 
   function bodyHtml() {
     if (!data.list) return data.error ? '' : window.ActivityLine.html({ state: 'running', text: t('settings.accounts_v2.loading'), testid: 'accounts-v2-loading' });
-    const { accounts, exclusiveUse } = data.list;
+    const { accounts } = data.list;
     if (!accounts.length) return `<div class="empty-state" data-testid="accounts-v2-empty"><b>${say('empty')}</b><p class="muted">${say('empty_help')}</p>${addButton('empty-add', '')}</div>`;
-    return `<ul class="acv2-list s-group" data-testid="accounts-v2-list" aria-label="${say('your_accounts')}">${sorted(accounts).map((a, n) => rowHtml(a, n, exclusiveUse?.accountId)).join('')}</ul>
+    return `<ul class="acv2-list s-group" data-testid="accounts-v2-list" aria-label="${say('your_accounts')}">${sorted(accounts).map((a, n) => rowHtml(a, n)).join('')}</ul>
       <p class="muted small acv2-times">${window.Icons.icon('info')}<span>${say('times', { zone: TimeZone.current() })}</span></p>`;
   }
 
@@ -356,6 +392,7 @@
     window.SettingsAccountsUsage.paint(data.list);
     put('body', bodyHtml());
     put('interval', intervalHtml());
+    window.SettingsAccountsDistribution.paint(data.list);
     window.SettingsAccountsAdd.paint();
     window.SettingsAccountsActions.paint();
   }
@@ -391,7 +428,8 @@
         <div data-acv2="error"></div>
         <div data-acv2="body"></div>
         <div data-acv2="interval"></div>
-      </div>`;
+      </div>
+      <div data-acv2="distribution">${window.SettingsAccountsDistribution.panelHtml()}</div>`;
     root.insertBefore(top, root.firstChild);
     const head = root.querySelector('.settings-clis-head');
     if (head) top.insertBefore(head, top.firstChild);
@@ -414,6 +452,7 @@
     });
     region('panel')?.addEventListener('click', onAction);
     region('body')?.addEventListener('change', (e) => { window.SettingsAccountsUsage.onChange(/** @type {HTMLInputElement} */ (e.target)); });
+    window.SettingsAccountsDistribution.bind(region('distribution'));
     region('interval')?.addEventListener('change', (e) => { saveInterval(/** @type {HTMLSelectElement} */ (e.target)); });
   }
 
@@ -433,6 +472,7 @@
   function restore(/** @type {HTMLElement} */ root) {
     window.SettingsAccountsAdd.close();
     window.SettingsAccountsActions.close();
+    window.SettingsAccountsDistribution.close();
     window.SettingsAccountsUsage.close();
     const tools = byPart('tools');
     const head = root.querySelector('.settings-clis-head');
@@ -496,10 +536,11 @@
 
   /**
    * Reads the list and draws it. An answer older than one already drawn, or of a workspace no longer open, is left out.
+   * With the page not on screen it reads nothing, unless `evenHidden`: a change still to be saved needs the new revision.
    * @returns {Promise<(() => Promise<void>) | null>} draws the rest, the next run's account, once it is known
    */
-  async function readList() {
-    if (!visible()) return null;
+  async function readList({ evenHidden = false } = {}) {
+    if (!evenHidden && !visible()) return null;
     const root = state.ws?.root;
     if (root !== data.root) Object.assign(data, { root, list: null, next: null, error: null });
     const asked = ++data.asked;
@@ -572,17 +613,23 @@
     atMost,
     bar,
     enabled,
+    errorHtml,
+    figuresOf,
     list: () => data.list,
+    logoHtml,
     momentOf,
     openTab,
     percentText,
-    readList: async () => { (await readList())?.(); },
+    put,
+    readList: async (/** @type {{ evenHidden?: boolean }} */ options) => { (await readList(options))?.(); },
     refresh,
+    retry,
     reveal,
     rowIds: () => sorted(data.list?.accounts || []).map((a) => a.id),
     show: () => { paint(); refresh(); },
     source,
     spentPercent,
+    standingOf,
     visit: () => { openTab(TABS[0]); apply(); refresh(); },
   };
   // Settings' markup is also drawn without the frame, which then starts nothing

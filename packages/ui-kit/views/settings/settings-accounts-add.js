@@ -16,6 +16,9 @@
 //   signIn({ id, name, revision? })   opens the account's sign-in terminal, or shows the one already open. `revision`:
 //                            the list's that first has the account, when it was just added
 //   amountOf(text), moneyHtml(attrs, value)   the dollars typed, null when they are not an amount, and their field in US$ (#923)
+//   amountHtml(field, value, id?, testid?), checkLimits(billing, values)   the row of one limit, and the limits typed with what
+//                            is wrong in them, for the limits dialog of Distribution (#924)
+//   CAPS, LIMIT_OF           the fields of the three caps, and the key of `limits` of each field
 //   giveFocus(testid, accountId)   focuses a control of the page, found again after a list drawn again, else Add account
 //   paint()                  the page was drawn: follows the interface language
 //   signingInHtml(), signInErrorHtml(list)   the notices of the page
@@ -81,8 +84,9 @@
   // ---------- the markup ----------
 
   const idOf = (/** @type {string} */ field) => `acv2-form-${field}`;
-  const errorOf = (/** @type {string} */ field) => `<p id="${idOf(field)}-error" class="small error hidden"></p>`;
-  const attrsOf = (/** @type {string} */ field) => `id="${idOf(field)}" data-field="${field}" data-testid="${TEST_IDS[field]}" aria-describedby="${idOf(field)}-error${field === 'name' ? '' : ` ${idOf(field)}-hint`}"`;
+  const errorOf = (/** @type {string} */ id) => `<p id="${id}-error" class="small error hidden"></p>`;
+  const attrsOf = (/** @type {string} */ field, id = idOf(field), testid = TEST_IDS[field]) => (
+    `id="${id}" data-field="${field}" data-testid="${testid}" aria-describedby="${id}-error${field === 'name' ? '' : ` ${id}-hint`}"`);
 
   const choiceHtml = (/** @type {string} */ field, /** @type {[string, string][]} */ options, /** @type {string} */ value) => `<div class="field" data-part="${field}">
       <label for="${idOf(field)}">${say(`form.${field}`)}</label>
@@ -93,19 +97,19 @@
   const moneyHtml = (/** @type {string} */ attrs, /** @type {string} */ value) => (
     `<div class="s-ctrl acv2-money"><span class="muted" aria-hidden="true">${CURRENCY}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="20" ${attrs} value="${esc(value)}"></div>`);
 
-  const amountHtml = (/** @type {string} */ field, /** @type {string} */ value) => `<div class="s-row">
+  const amountHtml = (/** @type {string} */ field, /** @type {string} */ value, id = idOf(field), testid = TEST_IDS[field]) => `<div class="s-row">
       <div class="s-label">
-        <label for="${idOf(field)}"><b>${say(`form.${field}`)}</b></label>
-        <span id="${idOf(field)}-hint">${say(`form.${field}_hint`)}</span>
-        ${errorOf(field)}
+        <label for="${id}"><b>${say(`form.${field}`)}</b></label>
+        <span id="${id}-hint">${say(`form.${field}_hint`)}</span>
+        ${errorOf(id)}
       </div>
-      ${moneyHtml(attrsOf(field), value)}
+      ${moneyHtml(attrsOf(field, id, testid), value)}
     </div>`;
 
   const nameHtml = (/** @type {string} */ value) => `<div class="field">
       <label for="${idOf('name')}">${say('form.name')}</label>
       <input type="text" autocomplete="off" spellcheck="false" maxlength="200" ${attrsOf('name')} value="${esc(value)}">
-      ${errorOf('name')}
+      ${errorOf(idOf('name'))}
     </div>`;
 
   function markup(/** @type {Form} */ { account, values }) {
@@ -281,9 +285,17 @@
     const errors = {};
     if (!account && !values.name.trim()) errors.name = 'name';
     if (values.type !== 'api') return { errors };
+    const typed = checkLimits(values.billing, values);
+    return { errors: { ...errors, ...typed.errors }, limits: typed.limits };
+  }
+
+  /** The limits typed for an account charged this way and what is wrong, each reason a key of `invalid.` */
+  function checkLimits(/** @type {string} */ billing, /** @type {Record<string, string>} */ values) {
+    /** @type {Record<string, string>} */
+    const errors = {};
     /** @type {Record<string, number>} */
     const limits = {};
-    const prepaid = values.billing === 'prepaid';
+    const prepaid = billing === 'prepaid';
     for (const field of prepaid ? ['min-balance'] : CAPS) {
       if (!prepaid && !values[field].trim()) continue;
       const usd = amountOf(values[field]) ?? NaN;
@@ -400,7 +412,11 @@
   }
 
   window.SettingsAccountsAdd = {
+    CAPS,
+    LIMIT_OF,
+    amountHtml,
     amountOf,
+    checkLimits,
     close,
     giveFocus,
     moneyHtml,

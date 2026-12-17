@@ -1748,6 +1748,8 @@
         "renameAccount",
         "resumeAccount",
         "revokePhone",
+        "saveAccountDistribution",
+        "setAccountLimits",
         "setSettings",
         "speechStatus",
         "termKill",

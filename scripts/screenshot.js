@@ -65,7 +65,8 @@
 //                      accounts-v2-add (#920: accounts-v2 with API offered too and a simulated sign-in terminal; the form:
 //                      --click "[data-testid=accounts-v2-add]" --fill "[data-testid=accounts-v2-form-type]=api"
 //                      --fill "[data-testid=accounts-v2-form-billing]=postpaid"; the open sign-in: --click
-//                      "[data-testid=accounts-v2-sign-in]")
+//                      "[data-testid=accounts-v2-sign-in]") |
+//                      accounts-v2-distribution (#924: no account in exclusive use; the tab: --click "#agents-tab-distribution")
 //   --run <mock|dir>   run-chat: a simulated software-development run (default) or a copy of a run folder
 //   --workflow <file>  the workflow of the simulated run (default software-development.yaml)
 //   --pipeline <file>  run: starts this saved pipeline instead (#135, e.g. release-then-refactors.yaml):
