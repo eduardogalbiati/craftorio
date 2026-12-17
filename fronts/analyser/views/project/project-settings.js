@@ -40,13 +40,15 @@
 // Discard (project-settings-discard) puts every value back, Save (project-settings-save) sends api.updateProject once
 // (the name and the folder are required) with this project's workflow parameters of every kind; nothing saves while
 // clicking or typing. The page redraws on run events: drawn again only when the project's saved fields changed,
-// never while it has unsaved changes. window.ProjectSettings.show(project, box, { open }). Uses app.js globals.
+// never while it has unsaved changes. window.ProjectSettings.show(project, box, { open }); #985: section() is the open
+// section and onSection(cb) tells project.js when it changes (the sidebar's lit item). Uses app.js globals.
 
 (function () {
   // { id, dirty (a field of the form), detected (the suggestion "Use it" took), sig, section, kind, saved / draft
   // (workflowInputs), picks (a row's pick that fills nothing: the fix's tests, the release cadence), types (#291: the
   // type table's draft) }
   let cur = null;
+  let onSectionCb = null; // #985
   let loaded = null; // { id, workflows, hints }: read once per project, kept across redraws
   const SECTIONS = ['how', 'workflows', 'params', 'documents', 'general', 'advanced'];
   const KINDS = () => window.DefaultWorkflow.SETTINGS_KINDS;
@@ -679,6 +681,7 @@
     cur.how.close(); // #608: a question left open is left unanswered
     for (const s of SECTIONS) $(`#ps-sec-${s}`)?.classList.toggle('hidden', s !== id);
     refresh();
+    onSectionCb?.();
   }
 
   function onClick(e) {
@@ -927,5 +930,9 @@
     window.ProjectSettingsHow.load(p, () => { if (cur?.id === p.id) refresh(); }); // #608: on its own, the other sections do not wait
   }
 
-  window.ProjectSettings = { show };
+  window.ProjectSettings = {
+    onSection: (cb) => { onSectionCb = cb; },
+    section: () => cur?.section || 'how',
+    show,
+  };
 })();

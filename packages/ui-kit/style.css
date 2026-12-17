@@ -1458,6 +1458,8 @@ body.resizing-dock .term-body { pointer-events: none; }
   white-space: nowrap; flex: none; /* #214 never breaks at a space nor shrinks in the flex .nav-item */
 }
 .nav-badge.warn { background: var(--orange); color: #1a1a1a; }
+/* #985 Security's count when its worst finding is critical or high (ProjectSecurityView.countTone) */
+.nav-badge.psec-count-high { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); font-weight: 600; }
 /* #794: the same count on a page tab (Workflows › Definitions) */
 .tab .nav-badge { margin-left: 6px; vertical-align: middle; }
 /* #215 a lab screen's badge (Developer mode: nav `lab`, the Findings button; also Arena and Write &

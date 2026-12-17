@@ -1,7 +1,7 @@
 // The view registry: a screen in `apps/desktop/renderer/views/<view>/` registers itself, so adding one only
 // adds files (its folder; `npm run docs` lists its <script>/<link> lines in index.html).
 // load: early (registerView exists before app.js and the views)
-//   registerView({ id, nav: { area, label, icon, title, tab, lab }, section, menu, navTab, markup, modals, mount, show })
+//   registerView({ id, nav: { area, label, icon, title, tab, lab }, section, menu, navTab, navSection, markup, modals, mount, show })
 // `lab: true` (#215): a screen not finished yet, in the menu only in Developer mode, with a LAB badge.
 // `markup` is the screen's whole `<section id="view-<id>" class="view hidden">`, added to the content
 // container; `modals` its own dialogs, added to the body; `nav` the screen's label, icon and tooltip in the
@@ -17,7 +17,8 @@
 // ViewRegistry.settle, once every script ran, takes out the items of the screens this page does not have.
 // `section`: the screen is drawn in another screen's section (the Roadmap, in the Backlog's);
 // `menu`: the view whose item is lit on a screen that has none (Analytics lights Home); `navTab()`: the tab
-// the screen shows, which picks its item (Workflows' Runs or Workflows, a project's tab, a Settings section).
+// the screen shows, which picks its item (Workflows' Runs or Workflows, a project's screen, a Settings section);
+// `navSection()` (#985): the section open on that tab, for items that differ by section (a project's settings).
 // `panel` (#255): the markup of a screen that is a tab of another one (Analytics, in Home), instead
 // of `markup`: that screen places it in its own section, or draws an empty `#view-<id>` placeholder
 // when the panel's screen registers later (a front's screen loads after the shell's, phase 3), which
@@ -70,6 +71,7 @@ const nav = {
   ready: false, // the screens may be opened (#657)
   waiting: null, // the item clicked before that, opened once ready
   shown: null, // the area whose menu shows
+  lit: null, // the open screen's item
   picked: null, // the item last clicked: of two items on the same view and tab (Quality, Tests), the lit one
   last: new Map(), // an area's id → its item last open (the bar's button opens it again)
 };
@@ -356,6 +358,20 @@ function openNavItem(n) {
   showView(view, tab ? { tab, section } : undefined);
 }
 
+/**
+ * #985: the items of the areas `ids` as the menu shows them, for a screen that draws on them or offers them too
+ * (a project's counts and compact select): [{ id, name, items: [{ key, label, lit, item, btn, navItem }] }], without
+ * an area that has none. `navItem` is what openNavItem takes.
+ */
+function areaItems(ids) {
+  return ids.map(areaById).map((area) => ({
+    id: area.id,
+    name: areaName(area),
+    items: nav.items.filter((n) => n.area === area && !n.btn.classList.contains('hidden'))
+      .map((n) => ({ key: `${area.id}-${n.index}`, label: itemLabel(n), lit: n === nav.lit, item: n.item, btn: n.btn, navItem: n })),
+  })).filter((area) => area.items.length);
+}
+
 /** The bar's button of an area: its menu, and the screen last open in it (else its first one shown). */
 function openArea(id) {
   showArea(id);
@@ -531,6 +547,7 @@ function redrawMarkup() {
   }
 }
 window.ViewRegistry = {
+  areaItems,
   available: viewAvailable,
   setQueueCount(count) {
     if (nav.pending === count) return;
@@ -577,14 +594,18 @@ function showView(view, opts) {
   window.reportNotifyContext?.(); // the frame tells the engine what the window shows (app.js)
 }
 // #622 the open screen's item in the menu (a screen without one names the view whose item it lights in `menu`),
-// matched on the tab its view says it shows (`navTab()`: Workflows, a project, Settings), and its area in the bar.
+// matched on the tab its view says it shows (`navTab()`: Workflows, a project, Settings) and on its open section (`navSection()`), and its area in the bar.
 // A screen no area holds (the run) keeps the area shown.
 function paintNav() {
   const view = viewRegistry.get(state.view)?.menu || state.view;
   const tab = viewRegistry.get(view)?.navTab?.() || null;
+  const section = viewRegistry.get(view)?.navSection?.() || null;
+  const onSection = (item) => !item.section || !section || item.section === section || (item.lights || []).includes(section);
   const fits = nav.items.filter((n) => n.item.view === view
-    && (!n.item.tab || !tab || n.item.tab === tab || (n.item.lights || []).includes(tab)));
+    && (!n.item.tab || !tab || n.item.tab === tab || (n.item.lights || []).includes(tab))
+    && onSection(n.item));
   const lit = nav.waiting || fits.find((n) => n === nav.picked) || fits[0] || null;
+  nav.lit = lit;
   for (const n of nav.items) {
     n.btn.classList.toggle('active', n === lit);
     if (n === lit) n.btn.setAttribute('aria-current', 'page');

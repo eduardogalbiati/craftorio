@@ -8,6 +8,25 @@ appears once, in its latest form, naming what it replaced. The hard rules of
 [AGENTS.md](../../AGENTS.md) are not repeated here. This is not the `decision-log` skill (a run's
 own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 
+- **2026-12-16** (#985): the sidebar is the only top-level navigation of a project: its page has no tabs of
+  its own. Every screen is an item of Understand or Projects, with the counts the tabs had; Code map always
+  opens the City, Conflict map always the Conflict map; Tests stays a shortcut to Quality (#622). With the
+  sidebar collapsed, a compact select on the page, read from the same list, reaches the same items; it never
+  shows together with the submenu. Replaces the tabs Overview · City · Health · Conflict map of #730 and the
+  seven that followed. Why: two navigations for the same places, sometimes under other names, left the
+  person to work out that Runs and Activity, or Code and Code map, were the same.
+  Kept from 2026-11-01 (#730): Health, now the Quality screen, holds the git facts (free, no model) on top and the Oracle's latest report (summary, verdict
+  per area, findings) below, with its report picker and a rerun with its estimate. There is no
+  Refactor screen and no Product Owner ranking of proposals: a finding becomes an issue from where it is
+  (Create issue: a GitHub/GitLab issue labeled refactor with the finding's text, files and evidence;
+  Create issue and prioritize: the same, then a planned roadmap item), and then shows the issue's link
+  and its roadmap stage. The onboarding sends no finding anywhere on its own and runs no `ranking`
+  job; its review lists the findings with the same two buttons. Older proposals stay readable under
+  their finding; the `refactor` workflow still runs on an issue made this way. Replaces "what the
+  Oracle finds feeds the Refactor tab, where the Product Owner prioritizes" (#356, #357). Why: a finding
+  and a proposal were the same diagnosis twice, and the onboarding marked every finding as sent
+  before the owner saw it.
+
 - **2026-12-13** (#410, PR #770): opening another run in Details selects Overview, replacing
   the Artifacts default, because progress and consumption are useful before any files exist.
   Keep the selected tab for the same run.
@@ -132,18 +151,6 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   CLI subscriptions. Replaces Setup's Try it safely step, which turned the simulation on (#319). Why:
   the same app behaved differently after Next and after Skip, and a new user's first issue was only
   previewed, never filed.
-- **2026-11-01** (#730): a project's page has the tabs Overview · City · Health · Conflict map (last).
-  Health holds the git facts (free, no model) on top and the Oracle's latest report (summary, verdict
-  per area, findings) below, with its report picker and a rerun with its estimate. There is no
-  Refactor tab and no Product Owner ranking of proposals: a finding becomes an issue from where it is
-  (Create issue: a GitHub/GitLab issue labeled refactor with the finding's text, files and evidence;
-  Create issue and prioritize: the same, then a planned roadmap item), and then shows the issue's link
-  and its roadmap stage. The onboarding sends no finding anywhere on its own and runs no `ranking`
-  job; its review lists the findings with the same two buttons. Older proposals stay readable under
-  their finding; the `refactor` workflow still runs on an issue made this way. Replaces "what the
-  Oracle finds feeds the Refactor tab, where the Product Owner prioritizes" (#356, #357). Why: a finding
-  and a proposal were the same diagnosis twice, and the onboarding marked every finding as sent
-  before the owner saw it.
 - **2026-11-01** (#658, #702, #651, #633): the AI-native SDLC stays out of Code & Build. The
   `feature`, `fix` and `release` workflows (and a user's own) take an issue and hand back a PR and
   their evidence as declared outputs; they never read or write `docs/work/`. A pre-flow writes an

@@ -10,7 +10,8 @@
 // screens load); `label` (an i18n key) for a place of its own in the view (a project's tab, a Settings section), else
 // the catalog's `nav.<view>` (`nav.<view>.<tab>`); `lab`: a screen not finished yet (#215), as its nav entry says;
 // `group` puts it under a group's title; `lights`: the view's other tabs that light this item (the Workflows
-// screen's Builder and Pipelines).
+// screen's Builder and Pipelines) or, on an item with a `section`, the view's other sections that do (#985: the
+// project settings' Workflows, Workflow parameters and Documents light How it works).
 // Not here, reached another way: the run, its Artifacts and chat, the first-run Setup, the Oracle (its own
 // button at the bar's foot), the Supervisor (a drawer), Write & Review and AI Arena (from Documents).
 // What matters and Probe (Understand) join when their screens land.
@@ -54,7 +55,8 @@
       ],
     },
     {
-      // the project's tabs (project.js PV_TABS); Tests opens its Quality tab until it has its own
+      // the project's screens (project.js PV_TABS), which its page has no tabs for (#985); Tests opens Quality until
+      // it has its own; Code map and Conflict map are the two views of the Code screen, each always its own
       id: 'understand', label: 'nav.area.understand', icon: 'eye', project: true,
       items: [
         { view: 'project', tab: 'summary', label: 'project.tab_summary', icon: 'info' },
@@ -62,7 +64,7 @@
         { view: 'project', tab: 'quality', label: 'project.tab_quality', icon: 'gauge' },
         { view: 'project', tab: 'quality', label: 'nav.item.tests', icon: 'circle-check' },
         { view: 'project', tab: 'runs', label: 'nav.item.activity', icon: 'history' },
-        { view: 'project', tab: 'code', label: 'nav.item.code_map', icon: 'layers' },
+        { view: 'project', tab: 'city', label: 'nav.item.code_map', icon: 'layers' },
         { view: 'project', tab: 'conflicts', label: 'project.conflict_map', icon: 'git-merge' },
         { view: 'project', tab: 'reports', label: 'project.tab_reports', icon: 'file-stack' },
       ],
@@ -72,7 +74,7 @@
       id: 'projects', label: 'nav.area.projects', icon: 'folder',
       items: [
         { view: 'projects', label: 'nav.item.all_projects', icon: 'folder' },
-        { view: 'project', tab: 'settings', section: 'how', label: 'nav.item.how_it_works', icon: 'flow' },
+        { view: 'project', tab: 'settings', section: 'how', label: 'nav.item.how_it_works', icon: 'flow', lights: ['workflows', 'params', 'documents'] },
         { view: 'project', tab: 'settings', section: 'general', label: 'settings.tabs.general', icon: 'settings' },
         { view: 'project', tab: 'settings', section: 'advanced', label: 'settings.tabs.advanced', icon: 'sliders' },
       ],

@@ -1,16 +1,23 @@
 @screen-projects
 Feature: Projects, a screen of the menu with a page per project
   Projects is an area of the bar (#622), its first screen "All projects", and is no longer a page of Settings.
-  The Projects screen lists the project cards; a card opens the project's page, whose tabs are, since the
-  project screen's tabs (the owner's redesign of 2026-11-28), Summary (a card per tab, the folder, repository
-  and unpushed commits among them), Runs, Code (the City and the Conflict map, the files most runs edit, one
-  at a time), Quality, Security (#154), Reports and Settings. The Roadmap and Analytics › Performance no longer draw a conflict
+  The Projects screen lists the project cards; a card opens the project's page, which has no tabs of
+  its own (#985): the sidebar leads to its screens, Summary (a card per screen, the folder, repository and unpushed
+  commits among them), Security (#154), Quality (Tests too), Activity (its runs), Code map (the City), Conflict map
+  (the files most runs edit) and Reports under Understand, and its settings (How it works, General, Advanced) under
+  Projects. While the sidebar is collapsed, a compact select on the page offers the same items. The Roadmap and Analytics › Performance no longer draw a conflict
   map of their own: a one-line link leads to the project's Conflict map.
   The demo project "demo-app" (features/support/app.js) points to github.com/example/demo-app, has 2
   commits not pushed on its local main, and its folder is a plain folder, not a git repository.
 
-  # journey (#220): #354's tabs, then #730's tab order (no Refactor and no Architecture tab, the City is the Code
-  # tab's first view); #730's Portuguese tab names are checked by apps/desktop/test/i18n-ptbr-220.test.js
+  # journey (#220): #354's page, then #985: the seven tabs of #730 are gone, the sidebar is the page's only top-level
+  # navigation. Every item opens its screen and is the only current one, by keyboard, the Code map the City even
+  # right after the Conflict map; a section of the settings without an item (Workflows) lights How it works, even
+  # after Advanced. The sidebar collapsed: the screen stays, the compact select offers the sidebar's items and opens
+  # each screen, and goes with the sidebar's return. The counts are security.feature's (the demo project has none
+  # here) and the unit tests'. The Portuguese names are checked by apps/desktop/test/i18n-ptbr-220.test.js
+  # Budget (build/projects), within it: -3 definitions (the tab list's two checks, "no Refactor and no Architecture
+  # tab"), +4 (no tabs, each screen from the sidebar or the select, collapse / expand, the select's items).
   # #420: a repository's .craftorio/project.yaml may fix the language of its content (`language: en`): the project
   # page then says "Repository content: English" and why (the repository's project file sets it). The demo project
   # has no such file at first, so the line is not shown (the assumption: no `language`, no line); once the file sets
@@ -19,8 +26,8 @@ Feature: Projects, a screen of the menu with a page per project
   # stepDefinitions raised 81 -> 84 for #420: +3 phrases no existing one says (the repository sets its content
   # language, the page says it with the reason, the page does not say it); the reload and the Projects steps reuse
   # the suite's definitions. Scenarios stay 8: this scenario was extended, none added.
-  @issue-354 @issue-730 @issue-420
-  Scenario: Projects opens from the menu, and a project's page has the Summary, Runs, Code, Quality, Security, Reports and Settings tabs in this order
+  @issue-354 @issue-730 @issue-420 @issue-985
+  Scenario: Projects opens from the menu, and the sidebar, or a compact select while it is collapsed, opens every screen of a project's page
     Given the app is open
     When I open "Settings" in the sidebar
     Then Settings has no "Projects" tab
@@ -29,20 +36,49 @@ Feature: Projects, a screen of the menu with a page per project
     And the Projects screen offers "Open folder" and "New project"
     And the Projects screen lists the project "demo-app"
     When I open the project "demo-app" from the Projects screen
-    Then the project page of "demo-app" has the tabs "Summary", "Runs", "Code", "Quality", "Security", "Reports" and "Settings"
-    And the project page's tabs are "project-tab-summary", "project-tab-runs", "project-tab-code", "project-tab-quality", "project-tab-security", "project-tab-reports" and "project-tab-settings", in this order
-    And the project page has no "Refactor" tab and no "Architecture" tab
+    Then the project page of "demo-app" is open
+    And the project page has no tabs of its own, its open screen right under its header
     And the project tab "Summary" is selected
     And the Overview shows the repository "https://github.com/example/demo-app" and 2 commits not pushed
     And the project page does not say which language its repository's content is written in
-    When I open the "City" project tab
-    Then the project tab "Code" is selected
+    And each project screen opens from the sidebar, its entry the only current one:
+      | entry        | shows        |
+      | Security     | Security     |
+      | Quality      | Quality      |
+      | Tests        | Quality      |
+      | Activity     | Runs         |
+      | Reports      | Reports      |
+      | Summary      | Summary      |
+      | How it works | How it works |
+      | General      | General      |
+      | Advanced     | Advanced     |
+    When I open the "Workflows" section of the project settings
+    Then the project tab "How it works" is selected
+    When I open the "Conflict map" project tab
+    Then the project tab "Conflict map" is selected
+    And the Conflict map tab says the project folder is not a git repository
+    When I open the "Code map" project tab
+    Then the project tab "Code map" is selected
     And the Code tab shows its "City"
     And the City tab has no Facts and City switch
-    When I open the "Conflict map" project tab
-    Then the project tab "Code" is selected
-    And the Code tab shows its "Conflict map"
-    And the Conflict map tab says the project folder is not a git repository
+    When I collapse the sidebar
+    Then the compact select is on "Code map" and offers every sidebar item of "Understand" and "Projects"
+    And each project screen opens from the compact select, its entry the only current one:
+      | entry        | shows        |
+      | Summary      | Summary      |
+      | Security     | Security     |
+      | Quality      | Quality      |
+      | Activity     | Runs         |
+      | Conflict map | Conflict map |
+      | Code map     | City         |
+      | Reports      | Reports      |
+      | How it works | How it works |
+      | General      | General      |
+      | Advanced     | Advanced     |
+      | Tests        | Quality      |
+    When I expand the sidebar
+    Then the project page has no tabs of its own, its open screen right under its header
+    And the project tab "Tests" is selected
     When the repository of the project "demo-app" sets its content language to "en"
     And I reload the app
     And I open "Projects" in the sidebar

@@ -6861,8 +6861,9 @@
   "project.tab_security": "Security",
   "project.tab_reports": "Reports",
   "project.tab_settings": "Settings",
-  "project.code_file": "Opened from the Security tab: {place}",
-  "project.code_view": "What the Code tab shows",
+  "project.code_file": "Opened from Security: {place}",
+  "project.code_view": "What the Code screen shows",
+  "project.nav_select": "Project screen",
   "project.ways_of_working_lead": "A short interview on how the project is worked on: local merge or pull requests, releases, tests and CI. The agents follow the answers.",
   "project.ways_of_working_open": "Open the interview",
 

@@ -6861,8 +6861,9 @@
   "project.tab_security": "Segurança",
   "project.tab_reports": "Relatórios",
   "project.tab_settings": "Configurações",
-  "project.code_file": "Aberto pela aba Segurança: {place}",
-  "project.code_view": "O que a aba Código mostra",
+  "project.code_file": "Aberto por Segurança: {place}",
+  "project.code_view": "O que a tela Código mostra",
+  "project.nav_select": "Tela do projeto",
   "project.ways_of_working_lead": "Uma entrevista curta sobre como o projeto é trabalhado: merge local ou pull requests, releases, testes e CI. Os agentes seguem as respostas.",
   "project.ways_of_working_open": "Abrir a entrevista",
 

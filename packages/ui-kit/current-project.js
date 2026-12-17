@@ -134,6 +134,7 @@
     if (current !== before || !known) {
       window.refreshWorkflowsAcceptance?.();
       window.PullsView?.refreshCount?.(); // #812: the PRs entry's count follows the project too
+      window.paintProjectNav?.(); // #985: and Security's and Reports' (a removed project's counts go)
     }
     return current;
   }

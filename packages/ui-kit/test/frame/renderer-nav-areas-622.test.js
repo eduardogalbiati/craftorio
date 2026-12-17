@@ -227,28 +227,29 @@ test('changing the project on Understand › Security stays on Security: the sam
   assert.deepEqual(currentRail(app), ['rail-understand']);
 });
 
-test('a click on a tab of the project page lights that tab\'s item in Understand\'s menu', async () => {
+test('a Summary card\'s link to another screen of the project lights that screen\'s item in Understand\'s menu', async () => {
   const app = await projectPage('summary');
   assert.deepEqual(litItem(app), ['project:summary'], 'Summary is lit before the click');
   const section = app.el('#view-project');
   const target = app.sandbox.document.createElement('button');
-  target.dataset.pvTab = 'security';
+  target.dataset.pvGoto = 'security';
   const ev = { type: 'click', target, currentTarget: section, preventDefault() {}, stopPropagation() {} };
   await section.onclick?.(ev);
   for (const fn of section.listeners.click || []) await fn(ev);
   await app.settle();
-  assert.equal(app.state().pv?.tab, 'security', 'the click opened the Security tab');
+  assert.equal(app.state().pv?.tab, 'security', 'the click opened the Security screen');
   assert.deepEqual(litItem(app), ['project:security']);
 });
 
-test('Understand › Security opened before any project is chosen shows the "no project chosen" state and no tab', async () => {
+test('Understand › Security opened before any project is chosen shows the "no project chosen" state and no screen of a project', async () => {
   const app = loadApp({ api: { listProjects: async () => [], getSettings: async () => ({}) } });
   await app.boot();
   app.run("showView('project', { tab: 'security' })");
   await app.settle(20);
   assert.equal(app.state().view, 'project');
   assert.match(String(app.el('#project-head').innerHTML), /data-testid="project-none"/);
-  assert.equal(String(app.el('#project-tabs').innerHTML).trim(), '');
+  const shown = ['summary', 'runs', 'code', 'quality', 'security', 'reports', 'settings'].filter((id) => !app.el(`#project-panel-${id}`).classList.contains('hidden'));
+  assert.deepEqual(shown, []);
   assert.deepEqual(currentRail(app), ['rail-understand']);
 });
 
