@@ -63,7 +63,7 @@
         { view: 'project', tab: 'security', label: 'project.tab_security', icon: 'lock' },
         { view: 'project', tab: 'quality', label: 'project.tab_quality', icon: 'gauge' },
         { view: 'project', tab: 'quality', label: 'nav.item.tests', icon: 'circle-check' },
-        { view: 'project', tab: 'probe', label: 'nav.item.probe', icon: 'monitor-check' },
+        { view: 'project', tab: 'probe', label: 'nav.item.probe', icon: 'comet' },
         { view: 'project', tab: 'runs', label: 'nav.item.activity', icon: 'history' },
         { view: 'project', tab: 'city', label: 'nav.item.code_map', icon: 'layers' },
         { view: 'project', tab: 'conflicts', label: 'project.conflict_map', icon: 'git-merge' },

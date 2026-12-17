@@ -129,13 +129,13 @@
       const change = raw.startsWith(b.file + ':') && /^(\d+): "([^"]+)" became "([^"]+)"/.exec(raw.slice(b.file.length + 1));
       const file = change ? b.file + ':' + change[1] : b.file;
       const message = change ? t('project_probe.mutation', { from: change[2], to: change[3] }) : '';
-      return `<li><code class="probe-location">${esc(file)}</code>${esc(message)}
+      return `<li>${esc(message)}<code class="probe-location">${esc(file)}</code>
         ${raw ? `<details><summary class="probe-fold">${esc(t('project_probe.evidence'))}${icon('chevron-right')}</summary><code>${esc(raw)}</code></details>` : ''}</li>`;
     }).join('');
-    return `<li class="probe-row asks" data-testid="probe-unnoticed">${icon('close')}
-      <div class="probe-row-main"><b>${esc(t('project_probe.break'))}</b> <span class="probe-row-said">${esc(t('project_probe.nobody_noticed'))}</span>
-        <ul class="probe-names">${entries}</ul><p class="probe-row-todo">${esc(t('project_probe.next_test'))}</p></div>
-      ${step ? `<span class="probe-row-time">${esc(fmtDur(step.duration_ms))}</span>` : ''}</li>`;
+    return `<div data-testid="probe-unnoticed">
+      <h2>${esc(t('project_probe.missed_title'))}</h2>
+      <ul class="probe-names">${entries}</ul>
+      ${step ? `<span class="probe-row-time">${esc(fmtDur(step.duration_ms))}</span>` : ''}</div>`;
   }
 
   /** @param {any} report */
@@ -158,8 +158,8 @@
         <span class="probe-row-time">${time ? esc(fmtDur(time)) : ''}</span></summary>
         <ul class="probe-rows">${rows(steps)}</ul></details>`;
     };
-    return `<ul class="probe-rows">${rows(attention)}${missedHtml(report)}</ul>${findingsHtml(report)}
-      ${fold(passed, 'passed')}${fold(other, 'other_steps')}`;
+    return `<ul class="probe-rows">${rows(attention)}</ul>${findingsHtml(report)}
+      ${fold(passed, 'passed')}${fold(other, other.every(s => s.status === 'not_asked') ? 'not_requested' : 'other_steps')}`;
   }
 
   /** @param {any} comparison */
@@ -270,17 +270,24 @@
     const kind = report.simulated ? 'simulated' : report.complete === false ? 'stopped' : 'finished';
     const asked = askedOf(report);
     const worked = asked.filter((/** @type {any} */ s) => s.worked).length;
-    return `<section class="probe-top">
-        <div><p class="probe-when">${esc(t('project_probe.when', { when: fmtRelative(report.finished_at), time: fmtDur(report.duration_ms) }))}</p>
-          <div class="probe-score"><p class="probe-headline">${esc(headline(report, kind))}</p>
-            ${kind === 'finished' && asked.length ? `<div class="probe-meter" aria-hidden="true">${asked.map((/** @type {any} */ step) => `<i class="${step.worked ? 'done' : ''}"></i>`).join('')}</div><p class="probe-caption">${esc(t('project_probe.progress', { worked, total: asked.length }))}</p>` : ''}</div></div>
+    const missed = missedHtml(report);
+    const advice = missed && kind === 'finished' && asksOf(report) === report.unnoticed.length && !report.broken_before.length;
+    const progress = kind === 'finished' && asked.length ? `<div class="probe-progress">
+      <div class="probe-meter" aria-hidden="true">${asked.map((/** @type {any} */ step) => `<i class="${step.worked ? 'done' : ''}"></i>`).join('')}</div>
+      <span>${esc(t('project_probe.progress', { worked, total: asked.length }))}</span></div>` : '';
+    const attention = asksOf(report) > 0;
+    return `<p class="probe-when">${esc(t('project_probe.when', { when: fmtRelative(report.finished_at), time: fmtDur(report.duration_ms) }))}</p>
+      <section class="probe-top">
+        <div class="probe-score${attention ? ' probe-attention' : ''}">
+          <p class="probe-headline">${attention ? icon('alert') : ''}${esc(headline(report, kind))}</p>
+          ${missed}${missed && !advice ? `<p>${esc(t('project_probe.next_test'))}</p>` : ''}</div>
         <div class="probe-oracle"><span class="probe-face" aria-hidden="true">${window.Robots.svg('oracle', probeFace(report), { visor: true })}</span>
-          <p class="probe-balloon balloon-tail" data-testid="probe-summary">${esc(sentence(report, kind))}</p>
+          <p class="probe-balloon balloon-tail" data-testid="probe-summary">${esc(advice ? t('project_probe.next_test') : sentence(report, kind))}</p>
           <button type="button" class="probe-ask" data-testid="probe-ask" title="${esc(t('project_probe.ask_soon'))}" disabled>${esc(t('project_probe.ask'))}</button></div>
         <div class="probe-details">
+          ${block(t('project_probe.what_happened'), progress + stepsHtml(report))}
           ${saidAndSeenHtml()}
-      ${block(t('project_probe.what_happened'), stepsHtml(report), ' data-tone="quiet"')}
-      <p class="probe-foot" data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p></div>
+          <p class="probe-foot" data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p></div>
       </section>`;
   }
 
@@ -310,7 +317,7 @@
     const is = stateOf(live);
     const buttons = ['finished', 'simulated', 'stopped'].includes(is) ? `${openRun(cur.answer.report.run_id)}<button class="btn sm" type="button" data-probe-act="options" data-testid="probe-options" aria-controls="probe-options" aria-expanded="${!!cur.options}">${esc(t('project_probe.run_again'))}</button>` : '';
     return `<div class="probe-screen" data-testid="project-probe" data-state="${is}">
-      <header class="probe-head"><h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1><span class="spacer"></span>${buttons}</header>
+      <header class="probe-head"><h1 class="probe-title" tabindex="-1">${icon('comet')}${esc(t('nav.item.probe'))}</h1><span class="spacer"></span>${buttons}</header>
       ${bodyHtml(is, live)}</div>`;
   }
 
