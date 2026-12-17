@@ -317,12 +317,15 @@ function countsOf(c) {
   }
   return counts;
 }
-/** In progress, one lane per workflow (the Roadmap's): its columns are every station of its runs, in order. */
+/** In progress, one lane per workflow (the Roadmap's): its columns are every station of its runs, in order. A run that
+ * recorded other stage names than the workflow's current ones (#1011) has its own lane, as on the Roadmap. */
 function lanesOf(c) {
   const lanes = new Map();
   for (const row of tops(c).filter((x) => isLive(x.r))) {
-    const key = keyOf(row.r);
-    if (!lanes.has(key)) lanes.set(key, { workflow: key, name: nameOf(row.r), columns: [], runs: [] });
+    // the final group under one name whatever the run's ending (Merge or Open PR, #792): only the stage names split a lane
+    const names = RunProgress.endingGroups(RunProgress.runGroups(row.r.groups, c.wfOf(row.r).groups), 'pr').map((g) => g.name);
+    const key = [keyOf(row.r), ...names].join('|');
+    if (!lanes.has(key)) lanes.set(key, { workflow: keyOf(row.r), name: nameOf(row.r), columns: [], runs: [] });
     const lane = lanes.get(key);
     for (const st of row.stations) if (!lane.columns.some((col) => col.key === st.key)) lane.columns.push({ key: st.key, name: st.name, grouped: st.grouped, gate: st.gate });
     lane.runs.push(runView(c, row.r.runId));

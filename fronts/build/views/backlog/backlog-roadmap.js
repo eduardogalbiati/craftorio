@@ -375,14 +375,14 @@
   // station (stationAvatars) shows on hover or focus of its glyph, never always.
   const STATION_ROBOT = { running: 'thinking', waiting: 'waiting', failed: 'error', stopped: 'sleeping' };
   const stationWord = (state) => t({ done: 'backlog_roadmap.station_done', skipped: 'backlog_roadmap.station_not_run', na: 'backlog_roadmap.station_does_not_apply', todo: 'backlog_roadmap.station_not_reached', gate: 'backlog_roadmap.station_waits_for_you', running: 'backlog_roadmap.station_running', waiting: 'backlog_roadmap.station_waiting_for_you', failed: 'backlog_roadmap.station_failed', stopped: 'backlog_roadmap.station_stopped', back: 'backlog_roadmap.station_asked_for_fixes' }[state]);
+  const groupsOf = (x, run) => RunProgress.endingGroups(RunProgress.runGroups(run?.groups, wfOf(x)?.groups), itemEnding(x)); // the groups its run recorded (else the workflow's), named after how it ends (#792, #1011)
   function stationsOf(x, v) {
     const wf = wfOf(x);
     const run = v?.run;
     // the workflow as installed; a run of a workflow that is not: what its trail and its groups say (#29: startStep's station leads)
     const steps = wf?.steps?.length ? wf.steps : [...new Map((run?.progress || []).map((e) => [e.step, { id: e.step, type: e.type }])).values()];
-    const groups = RunProgress.endingGroups(RunProgress.runGroups(run?.groups, wf?.groups), itemEnding(x)); // #792, #1011
     const status = !run || run.status === 'running' || run.status === 'pending' ? 'running' : run.status;
-    const list = RunProgress.pipeline({ steps, groups, mode: modeOf(x) || null, values: x.inputs || null, start: RunProgress.startStep({ steps, inputs: inputDefs(x), values: x.inputs }), progress: run?.progress || [], status, sentBackBy: v?.round ? v.est.sentBackBy : null, merged: run?.mergedCommit || null }); // #614
+    const list = RunProgress.pipeline({ steps, groups: groupsOf(x, run), mode: modeOf(x) || null, values: x.inputs || null, start: RunProgress.startStep({ steps, inputs: inputDefs(x), values: x.inputs }), progress: run?.progress || [], status, sentBackBy: v?.round ? v.est.sentBackBy : null, merged: run?.mergedCommit || null }); // #614
     // the roadmap knows the gate before the trail says so
     return x.waiting ? list.map((st) => (st.state === 'running' ? { ...st, state: 'waiting' } : st)) : list;
   }
@@ -627,7 +627,7 @@
       e.v = runView(e.x);
       e.sts = stationsOf(e.x, e.v);
       const end = itemEnding(e.x);
-      const key = [wfName(e.x), fileOf(e.x) || '', end || '', ...e.sts.filter((st) => st.grouped).map((st) => st.name).sort()].join('|'); // by the names the row would show: a run of the workflow's earlier name (#630) or earlier stage names (#1011) has its own group
+      const key = [wfName(e.x), fileOf(e.x) || '', end || '', ...groupsOf(e.x, e.v?.run).map((gr) => gr.name)].join('|'); // by the names the run was drawn with: a run of the workflow's earlier name (#630) or earlier stage names (#1011) has its own group
       const g = groups.get(key) || groups.set(key, { x: e.x, end, cols: [], rows: [] }).get(key);
       let at = -1;
       for (const st of e.sts) {
