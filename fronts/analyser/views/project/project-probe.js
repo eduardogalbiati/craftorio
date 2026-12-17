@@ -310,8 +310,7 @@
     const is = stateOf(live);
     const buttons = ['finished', 'simulated', 'stopped'].includes(is) ? `${openRun(cur.answer.report.run_id)}<button class="btn sm" type="button" data-probe-act="options" data-testid="probe-options" aria-controls="probe-options" aria-expanded="${!!cur.options}">${esc(t('project_probe.run_again'))}</button>` : '';
     return `<div class="probe-screen" data-testid="project-probe" data-state="${is}">
-      <header class="probe-head"><button type="button" class="probe-project" data-probe-act="project" data-testid="probe-project" aria-expanded="${!!cur.showProject}" aria-controls="project-head"><span class="text-cut">${esc(cur.project?.name || cur.id)}</span>${icon('chevron-right')}</button>
-        <h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1><span class="spacer"></span>${buttons}</header>
+      <header class="probe-head"><h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1><span class="spacer"></span>${buttons}</header>
       ${bodyHtml(is, live)}</div>`;
   }
 
@@ -406,7 +405,6 @@
     facts: (el) => { cur.factsOpen = !/** @type {HTMLDetailsElement} */ (el.parentElement).open; },
     'open-run': (el) => openProbeRun(el.dataset.run || ''),
     options: () => { cur.options = !cur.options; draw(); },
-    project: () => { cur.showProject = !cur.showProject; draw(); },
     retry: () => load(),
     run: (el) => run(el),
     undo: (el) => undo(el.dataset.key || ''),

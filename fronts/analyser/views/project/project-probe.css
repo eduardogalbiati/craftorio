@@ -61,14 +61,10 @@ details[open] > .probe-fold svg { transform: rotate(90deg); }
 }
 @container (max-width: 520px) { .probe-head .spacer { flex-basis: 100%; } }
 
-/* The report has a contextual header. The project name reveals the full project controls. */
-#view-project:has(#project-panel-probe:not(.hidden) .probe-project[aria-expanded="false"]) > :is(#project-head, #btn-project-back) { display: none; }
+/* The sidebar already identifies the project. Keep only the Probe heading here. */
+#view-project:has(#project-panel-probe:not(.hidden) .probe-screen) > :is(#project-head, #btn-project-back) { display: none; }
 .probe-head { flex-wrap: wrap; padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-6); }
 .probe-head .probe-title { font-size: var(--font-xl); line-height: var(--line-xl); }
-.probe-project { display: flex; align-items: center; gap: var(--space-1); padding: 0; background: transparent; border: 0; font-size: var(--font-l); max-width: 45%; min-width: 0; color: var(--muted); }
-.probe-project:hover { color: var(--text); }
-.probe-project svg { width: 12px; height: 12px; flex: none; }
-.probe-project[aria-expanded="true"] svg { transform: rotate(90deg); }
 .probe-options:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; margin-bottom: var(--space-6); color: var(--muted); }
 .probe-meter { display: flex; gap: var(--space-1); margin-top: var(--space-2); width: 96px; }
 .probe-meter i { flex: 1; height: 4px; background: var(--border); border-radius: var(--radius); }
