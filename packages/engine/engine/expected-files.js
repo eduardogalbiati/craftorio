@@ -33,6 +33,12 @@
 // unless a colon or a dash and a path follow them (the list is what follows).
 // #804 plainMarks(text): `(to create)` and a mark in bold or italics (`**(new)**`) written as `(new)`, so every reader
 // here and the issue contract (issue-contract.js) take them for the same mark.
+// #618 the translation keys a line declares for its catalogs, what lets the Roadmap run two items beside each other on
+// one catalog (domains/roadmap/roadmap-schedule.js): `` `i18n/en.json`, `i18n/pt-BR.json`: keys `a.b`, `a.c` ``.
+// isCatalog(path): a .json file in a translations folder, never a lockfile, a changelog or a generated file
+// (catalogPlace: a pattern of them too); declaredKeys(text): each listed path → its keys, null when a line that lists it
+// declares none or declares them badly; keysOverlap, coversKeys: a key and its dotted parent are the same place;
+// changedCatalogKeys(before, after): the keys whose value differs between two contents of a catalog.
 
 'use strict';
 
@@ -233,6 +239,17 @@ function listedWords(line) {
  */
 function listedEntries(text) {
   const entries = expectedEntries(text);
+  const listed = new Set(listedLines(text, entries).flatMap((l) => l.paths));
+  return entries.filter((e) => listed.has(e.path));
+}
+
+/**
+ * Each line of the sections, its continuation lines joined to it, with the paths it lists.
+ * @param {string} text
+ * @param {Array<{ path: string }>} entries expectedEntries of the text
+ * @returns {Array<{ line: string, paths: string[] }>}
+ */
+function listedLines(text, entries) {
   const known = new Set(entries.map((e) => e.path));
   /** @type {string[]} */
   const lines = [];
@@ -240,8 +257,91 @@ function listedEntries(text) {
     if (kind === 'more') lines[lines.length - 1] += ` ${line.trim()}`;
     else lines.push(line);
   }
-  const listed = new Set(lines.flatMap((line) => listedPaths(line, known)));
-  return entries.filter((e) => listed.has(e.path));
+  return lines.map((line) => ({ line, paths: listedPaths(line, known) }));
+}
+
+// ---- #618 translation catalogs and the keys an issue declares for them
+const CATALOG_FOLDERS = new Set(['i18n', 'lang', 'locale', 'locales', 'translations']);
+// always protected, whatever their folder: lockfiles, changelogs, and generated files (no trusted record of their inputs)
+const PROTECTED_NAME = /(?:^|[._-])(?:lock|shrinkwrap)\.json$|^change-?log\b/i;
+const GENERATED_PATH = /(?:^|[/._-])generated(?:[/._-]|$)/i;
+
+/** A translation catalog, or a pattern of them. @param {string} file */
+function catalogPlace(file) {
+  const p = norm(file);
+  const folders = p.split('/');
+  const name = folders.pop() || '';
+  return /\.json$/i.test(name) && folders.some((d) => CATALOG_FOLDERS.has(d.toLowerCase())) && !PROTECTED_NAME.test(name) && !GENERATED_PATH.test(p);
+}
+/** One translation catalog, named by its exact path. @param {string} file */
+const isCatalog = (file) => catalogPlace(file) && !/[*?{}]/.test(file);
+
+// ": keys" straight after the paths, then only keys in backticks, separated by commas; a final period or "; remark"
+const KEYS_LINE = /^(.*?):\s*keys\b(.*)$/i;
+const KEYS_LIST = /^\s*(`[^`]+`(?:\s*,\s*`[^`]+`)*)\s*(?:\.\s*|;(.*))?$/;
+// dotted names, never empty between two dots, never a wildcard
+const KEY = /^[\p{L}\p{N}_$@-]+(?:\.[\p{L}\p{N}_$@-]+)*$/u;
+const SAYS_GENERATED = /\bgenerated\b|\bgerad[oa]s?\b/i;
+
+/** The keys a line declares, or null: none, not only keys, or a file the line calls generated. @param {string} line */
+function lineKeys(line) {
+  const [, head = '', tail = ''] = KEYS_LINE.exec(line) || [];
+  const [, list = '', remark = ''] = KEYS_LIST.exec(tail) || [];
+  if (!list || !JOINS.test(withoutRemarks(head).replace(CODE, ' ')) || SAYS_GENERATED.test(line.replace(CODE, ' '))) return null;
+  // "; and `c.d`": a key after the semicolon is not a remark
+  if (remark.includes('`') && JOINS.test(remark.slice(0, remark.indexOf('`')))) return null;
+  const keys = [...list.matchAll(CODE)].map((code) => code[1].trim());
+  return keys.every((k) => KEY.test(k)) ? keys : null;
+}
+
+/**
+ * #618: the keys the sections declare for each path they list: all its lines' keys, or null (the evidence is incomplete)
+ * when one of its lines declares none or declares them badly.
+ * @param {string} text
+ * @returns {Map<string, string[] | null>}
+ */
+function declaredKeys(text) {
+  /** @type {Map<string, string[] | null>} */
+  const out = new Map();
+  for (const { line, paths } of listedLines(text, expectedEntries(text))) {
+    const keys = lineKeys(line);
+    for (const p of paths) {
+      const before = out.has(p) ? out.get(p) : [];
+      out.set(p, keys && before ? [...before, ...keys] : null);
+    }
+  }
+  return out;
+}
+
+const under = (/** @type {string} */ key, /** @type {string} */ parent) => key === parent || key.startsWith(`${parent}.`);
+/** Whether two key sets meet: an equal key, or one a dotted parent of the other. @param {string[]} a @param {string[]} b */
+const keysOverlap = (a, b) => a.some((x) => b.some((y) => under(x, y) || under(y, x)));
+/** Whether every one of `keys` is declared, itself or through a parent. @param {string[]} declared @param {string[]} keys */
+const coversKeys = (declared, keys) => keys.every((k) => declared.some((d) => under(k, d)));
+
+// a catalog's values by dotted key, nested objects opened (a flat "a.b" and a nested a: { b } are the same key)
+function keyValues(/** @type {string} */ text) {
+  /** @type {Map<string, string[]>} */
+  const out = new Map();
+  const isObject = (/** @type {any} */ v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const walk = (/** @type {any} */ value, /** @type {string} */ key) => {
+    if (isObject(value) && Object.keys(value).length) for (const [k, v] of Object.entries(value)) walk(v, `${key}.${k}`);
+    else out.set(key, [...(out.get(key) || []), JSON.stringify(value)]);
+  };
+  const root = JSON.parse(text);
+  if (!isObject(root)) throw new Error('a catalog is a JSON object');
+  for (const [k, v] of Object.entries(root)) walk(v, k);
+  return out;
+}
+
+/**
+ * #618: the keys added, changed or removed between two contents of a catalog; throws when one is not a JSON object.
+ * @param {string} before @param {string} after
+ * @returns {string[]}
+ */
+function changedCatalogKeys(before, after) {
+  const [was, now] = [keyValues(before), keyValues(after)];
+  return [...new Set([...was.keys(), ...now.keys()])].filter((k) => JSON.stringify(was.get(k)) !== JSON.stringify(now.get(k))).sort();
 }
 
 /**
@@ -376,10 +476,16 @@ function present(entry, tree) {
 }
 
 module.exports = {
+  catalogPlace,
+  changedCatalogKeys,
   checkExpectedDocs,
+  coversKeys,
+  declaredKeys,
   docsEntries,
   expectedDocs,
   expectedEntries,
+  isCatalog,
+  keysOverlap,
   listedEntries,
   norm,
   parseExpectedFiles,

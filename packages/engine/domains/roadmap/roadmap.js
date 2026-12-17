@@ -199,8 +199,8 @@ function persisted(roadmap) {
     // a stage's `pause` (#368: its pause line) is the screen's too
     stages: normalizeStages(roadmap.stages || [], true).map(({ pause: _p, ...s }) => ({
       ...s,
-      // `waiting`, `pr` (#797), `run` (#194: its progress), `waitReason` (#381), an open item's `missingTasks` (#548: its run gives them) are the screen's
-      items: (s.items || []).map(({ waiting: _w, pr: _p, run: _r, waitReason: _wr, changedFiles: _cf, missingTasks: m, ...x }) => (isFinished(x) ? { ...x, ...(m && { missingTasks: m }) } : { ...x, status: 'planned', error: x.runId ? null : x.error || null })),
+      // `waiting`, `pr` (#797), `run` (#194: its progress), `waitReason` (#381) and `waitFiles` (#618), an open item's `missingTasks` (#548: its run gives them) are the screen's
+      items: (s.items || []).map(({ waiting: _w, pr: _p, run: _r, waitReason: _wr, waitFiles: _wf, changedFiles: _cf, changedKeys: _ck, missingTasks: m, ...x }) => (isFinished(x) ? { ...x, ...(m && { missingTasks: m }) } : { ...x, status: 'planned', error: x.runId ? null : x.error || null })),
     })),
   };
 }

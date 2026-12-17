@@ -98,6 +98,7 @@ prefixes, no trailing period, no document prefixes ("Plan:", "Intent:").
 
 - `<repository-relative path>`: <why it changes>
 - `<path of a file to create>` (new): <what it holds>
+- `<translation catalog>.json`, `<its other language>.json`: keys `<area.key>`, `<area.other_key>`
 
 ## Tasks
 
@@ -210,6 +211,12 @@ form with proper controls and Save/Cancel).
   two runs off the same files, so a missing or malformed section holds the item back. Write full
   paths, never a bare file name, also in the tasks: a bare name can be read as a document the
   issue depends on. Omit it only when no file can be named.
+- A translation catalog (a `.json` file in a folder named `i18n`, `locales`, `locale`, `translations` or `lang`) declares its
+  keys on its own line, straight after the paths: `: keys` in English in every language, then every key added, changed or
+  removed, each whole and in backticks, separated by commas, with no wildcard and no other text (a remark goes after a
+  semicolon). The roadmap runs two issues on one catalog together only when both declare their keys and none overlap
+  (`a.b` overlaps `a.b.c`); without them the second issue waits. Never guess a key: if one is not decided yet, list the
+  catalog without keys. Never declare keys for a catalog that a script generates.
 - `## Depends on` / `## Blocks` (#381) are the issue's dependency links, read by the Backlog, the
   roadmap's schedule and the agents: one `- #n` line per issue, nothing else in the section. Write
   `## Depends on` when the issue cannot start before another one (an order of work's "after step n",

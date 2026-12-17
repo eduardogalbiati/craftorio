@@ -4,6 +4,7 @@
 // E2E hook (simulation only): CRAFTORIO_E2E_ISSUES_FAIL=disabled|network (#845, e2eIssuesFail).
 // #35: a project with no remote has a local backlog: New issue / edit / close, archive and restore of its issues stay
 // in the workspace, its sync reads nothing; backlog:file-local files them once a repository was added.
+// #618: a sync that changes a planned roadmap item's text dispatches the roadmaps (its files, keys and waits follow it).
 // #38: backlog:clear-simulated removes the simulated local issues (filed in simulation) in one action.
 
 const path = require('path');
@@ -89,6 +90,10 @@ module.exports = (ctx) => {
       ...(simulate || simulation.simulationOnly() ? { exec: async () => '' } : {}),
     };
   };
+  // #618: the issues' texts of the roadmap's items not started yet, by item id, as a sync refreshes them (refreshCopies)
+  const plannedTexts = (id) => new Map(roadmaps.readRoadmap(ctx.ws.backlog, id).stages.flatMap((s) => s.items)
+    .filter((x) => !x.runId && !RoadmapModel.isFinished(x))
+    .map((x) => [x.id, JSON.stringify(RoadmapModel.itemIssues(x).map((i) => i.body || ''))]));
   const progress = new Map(); // #781: project id → the sync in progress: { source, what, read, total }
   // #845 E2E hook, simulation only: CRAFTORIO_E2E_ISSUES_FAIL=disabled|network makes any project the GitHub repository
   // e2e-owner/<its folder's name> whose issue reads fail as gh does (Issues turned off, or no network); null otherwise
@@ -162,12 +167,14 @@ module.exports = (ctx) => {
         // #35: no repository, no platform: the local backlog as it is (no git fetch, no PR read)
         if (!proj.repo && !e2e) return current(id);
         progress.set(id, { source, what: 'issues', read: 0, total: null });
+        const before = plannedTexts(id);
         try {
           const [data] = await Promise.all([
             backlog.syncBacklog({ dir: ctx.ws.backlog, project: proj, platform: asked, followed: !!followed, onProgress: (p) => progress.set(id, { source, ...p }), ...e2e }),
             ctx.refreshLocal(projectId).catch((e) => console.error('local status:', e.message)),
           ]);
-          await ctx.syncWaitingPrs(id); // #797
+          const changed = [...plannedTexts(id)].some(([item, text]) => before.has(item) && before.get(item) !== text);
+          await ctx.syncWaitingPrs(id, { changed }); // #797
           return ctx.withIssueRuns(data);
         } finally {
           progress.delete(id);

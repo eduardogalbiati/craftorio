@@ -9,7 +9,9 @@
 //   changed. A project with no folder, no git or no base is not checked and nothing is removed.
 // - the running items' changed files (`changedOf(runId)`, the area's roadmapRun): read here once per dispatch of their
 //   project from each run's worktree (its worktree.ready event, read once per run) and kept in memory with the project
-//   they belong to (a dispatch forgets only its own project's ended runs): a draw or a poll never runs git.
+//   they belong to (a dispatch forgets only its own project's ended runs): a draw or a poll never runs git. #618: with
+//   the keys each changed translation catalog really changed (its base commit's JSON against the worktree's), null when
+//   one cannot be read (the schedule then holds).
 // - startHold(projectId, item, others): the last look right before a start: the item's files against the base as it is
 //   now (the issues just read again), against what the running items (and the ones started in the same step) changed.
 // - baseMoved(projectId): whether the base moved since the last check (a push from outside the app): the area's
@@ -27,6 +29,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 const simulation = require('../engine/simulation');
 const { baseRefCandidates } = require('../engine/base-ref');
 const { gitOut } = require('./common');
@@ -41,20 +44,34 @@ const {
   treeOf,
 } = require('../domains/roadmap/roadmap-files');
 const { filesHold, rebuildOrder, sameOrder } = require('../domains/roadmap/roadmap-schedule');
+const { changedCatalogKeys, isCatalog } = require('../engine/expected-files');
+const { gitSync } = require('../engine/engine-git');
+
+// #618: the keys a run changed in a catalog of its worktree, or null (it cannot be read). A side without the file is an
+// empty catalog: every key of the other side was added or removed.
+function catalogKeys({ dir, base }, file) {
+  try {
+    const from = gitSync(dir, ['merge-base', base, 'HEAD']).trim();
+    const onBase = gitSync(dir, ['ls-tree', '--name-only', '--full-tree', from, '--', file]).trim();
+    const before = onBase ? gitSync(dir, ['show', `${from}:${file}`]) : '{}';
+    const now = path.join(dir, file);
+    return changedCatalogKeys(before, fs.existsSync(now) ? fs.readFileSync(now, 'utf8') : '{}');
+  } catch { return null; }
+}
 
 /**
  * @param {any} ctx the service's context (ws, productOwnerAgentOptions)
  * @param {{ readProject: (id: string) => any, runEvents: (runId: string) => any[], redispatch: () => any }} deps
  */
 module.exports = (ctx, { readProject, runEvents, redispatch }) => {
-  const changed = new Map(); // runId → { projectId, files }: the files its worktree changed, as last read
+  const changed = new Map(); // runId → { projectId, files, keys }: the files its worktree changed, as last read, and its catalogs' keys (#618)
   const worktrees = new Map(); // runId → { projectId, worktree: { dir, base } | null } (read once per run)
   const maps = new Map(); // "<projectId>|<itemId>" → { key, fileMap } (the base's commit and the issues' text)
   const answers = new Map(); // "<projectId>|<itemId>|<path>|<candidates>" → string[] | null | 'asking'
   const asked = new Map(); // #698 "<projectId>|<itemId>" → the files the Product Owner named | 'asking' | 'failed'
   const bases = new Map(); // projectId → the base commit last checked
 
-  const changedOf = (runId) => (runId && changed.has(runId) ? { changedFiles: changed.get(runId).files } : {});
+  const changedOf = (runId) => (runId && changed.has(runId) ? { changedFiles: changed.get(runId).files, changedKeys: changed.get(runId).keys } : {});
 
   function worktreeOf(projectId, runId) {
     if (!worktrees.has(runId)) {
@@ -75,7 +92,13 @@ module.exports = (ctx, { readProject, runEvents, redispatch }) => {
     for (const id of running) {
       const w = worktreeOf(projectId, id);
       if (!w?.base || !fs.existsSync(w.dir)) continue;
-      try { changed.set(id, { projectId, files: changedFiles(w.dir, w.base, { remote: false }) }); } catch { /* the worktree went away meanwhile */ }
+      try {
+        const files = changedFiles(w.dir, w.base, { remote: false });
+        changed.set(id, { projectId, files, keys: Object.fromEntries(files.filter(isCatalog).map((f) => [f, catalogKeys(w, f)])) });
+      } catch {
+        // git failed (the worktree went away meanwhile?): the files as last read, no key known
+        changed.set(id, { projectId, files: changed.get(id)?.files || [], keys: null });
+      }
     }
   }
 

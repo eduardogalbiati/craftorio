@@ -337,12 +337,12 @@
     const skip = can.skip.allowed ? `<button class="btn sm ghost" type="button" data-rm-item="skip" title="${t('backlog_roadmap.count_it_as_finished_the_roadmap')}">${t('backlog_roadmap.skip')}</button>` : '';
     const resume = again && x.runId && ['interrupted', 'failed', 'cancelled'].includes(x.run?.status)
       ? `<button class="btn sm ghost" type="button" data-rm-resume="${esc(x.runId)}" data-testid="roadmap-item-resume" title="${t('backlog_roadmap.resume_its_run_runid_from_a', { runId: esc(x.runId) })}">${t('backlog_roadmap.resume_run')}</button>` : '';
-    const allow = x.status === 'planned' && / same files? /.test(x.waitReason || '') && !x.allowSharedFiles ? `<button class="btn sm ghost" type="button" data-rm-item="allow-shared-files" data-testid="roadmap-item-allow-shared-files" title="${esc(t('backlog_roadmap.allow_shared_files_hint'))}">${esc(t('backlog_roadmap.allow_shared_files'))}</button>` : ''; // #381: the owner's override of a same-file wait
+    const allow = x.status === 'planned' && window.RoadmapFiles?.waitsOnFiles(x) && !x.allowSharedFiles ? `<button class="btn sm ghost" type="button" data-rm-item="allow-shared-files" data-testid="roadmap-item-allow-shared-files" title="${esc(t('backlog_roadmap.allow_shared_files_hint'))}">${esc(t('backlog_roadmap.allow_shared_files'))}</button>` : ''; // #381: the owner's override of a same-file wait
     const all = `${moveOn}${retry}${skip}${resume}${allow}`;
     return all ? `<div class="rm-fail-actions">${all}</div>` : '';
   }
-  // #381: why a planned item does not start yet (roadmap-schedule.js markWaits: a dependency, a cycle, a link outside the roadmap, a running item on the same expected file)
-  const waitHtml = (x) => (x.status === 'planned' && x.waitReason ? `<div class="small muted" data-testid="roadmap-item-wait-reason" title="${esc(x.waitReason)}">${esc(x.waitReason)}</div>` : '') + filesHtml(x);
+  // #381: why a planned item does not start yet (roadmap-schedule.js markWaits: a dependency, a cycle, a link outside the roadmap, a running item on the same expected file, #618: said in plain words)
+  const waitHtml = (x) => (x.status === 'planned' && window.RoadmapFiles ? window.RoadmapFiles.waitHtml(x) : '') + filesHtml(x);
   // #640: the item's files after a merge, and the order built again with the free lane (backlog-roadmap-base-files.js)
   const filesHtml = (x) => (x.status === 'planned' && window.RoadmapFiles ? window.RoadmapFiles.itemHtml(x) : '');
   const orderHtml = (r) => (window.RoadmapFiles ? window.RoadmapFiles.orderHtml(r) : '');

@@ -430,9 +430,9 @@ module.exports = (ctx) => {
     return prs;
   }
 
-  // #797: a sync reads the waiting PRs fresh (a merge done a minute ago counts), then the roadmap goes on
-  async function syncWaitingPrs(projectId) {
-    if ((await refreshWaitingPrs(projectId, { maxAgeMs: 0 })).length) await dispatchRoadmaps();
+  // #797: a sync reads the waiting PRs fresh (a merge done a minute ago counts), then the roadmap goes on; #618: also when it `changed` a planned item's text
+  async function syncWaitingPrs(projectId, { changed = false } = {}) {
+    if ((await refreshWaitingPrs(projectId, { maxAgeMs: 0 })).length || changed) await dispatchRoadmaps();
   }
 
   // #797: opening the Roadmap reads them in the background, and only a PR that ended moves the roadmap

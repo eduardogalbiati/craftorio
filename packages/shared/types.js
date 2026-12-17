@@ -239,6 +239,8 @@
  * @property {{state:string, key:string, issueKey?:string|number, question?:string, recommendation?:string, decision?:{question:string,answer:string}, error?:string, sha?:string, proposal?:string, problems?:IssueRefreshProblem[], turnError?:string}} [issueRefresh] PO check before the developer starts (#841). #956: `state` correcting while a rejected `proposal` is being corrected; its `problems` against the base commit `sha`; `turnError` when the correction turn itself failed.
  * @property {{ files: string[], changes: { kind: 'moved' | 'split' | 'gone', from: string, to: string[] }[], review: string[], question?: { text: string, answer?: string[] } }} [fileMap] its expected files checked against the main branch (#640); the issue's text is not rewritten. #698 `question`: its issues name no file ("Which files will this change?"), `answer` the files the Product Owner named (written into the issue)
  * @property {string[]} [changedFiles] what its running run really changed (#640), in memory only, never stored
+ * @property {Record<string, string[] | null> | null} [changedKeys] the keys its running run changed in each translation catalog among `changedFiles` (#618); null for a catalog, or for all, that could not be read; in memory only, never stored
+ * @property {{ waitsFor: number, files: { path: string, why?: 'keys_missing' | 'keys_overlap' | 'keys_undeclared' }[] }} [waitFiles] the running item it shares files with, and why a shared translation catalog holds it (#618); the screen's, never stored
  */
 
 /**

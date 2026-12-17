@@ -104,7 +104,8 @@
 //                      memory (#128: running, the next start held for memory, "Waiting for memory: …") |
 //                      files (#698: an item whose issue names no file, "No files named", and one with the
 //                      files the Product Owner named) | refresh (#956: an item whose refinement was rejected, its
-//                      problems and the closed proposal; --click "[data-testid=rm-refresh-proposal] summary" opens it)
+//                      problems and the closed proposal; --click "[data-testid=rm-refresh-proposal] summary" opens it) |
+//                      keys (#618: three items waiting for the running one over translation catalogs and a file)
 //   --project <p>      backlog / roadmap: the demo project as gitlab | self-hosted | rust-backend (#735,
 //                      #745; scripts/screenshot/demo-project.js), e.g. its run dialog: --click ".bl-check"
 //                      --click "#btn-bl-assign" --fill "#assign-workflow=feature.yaml"

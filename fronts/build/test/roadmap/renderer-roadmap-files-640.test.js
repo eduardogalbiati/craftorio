@@ -113,3 +113,20 @@ test('#640 paths, reasons and titles are shown as text, never as markup', () => 
     /<img src=x/.test(html + empty),
   ], [true, true, true, true, true, true, true, false]);
 });
+
+test('#618 the order section shows the folder of each file wait beside its reason, the full paths on hover; a dependency has none', () => {
+  const files = ['packages/shared/i18n/en.json', 'packages/shared/i18n/pt-BR.json', 'README.md', 'src/home/', '*.json'];
+  const html = render(planned(), order({ waits: [
+    { number: 412, waitsFor: 413, files, reason: 'waits for #413: same files en.json, pt-BR.json, README.md, home, *.json' },
+    { number: 415, waitsFor: 414, files: [], reason: 'waits for #414' },
+  ] }));
+  const [shared, dependency] = byTestId(html, 'roadmap-order-wait');
+  assert.deepEqual([texts(shared.inner, 'roadmap-order-folder'), H.decode(shared.attrs.title), shared.inner.includes('same files en.json'), byTestId(dependency.outer, 'roadmap-order-folder').length], [
+    ['packages/shared/i18n/', './', 'src/home/'], files.join('\n'), true, 0,
+  ]);
+});
+
+test('#618 a folder in the order is shown as text, never as markup', () => {
+  const html = render(planned(), order({ waits: [{ number: 1, waitsFor: 2, files: ['<img src=x>/a.js'], reason: 'same' }] }));
+  assert.deepEqual([texts(html, 'roadmap-order-folder'), html.includes('<img src=x>')], [['<img src=x>/'], false]);
+});

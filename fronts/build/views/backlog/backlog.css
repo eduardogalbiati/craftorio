@@ -675,6 +675,9 @@ button.rm-disabled-badge:focus-visible { outline: var(--focus-ring); outline-off
 .rm-proposal { min-width: 0; }
 .rm-proposal > summary { list-style: revert; padding: 4px 0; color: var(--muted); }
 .rm-proposal pre { margin: 4px 0 0; padding: 8px 10px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+/* #618: why a planned item waits, each line cut with "…", the full paths on hover */
+.rm-wait { max-width: 100%; min-width: 0; }
+.rm-order code { font-family: var(--mono); font-size: 11px; }
 .rm-order { display: grid; gap: 6px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
 .rm-order-title { font-weight: 600; font-size: 12px; }
 a.rm-title:hover { text-decoration: underline; }

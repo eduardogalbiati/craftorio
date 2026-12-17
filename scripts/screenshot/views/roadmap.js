@@ -75,6 +75,20 @@ const REJECTED = {
     '- `packages/engine/server/reports/weekly/formatters/monthly-summary-with-a-very-long-file-name-for-the-export.js`: the formatter',
     '- `packages/engine/server/routes.js` (new): the two routes', '', '## Tasks', '', '- [ ] **Health**: the endpoint answers 200', '', '## Depends on', '', '- #9'].join('\n'),
 };
+// `more` keys (#618, --roadmap keys): beside the running #16, which lists its keys of the translation catalogs, three
+// planned items that wait for it: no keys listed, the same key, and an ordinary file. The files are marked new (the demo
+// repository has none of them); the startup dispatch builds the order under the stages
+const CATALOG_LINE = '`packages/shared/i18n/en.json` (new), `packages/shared/i18n/pt-BR.json` (new)';
+const KEYS_RUNNING = `## Expected files\n- ${CATALOG_LINE}: keys \`dialog.close\`, \`dialog.focus_hint\`\n- \`packages/ui-kit/dialog.js\` (new): the focus\n`;
+const KEYS_WAITING = [
+  [21, 'Rename the filters of the Runs list', `${CATALOG_LINE}: the new names`],
+  [22, 'Say what Escape does in every dialog', `${CATALOG_LINE}: keys \`dialog.close\``],
+  [23, 'Trap the focus inside a dialog', '`packages/ui-kit/dialog.js` (new): the trap'],
+];
+const keysRunning = (more) => (more === 'keys' ? { body: KEYS_RUNNING } : {});
+const keysItems = (more, item) => (more === 'keys' ? KEYS_WAITING.map(([number, title, line]) => item(`item-keys-${number}`, 'feature.yaml', [10], {
+  number, title, url: `${DEMO_REPO}/issues/${number}`, body: `## Expected files\n- ${line}\n`, inputs: {},
+})) : []);
 const rejectedRefinement = (more) => (more === 'refresh' ? { issueRefresh: REJECTED } : {});
 function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
   const states = more === 'states';
@@ -115,7 +129,8 @@ function demoRoadmap(ws, projectId, live = 'off', budget = null, more = null) {
     stages: [
       { id: 'stage-1', name: 'Stability first', note: 'The rename crash blocks the rest.', items: [item('item-1', 'software-development-local-hero.yaml', [11], { status: 'done', runId: '20260118-120000-demo0011', runs: ['20260118-120000-demo0011'] })] },
       ...(tonight ? [{ id: 'stage-tonight', name: 'Tonight', note: 'Three runs at once, then the refused start waits for your answer.', items: [
-        item('item-4', 'software-development-local-hero.yaml', [16], { runId: tonight.running, runs: [tonight.resumed, tonight.running] }),
+        item('item-4', 'software-development-local-hero.yaml', [16], { runId: tonight.running, runs: [tonight.resumed, tonight.running], ...keysRunning(more) }),
+        ...keysItems(more, item),
         item('item-5', 'software-development-local-hero.yaml', [15], {
           runId: tonight.waiting, runs: [tonight.waiting], inputs: { language: 'js', mode: 'validated' },
           // #395 (--roadmap parked): the roadmap moved on past it, its run still waits at the gate

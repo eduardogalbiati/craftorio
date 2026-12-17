@@ -73,13 +73,16 @@ async function workspace(t) {
     },
   });
 
+  // `files`: names, or [name, content]; an entry of `lists` that is a text is the issue's whole body
   async function add(lists, { files, state = 'running', tag = 'p' }) {
     const p = await roadmapProject(api, ws, t, [], `files-640-${tag}`);
     const repo = p.folder;
     git(repo, 'init', '-q');
-    fs.mkdirSync(path.join(repo, 'src'));
-    for (const f of files) commit(repo, f, text(f));
-    const issues = lists.map((lines, n) => ({ ...roadmapIssue(n + 1), body: expected(...lines) }));
+    for (const [f, content] of files.map((x) => (Array.isArray(x) ? x : [x, text(x)]))) {
+      fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
+      commit(repo, f, content);
+    }
+    const issues = lists.map((lines, n) => ({ ...roadmapIssue(n + 1), body: typeof lines === 'string' ? lines : expected(...lines) }));
     const cacheFile = path.join(ws.backlog, `${p.id}.json`);
     fs.writeFileSync(cacheFile, JSON.stringify({ projectId: p.id, platform: 'github', repo: 'https://github.com/o/r', issues }));
     roadmaps.saveStages(ws.backlog, p.id, [
@@ -91,7 +94,7 @@ async function workspace(t) {
     const worktrees = new Map(); // issue number -> its run's worktree
     projects.set(p.id, { tag, repo, starts, env, worktrees });
     return {
-      repo, starts, env, worktrees,
+      id: p.id, ws, area, repo, starts, env, worktrees,
       dispatch: () => area.dispatchRoadmaps({ readPrs: false }),
       view: () => area.roadmapView(p.id),
       shown: (number) => area.roadmapView(p.id).stages[0].items.find((x) => x.number === number),
@@ -303,4 +306,117 @@ test('#640 an item waits for a running one that committed a change to its file, 
   s.env.slots = 9;
   await s.dispatch();
   assert.deepEqual([s.starts, s.shown(2).waitReason], [[1], 'waits for #1: same file x.js']);
+});
+
+// ---- #618 two items on one translation catalog, each with its own keys
+const EN = 'i18n/en.json';
+const catalogText = (keys) => `${JSON.stringify(keys, null, 2)}\n`;
+const BASE = { 'a.first': 'First', 'b.one': 'One', 'c.two': 'Two', 'd.three': 'Three', 'e.four': 'Four', 'f.five': 'Five', 'z.last': 'Last' };
+const keysBody = (...keys) => `## Expected files\n- \`${EN}\`${keys.length ? `: keys ${keys.map((k) => `\`${k}\``).join(', ')}` : ': texts'}\n`;
+const catalogSetup = (t, bodies, options = {}) => setup(t, bodies, { files: [[EN, catalogText(BASE)]], ...options });
+const whysOf = (item) => item.waitFiles?.files.map((f) => f.why);
+
+test('#618 two items with disjoint keys of one catalog start together; with none declared the second waits and says so', async (t) => {
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody('z.new'), keysBody()]);
+  await s.dispatch();
+  assert.deepEqual([s.starts, s.shown(3).waitReason, whysOf(s.shown(3))], [[1, 2], 'waits for #1: same file en.json', ['keys_missing']]);
+  assert.deepEqual(s.storedOrder().waits.map((w) => [w.number, w.waitsFor]), [[3, 1], [3, 2]]);
+});
+
+// #1 runs and wrote `content` to its catalog, uncommitted (null: deleted), then a slot frees up for #2
+async function afterChange(t, content) {
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody('z.new')]);
+  s.env.slots = 1;
+  await s.dispatch();
+  const file = path.join(s.worktrees.get(1), EN);
+  if (content === null) fs.rmSync(file); else fs.writeFileSync(file, content);
+  s.env.slots = 9;
+  await s.dispatch();
+  return s;
+}
+
+test('#618 a running item that changed only the keys it declares holds nobody, its changes committed or not', async (t) => {
+  const s = await afterChange(t, catalogText({ ...BASE, 'a.new': 'New' }));
+  assert.deepEqual(s.starts, [1, 2]);
+});
+
+test('#618 a running item that changed a key it does not declare holds the next one; nothing of it is stored', async (t) => {
+  const s = await afterChange(t, catalogText({ ...BASE, 'a.new': 'New', 'c.two': 'Changed' }));
+  assert.deepEqual([s.starts, whysOf(s.shown(2)), s.stored().some((x) => 'changedKeys' in x || 'waitFiles' in x)], [[1], ['keys_undeclared'], false]);
+});
+
+test('#618 a running item\'s catalog that is no valid JSON, or is gone, holds the next one', async (t) => {
+  for (const content of ['{ "a.first": ', null]) {
+    const s = await afterChange(t, content);
+    assert.deepEqual([s.starts, whysOf(s.shown(2))], [[1], ['keys_undeclared']], String(content));
+  }
+});
+
+test('#618 right before a start the issue is read again: keys that now overlap hold the item, as the card shows', async (t) => {
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody('z.new')]);
+  s.env.slots = 1;
+  await s.dispatch();
+  s.env.slots = 9;
+  // the backlog holds a newer text than the roadmap's copy: only the start reads it
+  s.cache(s.cached().map((i) => (i.number === 2 ? { ...i, body: keysBody('a') } : i)));
+  await s.dispatch();
+  assert.deepEqual([s.starts, s.stored()[1].body, s.shown(2).waitReason, whysOf(s.shown(2))], [[1], keysBody('a'), 'waits for #1: same file en.json', ['keys_overlap']]);
+});
+
+/** backlog:sync of the project of `s`, its platform answering `issues`; counts the dispatches it asks for. */
+function syncOf(t, s) {
+  const backlog = require('../../domains/backlog/backlog');
+  const projects = require('../../domains/project/projects');
+  projects.updateProject(s.ws.projects, s.id, { repo: 'https://github.com/o/r' });
+  const real = backlog.syncBacklog;
+  t.after(() => { backlog.syncBacklog = real; });
+  const platform = { issues: [] };
+  // the platform's CLI at the module boundary: the read and the refresh of the planned copies are the real ones
+  const exec = async (cli, args) => (args[0] === 'issue' && args[1] === 'list' ? JSON.stringify(platform.issues) : '[]');
+  backlog.syncBacklog = (options) => real({ ...options, exec });
+  let asked = 0;
+  const channels = require('../../service/channels/backlog')({
+    ws: s.ws,
+    withIssueRuns: (data) => data,
+    refreshLocal: async () => null,
+    syncWaitingPrs: async (id, options) => { asked += options?.changed ? 1 : 0; await s.area.syncWaitingPrs(id, options); },
+  });
+  const { fn } = channels.find((c) => c.channel === 'backlog:sync');
+  return {
+    asked: () => asked,
+    sync: async (bodies) => {
+      platform.issues = bodies.map((body, n) => ({ number: n + 1, title: `Issue ${n + 1}`, state: 'OPEN', url: `https://github.com/o/r/issues/${n + 1}`, body, author: { login: 'ana' }, authorAssociation: 'OWNER', labels: [], assignees: [], updatedAt: '2026-12-17T00:00:00Z' }));
+      await fn({ projectId: s.id });
+    },
+  };
+}
+
+test('#618 a sync that brings new keys to a planned item refreshes its order and its start; one with the same text asks for nothing', async (t) => {
+  const s = await catalogSetup(t, [keysBody('a.new'), keysBody()]);
+  await s.dispatch();
+  const { asked, sync } = syncOf(t, s);
+  await sync([keysBody('a.new'), keysBody()]);
+  const same = [asked(), s.starts.length, s.storedOrder().waits.length];
+  await sync([keysBody('a.new'), keysBody('z.new')]);
+  assert.deepEqual([same, asked(), s.starts, s.storedOrder().waits], [[0, 1, 1], 1, [1, 2], []]);
+});
+
+/** What merging both runs' branches into main does to the catalog: its keys, or the files git leaves in conflict. */
+function mergeBoth(s, changes) {
+  for (const [number, change] of changes.entries()) commit(s.worktrees.get(number + 1), EN, catalogText(change), `item ${number + 1}`);
+  const branches = changes.map((_, n) => git(s.worktrees.get(n + 1), 'rev-parse', '--abbrev-ref', 'HEAD'));
+  git(s.repo, 'merge', '-q', '--no-edit', branches[0]);
+  try { git(s.repo, 'merge', '-q', '--no-edit', branches[1]); } catch { return { conflict: git(s.repo, 'diff', '--name-only', '--diff-filter=U') }; }
+  return { keys: JSON.parse(fs.readFileSync(path.join(s.repo, EN), 'utf8')) };
+}
+
+test('#618 the branches of two items run together merge with both key sets when the keys are apart; the same line stays a conflict', async (t) => {
+  const apart = await catalogSetup(t, [keysBody('a.first'), keysBody('z.last')]);
+  await apart.dispatch();
+  const merged = mergeBoth(apart, [{ ...BASE, 'a.first': 'One more' }, { ...BASE, 'z.last': 'The end' }]);
+  assert.deepEqual([apart.starts, merged], [[1, 2], { keys: { ...BASE, 'a.first': 'One more', 'z.last': 'The end' } }]);
+
+  const same = await catalogSetup(t, [keysBody('z.new'), keysBody('z.other')]);
+  await same.dispatch();
+  assert.deepEqual([same.starts, mergeBoth(same, [{ ...BASE, 'z.new': 'New' }, { ...BASE, 'z.other': 'Other' }])], [[1, 2], { conflict: EN }]);
 });

@@ -9,10 +9,38 @@
 // issues that meet nothing at work, or why the lane stays empty). Each part is drawn only with something to say.
 // #956 a rejected refinement (`item.issueRefresh.problems`): how many problems, one line each, and the rejected
 // proposal (model output: read-only, escaped) closed behind its summary; it stays open over a redraw.
+// #618 waitHtml: why a planned item waits; for a file (`item.waitFiles`) the running issue, the folder and the names, and
+// why a shared translation catalog holds it, the full paths on hover; another wait shows the engine's `waitReason`.
+// waitsOnFiles: whether the owner's "Run anyway" applies. The order's waits show their files' folders.
 // Uses app.js globals (esc, t). The engine side: domains/roadmap/roadmap-files.js and roadmap-schedule.js.
 (() => {
   const code = (p) => `<code>${esc(p)}</code>`;
   const issue = (n) => `#${esc(n)}`;
+
+  // #618: a path's folder ('' for a pattern of any folder) and its name; a folder entry is its own folder
+  function placeOf(p) {
+    const at = p.lastIndexOf('/') + 1;
+    return { folder: p.slice(0, at) || (/[*?]/.test(p) ? '' : './'), name: p.slice(at) };
+  }
+  // "packages/shared/i18n/ (en.json, pt-BR.json), README.md": the files by folder, in their order
+  function placesText(paths) {
+    const byFolder = new Map();
+    for (const { folder, name } of paths.map(placeOf)) byFolder.set(folder, [...(byFolder.get(folder) || []), name].filter(Boolean));
+    return [...byFolder].map(([folder, names]) => (['', './'].includes(folder) || !names.length ? names.join(', ') || folder : `${folder} (${names.join(', ')})`)).join(', ');
+  }
+
+  const waitsOnFiles = (x) => !!x.waitFiles || / same files? /.test(x.waitReason || '');
+
+  function waitHtml(x) {
+    if (!x.waitReason) return '';
+    const files = x.waitFiles?.files || [];
+    const number = `#${x.waitFiles?.waitsFor}`;
+    const line = (shown) => t('backlog_roadmap.wait_files.line', { files: shown, number });
+    const whys = [...new Set(files.map((f) => f.why).filter(Boolean))].map((why) => t(`backlog_roadmap.wait_files.${why}`, { number }));
+    const lines = files.length ? [line(placesText(files.map((f) => f.path))), ...whys] : [x.waitReason];
+    const full = files.length ? [line(files.map((f) => f.path).join(', ')), ...whys] : lines;
+    return `<div class="small muted rm-wait" data-testid="roadmap-item-wait-reason" title="${esc(full.join('\n'))}">${lines.map((l) => `<span class="text-cut">${esc(l)}</span>`).join(' ')}</div>`;
+  }
 
   function changeHtml(c) {
     const to = (c.to || []).length ? c.to.map(code).join(', ') : `<span class="muted">${esc(t('backlog_roadmap.files.gone'))}</span>`;
@@ -76,7 +104,11 @@
       <span class="badge">${esc(t(key))}</span> ${(answer || []).map(code).join(', ')}</div>`;
   }
 
-  const waitLine = (w) => `<li data-testid="roadmap-order-wait">${esc(t('backlog_roadmap.order.waits_for', { number: issue(w.number), waitsFor: issue(w.waitsFor) }))} <span class="muted">${esc(w.reason || '')}</span></li>`;
+  function waitLine(w) {
+    const files = w.files || [];
+    const folders = [...new Set(files.map((f) => placeOf(f).folder).filter(Boolean))].map((f) => ` <span data-testid="roadmap-order-folder">${code(f)}</span>`).join('');
+    return `<li data-testid="roadmap-order-wait"${files.length ? ` title="${esc(files.join('\n'))}"` : ''}>${esc(t('backlog_roadmap.order.waits_for', { number: issue(w.number), waitsFor: issue(w.waitsFor) }))} <span class="muted">${esc(w.reason || '')}</span>${folders}</li>`;
+  }
   const changeLine = (c) => `<li data-testid="roadmap-order-change"><span class="badge">${esc(t(c.change === 'removed' ? 'backlog_roadmap.order.no_longer_waits' : 'backlog_roadmap.order.now_waits'))}</span> ${issue(c.number)} → ${issue(c.waitsFor)} <span class="muted">${esc(c.reason || '')}</span></li>`;
   const clashLine = (c) => `<li data-testid="roadmap-order-clash" class="warn-text"><span class="badge warn">${esc(t('backlog_roadmap.order.clash'))}</span> ${issue(c.number)} → ${issue(c.waitsFor)} <span class="muted">${esc(c.reason || '')}</span></li>`;
 
@@ -109,5 +141,5 @@
     const args = field ? [false, false, field.value.trim()] : [];
     ctx.setData(await api.roadmapItem(ctx.projectId, el.dataset.item, 'refresh_' + el.dataset.rmRefresh, ...args));
   }
-  window.RoadmapFiles = { itemHtml, orderHtml, refreshClick };
+  window.RoadmapFiles = { itemHtml, orderHtml, refreshClick, waitHtml, waitsOnFiles };
 })();
