@@ -380,7 +380,7 @@
     const run = v?.run;
     // the workflow as installed; a run of a workflow that is not: what its trail and its groups say (#29: startStep's station leads)
     const steps = wf?.steps?.length ? wf.steps : [...new Map((run?.progress || []).map((e) => [e.step, { id: e.step, type: e.type }])).values()];
-    const groups = RunProgress.endingGroups(wf?.groups?.length ? wf.groups : run?.groups || [], itemEnding(x)); // #792
+    const groups = RunProgress.endingGroups(RunProgress.runGroups(run?.groups, wf?.groups), itemEnding(x)); // #792, #1011
     const status = !run || run.status === 'running' || run.status === 'pending' ? 'running' : run.status;
     const list = RunProgress.pipeline({ steps, groups, mode: modeOf(x) || null, values: x.inputs || null, start: RunProgress.startStep({ steps, inputs: inputDefs(x), values: x.inputs }), progress: run?.progress || [], status, sentBackBy: v?.round ? v.est.sentBackBy : null, merged: run?.mergedCommit || null }); // #614
     // the roadmap knows the gate before the trail says so
@@ -604,7 +604,7 @@
   }
 
   // ---- the lanes (2026-11-27): a stage's rows, one group per workflow -------------------------------------
-  // The group's key is the workflow and how its run ends (the stations depend on both: RunProgress.endingGroups); the
+  // The group's key is the workflow, how its run ends (RunProgress.endingGroups) and its stages' names (runGroups); the
   // roadmap's own order of the items is kept inside each group. Its head: the workflow's name, how many runs, the ending.
   // Under it the stations' names, once, then the rows. A group's columns are every station of its rows, in the workflow's
   // order (a mode's gate, a later start step: a row that has no such station leaves the cell empty). The lane block has one
@@ -627,7 +627,7 @@
       e.v = runView(e.x);
       e.sts = stationsOf(e.x, e.v);
       const end = itemEnding(e.x);
-      const key = `${wfName(e.x)}|${fileOf(e.x) || ''}|${end || ''}`; // by the name the row would show: a run of the workflow's earlier name (#630) has its own group
+      const key = [wfName(e.x), fileOf(e.x) || '', end || '', ...e.sts.filter((st) => st.grouped).map((st) => st.name).sort()].join('|'); // by the names the row would show: a run of the workflow's earlier name (#630) or earlier stage names (#1011) has its own group
       const g = groups.get(key) || groups.set(key, { x: e.x, end, cols: [], rows: [] }).get(key);
       let at = -1;
       for (const st of e.sts) {

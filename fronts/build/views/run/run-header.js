@@ -643,7 +643,7 @@ function runStations(v) {
   const trailed = [...new Map((v.trail?.steps || []).map((e) => [e.step, { id: e.step, type: e.type }])).values()];
   const steps = wf?.steps?.length ? wf.steps : recorded.length ? recorded : trailed;
   if (!steps.length) return [];
-  const groups = wf?.groups?.length ? wf.groups : v.groups || [];
+  const groups = RunProgress.runGroups(v.groups, wf?.groups); // #1011: the names it ran with
   const mode = r.inputs?.validation ?? r.inputs?.mode ?? null;
   const status = r.status === 'running' || r.status === 'pending' ? 'running' : r.status;
   const visibleProgress = runStationProgress(v, status);
