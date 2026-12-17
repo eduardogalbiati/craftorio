@@ -131,7 +131,7 @@ window.RunActivity = (() => {
       <div class="ra-bubble">
         <button type="button" data-testid="run-activity-turn" class="ra-message" aria-haspopup="dialog">
           <span class="ra-by"><strong>${esc(author(m, run))}</strong>${roleChip(m, run)}${modelBadge(m)}${clock(m.end ?? m.start)}</span>
-          ${status(m)}${failure}<span class="ra-text${fold ? ' ra-fold' : ''}">${pretty(reply ? m.text : text)}${reply ? `<strong data-testid="run-chat-reply" data-speaker="you">${pretty(reply)}</strong>` : ''}</span>
+          ${status(m)}${failure} <span class="ra-text${fold ? ' ra-fold' : ''}">${pretty(reply ? m.text : text)}${reply ? `<strong data-testid="run-chat-reply" data-speaker="you">${pretty(reply)}</strong>` : ''}</span>
           ${nextAttempt(m)}${machineInfo(m)}<span class="ra-foot">${metadata(m, run)}${icon('chevron-right')}</span>
         </button>${more}${machineTimes(m)}
       </div></article>`;
