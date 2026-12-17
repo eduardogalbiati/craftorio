@@ -765,6 +765,10 @@ steps:
       Put ## Technical part (## Parte técnica in Portuguese) after the product decisions and
       ## Expected files after it, in every body. Supply its paths in expected_files: existing for a
       verified path on the base, certain for a new path fixed by the design. Omit uncertain paths.
+      For a translation catalog, also supply keys: every key the issue adds, changes or removes in
+      that file, each whole. When any of them is undecided, or a script generates the catalog, omit
+      keys; the technical part says what is undecided. The service writes the section from
+      expected_files, so keys given only in the body are lost.
       If a dependency creates what a later issue needs, set provisional with that dependency key
       and describe what it creates. Keep only known facts in the later issue's technical part.
       Supply the kind and area labels. The service supplies complexity, impact and refine-on-pull
@@ -841,6 +845,7 @@ steps:
                         properties:
                           path: { type: string }
                           certainty: { type: string, enum: [existing, certain] }
+                          keys: { type: array, items: { type: string } }
                     provisional:
                       type: object
                       required: [dependency, creates]

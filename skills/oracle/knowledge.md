@@ -82,7 +82,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:0b04b058783e -->
+<!-- skill: issue-writing sha256:a0f493c51694 -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -119,8 +119,12 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
 - A translation catalog's line under `## Expected files` declares its keys right after the paths
   (#618): `: keys`, then every key added, changed or removed, whole and in backticks. Two issues share
   a catalog only when both declare all their keys and none overlap (`a.b` overlaps `a.b.c`); otherwise
-  the second waits. Never guess a key (leave the keys out), never declare keys for a generated catalog.
-  The scope is optional and the only one read today: any other shared file makes the second issue wait (#1035).
+  the second waits, as it does for any other shared file (#1035).
+- Known keys are always declared (#1047): existing ones checked in the catalog on the base, new ones only
+  with the exact name the issue decides. One undecided key: no keys on that catalog, and the technical
+  part says what is undecided. Never a guessed name, a partial list, a wildcard, a parent key for unknown
+  children, or keys for a generated catalog. One line lists the languages whose keys are the same, else
+  one line each. A refresh starts from the declared keys and updates them with the refined tasks.
 - A refresh merges its assumptions into the issue's section and leaves out what the issue keeps:
   dependency links, owner decisions, the "Related:" line and the freshness line (#956). Mockup links
   it repeats are copied exactly, commit included (#938).

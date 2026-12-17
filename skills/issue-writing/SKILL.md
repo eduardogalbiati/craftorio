@@ -134,6 +134,64 @@ The "Refined against the code" line is the issue's freshness stamp. An issue tha
 another issue will create keeps a provisional technical part and the `refine-on-pull` label (the
 `plan-to-issues` skill); it is refreshed against the code when it is pulled, not guessed now.
 
+## The keys of a translation catalog
+
+A translation catalog is a `.json` file in a folder named `i18n`, `locales`, `locale`, `translations`
+or `lang`. Its line under `## Expected files` declares every key the issue adds, changes or removes.
+The roadmap runs two issues on one catalog together only when both declare their keys and none
+overlap (`a.b` overlaps `a.b.c`); otherwise the second issue waits for the whole first run.
+
+- **Format**: straight after the paths, `: keys` in English in every language, then each whole key
+  in backticks, separated by commas, with no other text (a remark goes after a semicolon).
+- **Every key, checked**: look up an existing key in the catalog on the base. List a new key only
+  when the issue decides its exact name. A renamed key is two: the old name and the new one.
+- **One undecided key means no keys on that catalog.** List its path alone and say in the technical
+  part what is undecided: the issue waits, which is safe. The roadmap reads a partial list as the
+  complete edit, so it is worse than none. Never write a guessed name, a wildcard, or a parent key
+  that stands for children you do not know.
+- **Every language**: one line lists the catalogs whose keys are the same. When the keys differ,
+  each catalog has its own line with its own complete list.
+- **A refresh** (`refine-on-pull` included) starts from the keys already declared: keep the ones
+  still needed, add or remove the ones the refined tasks change, and drop the whole list when one
+  becomes undecided. An issue that had no keys gains them when all can be determined.
+- Never declare keys for a catalog that a script generates. Any other kind of shared file makes the
+  second issue wait, whatever its line says.
+
+What the roadmap answers when the first issue lists the line under `first`, for each second issue:
+
+<!-- key examples: start -->
+```
+first
+- `locales/en.json`, `locales/pt-BR.json`: keys `report.title`, `report.filter.month`
+
+- `locales/en.json`, `locales/pt-BR.json`: keys `report.empty`, `menu.open`
+=> keys_disjoint: starts
+
+- `locales/en.json`, `locales/pt-BR.json`: keys `report.title`
+=> keys_overlap: waits
+
+- `locales/en.json`, `locales/pt-BR.json`: keys `report.filter`
+=> keys_overlap: waits
+
+- `locales/en.json`, `locales/pt-BR.json`
+=> keys_missing: waits
+
+- `locales/en.json`, `locales/pt-BR.json`: the new text
+=> keys_missing: waits
+
+- `locales/en.json`, `locales/pt-BR.json`: keys `menu.*`
+=> keys_missing: waits
+
+- `locales/en.json`: keys `menu.open`
+- `locales/pt-BR.json`: the new text
+=> keys_missing: waits
+
+- `locales/en.json`: keys `menu.open`
+- `locales/pt-BR.json`: keys `menu.open`, `report.title`
+=> keys_overlap: waits
+```
+<!-- key examples: end -->
+
 ## Writing the tasks (the acceptance criteria)
 
 Keep optional improvements outside the acceptance criteria. Record them separately as
@@ -211,13 +269,7 @@ form with proper controls and Save/Cancel).
   two runs off the same files, so a missing or malformed section holds the item back. Write full
   paths, never a bare file name, also in the tasks: a bare name can be read as a document the
   issue depends on. Omit it only when no file can be named.
-- A translation catalog (a `.json` file in a folder named `i18n`, `locales`, `locale`, `translations` or `lang`) declares its
-  keys on its own line, straight after the paths: `: keys` in English in every language, then every key added, changed or
-  removed, each whole and in backticks, separated by commas, with no wildcard and no other text (a remark goes after a
-  semicolon). The roadmap runs two issues on one catalog together only when both declare their keys and none overlap
-  (`a.b` overlaps `a.b.c`); without them the second issue waits. Never guess a key: if one is not decided yet, list the
-  catalog without keys. Never declare keys for a catalog that a script generates. This scope is optional, and `: keys` on
-  a translation catalog is the only one read today: a shared file without it, or of any other kind, makes the second issue wait.
+- A translation catalog's line also declares its keys ("The keys of a translation catalog").
 - `## Depends on` / `## Blocks` (#381) are the issue's dependency links, read by the Backlog, the
   roadmap's schedule and the agents: one `- #n` line per issue, nothing else in the section. Write
   `## Depends on` when the issue cannot start before another one (an order of work's "after step n",

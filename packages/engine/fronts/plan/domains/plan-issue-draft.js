@@ -1,6 +1,7 @@
 // @ts-check
 // Validates the plan-to-issues turn before any write and materializes bodies with real issue numbers.
 const { withIssueLinks } = require('@craftorio/shared/issue-links');
+const { isCatalog, validKeys } = require('../../../engine/edit-scopes');
 const { deliveryNote, normalizeEpic } = require('./plan-issue-epic');
 const { addMockups } = require('./plan-issue-mockups');
 
@@ -84,6 +85,17 @@ function saysDecision(source, decision) {
 }
 
 /**
+ * #1047 the keys of a translation catalog as expected-files.js declaredKeys reads them. One bad key drops the whole list:
+ * a partial one would pass for the complete edit, a catalog without keys waits.
+ * @param {string} file @param {unknown} keys
+ */
+function keysOf(file, keys) {
+  const declared = list(keys);
+  if (!declared.length || !isCatalog(file) || !declared.every((key) => typeof key === 'string') || !validKeys(declared)) return '';
+  return `: keys ${unique(declared).map((key) => `\`${key}\``).join(', ')}`;
+}
+
+/**
  * @param {any} value
  * @param {{ requirements: string[], stamp: Record<string, any>, language: string, plan?: string, mockups?: import('./plan-issue-mockups').Image[], sources?: Record<string, string> }} options
  */
@@ -118,13 +130,13 @@ function normalizeDraft(value, { requirements, stamp, language, plan = '', mocku
       if (provisional) labels.push(provisionalLabel);
       // A provisional draft can only name paths the turn identified as existing or certain to be created.
       const expected = unique(list(item.expected_files).filter((file) => file?.certainty === 'existing' || file?.certainty === 'certain')
-        .map(({ path, certainty }) => {
+        .map(({ path, certainty, keys }) => {
           const name = clean(path).replace(/\\/g, '/');
           if (!name || /[\r\n`]|^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name)) fail(`invalid expected file for ${key}`);
           const previous = stageFiles.get(name);
           if (previous && previous !== key) fail(`shared file in parallel issues ${previous} and ${key}: ${name}`);
           stageFiles.set(name, key);
-          return `- \`${name}\`${certainty === 'certain' ? ' (new)' : ''}`;
+          return `- \`${name}\`${certainty === 'certain' ? ' (new)' : ''}${keysOf(name, keys)}`;
         }));
       const heading = `## Expected files\n\n${expected.join('\n')}\n\n`;
       if (!fileSection.test(body)) fail(`missing Expected files section for ${key}`);
