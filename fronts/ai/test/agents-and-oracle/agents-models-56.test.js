@@ -21,11 +21,11 @@ async function openEditor() {
 }
 
 // #885: the model is the project's choice; the hint names the default one
-test('#56 the Product Owner\'s editor says issues are written on the project\'s model, Fable 5.2 by default', async () => {
+test('#56 the Product Owner\'s editor says issues are written on the project\'s model, Opus 5.5 by default', async () => {
   const page = await openEditor();
   const hint = String(page.$('#ag-model-hint').textContent);
   assert.match(hint, /project's issue writing model/);
-  assert.match(hint, /claude-fable-5-2 by default/);
+  assert.match(hint, /claude-opus-5-5 by default/);
 });
 
 test('#56 the Product Owner\'s editor offers the current Claude models and keeps the saved one', async () => {
