@@ -355,7 +355,9 @@
    */
   function runGroups(recorded, installed) {
     if (!recorded?.length) return installed || [];
-    const out = recorded.map((g) => ({ ...g, steps: [...(g.steps || [])] }));
+    // a run ending in a PR recorded its Merge group as OPEN_PR (endingGroups): the drawn name stays the workflow's Merge
+    const ownOpenPr = !installed?.length || installed.some((g) => g.name === OPEN_PR);
+    const out = recorded.map((g) => ({ ...g, name: g.name === OPEN_PR && !ownOpenPr ? MERGE : g.name, steps: [...(g.steps || [])] }));
     const known = new Set(out.flatMap((g) => g.steps));
     for (const g of installed || []) {
       const steps = g.steps || [];
