@@ -1,11 +1,12 @@
 # Recorded events
 
 The recorded events of each project and the global ones in `<workspace>/events/`, cleaned before they are saved (#1002).
+Repeated failures are one occurrence with a count, and only waits expire (#1003).
 
 ## The events folder (#1002)
 
 Files only, written by `packages/engine/domains/events/event-hub.js`. They are the only copy: the events are not in the
-SQLite index, and nothing deletes or expires them. Nothing connects the hub to the engine yet (#1006).
+SQLite index. Only old waits are ever removed (Retention, below). Nothing connects the hub to the engine yet (#1006).
 
 | Event | Folder |
 |---|---|
@@ -30,10 +31,59 @@ It comes before the write queue, in the cause, evidence, correlation, actions an
 
 An event whose cleaning fails is kept without any of these texts, with `evidence.truncated` true.
 
+## Occurrences (#1003)
+
+`packages/engine/domains/events/occurrences.js` decides, with no disk access, whether a cleaned event repeats, replaces or
+closes one already known. It groups failures, waits and plain progress (kind `progress` with a numeric
+`evidence.facts.percent`) of one project and `correlation.subject`. Any other event, and one with no subject, is a record
+of its own.
+
+| `resolution.state` | When |
+|---|---|
+| `open` | a failure or a wait that still stands |
+| `resolved` | a failure closed by a success, start, skip or removal |
+| `superseded` | a failure replaced by a new occurrence |
+| `ended` | a wait that finished; it started at `time.occurredAt` and ended at `resolution.at` |
+| `noted` | a success, progress or decision |
+
+- **Repeat**: a failure with the name, attempt (`correlation.id`), code and facts of the open one. The record keeps its
+  `id` and `time.occurredAt`; `count` grows and `time.lastSeenAt` moves forward. The `cause` does not count. Evidence that
+  was cut or dropped hides a changed fact, but two different codes are always two occurrences.
+- **New occurrence**: anything else, also after a closed one. Its `resolution.previousId` is the previous failure.
+- **Wait**: one entry for an attempt, whatever its facts say. A wait of another attempt ends it. Waits have no `previousId`.
+- **Progress**: one record for an attempt, with its latest state (facts, `cause`, `actions`, `context`). What closes its
+  action ends it, with no change to the record: progress after that is a new one. Changes of step, group and run are not
+  grouped.
+- **Closing**: a `success`, or a name ending in `.started` or `.skipped`, closes the failures and waits of its subject and
+  action (the first two parts of the name); `.removed` closes all of the subject. `resolution.by` is the closing event and
+  `resolution.at` its `time.occurredAt`. A failure or a wait closes nothing by its name.
+- A new hub continues what it finds saved, read in the batch before the folder's first write. Outside a project's folder
+  the project is not saved. After a restart there, an event that names a project does not continue or close a saved
+  occurrence, and one that names none may continue or close a saved occurrence that was of a project, when subject and
+  action are the same. It takes an invalid project id, or events received with no workspace open.
+- A subject that cleaning changed in more than the home path, wherever it has it, no longer tells it from another: its
+  events are not grouped.
+
 ## Writing and damaged lines
 
-- Files are only added to, in whole lines. A failed write stays in memory for the next batch or flush, and the app log
+- An update is one more line with the same id. A new occurrence or state goes in the next batch. A change of only the count
+  waits until a minute after the occurrence's last write; `flush()` and `flushSync()` write it at once. An update renews
+  `time.recordedAt` when it is written.
+- Lines are only added, whole, except by the retention of waits.
+- A failed write stays in memory for the next batch or flush, and the app log
   says so once until a batch works. When a disk that fills up takes a part of a batch, only the records not saved wait.
 - A last line cut by a crash is left as it is and the next write starts on a new line. Reading skips a damaged line and
   counts it in `skipped`.
-- An id saved twice (a retried write, the synchronous flush of a fatal exit) is read once, as last written.
+- An id saved more than once (an update, a retried write, the synchronous flush of a fatal exit) is read once, as last
+  written.
+
+## Retention (#1003)
+
+- Only waits expire, after `notificationRetentionDays` of the workspace settings (30 with no workspace; `0` keeps them
+  all). An ended wait's age counts from its end, an open one's from `time.lastSeenAt`. Everything else stays.
+- The check runs before the folder's first write and at most once a day after that. It replaces `waits.jsonl` whole, without
+  the lines of the expired waits; the other lines, damaged ones included, stay byte for byte. When the file's size changed
+  since it was read, another process wrote to it: nothing is removed until the next check.
+- **Oldest valid cursor**: `oldest-cursor.json` in the folder has the newest `time.recordedAt` among the removed waits. It
+  is saved before they leave and never moves back. `oldestCursor(projectId)` returns it (null when nothing expired;
+  `oldestCursor(null)` for the events with no project): a reader whose cursor is older missed waits and reads all again.
