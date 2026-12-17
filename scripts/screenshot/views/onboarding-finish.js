@@ -38,6 +38,11 @@ async function open(page) {
   await js(`
     for (let i = 0; i < 100 && window.ProjectImport.isOpen(); i++) await new Promise((r) => setTimeout(r, 100));
     if (window.ProjectImport.isOpen()) throw new Error('Activate did not close the import');`);
+  // #627: the probe's offer, over the Setup, left for later (its own states: --view project --tab summary --mode offer)
+  if (await js('return window.Actions.has(\'offerProbe\');')) {
+    await waitFor(js, '[data-testid="probe-offer-later"]', 10000);
+    await click('[data-testid="probe-offer-later"]');
+  }
   await waitFor(js, '[data-testid="setup-next"]', 10000);
   await click('[data-testid="setup-next"]');
   const projectId = await js('return state.view === \'project\' ? state.pv?.project?.id || null : null;');

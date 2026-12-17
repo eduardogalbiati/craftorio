@@ -40,6 +40,7 @@
         "dashboard",
         "dialog",
         "issue_types",
+        "nav",
         "notify",
         "oracle_review",
         "oracle_wake",
@@ -198,7 +199,6 @@
         "app",
         "current_project",
         "keep_awake",
-        "nav",
         "notification_center",
         "pulls_preview",
         "release",
@@ -323,6 +323,7 @@
         "live_turn",
         "occupancy_chip",
         "phone_page",
+        "probe_start",
         "release",
         "resume_dialog",
         "robots",
@@ -364,6 +365,7 @@
         "packages/ui-kit/kept-work-dialog.js",
         "packages/ui-kit/live-turn.*",
         "packages/ui-kit/occupancy-chip.*",
+        "packages/ui-kit/probe-start.*",
         "packages/ui-kit/resume-dialog.js",
         "packages/ui-kit/robots.js",
         "packages/ui-kit/run-*",
@@ -765,10 +767,14 @@
         "analytics_agents",
         "analytics_occupancy",
         "analytics_run",
-        "project_seeds"
+        "probe_start",
+        "project_probe",
+        "project_seeds",
+        "workflow_texts"
       ],
       "files": [
         "fronts/analyser/views/analytics/**",
+        "fronts/analyser/views/project/project-probe*",
         "fronts/analyser/views/project/project-seeds*"
       ],
       "globals": [],
@@ -781,11 +787,14 @@
         "getRunAnalysis",
         "listSeeds",
         "makeSeedTool",
+        "probeReport",
         "runSeed",
         "seedEstimate",
         "seedHistory",
         "seedResult",
-        "setSeedTool"
+        "setSeedTool",
+        "triggersStatus",
+        "undoProbeAdjustment"
       ]
     },
     "analyser/security": {
@@ -1012,6 +1021,7 @@
       "tests": "fronts/build/test/projects",
       "namespaces": [
         "onboarding",
+        "probe_start",
         "project_conflict_map",
         "project_import",
         "project_security",
@@ -1110,6 +1120,7 @@
         "onboardingStatus",
         "openPath",
         "pickFolder",
+        "probeReport",
         "projectInputHints",
         "projectManifest",
         "removeProject",
@@ -1273,7 +1284,6 @@
       ],
       "tests": "fronts/build/test/run-pull-requests",
       "namespaces": [
-        "nav",
         "pulls",
         "pulls_preview"
       ],
@@ -1806,7 +1816,6 @@
       "tests": "packages/ui-kit/test/composition",
       "namespaces": [
         "connection",
-        "nav",
         "run_queue",
         "shell"
       ],

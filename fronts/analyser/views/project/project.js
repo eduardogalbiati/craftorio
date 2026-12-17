@@ -14,6 +14,7 @@
 // - Quality (project-health.js, #730's Health tab: the Oracle's findings, each of which becomes an issue, with
 //   the git facts folded below);
 // - Security (project-security.js, #154: security tools run on the project, their findings become issues);
+// - Probe (project-probe.js, #627: the last probe's report, what it adjusted, and the next probe);
 // - Reports (project-seeds.js, #360: the analysis seeds, once at the end of the Health tab);
 // - Settings: the Project settings (project-settings.js, #741, the one editor of the project's fields, open
 //   here), the Ways of working interview (project-ways-of-working.js, #487), the workflow set and default
@@ -49,7 +50,7 @@
 // noteRunMeta) and showProjects (views/projects/projects.js).
 
 // the page's screens: each one's panel is #project-panel-<id>
-const PV_TABS = ['summary', 'runs', 'code', 'quality', 'security', 'reports', 'settings'];
+const PV_TABS = ['summary', 'runs', 'code', 'quality', 'security', 'probe', 'reports', 'settings'];
 const PV_TABS_KEY = 'craftorio.projectTabs';
 // the areas of the sidebar whose items lead to the project's screens (#985)
 const PV_NAV_AREAS = ['understand', 'projects'];
@@ -559,6 +560,7 @@ const PROJECT_TAB_PAINTERS = {
     window.ProjectSecurity?.onData(noteSummaryData);
     window.ProjectSecurity?.show(pv.id, $('#project-security'));
   },
+  probe(pv, p) { window.ProjectProbe?.show(pv.id, p, $('#project-probe-box')); },
   reports(pv) { window.ProjectSeeds?.show(pv.id, $('#project-seeds')); },
   settings(pv, p) {
     // #741: the one editor of the project's own fields (project-settings.js), open the first time the tab shows
@@ -649,6 +651,7 @@ function onProjectPageClick(e) {
   }
   if (onProjectNavClick(e)) return;
   if (window.ProjectSummary?.onClick(e)) return;
+  if (window.ProjectProbe?.onClick(e)) return;
   if (window.ProjectWorkflows?.onClick(e)) return;
   if (!window.ProjectArchitecture?.onClick(e) && !window.ProjectHealth?.onClick(e) && !window.ProjectSecurity?.onClick(e) && !window.ProjectSeeds?.onClick(e)) window.ProjectConflictMap?.onClick(e);
 }
@@ -697,6 +700,9 @@ registerView({
         <div id="project-panel-security" class="hidden" role="region" aria-label="${t('project.tab_security')}" data-testid="project-security-panel">
           <div id="project-security"></div>
         </div>
+        <div id="project-panel-probe" class="hidden" role="region" aria-label="${t('nav.item.probe')}" data-testid="project-probe-panel">
+          <div id="project-probe-box"></div>
+        </div>
         <div id="project-panel-reports" class="hidden" role="region" aria-label="${t('project.tab_reports')}" data-testid="project-reports-panel">
           <div id="project-seeds"></div>
         </div>
@@ -714,7 +720,7 @@ registerView({
     // Back: the Projects screen when its front is shipped (the showProjects action), else Home
     $('#btn-project-back').onclick = () => (window.Actions.has('showProjects') ? window.Actions.call('showProjects') : showView('dashboard'));
     $('#view-project').addEventListener('click', onProjectPageClick);
-    $('#view-project').addEventListener('change', (e) => onProjectNavPick(e) || window.ProjectArchitecture?.onChange(e) || window.ProjectHealth?.onChange(e) || window.ProjectSecurity?.onChange(e) || window.ProjectConflictMap?.onChange(e));
+    $('#view-project').addEventListener('change', (e) => onProjectNavPick(e) || window.ProjectProbe?.onChange(e) || window.ProjectArchitecture?.onChange(e) || window.ProjectHealth?.onChange(e) || window.ProjectSecurity?.onChange(e) || window.ProjectConflictMap?.onChange(e));
     // #985: the item lit and the project may have changed (counts, compact select); a language change draws both again
     window.addEventListener?.('navigation-view-shown', () => {
       // the page is kept for the way back, the opened file's notice (#155) is not

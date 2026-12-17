@@ -267,6 +267,15 @@
     box.innerHTML = `${esc(t('project.settings_checks_found'))} ${window.WorkflowInputs.checksHtml(window.WorkflowInputs.checksOf(given, defaults))}`;
   }
 
+  // the checks as the form opened with them
+  const shownChecks = (p) => (checksAreOff(p) ? 'off' : String(p.runDefaults?.check_command || '').trim() || null);
+  // #627: the run defaults in force now: a probe that ended, or its Undo, may have changed the commands since the form
+  // was drawn, and updateProject replaces them whole
+  async function defaultsNow(p) {
+    const list = await Promise.resolve().then(() => api.listProjects()).catch(() => null);
+    const now = (Array.isArray(list) && list.find((x) => x.id === p.id)) || (state.pv?.id === p.id && state.pv.project) || p;
+    return now.runDefaults || {};
+  }
   // the run default check_command the form asks for: off, the owner's commands, or null (what is found)
   function checkCommandOf(val) {
     return $('#ps-checks-on')?.checked === false ? 'off' : val('#ps-checks') || null;
@@ -780,6 +789,7 @@
     // the fields show install / command / URL; a monorepo app's folder and the env are kept
     const kept = cur.detected?.command === command ? cur.detected : p.localPreview || {};
     const base = val('#ps-base');
+    const checks = checkCommandOf(val);
     const patch = {
       name: val('#ps-name'), description: val('#ps-description'), repo: val('#ps-repo'), folder: val('#ps-folder'),
       localPreview: { cwd: kept.cwd, env: kept.env, install: val('#ps-lp-install'), command, url: val('#ps-lp-url') },
@@ -789,7 +799,7 @@
       productionBranch: val('#ps-production-branch') || null,
       ...autoMergePatch(p, val),
       docs: docsOf(val),
-      runDefaults: { ...(p.runDefaults || {}), base_branch: base || null, base_behind: val('#ps-base-behind') || null, check_command: checkCommandOf(val), ...cur.how.runDefaults() },
+      runDefaults: { base_branch: base || null, base_behind: val('#ps-base-behind') || null, ...(checks === shownChecks(p) ? {} : { check_command: checks }), ...cur.how.runDefaults() },
       // #267: this project's workflow parameters of every kind (the engine keeps the workflow's project: true ones)
       workflowInputs: clone(cur.draft),
       ...picksPatch(p),
@@ -804,6 +814,7 @@
     const btn = $('#ps-save');
     btn.disabled = true;
     try {
+      patch.runDefaults = { ...await defaultsNow(p), ...patch.runDefaults };
       const saved = await api.updateProject(p.id, patch);
       const record = saved && typeof saved === 'object' ? saved : { ...p, ...patch };
       state.projects = (state.projects || []).map((x) => (x.id === p.id ? { ...x, ...record } : x));
@@ -872,7 +883,7 @@
   }
 
   // the fields the page shows: the page redraws on run events, the form only when these change
-  const signature = (p) => JSON.stringify([p.name, p.description, p.repo, p.folder, p.localPreview, p.runDefaults?.base_branch, p.runDefaults?.base_behind, p.runDefaults?.check_command, p.productionBranch || null,
+  const signature = (p) => JSON.stringify([p.name, p.description, p.repo, p.folder, p.localPreview, p.runDefaults?.base_branch, p.runDefaults?.base_behind, p.runDefaults?.check_command, p.runDefaults?.test_command, p.productionBranch || null,
     p.ignoreInstallScripts !== false, !!p.preferRepositoryWorkflows, !!p.deleteBranchAfterMerge, autoMergeOf(p), p.sensitivePaths || null, p.onboarding || null, p.runDefaults?.mode, p.runDefaults?.tests_where, p.docs || null, p.workflowInputs || null, p.workflowKinds || null, p.workflows || null, p.workModel || null]);
 
   const hasChanges = () => !!cur && (cur.dirty || (loaded ? changes(cur.p).length > 0 : false));

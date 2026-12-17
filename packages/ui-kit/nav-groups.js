@@ -14,7 +14,7 @@
 // project settings' Workflows, Workflow parameters and Documents light How it works).
 // Not here, reached another way: the run, its Artifacts and chat, the first-run Setup, the Oracle (its own
 // button at the bar's foot), the Supervisor (a drawer), Write & Review and AI Arena (from Documents).
-// What matters and Probe (Understand) join when their screens land.
+// What matters (Understand) joins when its screen lands.
 // No DOM here: view-registry.js draws the bar and the menus; areaOf finds the area of a view.
 // load: early (view-registry.js reads the areas when the views register)
 // Browser: window.NavGroups; Node: module.exports.
@@ -63,6 +63,7 @@
         { view: 'project', tab: 'security', label: 'project.tab_security', icon: 'lock' },
         { view: 'project', tab: 'quality', label: 'project.tab_quality', icon: 'gauge' },
         { view: 'project', tab: 'quality', label: 'nav.item.tests', icon: 'circle-check' },
+        { view: 'project', tab: 'probe', label: 'nav.item.probe', icon: 'monitor-check' },
         { view: 'project', tab: 'runs', label: 'nav.item.activity', icon: 'history' },
         { view: 'project', tab: 'city', label: 'nav.item.code_map', icon: 'layers' },
         { view: 'project', tab: 'conflicts', label: 'project.conflict_map', icon: 'git-merge' },

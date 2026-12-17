@@ -67,11 +67,14 @@
 // readings answered by a stub; one answer of its own, a branch that looks idle). A question open: --click
 // "[data-question=changes]". --mode how-changed: two answers given there, what they moved and the save bar;
 // --mode how-loading (the readings never come) and how-unread (they fail). A project with no readings: --tab settings.
+// #627: --tab probe is the Probe screen and --tab summary --mode offer | offer-pr the probe's offer; their modes:
+// ../probe-states.js.
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { largeProjectFixture } = require('../helpers');
+const probe = require('../probe-states');
 const { demoPerformanceRuns } = require('./analytics');
 const { demoConflictMap } = require('./backlog');
 const { demoFork } = require('./projects');
@@ -782,6 +785,7 @@ function stubSecurity(mode) {
 }
 
 async function afterOpen({ args, click, js, project }) {
+  if (await probe.showProbe({ args, click, js, project, stubChannel })) return;
   if (!args.tab && args.mode?.startsWith('next-steps-deps')) return showMissingDeps({ args, click, js });
   if (securityDemo) stubSecurity(args.mode);
   if (!args.tab) return;
@@ -807,9 +811,9 @@ async function afterOpen({ args, click, js, project }) {
 
 module.exports = {
   afterOpen,
-  modes: ['analyzing', 'security', 'security-empty', 'security-filed', 'security-first', 'security-fixed', 'security-large', 'security-missing', 'security-running', 'city', 'city-agents', 'city-issue', 'city-large', 'city-no-folder', 'city-release', 'city-stage', 'city-unmeasured', 'docs-repo', 'empty', 'error', 'facts-large', 'fork', 'fork-synced', 'how', 'how-changed', 'how-loading', 'how-unread', 'large', 'lizard-hint', 'lizard-prompt', 'loading', 'map-refresh', 'never', 'next-steps', 'next-steps-deps', 'next-steps-deps-failed', 'next-steps-detected', 'next-steps-empty', 'next-steps-no-repo', 'no-folder', 'no-runs', 'not-git', 'po-queue', 'seeds', 'seeds-error', 'seeds-running', 'workflows'],
+  modes: ['analyzing', 'security', 'security-empty', 'security-filed', 'security-first', 'security-fixed', 'security-large', 'security-missing', 'security-running', 'city', 'city-agents', 'city-issue', 'city-large', 'city-no-folder', 'city-release', 'city-stage', 'city-unmeasured', 'docs-repo', 'empty', 'error', 'facts-large', 'fork', 'fork-synced', 'how', 'how-changed', 'how-loading', 'how-unread', 'large', 'lizard-hint', 'lizard-prompt', 'loading', 'map-refresh', 'never', 'next-steps', 'next-steps-deps', 'next-steps-deps-failed', 'next-steps-detected', 'next-steps-empty', 'next-steps-no-repo', 'no-folder', 'no-runs', 'not-git', 'po-queue', 'seeds', 'seeds-error', 'seeds-running', 'workflows', ...probe.MODES],
   open,
   run: true,
   seed,
-  tabs: ['overview', 'city', 'health', 'conflicts', 'architecture', 'refactor', 'security', 'settings'],
+  tabs: ['overview', 'city', 'health', 'conflicts', 'architecture', 'refactor', 'security', 'probe', 'summary', 'settings'],
 };

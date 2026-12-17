@@ -604,6 +604,8 @@
     sent.delete(mine.projectId);
     if (cur === mine) close();
     window.Actions.call('openProject', mine.projectId, { nextSteps: true });
+    // #627: the Oracle offers the probe over the project's page; a new empty project has nothing to build or test
+    if (mine.model.source !== 'new') window.Actions.call('offerProbe', mine.projectId);
   }
 
   // each data-act of the screens and what it does (btn is the clicked control)

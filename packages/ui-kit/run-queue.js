@@ -5,6 +5,13 @@
 // when the connection comes back and every SAFETY_MS; an engine that does not push it is asked every REFRESH_MS and
 // after the runs' events, as before. Until the first answers (the queue's and the active runs') the rows the last
 // window showed are drawn (last-state.js), and a read that fails keeps what is shown.
+// #627 a probe's launch, the same from any screen: RunQueue.launch(runId, from) (from: the pressed button's rectangle,
+// measured before its dialog or drawer closed). A circle (run-launch-dot) goes from there to the live runs' indicator
+// on screen (#nav-run-queue, or the bar's rail-queue with the menu folded), which then pulses (data-launched) with the
+// number of live runs, and only then the Oracle says where the run is (run-launch-said, role=status). With reduced
+// motion there is neither circle nor pulse. The folded button, which counts pending actions only, keeps the number of
+// live runs while the launched one is live. While the probe's guard waits, its row in the panel shows the question
+// itself (run-queue-question).
 (function (root) {
   const t = (...a) => (typeof module === 'object' && module.exports ? require('@craftorio/shared/i18n') : root.I18n)?.t(...a) ?? a[0];
   const REFRESH_MS = 5000;
@@ -12,6 +19,10 @@
   const SOON_MS = 1000;
   const LAST = 'run-queue';
   const LAST_ROWS = 20;
+  // the launch (#627), in ms: the circle's flight, from the pulse to the words, and how long the cue stays after them
+  const FLIGHT_MS = 900;
+  const SAY_MS = 900;
+  const STAY_MS = 8000;
 
   /**
    * "1 queued · 2 waiting · 3 documents" (a part at zero left out); '' when nothing is queued, waiting nor on hold.
@@ -69,6 +80,9 @@
   let active = [];
   let rows = new Map();
   let origin;
+  /** the launch on screen (#627), or null @type {{ landed: boolean, els: Element[] } | null} */
+  let cue = null;
+  let launchedRun = null; // the probe launched last: the folded button follows it while it is live
   const waitingKinds = ['external', 'slot', 'hold'];
   const panelKinds = ['failure', 'decision', 'waiting', 'live', 'slot', 'hold'];
   const scopes = { waiting: waitingKinds, actions: actionKinds, all: kinds };
@@ -93,6 +107,8 @@
     return 'live';
   }
 
+  const isProbe = (run) => /^probe(\.ya?ml)?$/.test(run?.workflow || '');
+
   function row(v, entry, id) {
     const r = v?.run;
     const [key, step] = [...(v?.steps || [])].findLast(([, s]) => ['running', 'waiting', 'failed'].includes(s.status)) || [];
@@ -114,7 +130,8 @@
       external: step?.id === 'ci' ? t('run.timeline_ci_wait') : t('app.run_waiting_for_merge'),
       slot: reasonText(entry), hold: t('run_queue.sidebar_hold'), live: phase || t('app.run_starting'),
     }[kind];
-    return { id, kind, title, v, entry, subtitle: [refs, status].filter(Boolean).join(' · ') };
+    const question = isProbe(r) && gate?.step_id === 'guard' ? window.gateShapeOf(gate).what : '';
+    return { id, kind, title, v, entry, question, subtitle: [refs, status].filter(Boolean).join(' · ') };
   }
 
   // An accepted answer takes effect while the next queue poll is still pending.
@@ -183,10 +200,12 @@
     const hint = [title, workflow && !title.startsWith(workflow) && workflow, subtitle].filter(Boolean).join(' · ');
     const attempt = item.attempt > 1 ? `<span class="nav-run-attempt-chip" data-testid="nav-run-attempt">
       ${escHtml(t('backlog_roadmap.attempt_n', { n: item.attempt }))}</span>` : '';
+    const question = !compact && item.question
+      ? `<span class="rq-question" data-testid="run-queue-question" title="${escHtml(item.question)}">${escHtml(item.question)}</span>` : '';
     const card = `<button type="button" class="rq-entry rq-${kind}" data-rq="${escHtml(id)}" data-kind="${kind}"${doc}
       data-testid="${testid}" title="${escHtml(hint)}"${current ? ' aria-current="true"' : ''}>
       <span title="${escHtml(subtitle)}">${icon(glyph)}</span>
-      <span class="rq-copy"><b>${escHtml(title)}</b><small>${escHtml(caption)}</small>${bar}</span>
+      <span class="rq-copy"><b>${escHtml(title)}</b><small>${escHtml(caption)}</small>${question}${bar}</span>
       ${attempt}${badge}${compact ? '' : icon('chevron-right')}</button>`;
     return item.earlier?.length ? attemptGroup(item, card) : card;
   }
@@ -220,13 +239,18 @@
   }
 
   function drawIndicator(btn, { failure, decision, documents, live }, labels, queue) {
-    const actions = failure.length + decision.length + documents.length;
-    root.ViewRegistry?.setQueueCount?.(actions);
-    const count = actions || live.length || rows.size;
-    const name = actions ? decision.length || documents.length ? t('run_queue.sidebar_needs') : labels.failure
+    const running = [...rows.values()].filter((item) => item.v?.run?.status === 'running');
+    const launched = cue?.landed ? running.length : 0;
+    // the folded button goes on with the live runs after the cue, until something waits for the person
+    const follows = running.some((item) => item.id === launchedRun) && cue?.landed !== false;
+    const actions = launched ? 0 : failure.length + decision.length + documents.length;
+    root.ViewRegistry?.setQueueCount?.(actions || (follows ? running.length : 0), { live: !actions && follows });
+    const count = actions || launched || live.length || rows.size;
+    const name = launched ? labels.live : actions ? decision.length || documents.length ? t('run_queue.sidebar_needs') : labels.failure
       : live.length ? labels.live : rows.size ? t('run_queue.sidebar_waiting') : t('run_queue.sidebar_runs');
     const summary = indicatorText(queue);
     btn.dataset.panel = actions ? 'actions' : 'all';
+    if (cue) markLaunched();
     btn.title = summary || name;
     btn.setAttribute('aria-label', summary ? `${name} · ${summary}` : name);
     const badge = count ? `<span>${count}</span>` : '';
@@ -323,6 +347,7 @@
   }
 
   function open(from) {
+    if (cue?.landed) endCue(); // #627: the person is where the cue led
     origin = from;
     if (from.classList.contains('rail-queue')) {
       document.body.append(panel());
@@ -432,6 +457,88 @@
     draw();
     refresh();
   }
+
+  // ---- a probe's launch (#627) ---------------------------------------------------------------------------------------
+  const rail = () => document.querySelector('[data-testid="rail-queue"]');
+  // the one indicator in its two places: the bar's while the menu is folded, else the sidebar's
+  const indicator = () => (rail() && !rail().hidden ? rail() : button());
+  const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+  // on the indicator on screen, also when the menu folds meanwhile
+  function markLaunched() {
+    for (const el of [button(), rail()]) {
+      if (cue?.landed && el === indicator()) el.dataset.launched = 'true';
+      else el?.removeAttribute('data-launched');
+    }
+  }
+
+  // a part of the cue, added to the page and gone with it
+  function addPart(tag, name) {
+    const el = document.createElement(tag);
+    el.className = name;
+    el.dataset.testid = name;
+    document.body.append(el);
+    cue.els.push(el);
+    return el;
+  }
+
+  // resolves once the circle landed; at once with reduced motion
+  function fly(from, to) {
+    if (!from || root.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+    const dot = addPart('i', 'run-launch-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const at = (r, scale) => `translate(${r.left + r.width / 2}px, ${r.top + r.height / 2}px) translate(-50%, -50%) scale(${scale})`;
+    return new Promise((resolve) => {
+      const flight = dot.animate?.([{ transform: at(from, 2.5) }, { transform: at(to.getBoundingClientRect(), 1) }], { duration: FLIGHT_MS, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards' });
+      const end = () => { dot.remove(); resolve(null); };
+      if (!flight) { end(); return; }
+      flight.onfinish = end;
+      flight.oncancel = end;
+    });
+  }
+
+  // the words beside the indicator, level with it
+  function say(box) {
+    const { right, top, height } = indicator().getBoundingClientRect();
+    box.style.left = `${right}px`;
+    box.style.top = `${top + height / 2}px`;
+    box.innerHTML = `<span class="run-launch-face">${root.Robots?.svg('oracle', 'speaking', { visor: true }) || ''}</span><span>${escHtml(t('run_queue.launch_said'))}</span>`;
+  }
+
+  function endCue() {
+    for (const el of cue?.els || []) el.remove();
+    cue = null;
+    markLaunched();
+    draw();
+  }
+
+  /** @param {string} runId the probe just started @param {DOMRect | null} [from] where its button was */
+  async function launch(runId, from = null) {
+    endCue();
+    const mine = { landed: false, els: [] };
+    cue = mine;
+    launchedRun = runId;
+    // the engine may answer before the run's first event (#657): followed from here, so it counts
+    if (!state.runs.has(runId)) followRunActivity(runId, 'probe');
+    // the pressed button is gone with its dialog, drawer or state: the focus goes where the eye is led
+    indicator().focus({ preventScroll: true });
+    // in the page before it speaks: a status that comes with its words is not always announced
+    const box = addPart('div', 'run-launch-said');
+    box.classList.add('balloon-tail', 'middle');
+    box.setAttribute('role', 'status');
+    await fly(from, indicator());
+    if (cue !== mine) return;
+    mine.landed = true;
+    root.Actions?.call('renderNavRuns');
+    draw();
+    await wait(SAY_MS);
+    if (cue !== mine) return;
+    say(box);
+    await wait(STAY_MS);
+    if (cue === mine) endCue();
+  }
+  root.RunQueue.launch = launch;
+  root.RunQueue.isProbe = isProbe;
   root.RunQueue.toggleRail = (from) => panel().classList.contains('hidden') ? open(from) : close(true);
   root.RunQueue.openEntry = openEntry;
   root.RunQueue.refresh = refresh;

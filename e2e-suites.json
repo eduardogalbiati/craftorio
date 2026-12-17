@@ -110,7 +110,9 @@
       "folder": "fronts/analyser/features/reports-and-analyses",
       "sources": [
         "fronts/analyser/views/analytics/**",
+        "fronts/analyser/views/project/project-probe*",
         "fronts/analyser/views/project/project-seeds*",
+        "packages/engine/domains/probe/**",
         "packages/engine/domains/seed/**",
         "packages/shared/architecture-report*"
       ],

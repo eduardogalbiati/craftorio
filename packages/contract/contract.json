@@ -1,5 +1,5 @@
 {
- "hash": "54885a1609b7",
+ "hash": "657a782e2f3b",
  "entries": [
   {
    "channel": "accounts:add",
@@ -14435,6 +14435,140 @@
     }
    },
    "hash": "4a2ac675388f50bc"
+  },
+  {
+   "channel": "probe:report",
+   "method": "probeReport",
+   "params": [
+    "...opts"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      }
+     },
+     "required": [
+      "projectId"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "report": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "limits": {
+       "type": "object"
+      },
+      "facts": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "decisions": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     },
+     "required": [
+      "report",
+      "limits",
+      "facts",
+      "decisions"
+     ]
+    }
+   },
+   "hash": "0074430a4f36df70"
+  },
+  {
+   "channel": "probe:undo",
+   "method": "undoProbeAdjustment",
+   "params": [
+    "...opts"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "projectId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "pattern": "^(?!\\.\\.?$)[^\\\\/\\u0000]+$",
+       "title": "project id",
+       "description": "A project id (projects/<projectId>.json)."
+      },
+      "key": {
+       "type": "string",
+       "enum": [
+        "check_command",
+        "test_command"
+       ],
+       "title": "fact",
+       "description": "The setting whose adjustment is undone."
+      }
+     },
+     "required": [
+      "projectId",
+      "key"
+     ]
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "report": {
+       "oneOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "limits": {
+       "type": "object"
+      },
+      "facts": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      },
+      "decisions": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       }
+      }
+     },
+     "required": [
+      "report",
+      "limits",
+      "facts",
+      "decisions"
+     ]
+    }
+   },
+   "hash": "ee8a98d928b6c523"
   },
   {
    "channel": "project:readFile",

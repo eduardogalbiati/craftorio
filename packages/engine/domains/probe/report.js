@@ -11,7 +11,8 @@
 //   says why and never a run's words (a round, its log); a tool missing on this computer says where it comes from
 //   (step-outcome.js installHint) and is not the project's fault; `waited_ms` is the time in the machine's queue,
 //   apart from `duration_ms`. A break is { file, description, noticed: true | false | null }: null when the tests
-//   could not run before it (nobody could notice: never counted as unnoticed).
+//   could not run before it (nobody could notice: never counted as unnoticed). #627: each row keeps `tries`, how many commands it took
+//   (a report saved before has none).
 // - breakNoticed(before, after): two suite results { status, failed }; noticed only with a new failure;
 // - canTryAgain(tries): another command is proposed only while no try passed and fewer than MAX_TRIES were made
 //   (workflows/probe.yaml's transitions repeat its limit: at most MAX_TRIES visits of a step);
@@ -80,6 +81,7 @@ function buildReport({ steps = [], broken_before = [], break: broken = null, sto
       status: s.status,
       worked,
       ...(s.status === 'not_asked' ? { asked: false } : {}),
+      tries: tries.length,
       duration_ms: Number(s.duration_ms) || 0,
       ...(waited > 0 ? { waited_ms: waited } : {}),
       ...(s.tool ? { tool: s.tool } : {}),

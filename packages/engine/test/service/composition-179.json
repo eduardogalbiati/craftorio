@@ -315,6 +315,8 @@
     "architecture:reports",
     "architecture:savePlan",
     "architecture:setExclude",
+    "probe:report",
+    "probe:undo",
     "refactor:add",
     "refactor:addToRoadmap",
     "refactor:applyPrioritized",

@@ -1,0 +1,56 @@
+/* #627 The Probe screen (project-probe.js), in the measures of the approved design (craftorio-docs
+   assets/issues/new-menu/mockup.html, its report): a reading column, the sentence beside the headline, quiet rows.
+   Only what asks for something is in the text's full colour. What it shares with the offer: probe-start.css. */
+.probe-screen { max-width: 1016px; min-width: 0; font-size: var(--font-m); line-height: var(--line-m); }
+.probe-screen p { margin: 0; }
+.probe-screen :is(.probe-what, .probe-never .probe-limits) { margin-top: var(--space-2); }
+.probe-screen .probe-strong { margin-top: var(--space-3); }
+.probe-head { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; margin-bottom: var(--space-3); }
+.probe-title { margin: 0; color: var(--text); font-size: var(--font-l); line-height: var(--line-l); letter-spacing: normal; text-transform: none; }
+.probe-title:focus { outline: none; }
+.probe-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); margin-bottom: var(--space-6); }
+.probe-limits, .probe-schedule { color: var(--muted); }
+.probe-top { display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: var(--space-8); align-items: start; }
+.probe-when { color: var(--muted); font-size: var(--font-s); line-height: var(--line-s); }
+.probe-screen .probe-headline { margin-top: var(--space-2); font-size: var(--font-l); line-height: var(--line-l); font-weight: 600; }
+.probe-oracle { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: var(--space-3); max-width: 664px; }
+.probe-face { width: 28px; height: 28px; margin-top: var(--space-1); }
+.probe-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.probe-balloon { position: relative; padding: 7px 11px; border: 1px solid var(--border); border-radius: var(--balloon-radius); background: var(--panel); color: var(--text-soft); overflow-wrap: anywhere; }
+.probe-ask {
+  grid-column: 2; justify-self: end; width: 100%; max-width: 320px; min-height: 32px; margin-top: var(--space-2); padding: 5px 11px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: default;
+}
+.probe-block { margin-top: var(--space-12); color: var(--text-soft); }
+.probe-block h3 { margin: 0 0 var(--space-2); color: var(--text); font-size: var(--font-l); line-height: var(--line-l); font-weight: 600; }
+.probe-block[data-tone="quiet"] h3 { color: var(--muted); font-weight: 400; }
+.probe-fold { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 24px; color: var(--muted); }
+.probe-fold:hover { color: var(--text); }
+.probe-fold:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--space-1); }
+.probe-fold svg { width: 12px; height: 12px; }
+details[open] > .probe-fold svg { transform: rotate(90deg); }
+.probe-rows, .probe-names { margin: 0; padding: 0; list-style: none; }
+.probe-names { margin-bottom: var(--space-1); }
+.probe-names li { overflow-wrap: anywhere; }
+.probe-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--space-3); padding: 11px 0 var(--space-3); border-top: 1px solid var(--border); color: var(--muted); }
+.probe-row:first-child { border-top: 0; }
+.probe-row > svg { width: 16px; height: 16px; margin-top: 2px; }
+.probe-row.ok > svg { color: var(--green); }
+.probe-row.asks > svg, .probe-row b { color: var(--text); }
+.probe-row b { font-weight: 600; }
+.probe-row-said { margin-left: var(--space-1); color: var(--text-soft); }
+.probe-row-todo { margin-top: var(--space-1); color: var(--text-soft); overflow-wrap: anywhere; }
+.probe-row-time { display: flex; flex-direction: column; align-items: flex-end; font-size: var(--font-s); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.probe-row > .link-btn { align-self: start; padding: 0; text-decoration: underline; text-decoration-color: var(--check-border); text-underline-offset: 3px; }
+.probe-quiet { min-height: 24px; padding: 0 var(--space-2); color: var(--muted); font-weight: 400; white-space: nowrap; }
+.probe-quiet:hover { color: var(--text); }
+.probe-quiet:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: var(--space-1); }
+.probe-said { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: var(--space-2); align-items: baseline; }
+.probe-said code { color: var(--text-soft); }
+.probe-live { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--balloon-radius); background: var(--panel); color: var(--text-soft); }
+.probe-live-text { flex: 1; min-width: 0; }
+.probe-never { display: flex; flex-direction: column; align-items: flex-start; max-width: var(--oracle-card-width); margin-bottom: var(--space-6); }
+.probe-never-title { margin: 0; font-size: var(--font-xl); line-height: var(--line-xl); font-weight: 600; }
+.probe-never .probe-choice { width: 100%; }
+.probe-never > .btn { margin-top: var(--space-4); }
+@media (max-width: 1100px) { .probe-top { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); } }

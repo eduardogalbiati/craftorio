@@ -372,6 +372,8 @@ module.exports = {
   'phonegates:state': { arg: null },
   'po:clear': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
   'po:history': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
+  'probe:report': { setup: project, arg: ({ projectId }) => ({ projectId }), invalid: BAD_PROJECT },
+  'probe:undo': { setup: project, arg: ({ projectId }) => ({ projectId, key: 'test_command' }), invalid: BAD_PROJECT },
   // #257: a contract project's folder is empty and not a repository: the file reads as missing
   'project:readFile': { setup: project, arg: ({ projectId }) => ({ projectId, file: 'README.md' }), invalid: { arg: { projectId: 'p', file: 42 } } },
   'projects:create': { arg: () => ({ name: unique('Contract project') }), invalid: NOT_AN_OBJECT },

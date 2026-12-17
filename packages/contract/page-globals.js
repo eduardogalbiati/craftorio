@@ -148,6 +148,8 @@ var api;
 /** @type {PageFunction} */ var ProjectImportTerminal;
 /** @type {PageObject} */ var ProjectImportTray;
 /** @type {PageFunction} */ var ProjectImportWorkflows;
+/** @type {PageObject} */ var ProbeStart; // packages/ui-kit/probe-start.js (#627: the probe's words, choice and start)
+/** @type {PageObject} */ var ProjectProbe; // fronts/analyser/views/project/project-probe.js (#627: the Probe screen)
 /** @type {PageObject} */ var ProjectSecurity;
 /** @type {PageObject} */ var ProjectSecurityFile;
 /** @type {PageObject} */ var ProjectSecurityView;

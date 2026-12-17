@@ -560,12 +560,15 @@ async function startRun({ keepOpen = false, baseChoice = null } = {}) {
     const main = mainField();
     if (main) main.value = state.wf?.inputs?.[state.mainKey]?.default ?? '';
     pasteFields().forEach(PasteImage.clear);
-    if (!keepOpen) {
+    // #627: a probe is never opened by itself: its launch leads to the live runs, from where Start was before it hid
+    const closeOnRun = () => {
+      const from = !state.pipeline && wf.name === 'probe' ? $('#btn-start').getBoundingClientRect() : null;
       closeDrawer();
       // the run started here is the one shown
-      if (view) selectRun(runId, { open: state.settings.openRunOnStart });
-      return;
-    }
+      if (view) selectRun(runId, { open: !from && state.settings.openRunOnStart });
+      if (from) window.RunQueue.launch(runId, from);
+    };
+    if (!keepOpen) return closeOnRun();
     // what started, and a way to open it, while the drawer stays on the next one
     const info = $('#start-info');
     info.innerHTML = `<button type="button" class="link-btn" title="${t('start_drawer.open_this_run')}">${t('start_drawer.started')} ${esc(runLabel(view?.run || { workflow: wf.name, project: project?.name }))}</button>`;

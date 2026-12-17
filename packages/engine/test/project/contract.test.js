@@ -39,6 +39,7 @@ test('#178 the project entry keeps its contract', async (t) => {
     gitHistory: {},
     hotSpots: { args: [{ runs: 4, files: [{ file: 'a.js', runs: 3, runIds: ['1', '2', '3'] }], lines: [] }] },
     importReadings: {},
+    keepProbeState: { args: [projects, 'demo', { applied: 'run-1' }] },
     lockEntries: { args: [{ '': { name: 'repo' }, 'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', hasInstallScript: true } }] },
     mapFacts: { args: [{ folder: mapped, archRoot: path.join(ws, 'architecture'), projectId: 'demo' }] },
     noBaseBranch: { args: [{ name: 'Demo' }] },
@@ -52,8 +53,11 @@ test('#178 the project entry keeps its contract', async (t) => {
     readManifest: { args: [repo] },
     readProject: { args: [projects, 'demo'] },
     readProjectGrades: { args: [ws, 'demo', { now: new Date() }] },
+    // #601: a whole module, checked against its declared type (each export of the file)
+    saidAndSeen: {},
     slugify: { args: ['My Project!'] },
     subfolders: { args: [path.join(repo, 'packages'), (dir) => fs.existsSync(path.join(dir, 'package.json'))] },
+    updateProject: { args: [projects, 'demo', { description: 'A demo' }] },
     withRepositoryLanguage: { args: [{ language: 'en' }, repo] },
     workspaceFolders: { args: [repo, pkg] },
   };

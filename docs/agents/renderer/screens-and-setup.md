@@ -99,7 +99,9 @@ The views, the first-run Setup dialog and one folder per screen (the sidebar, ad
   names its area and nothing else about the menu, `areaOf(view)` finds it, and
   `renderer-nav-areas-622.test.js` fails for a registered view with no place. Sizes are tokens in
   `style.css` (`--rail-width`, `--rail-button`, `--area-menu-width`); names are i18n keys (`nav.area.*`,
-  `nav.item.*`). `showView(id)` lights the area of the screen it opens, so deep links, notifications, the
+  `nav.item.*`). **A probe's launch** (#627) is `RunQueue.launch(runId, rect)` (`run-queue.js`), from any screen: `rect` is
+  the pressed button's, measured before its dialog closes; the words, the pull request choice and the start are
+  `ProbeStart` (`probe-start.js`). The Probe screen is `fronts/analyser/views/project/project-probe.js`. `showView(id)` lights the area of the screen it opens, so deep links, notifications, the
   command palette and the last screen open land in the new place. `section: '<id>'` draws the screen in
   another screen's section (the Roadmap in the Backlog's) and `menu: '<id>'` names the entry lit on a
   screen that has none (Artifacts lights Runs).

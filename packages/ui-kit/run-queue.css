@@ -15,6 +15,8 @@
 .rq-copy b, .rq-copy small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rq-copy b { font-size: 13px; font-weight: 600; }
 .rq-copy small { font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+/* #627 the probe's question, whole on hover */
+.rq-question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: var(--space-1); font-size: 13px; line-height: 17px; overflow-wrap: anywhere; }
 .rq-entry > span:first-child:not(.rq-copy) { display: flex; color: var(--rq-tone, var(--muted)); }
 .rq-failure { --rq-tone: #ff9399; }
 .rq-decision, #nav-runs button[data-panel="actions"] { --rq-tone: #ffca80; }
@@ -77,3 +79,28 @@
 @media (min-width: 781px) {
   .run-queue-panel.rq-floating:not(.hidden) { position: fixed; left: calc(var(--rail-width, 72px) + 12px); bottom: 16px; }
 }
+
+/* #627 a probe's launch: the circle flies to the indicator on screen, which pulses, then the Oracle says where the run is */
+.run-launch-dot {
+  position: fixed; z-index: 30; left: 0; top: 0; width: var(--launch-dot); height: var(--launch-dot); border-radius: 50%;
+  border: 2px solid var(--accent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none;
+}
+:is(#nav-run-queue, .rail-queue)[data-launched="true"] {
+  position: relative; z-index: 1; border-radius: var(--radius); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  animation: run-launch-ring var(--launch-pulse) ease-out 2;
+}
+:is(.rq-hub, .rq-floating) #nav-run-queue[data-launched="true"] span, .rail-queue[data-launched="true"] strong { background: var(--accent); color: var(--bg); }
+@keyframes run-launch-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }
+  to { box-shadow: 0 0 0 var(--launch-ring) transparent; }
+}
+.run-launch-said {
+  position: fixed; z-index: 30; display: flex; align-items: center; gap: var(--space-2); max-width: 320px; margin-left: var(--space-3); padding: var(--space-2) var(--space-3);
+  transform: translateY(-50%); border: 1px solid var(--border); border-radius: var(--balloon-radius); background: var(--panel-2); color: var(--text);
+  font-size: var(--font-m); line-height: var(--line-m); box-shadow: var(--float-shadow);
+}
+/* waiting for its words: in the page for assistive technology, nothing to see */
+.run-launch-said:empty { clip-path: inset(50%); }
+.run-launch-face { flex: none; width: var(--space-6); height: var(--space-6); }
+.run-launch-face svg { display: block; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: reduce) { :is(#nav-run-queue, .rail-queue)[data-launched="true"] { animation: none; } }

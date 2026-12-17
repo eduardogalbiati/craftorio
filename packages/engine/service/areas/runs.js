@@ -407,6 +407,8 @@ module.exports = (ctx) => {
     ctx.afterFlowSwitch?.(run, ev)?.catch((e) => console.error('release flow:', e.message));
     // #405: a base check deferred while this release run held the base runs now
     try { ctx.afterBaseReleased(run); } catch (e) { console.error('base health:', e.message); }
+    // #627: a probe's commands that worked replace the saved ones that differ (the Analyser front's, optional)
+    try { ctx.afterProbeRun?.(run, ev); } catch (e) { console.error('probe:', e.message); }
     // a merged run changes the conflict map the Product Owner plans with (#150)
     ctx.afterRunConflictMap(run, ev).catch((e) => console.error('conflict map:', e.message));
     dispatchSoon();

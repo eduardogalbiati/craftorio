@@ -22,6 +22,31 @@
   --rail-width: 72px;
   --rail-button: 40px;
   --area-menu-width: 262px;
+  /* #627 the spacing scale as tokens (the probe's offer, its screen and the launch cue read it) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  /* #627 the text sizes, each with its line; the Oracle's card, its balloons and what floats over the page */
+  --font-s: 12px;
+  --line-s: 16px;
+  --font-m: 13px;
+  --line-m: 20px;
+  --font-l: 16px;
+  --line-l: 24px;
+  --font-xl: 20px;
+  --line-xl: 28px;
+  --oracle-card-width: 528px;
+  --balloon-radius: 12px;
+  --float-shadow: 0 16px 40px rgba(0,0,0,.5);
+  --text-soft: color-mix(in srgb, var(--text) 60%, var(--muted)); /* what is said, between --text and --muted */
+  /* #627 a launch: the circle that flies to the live runs' indicator and the ring it pulses with */
+  --launch-dot: 16px;
+  --launch-ring: 14px;
+  --launch-pulse: 1.6s;
   --mono: "Cascadia Code", Consolas, "SF Mono", monospace;
   /* focus ring shared by buttons, switches, checkboxes and radios */
   --focus-ring: 2px solid var(--accent);
@@ -82,6 +107,14 @@ h3 { margin: 0 0 6px; }
 .mono { font-family: var(--mono); }
 .hidden { display: none !important; }
 body:not(.sim-mode) .sim-only { display: none !important; }
+/* #627 the tail of a positioned balloon, in its border and background: at its left, level with its first line;
+   .middle: level with its centre; .up: at the top, centred */
+.balloon-tail::before {
+  content: ""; position: absolute; left: var(--tail-left, -5px); top: var(--tail-top, 13px); width: 8px; height: 8px; background: inherit;
+  border: inherit; border-width: 0 0 1px 1px; border-radius: 0 0 0 2px; transform: rotate(var(--tail-turn, 45deg));
+}
+.balloon-tail.middle { --tail-top: calc(50% - 4px); }
+.balloon-tail.up { --tail-left: calc(50% - 4px); --tail-top: -5px; --tail-turn: 135deg; }
 .error { color: var(--red); min-height: 1em; margin: 6px 0 0; }
 
 /* ---------- topbar ---------- */

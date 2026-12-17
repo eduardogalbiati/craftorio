@@ -62,7 +62,8 @@ const markupOf = (markup) => (typeof markup === 'function' ? markup() : markup);
 const nav = {
   drawn: false,
   collapsed: false,
-  pending: 0,
+  pending: 0, // the folded runs button's number
+  live: false, // #627 that number counts live runs (a launch), not pending actions
   rail: new Map(), // an area's id → its button in the bar
   lists: new Map(), // an area's id → its list in the menu
   groups: new Map(), // `<area>:<group>` → { el, box, title, label }
@@ -89,7 +90,7 @@ function labelRailButton(btn, area) {
 const MENU_COLLAPSED = 'craftorio.menu.collapsed';
 function paintMenuControls() {
   if (!nav.toggle) return;
-  const { toggle, queue, collapsed, pending } = nav;
+  const { toggle, queue, collapsed, pending, live } = nav;
   toggle.title = collapsed ? navText('nav.expand_menu', 'Expand menu') : navText('nav.collapse_menu', 'Collapse menu');
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -97,7 +98,7 @@ function paintMenuControls() {
   if (queue.hidden) return;
   queue.querySelector('strong').textContent = pending ? String(pending) : '';
   queue.querySelector('.rail-label').textContent = navText('nav.rail.queue', 'Runs');
-  queue.title = pending ? window.I18n.t('nav.open_pending', { count: pending }) : navText('nav.rail.queue', 'Runs');
+  queue.title = pending ? window.I18n.t(live ? 'nav.open_live' : 'nav.open_pending', { count: pending }) : navText('nav.rail.queue', 'Runs');
   queue.setAttribute('aria-label', queue.title);
 }
 
@@ -549,9 +550,10 @@ function redrawMarkup() {
 window.ViewRegistry = {
   areaItems,
   available: viewAvailable,
-  setQueueCount(count) {
-    if (nav.pending === count) return;
-    nav.pending = count;
+  /** @param {number} count @param {{ live?: boolean }} [opts] live: the count of live runs, shown after a launch (#627) */
+  setQueueCount(count, { live = false } = {}) {
+    if (nav.pending === count && nav.live === live) return;
+    Object.assign(nav, { live, pending: count });
     paintMenuControls();
   },
   draw: (container, source) => drawInto(container, source),

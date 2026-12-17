@@ -27,6 +27,7 @@
 // this version first opened the workspace); `importReadings`, the import's readings done (project-onboarding.js);
 // #600: `deepAnalysis`, the deep analysis after "Activate" (service/project-onboarding-deep-analysis.js).
 // #721: `importAnalysis: { status: analyzing | analyzed }`, the import's paid analysis asked for (a cut one is resumed).
+// #627: `probeState`, what the last probe confirmed or adjusted (keepProbeState).
 // #742: ownedFolder / folderChanges: the checks before a removal deletes the project's folder.
 // #198: `pushAccess` (true / false), the repository's push permission the onboarding read (readRepoInfo).
 // #633: `workModel` (light / standard / full, spec R9), how work on the project is documented, picked at onboarding.
@@ -150,6 +151,12 @@ function keepProjectsActive(dir) {
 
 /** #607: the project stays active while its questions are answered (`keptActive`, isActive). @param {string} dir @param {string} id */
 const keepActive = (dir, id) => patchMeta(dir, id, { keptActive: true });
+
+/**
+ * #627: the probe's said-and-seen state on the record (`probeState`, fronts/analyser/areas/probe.js); not one of
+ * updateProject's fields, so no screen's save writes it. @param {string} dir @param {string} id @param {any} state
+ */
+const keepProbeState = (dir, id, state) => patchMeta(dir, id, { probeState: state });
 
 // #639: merges `patch` into the saved record (keeps what an edit changed meanwhile); null fields are dropped
 function patchMeta(dir, id, patch) {
@@ -896,6 +903,7 @@ module.exports = {
   FOLDER_IMPORT_LIMIT_BYTES,
   folderChanges,
   keepActive,
+  keepProbeState,
   keepProjectsActive,
   listProjects,
   localDocsDir,

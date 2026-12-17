@@ -39,6 +39,7 @@ value the tokens lack: the closest token, in the decision log.
 | `--border` | `#262b37` | every border and divider |
 | `--text` | `#e6e8ee` | primary text |
 | `--muted` | `#8a91a3` | secondary text, help lines, ids, section titles (`h2`) |
+| `--text-soft` | between `--text` and `--muted` | what is said beside a name: a report row's outcome, the advice under it |
 | `--accent` | `#7c9cff` | links, the primary button, selection, the focus ring |
 | `--green` | `#4ade80` | success / done / passed |
 | `--yellow` | `#facc15` | waiting / warning |
@@ -58,6 +59,9 @@ value the tokens lack: the closest token, in the decision log.
 - The rhythm is **2 · 4 · 6 · 8 · 10 · 12 · 14 px** (gaps, paddings, margins in style.css use
   these; `6px` and `8px` are the most common gaps, `8px 10px` / `10px 12px` / `10px 14px` the
   usual paddings of rows and panels). Larger blocks use 16 / 20 / 24 px.
+- As tokens: `--space-1` 4px, `--space-2` 8px, `--space-3` 12px, `--space-4` 16px, `--space-6` 24px,
+  `--space-8` 32px, `--space-12` 48px (between the blocks of a report). A launch (the circle that leads to the live runs):
+  `--launch-dot`, `--launch-ring`, `--launch-pulse`. The Oracle's card: `--oracle-card-width` 528px.
 - A value outside the scale (5, 7, 9, 11, 13, 15 px) in a new rule is a finding unless it aligns
   with something specific (say what).
 - Similar elements get the same spacing: two cards, two rows of a list, two fields of a form.
@@ -68,6 +72,8 @@ value the tokens lack: the closest token, in the decision log.
 - Sizes in use: **11 px** (section titles `h2`: uppercase, `letter-spacing: .08em`, `--muted`,
   weight 600; badges), **12 px** (`.small`: secondary lines, tables), **13 px** (body), 14-16 px
   (headlines of a card or a dialog). 10 px only for tiny counters.
+- As tokens, each size with its line: `--font-s` / `--line-s` (12/16), `--font-m` / `--line-m` (13/20), `--font-l` /
+  `--line-l` (16/24), `--font-xl` / `--line-xl` (20/28).
 - Monospace only through `--mono` (`.mono`): ids, hashes, paths, commands, numbers in KPIs.
 - At most three sizes in one card or row; weights 400 / 600 only.
 
@@ -75,6 +81,8 @@ value the tokens lack: the closest token, in the decision log.
 
 - Corners: `--radius` (`10px`) for panels, cards and dialogs; smaller fixed radii for controls
   (`--check-radius` `4px` for checkboxes, pills `99px`).
+- A balloon: `--balloon-radius` (`12px`) and its tail, the class `balloon-tail` (at the left; `middle`, `up`); what
+  floats over the page: `--float-shadow`.
 - Focus: `--focus-ring` (`2px solid var(--accent)`) on every focusable control; never removed
   without a replacement.
 - Checkboxes and radios: `--check-size`, `--check-border`; scrollbars: the `--scrollbar-*` tokens.

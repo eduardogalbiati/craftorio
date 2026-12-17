@@ -125,10 +125,10 @@
 
     // ---- what is saved ------------------------------------------------------------------------------------------------------
 
-    function patch() {
+    /** @param {any} record the project as saved now */
+    function patch(record) {
       const c = cur();
       const r = answers.read();
-      const record = project() || {};
       const all = Object.fromEntries(R.questions.map((/** @type {any} */ q) => [q.id, answers.value(q.id, r)]));
       const s = R.toSettings(all, r.facts);
       const mode = s.mode;
@@ -171,7 +171,10 @@
     async function activate() {
       const { idea, projectId, today } = cur();
       const somethingToRead = costs.canAnalyze();
-      await api.updateProject(projectId, patch());
+      // #627: read again, a probe may have adjusted its commands since the questions opened
+      const now = await Promise.resolve().then(() => api.listProjects()).catch(() => null);
+      const record = (Array.isArray(now) && now.find((/** @type {any} */ p) => p.id === projectId)) || project() || {};
+      await api.updateProject(projectId, patch(record));
       if (today) await api.saveOnboardingWizard({ projectId, step: 'summary', picks: { ...picks(), answered: true } });
       await api.finishOnboarding(projectId);
       // the screens that read the list see the project active at once

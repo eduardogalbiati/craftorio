@@ -72,7 +72,8 @@ from every door; there is no switch any more.
   `import-unanswered` button that opens it, then the warnings, what the paid analyses may cost
   (`import-summary-cost`) and `import-activate`.
 - Activate saves the settings (`updateProject`), then `finishOnboarding` makes the project active (#599) and its page
-  opens with the Next steps card (#629). A failure stays on the end with its reason and Activate again. Once active,
+  opens with the Next steps card (#629). Over it, the Oracle offers the probe (#627, `project-probe-offer.js`, the action
+  `offerProbe`; not for a new empty project). A failure stays on the end with its reason and Activate again. Once active,
   `analyzeOnboarding` starts what `import-summary-cost` priced (the project map, the Oracle's turn on the ways of working)
   in the background, the progress tray following it; a refusal there is a toast, the project stays active. #600 adds the
   rest of the deep analysis (security, quality) and its notice. A new project has nothing to read: no analysis, no cost.
