@@ -50,6 +50,9 @@ test('#999 the events entry keeps its contract', async (t) => {
     visibleCursor: { args: [null, 'shop', null] },
     visibleHistory: { args: [null, 'shop', { records: [], skipped: 0 }] },
     visibleRecords: { args: [null, []] },
+    // #1007: no router is a valid argument: it disconnects the one there was
+    connectEventRouter: { args: [null] },
+    createEventRouter: { args: [{ ruleFor: () => null }] },
   };
   const r = await checkContract({ entryFile: ENTRY, fixtures, allowance: allowanceOf('events') });
   assert.deepEqual(r.problems, []);
