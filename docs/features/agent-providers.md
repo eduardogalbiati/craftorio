@@ -30,6 +30,14 @@ Each turn in Activity shows the provider and model that answered it. Other error
 normal retries. With no entry left, the run fails with the provider's message. A fallback never
 skips a step or a gate.
 
+**Add an account and sign in** (#920). With Accounts v2 on, Settings › Agents and accounts has **Add
+account**: choose the provider and the connection type, give it a name, then **Add and sign in**. The
+app opens the provider's own sign-in in the built-in terminal, on a folder of that account only, so
+two accounts of one provider never share a session. You sign in at the provider; the app never asks
+for a key and never keeps one. Close the terminal when you finish: the account becomes Connected, or
+stays as Session expired with **Sign in** to try again. No work goes to it before that. Only
+subscriptions can be added today; Grok has one account only, and so does Claude on macOS.
+
 **Limits that follow the model** (#262). Declare them once per model, in a workflow
 (`models: { claude-fable-5-2: { timeout_factor: 3 } }`) or in Settings › Agents & CLIs › Limits per
 model. An agent on that model gets its turn timeout multiplied by the factor. A run with an agent on

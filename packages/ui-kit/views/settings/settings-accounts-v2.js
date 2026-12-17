@@ -9,17 +9,22 @@
 //   with the source of each figure. An unknown figure is said in words, never as zero, "no limit" or an empty bar.
 // - The notice: the turns that wait for an account now (`waiting`) and the next queued run when no account can take
 //   it (accounts:next-run), each with its reason and its next attempt in the workspace's time zone.
+// - Add account, Sign in (a subscription whose session expired) and Confirm type (an account with no type) open
+//   settings-accounts-add.js (#920): its dialog, its sign-in terminal and the two notices about it above the list.
 // - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
 // - A read that fails keeps the last list, with the error and Try again.
 // window.SettingsAccountsV2:
 //   apply()         settings.js drew the page or the settings changed: follows the flag, paints every text
+//   list()          the last accounts:list answer, null before the first
+//   refresh()       reads the accounts again
 //   enabled()       whether the flag is on
 //   openTab(id)     accounts | tools | fallbacks | limits
 //   reveal(el)      opens the tab that holds el (a search hit, an invalid field)
 //   show()          the section was opened: reads the accounts again
 //   visit()         a new visit of Settings starts at the first tab
 // data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
-// -interval, -loading, -empty, -error, -retry.
+// -interval, -loading, -empty, -error, -retry; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
+// data-account-id).
 (function () {
   /** @typedef {{ usedPercent: number | null, leftPercent: number | null, source: string, tokens: number | null, end: string | null, noLimit: boolean }} WindowFigure */
   /** @typedef {{ period: 'day' | 'week' | 'month', usd: number | null, capUsd: number, leftUsd: number | null, source: string }} PeriodFigure */
@@ -29,7 +34,7 @@
    *   reasons: string[], limits: { minBalanceUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
    *   balance?: { usd: number | null, minUsd: number | null, source: string }, periods?: PeriodFigure[] }} Account
    */
-  /** @typedef {{ accounts: Account[], exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
+  /** @typedef {{ revision: number, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
 
   const TABS = ['accounts', 'tools', 'fallbacks', 'limits'];
   const SAVED_TOGETHER = ['fallbacks', 'limits'];
@@ -162,6 +167,17 @@
     ];
   }
 
+  // What the owner can do about the account, at the row's end
+  function actionsOf(/** @type {Account} */ { id, type, state: own }, /** @type {string} */ nameId) {
+    const button = (/** @type {string} */ testid, /** @type {string} */ key) => (
+      `<button type="button" class="btn sm" data-testid="accounts-v2-${testid}" data-account-id="${html(id)}" aria-describedby="${nameId}">${say(key)}</button>`);
+    const buttons = [
+      own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : '',
+      type === null ? button('confirm-type', 'confirm_type') : '',
+    ].join('');
+    return buttons && `<div class="acv2-actions">${buttons}</div>`;
+  }
+
   function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {string | undefined} */ exclusiveId) {
     const { id, name, provider, state: own, available, reasons } = account;
     const exclusive = exclusiveId === id;
@@ -182,7 +198,10 @@
         <span class="acv2-state" data-state="${html(shown)}" data-testid="accounts-v2-state">${say(`state.${shown}`)}</span>
         ${notes.map((note) => `<span class="acv2-line">${note}</span>`).join('')}
       </div>
-      <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>
+      <div class="acv2-end">
+        <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>
+        ${actionsOf(account, part('name'))}
+      </div>
     </li>`;
   }
 
@@ -220,10 +239,14 @@
       </div></div>`;
   }
 
+  // With a list that says what can be added
+  const addButton = (/** @type {string} */ testid, /** @type {string} */ look) => (data.list?.connectionTypes?.some((c) => c.offered)
+    ? `<button type="button" class="btn btn-icon ${look}" data-testid="accounts-v2-${testid}">${window.Icons.icon('plus')}${say('add')}</button>` : '');
+
   function bodyHtml() {
     if (!data.list) return data.error ? '' : window.ActivityLine.html({ state: 'running', text: t('settings.accounts_v2.loading'), testid: 'accounts-v2-loading' });
     const { accounts, exclusiveUse } = data.list;
-    if (!accounts.length) return `<div class="empty-state" data-testid="accounts-v2-empty"><b>${say('empty')}</b><p class="muted">${say('empty_help')}</p></div>`;
+    if (!accounts.length) return `<div class="empty-state" data-testid="accounts-v2-empty"><b>${say('empty')}</b><p class="muted">${say('empty_help')}</p>${addButton('empty-add', '')}</div>`;
     return `<ul class="acv2-list s-group" data-testid="accounts-v2-list" aria-label="${say('your_accounts')}">${sorted(accounts).map((a, n) => rowHtml(a, n, exclusiveUse?.accountId)).join('')}</ul>
       <p class="muted small acv2-times">${window.Icons.icon('info')}<span>${say('times', { zone: TimeZone.current() })}</span></p>`;
   }
@@ -231,7 +254,7 @@
   function headHtml() {
     const accounts = data.list?.accounts || [];
     const count = accounts.length ? `<span class="muted small" data-testid="accounts-v2-count">${say('available', { available: accounts.filter((a) => a.available).length, total: accounts.length })}</span>` : '';
-    return `<h3>${say('your_accounts')}</h3>${count}`;
+    return `<div class="acv2-head-title"><h3>${say('your_accounts')}</h3>${count}</div>${addButton('add', 'primary')}`;
   }
 
   const intervalNow = () => Number(settings().accountCooldownMinutes) || DEFAULT_INTERVAL;
@@ -295,10 +318,13 @@
     paintTabs();
     put('lead', say('lead'));
     put('head', headHtml());
+    put('signing-in', window.SettingsAccountsAdd.signingInHtml());
+    put('sign-in-error', window.SettingsAccountsAdd.signInErrorHtml(data.list));
     put('waiting', waitingHtml());
     put('error', errorHtml());
     put('body', bodyHtml());
     put('interval', intervalHtml());
+    window.SettingsAccountsAdd.paint();
   }
 
   // The name of the section, in the app's menu, in Settings' own and in the page's title. The catalog's text is markup
@@ -322,6 +348,8 @@
         `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}</div>
       <div data-acv2="panel">
         <div class="acv2-head" data-acv2="head"></div>
+        <div role="status" data-acv2="signing-in"></div>
+        <div data-acv2="sign-in-error"></div>
         <div role="status" data-acv2="waiting"></div>
         <div data-acv2="error"></div>
         <div data-acv2="body"></div>
@@ -347,11 +375,23 @@
     region('error')?.addEventListener('click', (e) => {
       if (/** @type {HTMLElement} */ (e.target).closest?.('[data-testid="accounts-v2-retry"]')) retry();
     });
+    region('panel')?.addEventListener('click', onAction);
     region('interval')?.addEventListener('change', (e) => { saveInterval(/** @type {HTMLSelectElement} */ (e.target)); });
+  }
+
+  function onAction(/** @type {Event} */ e) {
+    const button = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest?.('button[data-testid]') ?? null);
+    if (!button) return;
+    const account = data.list?.accounts.find((a) => a.id === button.dataset.accountId);
+    const what = button.dataset.testid;
+    if (what === 'accounts-v2-add' || what === 'accounts-v2-empty-add') window.SettingsAccountsAdd.open(button);
+    if (what === 'accounts-v2-confirm-type' && account) window.SettingsAccountsAdd.open(button, account);
+    if (what === 'accounts-v2-sign-in' && account) window.SettingsAccountsAdd.signIn(account);
   }
 
   // The flag was turned off with the page drawn: today's page again
   function restore(/** @type {HTMLElement} */ root) {
+    window.SettingsAccountsAdd.close();
     const tools = byPart('tools');
     const head = root.querySelector('.settings-clis-head');
     if (tools && head) tools.insertBefore(head, tools.firstChild);
@@ -480,7 +520,9 @@
   window.SettingsAccountsV2 = {
     apply,
     enabled,
+    list: () => data.list,
     openTab,
+    refresh,
     reveal,
     show: () => { paint(); refresh(); },
     visit: () => { openTab(TABS[0]); apply(); refresh(); },

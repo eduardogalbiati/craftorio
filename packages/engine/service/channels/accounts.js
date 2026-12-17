@@ -30,7 +30,7 @@ const {
 
 const ACCOUNT_ID = { type: 'string', minLength: 1, maxLength: 200, description: 'An account id, from accounts:list.' };
 const NAME = { type: 'string', maxLength: 200, title: 'account name', pattern: '\\S', description: 'The name the owner gives the account.' };
-const DIR = orNull({ type: 'string', maxLength: 4096, title: 'folder', pattern: '\\S', description: 'The CLI\'s config folder; null for its own default folder.' });
+const DIR = orNull({ type: 'string', maxLength: 4096, title: 'folder', pattern: '\\S', description: 'The CLI\'s config folder; null for its own default folder. Adding without it lets the service choose.' });
 const REVISION = described(INT, 'The revision of the accounts this change is based on.');
 // every one optional; the amounts and the threshold's steps are checked by the area, which says why
 const LIMITS = {
@@ -43,7 +43,8 @@ const only = (/** @type {Record<string, any>} */ properties, /** @type {string[]
 const REFUSAL = { reason: STRING, message: STRING, reasons: listOf(STRING) };
 const EXCLUSIVE_USE = shape({ accountId: STRING, since: STRING, until: orNull(STRING) }, ['accountId', 'until']);
 const WAITING_RUNS = listOf(shape({ runId: STRING, title: STRING, agent: STRING, provider: STRING, reason: orNull(STRING), nextAttempt: orNull(STRING) }, ['runId', 'title', 'agent', 'provider', 'reason', 'nextAttempt']));
-const LISTED = described(shape({ ok: BOOL, revision: INT, distribution: OBJECT, exclusiveUse: orNull(EXCLUSIVE_USE), accounts: listOf(OBJECT), waiting: WAITING_RUNS, ...REFUSAL }, ['ok']), 'The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner\'s order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), and waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), or a refusal { ok: false, reason, message }.');
+const CONNECTION_TYPES = listOf(shape({ provider: STRING, type: STRING, offered: BOOL, reason: orNull(STRING) }, ['provider', 'type', 'offered', 'reason']));
+const LISTED = described(shape({ ok: BOOL, revision: INT, distribution: OBJECT, exclusiveUse: orNull(EXCLUSIVE_USE), accounts: listOf(OBJECT), waiting: WAITING_RUNS, connectionTypes: CONNECTION_TYPES, ...REFUSAL }, ['ok']), 'The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner\'s order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), and connectionTypes, whether each provider can add an account of each type { provider, type (subscription or api), offered, reason (null when offered, else type-not-proved, one-account-only or one-account-on-macos) }, or a refusal { ok: false, reason, message }.');
 const NEXT = described(shape({
   ok: BOOL,
   next: orNull(shape({
@@ -58,6 +59,7 @@ const NEXT = described(shape({
   ...REFUSAL,
 }, ['ok']), 'A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it); provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }.');
 const CHANGED = described(shape({ ok: BOOL, revision: INT, ...REFUSAL }, ['ok']), 'The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account\'s own reasons).');
+const ADDED = described(shape({ ok: BOOL, revision: INT, accountId: STRING, ...REFUSAL }, ['ok']), 'The revision in force and the new account { ok: true, revision, accountId }, or a refusal { ok: false, reason, message }.');
 const WAITING = listOf(shape({ agent: STRING, provider: STRING, run: orNull(shape({ id: STRING, title: STRING }, ['title'])) }, ['agent', 'provider', 'run']));
 const WAITING_TEXT = 'waiting, the agents of other providers that will wait: { agent, provider, run }, with run { id, title } of a run in progress, { title } of the next queued one, null for an assistant';
 const STARTED = described(shape({ ok: BOOL, revision: INT, waiting: WAITING, ...REFUSAL }, ['ok']), `The revision in force and the agents held back { ok: true, revision, waiting }, or a refusal { ok: false, reason, message } (cannot-start-exclusive: also the account's own reasons). ${WAITING_TEXT}.`);
@@ -79,14 +81,14 @@ module.exports = (/** @type {any} */ ctx) => {
   return [
     { channel: 'accounts:list', method: 'listAccounts', params: [], schema: { params: only({}), result: LISTED }, fn: async () => ctx.listAccounts() },
     { channel: 'accounts:nextRun', method: 'nextRunAccount', params: [], schema: { params: only({}), result: NEXT }, fn: async () => ctx.nextRunAccount() },
-    change('accounts:add', 'addAccount', { name: NAME, provider: described(STRING, 'claude, codex or grok.'), type: ACCOUNT_TYPE, dir: DIR }, async (data) => ctx.addAccount(data)),
+    change('accounts:add', 'addAccount', { name: NAME, provider: described(STRING, 'claude, codex or grok.'), type: ACCOUNT_TYPE, dir: DIR, limits: LIMITS }, async (data) => ctx.addAccount(data), { required: ['name', 'provider', 'type'], result: ADDED }),
     change('accounts:pause', 'pauseAccount', { accountId: ACCOUNT_ID }, async (data) => ctx.pauseAccount(data)),
     // checks the sign-in, the quota and the balance first
     change('accounts:resume', 'resumeAccount', { accountId: ACCOUNT_ID }, async (data) => ctx.resumeAccount(data)),
     change('accounts:rename', 'renameAccount', { accountId: ACCOUNT_ID, name: NAME }, async (data) => ctx.renameAccount(data)),
     // keeps the profile folder; refused while a run is on the account
     change('accounts:remove', 'removeAccount', { accountId: ACCOUNT_ID }, async (data) => ctx.removeAccount(data)),
-    change('accounts:confirmType', 'confirmAccountType', { accountId: ACCOUNT_ID, type: ACCOUNT_TYPE }, async (data) => ctx.confirmAccountType(data)),
+    change('accounts:confirmType', 'confirmAccountType', { accountId: ACCOUNT_ID, type: ACCOUNT_TYPE, limits: LIMITS }, async (data) => ctx.confirmAccountType(data), { required: ['accountId', 'type'] }),
     change('accounts:updateBalance', 'updateAccountBalance', { accountId: ACCOUNT_ID, usd: NUMBER }, async (data) => ctx.updateAccountBalance(data)),
     change('accounts:setLimits', 'setAccountLimits', { accountId: ACCOUNT_ID, limits: LIMITS }, async (data) => ctx.setAccountLimits(data)),
     // only the keys given are saved

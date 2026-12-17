@@ -144,6 +144,7 @@
         "fmtDur",
         "fmtNum",
         "fmtRelative",
+        "followTabEnd",
         "hideToast",
         "missingChannel",
         "onSuggestedCommandExit",
@@ -169,7 +170,7 @@
         "saveFinding",
         "termOpen"
       ],
-      "entry_hash": "b17a88b3e4146caa"
+      "entry_hash": "29d85f807486c80b"
     },
     "base/page-api": {
       "layer": 1,
@@ -1694,6 +1695,7 @@
       ],
       "channels": [
         "accountStatus",
+        "addAccount",
         "appInfo",
         "appUpdateState",
         "buildCacheInfo",
@@ -1704,6 +1706,7 @@
         "cliSetupStart",
         "clipboardWrite",
         "configurePhoneGates",
+        "confirmAccountType",
         "controlChannelState",
         "depsCacheInfo",
         "downloadSpeechModel",
@@ -1728,7 +1731,9 @@
         "releaseState",
         "revokePhone",
         "setSettings",
-        "speechStatus"
+        "speechStatus",
+        "termKill",
+        "termOpen"
       ]
     },
     "shell/setup-and-clis": {

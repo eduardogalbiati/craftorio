@@ -1,6 +1,6 @@
 // @ts-check
 // How much of each account is left and where the figure comes from (#904). It interprets what its caller already
-// has and starts no CLI, scan or probe. The accounts' service uses readAccount and recordSignIn (#907). A provider's
+// has and starts no CLI, scan or probe. The accounts' service uses readAccount, recordSignIn (#907) and recordNewAccount. A provider's
 // limit is saved with recordFailure by a run (#912, run-choice.js recordLimit) and by the Oracle, the Product Owner and
 // the refactor ranking (#913, agent-turn.js); nothing records a turn's readings yet.
 // The record functions save into state.json (store.js), per account id:
@@ -18,6 +18,8 @@
 // - After a known renewal, the next window starts at the first call in the ledger and lasts the window's length.
 // - An older reading never replaces a newer one, and an identical one is not written (Claude repeats its event).
 // - Nothing is written for a simulated call or while the accountsV2 flag is off.
+// - A new account starts as `sign-in-again` (recordNewAccount, #920), on a default folder too: it gets no work before
+//   its sign-in is found.
 // - No message text, e-mail or credential is saved. A damaged state.json throws and is left as it is.
 
 const { isDeepStrictEqual } = require('util');
@@ -250,6 +252,17 @@ async function recordSignIn(ws, { status, now = Date.now(), ...target }) {
   });
 }
 
+/**
+ * An account about to enter the list, not signed in yet. Unlike an answer of accountStatus, this holds on a default
+ * folder too. Throws when it cannot be saved: the account must not enter the list then.
+ * @param {Workspace} ws
+ * @param {Target} target
+ * @returns {Promise<void>}
+ */
+async function recordNewAccount(ws, { now = Date.now(), ...target }) {
+  await update(ws, target, (account) => withSignIn(account, 'sign-in-again', now));
+}
+
 // ---- reading ---------------------------------------------------------------------------------------------
 
 // The last renewal known for a window (epoch ms), null when there is none. The reference's end may have been worked
@@ -325,5 +338,6 @@ module.exports = {
   recordClaudeEvent,
   recordCodexPlan,
   recordFailure,
+  recordNewAccount,
   recordSignIn,
 };

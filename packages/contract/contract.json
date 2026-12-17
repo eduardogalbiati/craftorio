@@ -1,5 +1,5 @@
 {
- "hash": "8f4d2ca72519",
+ "hash": "54885a1609b7",
  "entries": [
   {
    "channel": "accounts:add",
@@ -9,7 +9,8 @@
     "name",
     "provider",
     "type",
-    "dir"
+    "dir",
+    "limits"
    ],
    "schema": {
     "params": {
@@ -43,15 +44,36 @@
        "maxLength": 4096,
        "title": "folder",
        "pattern": "\\S",
-       "description": "The CLI's config folder; null for its own default folder."
+       "description": "The CLI's config folder; null for its own default folder. Adding without it lets the service choose."
+      },
+      "limits": {
+       "type": "object",
+       "properties": {
+        "threshold": {
+         "type": "number"
+        },
+        "minBalanceUsd": {
+         "type": "number"
+        },
+        "dailyUsd": {
+         "type": "number"
+        },
+        "weeklyUsd": {
+         "type": "number"
+        },
+        "monthlyUsd": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false,
+       "description": "The account's limits, replaced as a whole."
       }
      },
      "required": [
       "revision",
       "name",
       "provider",
-      "type",
-      "dir"
+      "type"
      ],
      "additionalProperties": false
     },
@@ -63,6 +85,9 @@
       },
       "revision": {
        "type": "integer"
+      },
+      "accountId": {
+       "type": "string"
       },
       "reason": {
        "type": "string"
@@ -80,10 +105,10 @@
      "required": [
       "ok"
      ],
-     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+     "description": "The revision in force and the new account { ok: true, revision, accountId }, or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "e71ae15c4802e108"
+   "hash": "f1a44f261783ea9b"
   },
   {
    "event": "accounts:changed",
@@ -95,7 +120,8 @@
    "params": [
     "revision",
     "accountId",
-    "type"
+    "type",
+    "limits"
    ],
    "schema": {
     "params": {
@@ -115,6 +141,28 @@
        "type": "string",
        "title": "account type",
        "pattern": "^(subscription|api)$"
+      },
+      "limits": {
+       "type": "object",
+       "properties": {
+        "threshold": {
+         "type": "number"
+        },
+        "minBalanceUsd": {
+         "type": "number"
+        },
+        "dailyUsd": {
+         "type": "number"
+        },
+        "weeklyUsd": {
+         "type": "number"
+        },
+        "monthlyUsd": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false,
+       "description": "The account's limits, replaced as a whole."
       }
      },
      "required": [
@@ -152,7 +200,7 @@
      "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
     }
    },
-   "hash": "5cd64e9f18d8a234"
+   "hash": "dab051300dc1bcfe"
   },
   {
    "channel": "accounts:endExclusiveUse",
@@ -433,6 +481,35 @@
         ]
        }
       },
+      "connectionTypes": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "provider": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string"
+         },
+         "offered": {
+          "type": "boolean"
+         },
+         "reason": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "provider",
+         "type",
+         "offered",
+         "reason"
+        ]
+       }
+      },
       "reason": {
        "type": "string"
       },
@@ -449,10 +526,10 @@
      "required": [
       "ok"
      ],
-     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner's order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), and waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), or a refusal { ok: false, reason, message }."
+     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, the accounts in the owner's order { id, name, provider, type, dir, position (its index in the order of registration), state, available, reasons, limits, today (its use of the day { usd, tokens, complete, estimated }) } with windows (a subscription) or balance and periods (an API account), waiting, the turns of the runs in progress that wait for an account { runId, title, agent, provider, reason, nextAttempt } (the last two null when not known), and connectionTypes, whether each provider can add an account of each type { provider, type (subscription or api), offered, reason (null when offered, else type-not-proved, one-account-only or one-account-on-macos) }, or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "356996604ccf8e2c"
+   "hash": "308a9e806d45f348"
   },
   {
    "channel": "accounts:nextRun",

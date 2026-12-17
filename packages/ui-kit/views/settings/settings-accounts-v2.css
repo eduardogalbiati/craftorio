@@ -7,7 +7,8 @@
 /* the longer name of the page is whole in the app's menu at its narrow width */
 .sidebar-menu .nav-item[data-view="settings"][data-tab="agents"] { padding-right: 4px; }
 .acv2-page .settings-clis .s-subtitle:first-child, .acv2-page [data-agents-part] > .s-subtitle:first-child { margin-top: 4px; }
-.acv2-head { display: grid; gap: 4px; margin-bottom: 14px; }
+.acv2-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
+.acv2-head-title { display: grid; gap: 4px; }
 .acv2-head h3 { margin: 0; font-size: 15px; }
 .acv2-waits { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
 
@@ -29,6 +30,11 @@
 .acv2-state[data-state="paused"] { color: var(--muted); }
 .acv2-state[data-state="paused"]::before { background: var(--muted); }
 
+/* #920: the row's buttons beside its use, under it when the two do not fit: the columns stay aligned */
+.acv2-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; min-width: 0; }
+.acv2-end .acv2-use { flex: 1 1 200px; }
+.acv2-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.acv2-actions .btn { min-height: 28px; white-space: nowrap; }
 .acv2-use { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; min-width: 0; }
 .acv2-figure { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .acv2-figure-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 12px; }
@@ -47,3 +53,27 @@
 .acv2-times svg { flex: none; }
 .acv2-interval { margin-top: 16px; border-top: 1px solid var(--border); }
 .acv2-interval .s-row { padding: 16px 0; }
+
+/* #920 the dialog that adds an account or confirms a type (settings-accounts-add.js): its head and its buttons stay,
+   the fields scroll */
+.modal-card.acv2-dialog { display: flex; flex-direction: column; width: 490px; padding: 0; overflow: hidden; }
+.acv2-dialog-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 16px 24px; border-bottom: 1px solid var(--border); }
+.acv2-dialog-head h3 { flex: 1; min-width: 0; margin: 0; font-size: 16px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.acv2-dialog-body { display: grid; gap: 16px; min-height: 0; padding: 20px 24px; overflow: auto; }
+.acv2-dialog-body .field { margin: 0; }
+.acv2-dialog-body [aria-invalid="true"] { border-color: var(--red); }
+.acv2-dialog-foot { flex: none; padding: 14px 24px; border-top: 1px solid var(--border); }
+.acv2-dialog-foot .btn.ghost:not(:hover) { border-color: transparent; }
+.acv2-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
+.acv2-limits { padding: 0 14px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.acv2-limits .s-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.acv2-limits[data-part="prepaid"] .s-row { border-top: 0; }
+.acv2-limits > p { margin: 0; }
+.acv2-limits summary { display: flex; align-items: center; gap: 8px; padding: 12px 0; cursor: pointer; list-style: none; }
+.acv2-limits summary::-webkit-details-marker { display: none; }
+.acv2-limits summary:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.acv2-limits:not([open]) summary .ui-icon { rotate: -90deg; }
+.acv2-caps-set { margin-left: auto; color: var(--accent); font-size: 12px; font-weight: 600; }
+.acv2-money { position: relative; width: 134px; }
+.acv2-money > span { position: absolute; left: 10px; top: 50%; translate: 0 -50%; font-size: 12px; pointer-events: none; }
+.acv2-money input { padding-left: 42px; text-align: right; font-variant-numeric: tabular-nums; }

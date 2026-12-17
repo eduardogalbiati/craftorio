@@ -14,8 +14,8 @@
 // - A damaged config.json throws and is left as it is (store.js).
 
 const { randomUUID } = require('crypto');
-const registry = require('@craftorio/shared/providers');
 const { samePath } = require('../platform');
+const { hasOneAccount } = require('./connections');
 const { readConfig, writeConfig } = require('./store');
 
 /**
@@ -28,9 +28,6 @@ const { readConfig, writeConfig } = require('./store');
 const SYSTEM_DEFAULT = 'System default';
 // each retry means another process saved the configuration meanwhile
 const MAX_ATTEMPTS = 5;
-
-// a CLI with no variable for its folder
-const hasOneAccount = (/** @type {string} */ provider) => registry.resolve(provider)?.configDirEnv === null;
 
 /**
  * An account with an id of its own; `dir` is null for a CLI that takes no folder.

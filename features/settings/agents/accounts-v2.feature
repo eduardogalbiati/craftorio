@@ -54,3 +54,24 @@ Feature: Agents and accounts, every account of every provider in one list
     And I save the Agents & CLIs settings
     Then Agents and accounts says "Saved: the next runs use them."
     And the workspace keeps an interval of 120 minutes between attempts
+
+  # The terminal is simulated: no CLI starts and nobody signs in, so the new account is still signed out
+  # once the terminal closes. What is typed there belongs to the provider: the app saves none of it.
+  @issue-920
+  Scenario: The owner adds a subscription, types a key in the sign-in terminal only, and can sign in again after closing it
+    Given the app is open with Accounts v2 on and these accounts, the last one first in priority:
+      | account | provider | type         | situation |
+      | Work    | claude   | subscription | signed in |
+    When I open "Settings" in the sidebar
+    And I open the "Agents and accounts" settings tab
+    And I add the "codex" subscription "Codex client" and sign in
+    Then the terminal shows "codex login"
+    And the sign-in notice names "Codex client" and says to close the terminal
+    When I type a test key in the terminal and close it
+    Then the sign-in of "Codex client" is over, and its row offers "Sign in"
+    And the accounts list reads, top to bottom:
+      | account      | state           |
+      | Work         | Connected       |
+      | Codex client | Session expired |
+    And the accounts list says "1 of 2 available"
+    And the workspace and its runs keep the account "Codex client" and no test key

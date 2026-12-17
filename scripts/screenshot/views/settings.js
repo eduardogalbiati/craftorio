@@ -9,7 +9,8 @@
 // accounts-v2 (#919, with --tab agents): Agents and accounts, Accounts v2 on, an account in each state, the use of the
 // day and every kind of figure (official, estimate, unknown); accounts-v2-waiting: the same with a run in progress and
 // the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
-// accounts-v2-error: a damaged accounts file.
+// accounts-v2-error: a damaged accounts file; accounts-v2-add (#920): accounts-v2 with API offered too (channels.js
+// demoAccountsAdd) and simulation-only on, so Sign in opens a simulated terminal and never a real CLI.
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
 // update (a newer release out: the banner with its changelog, About's last check "new version"),
 // current (up to date: no banner, About's last check "up to date") or main (a checkout of main: off).
@@ -141,6 +142,7 @@ async function seed({ args, ws, workspace, project }) {
   // this process is the app's main process: a machine whose threads cannot be read
   if (args.mode === 'machine-unknown') { os.availableParallelism = () => 0; os.cpus = () => []; }
   if (args.mode === 'workspace-refused') pickProjectFolder();
+  if (args.mode === 'accounts-v2-add') process.env.CRAFTORIO_SIMULATION_ONLY = '1';
   if (args.mode?.startsWith('accounts-v2')) await seedAccounts(ws, workspace, args.mode);
 }
 
@@ -172,6 +174,7 @@ module.exports = {
   demoDepsCache,
   modes: [
     'accounts-v2',
+    'accounts-v2-add',
     'accounts-v2-empty',
     'accounts-v2-error',
     'accounts-v2-waiting',

@@ -189,6 +189,7 @@ var api;
 /** @type {PageObject} */ var RunTimeline;
 /** @type {PageObject} */ var Select;
 /** @type {PageObject} */ var SessionsView;
+/** @type {PageObject} */ var SettingsAccountsAdd; // packages/ui-kit/views/settings/settings-accounts-add.js
 /** @type {PageObject} */ var SettingsAccountsV2; // packages/ui-kit/views/settings/settings-accounts-v2.js
 /** @type {PageObject} */ var StatusPill;
 /** @type {PageFunction} */ var supervisorChatBusy;

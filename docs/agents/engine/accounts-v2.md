@@ -87,6 +87,16 @@ Which registered account a run's turns and the calls outside a run use with `acc
   in a run started with the flag off) and the next attempt (null when not known), from `creditWaits`
   (`packages/engine/engine/run/accounts.js`). Settings › Agents and accounts shows them
   (`packages/ui-kit/views/settings/settings-accounts-v2.js`), with `accounts:nextRun` for the next queued run.
+- **Add and sign in (#920)**: `accounts:add` without `dir` chooses the folder (`<home>/.craftorio/accounts/<id>`) and answers
+  `accountId`. The new account is not available until its sign-in is checked: `recordNewAccount`
+  (`packages/engine/domains/accounts/readings.js`) writes `sign-in-again` before the account is saved. `accounts:add` and
+  `accounts:confirmType` take optional `limits`, saved in the same write; a refusal saves nothing, and during exclusive use
+  a type confirmed with limits is refused with `exclusive-use`. `connectionTypes` of `accounts:list` says, per provider and
+  type, whether it is offered and why not (`type-not-proved`, `one-account-only`, `one-account-on-macos`), by the rules of
+  `packages/engine/domains/accounts/connections.js`: to offer API once its sign-in is proved, change `isProved` there. The
+  form and the sign-in are in `packages/ui-kit/views/settings/settings-accounts-add.js`. The terminal gets the account's id
+  and its size only, and how the sign-in ended comes from the list, never from the exit code. Confirm type offers both
+  types: it says what an existing account is.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

@@ -17,11 +17,12 @@
 //   unknown-account     no account has that id
 //   unknown-provider    add: not a CLI of the app
 //   one-account-only    add: the CLI (Grok) takes one account and has it
+//   one-account-on-macos  add: the same for Claude on macOS, when the service chooses the folder
 //   duplicate-folder    add: another account of the provider is on that folder, the CLI's default one included
 //   cannot-resume       resume: signed out now, or anything else that keeps the account from being used (`reasons`)
 //   exclusive-use       locked while exclusive use is in force (#918, below)
 //   live-run            remove: a real run, in any live process of the app, has an open session on the account
-//   not-an-api-account  a dollar limit or a balance for an account that is not API
+//   not-an-api-account  a dollar limit (also in add and in confirm type) or a balance for an account that is not API
 //   invalid-limit       a threshold outside 50 to 95 in steps of 5, an API account left with no limit, or a bad amount
 //   strategy-off        the strategy's own flag is off
 //   invalid-order       the order misses, repeats or invents an account
@@ -40,6 +41,13 @@
 //   - `waiting` names the agents of other providers: of the runs in progress in this process (agentsToWait of
 //     engine/run/accounts.js; another process records no pending choice), the first one of the next new queued run, and
 //     the assistants, which always call Claude.
+// - Add (#920) with no `dir`, as the screen sends it: the service chooses the folder, <home>/.craftorio/accounts/<id>, out of
+//   the workspace since the CLI keeps its credential there. A CLI that takes one account (domains/accounts/connections.js,
+//   whose rule also gives the list's `connectionTypes` and the sign-in terminal's refusals) uses its default folder. The
+//   account is recorded as signed out before it enters config.json, so no work goes to it before the sign-in.
+//   With a `dir`, null included, the folder is the owner's and its sign-in is not touched. The answer has the new id.
+// - Add and Confirm type take optional `limits`, saved in the same write. During exclusive use only Add does, as it changes
+//   no account already there.
 // - Add never creates or reads the profile folder. Remove never deletes it, and keeps the account's readings and ledger
 //   lines: an id is never used again.
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
@@ -57,11 +65,18 @@
 // - The sign-in terminal (#910, areas/terminals.js) asks here which account it opens on. Its refusals are client errors
 //   (status 400), since term:open answers a terminal. When it closes, the account's sign-in is checked again and saved.
 
+const os = require('os');
+const path = require('path');
 const registry = require('@craftorio/shared/providers');
 const {
   describeAccount,
   inOrder,
 } = require('../../domains/accounts/choice');
+const {
+  connectionTypes,
+  isProved,
+  oneAccountReason,
+} = require('../../domains/accounts/connections');
 const {
   durationOptions,
   endExclusiveUse: saveExclusiveEnd,
@@ -81,6 +96,7 @@ const {
 } = require('../../domains/accounts/limits');
 const {
   readAccount,
+  recordNewAccount,
   recordSignIn,
 } = require('../../domains/accounts/readings');
 const {
@@ -113,7 +129,7 @@ const { clientError } = require('../common');
  * @typedef {import('../../domains/accounts/store').Config} Config
  * @typedef {import('../../domains/accounts/store').SavedConfig} SavedConfig
  * @typedef {'accounts-v2-off' | 'stale-revision' | 'unknown-account' | 'unknown-provider' | 'one-account-only'
- *   | 'duplicate-folder' | 'cannot-resume' | 'live-run' | 'not-an-api-account' | 'invalid-limit' | 'strategy-off'
+ *   | 'one-account-on-macos' | 'duplicate-folder' | 'cannot-resume' | 'live-run' | 'not-an-api-account' | 'invalid-limit' | 'strategy-off'
  *   | 'invalid-order' | 'order-not-priority' | 'exclusive-use' | 'policy-forbids-api' | 'cannot-start-exclusive'
  *   | 'charges-not-confirmed' | 'duration-not-available'} RefusalReason
  * @typedef {{ ok: true, revision: number }} Saved
@@ -164,6 +180,17 @@ function checkThreshold(/** @type {number | undefined} */ threshold) {
   }
 }
 
+/** @returns {AccountLimits} the limits given for an account of this type, refused when they are not valid */
+function checkedLimits(/** @type {Account['type']} */ type, /** @type {AccountLimits} */ limits) {
+  const given = /** @type {AccountLimits} */ (Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined)));
+  const { threshold, ...dollars } = given;
+  if (type !== 'api' && Object.keys(dollars).length) throw new Refusal('not-an-api-account', 'Only an API account has limits in dollars.');
+  checkThreshold(threshold);
+  const problems = type === 'api' ? limitsProblems(given) : [];
+  if (problems.length) throw new Refusal('invalid-limit', `The limits are not valid: ${problems.join('; ')}.`);
+  return given;
+}
+
 /** @returns {Workspace} the open workspace, kept by the change through its waits */
 function enabledWorkspace(/** @type {any} */ ctx) {
   const { ws } = ctx;
@@ -201,6 +228,8 @@ function accountIn(/** @type {Config} */ config, /** @type {string} */ accountId
   if (!account) throw new Refusal('unknown-account', 'This account is not in the list.');
   return account;
 }
+
+const withLimits = (/** @type {Config} */ { limits }, /** @type {string} */ id, /** @type {AccountLimits} */ given) => ({ limits: { ...limits, [id]: given } });
 
 const withAccount = (/** @type {Config} */ { accounts }, /** @type {string} */ id, /** @type {Partial<Account>} */ fields) => (
   { accounts: accounts.map((a) => (a.id === id ? { ...a, ...fields } : a)) });
@@ -299,6 +328,7 @@ module.exports = (/** @type {any} */ ctx) => {
       exclusiveUse: exclusiveUse && { ...exclusiveUse, until: exclusiveUse.until ?? null },
       accounts: accounts.map((a) => listedAccount(ws, config, a, now)),
       waiting: waitingRuns(),
+      connectionTypes: connectionTypes(config.accounts),
     };
   });
 
@@ -342,16 +372,37 @@ module.exports = (/** @type {any} */ ctx) => {
     return { ok: true, next: { run, ...waiting } };
   });
 
-  const addAccount = (/** @type {{ revision: number, name: string, provider: string, type: Account['type'], dir: string | null }} */ { revision, name, provider, type, dir }) => answering(async () => {
+  // Why the account cannot join the list. With no folder given, a second one has nowhere of its own where the CLI takes one
+  function addRefusal(/** @type {Account[]} */ accounts, /** @type {string} */ provider, /** @type {string | null | undefined} */ dir) {
+    const one = dir === undefined && accounts.some((a) => a.provider === provider) ? oneAccountReason(provider) : null;
+    if (one === 'one-account-on-macos') return new Refusal(one, 'On macOS this CLI has one account only, and it is already in the list.');
+    // a folder of its own is new: it is nobody else's
+    if (dir === undefined && !oneAccountReason(provider)) return null;
+    const reason = duplicateReason(accounts, { provider, dir: dir ?? null }, cliConfigDirs(ctx.host.cliHome));
+    if (reason === 'one-account-only') return new Refusal(reason, 'This CLI has one account only, and it is already in the list.');
+    return reason && new Refusal(reason, 'Another account of this provider already uses this folder.');
+  }
+
+  const addAccount = (/** @type {{ revision: number, name: string, provider: string, type: Account['type'], dir?: string | null, limits?: AccountLimits }} */ { revision, name, provider, type, dir, limits }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
     const config = configAt(ws, revision);
     // by its exact id: resolve() also takes a model's name
     if (!registry.clis().some((/** @type {{ id: string }} */ a) => a.id === provider)) throw new Refusal('unknown-provider', 'This provider is not one of the app\'s CLIs.');
-    const reason = duplicateReason(config.accounts, { provider, dir }, cliConfigDirs(ctx.host.cliHome));
-    if (reason === 'one-account-only') throw new Refusal(reason, 'This CLI has one account only, and it is already in the list.');
-    if (reason) throw new Refusal(reason, 'Another account of this provider already uses this folder.');
-    const account = newAccount({ name, provider, type, dir });
-    return save(ws, config, { accounts: [...config.accounts, account], order: [...inOrder(config).map((a) => a.id), account.id] });
+    const refusal = addRefusal(config.accounts, provider, dir);
+    if (refusal) throw refusal;
+    const given = limits && checkedLimits(type, limits);
+    const account = newAccount({ name, provider, type, dir: dir ?? null });
+    const { id } = account;
+    if (dir === undefined) {
+      if (!oneAccountReason(provider)) account.dir = path.join(ctx.host.cliHome || os.homedir(), '.craftorio', 'accounts', id);
+      await recordNewAccount(ws, { accountId: id }); // before the list has it: there is no moment in which it is available
+    }
+    const saved = await save(ws, config, {
+      accounts: [...config.accounts, account],
+      order: [...inOrder(config).map((a) => a.id), id],
+      ...(given ? withLimits(config, id, given) : {}),
+    });
+    return { ...saved, accountId: id };
   });
 
   const pauseAccount = (/** @type {OnAccount} */ request) => changeAccount(request, (account, config) => (
@@ -359,10 +410,11 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const renameAccount = (/** @type {OnAccount & { name: string }} */ { name, ...request }) => changeAccount(request, (account, config) => withAccount(config, account.id, { name }));
 
-  const confirmAccountType = (/** @type {OnAccount & { type: Account['type'] }} */ { type, ...request }) => changeAccount(request, (account, config) => {
+  const confirmAccountType = (/** @type {OnAccount & { type: Account['type'], limits?: AccountLimits }} */ { type, limits, ...request }) => changeAccount(request, (account, config) => {
     // it would skip the confirmation of the charges (#918)
     if (type === 'api' && exclusiveNow(config)?.accountId === account.id) throw locked();
-    return withAccount(config, account.id, { type });
+    if (limits) checkUnlocked(config);
+    return { ...withAccount(config, account.id, { type }), ...(limits ? withLimits(config, account.id, checkedLimits(type, limits)) : {}) };
   });
 
   const resumeAccount = (/** @type {OnAccount} */ { revision, accountId }) => answering(async () => {
@@ -392,7 +444,7 @@ module.exports = (/** @type {any} */ ctx) => {
 
   /**
    * The account a sign-in terminal opens on (areas/terminals.js), or a client error that says why not. The connection
-   * types refused are the ones docs/agents/engine/providers.md says must not be offered.
+   * types refused are the ones the list does not offer (domains/accounts/connections.js).
    * @param {string} accountId
    * @returns {{ provider: string, dir: string | null, onClose: () => void }} onClose: to call once the terminal closed
    */
@@ -400,10 +452,9 @@ module.exports = (/** @type {any} */ ctx) => {
     const ws = enabledWorkspace(ctx); // kept: the owner may open another one before the terminal closes
     const account = accountIn(readConfig(ws), accountId);
     const { provider, type, dir = null } = account;
-    if (type === 'api') throw clientError('The app cannot sign in to an API account: this connection type is not proved yet.');
-    const adapter = registry.byId(provider);
-    if (process.platform === 'darwin' && adapter?.macKeychainSignIn && !onDefaultFolder(account)) {
-      throw clientError(`On macOS the app can sign in to one ${adapter.label} account only, the one on the CLI's default folder: its sign-in is kept in the Keychain, not in the account's folder.`);
+    if (!isProved(type)) throw clientError('The app cannot sign in to an API account: this connection type is not proved yet.');
+    if (oneAccountReason(provider) === 'one-account-on-macos' && !onDefaultFolder(account)) {
+      throw clientError(`On macOS the app can sign in to one ${registry.byId(provider)?.label} account only, the one on the CLI's default folder: its sign-in is kept in the Keychain, not in the account's folder.`);
     }
     return { provider, dir, onClose: () => { signInClosed(ws, account); } };
   }
@@ -421,13 +472,7 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const setAccountLimits = (/** @type {OnAccount & { limits: AccountLimits }} */ { limits, ...request }) => changeAccount(request, (account, config) => {
     checkUnlocked(config);
-    const given = /** @type {AccountLimits} */ (Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined)));
-    const { threshold, ...dollars } = given;
-    if (account.type !== 'api' && Object.keys(dollars).length) throw new Refusal('not-an-api-account', 'Only an API account has limits in dollars.');
-    checkThreshold(threshold);
-    const problems = account.type === 'api' ? limitsProblems(given) : [];
-    if (problems.length) throw new Refusal('invalid-limit', `The limits are not valid: ${problems.join('; ')}.`);
-    return { limits: { ...config.limits, [account.id]: given } };
+    return withLimits(config, account.id, checkedLimits(account.type, limits));
   });
 
   const saveDistribution = (/** @type {{ revision: number } & Partial<Pick<SavedConfig, 'strategy' | 'threshold' | 'reserve' | 'policy' | 'order'>>} */ { revision, strategy, threshold, reserve, policy, order }) => answering(async () => {

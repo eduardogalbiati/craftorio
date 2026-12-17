@@ -8,6 +8,8 @@
 // #465: a deterministic step's log (`log`, its sessionId the log's path in the run folder) and the
 // base check's (`base-check`, its sessionId the project) follow a file; like a live session, read-only
 const LOG_KINDS = ['base-check', 'log'];
+// #920: an account's sign-in (its sessionId the account's id) belongs to no run and has no window of its own
+const SIGN_IN_KIND = 'account-sign-in';
 const readOnlyTerm = (kind) => kind === 'live' || LOG_KINDS.includes(kind);
 
 // "Live terminal" / "Open in CLI" (embedded in the dock) + "↗" (external window). The ↗ button is
@@ -150,7 +152,7 @@ function xtermTheme() {
 async function openTerminal({ kind, sessionId, runId, label, open }) {
   if (typeof Terminal === 'undefined') throw new Error('The terminal component failed to load.');
   runId = runId || state.run?.id;
-  const key = `${kind}:${runId || 'current'}:${sessionId}`;
+  const key = kind === SIGN_IN_KIND ? `${kind}:${sessionId}` : `${kind}:${runId || 'current'}:${sessionId}`;
   const existing = dock.tabs.find((t) => t.key === key);
   // a finished program started another way (a local preview that stopped) starts again in a fresh tab
   if (existing && open && existing.exited) closeTab(existing, { kill: false });
@@ -161,7 +163,7 @@ async function openTerminal({ kind, sessionId, runId, label, open }) {
   pane.dataset.testid = 'term-pane';
   $('#term-body').appendChild(pane);
   const { term, fit } = createXterm(kind);
-  const tab = { key, id: null, kind, runId, sessionId, title: `${label || sessionId} · ${LOG_KINDS.includes(kind) ? 'log' : kind}`, term, fit, pane, exited: false, lastPaste: 0, sent: 0 };
+  const tab = { key, id: null, kind, runId, sessionId, title: kind === SIGN_IN_KIND ? I18n.t('term_dock.account_sign_in', { name: label }) : `${label || sessionId} · ${LOG_KINDS.includes(kind) ? 'log' : kind}`, term, fit, pane, exited: false, lastPaste: 0, sent: 0 };
   dock.tabs.push(tab);
   showDock();
   term.open(pane);
@@ -172,7 +174,7 @@ async function openTerminal({ kind, sessionId, runId, label, open }) {
     const res = await (open ? open(term.cols, term.rows) : api.termOpen({ kind, runId, sessionId, cols: term.cols, rows: term.rows }));
     tab.id = res.id;
     if (res.windowsPty) term.options.windowsPty = res.windowsPty;
-    if (res.title && !(label && LOG_KINDS.includes(kind))) tab.title = res.title;
+    if (res.title && !(label && [SIGN_IN_KIND, ...LOG_KINDS].includes(kind))) tab.title = res.title;
     renderTermTabs();
     replayPending(tab);
     fitActive();
@@ -356,7 +358,7 @@ function renderTermTabs() {
     else activateTab(t);
   }));
   box.querySelectorAll('.term-tab').forEach((el) => (el.onauxclick = (e) => { if (e.button === 1) closeTab(dock.tabs[Number(el.dataset.i)]); }));
-  $('#btn-term-popout').disabled = !dock.active || dock.active.kind === 'supervisor';
+  $('#btn-term-popout').disabled = !dock.active || ['supervisor', SIGN_IN_KIND].includes(dock.active.kind);
 }
 
 async function popOutActive() {

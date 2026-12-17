@@ -61,7 +61,11 @@
 //                      #259: Shape's automation runs on a card (Running…), Ready's is off; a column's
 //                      automation settings: --click "[data-testid=discovery-column-automation][data-column=shape]")
 //                      settings (#919, with --tab agents): accounts-v2 (Agents and accounts, each state of an
-//                      account) | accounts-v2-waiting (work waiting for an account) | accounts-v2-empty | accounts-v2-error
+//                      account) | accounts-v2-waiting (work waiting for an account) | accounts-v2-empty | accounts-v2-error |
+//                      accounts-v2-add (#920: accounts-v2 with API offered too and a simulated sign-in terminal; the form:
+//                      --click "[data-testid=accounts-v2-add]" --fill "[data-testid=accounts-v2-form-type]=api"
+//                      --fill "[data-testid=accounts-v2-form-billing]=postpaid"; the open sign-in: --click
+//                      "[data-testid=accounts-v2-sign-in]")
 //   --run <mock|dir>   run-chat: a simulated software-development run (default) or a copy of a run folder
 //   --workflow <file>  the workflow of the simulated run (default software-development.yaml)
 //   --pipeline <file>  run: starts this saved pipeline instead (#135, e.g. release-then-refactors.yaml):
@@ -178,6 +182,7 @@ const evidence = require('@craftorio/engine/domains/evidence/evidence');
 const I18n = require('@craftorio/shared/i18n');
 const machineSlot = require('@craftorio/engine/engine/machine-slot');
 const {
+  demoAccountsAdd,
   demoAccountsWaiting,
   demoKeepAwake,
   demoMemoryHold,
@@ -695,7 +700,7 @@ function main() {
     }
   }
 
-  const answers = { ...demoMissingClis(appDir, args.missingClis), ...demoMemoryHold(appDir, args.roadmap), ...demoAccountsWaiting(args.mode) };
+  const answers = { ...demoMissingClis(appDir, args.missingClis), ...demoMemoryHold(appDir, args.roadmap), ...demoAccountsWaiting(args.mode), ...demoAccountsAdd(args.mode) };
   simulateChannels(ipcMain, demoKeepAwake(appDir, args.keepAwake), Object.keys(answers).length ? answers : null, args.oracle === 'answering', args.po);
   require(path.join(appDir, 'apps', 'desktop', 'host', 'main'));
 }

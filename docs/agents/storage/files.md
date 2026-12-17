@@ -63,7 +63,8 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `packages/engine/service/areas/accounts.js`) write `accounts`, `order`, `limits`, the distribution and the balance, each
   on its own. While `exclusiveUse` is in force (#918) the distribution, `limits`, the removal of its account and turning
   `accountsV2` off are refused; the balance is not. A removal clears an expired `exclusiveUse` of the account and keeps its
-  folder, its `state.json` entry and its ledger lines.
+  folder, its `state.json` entry and its ledger lines. An account added without a folder (#920) gets
+  `~/.craftorio/accounts/<id>`, where the provider's CLI keeps its sign-in (`dir: null` for a CLI with one account); its `signIn` starts as `sign-in-again`.
 - The import of the accounts the owner already has (#902, `packages/engine/domains/accounts/import.js`): runs once, in
   the background, when `settings:set` turns `accountsV2` on or a workspace opens with it on and no `importedAt` (ISO
   time) in `accounts/config.json`. It adds the `providers` accounts of `settings.json`, then each CLI signed in on its
