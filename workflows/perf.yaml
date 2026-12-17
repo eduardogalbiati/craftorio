@@ -391,11 +391,11 @@ agents:
       passes. You do not fix code and you do not merge.
 
 groups:
-  - name: Pin
+  - name: Tests
     steps: [pin_behaviour, green_check, pin_failed]
-  - name: Measure
+  - name: Develop
     steps: [baseline, optimize, rule_check, measure, perf_blocked]
-  - name: Gates
+  - name: Validate
     steps: [dependency_check, dependency_found, dependency_gate, suite, e2e, build, check_failed, check_environment, tests_failed, build_failed]
   - name: Review
     steps: [review, review_blocked]
