@@ -51,6 +51,34 @@ test('settings:machineProfile: the values, the line, and the memory guard\'s sug
   assert.equal(api['settings:get']().machineProfile.concurrentRuns, 4);
 });
 
+// The runs' logs `fn` opens, by any way of fs, as `<run>/events.jsonl`.
+function logsOpenedBy(t, fn) {
+  const opened = [];
+  const spies = [[fs, 'readFileSync'], [fs, 'openSync'], [fs, 'readFile'], [fs, 'open'], [fs, 'createReadStream'], [fs.promises, 'readFile'], [fs.promises, 'open']]
+    .map(([owner, name]) => {
+      const original = owner[name];
+      return t.mock.method(owner, name, function spied(file, ...rest) {
+        if (path.basename(String(file)) === 'events.jsonl') opened.push(`${path.basename(path.dirname(String(file)))}/events.jsonl`);
+        return original.call(this, file, ...rest);
+      });
+    });
+  try { fn(); } finally { for (const spy of spies) spy.mock.restore(); }
+  return opened;
+}
+
+// #1033: reading the log of every run of the last 7 days held the engine's thread for 260 s
+for (const enabled of [false, true]) {
+  test(`#1033 settings:machineProfile opens no run's log, with the memory guard ${enabled ? 'on' : 'off'}`, (t) => {
+    const { service, api } = makeService(t);
+    api['settings:set']({ concurrentRuns: { enabled: true, max: 4 }, memoryGuard: { enabled, limitPercent: 25, floorPercent: 10 } });
+    for (const id of ['run-a', 'run-b', 'run-c']) {
+      fs.mkdirSync(path.join(service.workspace().runs, id), { recursive: true });
+      fs.writeFileSync(path.join(service.workspace().runs, id, 'events.jsonl'), `${JSON.stringify({ type: 'log', ts: new Date().toISOString() })}\n`);
+    }
+    assert.deepEqual(logsOpenedBy(t, () => api['settings:machineProfile']()), []);
+  });
+}
+
 test('withWorkers: playwright and jest commands get the workers unless they set them; others are left as they are', () => {
   assert.equal(withWorkers('npx playwright test', 2), 'npx playwright test --workers=2');
   assert.equal(withWorkers('npx playwright test --workers=4', 2), 'npx playwright test --workers=4');
