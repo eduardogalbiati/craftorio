@@ -15,8 +15,8 @@
 //   of agent.account_switch) or a raw code.
 // - Names: the new module fronts/build/views/run/run-accounts.js (window.RunAccounts, listed in index.html) reads
 //   api.listAccounts() once when a run with an account id is shown and once more after each accounts:changed
-//   (api.onAccountsChanged); run events and the clock never read it; a run with no account id never does. A renamed
-//   account shows its current name; one no longer listed shows its recorded name marked as removed; a refused
+//   (api.onAccountsChanged); an older read answered late never undoes a newer one; run events and the clock never
+//   read it; a run with no account id never does. A renamed account shows its current name; one no longer listed shows its recorded name marked as removed; a refused
 //   (accounts-v2-off) or failed list shows the recorded names, unmarked, with no error.
 // Seams: the whole page (packages/ui-kit/test/agent-chat-page-harness.js: index.html in mini-dom, every page script, a
 // fake window.api). A past run is opened with openPastRun (its events from api.runEvents); a run in progress is listed
@@ -454,6 +454,29 @@ test('#926 a renamed account shows its current name in the Overview and the Acti
   assert.match(said, /\bCasa\b/, 'the current name in the switch row');
   assert.match(said, /\bWork\b/);
   assert.doesNotMatch(said, /\bHome\b/);
+});
+
+test('#926 a list read before a later rename, answered after it, never brings the older name back', { timeout: 60000 }, async () => {
+  const renamed = (name) => ACCOUNTS.map((a) => (a.id === 'acc-home' ? { ...a, name } : a));
+  const pending = []; // the reads after the first, each answered when the test says
+  let first = true;
+  const list = () => {
+    if (first) { first = false; return listed(ACCOUNTS); }
+    return new Promise((resolve) => pending.push(resolve));
+  };
+  const s = await openRun(V2_RUN, { list });
+  assert.match(flat(s.line(/claude/i)), /\bHome\b/);
+  await s.changed(); // read 2: will answer "Antiga" late
+  await s.changed(); // read 3: answers "Casa" first
+  assert.equal(pending.length, 2, 'one read per accounts:changed');
+  pending[1](listed(renamed('Casa')));
+  await settle(40);
+  assert.match(flat(s.line(/claude/i)), /\bCasa\b/, 'the latest read shows');
+  pending[0](listed(renamed('Antiga')));
+  await settle(40);
+  const line = flat(s.line(/claude/i));
+  assert.match(line, /\bCasa\b/, `the late answer is dropped: "${line}"`);
+  assert.doesNotMatch(line, /\bAntiga\b/);
 });
 
 test('#926 an account no longer listed shows its recorded name, marked as removed', { timeout: 60000 }, async () => {
