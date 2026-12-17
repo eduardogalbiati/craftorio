@@ -193,6 +193,9 @@ table.arch-hotspots .arch-cochange { max-width: 220px; }
 /* the project screen's tabs (project.js): a tab's count, the Summary's cards (project-summary.js), the Code tab's
    switch, the Quality tab's problem / proposal and folded git numbers, the Settings tab's Ways of working */
 .pv-tab-count { margin-left: 6px; }
+/* #608: the seven tabs fit a narrow window beside the area's menu, in Portuguese too: no horizontal scroll of the page */
+#project-tabs { flex-wrap: wrap; }
+@media (max-width: 1180px) { #project-tabs .tab { padding-inline: 8px; } }
 .pv-sum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 .pv-sum-wide { grid-column: span 2; display: grid; min-width: 0; }
 @media (max-width: 760px) { .pv-sum-wide { grid-column: auto; } }

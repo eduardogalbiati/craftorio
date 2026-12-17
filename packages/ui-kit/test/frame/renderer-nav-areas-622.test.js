@@ -277,6 +277,22 @@ test('changing the project on Projects › General keeps General: its item lit a
   assert.equal(open, 'general', 'the open section of the project\'s settings');
 });
 
+// #608: the menu's How it works opens the project's own How it works section (it opened Workflows before)
+test('Projects › How it works lights its item and opens the How it works section of the project\'s settings', async () => {
+  const app = await projectPage('summary');
+  // the first of the project's settings items, whatever section it names
+  const how = navButtons(app).find((el) => el.dataset.view === 'project' && el.dataset.tab === 'settings');
+  assert.ok(how, 'no How it works item in the Projects menu');
+  app.sandbox.__pick608 = how._navItem;
+  app.run('ViewRegistry.openNavItem(__pick608)');
+  await app.settle(20);
+  assert.deepEqual(litWithSection(app), ['project:settings:how']);
+  assert.deepEqual(currentRail(app), ['rail-projects']);
+  const box = String(app.el('#project-settings-box').innerHTML);
+  const open = /data-testid="project-settings-nav-(\w+)" aria-current="page"/.exec(box)?.[1] ?? null;
+  assert.equal(open, 'how', 'the open section of the project\'s settings');
+});
+
 test('a switch of the interface language repaints the bar\'s names and tooltips, the groups\' titles and the area menu\'s name', async (t) => {
   const pt = catalog('pt-BR');
   const key = (id) => areas().find((a) => a.id === id).label;

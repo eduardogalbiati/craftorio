@@ -37,6 +37,7 @@ const CHECKED = [
   'fronts/analyser/views/project/project-security-file.js',
   'fronts/analyser/views/project/project-security-view.js',
   'fronts/analyser/views/project/project-security.js',
+  'fronts/analyser/views/project/project-settings-how.js',
   'fronts/analyser/views/project/project-settings-types.js',
   'fronts/build/entries/backlog.js',
   'fronts/build/entries/roadmap.js',

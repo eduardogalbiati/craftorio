@@ -67,7 +67,8 @@
 //   arriving after destroy, or after another mount replaced it, is dropped). The keys it handles (Esc
 //   on an open "How it works", a list or a field, Enter/Space on an option, Enter in a field) do not
 //   reach the host. While `ask` runs the face draws the thinking Oracle and a balloon says it thinks;
-//   once it answered, the speaking one. A `code` piece in backticks inside any text is drawn as code.
+//   once it answered, the speaking one. A `code` piece in backticks inside any text is drawn as code:
+//   prose(text) → that HTML, escaped, for the screens that write such texts around the component.
 // Browser: window.Question; Node: module.exports (markup only needs no DOM).
 (function (root) {
   const isNode = typeof module === 'object' && module.exports;
@@ -677,6 +678,7 @@
   const api = {
     markup,
     mount,
+    prose,
   };
   if (isNode) module.exports = api;
   else root.Question = api;

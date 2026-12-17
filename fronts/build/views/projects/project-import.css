@@ -93,13 +93,14 @@
 .project-import .pi-dots { display: inline-flex; gap: 4px; }
 .project-import .pi-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--check-border); }
 .project-import .pi-dots i.on { background: var(--accent); }
-.project-import .pi-mini { display: block; max-width: 100%; }
-.project-import .pi-mini text { font: 10.5px var(--mono); fill: var(--muted); }
-.project-import .pi-mini text.on { fill: var(--text); }
-.project-import .pi-mini circle { fill: var(--muted); }
-.project-import .pi-mini circle.on { fill: var(--accent); }
-.project-import .pi-mini :is(path, rect) { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke: var(--check-border); }
-.project-import .pi-mini :is(path.way, rect.on) { stroke: var(--accent); }
+/* "How it works" drawn (project-import-diagrams.js), in the project's settings too (#608, .ps-how) */
+:is(.project-import, .ps-how) .pi-mini { display: block; max-width: 100%; }
+:is(.project-import, .ps-how) .pi-mini text { font: 10.5px var(--mono); fill: var(--muted); }
+:is(.project-import, .ps-how) .pi-mini text.on { fill: var(--text); }
+:is(.project-import, .ps-how) .pi-mini circle { fill: var(--muted); }
+:is(.project-import, .ps-how) .pi-mini circle.on { fill: var(--accent); }
+:is(.project-import, .ps-how) .pi-mini :is(path, rect) { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke: var(--check-border); }
+:is(.project-import, .ps-how) .pi-mini :is(path.way, rect.on) { stroke: var(--accent); }
 
 /* "All right?": one line per choice, the whole line its Change; the Oracle beside them (above them when narrow) */
 .project-import .pi-summary { container: question / inline-size; }

@@ -17,11 +17,18 @@ async function openProjectSettings(page, timeout = 30000) {
   return shown;
 }
 
+/** #608: the Settings tab opens on How it works; what the Workflows section holds is read there. → the project page locator */
+async function openProjectWorkflows(page, timeout = 30000) {
+  const shown = await openProjectSettings(page, timeout);
+  await shown.getByTestId('project-settings-nav-workflows').click();
+  return shown;
+}
+
 /** The visible project settings (data-testid="project-settings", fronts/analyser/views/project/project-settings.js). */
 const projectSettings = (page) => page.getByTestId('project-settings').filter({ visible: true }).first();
 
 /**
- * #267: the project settings are a page of sections (Workflows, Workflow parameters, Documents, General, Advanced),
+ * #267: the project settings are a page of sections (How it works, Workflows, Workflow parameters, Documents, General, Advanced),
  * one shown at a time, each opened from its item (data-testid="project-settings-nav-<id>", a list on the left
  * or pills on top). A step that reads or changes one setting (a checkbox, the check commands) finds the section
  * holding it: the open one, else each section in turn. → the target, visible
@@ -41,4 +48,4 @@ async function revealInProjectSettings(page, target, timeout = 30000) {
   return target;
 }
 
-module.exports = { openProjectSettings, projectPage, projectSettings, revealInProjectSettings };
+module.exports = { openProjectSettings, openProjectWorkflows, projectPage, projectSettings, revealInProjectSettings };

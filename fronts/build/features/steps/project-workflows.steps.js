@@ -20,7 +20,7 @@ const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 // a size off by a pixel or two still matches the baseline (features/support/baseline-size.js)
 const { fitToBaseline } = require('../../../../features/support/baseline-size');
-const { openProjectSettings } = require('../../../../features/support/project-page');
+const { openProjectSettings, openProjectWorkflows } = require('../../../../features/support/project-page');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -409,7 +409,7 @@ Then('no ways-of-working analysis has run', async ({ e2e }) => {
 });
 
 Then("the project page's default workflow is {string}", async ({ e2e }, name) => {
-  const page = await openProjectSettings(e2e.window, LOAD_TIMEOUT);
+  const page = await openProjectWorkflows(e2e.window, LOAD_TIMEOUT);
   const line = visible(page.getByTestId('project-default-workflow')).first();
   await expect(line).toBeVisible({ timeout: LOAD_TIMEOUT });
   await expect(line).toHaveText(new RegExp(`:\\s*${escapeRe(name)}\\s*$`));

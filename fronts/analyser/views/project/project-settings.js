@@ -1,9 +1,12 @@
 /* global api, $, esc, t, state, errMsg, showToast, runAppCommandHtml */
 // #741: the one place to edit a project, on its page's Settings tab (project.js, #project-settings-box).
-// #267: a page of five sections (data-testid="project-settings"), listed on the left (project-settings-menu, items
+// #267: a page of six sections (data-testid="project-settings"), listed on the left (project-settings-menu, items
 // project-settings-nav-<id> (e.g. project-settings-nav-advanced) with their summary project-settings-summary-<id>, the open one aria-current="page"; pills
 // on top at a narrow width, project-settings.css) beside the open section (project-settings-content,
 // project-settings-section-<id>), every section drawn, the others hidden:
+// - How it works (#608, the first and the one shown when none is asked for): the import's choices, a row each, changed
+//   with the import's cards (project-settings-how.js); it reads and writes this page's draft and fields, so a value
+//   changed there or in another section is the same one;
 // - Workflows (#291): the table per issue type first (project-settings-types.js: settings-type-table, its draft
 //   cur.types saved with the page's Save as the kinds' workflowKinds entries), the Feature / Fix rows below inside the feat / fix rows' mode
 //   cells, Release and CI under the table;
@@ -45,10 +48,11 @@
   // type table's draft) }
   let cur = null;
   let loaded = null; // { id, workflows, hints }: read once per project, kept across redraws
-  const SECTIONS = ['workflows', 'params', 'documents', 'general', 'advanced'];
+  const SECTIONS = ['how', 'workflows', 'params', 'documents', 'general', 'advanced'];
   const KINDS = () => window.DefaultWorkflow.SETTINGS_KINDS;
   // the sections' icons (the kit's, packages/ui-kit/icons.js)
   const SECTION_ICON = {
+    how: 'flow',
     workflows: 'branch',
     params: 'sliders',
     documents: 'document',
@@ -316,6 +320,35 @@
     if (!Object.keys(own).length) delete cur.draft[kind];
   }
 
+  // #608: what How it works reads and changes of this page (project-settings-how.js, its `host`)
+  function howHost(p) {
+    const value = (kind, key) => {
+      const r = resolved(p, kind);
+      return { value: r.values[key] ?? cur.draft[savedKind(kind, key)]?.[key], origin: r.origins[key] || 'workflow' };
+    };
+    const inForce = (kind, key) => (key === 'mode' ? modeOf(p, kind) : value(kind, key));
+    return {
+      p,
+      autoMerge: () => ({ enabled: autoMergeOf(p).enabled === true }),
+      autoMergeOrigin: () => (p.autoMerge ? 'project' : p.manifest?.auto_merge ? 'repository' : 'workflow'),
+      changed: () => refresh(),
+      // a value the project has without choosing it is no choice (nor an unsaved change)
+      choose(kind, key, v) {
+        const k = savedKind(kind, key);
+        if (!Object.hasOwn(cur.saved[k] || {}, key)) resetDraft(kind, key);
+        if (v === undefined) resetDraft(kind, key);
+        else if (!same(inForce(kind, key).value, v)) setDraft(kind, key, v);
+      },
+      hints: () => loaded?.hints,
+      mode: (kind) => modeOf(p, kind),
+      ready: () => !!loaded?.workflows,
+      release: () => rowOf(p, 'release').value,
+      releaseChosen: () => !!(cur.picks.release || savedPick(p, 'release')),
+      setRelease: (v) => { cur.picks = { ...cur.picks, release: v }; },
+      value,
+    };
+  }
+
   const hasDefault = (def) => def.default !== undefined && def.default !== '';
   // beside a parameter's name, only the exception (owner, 2026-12-03): the origin badge is drawn for every value
   // (param-origin-<key>) and shown only off the workflow's default (project-settings.css); on this project's own
@@ -441,15 +474,18 @@
   };
   // #316: a pick's label as its row shows it, else the value itself
   const pickLabel = (p, kind, v) => t(rowOf(p, kind).choices.find((c) => c.value === v)?.label || '') || v;
+  // #291: an old workflowKinds entry's mode (a Fix kept as Remote PR) wins over the workflow's default, never over this project's parameter
+  function modeOf(p, kind) {
+    const r = resolved(p, kind);
+    const own = r.origins.mode === 'project' ? null : p.workflowKinds?.[kind]?.inputs?.mode;
+    return { value: own || r.values.mode || window.DefaultWorkflow.kindEntry(p, p.manifest, kind).inputs.mode || 'local', origin: own ? 'project' : r.origins.mode || 'workflow' };
+  }
   function rowOf(p, kind) {
     const C = M().CHOICES;
     const entries = (choices) => Object.entries(choices).map(([value, label]) => ({ value, label }));
     if (kind === 'release') return { choices: entries(C.release), value: cur.picks.release || savedPick(p, 'release') || 'milestone' };
     if (kind === 'ci') return { choices: entries(C.ci), value: valueOf(p, 'feature', 'ci') || valueOf(p, 'fix', 'ci') || null };
-    // #291: an old workflowKinds entry's mode (a Fix kept as Remote PR) wins over the workflow's default, never over this project's parameter
-    const r = resolved(p, kind);
-    const own = r.origins.mode === 'project' ? null : p.workflowKinds?.[kind]?.inputs?.mode;
-    const mode = own || r.values.mode || window.DefaultWorkflow.kindEntry(p, p.manifest, kind).inputs.mode || 'local';
+    const mode = modeOf(p, kind).value;
     const order = kind === 'feature' ? valueOf(p, 'feature', 'test_order') : null;
     const tests = order ? (order === 'code_first' ? 'code' : 'e2e') : String(cur.picks[kind] || savedPick(p, kind) || 'e2e').replace(/^.*-/, '');
     const choices = M().variantChoicesOf(M().variantSetOf(kind, { e2e: hasE2e(p), none: noTests(p) }), p.fork?.url ? 'fork' : mode);
@@ -527,12 +563,14 @@
     if (prod && String(prod.value || '').trim() !== String(p.productionBranch || '')) {
       out.push({ kind: null, text: `${t('project.settings_production_branch')}: ${p.productionBranch || '—'} → ${String(prod.value || '').trim() || '—'}` });
     }
+    out.push(...cur.how.changes()); // #608
     if (cur.dirty) out.push({ kind: null, text: t('project.settings_change_fields') });
     return out;
   }
   const changedKinds = () => (cur && loaded ? changes(cur.p).map((c) => c.kind).filter(Boolean) : []);
 
   function summaryOf(p, id) {
+    if (id === 'how') return cur.how.summary();
     if (id === 'workflows') {
       const f = loaded?.workflows ? rowOf(p, 'feature') : null;
       const feature = f ? pickLabel(p, 'feature', f.value) : '…';
@@ -576,6 +614,7 @@
       <form id="ps-form" class="ps-layout" novalidate>
         <nav id="ps-menu" class="ps-menu" data-testid="project-settings-menu" aria-label="${esc(t('project.settings_sections'))}">${menu(p)}</nav>
         <div class="ps-content" data-testid="project-settings-content">
+          ${section('how', '<div id="ps-how" class="ps-how"></div>')}
           ${section('workflows', `<div id="ps-workflows">${workflowsBody(p)}</div>${workModel(p)}<div class="ps-block"><h4 class="ps-group-head">${esc(t('project.settings_workflow_files'))}</h4><div id="ps-project-workflows"></div></div>`)}
           ${section('params', `<div id="ps-params">${paramsSection(p)}</div>`)}
           ${section('documents', group('', documents(p)))}
@@ -621,6 +660,8 @@
   // text parameter being typed) keeps the parameters' boxes and redraws only around them
   function refresh({ typing = false } = {}) {
     const p = cur.p;
+    cur.how.refreshed();
+    cur.how.paint();
     const set = (sel, html) => { const el = $(sel); if (el) el.innerHTML = html; };
     set('#ps-menu', menu(p));
     set('#ps-workflows', workflowsBody(p));
@@ -635,6 +676,7 @@
 
   function openSection(id) {
     cur.section = id;
+    cur.how.close(); // #608: a question left open is left unanswered
     for (const s of SECTIONS) $(`#ps-sec-${s}`)?.classList.toggle('hidden', s !== id);
     refresh();
   }
@@ -644,6 +686,7 @@
     if (!el || !cur) return;
     const { psAct: act, kind, key, value } = el.dataset;
     if (act === 'section') openSection(el.dataset.section);
+    else if (act.startsWith('how-')) cur.how.click(act, el);
     else if (act === 'kind') { cur.kind = kind; refresh(); }
     else if (act === 'param') {
       const def = workflowOf(cur.p, kind)?.inputs?.[key] || {};
@@ -663,10 +706,11 @@
   }
 
   // a parameter typed in a text box (not an enum); every other field of the form is a fields change, but the
-  // project's workflows list (#ps-project-workflows: its selects save on their own, its search finds a workflow)
+  // project's workflows list (#ps-project-workflows: its selects save on their own, its search finds a workflow) and the
+  // open question of How it works (#608: asking the Oracle, filtering the branches)
   function onFieldChange(e) {
     const el = e.target;
-    if (!cur || el?.closest?.('#ps-project-workflows')) return;
+    if (!cur || el?.closest?.('#ps-project-workflows, #ps-how')) return;
     if (el?.dataset?.psInput) {
       const { kind, psInput: key } = el.dataset;
       const def = workflowOf(cur.p, kind)?.inputs?.[key] || {};
@@ -742,10 +786,11 @@
       productionBranch: val('#ps-production-branch') || null,
       ...autoMergePatch(p, val),
       docs: docsOf(val),
-      runDefaults: { ...(p.runDefaults || {}), base_branch: base || null, base_behind: val('#ps-base-behind') || null, check_command: checkCommandOf(val) },
+      runDefaults: { ...(p.runDefaults || {}), base_branch: base || null, base_behind: val('#ps-base-behind') || null, check_command: checkCommandOf(val), ...cur.how.runDefaults() },
       // #267: this project's workflow parameters of every kind (the engine keeps the workflow's project: true ones)
       workflowInputs: clone(cur.draft),
       ...picksPatch(p),
+      ...cur.how.patch(), // #608: the answers with no setting of their own, the sensitive paths
       // #291: the workflow of each issue type (and the Feature / Fix entries they carry)
       ...(loaded?.workflows ? window.ProjectSettingsTypes.patch(p, cur.types, loaded.workflows) : {}),
     };
@@ -764,6 +809,7 @@
       window.WorkflowInputs.forgetHints(p.id); // #50: the Start panel reads the saved defaults
       cur.dirty = false;
       loaded = null; // the detected values and the kinds' workflows are read again
+      window.ProjectSettingsHow.forget();
       showToast(t('project.settings_saved', { name: record.name || patch.name }));
       show({ ...p, ...record }, box, { force: true });
     } catch (err) {
@@ -824,7 +870,7 @@
 
   // the fields the page shows: the page redraws on run events, the form only when these change
   const signature = (p) => JSON.stringify([p.name, p.description, p.repo, p.folder, p.localPreview, p.runDefaults?.base_branch, p.runDefaults?.base_behind, p.runDefaults?.check_command, p.productionBranch || null,
-    p.ignoreInstallScripts !== false, !!p.preferRepositoryWorkflows, !!p.deleteBranchAfterMerge, autoMergeOf(p), p.docs || null, p.workflowInputs || null, p.workflowKinds || null, p.workflows || null, p.workModel || null]);
+    p.ignoreInstallScripts !== false, !!p.preferRepositoryWorkflows, !!p.deleteBranchAfterMerge, autoMergeOf(p), p.sensitivePaths || null, p.onboarding || null, p.runDefaults?.mode, p.runDefaults?.tests_where, p.docs || null, p.workflowInputs || null, p.workflowKinds || null, p.workflows || null, p.workModel || null]);
 
   const hasChanges = () => !!cur && (cur.dirty || (loaded ? changes(cur.p).length > 0 : false));
 
@@ -840,12 +886,14 @@
       return;
     }
     // another project keeps the open section (#622: the header's project changed on General stays on General)
-    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: cur?.section || 'workflows', kind: 'feature' };
+    const keep = cur?.id === p.id ? { section: cur.section, kind: cur.kind } : { section: cur?.section || 'how', kind: 'feature' };
     if (asked) keep.section = asked;
     // saved fields changed (a kind's workflow picked in the list, a save): the workflows and hints are read again
-    if (cur?.id === p.id && cur.sig !== sig && loaded?.id === p.id) loaded = null;
+    if (cur?.id === p.id && cur.sig !== sig && loaded?.id === p.id) { loaded = null; window.ProjectSettingsHow.forget(); }
+    cur?.how.destroy();
     cur = { id: p.id, p, dirty: false, detected: null, sig, ...keep, saved: clone(p.workflowInputs), draft: clone(p.workflowInputs), picks: {}, pushTouched: false, pushFor: docsValue(p),
       types: { types: {}, restored: false, filter: cur?.id === p.id ? cur.types?.filter || 'all' : 'all' } };
+    cur.how = window.ProjectSettingsHow.create(howHost(p));
     moveWorkflowsList(box, false);
     box.innerHTML = markup(p);
     moveWorkflowsList(box, true);
@@ -876,6 +924,7 @@
     detect(p);
     if (loaded?.id === p.id) showChecks(p, loaded.hints);
     load(p);
+    window.ProjectSettingsHow.load(p, () => { if (cur?.id === p.id) refresh(); }); // #608: on its own, the other sections do not wait
   }
 
   window.ProjectSettings = { show };

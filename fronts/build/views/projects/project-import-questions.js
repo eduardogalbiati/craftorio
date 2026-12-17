@@ -2,7 +2,9 @@
 // @ts-check
 // #607: the project import's question screens: the kit's question component (window.Question, packages/ui-kit/question.js)
 // filled in from the rules and the person's answers (project-import-answers.js). window.ProjectImportQuestions({ answers,
-// cur, goOn, internalFacts, redraw, repos, said }) gives the import, over its state:
+// cur, goOn, internalFacts, redraw, repos, said, heading?, mainButton?, place? }) gives the import, over its state (#608:
+// the project's settings › How it works too, with its own heading { id, level }, main button's words mainButton(read) →
+// { label, labelOther } and `place`, the selector of the element the question is mounted in):
 // - has(id): whether a screen is a question (a question of import-rules.js, or tests_where: where the tests run, asked
 //   after ai_merge, #720); ready(id): nothing it needs is still being read (the state's `questions`,
 //   #599, the project's own reads, and a project of today's answers being filled in);
@@ -38,9 +40,14 @@
 
   /**
    * internalFacts: the platform's own facts (project-import-screens.js), proved by what main publishes (its deployments)
-   * @param {{ answers: any, cur: () => any, goOn: (id: string) => void, internalFacts: Set<string>, redraw: () => void, repos: any, said: (key: string, facts?: Record<string, any>) => { text: string, where: string, place: string } | null }} deps
+   * @param {{ answers: any, cur: () => any, goOn: (id: string) => void, heading?: { id: string, level: number }, internalFacts: Set<string>, mainButton?: (read: boolean) => { label: string, labelOther: string }, place?: string, redraw: () => void, repos: any, said: (key: string, facts?: Record<string, any>) => { text: string, where: string, place: string } | null }} deps
    */
-  window.ProjectImportQuestions = function ({ answers, cur, goOn, internalFacts, redraw, repos, said }) {
+  window.ProjectImportQuestions = function ({ answers, cur, goOn, heading = { id: 'project-import-title', level: 1 }, internalFacts, mainButton, place = '#import-question', redraw, repos, said }) {
+    // the import's words: back to the end when the question was opened from it, else agreeing with what was read or advised
+    const words = mainButton || ((/** @type {boolean} */ read) => {
+      const agree = cur().returnTo ? t('project_import.summary_done') : t(read ? 'project_import.confirm' : 'project_import.use_recommended');
+      return { label: agree, labelOther: cur().returnTo ? agree : t('question.continue') };
+    });
     /** @type {{ id: string, question: any } | null} */
     let live = null;
 
@@ -67,7 +74,7 @@
       if (!items.some((/** @type {any} */ x) => x.value === value)) items.unshift({ value, meta: '' });
       return items;
     }
-    const focusPick = () => /** @type {HTMLElement | null} */ (document.querySelector('#import-question [aria-checked="true"] [data-testid="question-pick"]'))?.focus?.();
+    const focusPick = () => /** @type {HTMLElement | null} */ (document.querySelector(`${place} [aria-checked="true"] [data-testid="question-pick"]`))?.focus?.();
 
     function branchPick(/** @type {any} */ r, /** @type {string} */ option) {
       const value = r.names.test;
@@ -206,12 +213,11 @@
       const proof = id === TESTS_WHERE || ownBranch ? null : proofOf(id, r);
       // what the reading saw is marked as such; a recommendation from the person's correction never is (#720)
       const read = READ.includes(id) && proof?.from !== 'correction';
-      const agree = cur().returnTo ? t('project_import.summary_done') : t(read ? 'project_import.confirm' : 'project_import.use_recommended');
       return {
         ask: askOf(id, q),
         chosen: marked ?? (id === TESTS_WHERE ? answers.testsWhere(r) : answers.value(id, r)),
-        heading: { id: 'project-import-title', level: 1 },
-        mainButton: { label: agree, labelOther: cur().returnTo ? agree : t('question.continue') },
+        heading,
+        mainButton: words(read),
         note: cur().notes[id] || '',
         onChoose: (/** @type {string} */ option) => {
           if (id === TESTS_WHERE) cur().answers = { ...cur().answers, tests_where: option };

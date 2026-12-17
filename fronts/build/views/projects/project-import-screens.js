@@ -195,7 +195,7 @@
     }
 
     // a text's `code` pieces (a branch, a file, a command) as code
-    const prose = (/** @type {any} */ s) => esc(String(s ?? '')).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    const prose = (/** @type {any} */ s) => window.Question.prose(s);
 
     /**
      * #720: what the sentences need of the other facts: the production branch, a test branch, nothing published;
@@ -294,8 +294,7 @@
       const item = (/** @type {any} */ f, /** @type {string} */ kind) => {
         // a contradiction the files give no answer to says so, never an empty `kept`
         const key = kind === 'contradiction' && (f.kept == null || f.kept === '') ? 'contradiction_unanswered' : kind;
-        const text = esc(t(`project_import.${key}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }))
-          .replace(/`([^`\n]+)`/g, '<code>$1</code>');
+        const text = prose(t(`project_import.${key}`, { kept: code(f.kept), said: code(kind === 'contradiction' ? f.said : f.value), where: code(f.where) }));
         return `<li class="pi-order" data-testid="import-${kind}">${icon(kind === 'contradiction' ? 'alert' : 'info')}<span>${text}</span></li>`;
       };
       const items = [...docsFacts(o, 'contradiction').map((f) => item(f, 'contradiction')), ...docsFacts(o, 'suggestion').map((f) => item(f, 'suggestion'))];

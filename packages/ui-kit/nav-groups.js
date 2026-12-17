@@ -72,7 +72,7 @@
       id: 'projects', label: 'nav.area.projects', icon: 'folder',
       items: [
         { view: 'projects', label: 'nav.item.all_projects', icon: 'folder' },
-        { view: 'project', tab: 'settings', section: 'workflows', label: 'nav.item.how_it_works', icon: 'flow' },
+        { view: 'project', tab: 'settings', section: 'how', label: 'nav.item.how_it_works', icon: 'flow' },
         { view: 'project', tab: 'settings', section: 'general', label: 'settings.tabs.general', icon: 'settings' },
         { view: 'project', tab: 'settings', section: 'advanced', label: 'settings.tabs.advanced', icon: 'sliders' },
       ],

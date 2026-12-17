@@ -147,6 +147,7 @@ var api;
 /** @type {PageObject} */ var ProjectSecurity;
 /** @type {PageObject} */ var ProjectSecurityFile;
 /** @type {PageObject} */ var ProjectSecurityView;
+/** @type {PageObject} */ var ProjectSettingsHow;
 /** @type {PageObject} */ var ProjectSettingsTypes;
 /** @type {PageObject} */ var ProjectsView;
 /** @type {PageObject} */ var PullsActions;

@@ -1012,6 +1012,7 @@
       "namespaces": [
         "onboarding",
         "project_conflict_map",
+        "project_import",
         "project_security",
         "project_seeds",
         "project_summary"
@@ -1099,9 +1100,11 @@
         "listProjectRuns",
         "listProjects",
         "listSeeds",
+        "onboardingStatus",
         "openPath",
         "pickFolder",
         "projectInputHints",
+        "projectManifest",
         "removeProject",
         "startRun",
         "suggestLocalPreview",

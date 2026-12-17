@@ -69,7 +69,7 @@ Feature: Projects, a screen of the menu with a page per project
   # project's Overview cards are project-workflows-729.feature's.
 
   # #741: a card's Edit opens the project's settings, no longer the old New / Edit project dialog.
-  # #267: the settings are no longer one long collapsible form but five sections listed on the left, each with a
+  # #267: the settings are no longer one long collapsible form but sections listed on the left, each with a
   # summary of what it has chosen. The Workflows section has a row per kind with the new-project wizard's tiles;
   # a pick fills the workflow parameters shown under the row and is only an unsaved change (the save bar lists
   # it) until Save: Discard puts the earlier pick back. The other settings keep working in their sections
@@ -115,7 +115,14 @@ Feature: Projects, a screen of the menu with a page per project
   # 1400 wide window with the sidebar open: no tile over another, no word out of its tile or over "What proves it".
   # The narrow window (1100) is checked in the next scenario. Budget (build/projects): stepDefinitions raised
   # 80 -> 81 for #433: +1 phrase no existing one says (the tiles laid out: a geometry check), scenarios stay 8.
-  @issue-741 @issue-267 @issue-290 @issue-278 @issue-291 @issue-422 @issue-433
+  # #608: the sections are six, "How it works" first and open by default: a row per choice the import asked (named here
+  # by its question's id in packages/shared/import-rules-data.js), a click opens the import's own question card in the
+  # section. Publishing on each change moves the release style too, listed before Save; Discard puts both back. The push
+  # turned on there is the same draft Workflow parameters shows ("yes", read "Push the local base"), discarded at the
+  # end. The demo project has no readings: its GitHub address alone is what makes the push question exist.
+  # Budget (build/projects): within it, none raised: +2 phrases no existing one says (answering a choice there, what a
+  # choice shows with what it moves). Scenarios stay 6: this scenario was extended, none added.
+  @issue-741 @issue-267 @issue-290 @issue-278 @issue-291 @issue-422 @issue-433 @issue-608
   Scenario: Edit on a project card opens the project's settings in sections, a workflow per issue type picked there stays unsaved until Discard puts it back and is kept once saved until the defaults are restored, documents kept in another project's repository can be pushed automatically, and auto-merge, off by default, shows its merge method and minimum review score once on and keeps them saved
     Given the app is open
     And the workspace has a second project "team-docs" whose repository is public
@@ -123,8 +130,21 @@ Feature: Projects, a screen of the menu with a page per project
     And I open the settings of the project "demo-app" from the Projects screen
     Then the settings of the project "demo-app" are open
     And the project dialog is not shown
-    And the project settings list the sections "Workflows", "Workflow parameters", "Documents", "General" and "Advanced" on the left, each with a summary
+    And the project settings list the sections "How it works", "Workflows", "Workflow parameters", "Documents", "General" and "Advanced" on the left, each with a summary
     And the project settings have no unsaved changes
+    When I open the "How it works" section of the project settings
+    And I answer "when_release" with "On each change" in How it works of the project settings
+    Then How it works of the project settings shows "when_release" answered "On each change", also changing "release"
+    When I discard the project settings' changes
+    Then the project settings have no unsaved changes
+    And How it works of the project settings shows "when_release" answered "When I decide", also changing "nothing"
+    When I answer "push" with "It goes to GitHub by itself" in How it works of the project settings
+    And I open the "Workflow parameters" section of the project settings
+    And I open the "Feature" tab of the project's workflow parameters
+    Then the project's workflow parameter "push_after_merge" is "Push the local base", from "this project"
+    And the project settings' save bar lists the unsaved change "Push after the merge"
+    When I discard the project settings' changes
+    Then the project settings have no unsaved changes
     When I open the "Workflows" section of the project settings
     Then the project settings list a workflow for the issue types "feat, fix, perf, refactor, style, test, docs, build, ci, chore, revert"
     And the issue type "feat" shows the workflow "feature" badged "default", with its mode and what it proves

@@ -96,7 +96,7 @@ test('#354 showView(\'projects\') opens the Projects screen (not Settings) and r
 
 test('#354 #622 a project\'s settings are items of the Projects area, its other tabs of Understand', () => {
   const sections = navGroups().AREAS.find((a) => a.id === 'projects').items.filter((i) => i.view === 'project').map((i) => [i.tab, i.section]);
-  assert.deepEqual(sections, [['settings', 'workflows'], ['settings', 'general'], ['settings', 'advanced']]);
+  assert.deepEqual(sections, [['settings', 'how'], ['settings', 'general'], ['settings', 'advanced']]);
   assert.equal(navGroups().AREAS.find((a) => a.id === 'understand').items.every((i) => i.view === 'project' && i.tab !== 'settings'), true);
 });
 

@@ -22,6 +22,12 @@
 //   notes[<question>] says what it changed on the questions already seen (ImportRules.whatChanged);
 // - pickBranch(name, marked): the work branch, `marked` (the option of test_environment marked now) kept as the answer;
 // - fromProject(record, hints) → a project of today's settings as answers (ImportRules.fromSettings);
+//   inForce(record, kept) (#608, the project's settings › How it works): the state's answers set to the ones in force, the
+//   record's settings over the answers kept: a setting that holds less than its answer (mode, auto-merge) keeps the
+//   answer while both agree, else the setting wins; one that says the recommended answer is left out, as answer() does, so it
+//   still moves with the others; returns each setting's answer. cur().declaredMode: the way of working the project
+//   already has, which exists for it whatever the readings say;
+// - order(read?) → the questions with a screen, tests_where after ai_merge when it exists;
 //   fromClassic(picks) → the answers of an import left half done in the dialog before this one;
 // - platformName(): that platform's name, for the texts said outside the rules (the readings' sentences, #776);
 // - testsWhere(read?) → 'local' | 'ci' | null: null when it does not exist (no pull request, or no CI on them);
@@ -73,6 +79,9 @@
       return undefined;
     }
 
+    /** the `changes` option a run mode stands for, by whether people work alone @param {any} mode @param {any} people */
+    const changesOfMode = (mode, people) => (mode === 'remote' && people === 'one' ? 'solo-pr' : mode === 'local' && people === 'many' ? 'team-direct' : mode);
+
     const manifest = () => cur().manifest;
     const repoUrl = () => { const url = String(project()?.repo || cur().model.repository || ''); return M.isGitUrl(url) ? url : ''; };
     const platform = () => (repoUrl() ? window.Platforms?.projectPlatform?.({ platform: project()?.platform, repo: repoUrl() }) || null : null);
@@ -92,7 +101,7 @@
       if (fork === 'declined') out.changes = { option: 'local', reason: t(`${K}changes_why_work_locally`) };
       else if ((!existingFork || inputs.mode === 'fork') && !['created', 'reused'].includes(fork)) {
         const people = seen.find((/** @type {any} */ f) => f.key === 'people')?.value;
-        declare('changes', inputs.mode === 'remote' && people === 'one' ? 'solo-pr' : inputs.mode === 'local' && people === 'many' ? 'team-direct' : inputs.mode);
+        declare('changes', changesOfMode(inputs.mode, people));
       }
       declare('test_order', TEST_ORDER.toAnswer[String(inputs.test_order)]);
       if (typeof m?.auto_merge?.enabled === 'boolean') declare('ai_merge', R.fromSettings({ auto_merge: m.auto_merge }).ai_merge);
@@ -190,7 +199,7 @@
     /** @param {string[]} [skip] the person's answers left out of the facts (production_branch, work_branch) */
     function read(skip = []) {
       const set = decided();
-      const { changed, f } = facts(set.changes?.option || '', skip);
+      const { changed, f } = facts(cur().declaredMode || set.changes?.option || '', skip);
       const given = { ...Object.fromEntries(Object.entries(set).map(([id, d]) => [id, d.option])), ...cur().answers };
       for (const id of skip) delete given[id];
       // #720: the facts the person's corrections changed: a recommendation they decide says it follows the correction
@@ -225,6 +234,10 @@
     const own = (/** @type {string} */ id, r = read()) => known(cur().answers[id]) && value(id, r) === cur().answers[id] && recommendedOf(id, r) !== cur().answers[id];
     /** @returns {string[]} */
     const asked = (r = read()) => R.questions.map((/** @type {any} */ q) => q.id).filter((/** @type {string} */ id) => r.recs[id].asked);
+
+    // #720: every question's screen in order, tests_where right after ai_merge when the tests can run on CI
+    /** @returns {string[]} */
+    const order = (r = read()) => asked(r).flatMap((q) => (q === 'ai_merge' && testsWhere(r) !== null ? [q, 'tests_where'] : [q]));
 
     const text = (/** @type {string} */ key, /** @type {Read} */ r, /** @type {Record<string, any>} */ extra = {}) => {
       const names = { ...r.names, lands: r.recs.work_branch.option, ...extra };
@@ -296,6 +309,37 @@
       return { ...answers, ...(order ? { test_order: order } : {}), ...(run.tests_where === 'ci' ? { tests_where: 'ci' } : {}) };
     }
 
+    /**
+     * @param {any} record the settings in force, as a project's record @param {Record<string, any>} kept the answers kept
+     * @returns {Record<string, any>} each setting's answer
+     */
+    function inForce(record, kept) {
+      const from = fromProject(record, null);
+      /** @type {string[]} */
+      const ids = ['source', ...R.questions.filter((/** @type {any} */ q) => q.setting || q.id === 'test_order').map((/** @type {any} */ q) => q.id)];
+      /** @type {Record<string, any>} */
+      const set = { ...Object.fromEntries(ids.map((id) => [id, from[id]])), source: project()?.repo && !record.repo ? 'folder' : 'repository' };
+      const on = (/** @type {string} */ option) => option !== 'see_first';
+      /** @type {Record<string, (r: Read) => any>} what the setting does not say of its answer */
+      const finer = {
+        ai_merge: () => (known(kept.ai_merge) && on(kept.ai_merge) === on(set.ai_merge) ? kept.ai_merge : set.ai_merge),
+        changes: (r) => [kept.changes, r.recs.changes.option].find((option) => known(option) && R.modeOfChanges(option) === set.changes) || changesOfMode(set.changes, r.facts.people),
+        test_order: () => (kept.test_order === 'without' && set.test_order === 'after' && record.workflowInputs?.feature?.no_tests === 'continue' ? 'without' : set.test_order),
+      };
+      const c = cur();
+      c.answers = Object.fromEntries(Object.entries(kept).filter(([id]) => !ids.includes(id) && id !== 'tests_where'));
+      if (from.tests_where) c.answers.tests_where = from.tests_where;
+      // in order: each recommendation reads the answers before it
+      for (const id of ids) {
+        if (!known(set[id])) { delete set[id]; continue; }
+        const r = read();
+        set[id] = finer[id]?.(r) ?? set[id];
+        // #573: the push is never moved by a recommendation
+        if (id === 'push' || set[id] === kept[id] || set[id] !== recommendedOf(id, r)) c.answers = { ...c.answers, [id]: set[id] };
+      }
+      return set;
+    }
+
     /** @param {any} picks the saved picks of the dialog before this import */
     function fromClassic(picks) {
       const w = picks?.workflows || {};
@@ -309,6 +353,6 @@
     const sensitivePaths = () => [...new Set((cur().onboarding?.readings?.sensitive?.facts || [])
       .filter((/** @type {any} */ f) => f.key === 'sensitive' && f.value === 'found').map((/** @type {any} */ f) => f.path || f.where))];
 
-    return { answer, asked, branches: BRANCHES, fromClassic, fromProject, own, pickBranch, platformName: () => platformName(), read, sensitivePaths, suggested, testOrder: TEST_ORDER, testsWhere, text, value, warning };
+    return { answer, asked, branches: BRANCHES, fromClassic, fromProject, inForce, order, own, pickBranch, platformName: () => platformName(), read, sensitivePaths, suggested, testOrder: TEST_ORDER, testsWhere, text, value, warning };
   };
 })();

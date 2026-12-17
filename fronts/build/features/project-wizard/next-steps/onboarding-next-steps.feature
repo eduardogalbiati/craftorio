@@ -23,6 +23,7 @@ Feature: After the import: the project page's Next steps card
     When I open "Projects" in the sidebar
     And I open the project "code-22" from the Projects screen
     And I open the "Settings" project tab
+    And I open the "Workflows" section of the project settings
     Then the project's Workflows block shows exactly the card "feature"
     And the workflow card "feature" does not say "Tests first"
     When I open "Projects" in the sidebar
