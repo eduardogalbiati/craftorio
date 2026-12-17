@@ -404,8 +404,8 @@
         "fronts/build/views/sessions/**"
       ],
       "budget": {
-        "scenarios": 21,
-        "stepDefinitions": 106
+        "scenarios": 24,
+        "stepDefinitions": 114
       }
     },
     {
