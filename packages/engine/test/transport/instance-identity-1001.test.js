@@ -112,11 +112,24 @@ test('#1001 the guard and the engine it starts have the same identity', LIMIT, a
   }
 });
 
-test('#1001 the instance folder is readable by its owner only', { ...LIMIT, skip: process.platform === 'win32' && 'no POSIX modes on Windows' }, async (t) => {
-  const { folder } = await start(t, scratch(t));
-  const stat = fs.statSync(folder);
-  assert.equal(stat.isDirectory(), true);
-  assert.equal((stat.mode & 0o777).toString(8), '700');
+test('#1001 an engine started from inside the engine, on a data folder of its own, has its own identity', LIMIT, async (t) => {
+  const dir = scratch(t);
+  const [, engine, inner] = await startAll(t, dir, { data: 'a' }, ['--guard', '--agent', path.join(dir, 'b')]);
+  assert.match(engine.id, /\S/);
+  assert.equal(inner?.role, 'guard');
+  assert.match(inner.id, /\S/);
+  assert.notEqual(inner.id, engine.id);
+});
+
+test('#1001 the instance folder is readable by its owner only, also one that was open to others', { ...LIMIT, skip: process.platform === 'win32' && 'no POSIX modes on Windows' }, async (t) => {
+  const dir = scratch(t);
+  const { folder } = await start(t, dir);
+  const mode = () => (fs.statSync(folder).mode & 0o777).toString(8);
+  assert.equal(fs.statSync(folder).isDirectory(), true);
+  assert.equal(mode(), '700');
+  fs.chmodSync(folder, 0o755);
+  await start(t, dir);
+  assert.equal(mode(), '700');
 });
 
 test('#1001 CRAFTORIO_INSTANCE_ID sets the identity, also after the engine was killed', LIMIT, async (t) => {
@@ -140,13 +153,26 @@ test('#1001 an identity another live installation has is refused, with the cause
   assert.equal(other.cause.includes(dir), false, other.cause);
 });
 
-test('#1001 the served engine says on stderr that its identity was refused', LIMIT, async (t) => {
+test('#1001 two installations that take one identity at the same moment never both have it', LIMIT, async (t) => {
+  const dir = scratch(t);
+  const at = String(Date.now() + 1500);
+  // both stay alive, so the one that has it still holds it when the other asks
+  const both = ['a', 'b'].map((data) => spawnIn(t, dir, START, ['--hold', '--at', at], { data, id: 'team-server' }));
+  await Promise.all(both.map((said) => until(said, (s) => s.out.includes('\n'))));
+  const all = both.map((said) => answers(said)[0]);
+  assert.equal(all.filter(Boolean).length, 2, both.map((s) => s.err).join('\n'));
+  assert.ok(all.filter((a) => a.id !== null).length <= 1, JSON.stringify(all));
+  for (const refused of all.filter((a) => a.id === null)) assertRefused(refused);
+});
+
+test('#1001 the served engine says on stderr that its identity was refused, and goes on without one', LIMIT, async (t) => {
   const dir = scratch(t);
   await hold(t, dir, { data: 'a', id: 'team-server' });
   const server = spawnIn(t, dir, BIN, ['--port', '0', '--workspace', path.join(dir, 'workspace')], { data: 'b', id: 'team-server' });
-  // said before it listens, whether or not it goes on without an identity
-  await until(server, (s) => s.err.includes('CRAFTORIO_INSTANCE_ID') || s.out.includes('Open: '));
+  await until(server, (s) => s.out.includes('Open: '));
+  assert.match(server.out, /Open: /, server.err);
   assert.match(server.err, /CRAFTORIO_INSTANCE_ID/);
+  assert.doesNotMatch(server.out, /CRAFTORIO_INSTANCE_ID/);
 });
 
 test('#1001 an override that is not a plain name is refused and writes nothing outside', LIMIT, async (t) => {
