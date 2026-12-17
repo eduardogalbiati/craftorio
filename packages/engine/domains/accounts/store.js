@@ -219,6 +219,7 @@ async function writeState(ws, patch, { revision }) {
 
 module.exports = {
   ACCOUNT_TYPE,
+  oneOf,
   POLICY,
   readConfig,
   readState,

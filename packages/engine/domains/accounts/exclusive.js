@@ -22,6 +22,7 @@ const TimeZone = require('@craftorio/shared/time-zone');
 const { readSettings } = require('../workspace-files/settings');
 const { readAccount } = require('./readings');
 const {
+  oneOf,
   readConfig,
   writeConfig,
 } = require('./store');
@@ -36,6 +37,8 @@ const {
  */
 
 const FIVE_HOURS_MS = 5 * 60 * 60e3;
+// what a channel takes as a duration (#918)
+const DURATION = oneOf('duration', ['window-renewal', 'five-hours', 'midnight', 'until-turned-off']);
 
 const iso = (/** @type {number} */ at) => new Date(at).toISOString();
 
@@ -95,6 +98,7 @@ function exclusiveUseAt({ accounts, exclusiveUse }, now) {
 }
 
 module.exports = {
+  DURATION,
   durationOptions,
   endExclusiveUse,
   exclusiveUseAt,

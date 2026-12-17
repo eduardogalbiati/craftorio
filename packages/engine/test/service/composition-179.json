@@ -9,6 +9,8 @@
   "api": [
    "accounts:add",
    "accounts:confirmType",
+   "accounts:endExclusiveUse",
+   "accounts:exclusiveOptions",
    "accounts:list",
    "accounts:nextRun",
    "accounts:pause",
@@ -17,6 +19,7 @@
    "accounts:resume",
    "accounts:saveDistribution",
    "accounts:setLimits",
+   "accounts:startExclusiveUse",
    "accounts:updateBalance",
    "agents:create",
    "agents:list",

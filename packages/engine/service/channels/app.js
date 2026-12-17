@@ -5,8 +5,10 @@ const os = require('os');
 const path = require('path');
 const { resolveCommand } = require('../../engine/providers');
 const simulation = require('../../engine/simulation');
+const { exclusiveAccount } = require('../../domains/accounts/run-choice');
 const machineProfile = require('../../domains/machine/machine-profile');
 const workspace = require('../../domains/workspace/workspace');
+const { clientError } = require('../common');
 const {
   args,
   BOOL,
@@ -43,6 +45,11 @@ function memoryGuardEvents(runsDir, from) {
     }
   }
   return out;
+}
+
+// #918: whether an account is in exclusive use now. A damaged config.json cannot tell: the owner can still turn the flag off
+function inExclusiveUse(ws) {
+  try { return exclusiveAccount(ws) !== null; } catch { return false; }
 }
 
 module.exports = (ctx) => [
@@ -156,7 +163,8 @@ module.exports = (ctx) => [
     schema: { params: args({ pid: NUMBER }, ['pid']), result: OBJECT },
     fn: (opts) => ctx.stopStray(opts?.pid),
   },
-  // patch: the settings to change (packages/engine/domains/workspace/workspace.js writeSettings checks each one) → the settings
+  // patch: the settings to change (packages/engine/domains/workspace/workspace.js writeSettings checks each one) → the settings.
+  // Refused as a whole when it turns Accounts v2 off during exclusive use (#918)
   {
     channel: 'settings:set',
     method: 'setSettings',
@@ -164,6 +172,8 @@ module.exports = (ctx) => [
     schema: { params: OPTIONS, result: OBJECT },
     fn: (patch) => {
       const hadAccountsV2 = workspace.readSettings(ctx.ws).accountsV2 === true;
+      const turnsOff = hadAccountsV2 && patch && 'accountsV2' in patch && patch.accountsV2 !== true;
+      if (turnsOff && inExclusiveUse(ctx.ws)) throw clientError('Accounts v2 cannot be turned off during exclusive use: end it or wait for it to expire first.');
       const next = workspace.writeSettings(ctx.ws, patch);
       // a higher limit of concurrent runs frees slots for the roadmaps (#446: the plain queue is retired)
       if (patch && ('concurrentRuns' in patch || 'machineProfile' in patch)) Promise.resolve().then(() => ctx.dispatchRoadmaps?.()).catch((e) => console.error('roadmap dispatch:', e));

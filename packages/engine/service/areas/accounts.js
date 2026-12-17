@@ -14,12 +14,27 @@
 //   one-account-only    add: the CLI (Grok) takes one account and has it
 //   duplicate-folder    add: another account of the provider is on that folder, the CLI's default one included
 //   cannot-resume       resume: signed out now, or anything else that keeps the account from being used (`reasons`)
+//   exclusive-use       locked while exclusive use is in force (#918, below)
 //   live-run            remove: a real run, in any live process of the app, has an open session on the account
 //   not-an-api-account  a dollar limit or a balance for an account that is not API
 //   invalid-limit       a threshold outside 50 to 95 in steps of 5, an API account left with no limit, or a bad amount
 //   strategy-off        the strategy's own flag is off
 //   invalid-order       the order misses, repeats or invents an account
 //   order-not-priority  another order while the strategy that results from the same save is not Priority
+//   policy-forbids-api      start exclusive use: an API account under Subscriptions only, also with the charges confirmed
+//   cannot-start-exclusive  the same: the account is paused, of a type to confirm or signed out now (`reasons`)
+//   charges-not-confirmed   the same: an API account without confirmCharges: true
+//   duration-not-available  the same: when the account's 5-hour window renews is not known
+// - Exclusive use (#918; the rules: domains/accounts/exclusive.js). Its start checks the sign-in as Resume does, and replaces
+//   the one in force. An account at its quota, a cap or its minimum balance can start: its work waits. The options run
+//   the same checks and write nothing, so they do not keep the sign-in they found.
+//   - Locked meanwhile, for every window: the distribution, the limits of every account, the removal of its account and
+//     confirming that one as API (it would skip the confirmation of the charges). The balance, Pause, Resume, Rename,
+//     Add and the removal of another account are not. The flag accountsV2 stays on too (settings:set, channels/app.js).
+//   - No timer unlocks: each change compares the end with its own time (exclusiveUseAt), as an expired one stays in the file.
+//   - `waiting` names the agents of other providers: of the runs in progress in this process (agentsToWait of
+//     engine/run/accounts.js; another process records no pending choice), the first one of the next new queued run, and
+//     the assistants, which always call Claude.
 // - Add never creates or reads the profile folder. Remove never deletes it, and keeps the account's readings and ledger
 //   lines: an id is never used again.
 // - Removal compares the account's id with the one a session of a flag-on run records. A session with no id has the name
@@ -42,6 +57,12 @@ const {
   describeAccount,
   inOrder,
 } = require('../../domains/accounts/choice');
+const {
+  durationOptions,
+  endExclusiveUse: saveExclusiveEnd,
+  exclusiveUseAt,
+  startExclusiveUse: saveExclusiveStart,
+} = require('../../domains/accounts/exclusive');
 const {
   duplicateReason,
   newAccount,
@@ -87,10 +108,13 @@ const { clientError } = require('../common');
  * @typedef {import('../../domains/accounts/store').SavedConfig} SavedConfig
  * @typedef {'accounts-v2-off' | 'stale-revision' | 'unknown-account' | 'unknown-provider' | 'one-account-only'
  *   | 'duplicate-folder' | 'cannot-resume' | 'live-run' | 'not-an-api-account' | 'invalid-limit' | 'strategy-off'
- *   | 'invalid-order' | 'order-not-priority'} RefusalReason
+ *   | 'invalid-order' | 'order-not-priority' | 'exclusive-use' | 'policy-forbids-api' | 'cannot-start-exclusive'
+ *   | 'charges-not-confirmed' | 'duration-not-available'} RefusalReason
  * @typedef {{ ok: true, revision: number }} Saved
  * @typedef {{ ok: false, reason: RefusalReason, message: string, reasons?: string[] }} Refused
  * @typedef {{ revision: number, accountId: string }} OnAccount
+ * @typedef {import('../../domains/accounts/exclusive').DurationId} DurationId
+ * @typedef {{ agent: string, provider: string, run: { id?: string, title: string } | null }} Waiting run: null for an assistant
  * @typedef {{ provider: string, account?: string, account_id?: string, closed_at: string | null, id: string }} Session a run's, as recorded
  */
 
@@ -107,6 +131,12 @@ const stale = () => new Refusal('stale-revision', 'The accounts changed since th
 
 // what does not keep a paused account from being resumed
 const RESUMES_WITH = new Set(['paused', 'type-to-confirm']);
+
+// what keeps an account from starting exclusive use, besides a sign-in that is out now (#918)
+const BARS_EXCLUSIVE = new Set(['paused', 'type-to-confirm']);
+
+// the assistants that work outside a run (#918), all on Claude
+const ASSISTANTS = ['Oracle', 'Product Owner', 'Refactor ranking', 'Supervisor chat'];
 
 // why the account of the next run cannot be told (the header)
 const UNAVAILABLE = {
@@ -139,6 +169,23 @@ function configAt(/** @type {Workspace} */ ws, /** @type {number} */ revision) {
   const config = readConfig(ws);
   if (config.revision !== revision) throw stale();
   return config;
+}
+
+const exclusiveNow = (/** @type {Config} */ config) => exclusiveUseAt(config, Date.now());
+
+const locked = () => new Refusal('exclusive-use', 'This cannot change during exclusive use. End exclusive use or wait for it to expire, then repeat the change.');
+
+// The distribution and the limits are read-only during exclusive use (#918)
+function checkUnlocked(/** @type {Config} */ config) {
+  if (exclusiveNow(config)) throw locked();
+}
+
+/** @returns {Refusal | null} why the account cannot start exclusive use, whatever the owner confirms (#918) */
+function exclusiveBlock(/** @type {Workspace} */ ws, /** @type {Config} */ { policy }, /** @type {Account} */ { id, type }, /** @type {{ signedIn: boolean }} */ { signedIn }) {
+  if (type === 'api' && policy === 'subscriptions-only') return new Refusal('policy-forbids-api', 'The Subscriptions only policy does not allow an API account in exclusive use.');
+  const reasons = describeAccount(ws, { accountId: id }).reasons.filter((r) => BARS_EXCLUSIVE.has(r));
+  if (!signedIn) reasons.push('sign-in-again');
+  return reasons.length ? new Refusal('cannot-start-exclusive', `This account cannot start exclusive use: ${reasons.join(', ')}.`, { reasons }) : null;
 }
 
 /** @returns {Account} */
@@ -187,16 +234,20 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const changed = () => ctx.events.emit('accounts:changed', {});
 
+  // One write of config.json, told to every window
   /** @returns {Promise<Saved>} */
-  async function save(/** @type {Workspace} */ ws, /** @type {Config} */ { revision }, /** @type {Partial<Omit<SavedConfig, 'revision'>>} */ patch) {
+  async function commit(/** @type {() => Promise<Config>} */ write) {
     let saved;
-    try { saved = await writeConfig(ws, patch, { revision }); } catch (e) {
+    try { saved = await write(); } catch (e) {
       if (e.code === 'STALE_REVISION') throw stale();
       throw e;
     }
     changed();
     return { ok: true, revision: saved.revision };
   }
+
+  const save = (/** @type {Workspace} */ ws, /** @type {Config} */ { revision }, /** @type {Partial<Omit<SavedConfig, 'revision'>>} */ patch) => (
+    commit(() => writeConfig(ws, patch, { revision })));
 
   /**
    * A change of one account: `change` gives what to save, null when it is already so.
@@ -218,10 +269,12 @@ module.exports = (/** @type {any} */ ctx) => {
     const now = Date.now();
     const accounts = inOrder(config);
     const { strategy, strategyInForce, threshold, reserve, policy } = config;
+    const exclusiveUse = exclusiveUseAt(config, now);
     return {
       ok: true,
       revision: config.revision,
       distribution: { strategy, strategyInForce, threshold, reserve, policy, order: accounts.map((a) => a.id) },
+      exclusiveUse: exclusiveUse && { ...exclusiveUse, until: exclusiveUse.until ?? null },
       accounts: accounts.map((a) => listedAccount(ws, config, a, now)),
     };
   });
@@ -231,13 +284,12 @@ module.exports = (/** @type {any} */ ctx) => {
     try { return !!loadWorkflow(ctx.projectWorkflowFile(run.projectId, file)); } catch { return false; }
   }
 
-  /** @returns {Promise<{ choices: import('../../engine/run/first-agent').Choice[] } | { unavailable: keyof typeof UNAVAILABLE }>} */
+  /** @returns {Promise<{ agent: string, choices: import('../../engine/run/first-agent').Choice[] } | { unavailable: keyof typeof UNAVAILABLE }>} */
   async function choicesOf(/** @type {any} */ queued) {
     if (queued.parent && !queued.parent.accountsV2) return { unavailable: 'parent-accounts-v2-off' };
     if (queued.resumed) return { unavailable: 'resumed-run' };
     try {
-      const choices = WorkflowRun.firstAgent(await queued.start());
-      return choices ? { choices } : { unavailable: 'no-agent' };
+      return WorkflowRun.namedFirstAgent(await queued.start()) ?? { unavailable: 'no-agent' };
     } catch { return { unavailable: workflowLoads(queued) ? 'cannot-start' : 'workflow-not-loaded' }; }
   }
 
@@ -284,7 +336,11 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const renameAccount = (/** @type {OnAccount & { name: string }} */ { name, ...request }) => changeAccount(request, (account, config) => withAccount(config, account.id, { name }));
 
-  const confirmAccountType = (/** @type {OnAccount & { type: Account['type'] }} */ { type, ...request }) => changeAccount(request, (account, config) => withAccount(config, account.id, { type }));
+  const confirmAccountType = (/** @type {OnAccount & { type: Account['type'] }} */ { type, ...request }) => changeAccount(request, (account, config) => {
+    // it would skip the confirmation of the charges (#918)
+    if (type === 'api' && exclusiveNow(config)?.accountId === account.id) throw locked();
+    return withAccount(config, account.id, { type });
+  });
 
   const resumeAccount = (/** @type {OnAccount} */ { revision, accountId }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
@@ -341,6 +397,7 @@ module.exports = (/** @type {any} */ ctx) => {
   });
 
   const setAccountLimits = (/** @type {OnAccount & { limits: AccountLimits }} */ { limits, ...request }) => changeAccount(request, (account, config) => {
+    checkUnlocked(config);
     const given = /** @type {AccountLimits} */ (Object.fromEntries(Object.entries(limits).filter(([, value]) => value !== undefined)));
     const { threshold, ...dollars } = given;
     if (account.type !== 'api' && Object.keys(dollars).length) throw new Refusal('not-an-api-account', 'Only an API account has limits in dollars.');
@@ -353,6 +410,7 @@ module.exports = (/** @type {any} */ ctx) => {
   const saveDistribution = (/** @type {{ revision: number } & Partial<Pick<SavedConfig, 'strategy' | 'threshold' | 'reserve' | 'policy' | 'order'>>} */ { revision, strategy, threshold, reserve, policy, order }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
     const config = configAt(ws, revision);
+    checkUnlocked(config);
     const flag = strategy && STRATEGY_FLAGS[strategy];
     if (flag && readSettings(ws)[flag] !== true) throw new Refusal('strategy-off', 'This strategy is off in this workspace.');
     checkThreshold(threshold);
@@ -386,6 +444,7 @@ module.exports = (/** @type {any} */ ctx) => {
     const ws = enabledWorkspace(ctx);
     const config = configAt(ws, revision);
     const account = accountIn(config, accountId);
+    if (exclusiveNow(config)?.accountId === accountId) throw locked();
     const real = (/** @type {any[]} */ runs) => runs.filter((r) => !r.mock);
     const elsewhere = real(await ctx.runsElsewhere(ws)).flatMap((r) => r.sessions);
     // read after the wait, right before the write: a run of this process may have started meanwhile
@@ -400,10 +459,67 @@ module.exports = (/** @type {any} */ ctx) => {
     });
   });
 
+  // ---- Exclusive use (#918) ----
+
+  // The agents that will wait while all work goes to an account of `provider` (the header)
+  /** @returns {Promise<Waiting[]>} */
+  async function waitingFor(/** @type {string} */ provider) {
+    // a slot of a run still starting has no workflow yet
+    const inProgress = [...ctx.active.values()].filter((r) => r.status === 'running' && r.wf).flatMap((r) => (
+      r.agentsToWait(provider).map((/** @type {{ agent: string, provider: string }} */ a) => ({ ...a, run: { id: r.runId, title: ctx.liveTitle(r).title || r.wf.metadata.name } }))));
+    const queued = ctx.nextQueuedRun();
+    const first = queued && await choicesOf(queued);
+    // no fallback is taken under exclusive use: the agent's own provider decides
+    const needed = first && 'choices' in first ? first.choices[0].provider : null;
+    const next = first && 'choices' in first && needed && needed !== provider ? [{ agent: first.agent, provider: needed, run: { title: queued.run.title } }] : [];
+    const assistants = provider === 'claude' ? [] : ASSISTANTS.map((agent) => ({ agent, provider: 'claude', run: null }));
+    return [...inProgress, ...next, ...assistants];
+  }
+
+  const exclusiveUseOptions = (/** @type {{ accountId: string }} */ { accountId }) => answering(async () => {
+    const ws = enabledWorkspace(ctx);
+    const { provider, dir } = accountIn(readConfig(ws), accountId);
+    const status = await checkSignIn({ provider, dir });
+    const waiting = await waitingFor(provider);
+    const config = readConfig(ws); // the probe takes a while
+    const account = accountIn(config, accountId);
+    const blocked = exclusiveBlock(ws, config, account, status);
+    const { ok: _ok, ...why } = blocked?.answer ?? { ok: false };
+    return { ok: true, durations: durationOptions(ws, { accountId }), blocked: blocked && why, needsConfirmation: account.type === 'api', waiting };
+  });
+
+  const startExclusiveUse = (/** @type {OnAccount & { duration?: DurationId, confirmCharges?: boolean }} */ { revision, accountId, duration = 'five-hours', confirmCharges }) => answering(async () => {
+    const ws = enabledWorkspace(ctx);
+    const { provider, dir } = accountIn(configAt(ws, revision), accountId);
+    const status = await checkSignIn({ provider, dir });
+    await recordSignIn(ws, { accountId, status });
+    const waiting = await waitingFor(provider); // before the write: an error here must not hide a saved start
+    // the probe takes a while: the flag and the configuration may have changed
+    enabledWorkspace({ ws });
+    const config = configAt(ws, revision);
+    const account = accountIn(config, accountId);
+    const blocked = exclusiveBlock(ws, config, account, status);
+    if (blocked) throw blocked;
+    if (account.type === 'api' && confirmCharges !== true) throw new Refusal('charges-not-confirmed', 'An API account is charged for each use. Confirm the charges to start exclusive use of it.');
+    const now = Date.now();
+    if (!durationOptions(ws, { accountId, now }).some((d) => d.id === duration && d.available)) {
+      throw new Refusal('duration-not-available', 'When the 5-hour window of this account renews is not known. Choose another duration.');
+    }
+    return { ...await commit(() => saveExclusiveStart(ws, { accountId, duration, revision, now })), waiting };
+  });
+
+  // With none in force there is nothing to end
+  const endExclusiveUse = (/** @type {{ revision: number }} */ { revision }) => answering(async () => {
+    const ws = enabledWorkspace(ctx);
+    return exclusiveNow(configAt(ws, revision)) ? commit(() => saveExclusiveEnd(ws, { revision })) : { ok: true, revision };
+  });
+
   return {
     accountToSignIn,
     addAccount,
     confirmAccountType,
+    endExclusiveUse,
+    exclusiveUseOptions,
     listAccounts,
     nextRunAccount,
     pauseAccount,
@@ -412,6 +528,7 @@ module.exports = (/** @type {any} */ ctx) => {
     resumeAccount,
     saveDistribution,
     setAccountLimits,
+    startExclusiveUse,
     updateAccountBalance,
   };
 };

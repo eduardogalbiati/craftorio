@@ -19,7 +19,7 @@ Which file owns which part of a run: `packages/engine/engine/workflow.js` keeps 
   - `setup.js`: inputs and defaults, input attachments, agent overrides, disabled agents, personas,
     display names.
   - `first-agent.js`: the agent a run that has not started would begin with, for the account forecast (#916; no methods,
-    the static `WorkflowRun.firstAgent`).
+    the static `WorkflowRun.firstAgent`, and `namedFirstAgent` with its name, #918).
   - `transitions.js`: `finishStep` (transitions, actions, precheck, merge, ship, the merge queue),
     counters and `on_exhausted`, /loop waits and blocked iterations, `wait:` probe polling, `merge: local`.
   - `gates.js`: `type: human_approval` (`openGate`, `requestApproval`, `resolveApproval`,

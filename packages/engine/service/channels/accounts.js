@@ -1,6 +1,6 @@
 // @ts-check
-// The accounts of Accounts v2 (#907, packages/engine/service/areas/accounts.js): the list, the owner's changes and the account
-// the next queued run should use (#916).
+// The accounts of Accounts v2 (#907, packages/engine/service/areas/accounts.js): the list, the owner's changes, the account
+// the next queued run should use (#916) and exclusive use (#918): its options, its start and its end.
 // - Unlike the other channels', these arguments refuse a field they do not know, also inside `limits`: a credential
 //   sent by mistake goes nowhere, and the refusal names the field and never its value. For the same reason a closed
 //   text value is a pattern (an enum's refusal repeats the value), and `params` is always a list (a single name lets a
@@ -9,6 +9,7 @@
 //   { ok: false, reason, message }; the reasons are in the area's header.
 // - None of them is in packages/engine/control/allowlist.js: an outside session cannot read or change the accounts.
 
+const { DURATION } = require('../../domains/accounts/exclusive');
 const {
   ACCOUNT_TYPE,
   POLICY,
@@ -40,7 +41,8 @@ const LIMITS = {
 
 const only = (/** @type {Record<string, any>} */ properties, /** @type {string[]} */ required = []) => ({ ...args(properties, required), additionalProperties: false });
 const REFUSAL = { reason: STRING, message: STRING, reasons: listOf(STRING) };
-const LISTED = described(shape({ ok: BOOL, revision: INT, distribution: OBJECT, accounts: listOf(OBJECT), ...REFUSAL }, ['ok']), 'The distribution { strategy, strategyInForce, threshold, reserve, policy, order } and the accounts in the owner\'s order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }.');
+const EXCLUSIVE_USE = shape({ accountId: STRING, since: STRING, until: orNull(STRING) }, ['accountId', 'until']);
+const LISTED = described(shape({ ok: BOOL, revision: INT, distribution: OBJECT, exclusiveUse: orNull(EXCLUSIVE_USE), accounts: listOf(OBJECT), ...REFUSAL }, ['ok']), 'The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, and the accounts in the owner\'s order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }.');
 const NEXT = described(shape({
   ok: BOOL,
   next: orNull(shape({
@@ -55,12 +57,23 @@ const NEXT = described(shape({
   ...REFUSAL,
 }, ['ok']), 'A forecast, which the start does not follow: it chooses again. next is null when no new run is in the queue, else the run { title, issue, projectId, itemId (a roadmap item), parentRunId (a child run) } with one of: provider, model, account { id, name } and reason (an account can take it); provider, model and wait { reason, nextAttempt } (none can, the fallbacks included; nextAttempt is null when no return is known); unavailable { reason, message } (no forecast is possible). Or a refusal { ok: false, reason, message }.');
 const CHANGED = described(shape({ ok: BOOL, revision: INT, ...REFUSAL }, ['ok']), 'The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account\'s own reasons).');
+const WAITING = listOf(shape({ agent: STRING, provider: STRING, run: orNull(shape({ id: STRING, title: STRING }, ['title'])) }, ['agent', 'provider', 'run']));
+const WAITING_TEXT = 'waiting, the agents of other providers that will wait: { agent, provider, run }, with run { id, title } of a run in progress, { title } of the next queued one, null for an assistant';
+const STARTED = described(shape({ ok: BOOL, revision: INT, waiting: WAITING, ...REFUSAL }, ['ok']), `The revision in force and the agents held back { ok: true, revision, waiting }, or a refusal { ok: false, reason, message } (cannot-start-exclusive: also the account's own reasons). ${WAITING_TEXT}.`);
+const EXCLUSIVE_OPTIONS = described(shape({
+  ok: BOOL,
+  durations: listOf(shape({ id: STRING, available: BOOL, until: orNull(STRING) }, ['id', 'available', 'until'])),
+  blocked: orNull(shape(REFUSAL, ['reason', 'message'])),
+  needsConfirmation: BOOL,
+  waiting: WAITING,
+  ...REFUSAL,
+}, ['ok']), `What a start would do now, with nothing written: durations, each with the end it would have (null: until turned off, or not available); blocked, null when the account can start, else the refusal a start would get; needsConfirmation, whether the start needs confirmCharges; ${WAITING_TEXT}. Or a refusal { ok: false, reason, message }.`);
 
 module.exports = (/** @type {any} */ ctx) => {
-  // a change: every field is required unless `optional`
-  const change = (/** @type {string} */ channel, /** @type {string} */ method, /** @type {Record<string, any>} */ fields, /** @type {(data: any) => Promise<any>} */ fn, { optional = false } = {}) => {
+  // a change: every field is required unless `required` names fewer
+  const change = (/** @type {string} */ channel, /** @type {string} */ method, /** @type {Record<string, any>} */ fields, /** @type {(data: any) => Promise<any>} */ fn, { required = Object.keys(fields), result = CHANGED } = {}) => {
     const params = ['revision', ...Object.keys(fields)];
-    return { channel, method, params, schema: { params: only({ revision: REVISION, ...fields }, optional ? ['revision'] : params), result: CHANGED }, fn };
+    return { channel, method, params, schema: { params: only({ revision: REVISION, ...fields }, ['revision', ...required]), result }, fn };
   };
   return [
     { channel: 'accounts:list', method: 'listAccounts', params: [], schema: { params: only({}), result: LISTED }, fn: async () => ctx.listAccounts() },
@@ -76,7 +89,15 @@ module.exports = (/** @type {any} */ ctx) => {
     change('accounts:updateBalance', 'updateAccountBalance', { accountId: ACCOUNT_ID, usd: NUMBER }, async (data) => ctx.updateAccountBalance(data)),
     change('accounts:setLimits', 'setAccountLimits', { accountId: ACCOUNT_ID, limits: LIMITS }, async (data) => ctx.setAccountLimits(data)),
     // only the keys given are saved
-    change('accounts:saveDistribution', 'saveAccountDistribution', { strategy: STRATEGY, threshold: NUMBER, reserve: BOOL, policy: POLICY, order: listOf(STRING) }, async (data) => ctx.saveDistribution(data), { optional: true }),
+    change('accounts:saveDistribution', 'saveAccountDistribution', { strategy: STRATEGY, threshold: NUMBER, reserve: BOOL, policy: POLICY, order: listOf(STRING) }, async (data) => ctx.saveDistribution(data), { required: [] }),
+    // writes nothing; it checks the sign-in, as the start does
+    { channel: 'accounts:exclusiveOptions', method: 'exclusiveUseOptions', params: ['accountId'], schema: { params: only({ accountId: ACCOUNT_ID }, ['accountId']), result: EXCLUSIVE_OPTIONS }, fn: async (/** @type {any} */ data) => ctx.exclusiveUseOptions(data) },
+    change('accounts:startExclusiveUse', 'startExclusiveUse', {
+      accountId: ACCOUNT_ID,
+      duration: described(DURATION, 'window-renewal, five-hours (the default), midnight or until-turned-off.'),
+      confirmCharges: described(BOOL, 'true: the owner accepts the charges of an API account.'),
+    }, async (data) => ctx.startExclusiveUse(data), { required: ['accountId'], result: STARTED }),
+    change('accounts:endExclusiveUse', 'endExclusiveUse', {}, async (data) => ctx.endExclusiveUse(data)),
     // a saved change, a finished import or the check after a sign-in terminal closed (#910); no data: list again
     { event: 'accounts:changed', method: 'onAccountsChanged' },
   ];

@@ -8,6 +8,7 @@
 //   of a fan-out. `skip:`, `agent_when` and the transitions are not evaluated: they depend on what the steps before answer.
 // - It answers with what the agent would try, in order: its own provider and model, then its fallback chain (#262) as
 //   openAccount takes it (accounts.js). `provider` is the CLI's id in the registry, null when it is no CLI of the app.
+// - namedFirstAgent gives its name too (#918: the agents exclusive use holds back).
 
 'use strict';
 
@@ -30,9 +31,9 @@ const { methods: turnsMethods } = require('./turns');
 
 /**
  * @param {Start} start
- * @returns {Choice[] | null} null when no step has an agent
+ * @returns {{ agent: string, choices: Choice[] } | null} null when no step has an agent
  */
-function firstAgent({ file, inputs, runsDir, bundledWorkflow, orchestrator, ownerCopy, agentOverrides, fallbacks = {} }) {
+function namedFirstAgent({ file, inputs, runsDir, bundledWorkflow, orchestrator, ownerCopy, agentOverrides, fallbacks = {} }) {
   const { wf, inputs: given, onOrchestrator } = orchestratedWorkflow(loadWorkflow(file), inputs, { orchestrator, bundledWorkflow });
   // what those methods read of a run
   const run = Object.assign(Object.create({ ...setupMethods, ...turnsMethods, ...accountsMethods }), {
@@ -54,7 +55,13 @@ function firstAgent({ file, inputs, runsDir, bundledWorkflow, orchestrator, owne
     Object.assign(agent, { provider: next.provider, model: next.model });
     choices.push({ provider: run.accountProvider(agent.provider), model: agent.model });
   }
-  return choices;
+  return { agent: name, choices };
 }
 
-module.exports = { firstAgent };
+/** @returns {Choice[] | null} what it would try, null when no step has an agent */
+const firstAgent = (/** @type {Start} */ start) => namedFirstAgent(start)?.choices ?? null;
+
+module.exports = {
+  firstAgent,
+  namedFirstAgent,
+};

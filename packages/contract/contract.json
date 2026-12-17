@@ -1,5 +1,5 @@
 {
- "hash": "48474cb09479",
+ "hash": "5f40e50b1bab",
  "entries": [
   {
    "channel": "accounts:add",
@@ -155,6 +155,193 @@
    "hash": "5cd64e9f18d8a234"
   },
   {
+   "channel": "accounts:endExclusiveUse",
+   "method": "endExclusiveUse",
+   "params": [
+    "revision"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      }
+     },
+     "required": [
+      "revision"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force { ok: true, revision }, or a refusal { ok: false, reason, message } (cannot-resume: also the account's own reasons)."
+    }
+   },
+   "hash": "c1b16a48e5787117"
+  },
+  {
+   "channel": "accounts:exclusiveOptions",
+   "method": "exclusiveUseOptions",
+   "params": [
+    "accountId"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      }
+     },
+     "required": [
+      "accountId"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "durations": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "available": {
+          "type": "boolean"
+         },
+         "until": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "available",
+         "until"
+        ]
+       }
+      },
+      "blocked": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "reason": {
+         "type": "string"
+        },
+        "message": {
+         "type": "string"
+        },
+        "reasons": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "reason",
+        "message"
+       ]
+      },
+      "needsConfirmation": {
+       "type": "boolean"
+      },
+      "waiting": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "string"
+         },
+         "provider": {
+          "type": "string"
+         },
+         "run": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "title": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "title"
+          ]
+         }
+        },
+        "required": [
+         "agent",
+         "provider",
+         "run"
+        ]
+       }
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "What a start would do now, with nothing written: durations, each with the end it would have (null: until turned off, or not available); blocked, null when the account can start, else the refusal a start would get; needsConfirmation, whether the start needs confirmCharges; waiting, the agents of other providers that will wait: { agent, provider, run }, with run { id, title } of a run in progress, { title } of the next queued one, null for an assistant. Or a refusal { ok: false, reason, message }."
+    }
+   },
+   "hash": "b2bd2d8c2c56b0b9"
+  },
+  {
    "channel": "accounts:list",
    "method": "listAccounts",
    "params": [],
@@ -175,6 +362,30 @@
       },
       "distribution": {
        "type": "object"
+      },
+      "exclusiveUse": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "properties": {
+        "accountId": {
+         "type": "string"
+        },
+        "since": {
+         "type": "string"
+        },
+        "until": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "accountId",
+        "until"
+       ]
       },
       "accounts": {
        "type": "array",
@@ -198,10 +409,10 @@
      "required": [
       "ok"
      ],
-     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order } and the accounts in the owner's order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }."
+     "description": "The distribution { strategy, strategyInForce, threshold, reserve, policy, order }, the exclusive use in force { accountId, since, until (null until turned off) } or null, and the accounts in the owner's order { id, name, provider, type, dir, state, available, reasons, limits } with windows (a subscription) or balance and periods (an API account), or a refusal { ok: false, reason, message }."
     }
    },
-   "hash": "94b2f64a4476cc74"
+   "hash": "bbb4efee087bfbcb"
   },
   {
    "channel": "accounts:nextRun",
@@ -742,6 +953,112 @@
     }
    },
    "hash": "4c29b0f8541d7b18"
+  },
+  {
+   "channel": "accounts:startExclusiveUse",
+   "method": "startExclusiveUse",
+   "params": [
+    "revision",
+    "accountId",
+    "duration",
+    "confirmCharges"
+   ],
+   "schema": {
+    "params": {
+     "type": "object",
+     "properties": {
+      "revision": {
+       "type": "integer",
+       "description": "The revision of the accounts this change is based on."
+      },
+      "accountId": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 200,
+       "description": "An account id, from accounts:list."
+      },
+      "duration": {
+       "type": "string",
+       "title": "duration",
+       "pattern": "^(window-renewal|five-hours|midnight|until-turned-off)$",
+       "description": "window-renewal, five-hours (the default), midnight or until-turned-off."
+      },
+      "confirmCharges": {
+       "type": "boolean",
+       "description": "true: the owner accepts the charges of an API account."
+      }
+     },
+     "required": [
+      "revision",
+      "accountId"
+     ],
+     "additionalProperties": false
+    },
+    "result": {
+     "type": "object",
+     "properties": {
+      "ok": {
+       "type": "boolean"
+      },
+      "revision": {
+       "type": "integer"
+      },
+      "waiting": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "agent": {
+          "type": "string"
+         },
+         "provider": {
+          "type": "string"
+         },
+         "run": {
+          "type": [
+           "object",
+           "null"
+          ],
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "title": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "title"
+          ]
+         }
+        },
+        "required": [
+         "agent",
+         "provider",
+         "run"
+        ]
+       }
+      },
+      "reason": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "reasons": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "ok"
+     ],
+     "description": "The revision in force and the agents held back { ok: true, revision, waiting }, or a refusal { ok: false, reason, message } (cannot-start-exclusive: also the account's own reasons). waiting, the agents of other providers that will wait: { agent, provider, run }, with run { id, title } of a run in progress, { title } of the next queued one, null for an assistant."
+    }
+   },
+   "hash": "4ae0ce831ae0eb75"
   },
   {
    "channel": "accounts:updateBalance",

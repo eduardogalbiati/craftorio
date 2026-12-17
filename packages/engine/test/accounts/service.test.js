@@ -48,7 +48,14 @@ const REQUESTS = {
   'accounts:setLimits': { accountId: 'key', limits: { dailyUsd: 20 } },
   'accounts:updateBalance': { accountId: 'key', usd: 30 },
 };
-const CHANNELS = ['accounts:list', 'accounts:nextRun', ...Object.keys(REQUESTS)]; // #916: nextRun, in next-run.test.js
+const CHANNELS = [
+  'accounts:list',
+  'accounts:nextRun', // #916: in next-run.test.js
+  ...['accounts:endExclusiveUse', 'accounts:exclusiveOptions', 'accounts:startExclusiveUse'], // #918: in exclusive-service.test.js
+  ...Object.keys(REQUESTS),
+];
+// #918: one that is over stays in the file and locks nothing
+const EXPIRED = { since: '2026-12-15T09:00:00.000Z', until: '2026-12-15T14:00:00.000Z' };
 
 function setEnv(t, values) {
   const before = Object.keys(values).map((k) => [k, process.env[k]]);
@@ -199,7 +206,8 @@ for (const [channel, arg, patch, change] of /** @type {[string, any, (config: an
   ['accounts:saveDistribution', { threshold: 75, policy: 'api-reserve' }, () => ({ threshold: 75, policy: 'api-reserve' })],
 ])) {
   test(`#907 ${channel} ${JSON.stringify(arg)} saves that and keeps the rest`, async (t) => {
-    const s = await setup(t, { change, config: { reserve: true, exclusiveUse: { accountId: 'key' } } });
+    const locked = ['accounts:saveDistribution', 'accounts:setLimits'].includes(channel); // #918
+    const s = await setup(t, { change, config: { reserve: true, exclusiveUse: { accountId: 'key', ...(locked ? EXPIRED : {}) } } });
     const settled = (config) => ({ ...config, accounts: config.accounts.map((a) => ({ ...a, paused: a.paused === true })) });
     const before = readConfig(s.ws);
     await s.accepts(channel, arg);
@@ -437,7 +445,7 @@ test('#907 of two changes sent on the same revision only one is saved', async (t
 // ---- Removal ---------------------------------------------------------------------------------------------
 
 test('#907 a removal keeps the profile folder and takes the account out of everything else', async (t) => {
-  const s = await setup(t, { config: { limits: { key: { dailyUsd: 10 }, work: { threshold: 70 } }, exclusiveUse: { accountId: 'work' } } });
+  const s = await setup(t, { config: { limits: { key: { dailyUsd: 10 }, work: { threshold: 70 } }, exclusiveUse: { accountId: 'work', ...EXPIRED } } });
   await s.accepts('accounts:remove', { accountId: 'work' });
   const { accounts, order, limits, exclusiveUse } = readConfig(s.ws);
   assert.deepEqual(accounts.map((a) => a.id), ['key', 'default']);

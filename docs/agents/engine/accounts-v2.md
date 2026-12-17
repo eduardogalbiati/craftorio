@@ -65,7 +65,22 @@ Which registered account a run's turns and the calls outside a run use with `acc
     waits. A provider it needs for the first time is a new pick. The wait notices the end: [gates-and-run-end.md](gates-and-run-end.md).
   - Outside a run, a conversation on another account starts a new session on the chosen one; a refusal names exclusive
     use. A Supervisor call about a live run stays on that run's account.
-  - A run with Accounts v2 off ignores it. No channel or screen starts it yet.
+  - A run with Accounts v2 off ignores it.
+  - **Start and end (#918)**: `accounts:startExclusiveUse` and `accounts:endExclusiveUse`
+    (`packages/engine/service/areas/accounts.js`), from any window, each with the revision it was based on.
+    `accounts:exclusiveOptions` tells beforehand, writing nothing: the durations with their ends, what blocks the start,
+    whether charges need confirming and the agents that will wait (the start answers these too). No screen uses them yet.
+    `accounts:list` has the exclusive use in force. A start on another account replaces it.
+  - A paused account, one of a type to confirm and one signed out now (checked as Resume does) cannot start. An API account
+    needs `confirmCharges: true`, and is refused under `subscriptions-only`. One at its quota, a cap or its minimum balance
+    starts, and work waits.
+  - Locked while it is in force, with the reason `exclusive-use`: the strategy, order, threshold, reserve and policy, every
+    account's limits, the removal of its account and confirming that account as API. `settings:set` refuses to turn
+    `accountsV2` off, unless `config.json` is damaged. The balance and every other change stay available. The locks compare
+    the end with the time of each change, so they go away by themselves.
+  - The agents that will wait are those of another provider: in a run in progress, the ones whose provider has no account
+    in the run yet (`agentsToWait`, its supervisor included); the first agent of the next new queued run; and the Oracle,
+    the Product Owner, the refactor ranking and the Supervisor chat, which always call Claude.
 - **The next run's account (#916)**: `accounts:nextRun` tells which account the first new run of the queue (a waiting child
   run, else a roadmap item, of any project) should use: the run, the provider, the model, the account and the reason. A run
   going back to work is passed over, since it keeps its account. The agent is the first one from the entry step on

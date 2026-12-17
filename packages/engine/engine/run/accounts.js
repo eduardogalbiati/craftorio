@@ -20,6 +20,8 @@
 //   takes no fallback. It also ends within a minute after exclusive use ends or changes account, and the run chooses again
 //   with the rules in force then. A recovered one that is over by then is not waited at all. Its next attempt can be the end
 //   of exclusive use, so after a provider's limit the event also has `limited_until`, the limited account's own return.
+// - #918: agentsToWait lists the agents exclusive use of an account would hold back, for the owner's dialog
+//   (service/areas/accounts.js).
 // - The provider's limits are kept in the run too (`accountOut`, by account id): a simulated one is not in state.json.
 // - The general budget, the ledger, a damaged file and any other error still fail the step: no switch, fallback or wait.
 // - Neither Settings' list of accounts nor accounts-out.json is read or written.
@@ -113,6 +115,16 @@ const methods = {
     const type = this.wf.providers?.[name]?.type;
     const adapter = type ? registry.byType(type) : registry.resolve(name);
     return adapter?.cli ? adapter.id : null;
+  },
+
+  // #918: the agents that wait while all work goes to an account of `provider`: those of another provider the run has no
+  // account of yet (one it has is kept). The supervisor is among them, though it is only called when a step fails
+  /** @returns {{ agent: string, provider: string }[]} */
+  agentsToWait(/** @type {string} */ provider) {
+    if (!this.accountsV2) return [];
+    return Object.entries(this.wf.agents)
+      .map(([agent, def]) => ({ agent, provider: this.accountProvider({ ...this.wf.defaults, ...def }.provider) }))
+      .filter(({ provider: own }) => own && own !== provider && !this.accountPicks.has(own) && !this.accountsBefore.has(own));
   },
 
   // The account a new session of the agent runs on, null when its provider has none. None can take the work: the agent's
