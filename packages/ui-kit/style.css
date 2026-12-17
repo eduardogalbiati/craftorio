@@ -87,8 +87,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 html { overflow: clip; }
-/* the views' drawers added to the body (registerView modals: Oracle, PO…) wait closed off its right edge:
-   clipped here, they no longer widen the page (#326) */
+/* the views' drawers added to the body (registerView modals: Oracle, PO…) slide in from its right edge:
+   clipped here, they do not widen the page (#326) */
 body {
   position: relative;
   overflow: clip;
@@ -607,9 +607,14 @@ label:has(> input[type=checkbox]:disabled, > input[type=radio]:disabled) { curso
   position: absolute; top: 0; right: 0; bottom: 0; width: 440px; max-width: 92vw; z-index: 6;
   background: var(--panel); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgba(0,0,0,.35);
   display: flex; flex-direction: column;
-  transform: translateX(100%); transition: transform .2s ease; visibility: hidden;
+  visibility: hidden;
 }
-.drawer.open { transform: none; visibility: visible; }
+.drawer.open { visibility: visible; }
+/* #984: a closed drawer waits hidden in its place, not off the right edge, where it made .shell and body wider than
+   the window. Only the drawers that stay in the page slide in: one drawn already open would slide on every redraw */
+#drawer.open, .sup-drawer.open { animation: drawer-in .2s ease; }
+@keyframes drawer-in { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { #drawer.open, .sup-drawer.open { animation: none; } }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .drawer-title { font-size: 15px; text-transform: none; letter-spacing: 0; color: var(--text); margin: 0; }
 .drawer-body { flex: 1; overflow: auto; padding: 16px 18px; }
