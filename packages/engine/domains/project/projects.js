@@ -272,9 +272,10 @@ async function folderRemote(source, git) {
   return origin && isGitUrl(origin) ? withoutCredentials(origin) : null;
 }
 
-// #105: an http(s) URL without its user:token part, so the project's record never holds a credential
+// #105: an http(s) URL without its user:token part, so the project's record never holds a credential (#1000: up to
+// the last `@` before the path, as the user may be an e-mail)
 function withoutCredentials(url) {
-  return String(url).replace(/^(https?:\/\/)[^@/]+@/i, '$1');
+  return String(url).replace(/^(https?:\/\/)[^/]+@/i, '$1');
 }
 
 // #105: the given repository, or for a file:// folder its remote (folderRemote) and the folder as the clone's source

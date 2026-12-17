@@ -76,7 +76,7 @@ fields (references between steps, agents, transitions, groups) are the named rul
   `log` error for the step and fails it (outside the schema retry: `saveAsAllowed` in run/outputs.js).
 - Recordings (#475, SEC-10): the Recorder redacts every recorded string with the baseline of
   packages/engine/engine/redact-baseline.js (bearer tokens, `…KEY=` / `…TOKEN=` / `…SECRET=` / `…PASSWORD=`
-  values, PEM private keys, `ghp_` / `github_pat_` / `sk-` / `xox…` tokens) before the workflow's
+  values, PEM private keys, `ghp_` / `github_pat_` / `sk-` / `xox…` tokens, #1000 passwords in links and after `password:`) before the workflow's
   `observability.capture.redact` rules; a `spawn` item's `--mcp-config` env values and the output
   of a `printenv` / `env` tool call (names kept, values dropped) are never recorded.
   `supervise: false` (#290): a failing agent step goes straight to its `on_error`, without the supervisor.

@@ -8,7 +8,8 @@
 //   published (`files` repository-relative with `/`, `line` 1-based): 'home-folder' (a /home/<user>/ or
 //   /Users/<user>/ path), 'windows-user' (<drive>:\Users\<user>\) and 'token' (the token shapes of
 //   redact-baseline.js BASELINE, the one list; its `env-pair` left out: documents name variables like
-//   `NPM_TOKEN=<yours>` in prose; its `bearer` only with a digit in the value, not "Bearer authentication").
+//   `NPM_TOKEN=<yours>` in prose; #1000 so are `link-password` and `password-value`, for examples such as
+//   `postgres://user:password@localhost`; its `bearer` only with a digit in the value, not "Bearer authentication").
 //   [] for clean files; a file of the working tree that cannot be read is skipped.
 // - pushDocs(repoDir, { base, files, push }) → Promise<{ kind: 'push_docs', status, pushed, findings, reason,
 //   message }>, never throws, never forces (`git push origin <base>`):
@@ -38,10 +39,17 @@ const { updateBase } = require('./base-update'); // #358
 const { classifyPushRefusal } = require('./push-refusal'); // #370
 
 const PUSH_TIMEOUT_MS = 120e3;
+// the BASELINE patterns a document's prose and examples match without holding a secret
+const PROSE_PATTERNS = [
+  'bearer',
+  'env-pair',
+  'link-password',
+  'password-value',
+];
 const RULES = [
   { rule: 'home-folder', re: /(?:^|[^\w.-])\/(?:home|Users)\/[^/\s]+\//g },
   { rule: 'windows-user', re: /\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s]+[\\/]/gi },
-  ...BASELINE.filter((b) => b.name !== 'env-pair' && b.name !== 'bearer').map((b) => ({ rule: 'token', re: b.re })),
+  ...BASELINE.filter((b) => !PROSE_PATTERNS.includes(b.name)).map((b) => ({ rule: 'token', re: b.re })),
   // BASELINE's bearer with a digit in the value: prose ("Bearer authentication") is no token
   { rule: 'token', re: /\bBearer\s+(?=[^\s"'\\]*\d)[^\s"'\\]{8,}/gi },
 ];
