@@ -22,6 +22,11 @@ module.exports = {
    */
   get catalogProblems() { return require('./event-catalog').catalogProblems; },
   /**
+   * Connects the router of every event hub of this process; null disconnects it (#1007).
+   * @returns {typeof import('./engine-events').connectEventRouter}
+   */
+  get connectEventRouter() { return require('./engine-events').connectEventRouter; },
+  /**
    * What a caller may see: its projects and, apart, the global events; it can be revoked (#1004).
    * @returns {typeof import('./event-access').createCallerContext}
    */
@@ -31,6 +36,11 @@ module.exports = {
    * @returns {typeof import('./event-hub').createEventHub}
    */
   get createEventHub() { return require('./event-hub').createEventHub; },
+  /**
+   * Hands each saved event to the consumers its rule names (#1007).
+   * @returns {typeof import('./event-router').createEventRouter}
+   */
+  get createEventRouter() { return require('./event-router').createEventRouter; },
   /**
    * The context of the server token's holder: every project and the global events (#1004).
    * @returns {typeof import('./event-access').createOwnerContext}

@@ -355,6 +355,7 @@
         "service/areas/budget.js",
         "service/areas/chat-turns.js",
         "service/areas/conflict-map.js",
+        "service/areas/events.js",
         "service/areas/gates.js",
         "service/areas/hotfix-verify.js",
         "service/areas/insights.js",

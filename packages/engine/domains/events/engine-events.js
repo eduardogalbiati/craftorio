@@ -5,6 +5,8 @@
 //       module may not require (a higher layer); asked once, and only when a record comes with no workspace open
 //   openWorkspaceEvents(root)     from now on records go to this workspace; the earlier ones stay where they were.
 //       Does nothing when no host started the events (most tests, scripts)
+//   connectEventRouter(router)    from now on every hub of the process routes what it saves with it (#1007); null: with
+//       none. Returns what disconnects it, which leaves a router connected later alone. Works before or without a start
 // Where a record goes: the open workspace's events folder; with none, the instance's; with no identity either, one
 // clean line on stderr. Nothing here throws: without the hub the engine goes on.
 // A fatal error is only observed (uncaughtExceptionMonitor): a listener of the error itself would keep the process
@@ -24,6 +26,9 @@ let hubFile = null;
 /** Every hub of this process, the open one last: an earlier one may still hold what its disk refused. @type {Hub[]} */
 const hubs = [];
 let inFatalError = false;
+/** @typedef {import('./event-router').EventRouter} EventRouter */
+/** Of every hub: the service connects it after the first one exists. @type {EventRouter | null} */
+let connectedRouter = null;
 
 /** @param {string} text */
 const oneLine = (text) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
@@ -60,7 +65,7 @@ function sayError(what, error) {
 /** @param {{ root?: string, instanceId?: string }} where @returns {Hub | null} */
 function addHub(where) {
   if (!hubFile) return null;
-  const hub = hubFile.createEventHub({ ...where, log });
+  const hub = hubFile.createEventHub({ ...where, log, router: () => connectedRouter });
   hubs.push(hub);
   return hub;
 }
@@ -152,7 +157,20 @@ function openWorkspaceEvents(root) {
   }
 }
 
+/**
+ * Routes what every hub of the process saves from now on.
+ * @param {EventRouter | null} router
+ * @returns {() => void}
+ */
+function connectEventRouter(router) {
+  connectedRouter = router;
+  return () => {
+    if (connectedRouter === router) connectedRouter = null;
+  };
+}
+
 module.exports = {
+  connectEventRouter,
   openWorkspaceEvents,
   startEvents,
 };

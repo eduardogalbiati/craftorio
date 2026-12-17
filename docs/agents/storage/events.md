@@ -2,6 +2,7 @@
 
 The recorded events of each project and the global ones in `<workspace>/events/`, cleaned before they are saved (#1002).
 Repeated failures are one occurrence with a count, and only waits expire (#1003). A reader continues from a cursor (#1005).
+Explicit rules decide where each saved event goes (#1007).
 
 ## The events folder (#1002)
 
@@ -69,9 +70,31 @@ of its own.
 - A subject that cleaning changed in more than the home path, wherever it has it, no longer tells it from another: its
   events are not grouped.
 
+## Routing (#1007)
+
+After an event is saved, `packages/engine/domains/events/event-router.js` reads its rule, hands the record to the
+consumers in effect, and the hub saves the routing state as one more line with the same `id` and `position`.
+
+| `routing.state` | When | `routing.consumers` |
+|---|---|---|
+| `unmapped` | no rule, or a rule with no consumer in effect; no second line | `[]` |
+| `routed` | at least one consumer in effect | their names, also one that then failed |
+| `discarded` | a rule with `discard: true`; the record stays in the history | `[]` |
+
+- **Rules**: `packages/engine/service/event-policies.js` has one entry per event; its header says how to add a policy and a
+  consumer. The service area `events.js` connects them to every hub of the process, through a change of workspace, until
+  `shutdown()`. The events module knows neither the service nor the Oracle.
+- **In effect**: a notice or wake-up that already exists is recorded by name (`existing-notice`, `existing-oracle`) and
+  never called. Any other consumer counts only once it is registered.
+- **Once per record**: only the first save of a record is handed over, never a repeat, a count, a closing or a routing state.
+  A record continued after a restart keeps its saved routing and is not handed over, an `unmapped` one included. A consumer
+  receives what is saved after it is registered, with nothing sent again.
+- **Failures**: consumers run after the save, outside it, and nobody waits for their answer. One that throws or rejects is
+  one line in the app log, with its name and the event's. An event saved just before the process ends may stay `unmapped`.
+
 ## Writing and damaged lines
 
-- An update is one more line with the same id. A new occurrence or state goes in the next batch. A change of only the count
+- An update, the routing state included, is one more line with the same id. A new occurrence or state goes in the next batch. A change of only the count
   waits until a minute after the occurrence's last write; `flush()` and `flushSync()` write it at once. An update renews
   `time.recordedAt` when it is written.
 - Lines are only added, whole, except by the retention of waits.

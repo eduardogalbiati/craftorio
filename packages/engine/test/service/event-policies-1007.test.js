@@ -154,6 +154,27 @@ test('#1007 the service routes from its creation until its shutdown', async (t) 
   assert.deepEqual(statesIn(r.a), { 'case open': 'routed', 'case closed': 'unmapped' });
 });
 
+test('#1007 the shutdown of an older service leaves the router of a newer one connected', async (t) => {
+  const r = await runCase(t, `main(async () => {
+    start();
+    const { createService } = engine('service');
+    const { setupWorkspace } = engine('domains/workspace/workspace');
+    const make = () => createService({ host: { trashItem: async () => {}, appVersion: '0', isPackaged: false, cliHome: HOME }, fronts: [], groups: ['runs'] });
+    const older = make();
+    const newer = make();
+    newer.setWorkspace(setupWorkspace(A, { persist: false }));
+    older.shutdown();
+    emit('provider.auth.failed', 'case after older');
+    await settled(A, 'case after older', 'routed');
+    newer.shutdown();
+    emit('provider.auth.failed', 'case after newer');
+    await settled(A, 'case after newer', 'unmapped');
+    await sleep(300); // time for a routing that must not come
+  });`);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(statesIn(r.a), { 'case after older': 'routed', 'case after newer': 'unmapped' });
+});
+
 test('#1007 a consumer registered by name receives the events of every workspace the process opens', async (t) => {
   const r = await runCase(t, `main(async () => {
     start();

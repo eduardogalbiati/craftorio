@@ -116,7 +116,7 @@ function link({ record }, previousId) {
   if (record.kind === 'failure') record.resolution = { ...record.resolution, previousId };
 }
 
-/** The saved occurrence goes on as `first`, which was never written: it takes the saved id, position and start. @param {Occurrence} saved @param {Occurrence} first */
+/** The saved occurrence goes on as `first`, which was never written: it takes the saved id, position, start and routing. @param {Occurrence} saved @param {Occurrence} first */
 function continueAs({ record: saved }, first) {
   const { record, next } = first;
   if (record.kind !== 'progress') {
@@ -125,6 +125,7 @@ function continueAs({ record: saved }, first) {
   }
   record.id = saved.id;
   record.position = saved.position; // none when saved before #1005: its place is still its start
+  record.routing = saved.routing || record.routing;
   record.count += saved.count;
   record.time = { ...record.time, occurredAt: saved.time.occurredAt, lastSeenAt: later(saved.time.lastSeenAt, record.time.lastSeenAt) };
   record.resolution = { ...record.resolution, previousId: saved.resolution.previousId };

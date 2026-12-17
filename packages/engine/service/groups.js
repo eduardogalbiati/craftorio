@@ -6,7 +6,7 @@
 // like a kernel file's call into a front (docs/agents/engine/fronts.md).
 // - workspace: the open workspace, its index, notifications, settings, findings, the CLIs' setup (no other group);
 // - runs: starting, listing, resuming and recovering runs, their gates, sessions, terminals, artifacts, usage and
-//   budget, the base check, local pushes and the app update (workspace only; backlog and projects are optional calls);
+//   budget, the base check, local pushes, the app update and the routing of recorded events (workspace only; backlog and projects are optional calls);
 // - backlog: the backlog and the roadmap, chains, pipelines, releases, platform triggers, PR reviews and pulls;
 // - projects: projects, onboarding, the Oracle and the product owner, workflows and the workflow interview.
 // The whole composition (createService without `groups`) still loads every file of both folders by listing them,
@@ -57,6 +57,7 @@ const GROUPS = {
       'budget',
       'chat-turns',
       'conflict-map',
+      'events',
       'gates',
       'hotfix-verify',
       'insights',

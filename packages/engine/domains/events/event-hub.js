@@ -1,6 +1,6 @@
 // @ts-check
 // The event hub (#1002): keeps the records of packages/shared/event-record.js on disk, clean and apart by project.
-//   createEventHub({ root, instanceId, home, platform, log })   touches no disk; its functions need no `this`:
+//   createEventHub({ root, instanceId, home, platform, log, router })   touches no disk; its functions need no `this`:
 //     receive(record)        accepts a record, for the recorder's connectHub; no disk work, returns nothing
 //     flush()                resolves when all that was accepted is written or has failed; never rejects
 //     flushSync()            the same at once, only for a fatal exit
@@ -24,6 +24,8 @@
 // ids and workspace paths. A record that cannot be cleaned is kept without its free texts.
 // The queue is limited also while the disk fails: evidence goes first, then repeats of one scope are joined, then one
 // `shared.queue.overflowed` record per folder counts the rest. A failed write stays queued for the next batch or flush.
+// Routing (#1007, event-router.js): the first save of a record is handed to the router, never inside the save (a fatal exit
+// runs no consumer); the state it answers is one more update. Updates and records continued after a restart are not handed.
 const { randomUUID } = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -55,13 +57,15 @@ const { createOccurrences } = require('./occurrences');
  * @typedef {import('./occurrences').Occurrence} Occurrence
  * @typedef {{
  *   record: EventRecord, file: string, project: string | null, writing: boolean, occurrence: Occurrence | null,
- *   update: boolean, due: number, sampled: boolean,
+ *   update: boolean, due: number, sampled: boolean, first: boolean, routed: Entry | null,
  * }} Entry project: the id received, which a record outside a project's folder loses; never written. update: a new state
- *   of an occurrence held before. due: from when a batch that was not asked for writes it. sampled: its evidence is counted
+ *   of a record held before. due: from when a batch that was not asked for writes it. sampled: its evidence is counted.
+ *   first: its save is the record's first one, still to be routed. routed: its routing state, when it has no occurrence
  * @typedef {{ path: string, projectId: string | null, occurrences: ReturnType<typeof createOccurrences>, read: boolean, checkedAt: number }} Folder
  *   read: its saved occurrences are known; checkedAt: the last check of its waits
  * @typedef {{
  *   root?: string | null, instanceId?: string | null, home?: string, platform?: string, log?: (text: string) => void,
+ *   router?: () => import('./event-router').EventRouter | null,
  * }} HubOptions
  */
 
@@ -231,7 +235,9 @@ const keyOf = ({ file, project, occurrence, record: { kind, module, name, scope,
   JSON.stringify([file, project, kind, module, name, scope, subject && [subject, id], occurrence && occurrence.record.id]));
 
 /** @param {Pick<Entry, 'record' | 'file' | 'project'> & Partial<Entry>} fields @returns {Entry} */
-const entryOf = (fields) => ({ writing: false, occurrence: null, update: false, due: 0, sampled: false, ...fields });
+const entryOf = (fields) => ({
+  writing: false, occurrence: null, update: false, due: 0, sampled: false, first: !fields.update, routed: null, ...fields,
+});
 
 /** A later state of the same occurrence, which has all of this one, waits too. @param {Entry} entry */
 const isOutdated = (entry) => entry.occurrence !== null && entry.occurrence.entry !== entry;
@@ -286,15 +292,19 @@ function createQueue() {
       const latest = entry.occurrence && entry.occurrence.entry;
       if (!latest) continue;
       latest.due = Math.min(latest.due, entry.due);
+      latest.first ||= entry.first;
       remove(entry);
     }
   }
 
-  /** Joins the repeats that wait. A record being written takes none: its line may already be in the file. */
+  /**
+   * Joins the repeats that wait. A record being written takes none: its line may already be in the file. Nor does the
+   * routing state of a record with no occurrence: it repeats nothing.
+   */
   function joinRepeats() {
     /** @type {Map<string, Entry>} */
     const byKey = new Map();
-    for (const entry of [...entries].filter((e) => !e.writing)) {
+    for (const entry of [...entries].filter((e) => !e.writing && (e.occurrence || !e.update))) {
       const key = keyOf(entry);
       const held = byKey.get(key);
       if (held) {
@@ -323,10 +333,14 @@ function createQueue() {
   }
 
   return {
-    /** A new state of an occurrence: in the place of the one that waits, unless that one is being written. @param {Entry} entry */
+    /** A new state: of an occurrence, in the place of the one that waits, unless that one is being written. @param {Entry} entry */
     change(entry) {
       const { occurrence, record, due } = entry;
-      if (!occurrence) return;
+      if (!occurrence) {
+        entries.add(entry);
+        updates += 1;
+        return;
+      }
       const held = occurrence.entry;
       const evidenceChanged = record.evidence !== occurrence.record.evidence;
       occurrence.record = record;
@@ -577,9 +591,12 @@ function savedCursor(folder) {
 
 /**
  * The hub of a workspace, or of an instance while no workspace is open (`root` null).
- * @param {HubOptions} [options] home: the user's home folder; log: takes one line for the app log
+ * @param {HubOptions} [options] home: the user's home folder; log: takes one line for the app log; router: answers the
+ *   router connected now, asked after each save
  */
-function createEventHub({ root = null, instanceId = null, home = os.homedir(), platform = process.platform, log = console.warn } = {}) {
+function createEventHub({
+  root = null, instanceId = null, home = os.homedir(), platform = process.platform, log = console.warn, router = () => null,
+} = {}) {
   const { clean, withoutHome } = cleaner({ root, home, platform });
   const queue = createQueue();
   /** @type {Map<string, Folder>} */
@@ -633,16 +650,46 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     wakeIn(Math.max(due - now, BATCH_MS));
   }
 
+  /** Queues the routing state of a record with no occurrence. @param {Entry} state */
+  function changeRouting(state) {
+    queue.change(state);
+    wakeIn(BATCH_MS);
+  }
+
+  /** Routes records just saved for the first time, and queues the state of each one that has a new one. @param {Entry[]} entries */
+  function deliver(entries) {
+    const connected = router();
+    if (!connected) return;
+    for (const entry of entries) {
+      const routing = connected.route(entry.record);
+      if (!routing) continue;
+      const { occurrence, file, project } = entry;
+      const { record } = occurrence || entry; // an occurrence may have changed since it was saved
+      const state = { ...record, time: { ...record.time }, routing };
+      if (occurrence) change(folderOf(entry), { occurrence, record: state, countOnly: false });
+      else {
+        entry.routed = entryOf({ record: state, file, project, update: true });
+        changeRouting(entry.routed);
+      }
+    }
+  }
+
   /** The saved entries leave the queue, so a retry or a join never counts them again. @param {Entry[]} entries @param {Entry[]} saved */
   function settle(entries, saved) {
+    /** @type {Entry[]} */
+    const toRoute = [];
     for (const entry of saved) {
       const wasHeld = queue.remove(entry);
-      const { occurrence, record } = entry;
+      const { occurrence, record, routed } = entry;
+      if (wasHeld && entry.first) toRoute.push(entry);
+      // as below: synchronous flushes wrote the record and its routing state while the record was on its way
+      if (!wasHeld && routed && !queue.has(routed)) changeRouting(routed);
       if (!occurrence) continue;
       occurrence.writtenAt = Date.now();
       // a synchronous flush wrote a later state while this one was on its way: that state goes last again
       if (!wasHeld && !occurrence.entry && occurrence.record !== record) change(folderOf(entry), { occurrence, record: occurrence.record, countOnly: false });
     }
+    if (toRoute.length) setImmediate(deliver, toRoute); // not here: the process may be ending
     if (saved.length < entries.length) throw Object.assign(new Error('The disk took only a part of the records.'), { code: 'ENOSPC' });
   }
 
@@ -658,7 +705,7 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     if (!(days > 0)) return waits;
     const limit = Date.now() - days * DAY_MS;
     // a wait with news to write is not old, whatever its saved lines say
-    const current = new Set(queue.held().flatMap(({ occurrence }) => (occurrence ? [occurrence.record.id] : [])));
+    const current = new Set(queue.held().map(({ record }) => record.id));
     const { kept, ids, newest } = withoutExpired(waits, (record) => lastMomentOf(record) < limit && !current.has(record.id));
     const file = path.join(folder.path, WAITS_FILE);
     // another process added a line since the read: the next check removes them
@@ -701,6 +748,9 @@ function createEventHub({ root = null, instanceId = null, home = os.homedir(), p
     const { records } = historyOf(events, left, folder.projectId);
     moveAbove(folder, records); // before the saved occurrences, which keep their positions, join the queue
     for (const saved of folder.occurrences.adopt(records)) change(folder, saved);
+    // what continues a saved record is not a first save (#1007)
+    const savedIds = new Set(records.map(({ id }) => id));
+    for (const entry of queue.held()) if (folderOf(entry) === folder && savedIds.has(entry.record.id)) entry.first = false;
   }
 
   /** @param {EventRecord} record */
