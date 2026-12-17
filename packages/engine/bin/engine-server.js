@@ -28,7 +28,12 @@ const {
   resolveListenHost,
 } = require('../server/listen-host');
 const { onStop } = require('../domains/machine/engine-guard');
-const { startWatchdog, STALL_MS } = require('../domains/machine/engine-watchdog');
+const {
+  endedStallOf,
+  interruptedHeartbeat,
+  startWatchdog,
+  STALL_MS,
+} = require('../domains/machine/engine-watchdog');
 const { appPackage, appRoot } = require('../domains/workspace/app-root');
 
 function parseArgs(/** @type {string[]} */ argv) {
@@ -118,11 +123,15 @@ if (!lock.ok) {
   process.exit(1);
 }
 
+// #1008: the lock is ours, so the previous engine on this workspace is gone: read before the new watchdog replaces it
+const heartbeatFile = path.join(ws.root, 'engine-heartbeat.json');
+const interrupted = interruptedHeartbeat(heartbeatFile);
+
 // #975: from here on, what holds this thread is seen from outside it. CRAFTORIO_ENGINE_STALL_MS: a shorter stall, for checks
 /** @type {ReturnType<typeof createService> | null} */
 let started = null;
 const watchdog = startWatchdog({
-  folder: ws.engineStalls, port: healthPortOf(args), stallMs: Number(process.env.CRAFTORIO_ENGINE_STALL_MS) || STALL_MS,
+  folder: ws.engineStalls, heartbeat: heartbeatFile, port: healthPortOf(args), stallMs: Number(process.env.CRAFTORIO_ENGINE_STALL_MS) || STALL_MS,
   onStall: (stall) => started?.reportStall(stall), onError: (message) => console.error('health check:', message),
 });
 
@@ -169,6 +178,17 @@ const service = createService({
 });
 started = service;
 service.setWorkspace(ws);
+// #1008: once, in the workspace's events. The cause is unknown (R22); names and times only. A stall in progress when it
+// was ended is told by its own notice (reportEarlierStalls): the record only links it, and sends none (its policy)
+if (interrupted) {
+  try {
+    const stall = endedStallOf(ws.engineStalls, interrupted.pid);
+    recordEvent({
+      kind: 'failure', name: 'engine.process.interrupted', module: 'transport', cause: 'unknown',
+      evidence: { facts: { lastBeatAt: interrupted.lastBeatAt, startedAt: interrupted.startedAt ?? null, stall: stall?.id ?? null } },
+    });
+  } catch (e) { console.error('engine interrupted:', e.message); }
+}
 const cleanup = () => service.cleanupWorktrees().catch((e) => console.error('worktree cleanup:', e.message));
 cleanup();
 // then every 30 minutes, as in the app (#202)
@@ -246,6 +266,8 @@ let stopping = false;
 const stop = async () => {
   if (stopping) return; // Ctrl+C reaches this process and its guard, which asks too
   stopping = true;
+  // #1008: first, so an exit forced by the timeout below is an orderly stop too, and before the lock goes to the next engine
+  watchdog.markStopped();
   setTimeout(() => process.exit(0), 3000).unref();
   service.shutdown();
   const closed = new Promise((resolve) => { if (server) server.close(resolve); else resolve(null); });

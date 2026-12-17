@@ -153,6 +153,73 @@ test('#1008 the heartbeat file is written and is not taken for a stall', LIMIT, 
   assert.deepEqual(stalls(dir), []);
 });
 
+// #1008, in this process: the watchdog's own heartbeat API
+test('#1008 interruptedHeartbeat gives only a readable heartbeat not marked stopped', (t) => {
+  const { interruptedHeartbeat } = require('../../domains/machine/engine-watchdog');
+  const dir = scratch(t);
+  const file = path.join(dir, 'engine-heartbeat.json');
+  assert.equal(interruptedHeartbeat(file), null, 'none written');
+  fs.writeFileSync(file, '{ not json');
+  assert.equal(interruptedHeartbeat(file), null, 'unreadable');
+  fs.writeFileSync(file, JSON.stringify({ pid: 41, startedAt: '2026-12-17T10:00:00.000Z', lastBeatAt: '2026-12-17T10:05:00.000Z', stopped: true }));
+  assert.equal(interruptedHeartbeat(file), null, 'stopped in order');
+  fs.writeFileSync(file, JSON.stringify({ pid: 41, startedAt: '2026-12-17T10:00:00.000Z', lastBeatAt: '2026-12-17T10:05:00.000Z', stopped: false }));
+  const beat = interruptedHeartbeat(file);
+  assert.equal(beat?.pid, 41);
+  assert.equal(beat?.lastBeatAt, '2026-12-17T10:05:00.000Z');
+});
+
+test('#1008 endedStallOf gives the unreported stall in progress of that engine only', (t) => {
+  const { endedStallOf } = require('../../domains/machine/engine-watchdog');
+  const folder = path.join(scratch(t), 'engine-stalls');
+  fs.mkdirSync(folder);
+  const put = (id, fields) => fs.writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({ id, startedAt: '2026-12-17T10:00:00.000Z', endedAt: null, work: [], waiting: [], reported: false, ...fields }));
+  assert.equal(endedStallOf(folder, 41), null, 'no stall');
+  put('2026-12-17T10-00-00-000Z-41', { endedAt: '2026-12-17T10:00:05.000Z' }); // ended: the engine answered again
+  put('2026-12-17T10-01-00-000Z-41', { reported: true }); // already told
+  put('2026-12-17T10-02-00-000Z-42', {}); // another engine's
+  assert.equal(endedStallOf(folder, 41), null);
+  put('2026-12-17T10-03-00-000Z-41', {});
+  assert.equal(endedStallOf(folder, 41)?.id, '2026-12-17T10-03-00-000Z-41');
+  assert.equal(endedStallOf(path.join(folder, 'missing'), 41), null, 'no folder');
+});
+
+test('#1008 markStopped leaves the heartbeat stopped, also while the thread keeps writing it', { timeout: 60e3 }, async (t) => {
+  const { startWatchdog } = require('../../domains/machine/engine-watchdog');
+  const dir = scratch(t);
+  const heartbeat = path.join(dir, 'engine-heartbeat.json');
+  const errors = [];
+  const w = startWatchdog({ folder: path.join(dir, 'engine-stalls'), heartbeat, onError: (m) => errors.push(m) });
+  t.after(() => w.stop());
+  w.ready();
+  assert.equal(typeof await w.port, 'number');
+  const read = () => { try { return JSON.parse(fs.readFileSync(heartbeat, 'utf8')); } catch { return null; } };
+  const first = await until('the heartbeat is written', () => read(), 15e3);
+  assert.equal(first.stopped, false);
+  assert.equal(first.pid, process.pid);
+  // the thread rewrites it every few seconds: mark it stopped while it may be writing, several times
+  for (let i = 0; i < 5; i++) { w.markStopped(); await sleep(150); }
+  assert.equal(read().stopped, true);
+  await sleep(4500); // past the thread's next writes
+  const left = read();
+  assert.equal(left.stopped, true, 'the thread writes it no more');
+  assert.equal(left.startedAt, first.startedAt);
+  assert.ok(!fs.existsSync(path.join(dir, 'engine-stalls', 'engine-heartbeat.json')));
+  assert.deepEqual(errors, []);
+});
+
+test('#1008 without a heartbeat file the watchdog writes none and markStopped does nothing', { timeout: 30e3 }, async (t) => {
+  const { startWatchdog } = require('../../domains/machine/engine-watchdog');
+  const dir = scratch(t);
+  const w = startWatchdog({ folder: path.join(dir, 'engine-stalls') });
+  t.after(() => w.stop());
+  w.ready();
+  await w.port;
+  await sleep(2500);
+  w.markStopped();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 // on Windows Node ends a process at once on any signal: there is no SIGTERM to handle
 test('#975 SIGTERM ends a held engine with what it started, and the next start goes on with its runs', { ...LIMIT, skip: process.platform === 'win32' && 'no SIGTERM on Windows' }, async (t) => {
   const dir = scratch(t);

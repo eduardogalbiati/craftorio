@@ -8,6 +8,11 @@
 //   waiting }; endedAt null: the engine was ended while it was held. `onStall(record)` is called when the engine
 //   answers again; `unreportedStalls(folder)` gives those an earlier engine could not tell. `markReported` after it
 //   was shown: each is shown once.
+// - #1008: given `heartbeat` (<workspace>/engine-heartbeat.json, outside engine-stalls/ so the stall list and its
+//   trimming never see it), that thread keeps { pid, startedAt, lastBeatAt, stopped: false } there while the engine
+//   beats. An orderly stop calls `markStopped()` (stopped: true, the thread writes no more). The next start, once it
+//   holds the workspace lock, reads `interruptedHeartbeat(file)`: one not stopped means the engine was ended without
+//   stopping (a kill, a power loss); `endedStallOf(folder, pid)` is that engine's stall still in progress, if any.
 // It only says it: nothing here restarts the engine or answers a gate. Names and times only.
 // Docs: docs/agents/engine/engine-thread.md.
 
@@ -15,23 +20,30 @@ const fs = require('fs');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { followWork } = require('../../engine/blocking');
-const { AT, SIZE, SLOTS } = require('./engine-watchdog-board');
+const {
+  AT,
+  HEART,
+  SIZE,
+  SLOTS,
+} = require('./engine-watchdog-board');
 
 const BEAT_MS = 250;
 const STALL_MS = 30e3;
 // the records kept, the newest ones
 const KEPT = 50;
 
+const read = (/** @type {string} */ file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
 /**
- * @param {{ folder: string, port?: number, stallMs?: number, onStall?: (stall: any) => void, onError?: (message: string) => void }} o
- *   port: the health check's (0, or a taken one: any free port)
- * @returns {{ port: Promise<number | null>, ready: () => void, stop: () => void }} port: the one it listens on, null: none
+ * @param {{ folder: string, heartbeat?: string | null, port?: number, stallMs?: number, onStall?: (stall: any) => void, onError?: (message: string) => void }} o
+ *   port: the health check's (0, or a taken one: any free port); heartbeat: the file kept while the engine beats (#1008)
+ * @returns {{ port: Promise<number | null>, ready: () => void, stop: () => void, markStopped: () => void }} port: the one it listens on, null: none
  */
-function startWatchdog({ folder, port = 0, stallMs = STALL_MS, onStall = () => {}, onError = () => {} }) {
+function startWatchdog({ folder, heartbeat = null, port = 0, stallMs = STALL_MS, onStall = () => {}, onError = () => {} }) {
   const board = new Int32Array(new SharedArrayBuffer(SIZE * Int32Array.BYTES_PER_ELEMENT));
   const file = path.join(__dirname, 'engine-watchdog-worker.js');
   // from source text: it loads from the packaged app.asar too (as worker-client.js); no --require of this process
-  const worker = new Worker(`require(${JSON.stringify(file)});`, { eval: true, execArgv: [], workerData: { board: board.buffer, folder, port, stallMs } });
+  const worker = new Worker(`require(${JSON.stringify(file)});`, { eval: true, execArgv: [], workerData: { board: board.buffer, folder, heartbeat, port, stallMs } });
   worker.unref();
 
   const ids = new Map(); // a name → its id on the board, sent once
@@ -68,10 +80,38 @@ function startWatchdog({ folder, port = 0, stallMs = STALL_MS, onStall = () => {
       clearInterval(beat);
       worker.terminate();
     },
+    // #1008: the heartbeat says the engine stopped in order; the thread waits for none of it and writes it no more
+    markStopped() {
+      if (!heartbeat) return;
+      try {
+        for (let tries = 0; tries < 20; tries++) {
+          const was = Atomics.compareExchange(board, AT.heart, HEART.free, HEART.stopped);
+          if (was === HEART.stopped) return;
+          if (was === HEART.free) break;
+          Atomics.wait(board, AT.heart, HEART.writing, 50); // the thread is writing it: a few ms
+        }
+        Atomics.store(board, AT.heart, HEART.stopped);
+        const beat = read(heartbeat);
+        if (!beat) return; // none written: nothing to say it was interrupted
+        fs.writeFileSync(`${heartbeat}.tmp`, JSON.stringify({ ...beat, stopped: true }, null, 2));
+        fs.renameSync(`${heartbeat}.tmp`, heartbeat);
+      } catch (e) { onError(`the heartbeat could not be marked stopped: ${e.code || 'error'}`); }
+    },
   };
 }
 
-const read = (/** @type {string} */ file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+/** #1008: the heartbeat an engine left without stopping in order, null when it stopped or left none (or none readable). @param {string} file */
+function interruptedHeartbeat(file) {
+  const beat = read(file);
+  return beat && beat.stopped === false && typeof beat.lastBeatAt === 'string' ? beat : null;
+}
+
+/** #1008: the stall the engine of this pid was in when it was ended, not reported yet; null when none. @param {string} folder @param {number} pid */
+function endedStallOf(folder, pid) {
+  return filesIn(folder).map((f) => read(path.join(folder, f)))
+    .find((s) => s?.id && s.endedAt === null && !s.reported && String(s.id).endsWith(`-${pid}`)) || null;
+}
+
 const filesIn = (/** @type {string} */ folder) => { try { return fs.readdirSync(folder).filter((f) => f.endsWith('.json')).sort(); } catch { return []; } };
 
 /** The stalls nobody was told of yet, the oldest first; the records over the last KEPT are deleted. @param {string} folder */
@@ -89,6 +129,8 @@ function markReported(folder, stall) {
 }
 
 module.exports = {
+  endedStallOf,
+  interruptedHeartbeat,
   markReported,
   STALL_MS,
   startWatchdog,

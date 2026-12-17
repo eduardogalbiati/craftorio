@@ -117,4 +117,15 @@ Measured on a synthetic workspace (1,200 runs, logs of 40 MB, 900 issues), none 
   - A computer that slept is no stall: both threads stopped.
 - **It is told once** (`service/areas/engine-stalls.js`): a notification and a line in the Oracle's panel, when the
   engine answers again or at its next start. No model is called.
+- **The heartbeat** (#1008): while the engine beats, the watchdog's thread rewrites `<workspace>/engine-heartbeat.json`
+  every 2 s (whole or absent): `{ pid, startedAt, lastBeatAt, stopped: false }`. It is outside `engine-stalls/`, so the
+  stall list and its trimming never see it.
+  - An orderly stop (SIGINT, SIGTERM, the guard's `onStop`) marks it `stopped: true` first, before the lock is released;
+    the thread writes it no more (the board's `heart` slot keeps the two threads from writing it at once).
+  - The next start reads it once it holds the workspace lock, before its own watchdog replaces it. Not stopped: it
+    records one `engine.process.interrupted` (`cause: 'unknown'`, R22; `evidence.facts`: `lastBeatAt`, `startedAt`,
+    `stall`). `stall` is the id of that engine's stall with `endedAt: null`, if any: its notice is the only one, the
+    record sends none (policy `unmapped`).
+  - A computer that slept is no interruption until it starts again with `stopped: false`; `lastBeatAt` is then the time
+    before the sleep. A missing or unreadable file records nothing and never stops the start.
 - **The two hangs of 2026-12-16** (over 5 minutes) have no known cause: the next one leaves a record.

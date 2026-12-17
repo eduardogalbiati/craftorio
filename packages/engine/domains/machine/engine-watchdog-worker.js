@@ -1,7 +1,8 @@
 // @ts-check
 // The thread beside a served engine's own (#975, engine-watchdog.js starts it): it goes on while the engine's thread is
 // held. It reads the board the engine's thread writes (its beat, the work in progress, the channels waiting), answers
-// GET /health on 127.0.0.1 and writes the record of a stall (STALL_MS without a beat).
+// GET /health on 127.0.0.1 and writes the record of a stall (STALL_MS without a beat). While the engine beats it also
+// keeps the heartbeat file the next start reads (#1008): { pid, startedAt, lastBeatAt, stopped: false }.
 // Silence counts only while this thread itself ran on time: a computer that slept, or a process that got no CPU, stops
 // both threads, and that is no stall. What it says and writes is names and times, never an argument, a path or a token.
 
@@ -10,9 +11,9 @@ const http = require('http');
 const path = require('path');
 const { parentPort, workerData } = require('worker_threads');
 const { performance } = require('perf_hooks');
-const { AT, SLOTS } = require('./engine-watchdog-board');
+const { AT, HEART, SLOTS } = require('./engine-watchdog-board');
 
-const { folder, port, stallMs } = workerData;
+const { folder, heartbeat, port, stallMs } = workerData;
 const engine = /** @type {import('worker_threads').MessagePort} */ (parentPort); // only ever a worker thread
 const board = new Int32Array(workerData.board);
 const TICK_MS = 500;
@@ -23,6 +24,8 @@ const HELD_MS = 2000;
 // a stall's record is written again this often while it lasts: what a killed engine leaves says how long
 const REWRITE_MS = 5000;
 const KEPT_NAMES = 10;
+// the heartbeat file (#1008) is written again this often while the engine beats
+const HEARTBEAT_MS = 2000;
 
 const names = new Map(); // id → the name of a piece of work or of a channel (engine-watchdog.js sends each once)
 engine.on('message', ({ id, name }) => { names.set(id, name); });
@@ -58,6 +61,29 @@ function write() {
   } catch (e) { engine.postMessage({ error: `the stall could not be recorded: ${e.code || 'error'}` }); }
 }
 
+// #1008: when the engine last beat, and that it did not stop in order (whole or absent, as write()); the next start reads
+// it. Never once the engine stopped in order: the file is then the engine thread's (markStopped in engine-watchdog.js)
+const beganAt = new Date().toISOString();
+let lastBeatAt = null;
+let beatWritten = -Infinity;
+let heartFailed = false;
+function writeHeartbeat(now) {
+  if (!heartbeat || now - beatWritten < HEARTBEAT_MS) return;
+  if (Atomics.compareExchange(board, AT.heart, HEART.free, HEART.writing) !== HEART.free) return;
+  try {
+    fs.writeFileSync(`${heartbeat}.tmp`, JSON.stringify({ pid: process.pid, startedAt: beganAt, lastBeatAt, stopped: false }, null, 2));
+    fs.renameSync(`${heartbeat}.tmp`, heartbeat);
+    beatWritten = now;
+  } catch (e) {
+    beatWritten = now; // tried again later, said once
+    if (!heartFailed) engine.postMessage({ error: `the heartbeat could not be written: ${e.code || 'error'}` });
+    heartFailed = true;
+  } finally {
+    Atomics.store(board, AT.heart, HEART.free);
+    Atomics.notify(board, AT.heart);
+  }
+}
+
 function tick() {
   const now = performance.now();
   const passed = now - last;
@@ -65,6 +91,8 @@ function tick() {
   const at = Atomics.load(board, AT.beat);
   if (at !== beat) {
     beat = at;
+    lastBeatAt = new Date().toISOString();
+    writeHeartbeat(now);
     const lasted = silent;
     silent = 0;
     if (stall) {

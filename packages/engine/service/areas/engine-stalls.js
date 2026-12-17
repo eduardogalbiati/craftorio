@@ -3,6 +3,8 @@
 // in the notification center and one in the Oracle's panel (written by the code, no model call). The watchdog's thread
 // records the stall (packages/engine/domains/machine/engine-watchdog.js); it is said here when the engine answers again,
 // or at the next start when the engine was ended meanwhile. The runs, gates and the engine itself are left alone.
+// #1008: an engine ended without stopping is recorded at the next start as engine.process.interrupted (bin/engine-server.js);
+// when it was held then, the record names its stall (endedStallOf) and this stall notice stays the only one.
 
 const watchdog = require('../../domains/machine/engine-watchdog');
 const { engineStallNotice, readSettings } = require('../../domains/workspace');
