@@ -17,6 +17,15 @@ The engine serves every screen and every run from one thread: what may run on it
   `spendRevision` with those of the last evaluation. Only a difference evaluates the findings again. A start that
   failed is tried again after 1 minute, then after twice as long each time, up to 16.
   **Something new that can let a finding start is added to `conditions`**, or the finding waits for another change.
+  Measured for 10 minutes each on a synthetic workspace (2,000 runs, summaries of 114 KB, 12 findings with no price),
+  counting the holds of 250 ms or more:
+
+  | Retrospectives | Code | Holds | Held in total | Longest |
+  |---|---|---|---|---|
+  | On | before #975 | 19 | 129.0 s | 15.4 s |
+  | On | after #975 | 103 | 78.4 s | 2.2 s |
+  | On | after #983 | 0 | 0 s | none |
+  | Off | after #983 | 0 | 0 s | none |
 - **The month's usage is computed in a worker and shared** (#983): `ctx.monthBudget()` (`service/areas/usage.js`), never
   `usage.budgetBaseline` on the engine's thread, which reads every run's summary. It is kept until a run's recorded
   spending, an agent's turn, the budgets, the prices, the time zone or the month changes; the CLIs' use outside the
