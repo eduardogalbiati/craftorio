@@ -284,14 +284,14 @@ Feature: Backlog Product Owner
     When I open "Backlog" in the sidebar
     And I choose the project "demo-app" beside the menu
     And I open the Product Owner
-    Then the Product Owner's settings show the issue writing model "Fable 5.2", with an approximate cost per issue beside each model
-    When I set the issue writing model to "Opus 5.5" in the Product Owner's settings
+    Then the Product Owner's settings show the issue writing model "Opus 5.5", with an approximate cost per issue beside each model
+    When I set the issue writing model to "Fable 5.2" in the Product Owner's settings
     And I type "Página inicial com o ingrediente" in the Product Owner's question box
     And I close the Product Owner
     And I choose the project "billing-service" beside the menu
     And I open the Product Owner
     Then the Product Owner's question box holds ""
-    And the Product Owner's settings show the issue writing model "Fable 5.2", with an approximate cost per issue beside each model
+    And the Product Owner's settings show the issue writing model "Opus 5.5", with an approximate cost per issue beside each model
     When I type "Mostrar o feedback do reembolso" in the Product Owner's question box
     And I send my question to the Product Owner
     Then the Product Owner answers
@@ -300,7 +300,7 @@ Feature: Backlog Product Owner
     When I close the Product Owner
     And I choose the project "demo-app" beside the menu
     And I open the Product Owner
-    Then the Product Owner's settings show the issue writing model "Opus 5.5", with an approximate cost per issue beside each model
+    Then the Product Owner's settings show the issue writing model "Fable 5.2", with an approximate cost per issue beside each model
 
   @issue-26
   Scenario: After a failed turn the question stays in the same project's box
