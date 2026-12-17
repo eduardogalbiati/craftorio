@@ -39,7 +39,6 @@ const roadmaps = require('../../domains/roadmap/roadmap');
 const runs = require('../../domains/run/runs');
 const { readOnce } = require('../../engine/read-once');
 const simulation = require('../../engine/simulation');
-const usage = require('../../domains/usage/usage');
 const workspace = require('../../domains/workspace/workspace');
 const { resolveCommand } = require('../../engine/providers');
 const { withRepositoryLanguage } = require('../../domains/project/project-manifest');
@@ -125,7 +124,7 @@ module.exports = (ctx) => {
       skillsDirs: [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR],
       resolveCommand,
       // its own past calls and the Oracle's are in no run: extraRuns adds them to what the runs used this month
-      budget: simulated ? null : usage.budgetBaseline({ runsDir: ctx.ws.runs, settings, extraRuns: ctx.agentUsageRuns() }),
+      budget: simulated ? null : () => ctx.monthBudget({ settings }),
       // #327, #328: the turn's [Language] line, the simulated draft's headings; #420: the repository's language
       language: withRepositoryLanguage(settings, folder)?.language,
     };

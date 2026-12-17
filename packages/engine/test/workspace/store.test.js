@@ -90,6 +90,22 @@ test('putRun indexes exactly the fields the run lists and Usage/Analytics read',
   assert.deepEqual(store.runRows(), []);
 });
 
+test('#983 spendRevision grows only when what the finished runs spent may have changed', (t) => {
+  const ws = tempWorkspace();
+  const store = openStore(ws);
+  closeAndRemove(t, ws, store);
+  const grew = (change) => { const before = store.spendRevision(); change(); return store.spendRevision() > before; };
+  const put = (runId, sig, summary, mock = false) => () => store.putRun({ runId, status: 'success', mock }, sig, summary);
+  assert.equal(grew(put('r1', 'a', null)), false, 'a run in progress');
+  assert.equal(grew(put('r1', 'b', '{"run_id":"r1"}')), true, 'it ended');
+  assert.equal(grew(put('r1', 'c', '{"run_id":"r1"}')), false, 'read again, the same summary');
+  assert.equal(grew(put('r1', 'd', '{"run_id":"r1","cost_usd":1}')), true, 'another summary');
+  assert.equal(grew(put('m1', 'a', '{"run_id":"m1"}', true)), false, 'a simulated run');
+  assert.equal(grew(() => store.deleteRuns([])), false);
+  assert.equal(grew(() => store.deleteRuns(['r1'])), true);
+  assert.equal(grew(() => store.clearRuns()), true);
+});
+
 // ---- A run's cached artifact index (packages/engine/domains/run/run-artifacts.js, #200) -------------------------------
 
 test('MIGRATIONS has one entry per schema version; the current schema (guard_events, #1033) is 6', () => {

@@ -375,32 +375,36 @@ function currentRow(runsDir, id, row, sig, live) {
 
 const statSignature = async (dir) => `${(await Promise.all(SIG_FILES.map((f) => fs.promises.stat(path.join(dir, f))
   .then((st) => `${st.mtimeMs}:${st.size}`, () => '-')))).join('|')}|${READ_VERSION}`;
+const LIST_BATCH = 64;
 const nextTick = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
  * listRuns without blocking the process (#200), newest first: the folders' signatures are read with
- * async stats, and a run read again (changed, or not indexed yet) lets other work in after it.
+ * async stats and their rows with them, LIST_BATCH at a time (#983: all the rows at once held the thread
+ * for 40 ms with 2,000 runs), and a run read again (changed, or not indexed yet) lets other work in after it.
  * `live`: ids of the runs this process runs (see LIVE_REREAD_MS).
  */
 async function listRunsAsync(runsDir, { live } = {}) {
   let ids = [];
   try { ids = await fs.promises.readdir(runsDir); } catch { return []; }
-  const sigs = [];
-  for (let i = 0; i < ids.length; i += 64) sigs.push(...await Promise.all(ids.slice(i, i + 64).map((id) => statSignature(path.join(runsDir, id)))));
   const store = storeFor(runsDir);
-  const rows = store ? store.runEntries() : new Map();
+  const known = store ? store.runIds() : new Set();
   const list = [];
-  for (let i = 0; i < ids.length; i++) {
-    const row = currentRow(runsDir, ids[i], rows.get(ids[i]), sigs[i], live);
-    if (row) { list.push(row); continue; }
-    await warmRun(runsDir, ids[i]);
-    const s = storeFor(runsDir); // the workspace may have changed meanwhile
-    list.push(s ? indexRunIn(s, runsDir, ids[i]) : readRun(runsDir, ids[i]));
-    await nextTick();
+  for (let i = 0; i < ids.length; i += LIST_BATCH) {
+    const batch = ids.slice(i, i + LIST_BATCH);
+    const sigs = await Promise.all(batch.map((id) => statSignature(path.join(runsDir, id))));
+    for (const [n, id] of batch.entries()) {
+      const row = currentRow(runsDir, id, storeFor(runsDir)?.runEntry(id), sigs[n], live);
+      if (row) { list.push(row); continue; }
+      await warmRun(runsDir, id);
+      const s = storeFor(runsDir); // the workspace may have changed meanwhile
+      list.push(s ? indexRunIn(s, runsDir, id) : readRun(runsDir, id));
+      await nextTick();
+    }
   }
   if (store && storeFor(runsDir) === store) {
     const present = new Set(ids);
-    const gone = [...rows.keys()].filter((id) => !present.has(id));
+    const gone = [...known].filter((id) => !present.has(id));
     if (gone.length) store.deleteRuns(gone);
   }
   return withResumedBy(list.filter(Boolean).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))));
@@ -526,7 +530,7 @@ async function rebuildIndexAsync(runsDir, { pauseMs = 0 } = {}) {
   }
   if (storeFor(runsDir) !== store) return count;
   const present = new Set(ids);
-  const gone = [...store.runEntries().keys()].filter((id) => !present.has(id) && !fs.existsSync(path.join(runsDir, id)));
+  const gone = [...store.runIds()].filter((id) => !present.has(id) && !fs.existsSync(path.join(runsDir, id)));
   if (gone.length) store.deleteRuns(gone);
   return count;
 }

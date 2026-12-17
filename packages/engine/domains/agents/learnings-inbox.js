@@ -586,8 +586,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function overCaps(state, trigger, limits) {
   const started = state.occurrences.filter((entry) => !entry.failure);
   if (Number.isInteger(limits.perRun) && started.filter((entry) => entry.runId === trigger.runId).length >= limits.perRun) return 'run';
-  if (Number.isInteger(limits.perDay) && started.filter((entry) => Date.now() - entry.queuedAt < DAY_MS).length >= limits.perDay) return 'day';
-  return null;
+  return dayIsFull(state, limits.perDay) ? 'day' : null;
+}
+
+// the daily cap counts a rolling day: a place frees 24 h after each start
+const dayIsFull = (state, perDay) => Number.isInteger(perDay) &&
+  state.occurrences.filter((entry) => !entry.failure && Date.now() - entry.queuedAt < DAY_MS).length >= perDay;
+
+/**
+ * #983: whether findings wait, and what of the inbox itself can keep them waiting (`holds`): those whose retrospective
+ * is pending or whose proposals are open, what the pending ones reserve, and whether the daily cap is reached.
+ * @param {string} root @param {{ perDay?: number }} caps
+ */
+function waitingRetrospectives(root, { perDay }) {
+  if (!fs.existsSync(stateFile(root))) return { waits: false, holds: null };
+  return withInboxLock(root, () => {
+    const state = readState(root);
+    const waiting = state.deferred || [];
+    const blocked = waiting.filter((trigger) => occurrenceExists(state, triggerKey(trigger), trigger.runId));
+    return {
+      waits: waiting.length > 0,
+      holds: { blocked: blocked.map((trigger) => [triggerKey(trigger), trigger.runId]), reserved: reservedUsage(state), dayIsFull: dayIsFull(state, perDay) },
+    };
+  });
 }
 
 function occurrenceExists(state, key, runId) {
@@ -666,4 +687,5 @@ module.exports = {
   targetFile,
   triggerKey,
   unreconciledRuns,
+  waitingRetrospectives,
 };

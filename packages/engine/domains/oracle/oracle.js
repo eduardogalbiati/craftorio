@@ -231,7 +231,7 @@ function monthlyBlock(budget) {
  * The Oracle of a workspace. Functions are read at call time (the workspace can change):
  * `dir()` its folder; `tools()` its read-only tools; `bridge` its loopback bridge; `mcpCommand()`
  * how to start packages/engine/domains/supervisor/supervisor-mcp.js; `agent()` { model, effort } (agents.readAgent); `settings()`
- * the workspace settings; `budget()` the monthly budget state with every peer's spend.
+ * the workspace settings; `budget()` the monthly budget state with every peer's spend (or its Promise, #983).
  * Part 2 (#123): `perform(action, { mock })` → { ok, text, backup?, preview? } runs a card (the
  * service's functions); `restore(action, backup)` → { text } puts its backup back; `notify(notice)` a
  * push notification (an action taken under Night watch); `onChange(message)` a message was added;
@@ -376,7 +376,7 @@ function createOracle(/** @type {Record<string, any>} */ {
       ...(dailyBudgetTokens > 0 ? { spentTokens, limitTokens: dailyBudgetTokens, unit: usdPaused || !tokensPaused ? 'usd' : 'tokens' } : {}),
     };
   }
-  function refusal() {
+  async function refusal() {
     const day = budgetState();
     if (day.paused) {
       const resumes = `It resumes at midnight (${TimeZone.formatDateTime(day.resumesAt, timeZone())} ${timeZone()}), or raise the limit in Settings.`;
@@ -391,7 +391,7 @@ function createOracle(/** @type {Record<string, any>} */ {
         text: `Paused by budget: the Oracle spent ${day.spentUsd.toFixed(2)} USD today, its daily limit is ${day.limitUsd.toFixed(2)} USD. ${resumes}`,
       };
     }
-    const month = monthlyBlock(budget());
+    const month = monthlyBlock(await budget());
     return month ? { reason: 'monthly-budget', text: month } : null;
   }
 
@@ -699,7 +699,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   };
 
   const questionTurn = async (prompt, { tools = [] } = {}) => {
-    const refused = refusal();
+    const refused = await refusal();
     if (refused) throw new Error(refused.text);
     const a = agent() || {};
     const questionBridge = tools.length ? createQuestionBridge(tools) : null;
@@ -710,6 +710,12 @@ function createOracle(/** @type {Record<string, any>} */ {
   // banner that got thinking ends in failed with the reason
   /** @param {{ gates: any[], banners: any[] }} points @param {string} reason */
   const failDecisionPoints = (points, reason) => refuseDecisionPoints(points, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, gateOpen, appendRunEvent }, reason);
+  async function beginTurn(kind) {
+    const end = begin(kind); // #983: before the budget is read, so that no other turn and no reset slips in meanwhile
+    const refused = await refusal().catch((e) => { end(); throw e; });
+    if (refused) end();
+    return { refused, end };
+  }
   const api = {
     history,
     memory,
@@ -732,16 +738,13 @@ function createOracle(/** @type {Record<string, any>} */ {
       const q = String(question || '').trim() || (pasted.length ? 'See the attached image.' : '');
       if (!q) throw new Error('Type a message for the Oracle.');
       claim();
-      // #244: a question sent during a wake-up turn waits for it
-      while (busy === 'wake') await turnEnd;
+      while (busy === 'wake') await turnEnd; // #244: a question sent during a wake-up turn waits for it
       if (busy) throw new Error('The Oracle is still answering the previous message.');
-      const refused = refusal();
-      if (refused) {
-        // #244: a refused question is kept (no answer is posted for it)
+      const { refused, end } = await beginTurn('ask');
+      if (refused) { // #244: a refused question is kept (no answer is posted for it)
         post({ role: 'user', text: q, screen: String(screen || '').trim() || null, refused: { reason: refused.reason, text: refused.text } });
         return { refused, message: null, messages: history(), state: status() };
       }
-      const end = begin('ask');
       try {
         if (lastUnanswered()) post({ role: 'system', kind: 'unanswered', text: 'The previous question got no answer (the app closed during the turn). This question continues the same conversation.' });
         const where = String(screen || '').trim() || null;
@@ -804,28 +807,27 @@ ${partial}` : ''}`, error: true });
         return { skipped: 'another-process' };
       }
       const posted = news.map((n) => post({ role: 'system', kind: 'notice', runId: String(n.runId || ''), status: String(n.status || ''), runCostUsd: Number(n.costUsd) || null, text: String(n.text), issueKey: n.issueKey ? String(n.issueKey) : null, issueTitle: n.issueTitle ? String(n.issueTitle) : null }));
-      if (busy && hasTurns) return { deferred: true, notices: posted };
       if (!hasTurns) return { message: null, notices: posted };
+      if (busy) return { deferred: true, notices: posted };
       const refuseWake = (refused, events, ids) => post({ role: 'system', kind: 'wake-refused', text: refused.text, refusal: refused.text, events, runIds: ids });
-      const refused = refusal();
+      const { refused, end } = await beginTurn('wake');
       if (refused) {
         refuseWake(refused, [...list, ...asked.map(reviewTurns.reviewEvent), ...approvals.map((g) => `${g.runId}: gate ${g.approvalId}`)], [...new Set([...runIds, ...asked.map((r) => String(r.runId)), ...approvals.map((g) => g.runId)])]);
         // #729: no session starts, yet every gate and banner of the wake gets its failed advice with the reason
         await failDecisionPoints({ gates: approvals, banners }, refused.text);
         return { refused, notices: posted };
       }
-      const end = begin('wake');
       try {
         await analyzeDecisionPoints({ gates: approvals, banners }, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
           turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
-        const afterGates = refusal();
+        const afterGates = await refusal();
         if (afterGates && (asked.length || list.length)) {
           refuseWake(afterGates, [...asked.map(reviewTurns.reviewEvent), ...list], [...new Set([...runIds, ...asked.map((r) => String(r.runId))])]);
           return { refused: afterGates, notices: posted, reviews: [] };
         }
         const reviewed = await reviewTurns.reviewEach(asked, { mock, reviewFacts, post, turn: reviewTurn, propose: api.propose, refusal });
         if (!list.length) return { message: null, notices: posted, reviews: reviewed };
-        const blocked = refusal();
+        const blocked = await refusal();
         if (blocked) return { message: refuseWake(blocked, list, runIds), refused: blocked, notices: posted, reviews: reviewed };
         if (lastUnanswered()) post({ role: 'system', kind: 'unanswered', text: 'The previous question got no answer (the app closed during the turn).' });
         post({ role: 'system', kind: 'wake', text: I18n.t('oracle.woken_by_count', { count: list.length }), events: list, runIds });

@@ -34,7 +34,8 @@
 // Automatic retrospectives (#728, #785): after a run ends, checkRetrospectives queues retrospective.yaml on its
 // findings when the owner's switch allows it (settings `retrospectives`: on, only at night, off; Skills ›
 // Self-improvement) and within its caps (perDay, perRun: learnings-inbox.js reserveOccurrence) and the budgets. #975: both are
-// asked before a finding's log is read, and the logs are read in a worker thread.
+// asked before a finding's log is read, and the logs are read in a worker thread. #983: a finding that waits is asked
+// about again only when something that could let it start changed (service/retrospective-wake.js), never every minute.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -70,9 +71,10 @@ const notifier = require('../../domains/workspace/notifications');
 const projects = require('../../domains/project/projects');
 const roadmaps = require('../../domains/roadmap/roadmap');
 const runs = require('../../domains/run/runs');
-const usage = require('../../domains/usage/usage');
+const { withPeerUsage } = require('../../domains/usage/usage');
 const { overBudget } = require('../../domains/usage/budget');
 const simulation = require('../../engine/simulation');
+const { createRetrospectiveWake, isWhole } = require('../retrospective-wake');
 const workspace = require('../../domains/workspace/workspace');
 const {
   BUNDLED_WORKFLOWS_DIR,
@@ -344,17 +346,15 @@ module.exports = (ctx) => {
     } catch (e) { console.error('Step regressions:', e.message); }
   }
 
-  async function retrospectiveLimits(ws, provider, estimate) {
+  // `list`: the runs as the caller has just listed them (#983: never once per finding). The month's usage is the shared
+  // one (areas/usage.js monthBudget); the sessions in progress are added here, fresh at each check
+  async function retrospectiveLimits(ws, provider, estimate, list) {
     const config = workspace.readSettings(ws);
-    const local = config.budgets?.[provider]?.countOutside ? await ctx.localUsage() : null;
+    await new Promise((resolve) => { setImmediate(resolve); }); // the other channels answer between two findings
+    const baseline = await ctx.monthBudget({ ws, settings: config, outside: !!config.budgets?.[provider]?.countOutside, listed: true });
     if (ctx.ws !== ws) throw new Error('The workspace changed.');
-    const baseline = usage.budgetBaseline({
-      runsDir: ws.runs, settings: config, local, extraRuns: ctx.agentUsageRuns(),
-    });
-    const monthly = usage.withPeerUsage(baseline, ctx.activePeerSessions?.() || [], config.prices)[provider];
-    await new Promise((resolve) => { setImmediate(resolve); }); // #975: each of the two reads every recorded run
-    if (ctx.ws !== ws) throw new Error('The workspace changed.');
-    const spending = ctx.budgetNow();
+    const monthly = withPeerUsage(baseline, ctx.activePeerSessions?.() || [], config.prices)[provider];
+    const spending = ctx.budgetNow(new Date(), list);
     const remaining = (limit, spent) => limit ? Math.max(0, limit - spent) : Infinity;
     const remainingTokens = remaining(monthly?.limitTokens, monthly?.usedTokens);
     // #785: the owner's caps on how many start (learnings-inbox.js reserveOccurrence)
@@ -394,7 +394,7 @@ module.exports = (ctx) => {
     for (const run of recent) {
       const { runId } = run;
       const events = await retrospectiveLogs.history({ dir: path.join(ws.runs, runId), tools: isNewlyFinished(run) });
-      if (events.some((event) => event.type === 'workflow.started') && events.some((event) => event.type === 'workflow.finished')) {
+      if (isWhole(events)) {
         history.push({ runId, events });
       } else {
         unreadIds.push(runId);
@@ -404,10 +404,10 @@ module.exports = (ctx) => {
   }
 
   // What became of the retrospectives queued before this process: run id → 'dispatched' | 'unstarted'
-  async function retrospectiveOutcomes(ws, byId) {
+  async function retrospectiveOutcomes(ws) {
     const outcomes = new Map();
     for (const id of unreconciledRuns(ws.root)) {
-      const run = byId.get(id);
+      const run = runs.findRun(ws.runs, id);
       if (!run || (!run.finishedAt && run.status !== 'interrupted')) continue;
       const seen = await retrospectiveLogs.outcome({ dir: path.join(ws.runs, id) }).catch(() => null);
       if (seen?.dispatched) outcomes.set(id, 'dispatched');
@@ -416,9 +416,14 @@ module.exports = (ctx) => {
     return outcomes;
   }
 
-  async function checkRetrospectives(ws) {
-    // #785: the owner's switch (Skills › Self-improvement); runs that end meanwhile wait for the next check it allows
-    if (simulation.simulationOnly() || ctx.ws !== ws || !night.retrospectivesAllowed(settings().retrospectives, () => watch().active)) return;
+  // At every check: the proposals a retrospective saved are published, and its old reservation settled
+  async function retrospectiveUpkeep(ws) {
+    const outcomes = await retrospectiveOutcomes(ws);
+    if (ctx.ws === ws) reconcileRetrospectives(ws.root, (id) => outcomes.get(id));
+  }
+
+  // → whether a finding's start failed for a reason that may pass (no free run slot, little memory): it is tried again
+  async function evaluateRetrospectives(ws) {
     const previous = readRetrospectiveScan(ws.root);
     const floor = retrospectiveSince(ws.root, startedAt);
     const since = previous?.since ?? floor;
@@ -426,15 +431,11 @@ module.exports = (ctx) => {
     const isNewlyFinished = (run) => Date.parse(run.finishedAt) >= since ||
       (unread.has(run.runId) && Date.parse(run.finishedAt) >= floor);
     const list = await runs.listRunsAsync(ws.runs);
-    const byId = new Map(list.map((run) => [run.runId, run]));
-    const outcomes = await retrospectiveOutcomes(ws, byId);
-    if (ctx.ws !== ws) return;
-    reconcileRetrospectives(ws.root, (id) => outcomes.get(id));
     const finished = list.filter((run) => !run.mock && run.finishedAt && !night.isRetrospective(run.file));
     const recent = finished.filter((run) => isNewlyFinished(run) || unread.has(run.runId) || (!previous && run.status === 'failed'));
     const next = recent.reduce((cursor, run) => Math.max(cursor, Date.parse(run.finishedAt) + 1), since);
     const { history, unreadIds } = await recentRetrospectiveEvents(ws, recent, isNewlyFinished);
-    if (ctx.ws !== ws) return;
+    if (ctx.ws !== ws) return false;
     const provider = orchestratorOf(settings().orchestratorProvider);
     const supported = providers.byId(provider)?.requestLimit;
     const model = supported ? loadWorkflow(path.join(BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml')).agents.retro.model : null;
@@ -442,7 +443,9 @@ module.exports = (ctx) => {
     deferredPromptSizes.set(ws, promptSizes);
     // Keep detections pending while the configured provider cannot enforce the one-request limit.
     const limits = { nightlyRemainingUsd: 0, monthlyRemainingUsd: 0, estimatedCostUsd: Infinity };
-    await night.queueRetrospectives(ws.root, {
+    let failed = false;
+    const noting = (step) => async (...asked) => { try { return await step(...asked); } catch (error) { failed = true; throw error; } };
+    const queued = await night.queueRetrospectives(ws.root, {
       runs: recent.length ? list : [],
       regressionOptions: recent.length ? regressionOptions() : {},
       runEvents: history,
@@ -451,10 +454,10 @@ module.exports = (ctx) => {
       limits,
       // #975: before its log is read: a finding over a cap (#785) waits, or is dropped, at no cost
       mayStart: (trigger) => ctx.ws === ws && mayReserve(ws.root, trigger, settings().retrospectives),
-      prepare: async (trigger) => {
+      prepare: noting(async (trigger) => {
         if (!supported) return { limits };
         // nor is it read for one that no budget (or price) lets start, whatever its evidence
-        const least = await retrospectiveLimits(ws, provider, retrospectiveEstimate(model, PROMPT_BYTES, settings().prices));
+        const least = await retrospectiveLimits(ws, provider, retrospectiveEstimate(model, PROMPT_BYTES, settings().prices), list);
         if (!mayReserve(ws.root, trigger, least)) return { limits: least };
         requireId(trigger.runId, 'source run id');
         const evidence = await retrospectiveLogs.evidence({ root: ws.root, runs: ws.runs, trigger });
@@ -464,16 +467,17 @@ module.exports = (ctx) => {
         const refused = promptSizes.get(key);
         const input = refused?.fingerprint === fingerprint ? refused.input : Buffer.byteLength(evidence) + PROMPT_BYTES;
         const estimate = retrospectiveEstimate(model, input, settings().prices);
-        return { evidence, fingerprint, key, limits: await retrospectiveLimits(ws, provider, estimate) };
-      },
-      enqueue: async (entry, prepared) => {
+        return { evidence, fingerprint, key, limits: await retrospectiveLimits(ws, provider, estimate, list) };
+      }),
+      enqueue: noting(async (entry, prepared) => {
         if (entry.maxModelCalls !== 1) throw new Error('Automatic retrospective requires a one-request reservation.');
         const { evidence, fingerprint, key } = prepared;
         const admit = async (promptBytes, turnModel) => {
           // One token per UTF-8 byte plus CLI framing. Use the actual prompt and resolved model.
           const input = promptBytes + 8192;
           const estimate = retrospectiveEstimate(turnModel || model, input, settings().prices);
-          const admitted = retrospectiveFits(ws.root, await retrospectiveLimits(ws, provider, estimate), entry.trigger);
+          const limitsNow = await retrospectiveLimits(ws, provider, estimate, await runs.listRunsAsync(ws.runs));
+          const admitted = retrospectiveFits(ws.root, limitsNow, entry.trigger);
           if (admitted) promptSizes.delete(key);
           else promptSizes.set(key, { fingerprint, input });
           return admitted;
@@ -482,18 +486,19 @@ module.exports = (ctx) => {
           file: entry.workflow, inputs: entry.inputs, mock: false, orchestrator: provider, workspaceWorkflow: true,
           automaticRetrospective: { trigger: entry.trigger, admit, evidence },
         });
-      },
+      }),
     });
+    return failed || !queued;
   }
-  // checked a little after the run's end, once its summary.json (what listRuns reads) is written
-  let retrospectiveCheck = null;
-  function scheduleRetrospectives() {
-    if (retrospectiveCheck || !ctx.ws || simulation.simulationOnly()) return;
-    const ws = ctx.ws;
-    retrospectiveCheck = named('retrospective check', () => checkRetrospectives(ws))
-      .catch((error) => console.error('Automatic retrospective:', error.message))
-      .finally(() => { retrospectiveCheck = null; });
-  }
+  const checkRetrospectives = createRetrospectiveWake(ctx, {
+    // #785: the owner's switch (Skills › Self-improvement); runs that end meanwhile wait for the next check it allows
+    allowed: () => !simulation.simulationOnly() && night.retrospectivesAllowed(settings().retrospectives, () => watch().active),
+    watching: () => watch().active,
+    upkeep: retrospectiveUpkeep,
+    evaluate: evaluateRetrospectives,
+  });
+  // an inbox proposal applied or dismissed can free a finding of the same step (channels/skills.js)
+  ctx.checkRetrospectives = checkRetrospectives;
 
   function onRunFinished(ev) {
     if (ev?.type !== 'workflow.finished' || !ctx.ws) return;
@@ -504,7 +509,7 @@ module.exports = (ctx) => {
     }
     const t = setTimeout(() => {
       try { if (ctx.ws && watch().active) named('step regressions', checkRegressions); } catch (e) { console.error('Step regressions:', e.message); }
-      if (source) scheduleRetrospectives();
+      checkRetrospectives({ ended: source }); // a retrospective's own end releases its reservation
     }, REGRESSION_DELAY_MS);
     t.unref?.();
   }
@@ -525,7 +530,7 @@ module.exports = (ctx) => {
     // ends a watch whose end time passed (the Oracle posts its summary and calls onNightEnd)
     try { ctx.oracleService?.().state(); } catch { /* checked again next minute */ }
     syncSelfHealing();
-    scheduleRetrospectives();
+    checkRetrospectives();
     // the detectors' buffers of runs that ended, or went quiet, long enough ago
     for (const [id, b] of healing) if (Date.now() - b.last > (b.finished ? BUFFER_KEEP_MS : 12 * BUFFER_KEEP_MS)) healing.delete(id);
     try {
@@ -721,6 +726,7 @@ module.exports = (ctx) => {
   ctx.events.on('run:event', timedAs('night watch event', onRunFinished));
   ctx.events.on('run:interrupted', onInterrupted);
   ctx.events.on('settings:changed', syncSelfHealing);
+  ctx.events.on('settings:changed', () => checkRetrospectives());
   ctx.events.on('nightwatch:ended', async (w) => {
     try {
       // the night that ended (under Self-healing the newest window is the day in progress)

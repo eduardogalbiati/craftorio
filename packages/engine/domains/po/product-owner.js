@@ -1242,9 +1242,9 @@ function monthUsage(backlogDir, now = new Date(), timeZone = 'UTC') {
     .map((u) => ({ provider: u.provider, model: u.model, tokens: u.tokens, costUsd: u.costUsd }));
 }
 
-/** Throws when Claude Code already reached a blocking monthly budget (`budget`: usage.budgetBaseline, its own calls included). */
-function checkBudget(budget) {
-  const b = budget?.claude;
+/** Throws when Claude Code already reached a blocking monthly budget (`budget`: usage.budgetBaseline, its own calls included, or what asks for it, #983). */
+async function checkBudget(budget) {
+  const b = (typeof budget === 'function' ? await budget() : budget)?.claude;
   if (b?.blockOnLimit && ((b.limitUsd && b.usedUsd >= b.limitUsd) || (b.limitTokens && b.usedTokens >= b.limitTokens))) {
     throw new Error(`${b.name || 'Claude Code'} already reached its monthly budget. Raise it in Usage to ask the Product Owner.`);
   }
@@ -1338,7 +1338,7 @@ async function ask(/** @type {Record<string, any>} */ { backlogDir, projectId, r
       }
       if (failure) throw failure;
     } else {
-      checkBudget(budget);
+      await checkBudget(budget);
       let tokens;
       let sessionId;
       const mapOf = ['issue', 'reorganize'].includes(turnMode) ? null : { backlogDir, projectId, runs, repo: folder, store: storeFor(runsDir) };
@@ -1458,7 +1458,7 @@ async function proposeCommit({ backlogDir, projectId, card, workflows, defaultWo
   const files = (workflows || []).map((w) => w.file);
   const workflow = DefaultWorkflow.resolve(defaultWorkflow, files).file;
   if (mock) return { split: discoveryCommit.proposeSplit(card, { workflow }), model: 'simulated', costUsd: 0 };
-  checkBudget(budget);
+  await checkBudget(budget);
   const report = commitReport({ card, tasks: discoveryCommit.cardTasks(card), workflows, workflow });
   const { raw, costUsd, model, invalid, tokens, sessionId } = await callAgent({ mode: 'commit', report, folder, agent: refinement.issueModel(true, '', agent), skillsDirs, resolveCommand, language });
   recordUsage(backlogDir, { projectId, model, tokens, costUsd, sessionId });

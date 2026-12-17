@@ -106,7 +106,7 @@ function report({ proposals, unfinished, dangerScores, hotSpots }) {
 async function prioritize({ proposals, unfinished = [], dangerScores = {}, hotSpots = [], mock, backlogDir, projectId, folder, agent, skillsDirs, resolveCommand, budget, language = null, onItem, signal }) {
   if (mock) return { ...mockPriority({ proposals, unfinished, dangerScores }), model: 'simulated', costUsd: 0 };
   const productOwner = require('../po/product-owner');
-  productOwner.checkBudget(budget);
+  await productOwner.checkBudget(budget);
   const res = await runPriorityTurn({ data: report({ proposals, unfinished, dangerScores, hotSpots }), folder, agent, skillsDirs, resolveCommand, language, onItem, signal });
   productOwner.recordUsage(backlogDir, { projectId, model: agent.model, tokens: res.usage, costUsd: res.costUsd || 0, sessionId: res.providerSessionId || null });
   const { extractJson } = require('../../engine/run/outputs');

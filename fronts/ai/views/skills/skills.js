@@ -7,6 +7,7 @@
 // names the agents that use the skill. Only #skills-list redraws, so the search keeps its focus.
 // #785: above the learnings inbox (#728), Self-improvement (#skills-self): the automatic retrospectives' switch,
 // caps, each project's "Retrospective after" and the retrospectives that ran (api.selfImprovement).
+// #983: under the controls, one line says when the saved mode lets them run.
 // Registers itself with registerView (view-registry.js); uses app.js globals ($, esc, state, api,
 // errMsg, dateOf, openModal, closeModal, confirmDialog, showToast). Its table's styles: skills.css.
 // load: after views/agents/agents.js (the toolbar, origins and ⋯ menu, window.AgentCards)
@@ -126,6 +127,7 @@ async function refreshSelfImprovement() {
         <label class="small">${esc(t('skills.self_per_run'))}
           <input type="number" min="0" max="100" step="1" data-self-setting="perRun" data-testid="self-per-run" value="${esc(settings.perRun)}"></label>
       </div>
+      <p class="muted small" data-testid="self-when">${esc(t(`skills.self_when_${settings.mode}`))}</p>
       ${selfProjectsHtml()}
       <p class="error small" role="status" hidden></p>
       ${retrospectives.length ? `<table class="self-retros">
@@ -139,12 +141,13 @@ async function refreshSelfImprovement() {
 
 async function changeSelfImprovement(event) {
   const box = $('#skills-self');
-  const status = box.querySelector('[role="status"]');
+  const status = () => box.querySelector('[role="status"]');
   const input = event.target;
   try {
     if (input.dataset.selfSetting) {
       const value = input.dataset.selfSetting === 'mode' ? input.value : Number(input.value);
       state.settings = await api.setSettings({ retrospectives: { [input.dataset.selfSetting]: value } });
+      if (input.dataset.selfSetting === 'mode') box.querySelector('[data-testid="self-when"]').textContent = t(`skills.self_when_${value}`);
     } else if (input.dataset.selfProject) {
       const p = (state.projects || []).find((x) => x.id === input.dataset.selfProject);
       if (!p) return;
@@ -152,11 +155,12 @@ async function changeSelfImprovement(event) {
       const saved = await api.updateProject(p.id, { workflowInputs });
       state.projects = state.projects.map((x) => (x.id === p.id ? { ...x, ...(saved && typeof saved === 'object' ? saved : { workflowInputs }) } : x));
     } else return;
-    status.hidden = true;
+    status().hidden = true;
   } catch (error) {
-    status.hidden = false;
-    status.textContent = errMsg(error);
+    // the controls go back to what is saved first: the redraw replaces the status line
     await refreshSelfImprovement();
+    status().hidden = false;
+    status().textContent = errMsg(error);
   }
 }
 

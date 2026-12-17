@@ -147,7 +147,7 @@ async function analyzeGates(gates, mock, hooks) {
     if (hooks.gateOpen && !hooks.gateOpen(gate.runId, gate.approvalId)) continue;
     const started = Date.now();
     try {
-      const blocked = hooks.refusal();
+      const blocked = await hooks.refusal();
       if (blocked) throw new Error(blocked.text);
       await analyzeGate(gate, gate.mock ?? mock, hooks);
     } catch (e) {
@@ -195,7 +195,7 @@ async function analyzeBanners(banners, mock, hooks) {
   for (const banner of (Array.isArray(banners) ? banners : []).filter((b) => b?.runId && Array.isArray(b.options))) {
     const started = Date.now();
     try {
-      const blocked = hooks.refusal();
+      const blocked = await hooks.refusal();
       if (blocked) throw new Error(blocked.text);
       await analyzeBanner(banner, banner.mock ?? mock, hooks);
     } catch (e) {

@@ -569,7 +569,18 @@ function computeUsageAsync({ home, index, ...opts }) {
   }));
 }
 
+/**
+ * #983: packages/engine/domains/usage/usage.js budgetBaseline(opts) in the usage worker: it reads every recorded run.
+ * `outside`: with the CLIs' own use, from the worker's scan of `home`'s transcripts.
+ */
+function budgetBaselineAsync({ home, index, ...opts }) {
+  return inUsageWorker({ op: 'baseline', home, index: index || null, opts }, () => require('../usage/usage').budgetBaseline({
+    ...opts, local: opts.outside ? readLocalUsage({ home }) : null,
+  }));
+}
+
 module.exports = {
+  budgetBaselineAsync,
   codexPlan,
   computeUsageAsync,
   decodeEntry,

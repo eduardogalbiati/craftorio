@@ -11,6 +11,16 @@ The engine serves every screen and every run from one thread: what may run on it
   slices), `whenRead` (a channel that draws from logs). Automatic retrospectives are off by default. When enabled in
   Skills > Self-improvement, they read logs in a worker
   (`domains/night/retrospective-evidence.js`), and only for a finding the caps let start.
+- **A finding that waits costs nothing while nothing changes** (#983, `service/retrospective-wake.js`). Once a minute,
+  after a run's end and after a saved setting, the engine compares what could let one start (mode, caps, budgets,
+  prices, time zone, provider, day, Night watch, room in the daily cap, reservations, open proposals) and the index's
+  `spendRevision` with those of the last evaluation. Only a difference evaluates the findings again. A start that
+  failed is tried again after 1 minute, then after twice as long each time, up to 16.
+  **Something new that can let a finding start is added to `conditions`**, or the finding waits for another change.
+- **The month's usage is computed in a worker and shared** (#983): `ctx.monthBudget()` (`service/areas/usage.js`), never
+  `usage.budgetBaseline` on the engine's thread, which reads every run's summary. It is kept until a run's recorded
+  spending, an agent's turn, the budgets, the prices, the time zone or the month changes; the CLIs' use outside the
+  app is at most a minute old. It is a promise: check again, after the `await`, what may have changed meanwhile.
 - **The memory guard's history** (#1033) is read from the index (`guard_events`, [index-db.md](../storage/index-db.md)),
   never from the runs' logs: `settings:machineProfile` read 7 days of them at once and held the engine for 260 s. The
   events of before the table are imported once, in slices (`domains/workspace/guard-history.js`). Its two time limits
@@ -79,7 +89,9 @@ Measured on a synthetic workspace (1,200 runs, logs of 40 MB, 900 issues), none 
   `workflows:list` parsed every workflow and started git twice per question.
 - **A test** proves it by order, never by a clock: ask a channel again and again while the work runs
   and count the answers given before it ends
-  (`packages/engine/test/service/engine-answers-during-test-graph-657.test.js`).
+  (`packages/engine/test/service/engine-answers-during-test-graph-657.test.js`), or count the reads
+  (`engine-answers-during-retrospectives.test.js`). A limit in milliseconds goes to the slow suite
+  (`retrospective-tick-2000-runs.slow.test.js`: under 50 ms with 2,000 runs).
 
 ## When it does not answer (the served engine, #975)
 

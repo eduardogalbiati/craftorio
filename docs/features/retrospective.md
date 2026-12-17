@@ -27,6 +27,11 @@ before calling the model. Regression windows follow completion order. The worksp
 pending findings and retries runs whose event logs could not be read, including after a restart. A trigger stays
 closed to new requests while its retrospective runs or its proposals await review.
 
+Findings are looked at when a run ends. One that cannot start yet waits, and is looked at again when something that
+could let it start changes: a place in the daily limit, a new day or month, the mode, a limit, a budget or a price, the
+Night watch, a reservation that ends, or a proposal you apply or dismiss. **Skills → Self-improvement** says when the
+selected mode lets them run.
+
 The structured proposals appear in **Skills → Learnings inbox** with their run evidence and
 diff. If the inbox is temporarily unavailable, it retries publishing the saved proposals
 without calling the model again. Only the owner's **Apply** click can write a proposal. The inbox refuses a stale diff

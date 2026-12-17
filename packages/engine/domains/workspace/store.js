@@ -175,6 +175,7 @@ function openStore(ws) {
     return { runId: r.run_id, sig: r.sig, info: hit.info && { ...hit.info }, summary: r.summary };
   }
   const resumersKey = `resumed runs of ${ws.root}`;
+  let spend = 0; // #983: see spendRevision
   const store = {
     ws,
     path: ws.index || path.join(ws.root, 'index.db'),
@@ -189,6 +190,7 @@ function openStore(ws) {
     /** Indexes one run: `info` is runs.readRun's object, `summary` the text of its summary.json (or null). */
     putRun(info, sig, summary = null) {
       forget(resumersKey);
+      if (!info.mock && (db.prepare('SELECT summary FROM runs WHERE run_id = ?').get(info.runId)?.summary ?? null) !== summary) spend++;
       db.prepare(`INSERT INTO runs (run_id, workflow, version, project_id, issues, status, mock, started_at, finished_at,
           duration_ms, tokens, cost_usd, pr_url, resumed_from, sig, info, summary, indexed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -218,6 +220,7 @@ function openStore(ws) {
       return resumers.get(String(runId)) ?? null;
     },
     deleteRuns(ids) {
+      if (ids.length) spend++;
       const del = db.prepare('DELETE FROM runs WHERE run_id = ?');
       const delArts = db.prepare('DELETE FROM run_artifacts WHERE run_id = ?');
       const delPaths = db.prepare('DELETE FROM artifact_paths WHERE run_id = ?');
@@ -225,7 +228,7 @@ function openStore(ws) {
       const delGuard = db.prepare('DELETE FROM guard_events WHERE run_id = ?');
       transaction(() => { for (const id of ids) { del.run(id); delArts.run(id); delPaths.run(id); delFigures.run(id); delGuard.run(id); } });
     },
-    clearRuns() { db.exec('DELETE FROM runs; DELETE FROM run_artifacts; DELETE FROM artifact_paths; DELETE FROM run_figures;'); },
+    clearRuns() { spend++; db.exec('DELETE FROM runs; DELETE FROM run_artifacts; DELETE FROM artifact_paths; DELETE FROM run_figures;'); },
     /** The indexed list rows (no `info`), newest first: what Analytics and lists can query without the files. */
     runRows({ projectId } = {}) {
       const rows = projectId ? db.prepare('SELECT * FROM runs WHERE project_id = ? ORDER BY started_at DESC').all(projectId)
@@ -241,6 +244,8 @@ function openStore(ws) {
       const rows = db.prepare('SELECT summary, mock FROM runs WHERE summary IS NOT NULL').all();
       return rows.filter((r) => mock === undefined || !!r.mock === mock).map((r) => parse(r.summary)).filter(Boolean);
     },
+    /** #983: grows when what the finished runs spent may have changed: a real run's summary is new or another one, a run is gone. */
+    spendRevision: () => spend,
     /** The files a run's commits changed ({ key, files }, packages/engine/domains/project/repo-performance.js), or null. */
     runFiles(runId) {
       const r = db.prepare('SELECT range_key, files FROM run_files WHERE run_id = ?').get(String(runId));

@@ -53,7 +53,7 @@ async function reviewRun({ runId, summary }, { mock, reviewFacts, post, turn, pr
 async function reviewEach(reviews, deps) {
   const reviewed = [];
   for (const r of reviews) {
-    const stop = reviewed.length ? deps.refusal() : null;
+    const stop = reviewed.length ? await deps.refusal() : null;
     if (stop) {
       deps.post({ role: 'system', kind: 'wake-refused', text: `Review not done (run ${r.runId}). ${stop.text}`, refusal: stop.text, events: [reviewEvent(r)], runIds: [String(r.runId)] });
       continue;

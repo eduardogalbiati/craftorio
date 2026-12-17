@@ -676,12 +676,10 @@ module.exports = (ctx) => {
         const busyProject = slot.waits ? '' : slotProblem(slot, slot);
         if (busyProject) throw new Error(busyProject);
       }
-      // budgets that count usage outside the orchestrator need the CLIs' own logs
-      const needsLocal = Object.values(settings.budgets || {}).some((b) => b?.countOutside);
-      const local = needsLocal ? await ctx.localUsage() : null;
+      // the finished runs', the Oracle's and the Product Owner's spend, and the CLIs' own for the budgets that count
+      // it; a simulated run checks no budget. A run that ends from here on counts as a peer (finishedPeers)
+      const budget = mock ? {} : await ctx.monthBudget({ ws, settings, outside: true });
       const baselineAt = Date.now();
-      // the Oracle's and the Product Owner's spend (in no run folder) counts too
-      const budget = usage.budgetBaseline({ runsDir: ws.runs, settings, local, extraRuns: ctx.agentUsageRuns() });
       const wfFile = automaticRetrospective ? { file: path.join(workflows.BUNDLED_WORKFLOWS_DIR, 'retrospective.yaml'), fallback: false, repository: false, ownerCopy: null } :
         runWorkflowFile(project, file, settings, workspaceWorkflow);
       const notices = [...(startNotices || [])];

@@ -264,7 +264,7 @@ async function drawMap({ folder, archRoot, projectId, mock, oracle, agent, round
     if (mock) {
       proposed = require('../../engine/providers').MOCK_CITY_PLAN;
     } else {
-      const refused = oracle.budgetRefusal();
+      const refused = await oracle.budgetRefusal();
       if (refused) throw Object.assign(new Error(`The Oracle refused the city plan: ${refused.text}`), { refused: true });
       const res = await oracle.oneTurn({ prompt: planPrompt(f, { project, previous, report: v?.report, round: round - 1, skill }), model: agent?.model, effort: agent?.effort, onItem, startReason: 'architecture' });
       if (res.costUsd != null && Number.isFinite(Number(res.costUsd))) cost = (cost || 0) + Number(res.costUsd);

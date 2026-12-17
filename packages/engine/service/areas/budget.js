@@ -13,7 +13,8 @@ const workspace = require('../../domains/workspace/workspace');
 const { nightWatch } = require('../../domains/oracle/oracle-actions');
 
 module.exports = (ctx) => {
-  function budgetNow(now = new Date()) {
+  // `list`: the runs, when the caller has listed them (#983)
+  function budgetNow(now = new Date(), list = runs.listRuns(ctx.ws.runs)) {
     const { ws } = ctx;
     const settings = workspace.readSettings(ws);
     const caps = budget.budgetSettings(settings);
@@ -21,7 +22,7 @@ module.exports = (ctx) => {
     // #721: the agents' turns too (the import's analyses are the Oracle's): the top bar's "today" includes them
     let turns = [];
     try { turns = ctx.agentUsageTurns?.() || []; } catch (e) { console.error('budget: the agents\' usage:', e); }
-    const state = budget.budgetState({ settings, runs: [...runs.listRuns(ws.runs), ...agentsUsage.agentTurnRuns(turns)], night, now });
+    const state = budget.budgetState({ settings, runs: [...list, ...agentsUsage.agentTurnRuns(turns)], night, now });
     return { ...state, caps, text: budget.meterText(state) };
   }
 

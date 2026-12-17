@@ -66,6 +66,12 @@ function withRun(ctx, entry) {
   return { ...rest, status: run?.status || null, costUsd: Number.isFinite(cost) ? cost : null, error: run?.error ? String(run.error) : null };
 }
 
+// #983: an owner's answer to a proposal can free a finding that waits for it
+function answered(ctx, item) {
+  ctx.checkRetrospectives?.();
+  return item;
+}
+
 module.exports = (ctx) => [
   // #785: Skills › Self-improvement: the switch and caps (settings `retrospectives`, saved with settings:set) and the
   // automatic retrospectives, newest first
@@ -84,8 +90,8 @@ module.exports = (ctx) => [
     fn: ({ runId }) => learnings.retrospectiveHistory(ctx.ws.root).filter((entry) => entry.runId === runId).map((entry) => withRun(ctx, entry)),
   },
   { channel: 'skills:learnings', method: 'listLearnings', schema: { result: listOf(LEARNING) }, fn: () => learnings.listLearnings(ctx.ws.root) },
-  { channel: 'skills:applyLearning', method: 'applyLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => learnings.applyLearning(ctx.ws.root, requireId(id, 'learning id')) },
-  { channel: 'skills:dismissLearning', method: 'dismissLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => learnings.dismissLearning(ctx.ws.root, requireId(id, 'learning id')) },
+  { channel: 'skills:applyLearning', method: 'applyLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => answered(ctx, learnings.applyLearning(ctx.ws.root, requireId(id, 'learning id'))) },
+  { channel: 'skills:dismissLearning', method: 'dismissLearning', params: ['id'], schema: { params: LEARNING_ID, result: LEARNING }, fn: ({ id }) => answered(ctx, learnings.dismissLearning(ctx.ws.root, requireId(id, 'learning id'))) },
   { channel: 'skills:list', method: 'listSkills', schema: { result: listOf(OBJECT) }, fn: () => skills.listSkills(ctx.ws.skills) },
   { channel: 'skills:create', method: 'createSkill', params: 'data', schema: { params: SKILL_DATA, result: OBJECT }, fn: (data) => skills.createSkill(ctx.ws.skills, requireObject(data, 'skill')) },
   { channel: 'skills:save', method: 'saveSkill', params: ['id', 'data'], schema: { params: args({ id: SKILL_ID, data: SKILL_DATA }, ['id']), result: OBJECT }, fn: ({ id, data }) => skills.saveSkill(ctx.ws.skills, requireId(id, 'skill id'), requireObject(data, 'skill')) },

@@ -66,7 +66,7 @@ const issuesData = (/** @type {Array<{ number?: number, title?: string, body?: s
 async function poFileTurn({ data, rules, schema, stepId, skills = SKILLS, mock, backlogDir, projectId, folder, agent, skillsDirs, resolveCommand, budget, language = null }) {
   if (mock) return null;
   const productOwner = require('./product-owner');
-  productOwner.checkBudget(budget);
+  await productOwner.checkBudget(budget);
   const { readOnlyTurn } = require('../refactor/refactor-priority');
   const res = await readOnlyTurn({ data, folder, agent, skillsDirs, resolveCommand, language, skills, rules, schema, stepId, timeoutMs: 10 * 60e3 });
   productOwner.recordUsage(backlogDir, { projectId, model: agent.model, tokens: res.usage, costUsd: res.costUsd || 0, sessionId: res.providerSessionId || null });

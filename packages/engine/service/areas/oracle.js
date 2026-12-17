@@ -60,7 +60,6 @@ const roadmaps = require('../../domains/roadmap/roadmap');
 const runs = require('../../domains/run/runs');
 const simulation = require('../../engine/simulation');
 const supervisor = require('../../domains/supervisor/supervisor');
-const usage = require('../../domains/usage/usage');
 const {
   productOwnerWorkflows,
   runDefaultsNow,
@@ -533,7 +532,7 @@ module.exports = (ctx) => {
       ...productOwnerWorkflows(ctx, p), // #790, #791: the project's workflows, its default and its kinds
       folder: p.folder, agent: agents.readAgent(ctx.ws.agents, agents.PRODUCT_OWNER_ID),
       skillsDirs: [ctx.ws.skills, ctx.BUNDLED_SKILLS_DIR], resolveCommand,
-      budget: sim ? null : usage.budgetBaseline({ runsDir: ctx.ws.runs, settings, extraRuns: ctx.agentUsageRuns() }),
+      budget: sim ? null : () => ctx.monthBudget({ settings }),
       mock: sim, mode, timeZone: settings.timeZone,
       contextGuardRail: settings.contextGuardRail, // #309
       runDefaults: runDefaultsNow(ctx, p), // #785
@@ -715,10 +714,7 @@ module.exports = (ctx) => {
         agent: () => agents.readAgent(ctx.ws.agents, agents.ORACLE_ID),
         settings: () => workspace.readSettings(ctx.ws),
         // the runs' spend, the Oracle's own days, the Supervisor chat's (#280) and the Product Owner's calls this month
-        budget: () => {
-          const settings = workspace.readSettings(ctx.ws);
-          return usage.budgetBaseline({ runsDir: ctx.ws.runs, settings, extraRuns: ctx.agentUsageRuns() });
-        },
+        budget: () => ctx.monthBudget(),
         perform, restore,
         notify: (n) => ctx.notify?.(notifier.oracleNotice(n)),
         onChange: (m) => ctx.events.emit('oracle:changed', { id: m.id, role: m.role, kind: m.kind || null }),

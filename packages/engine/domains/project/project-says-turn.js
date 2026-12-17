@@ -64,7 +64,7 @@ async function askPurpose({ folder, says: said, mock, oracle, agent = null, onIt
   if (mock) return { facts: [], turn: { status: 'simulated', costUsd: 0 } };
   if (!oracle) return { facts: [], turn: { status: 'skipped', costUsd: 0 } };
   try {
-    const refused = oracle.budgetRefusal();
+    const refused = await oracle.budgetRefusal();
     if (refused) return { facts: [], turn: { status: 'refused', costUsd: 0, error: String(refused.text || '') } };
     const got = await says.head(path.join(folder, ...String(readme.file).split('/')), EXCERPT_BYTES);
     if (!got) return { facts: [], turn: { status: 'skipped', costUsd: 0 } };

@@ -503,6 +503,7 @@ function appendFailureRetrospectives(candidates, finished, failures, isRecent) {
 }
 
 // `mayStart(trigger)`: whether a finding could start now, asked before `prepare` reads its run's log (#975)
+// → false when another process moved the scan meanwhile: nothing was queued, to be asked again (#983)
 async function queueRetrospectives(root, { runs, runEvents, limits, enqueue, regressionOptions = {}, since = -Infinity,
   scan, mayStart = () => true, prepare = async () => ({ limits }) }) {
   const finished = runEvents.flatMap(({ runId, events }) => {
@@ -529,7 +530,7 @@ async function queueRetrospectives(root, { runs, runEvents, limits, enqueue, reg
   appendFailureRetrospectives(candidates, finished, failures, isRecent);
   if (scan && !saveRetrospectiveScan(root, scan.previous, {
     since: scan.next, failures: [...failures], unreadIds: scan.unreadIds || [],
-  }, candidates)) return;
+  }, candidates)) return false;
   const newest = new Map();
   for (const trigger of [...deferredRetrospectives(root), ...(scan ? [] : candidates)]) {
     newest.set(triggerKey(trigger), trigger);
@@ -549,6 +550,7 @@ async function queueRetrospectives(root, { runs, runEvents, limits, enqueue, reg
       }
     }
   }
+  return true;
 }
 
 /**

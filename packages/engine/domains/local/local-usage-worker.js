@@ -7,9 +7,9 @@
 // closes the index (releaseUsageIndex), the saves still pending for it are dropped (kept unsaved).
 //
 // It also computes the Usage screen's totals (packages/engine/domains/usage/usage.js computeUsage, op 'usage'), so the records
-// of the machine scope never cross to the main process.
+// of the machine scope never cross to the main process, and the monthly budgets' baseline (op 'baseline', #983).
 //
-// Message in: { id, op: 'scan' | 'usage', home, index, codexDirs, opts }; out: { id, result } or { id, error }.
+// Message in: { id, op: 'scan' | 'usage' | 'baseline', home, index, codexDirs, opts }; out: { id, result } or { id, error }.
 
 const fs = require('fs');
 const { parentPort, workerData } = require('worker_threads');
@@ -125,14 +125,19 @@ function scan({ home, index, codexDirs, gen }) {
   return { out, persist };
 }
 
+// What the worker answers for each op, after the scan of the transcripts it asks for (`needsScan`); the runs are read here
+const OPS = {
+  scan: { needsScan: () => true, answer: (opts, local) => local },
+  usage: { needsScan: (opts) => opts.scope === 'machine', answer: (opts, local) => require('../usage/usage').computeUsage({ ...opts, local }) },
+  baseline: { needsScan: (opts) => opts.outside, answer: (opts, local) => require('../usage/usage').budgetBaseline({ ...opts, local }) },
+};
+
 parentPort.on('message', ({ id, op, home, index, codexDirs, opts, gen }) => {
   let persist = null;
   try {
     let local = null;
-    if (op !== 'usage' || opts.scope === 'machine') ({ out: local, persist } = scan({ home, index, codexDirs, gen }));
-    // 'usage': packages/engine/domains/usage/usage.js computeUsage here (only the totals go back)
-    const result = op === 'usage' ? require('../usage/usage').computeUsage({ ...opts, local }) : local;
-    parentPort.postMessage({ id, result });
+    if (OPS[op].needsScan(opts)) ({ out: local, persist } = scan({ home, index, codexDirs, gen }));
+    parentPort.postMessage({ id, result: OPS[op].answer(opts, local) });
   } catch (e) {
     parentPort.postMessage({ id, error: e.message || String(e) });
   }

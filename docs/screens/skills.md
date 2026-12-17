@@ -5,6 +5,16 @@ order: 80
 
 One folder per skill in `<workspace>/skills/<id>/SKILL.md` (Claude Code format).
 
+**Self-improvement**
+
+**Automatic retrospectives** has three modes, and the line under the controls says when the saved one lets them run:
+
+- **On**: they also run while the Night watch is off.
+- **Only at night**: they run only while the Night watch watches.
+- **Off**: no automatic retrospective starts.
+
+If the mode cannot be saved, the control and the line go back to the saved one and the error shows below.
+
 **Learnings inbox**
 
 The count shows how many retrospective proposals are waiting for review. Each card shows
