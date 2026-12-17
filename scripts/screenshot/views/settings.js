@@ -11,6 +11,8 @@
 // the next queued one waiting (scripts/screenshot/channels.js demoAccountsWaiting); accounts-v2-empty: no account;
 // accounts-v2-error: a damaged accounts file; accounts-v2-add (#920): accounts-v2 with API offered too (channels.js
 // demoAccountsAdd) and simulation-only on, so Sign in opens a simulated terminal and never a real CLI.
+// #984, with the command's own options: the sidebar collapsed (the compact select) is
+// --click "[data-testid=area-menu-toggle]"; the search is --fill "#set-search=language" (a name no setting has: no match).
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
 // update (a newer release out: the banner with its changelog, About's last check "new version"),
 // current (up to date: no banner, About's last check "up to date") or main (a checkout of main: off).
@@ -166,10 +168,13 @@ function pickProjectFolder() {
   electron.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
 }
 
+// #984: a section opens from the app's submenu, its only menu
+const sectionItem = (tab) => `.nav-item[data-view="settings"][data-tab="${tab}"]`;
+
 async function afterOpen({ args, click }) {
-  if (args.tab) await click(`.settings-tab[data-stab="${args.tab}"]`);
+  if (args.tab) await click(sectionItem(args.tab));
   if (args.mode === 'workspace-refused') {
-    if (!args.tab) await click('.settings-tab[data-stab="general"]');
+    if (!args.tab) await click(sectionItem('general'));
     await click('#btn-ws-change');
   }
 }

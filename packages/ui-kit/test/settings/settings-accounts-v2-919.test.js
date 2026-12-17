@@ -118,12 +118,13 @@ async function open({ list = listOf(EIGHT), next = { ok: true, next: null }, set
 }
 
 const menuNames = (page) => Array.from(page.document.querySelectorAll('#sidebar-menu .nav-label')).map(textOf);
-const sectionName = (page) => textOf(page.$('.settings-tab[data-stab="agents"]'));
+// the section's own entry in the app's submenu, Settings' only menu (#984; the compact select's name is settings-single-navigation-984.test.js's)
+const sectionName = (page) => textOf(page.$('#sidebar-menu .nav-item[data-view="settings"][data-tab="agents"] .nav-label'));
 const titles = (page) => Array.from(page.document.querySelectorAll('[data-spage="agents"] h1, [data-spage="agents"] h2')).filter(isShown).map(textOf);
 
 // ---- The page and its tabs -------------------------------------------------------------------------------------
 
-test('#919 with Accounts v2 on the menu, Settings\' own menu and the title say Agents and accounts', async () => {
+test('#919 with Accounts v2 on the menu, the section\'s entry in it and the title say Agents and accounts', async () => {
   const { page } = await open();
   assert.deepEqual([menuNames(page).includes('Agents and accounts'), sectionName(page), titles(page).includes('Agents and accounts')], [true, 'Agents and accounts', true]);
   assert.equal(menuNames(page).includes('Agents & CLIs'), false);
@@ -500,7 +501,8 @@ test('#919 the search finds a setting of a closed tab and opens its tab', async 
   const field = s.page.$('#set-search');
   s.page.dom.type(field, model);
   await settle(20);
-  assert.equal(s.page.$('.settings-tab[data-stab="agents"]').hidden, false, 'the section is found');
+  const results = Array.from(s.page.document.querySelectorAll('[data-testid="settings-search-results"] [data-testid="settings-search-result"]'));
+  assert.deepEqual(results.filter(isShown).map(textOf), ['Agents and accounts'], 'the section is found');
   s.page.dom.keydown(field, 'Enter');
   await settle(20);
   assert.deepEqual([s.selected(), s.shows(`[data-ml-model="${model}"]`)], [['Model limits'], true]);

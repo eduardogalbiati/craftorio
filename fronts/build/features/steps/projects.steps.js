@@ -6,7 +6,7 @@
 // Locators are roles and data-testid only (skills/ui-conventions).
 //
 // What the screens expose (the renderer's contract for these steps):
-// - data-testid="settings-tabs": the Settings tab bar (its tabs are buttons named by their label);
+// - Settings' sections, the sidebar's items of the Settings area (#984): features/support/settings-sections.js's;
 // - data-testid="projects-screen": the Projects screen, its header buttons "Open folder" and
 //   "New project"; data-testid="project-card": one card per project, holding its name;
 // - data-testid="project-page": a project's page, its name in a heading; it has no tabs of its
@@ -32,6 +32,7 @@ const {
   projectPage,
   screenOf,
 } = require('../../../../features/support/project-page');
+const { settingsSection } = require('../../../../features/support/settings-sections');
 
 const LOAD_TIMEOUT = 30000;
 const visible = (locator) => locator.filter({ visible: true });
@@ -40,9 +41,8 @@ const projectCard = (projects, name) => projects.getByTestId('project-card').fil
 const conflictMapLink = (page, text) => visible(page.getByTestId('conflict-map-link')).filter({ hasText: text }).first();
 
 Then('Settings has no {string} tab', async ({ e2e }, name) => {
-  const tabs = visible(e2e.window.getByTestId('settings-tabs')).first();
-  await expect(tabs.getByRole('button', { name: 'General', exact: true })).toBeVisible();
-  await expect(tabs.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await expect(settingsSection(e2e.window, 'General')).toBeVisible();
+  await expect(settingsSection(e2e.window, name)).toHaveCount(0);
 });
 
 Then('the Projects screen offers {string} and {string}', async ({ e2e }, a, b) => {

@@ -19,7 +19,7 @@
 // load: early (view-registry.js reads the areas when the views register)
 // Browser: window.NavGroups; Node: module.exports.
 (function (root) {
-  // Settings' sections, by group: settings-markup.js draws its own menu from these items too
+  // Settings' sections, by group: the submenu, and the compact select settings.js draws from it (#984)
   const SETTINGS = [
     ['app', 'general', 'settings'],
     ['app', 'interface', 'desktop'],

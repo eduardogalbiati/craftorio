@@ -15,7 +15,10 @@
 // applyDeveloperMode, renderHeader, renderWorkspacePaths), commandHint (command-hint.js: the install
 // commands of missing CLIs) and window.BACKLOG_PLATFORMS (backlog.js). #329: its markup is
 // settings-markup.js, every text from the catalog through t (packages/shared/i18n.js, settings.* keys).
-// #412: searchSettings, the menu's "Search settings" field, finds a setting by name and opens its section.
+// #412: searchSettings, the "Search settings" field, finds a setting by name, lists the sections that match and opens one.
+// #984: the sections' menu is the app's submenu; repaintSettingsNav draws the compact select that stands in for it
+// while the sidebar is collapsed. The select and the search open a section with showSettingsTab, never showView,
+// which draws Fallbacks and Model limits again and would lose what was typed there.
 
 // Opens a section of the page (settings-markup.js: general, interface, notifications, agents, execution,
 // backlog, budget, oracle, data, advanced, about); 'phone', the old Phone gates tab, is in notifications.
@@ -25,12 +28,8 @@ function showSettingsTab(name) {
   const tab = name === 'phone' ? 'notifications' : name;
   settingsSection = tab;
   if (typeof paintNav === 'function' && state.view === 'settings') paintNav();
-  document.querySelectorAll('.settings-tab').forEach((b) => {
-    const on = b.dataset.stab === tab;
-    b.classList.toggle('active', on);
-    if (on) b.hidden = false; // a deep link opens a section a search had filtered out (#412)
-    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  });
+  const select = $('[data-testid="settings-nav-select"]');
+  if (select) select.value = tab;
   document.querySelectorAll('.settings-page').forEach((p) => p.classList.toggle('hidden', p.dataset.spage !== tab));
   // a section opens at its top, wherever the one before it was scrolled to
   const body = document.querySelector('.settings-body');
@@ -40,45 +39,66 @@ function showSettingsTab(name) {
   if (tab === 'notifications') window.PhoneGatesSettings.render();
 }
 
-// #412: Settings' search (#set-search) finds a setting by its name across the sections. The index is read from
-// the page when searching, so the rows drawn later (fallbacks, accounts, triggers) count: each row's name (its
-// label's <b> and its controls' aria-label), each group caption and each section's name. Typing hides the menu
-// items with no match (and a caption left with none), the empty state when nothing matches; open (Enter)
-// opens the best match's section (exact, then starts with, then contains; case and accents ignored) with it in view.
+// #984: the compact select's options: the submenu's items, whose names are markup ("Agents &amp; CLIs"). Drawn on each
+// visit and when a name changes (the language, Accounts v2: settings-accounts-v2.js); the open search follows
+function repaintSettingsNav() {
+  const select = $('[data-testid="settings-nav-select"]');
+  if (!select) return;
+  const items = window.ViewRegistry?.areaItems?.(['settings'])[0]?.items || [];
+  const groups = [...new Set(items.map(({ item }) => item.group))];
+  const option = ({ item, label }) => `<option value="${esc(item.tab)}">${label}</option>`;
+  select.innerHTML = groups.map((g) => `<optgroup label="${t(`settings.nav.${g}`)}">${items.filter(({ item }) => item.group === g).map(option).join('')}</optgroup>`).join('');
+  select.value = settingsSection;
+  searchSettings($('#set-search')?.value || '');
+}
+
+// #412: what matches a name in Settings, [{ id, el, best }]: the section, the row (null: the section itself) and the
+// score (3 exact, 2 starts with, 1 contains; case and accents ignored). Read from the page when searching, so the
+// rows drawn later (fallbacks, accounts, triggers) count: each row's name (its label's <b> and its controls'
+// aria-label), each group caption and each section's name, as the compact select shows it.
 // Rows hidden by their switch (.hidden, [hidden]) are left out: they cannot be put in view. Those of a closed tab
 // (#919, settings-accounts-v2.js) are not: their tab is opened.
-function searchSettings(query, open) {
+function settingsMatches(query) {
   const q = window.SelectSearch.fold(query);
-  const score = (name) => { const n = window.SelectSearch.fold(name); return !n || !n.includes(q) ? 0 : n === q ? 3 : n.startsWith(q) ? 2 : 1; };
   const hits = [];
-  if (q) {
-    document.querySelectorAll('.settings-page').forEach((page) => {
-      const id = page.dataset.spage;
-      page.querySelectorAll('.s-row, h3.s-subtitle').forEach((el) => {
-        if (el.closest('.hidden:not(.settings-page):not([role="tabpanel"]), [hidden]')) return;
-        const names = [el.matches('.s-row') ? el.querySelector('.s-label b')?.textContent : el.textContent];
-        if (el.matches('.s-row')) el.querySelectorAll('[aria-label]').forEach((c) => names.push(c.getAttribute('aria-label')));
-        const best = Math.max(0, ...names.map(score));
-        if (best) hits.push({ id, el, best });
-      });
+  if (!q) return hits;
+  const score = (name) => { const n = window.SelectSearch.fold(name); return !n || !n.includes(q) ? 0 : n === q ? 3 : n.startsWith(q) ? 2 : 1; };
+  document.querySelectorAll('.settings-page').forEach((page) => {
+    const id = page.dataset.spage;
+    page.querySelectorAll('.s-row, h3.s-subtitle').forEach((el) => {
+      if (el.closest('.hidden:not(.settings-page):not([role="tabpanel"]), [hidden]')) return;
+      const names = [el.matches('.s-row') ? el.querySelector('.s-label b')?.textContent : el.textContent];
+      if (el.matches('.s-row')) el.querySelectorAll('[aria-label]').forEach((c) => names.push(c.getAttribute('aria-label')));
+      const best = Math.max(0, ...names.map(score));
+      if (best) hits.push({ id, el, best });
     });
-    document.querySelectorAll('.settings-tab').forEach((b) => {
-      const best = score(b.getAttribute('aria-label'));
-      if (best) hits.push({ id: b.dataset.stab, el: null, best });
-    });
-  }
-  const found = new Set(hits.map((h) => h.id));
-  document.querySelectorAll('.settings-tab').forEach((b) => { b.hidden = !!q && !found.has(b.dataset.stab); });
-  document.querySelectorAll('.settings-nav-group').forEach((g) => {
-    let n = g.nextElementSibling;
-    let any = false;
-    for (; n && n.classList.contains('settings-tab'); n = n.nextElementSibling) any = any || !n.hidden;
-    g.hidden = !any;
   });
+  document.querySelectorAll('[data-testid="settings-nav-select"] option').forEach((o) => {
+    const best = score(o.textContent);
+    if (best) hits.push({ id: o.value, el: null, best });
+  });
+  return hits;
+}
+
+// Typing lists the sections with a match, in the menu's order, or the empty state; the open section stays (#984)
+function searchSettings(query) {
+  const found = new Set(settingsMatches(query).map((h) => h.id));
+  const list = $('[data-testid="settings-search-results"]');
+  if (list) {
+    list.innerHTML = [...document.querySelectorAll('[data-testid="settings-nav-select"] option')].filter((o) => found.has(o.value))
+      .map((o) => `<button type="button" class="btn sm" data-section="${esc(o.value)}" data-testid="settings-search-result">${o.innerHTML}</button>`).join('');
+    list.hidden = !found.size;
+  }
   const empty = $('[data-testid="settings-search-empty"]');
-  if (empty) empty.hidden = !q || hits.length > 0;
-  if (!open || !hits.length) return;
-  // the best match: the highest score, the first in the page's order on a tie
+  if (empty) empty.hidden = !window.SelectSearch.fold(query) || found.size > 0;
+}
+
+// Opens the best match with it in view: of all (Enter in the field), or of one section (a click on its result).
+// The list stays as it is, so the result opened keeps the focus.
+function openSettingsMatch(query, section = null) {
+  const hits = settingsMatches(query).filter((h) => !section || h.id === section);
+  if (!hits.length) return;
+  // the highest score, the first in the page's order on a tie
   const hit = hits.reduce((a, b) => (b.best > a.best ? b : a));
   showSettingsTab(hit.id);
   if (!hit.el) return;
@@ -94,12 +114,12 @@ function drawLazySettings() {
   return settingsLazyDrawn;
 }
 
-// a new visit starts with an empty search: the whole menu, no empty state, the lazy sections drawn again on search
+// a new visit starts with an empty search: no list, no empty state, the lazy sections drawn again on search
 function resetSettingsSearch() {
   settingsLazyDrawn = null;
   const field = $('#set-search');
   if (field) field.value = '';
-  searchSettings('', false);
+  searchSettings('');
 }
 
 // Settings › General › Time zone (#273, time-zone.js): the IANA list, the saved zone (else the
@@ -874,11 +894,15 @@ registerView({
   navTab: () => settingsSection,
   markup: () => window.SettingsMarkup(),
   mount() {
-    document.querySelectorAll('.settings-tab').forEach((b) => (b.onclick = () => showSettingsTab(b.dataset.stab)));
-    // #412: typing filters the menu, Enter opens the best match
+    $('[data-testid="settings-nav-select"]').onchange = (e) => showSettingsTab(e.target.value);
+    // #412: typing lists the sections that match, Enter opens the best match, a click a section's own (#984)
     $('#set-search').onfocus = () => drawLazySettings();
-    $('#set-search').oninput = (e) => drawLazySettings().then(() => searchSettings(e.target.value, false));
-    $('#set-search').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); drawLazySettings().then(() => searchSettings(e.target.value, true)); } };
+    $('#set-search').oninput = (e) => drawLazySettings().then(() => searchSettings(e.target.value));
+    $('#set-search').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); drawLazySettings().then(() => openSettingsMatch(e.target.value)); } };
+    $('[data-testid="settings-search-results"]').onclick = (e) => {
+      const result = e.target.closest('[data-section]');
+      if (result) openSettingsMatch($('#set-search').value, result.dataset.section);
+    };
     $('#btn-ws-open').onclick = () => api.openWorkspace();
     $('#btn-ws-change').onclick = changeWorkspace;
     $('#btn-tools-refresh').onclick = renderTools;
@@ -961,5 +985,5 @@ registerView({
     window.SettingsAccountsV2?.apply(); // drawn again for another language
   },
   // #740: a visit not opened by the deep link drops it. #245: showView('settings', { tab }) opens that section
-  show: (opts) => { window.SettingsClis.onShow(); resetSettingsSearch(); window.SettingsAccountsV2?.visit(); renderSettings(); if (opts?.tab) showSettingsTab(opts.tab); },
+  show: (opts) => { window.SettingsClis.onShow(); resetSettingsSearch(); window.SettingsAccountsV2?.visit(); repaintSettingsNav(); renderSettings(); if (opts?.tab) showSettingsTab(opts.tab); },
 });

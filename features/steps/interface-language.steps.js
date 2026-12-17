@@ -5,9 +5,9 @@
 // re-renders the open windows at once, without a restart. Choosing it and reading it reuse
 // settings-language.steps.js ("I choose {string} as the {string} language", "the {string} language
 // is {string}", "the {string} language list offers {string}"); the sidebar's entries reuse
-// app.steps.js ("the sidebar offers {string}"). These steps read the sidebar and Settings' tabs
-// (data-testid="settings-tabs") in whichever language is shown, so they never wait on an English
-// entry such as "Home". Also #424 (the AI agents' "Same as the interface" names its language) and
+// app.steps.js ("the sidebar offers {string}"). These steps read the sidebar and Settings' sections
+// in it (features/support/settings-sections.js, #984) in whichever language is shown, so they never
+// wait on an English entry such as "Home". Also #424 (the AI agents' "Same as the interface" names its language) and
 // #423 (the Product Owner's live turn in the interface language) and #444 (the app and the browser
 // under test in English), in their sections below. Locators
 // are roles and data-testid only (skills/ui-conventions).
@@ -20,12 +20,12 @@ const { openScreen: openMenuScreen } = require('../support/area-menu');
 const { demoProjectCard } = require('../support/run-screen');
 const { tableTexts } = require('../support/english-texts');
 const { groupOf, openRow } = require('../support/roadmap-row');
+const { settingsMenu, settingsSection } = require('../support/settings-sections');
 
 const LOAD_TIMEOUT = 30000;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // a sidebar entry by its label; a count badge may follow it (same rule as app.steps.js)
 const navItem = (page, name) => page.getByRole('navigation').getByRole('button', { name: new RegExp(`^${escapeRe(name)}(\\s+LAB)?(\\s+(☾\\s+)?\\d+)?(\\s+LAB)?$`) }); // #215: LAB flag
-const settingsTab = (page, name) => page.getByTestId('settings-tabs').filter({ visible: true }).getByRole('button', { name, exact: true });
 
 // the entry is gone, not merely late: waits until no sidebar entry carries the label
 Then('the sidebar no longer offers {string}', async ({ e2e }, name) => {
@@ -177,12 +177,12 @@ Then('the page is shown in {string}', async ({ e2e }, language) => {
 });
 
 Then('Settings offers the {string} tab', async ({ e2e }, name) => {
-  await expect(settingsTab(e2e.window, name)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(settingsSection(e2e.window, name)).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
 Then('Settings no longer offers the {string} tab', async ({ e2e }, name) => {
-  await expect(e2e.window.getByTestId('settings-tabs').filter({ visible: true })).toBeVisible({ timeout: LOAD_TIMEOUT });
-  await expect(settingsTab(e2e.window, name)).toHaveCount(0, { timeout: LOAD_TIMEOUT });
+  await expect(settingsMenu(e2e.window)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(settingsSection(e2e.window, name)).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
 // ---- #28: the screens of the first issue in the interface language --------------------------------

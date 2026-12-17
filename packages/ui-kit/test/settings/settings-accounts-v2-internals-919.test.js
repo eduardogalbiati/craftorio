@@ -43,7 +43,7 @@ test('#919 the flag turned off with the page open gives today\'s page back', asy
   }
   assert.equal(page.$('#set-accounts').innerHTML === '', false, 'today\'s accounts are drawn');
   assert.equal(textOf(page.$('#settings-clis-title')), 'Agents & CLIs');
-  assert.equal(textOf(page.$('.settings-tab[data-stab="agents"]')), 'Agents & CLIs');
+  assert.equal(textOf(page.$('#sidebar-menu .nav-item[data-view="settings"][data-tab="agents"] .nav-label')), 'Agents & CLIs');
 });
 
 test('#919 the page follows the engine only from the first time the flag is on, and once', async () => {

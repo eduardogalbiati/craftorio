@@ -47,7 +47,7 @@
     const s = g();
     if (s.view === 'run') return s.tab || null;
     if (s.view === 'workflows') return s.workflowsTab || null;
-    if (s.view === 'settings') return document.querySelector('.settings-tab.active')?.dataset.stab || null;
+    if (s.view === 'settings') return document.querySelector('.settings-page:not(.hidden)')?.dataset.spage || null;
     // #985: a project's page has no tabs: its open screen (the Code screen's view), never a tab inside its settings
     if (s.view === 'project') return (s.pv?.tab === 'code' ? s.pv.codeView : s.pv?.tab) || null;
     const tab = document.querySelector('.view:not(.hidden) [role="tab"][aria-selected="true"]');

@@ -1660,6 +1660,7 @@
         "inTokens",
         "machineLineText",
         "machineProfileToAuto",
+        "openSettingsMatch",
         "otherCap",
         "readMachineProfile",
         "rebuildIndex",
@@ -1687,6 +1688,7 @@
         "renderTools",
         "renderTriggers",
         "renderVoice",
+        "repaintSettingsNav",
         "resetSettingsSearch",
         "saveBudgetSettings",
         "saveConcurrency",
@@ -1701,6 +1703,7 @@
         "saveTriggers",
         "searchSettings",
         "selfHealingHtml",
+        "settingsMatches",
         "showSettingsTab",
         "useMachineValues"
       ],

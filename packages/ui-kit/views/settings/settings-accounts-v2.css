@@ -1,7 +1,6 @@
 /* Settings › Agents and accounts (#919, settings-accounts-v2.js): the tabs over the section's parts and the list of
    the accounts of every provider. The notices are style.css's .page-alerts, the rows' box its .s-group. Only a state
    that asks for something or stops work has a strong colour, and every state is also in words. */
-.settings-page.acv2-page { max-width: 1040px; }
 .acv2-tabs { margin-top: 14px; flex-wrap: wrap; gap: 0 28px; }
 .acv2-tabs .tab { padding-inline: 0; }
 /* the longer name of the page is whole in the app's menu at its narrow width */

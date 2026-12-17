@@ -3,11 +3,11 @@
 // drawn again when the language changes (view-registry.js redrawMarkup); settings.js registers it
 // and fills the values. Uses window.Select, the catalog's t and settings.js's selfHealingHtml and
 // appUpdateHtml, at call time.
-// A page of sections, as the project's Settings (#267): the menu on the left (data-testid="settings-tabs",
-// its items .settings-tab[data-stab], each one line, an icon and a name, its summary in the tooltip (#412); the
-// open one aria-current="page"; pills at a narrow window) under three captions (App, Factory, System) and a
-// "Search settings" field (#set-search, its empty state settings-search-empty), beside the open section
-// (.settings-page[data-spage]): its title, lead and the "saved automatically" note, then its groups under quiet captions.
+// A page of sections, one open at a time (.settings-page[data-spage]): its title (the section's summary in its
+// tooltip), lead and the "saved automatically" note, then its groups under quiet captions. #984: the app's submenu is
+// the only section menu. Above the open section: the "Search settings" field (#set-search) with the sections that
+// match (settings-search-results) or its empty state (settings-search-empty), and a compact select of the sections
+// (settings-nav-select), which settings.css shows only while the sidebar is collapsed; settings.js fills both.
 // The sections: general (workspace, time zone, languages), interface (appearance, starting and stopping,
 // voice input), notifications (the desktop's, phone gates), agents (CLIs, fallbacks, accounts, limits),
 // execution (engine, keep awake, concurrent runs, memory guard, base check, platform triggers), backlog
@@ -20,21 +20,11 @@
   const INDEX_FILE = 'index.db';
   const VOICE_COMMAND = 'whisper-cli';
 
-  // the menu: its captions and their sections, in order, and the sections' icons (the kit's, icons.js, #503):
-  // the Settings area's items (#622, nav-groups.js), so the app's menu and this one never differ
-  const ITEMS = window.NavGroups.AREAS.find((a) => a.id === 'settings').items;
-  const NAV = [...new Set(ITEMS.map((i) => i.group))].map((g) => [g, ITEMS.filter((i) => i.group === g).map((i) => i.tab)]);
-  const ICON = Object.fromEntries(ITEMS.map((i) => [i.tab, i.icon]));
-  const FIRST = NAV[0][1][0];
   const svg = (name) => window.Icons.icon(name);
-  // a menu item, one line (#412): named by its label alone, its summary in the tooltip
-  const tab = (id) => `<button type="button" class="settings-tab sec-nav-item${id === FIRST ? ' active' : ''}" data-stab="${id}" aria-label="${t(`settings.tabs.${id}`)}" title="${t(`settings.summary.${id}`)}"${id === FIRST ? ' aria-current="page"' : ''}>
-              <span class="sec-nav-icon">${svg(ICON[id])}</span><b>${t(`settings.tabs.${id}`)}</b></button>`;
-  const menu = () => NAV.map(([group, ids]) => `<h2 class="settings-nav-group">${t(`settings.nav.${group}`)}</h2>${ids.map(tab).join('')}`).join('');
   // #412: changes save by themselves, said once in each section's header
   const savedNote = () => `<p class="muted small settings-saved" data-testid="settings-saved-note">${t('settings.saved_automatically')}</p>`;
-  // a section's title and what it is for
-  const head = (id) => `<div class="sec-head"><h2 class="settings-title">${t(`settings.tabs.${id}`)}</h2><p class="muted small">${t(`settings.lead.${id}`)}</p>${savedNote()}</div>`;
+  // a section's title, its summary in the tooltip (#984), and what it is for
+  const head = (id) => `<div class="sec-head"><h2 class="settings-title" title="${t(`settings.summary.${id}`)}">${t(`settings.tabs.${id}`)}</h2><p class="muted small">${t(`settings.lead.${id}`)}</p>${savedNote()}</div>`;
 
   // a long description (a plain <span> of a row's label): its first sentence, the rest behind "more"
   const FIRST_SENTENCE = /^(.{20,160}?(?<!\b(?:e\.g|i\.e|ex|vs))[.!?])\s+(.+)$/s;
@@ -47,13 +37,13 @@
   window.SettingsMarkup = () => shorten(`
       <section id="view-settings" class="view hidden">
         <div class="settings">
-          <aside class="settings-nav" data-testid="settings-tabs" aria-label="${t('settings.nav.label')}">
-            <h1>${t('settings.title')}</h1>
+          <div class="settings-head">
+            <div class="settings-sections">${window.Select.markup(`aria-label="${t('settings.nav.label')}" data-testid="settings-nav-select"`)}</div>
             <!-- #412: finds a setting by name across the sections (settings.js searchSettings) -->
-            <input type="search" id="set-search" class="list-search settings-search" aria-label="${t('settings.search.label')}" placeholder="${t('settings.search.placeholder')}" autocomplete="off" data-testid="settings-search" />
+            <input type="search" id="set-search" class="list-search" aria-label="${t('settings.search.label')}" placeholder="${t('settings.search.placeholder')}" autocomplete="off" data-testid="settings-search" />
             <p class="muted small settings-search-empty" data-testid="settings-search-empty" hidden>${t('settings.search.empty')}</p>
-            ${menu()}
-          </aside>
+            <div class="settings-search-results" role="group" aria-label="${t('settings.nav.label')}" data-testid="settings-search-results" hidden></div>
+          </div>
           <div class="settings-body">
             <div class="settings-page" data-spage="general">
               ${head('general')}
@@ -165,7 +155,7 @@
               <!-- #740: the CLIs on the engine's machine (settings-clis.js), the Setup's rows, a close button, no stepper -->
               <section class="settings-clis" data-agents-part="tools" data-testid="settings-clis" aria-labelledby="settings-clis-title">
                 <div class="row settings-clis-head">
-                  <h2 id="settings-clis-title" class="settings-title">${t('settings.tabs.agents')}</h2>
+                  <h2 id="settings-clis-title" class="settings-title" title="${t('settings.summary.agents')}">${t('settings.tabs.agents')}</h2>
                   <span class="spacer"></span>
                   <button type="button" id="btn-settings-clis-close" class="icon-btn" data-testid="settings-clis-close" aria-label="${t('settings.agents.close')}" title="${t('settings.agents.close')}">${svg('close')}</button>
                 </div>

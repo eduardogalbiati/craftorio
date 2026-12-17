@@ -337,15 +337,18 @@
     window.SettingsAccountsActions.paint();
   }
 
-  // The name of the section, in the app's menu, in Settings' own and in the page's title. The catalog's text is markup
+  // The name of the section, in the app's menu, in Settings' compact select and search (#984, settings.js) and in the
+  // page's title. The catalog's text is markup
   function paintLabels(/** @type {boolean} */ on) {
     if (!on && !labelled) return;
     const text = t(window.NavGroups.followAccountsV2(on));
-    if (labelled !== text) window.ViewRegistry.relabelNav();
+    if (labelled !== text) {
+      window.ViewRegistry.relabelNav();
+      window.repaintSettingsNav?.();
+    }
     labelled = text;
-    const item = document.querySelector('.settings-tab[data-stab="agents"]');
-    for (const el of [item?.querySelector('b'), document.querySelector('#settings-clis-title')]) if (el) el.innerHTML = text;
-    item?.setAttribute('aria-label', item.querySelector('b')?.textContent || '');
+    const title = document.querySelector('#settings-clis-title');
+    if (title) title.innerHTML = text;
   }
 
   // ---------- the page's parts under the tabs ----------
