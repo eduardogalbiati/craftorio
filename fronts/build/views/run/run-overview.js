@@ -47,6 +47,51 @@ window.RunOverview = (() => {
     return waits;
   }
 
+  // #926: one line per provider the run used (a simulated session counts as the provider it simulates): the account of
+  // its latest session and why it was chosen, or, while its agent waits for an account, why and the next attempt. The
+  // wait ends as in the Activity (RunChatModel.endsWait). Empty for a run with no account id (Accounts v2 off).
+  function accountLines(view) {
+    const lines = new Map();
+    for (const s of view.sessions?.values() || []) {
+      if (!s?.account_id) continue;
+      const provider = s.simulates || s.provider;
+      lines.set(provider, { provider, id: s.account_id, account: String(s.account || ''), choice: s.choice_reason, wait: null });
+    }
+    const open = new Map(); // agent → its wait in progress
+    for (const e of view.events || []) {
+      for (const agent of open.keys()) if (window.RunChatModel.endsWait(e, agent)) open.delete(agent);
+      if (e.type === 'run.waiting_credits' && e.reason) open.set(e.agent, e);
+    }
+    if (view.past || view.run?.finishedAt != null) open.clear();
+    for (const e of open.values()) {
+      const line = lines.get(e.provider) || { provider: e.provider, id: '', account: '', choice: '', wait: null };
+      line.wait = e;
+      lines.set(e.provider, line);
+    }
+    return Array.from(lines.values());
+  }
+
+  function accountLine(line) {
+    const accounts = window.RunAccounts;
+    const { name, removed } = accounts.name(line.id, line.account);
+    const lead = name ? `<span class="ro-account-name" data-testid="run-overview-account-name" title="${esc(name)}">${esc(name)}</span>` : '';
+    const mark = removed ? ` <span class="badge">${t('run.account_removed')}</span>` : '';
+    const why = line.wait
+      ? `<span data-testid="run-account-waiting">${StatusPill.statusPill('waiting_account')}</span>
+        <span data-testid="run-overview-account-reason">${esc(accounts.words('account_wait', line.wait.reason))}</span>
+        <small data-testid="run-account-next-attempt">${esc(accounts.nextAttempt(line.wait.next_attempt))}</small>`
+      : `<span data-testid="run-overview-account-reason">${esc(accounts.words('account_reason', line.choice))}</span>`;
+    return `<li data-testid="run-overview-account" data-provider="${esc(line.provider)}"${line.wait ? ' data-state="waiting"' : ''}>
+      <span class="ro-account-head">${lead}${mark}</span>
+      <span class="ro-account-why small muted"><b>${esc(cliName(line.provider))}</b> · ${why}</span></li>`;
+  }
+
+  function accounts(run) {
+    if (!run.accounts.length || !window.RunAccounts) return '';
+    return `<section data-testid="run-overview-accounts"><h3>${t('run.overview_accounts')}</h3>
+      <ul class="ro-account-list">${run.accounts.map(accountLine).join('')}</ul></section>`;
+  }
+
   // #822: a visit that ended without an error can still have routed on a failure: what its output says, as a
   // status pill id; null when the visit simply succeeded. The trail's own status stays (the timeline reads it).
   // A review answers `verdict` or `approved`, its own or one per reviewer in `results`; a human gate's `approved`
@@ -84,7 +129,7 @@ window.RunOverview = (() => {
       const result = window.RunChatModel.machineOutcome(event);
       return result === 'passed' ? s : { ...s, status: result === 'not_run' ? 'skipped' : result };
     });
-    return { ...r, ciWaits: ciWaits(view), groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, stepNames: window.runStepNames?.(r) ?? r.stepNames };
+    return { ...r, ciWaits: ciWaits(view), groups: view.groups, pipeline: $('#run-progress-row')._pipeline ?? runStations(view), mergedCommit: commit, suite, steps, sessions: view.sessions, accounts: accountLines(view), stepNames: window.runStepNames?.(r) ?? r.stepNames };
   }
 
   function quality(run) {
@@ -142,6 +187,7 @@ window.RunOverview = (() => {
   }
 
   function render(view, { receiptOnly = false } = {}) {
+    window.RunAccounts?.ensure(view); // #926: the accounts' current names, read once per run with an account id (any tab)
     const progress = $('#run-progress-row');
     const tabs = $('#view-run .run-tabs-line');
     if (progress && tabs && progress.parentElement !== tabs && (receiptOnly || !view?.run || view.run.status === 'loading')) tabs.append(progress);
@@ -161,7 +207,7 @@ window.RunOverview = (() => {
     if (box._run !== run.id) {
       window.RunTimeline?.close?.();
       box._run = run.id;
-      box.innerHTML = '<div class="ro-result"></div><div class="ro-stats"></div><div class="ro-time"></div><div class="ro-grid"><div></div><div></div></div><div class="ro-more"></div>';
+      box.innerHTML = '<div class="ro-result"></div><div class="ro-stats"></div><div class="ro-time"></div><div class="ro-grid"><div></div><div></div></div><div class="ro-accounts"></div><div class="ro-more"></div>';
       $('#run-layout').scrollTop = 0;
     }
     // Replace only changed blocks. New session events should not close run details or move keyboard focus.
@@ -189,6 +235,7 @@ window.RunOverview = (() => {
     if (update('.ro-time', RunTimeline.render(run))) RunTimeline.bind(box, run, { openStep });
     update('.ro-grid > div:first-child', recent(run));
     update('.ro-grid > div:last-child', RunMetrics.agents(run));
+    update('.ro-accounts', accounts(run));
     update('.ro-more', info(run));
     RunMetrics.bind(box, run, { openSteps: () => openSteps(), openActivity: () => go('activity') });
     box.onclick = (event) => {

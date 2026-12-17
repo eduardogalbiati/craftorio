@@ -22,6 +22,18 @@
 .ro-info p { font-size:13px; color:var(--muted); margin:12px 0 0; }
 @container run-view (max-width: 850px) { .ro-grid { grid-template-columns:minmax(0,1fr); } }
 
+/* #926: the accounts the run used, one line per provider: the account's name leads, the reason under it */
+.ro-accounts:empty { display:none; }
+.ro-accounts section { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:16px; }
+.ro-accounts h3 { margin:0; font-size:14px; }
+.ro-account-list { list-style:none; padding:0; margin:12px 0 0; display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px 16px; }
+.ro-account-list li { display:grid; gap:2px; min-width:0; }
+.ro-account-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.ro-account-name { font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.ro-account-why { display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px; font-size:12px; }
+.ro-account-why b { color:var(--text); font-weight:500; }
+@container run-view (max-width: 850px) { .ro-account-list { grid-template-columns:minmax(0,1fr); } }
+
 .ro-quality { font-size:12px; color:var(--muted); border-top:1px solid var(--border); padding-top:10px; margin:10px 0 0; }
 
 /* Keep the workspace, options and expandable scenarios readable in the full-width overview. */

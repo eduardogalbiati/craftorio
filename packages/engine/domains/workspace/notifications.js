@@ -26,7 +26,10 @@
 // #573: a run that merged into the local base says whether it was pushed or stayed on this computer (mergedNotice).
 // A run whose secret scan did not happen says so too (secretsNotice).
 
-const { t } = require('@craftorio/shared/i18n');
+const {
+  coded,
+  t,
+} = require('@craftorio/shared/i18n');
 
 const SETTING = { oracle: 'notifyOracle', po: 'notifyPO', run: 'notifyRuns', session: 'notifySessions' };
 // the event names (English, never translated); their words come from notify.status.*
@@ -119,11 +122,23 @@ function secretsNotice(summary) {
   return t(scan.decision === 'send' ? 'notify.secrets_not_checked_sent' : 'notify.secrets_not_checked', { reason: t(`engine.secret_scan_reason_${scan.not_checked}`) });
 }
 
-// #312: an account hit its usage limit and the turn moved to the provider's next account; or none is left
+// #926: the Run screen's words for a reason code (run.account_reason.*, run.account_wait.*); an unknown code: .other
+const reasonWords = (group, code) => coded(`run.${group}`, code);
+
+// #312: an account hit its usage limit and the turn moved to the provider's next account; or none is left.
+// #926: with Accounts v2 the switch says why the new account was chosen (choice_reason) and the wait why it waits
+// (reason, a code); never the provider's own message (the switch's `reason`, the wait's `message`) nor the next attempt's
+// time, which the Run screen gives in the workspace's time zone.
 function accountNotice(ev, notice, name) {
   if (ev.type === 'agent.account_switch') {
-    return notice('fallback', t('notify.account_switch_title', { name: name() }), t('notify.account_switch_body', {
-      agent: ev.agent, step: ev.step_id || t('notify.a_turn'), from: ev.from, to: ev.to,
+    const params = { agent: ev.agent, step: ev.step_id || t('notify.a_turn'), from: ev.from, to: ev.to };
+    return notice('fallback', t('notify.account_switch_title', { name: name() }), ev.choice_reason
+      ? t('notify.account_switch_why', { ...params, reason: reasonWords('account_reason', ev.choice_reason) })
+      : t('notify.account_switch_body', params));
+  }
+  if (ev.type === 'run.waiting_credits' && ev.reason) {
+    return notice('fallback', t('notify.account_wait_title', { name: name() }), t('notify.account_wait_body', {
+      provider: ev.provider, reason: reasonWords('account_wait', ev.reason),
     }));
   }
   if (ev.type === 'run.waiting_credits') {

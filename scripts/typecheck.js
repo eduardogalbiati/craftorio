@@ -68,6 +68,7 @@ const CHECKED = [
   'fronts/build/views/pulls/pulls-review.js',
   'fronts/build/views/releases/releases-source.js',
   'fronts/build/views/releases/releases.js',
+  'fronts/build/views/run/run-accounts.js',
   'fronts/build/views/run/run-activity-model.js',
   'fronts/build/views/run/run-activity.js',
   'fronts/build/views/run/run-deliveries.js',

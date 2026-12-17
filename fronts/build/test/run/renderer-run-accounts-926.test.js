@@ -7,8 +7,11 @@
 // - Activity (fronts/build/views/run/run-activity-model.js, read by run-activity.js): a switch row names both accounts,
 //   the reason the new one was chosen and its time; a wait row with a `reason` is `waiting` while it lasts, says why and
 //   the next attempt in the workspace time zone, and ends (the row stays) on the same agent's session.opened,
-//   agent.account_switch or agent.fallback, a new run.waiting_credits, run.recovered or workflow.finished. A wait without
-//   `reason` (flag off) stays `done`, as today. No row, line or title ever shows the provider's raw message (`reason`
+//   agent.account_switch or agent.fallback, the same agent's new run.waiting_credits, run.recovered or workflow.finished;
+//   another agent's events never end it (two agents may wait at once). A wait without `reason` (flag off) stays `done`,
+//   as today.
+// - Session badges (run.js: the session card and the session detail of the Sessions dialog): their tooltip names the
+//   account by its current name, or its recorded name marked as removed. No row, line or title ever shows the provider's raw message (`reason`
 //   of agent.account_switch) or a raw code.
 // - Names: the new module fronts/build/views/run/run-accounts.js (window.RunAccounts, listed in index.html) reads
 //   api.listAccounts() once when a run with an account id is shown and once more after each accounts:changed
@@ -354,6 +357,35 @@ test('#926 Activity: each wait code reads in words, and an unknown one says the 
   });
 });
 
+test('#926 two agents waiting at once: one agent\'s wait never ends the other\'s, in the Activity or the Overview', { timeout: 60000 }, async () => {
+  const s = await openRun([...LIVE_START,
+    opened(5, 's5', { agent: 'reviewer', provider: 'codex', model: 'gpt-5', account: 'Codex team', accountId: 'acc-codex', choice: 'within-limits' })], { past: false });
+  await s.fire(waiting(6, 'usage-limit'), waiting(7, 'none-eligible', { agent: 'reviewer', provider: 'codex' }));
+  const stateOf = (key) => {
+    const row = s.rows('run-waiting-credits').find((r) => has(flat(r), key));
+    assert.ok(row, `a wait row says ${key} (rows: ${s.rows('run-waiting-credits').map(flat).join(' | ')})`);
+    return row.getAttribute('data-state');
+  };
+  await s.activity();
+  assert.equal(s.rows('run-waiting-credits').length, 2, 'one wait row per agent');
+  assert.equal(stateOf('run.account_wait.usage-limit'), 'waiting', 'the developer waits');
+  assert.equal(stateOf('run.account_wait.none-eligible'), 'waiting', 'the reviewer\'s wait does not end the developer\'s');
+  await s.tab(/^overview$/i);
+  says(flat(s.line(/claude/i)), 'run.account_wait.usage-limit', 'the claude line');
+  says(flat(s.line(/codex/i)), 'run.account_wait.none-eligible', 'the codex line');
+
+  // the developer goes on with another account: only its wait ends
+  await s.fire(opened(8, 's2', { account: 'Home', accountId: 'acc-home', choice: 'next-in-turn' }));
+  const claude = flat(s.line(/claude/i));
+  assert.match(claude, /\bHome\b/, 'the claude line shows the account again');
+  assert.equal(has(claude, 'run.account_wait.usage-limit'), false, `the developer's wait is over: "${claude}"`);
+  says(flat(s.line(/codex/i)), 'run.account_wait.none-eligible', 'the codex line still waits');
+  await s.activity();
+  assert.equal(s.rows('run-waiting-credits').length, 2, 'both wait rows stay');
+  assert.notEqual(stateOf('run.account_wait.usage-limit'), 'waiting', 'the developer\'s wait ended');
+  assert.equal(stateOf('run.account_wait.none-eligible'), 'waiting', 'the reviewer still waits');
+});
+
 // The wait's status, on the model alone (no window.RunAccounts: the model works without it)
 function model(events, run = { id: RUN_ID, status: 'running', startedAt: Date.parse(ts(0)), finishedAt: null }) {
   const window = {
@@ -461,6 +493,88 @@ for (const [what, list] of [
     }
   });
 }
+
+test('#926 a rename made while a run with no account id shows is seen when the first run shows again', { timeout: 60000 }, async () => {
+  const OFF_ID = '20261201-110000-off92600';
+  let accounts = ACCOUNTS;
+  const page = await loadPage({
+    api: {
+      getSettings: async () => ({ setupDone: true, timeZone: TZ }),
+      runEvents: async (id) => plain(id === OFF_ID ? OFF_RUN.map((e) => ({ ...e, run_id: OFF_ID })) : V2_RUN),
+      listActiveRuns: async () => [],
+      listRuns: async () => ({ runs: [] }),
+      listAccounts: async () => plain(listed(accounts)),
+    },
+  });
+  const show = async (id) => {
+    page.sandbox.__runId = id;
+    page.run('openPastRun(__runId)');
+    await settle(40);
+    assert.equal(page.run('state.runId'), id, `the Run screen shows ${id}`);
+  };
+  const claudeLine = () => {
+    const lines = Array.from(page.$('#run-overview')?.querySelectorAll('[data-testid="run-overview-account"]') || []);
+    const found = lines.find((l) => /claude/i.test(flat(l)));
+    assert.ok(found, `an accounts line for claude (lines: ${lines.map(flat).join(' | ') || 'none'})`);
+    return flat(found);
+  };
+  await show(RUN_ID);
+  assert.match(claudeLine(), /\bHome\b/);
+  await show(OFF_ID);
+  accounts = ACCOUNTS.map((a) => (a.id === 'acc-home' ? { ...a, name: 'Casa' } : a));
+  for (const fn of page.handlers.onAccountsChanged || []) fn({});
+  await settle(40);
+  await show(RUN_ID);
+  const line = claudeLine();
+  assert.match(line, /\bCasa\b/, 'the current name, back on the first run');
+  assert.doesNotMatch(line, /\bHome\b/);
+});
+
+// The Sessions dialog (Activity › Sessions): the badge of a session card and the one of the session's detail
+async function sessionTitles(s, id) {
+  await s.activity();
+  const button = s.page.$('[data-activity-sessions]');
+  assert.ok(button, 'the Activity has a Sessions button');
+  button.click();
+  await settle(20);
+  const card = () => Array.from(s.page.$('#sessions').querySelectorAll('[data-testid="run-session-card"]')).find((c) => c.getAttribute('data-id') === id) || null;
+  assert.ok(card(), `a session card ${id}`);
+  card().click();
+  await settle(20);
+  return {
+    card: () => card()?.querySelector('[data-account]')?.getAttribute('title') || '',
+    detail: () => {
+      const head = s.page.$('#tab-detail')?.querySelector('.detail-head');
+      const badge = Array.from(head?.querySelectorAll('[title]') || []).find((el) => /\bbadge\b/.test(el.getAttribute('class') || ''));
+      return badge?.getAttribute('title') || '';
+    },
+  };
+}
+
+test('#926 session badges: the tooltips of the session card and of its detail name the account by its current name', { timeout: 60000 }, async () => {
+  let accounts = ACCOUNTS;
+  const s = await openRun(V2_RUN, { list: () => listed(accounts) });
+  const titles = await sessionTitles(s, 's2');
+  assert.match(titles.card(), /\bHome\b/, `the card's tooltip: "${titles.card()}"`);
+  assert.match(titles.detail(), /\bHome\b/, `the detail's tooltip: "${titles.detail()}"`);
+  accounts = ACCOUNTS.map((a) => (a.id === 'acc-home' ? { ...a, name: 'Casa' } : a));
+  await s.changed();
+  assert.match(titles.detail(), /\bCasa\b/, `the detail's tooltip follows the rename: "${titles.detail()}"`);
+  assert.doesNotMatch(titles.detail(), /\bHome\b/);
+  const again = await sessionTitles(s, 's2');
+  assert.match(again.card(), /\bCasa\b/, `the card's tooltip, current name: "${again.card()}"`);
+  assert.doesNotMatch(again.card(), /\bHome\b/);
+  noRaw(again.card() + again.detail(), [], 'the tooltips');
+});
+
+test('#926 session badges: a removed account keeps its recorded name in the tooltips, marked as removed', { timeout: 60000 }, async () => {
+  const s = await openRun(V2_RUN, { list: () => listed(ACCOUNTS.filter((a) => a.id !== 'acc-home')) });
+  const titles = await sessionTitles(s, 's2');
+  for (const [where, title] of [['card', titles.card()], ['detail', titles.detail()]]) {
+    assert.match(title, /\bHome\b/, `the ${where}'s tooltip keeps the recorded name: "${title}"`);
+    says(title, 'run.account_removed', `the ${where}'s tooltip`);
+  }
+});
 
 // ---- few reads ------------------------------------------------------------------------------------------------
 

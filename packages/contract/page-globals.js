@@ -182,6 +182,7 @@ var api;
 /** @type {PageObject} */ var RoadmapTestStage;
 /** @type {PageObject} */ var Robots;
 /** @type {PageObject} */ var RunChatModel;
+/** @type {PageObject} */ var RunAccounts;
 /** @type {PageObject} */ var RunActivity;
 /** @type {PageObject} */ var RunActivityModel;
 /** @type {PageObject} */ var RunDeliveries;

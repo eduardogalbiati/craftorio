@@ -43,6 +43,8 @@
     success: ['success', 'Succeeded'],
     todo: ['idle', 'To do'],
     waiting: ['cancelled', 'Waiting for you'],
+    // #926: a run's agent waits for an account of its provider (Accounts v2), not for a person
+    waiting_account: ['cancelled', 'Awaiting account'],
     // #822: a review that asked for changes, and a CI round still without a result (nobody's to answer)
     sent_back: ['cancelled', 'Sent back'],
     waiting_ci: ['idle', 'Waiting for CI'],

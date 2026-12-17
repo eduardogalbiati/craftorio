@@ -112,8 +112,13 @@ window.RunActivity = (() => {
       const waiting = m.status === 'waiting';
       return `<span class="ra-state" data-testid="run-chat-gate-state" data-state="${waiting ? 'waiting' : 'answered'}">${waiting ? t('run.timeline_waiting') : t('run.answered')}</span>`;
     }
+    // #926: a wait for an account in progress
+    if (m.waitingCredits && m.status === 'waiting') return `<span data-testid="run-account-waiting">${StatusPill.statusPill('waiting_account')}</span>`;
     return ['failed', 'running', 'skipped', 'waiting'].includes(m.status) ? StatusPill.statusPill(m.status) : '';
   }
+
+  // #926: when a wait for an account tries again, in the workspace's time zone (or that it is not known)
+  const nextAttempt = (m) => (m.nextAttempt ? `<small class="ra-foot" data-testid="run-account-next-attempt">${esc(m.nextAttempt)}</small> ` : '');
 
   function message(m, run, right) {
     const text = [m.text, m.decision].filter(Boolean).join('\n');
@@ -127,7 +132,7 @@ window.RunActivity = (() => {
         <button type="button" data-testid="run-activity-turn" class="ra-message" aria-haspopup="dialog">
           <span class="ra-by"><strong>${esc(author(m, run))}</strong>${roleChip(m, run)}${modelBadge(m)}${clock(m.end ?? m.start)}</span>
           ${status(m)}${failure}<span class="ra-text${fold ? ' ra-fold' : ''}">${pretty(reply ? m.text : text)}${reply ? `<strong data-testid="run-chat-reply" data-speaker="you">${pretty(reply)}</strong>` : ''}</span>
-          ${machineInfo(m)}<span class="ra-foot">${metadata(m, run)}${icon('chevron-right')}</span>
+          ${nextAttempt(m)}${machineInfo(m)}<span class="ra-foot">${metadata(m, run)}${icon('chevron-right')}</span>
         </button>${more}${machineTimes(m)}
       </div></article>`;
   }
@@ -265,7 +270,7 @@ window.RunActivity = (() => {
     // A changed tool result only affects the detail view. Avoid redrawing the
     // conversation and losing a selection or an expanded passage on each tick.
     const stamp = JSON.stringify([right, I18n.getLanguage(), m.kind, author(m, run), stepName(m, run),
-      m.counts, m.round, m.stallMin, m.timeoutMin, m.testCommand, m.start, m.end, m.status, m.text, m.decision, m.model, m.simulates, m.provider, m.failed, m.error, m.calls.length, m.unlinkedFailures?.length, !!m.handoff]);
+      m.counts, m.round, m.stallMin, m.timeoutMin, m.testCommand, m.start, m.end, m.status, m.text, m.decision, m.model, m.simulates, m.provider, m.failed, m.error, m.calls.length, m.unlinkedFailures?.length, !!m.handoff, m.nextAttempt]);
     node._turn = m;
     if (node._stamp === stamp) return;
     const focused = node.contains(document.activeElement) ? document.activeElement : null;

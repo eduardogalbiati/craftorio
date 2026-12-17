@@ -154,12 +154,22 @@
   const supervisorAnswer = ev => ev.kind === 'escalation' && ev.action === 'route' ? String(ev.route ?? '') : null;
   function fallbackOf(ev, visits) {
     const stepId = baseStep(ev.step_id);
-    const account = ev.type === 'agent.account_switch' ? { variant: 'account', until: ev.until || null } : {};
+    // #926: Accounts v2 adds the accounts' ids and why the new one was chosen (a code); `reason` stays the provider's message
+    const account = ev.type === 'agent.account_switch' ? {
+      variant: 'account', until: ev.until || null, fromId: String(ev.from_id || ''), toId: String(ev.to_id || ''), choiceReason: String(ev.choice_reason || ''),
+    } : {};
     return {
       kind: 'fallback', ...account, ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: visits[stepId] || 1,
       from: String(ev.from || ''), to: String(ev.to || ''), reason: String(ev.reason || ''),
     };
   }
+
+  // #926: a wait for an account (run.waiting_credits with a `reason`, Accounts v2) has no end event: it lasts until the
+  // same agent goes on (a new session, another account or provider) or waits again, or the run recovers or ends; another
+  // agent's wait never ends it (a step with `agents: [...]` can have two waits at once)
+  const endsWait = (ev, agent) => ['run.recovered', 'workflow.finished'].includes(ev.type) ||
+    (['agent.account_switch', 'agent.fallback', 'run.waiting_credits'].includes(ev.type) && ev.agent === agent) ||
+    (ev.type === 'session.opened' && ev.session?.agent === agent);
 
   class RunChatModel {
     /** `prices`: the user's prices (settings.prices), which price a turn with no recorded cost (#117). */
@@ -607,7 +617,7 @@
     },
     'run.waiting_credits'(ev) {
       const stepId = baseStep(ev.step_id);
-      this.add({ kind: 'fallback', variant: 'credits', ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: this.visits[stepId] || 1, provider: String(ev.provider || ''), until: ev.until || null, reason: '' });
+      this.add({ kind: 'fallback', variant: 'credits', ts: ev.ts, agent: ev.agent || '?', stepId, sub: subStep(ev.step_id), visit: this.visits[stepId] || 1, provider: String(ev.provider || ''), until: ev.until || null, reason: '', waitReason: String(ev.reason || ''), nextAttempt: ev.next_attempt || null });
     },
 
     // #276: the memory guard stopped a process of the run
@@ -636,7 +646,7 @@
     },
   };
 
-  const api = { RunChatModel, splitAnswer, providerType, isMachineStep, machineOutcome, subagentOf, supervisorAnswer, fallbackOf };
+  const api = { RunChatModel, splitAnswer, providerType, isMachineStep, machineOutcome, subagentOf, supervisorAnswer, fallbackOf, endsWait };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.RunChatModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

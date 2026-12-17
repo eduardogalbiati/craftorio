@@ -230,6 +230,36 @@ window.RunActivityModel = (() => {
     data.chat.machine.clear();
   }
 
+  // #926: with Accounts v2 (a choice code) the two accounts' current names (window.RunAccounts, when loaded) and why the
+  // new one was chosen; never the provider's own message (`reason`). Without the code: today's sentence.
+  function accountSwitch(change, from, to) {
+    if (!change.choiceReason) return t('runchat.account_switch', { from, to });
+    const accounts = window.RunAccounts;
+    return t('runchat.account_switch_why', {
+      from: accounts ? accounts.label(change.fromId, from) : from,
+      to: accounts ? accounts.label(change.toId, to) : to,
+      reason: accounts ? accounts.words('account_reason', change.choiceReason) : '',
+    }).replace(/[\s.:]+$/, '');
+  }
+
+  // #926: a wait for an account (a `reason`, Accounts v2) is waiting until the event that ends it (RunChatModel.endsWait)
+  function accountWait(data, item, wait) {
+    const accounts = window.RunAccounts;
+    const provider = window.Providers?.resolve(wait.provider)?.short || wait.provider;
+    item.text = t('runchat.account_wait', { provider, reason: accounts ? accounts.words('account_wait', wait.waitReason) : '' });
+    item.nextAttempt = accounts ? accounts.nextAttempt(wait.nextAttempt) : text(wait.nextAttempt);
+    item.status = 'waiting';
+    data.waits.set(item, wait.agent);
+  }
+
+  function endWaits(data, event) {
+    for (const [item, agent] of data.waits) {
+      if (!window.RunChatModel.endsWait(event, agent)) continue;
+      Object.assign(item, { status: 'done', end: time(event.ts) ?? item.start });
+      data.waits.delete(item);
+    }
+  }
+
   function fallback(data, event) {
     const change = window.RunChatModel.fallbackOf(event, data.chat.visits);
     const step = change.stepId;
@@ -240,7 +270,7 @@ window.RunActivityModel = (() => {
     const from = change.from.replace(':', ' · ');
     const to = change.to.replace(':', ' · ');
     const reason = change.reason.match(/usage limit|rate limit|out of credits/i)?.[0];
-    item.text = item.accountSwitch ? t('runchat.account_switch', { from, to })
+    item.text = item.accountSwitch ? accountSwitch(change, from, to)
       : [t('runchat.fell_back_in_stepid', { stepId: data.chat.stepName(step) }), from, '→', to, reason].filter(Boolean).join(' ');
     item.status = 'done';
     item.end = item.start;
@@ -277,6 +307,7 @@ window.RunActivityModel = (() => {
           : t('runchat.waiting_credits_until', { provider, until: new Date(until).toLocaleString() });
         item.end = item.start;
         item.status = 'done';
+        if (wait.waitReason) accountWait(data, item, wait);
         data.items.push(item);
         break;
       }
@@ -313,13 +344,17 @@ window.RunActivityModel = (() => {
     const data = {
       view, items, chat: new window.RunChatModel.RunChatModel(), sessions: new Map(),
       supervisors: new Map(), turns: new Map(), last: new Map(), notes: new Map(), gates: new Map(), machines: new Map(),
+      waits: new Map(), // #926: a wait for an account in progress → its agent
     };
     let lastSeq = 0;
     for (const event of view.events || []) {
       if (event.seq && event.seq <= lastSeq) continue;
       if (event.seq) lastSeq = event.seq;
+      if (data.waits.size) endWaits(data, event);
       dispatch(data, event);
     }
+    // a past run, or one that ended without workflow.finished: its wait is over, the row stays without the pill
+    if (view.past || view.run?.finishedAt != null) for (const item of data.waits.keys()) item.status = 'done';
     for (const entry of data.machines.values()) {
       details(entry);
       if (entry.machine.state === 'waiting') entry.item.status = 'waiting';

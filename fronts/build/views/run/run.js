@@ -781,7 +781,7 @@ function renderSessions() {
         <span class="status st-${esc(s.status)}" data-status="${esc(s.status)}"><span class="status-dot"></span>${esc(StatusPill.statusLabel(s.status))}</span>
       </div>
       <div class="badges">
-        <span class="badge p-${esc(s.simulates || s.provider)}"${s.account ? ` title="${esc(accountTitle(s))}" data-account="${esc(s.account)}"` : ''}>${esc(cliName(s.simulates || s.provider))}</span>
+        <span class="badge p-${esc(s.simulates || s.provider)}"${s.account ? ` title="${esc(accountTitle(window.RunAccounts?.session(s) || s))}" data-account="${esc(s.account)}"` : ''}>${esc(cliName(s.simulates || s.provider))}</span>
         <span class="badge">${esc(s.model)}</span>
         ${isOrch ? '' : `<span class="badge">${s.turns || 0} ${I18n.t('run.turn_s')}</span>`}
       </div>
@@ -858,7 +858,7 @@ function renderDetail() {
 
   let html = `
     <div class="detail-head">
-      <h3 title="${esc(s.agent)}">${esc(agentLabel(s.agent, selectedView()?.run?.agentNames))} <span class="muted small mono">${esc(s.agent)}</span> <span class="badge p-${esc(s.provider)}"${s.account ? ` title="${esc(accountTitle(s))}"` : ''}>${esc(cliName(s.provider))}</span> <span class="badge">${esc(s.model)}</span></h3>
+      <h3 title="${esc(s.agent)}">${esc(agentLabel(s.agent, selectedView()?.run?.agentNames))} <span class="muted small mono">${esc(s.agent)}</span> <span class="badge p-${esc(s.provider)}"${s.account ? ` title="${esc(accountTitle(window.RunAccounts?.session(s) || s))}"` : ''}>${esc(cliName(s.provider))}</span> <span class="badge">${esc(s.model)}</span></h3>
       <div class="detail-actions">
         ${termButtons('live', s.id === 'orchestrator' ? t('run.follow_the_orchestrator_log_in_a_terminal') : t('run.follow_this_session_live_in_a_terminal'))}
         ${s.id === 'orchestrator' ? '' : termButtons('cli', '', cliBlocked(s))}

@@ -23,6 +23,17 @@ Artifact previews and the image viewer, the Run screen's tabs, the gate layout, 
   Run settings, test selection and expandable scenarios follow the execution information.
   Returning to the same run keeps its active tab.
 - **Activity** shows recorded turns in live and past runs. Sessions opens a dialog with technical details. Saved Chat links open Activity.
+- **The accounts of a run** (#926, Accounts v2): the Overview's accounts block has one line per provider
+  (a simulated session counts as the provider it `simulates`): the `account` / `account_id` / `choice_reason`
+  of its latest session snapshot, the reason in words (`run.account_reason.*`, `.other` for an unknown code).
+  The switch row (`agent.account_switch`) adds `choice_reason` to the two names; its `reason` is the
+  provider's raw message and is never shown. A `run.waiting_credits` with a `reason` is `waiting`
+  (`run.account_wait.*`, its `next_attempt` in the workspace's time zone) until `RunChatModel.endsWait`:
+  the same agent's `session.opened`, `agent.account_switch`, `agent.fallback` or new wait,
+  `run.recovered` or `workflow.finished`. Names come from `RunAccounts` (`run-accounts.js`):
+  `api.listAccounts()` read once when a run with an `account_id` is shown and after `accounts:changed`,
+  never per event; an id missing from the list is the recorded name marked removed, a refused or
+  failed list the recorded name with no mark. A run without these fields looks as before.
 - **Diagnostics** groups step visits and recorded decisions. Technical events expand in place
   within `#tab-events`, with filtering, search and JSON inspection.
 - **Deliveries and comparison** (#109) shows changed files, test evidence and artifacts

@@ -87,6 +87,14 @@
     return (current === ENGLISH && fallback) || text === key ? (fallback ?? '') : text;
   }
 
+  /** #926: the words of a recorded code under `prefix` (`<prefix>.<code>`), else the general `<prefix>.other`: a code the
+   * catalog does not know (or none) is never shown as it is. */
+  function coded(prefix, code) {
+    const key = `${prefix}.${code}`;
+    const said = code ? t(key) : key;
+    return said === key ? t(`${prefix}.other`) : said;
+  }
+
   /** #519: an English text written along with its catalog key (an engine line, a roadmap item's error): the key's text
    * in the current language while `text` is still the key's English (with `params`), else `text` as it is (it was
    * written otherwise since). `shown`: params that replace `params` in the translated text. */
@@ -143,6 +151,7 @@
   }
 
   const api = {
+    coded,
     costsInTokens,
     formatCost,
     formatNumber,
