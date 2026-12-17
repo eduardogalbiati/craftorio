@@ -185,6 +185,26 @@ test('#640 rebuildOrder: an item let run beside shared files ("Run anyway") wait
   assert.deepEqual(waits.map(pair).sort((x, y) => x[0] - y[0] || x[1] - y[1]), [[414, 412], [414, 413]]);
 });
 
+// ---- #618 a translation catalog two items share, its keys declared on its line
+const catalogs = (...keys) => `## Expected files\n- \`i18n/en.json\`, \`i18n/pt-BR.json\`${keys.length ? `: keys ${keys.map((k) => `\`${k}\``).join(', ')}` : ''}\n`;
+// what two planned items sharing the catalogs do: who starts, and who waits for whom in the order
+const beside = (first, second) => {
+  const items = () => plan(item('a', 413, { body: first }), item('b', 412, { body: second }));
+  return [startedIds(roadmaps().advance(items(), { runOf: () => null })), rebuildOrder(items()).waits.map(pair)];
+};
+
+test('#618 advance, rebuildOrder: two items that declare disjoint keys of the same catalogs start together', () => {
+  assert.deepEqual(beside(catalogs('settings.row_remove', 'settings.row_rename'), catalogs('backlog.wait_line')), [['a', 'b'], []]);
+});
+
+test('#618 advance, rebuildOrder: the same catalogs with no keys on one side, or the same key on both, still wait', () => {
+  const holds = [['a'], [[412, 413]]];
+  assert.deepEqual(
+    [beside(catalogs('settings.row_remove'), catalogs()), beside(catalogs('settings.row_remove'), catalogs('settings.row_remove'))],
+    [holds, holds],
+  );
+});
+
 // ---- a free lane
 const issue = (number, labels, body, extra = {}) => ({ number, title: `Issue ${number}`, state: 'open', labels, body, ...extra });
 // #413 runs, #412 waits for it: a lane is free
