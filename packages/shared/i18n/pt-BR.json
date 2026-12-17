@@ -9307,6 +9307,7 @@
   "run.ask_the_supervisor": "Perguntar ao Supervisor",
   "run.automatic_retrospective_failed": "Esta retrospectiva automática de {run} não terminou: nada a retomar, nenhum run seu foi afetado.",
   "run.base_log": "Log da base",
+  "run.back_to_probe": "← Voltar à Sonda",
   "run.breadcrumb": "Caminho",
   "run.cache_read": "leitura de cache",
   "run.cache_write": "escrita de cache",
