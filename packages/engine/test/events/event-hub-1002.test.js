@@ -13,6 +13,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { performance } = require('node:perf_hooks');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { BASELINE } = require('../../engine/redact-baseline');
@@ -544,6 +546,67 @@ test('#1002 two hubs on one workspace only add whole lines', async (t) => {
   const read = await writers[0].hub.readProject('shop');
   assert.deepEqual([read.records.length, read.skipped], [101, 0]);
   assert.equal(fs.readFileSync(projectFile(root, 'shop'), 'utf8').startsWith(`${SAVED_LINE}\n`), true);
+});
+
+test('#1002 a synchronous flush after a cut last line starts on a new line too', async (t) => {
+  const { root, open } = scratch(t);
+  const damaged = SAVED_LINE.slice(0, 90);
+  saveShop(root, damaged);
+  const { hub, record } = open();
+  record({ ...CLONE, name: 'project.clone.later', scope: of('shop') });
+  hub.flushSync();
+  const read = await hub.readProject('shop');
+  assert.deepEqual([names(read), read.skipped], [['project.clone.later'], 1]);
+  assert.equal(fs.readFileSync(projectFile(root, 'shop'), 'utf8').startsWith(`${damaged}\n`), true);
+});
+
+// a process that saves 20 batches of 20 events, each with a text longer than a disk page
+const WRITER = `
+  const [entry, recorder, root, home, writer] = process.argv.slice(1);
+  const hub = require(entry).createEventHub({ root, home });
+  const { connectHub, recordEvent } = require(recorder);
+  connectHub(hub.receive);
+  (async () => {
+    for (let i = 0; i < 400; i += 1) {
+      recordEvent({ kind: 'failure', name: 'project.clone.' + writer + 'n' + i, module: 'project',
+        scope: { kind: 'project', projectId: 'shop' }, evidence: { facts: { log: 'word '.repeat(1000) } } });
+      if (i % 20 === 19) await hub.flush();
+    }
+  })();
+`;
+
+test('#1002 two processes writing to one workspace lose no event and damage no line', async (t) => {
+  const { home, root, open } = scratch(t);
+  const run = (writer) => promisify(execFile)(
+    process.execPath,
+    ['-e', WRITER, require.resolve(ENTRY), require.resolve(RECORDER), root, home, writer],
+    { timeout: 60000 },
+  );
+  await Promise.all(['a', 'b'].map(run));
+  const read = await open().hub.readProject('shop');
+  const sent = ['a', 'b'].flatMap((writer) => Array.from({ length: 400 }, (_, i) => `project.clone.${writer}n${i}`));
+  assert.deepEqual(names(read).sort(), sent.sort());
+  assert.equal(read.skipped, 0);
+});
+
+test('#1002 a file that fails to close after its records were written gives each record once', async (t) => {
+  const { hub, record } = scratch(t).open();
+  const { open: openFile } = fs.promises;
+  const failing = t.mock.method(fs.promises, 'open', async (...args) => {
+    const handle = await openFile(...args);
+    const close = handle.close.bind(handle);
+    handle.close = async () => {
+      await close();
+      throw Object.assign(new Error('io'), { code: 'EIO' });
+    };
+    return handle;
+  });
+  for (let i = 0; i < 3; i += 1) record({ ...CLONE, name: `project.clone.n${i}`, scope: of('shop') });
+  await hub.flush();
+  failing.mock.restore();
+  await hub.flush();
+  const { records, skipped } = await hub.readProject('shop');
+  assert.deepEqual([names({ records }), counted(records), skipped], [['project.clone.n0', 'project.clone.n1', 'project.clone.n2'], 3, 0]);
 });
 
 // --- No Oracle ---
