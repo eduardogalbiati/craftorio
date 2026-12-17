@@ -31,6 +31,8 @@ test('#999 the events entry keeps its contract', async () => {
   const fixtures = {
     EVENT_CATALOG: {},
     catalogProblems: { args: [{ 'release.deploy.failed': { module: 'nowhere' } }, ['releases']] },
+    // #1002: creating a hub touches no disk, so the folders need not exist
+    createEventHub: { args: [{ root: path.join(__dirname, 'no-workspace'), instanceId: null, home: path.join(__dirname, 'no-home') }] },
   };
   const r = await checkContract({ entryFile: ENTRY, fixtures, allowance: allowanceOf('events') });
   assert.deepEqual(r.problems, []);

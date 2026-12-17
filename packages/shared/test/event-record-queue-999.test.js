@@ -44,6 +44,40 @@ test('#999 a queue full of scopes joins by name, with no scope of its own', () =
   assert.deepEqual(records.map((r) => [r.name, r.count, r.scope.kind, r.scope.runId]), [['project.clone.failed', 3000, 'global', null]]);
 });
 
+// an event with data of its project in every field that can hold it
+const inProject = (projectId, i) => ({
+  ...CLONE,
+  scope: { kind: 'run', projectId, itemId: `${projectId}-item`, runId: `${projectId}-run-${i}` },
+  cause: `${projectId} was refused`,
+  correlation: { id: `${projectId}-c`, subject: projectId, parentEventId: `${projectId}-p`, channel: `${projectId}:clone` },
+  evidence: { facts: { repo: projectId }, refs: [{ kind: 'repo', name: projectId }] },
+  actions: [{ id: 'retry', label: `Clone ${projectId}` }],
+  context: { screen: `projects/${projectId}` },
+});
+
+test('#1002 events of two projects joined by a full queue hold no data of either', () => {
+  const recorder = freshRecorder();
+  for (let i = 0; i < 3000; i += 1) recorder.recordEvent(inProject(i % 2 ? 'blog' : 'shop', i));
+  const records = received(recorder);
+  assert.equal(records.length, 1);
+  const [joined] = records;
+  assert.deepEqual([joined.kind, joined.name, joined.module, joined.count], [CLONE.kind, CLONE.name, CLONE.module, 3000]);
+  assert.deepEqual(joined.scope, { kind: 'global', projectId: null, itemId: null, runId: null });
+  assert.equal(joined.cause, null);
+  assert.deepEqual([joined.evidence.facts, joined.evidence.refs, joined.evidence.truncated], [{}, [], true]);
+  assert.deepEqual(joined.correlation, { id: null, subject: null, parentEventId: null, channel: null });
+  assert.deepEqual([joined.actions, joined.context], [[], { screen: null }]);
+  assert.equal(/shop|blog/.test(JSON.stringify(joined)), false);
+});
+
+test('#1002 repeats of the same scope joined by a full queue keep the data of the first', () => {
+  const recorder = freshRecorder();
+  for (let i = 0; i < 1001; i += 1) recorder.recordEvent(inProject('shop', 0));
+  const [joined] = received(recorder);
+  assert.deepEqual([joined.count, joined.cause, joined.evidence.facts], [1001, 'shop was refused', { repo: 'shop' }]);
+  assert.equal(joined.scope.projectId, 'shop');
+});
+
 test('#999 a queue full of names stays bounded and one record counts the rest', () => {
   const recorder = freshRecorder();
   for (let i = 0; i < 3000; i += 1) recorder.recordEvent({ ...CLONE, name: `project.clone.n${i}` });
