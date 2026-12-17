@@ -423,7 +423,7 @@
   --rb-line: #ffffff24;
   --rb-muted: #acb8cb;
   --green: #53d99a; --red: #ff8586; --yellow: #f6c466;
-  font: 13px/1.4 "Segoe UI", sans-serif;
+  font: 13px/1.4 var(--brand-font);
 }
 .rb-banner {
   display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 354px;
@@ -450,7 +450,7 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 .rb-more[open] > summary svg { transform: rotate(180deg); }
 .rb-more[open] summary { margin-bottom: 8px; }
 .rb-pill {
-  color: var(--run-tone); font: 500 12px "Segoe UI", sans-serif; padding: 3px 8px; border-radius: 5px;
+  color: var(--run-tone); font: 500 12px var(--brand-font); padding: 3px 8px; border-radius: 5px;
   background: color-mix(in srgb, var(--run-tone) 9%, transparent);
   border: 1px solid color-mix(in srgb, var(--run-tone) 27%, transparent);
 }
@@ -476,7 +476,7 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 .rb-act .btn, .rb-icons button, .rb-trigger {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 32px; white-space: nowrap; padding: 0 11px; border-radius: 7px;
-  font: 600 12px "Segoe UI", sans-serif; cursor: pointer;
+  font: 600 12px var(--brand-font); cursor: pointer;
 }
 .rb-act .btn { background: #151b26; color: #e9eef9; border: 1px solid #ffffff29; }
 .rb-icons button, .rb-trigger {

@@ -8,6 +8,9 @@
 }
 :root {
   --brand-font: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+  --control-font: 14px;
+  --control-height: 40px;
+  --control-compact: 32px;
   --brand-selection: #222e49;
   --brand-selected-text: #b6cbff;
   /* #383: native parts (a date's calendar, a select's list, scrollbars) in the dark theme */
@@ -103,7 +106,7 @@ body {
   overflow: clip;
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+  font: 13px/1.45 var(--brand-font);
   display: flex;
   flex-direction: column;
   /* #208: clip, not hidden: a hidden overflow still scrolls when a field is focused */
@@ -135,7 +138,7 @@ body:not(.sim-mode) .sim-only { display: none !important; }
 .brand { display: inline-flex; align-items: center; flex: none; }
 .brand-logo { width: clamp(112px, 11vw, 145px); height: auto; }
 .login-card .brand-logo { width: 170px; }
-.topbar, .sidebar, .nav-rail { font-family: var(--brand-font); }
+button, input, select, textarea { font-family: var(--brand-font); }
 @media (min-width: 1100px) {
   .topbar { padding: 16px 24px; }
 }
@@ -171,7 +174,8 @@ body:not(.sim-mode) .sim-only { display: none !important; }
 
 .btn {
   border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
-  padding: 7px 14px; border-radius: 8px; cursor: pointer; font: inherit; font-weight: 600;
+  padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  font: 600 var(--control-font)/var(--line-m) var(--brand-font); min-height: var(--control-height);
 }
 .btn:hover:not(:disabled) { border-color: #3a4152; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -179,7 +183,7 @@ body:not(.sim-mode) .sim-only { display: none !important; }
 .btn.danger { color: var(--red); }
 .btn.ghost { background: transparent; }
 .btn.block { width: 100%; margin-top: 10px; }
-.btn.sm { padding: 4px 8px; font-size: 12px; }
+.btn.sm { padding: 4px 8px; font-size: var(--font-m); min-height: var(--control-compact); }
 .btn.btn-icon { display: inline-flex; align-items: center; gap: 6px; }
 .btn .icon { flex-shrink: 0; opacity: .8; }
 
@@ -676,7 +680,7 @@ select option:hover, select option:focus-visible { background: var(--panel-2); o
 select option:checked { background: rgba(124,156,255,.14); color: var(--text); }
 select option:disabled { color: var(--muted); opacity: .6; cursor: default; }
 select optgroup { font-size: 11px; font-weight: 600; color: var(--muted); padding: 6px 8px 2px; }
-input[type=date], input[type=datetime-local] { font-family: var(--mono); font-size: 12px; }
+input[type=date], input[type=datetime-local] { font: 500 var(--font-m)/var(--line-m) var(--brand-font); font-variant-numeric: tabular-nums; }
 input[type=date]::-webkit-calendar-picker-indicator, input[type=datetime-local]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .7; }
 /* #383: select.js's list for a select of more than 10 options: a search box on top */
 .sel-popover {
@@ -695,7 +699,7 @@ input[type=date]::-webkit-calendar-picker-indicator, input[type=datetime-local]:
 /* #383: the date-range control (date-range.js): presets, then From and To */
 .date-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .date-range-field { display: inline-flex; align-items: center; gap: 6px; }
-.date-range-field input { width: auto; padding: 4px 6px; }
+.date-range-field input { width: auto; min-height: calc(var(--control-compact) + 6px); padding: 4px 6px; }
 
 .field { margin-bottom: 12px; }
 .field > label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
@@ -746,7 +750,7 @@ input[type=date]::-webkit-calendar-picker-indicator, input[type=datetime-local]:
 /* #227: the hover card of an avatar: the agent's name, its role chip, then the details */
 .rp-av { position: relative; outline: none; border-radius: 6px; }
 .rp-av:focus-visible { box-shadow: 0 0 0 2px var(--agent-color, var(--accent)); }
-.rp-card { display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; flex-direction: column; gap: 3px; padding: 6px 9px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--agent-color, var(--border)); font: 11px/1.45 "Segoe UI", system-ui, sans-serif; color: var(--text); white-space: nowrap; text-align: left; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: none; }
+.rp-card { display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; flex-direction: column; gap: 3px; padding: 6px 9px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--agent-color, var(--border)); font: 11px/1.45 var(--brand-font); color: var(--text); white-space: nowrap; text-align: left; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: none; }
 .rp-card > span:first-child { display: flex; align-items: center; gap: 6px; }
 .rp-av:hover > .rp-card, .rp-av:focus-visible > .rp-card { display: flex; }
 /* #236: a long line wraps inside the window (run-list.js placePopover keeps the card on screen) */
@@ -797,7 +801,7 @@ input.s-num.invalid { border-color: var(--red); outline-color: var(--red); }
 
 /* ---------- detail ---------- */
 .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
-.tab { background: none; border: none; color: var(--muted); padding: 10px 16px; cursor: pointer; font: inherit; font-weight: 600; border-bottom: 2px solid transparent; }
+.tab { background: none; border: none; color: var(--muted); padding: 10px 16px; cursor: pointer; font: 600 var(--control-font)/var(--line-m) var(--brand-font); border-bottom: 2px solid transparent; }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .tabs.page-tabs { background: none; margin-bottom: 16px; }
 /* #410: the Run screen's and the run chat's first row (Chat | Details | 3D, then the run's
@@ -914,12 +918,12 @@ details[open] > summary .label::after { content: " ▾"; }
 .seg button { border: none; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
 .seg button.active { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
-.seg.sm button { font-size: 11px; padding: 3px 8px; }
 /* a segmented radio group (#143 Show costs in): labels wrapping visually hidden radios */
 .seg label { position: relative; display: inline-flex; }
 .seg label input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .seg label span { color: var(--muted); font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; min-height: 24px; box-sizing: border-box; display: inline-flex; align-items: center; }
-.seg.sm label span { font-size: 11px; padding: 3px 8px; }
+.seg button, .seg label span { font: 600 var(--control-font)/var(--line-m) var(--brand-font); min-height: calc(var(--control-height) - 6px); }
+.seg.sm button, .seg.sm label span { font-size: var(--font-m); min-height: var(--control-compact); padding: 3px 8px; }
 .seg label span:hover { color: var(--text); }
 .seg label input:checked + span { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .seg label input:focus-visible + span { box-shadow: var(--focus-ring); }
@@ -958,7 +962,7 @@ details[open] > summary .label::after { content: " ▾"; }
 .pr-main { min-width: 0; }
 .pr-task { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pr-meta { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
-.pr-meta label { display: block; font-family: "Segoe UI", system-ui, sans-serif; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.pr-meta label { display: block; font-family: var(--brand-font); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .pr-chev { color: var(--muted); }
 .pr-body { padding: 12px 14px 14px; display: grid; gap: 10px; }
 .pr-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(248,113,113,.08); border: 1px solid rgba(248,113,113,.3); color: var(--red); white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; }
@@ -1166,7 +1170,7 @@ body.resizing-dock .term-body { pointer-events: none; }
 .spinner { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid rgba(192,132,252,.25); border-top-color: var(--purple); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .sup-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-family: var(--mono); }
-.sup-meta .link-btn { font-family: "Segoe UI", system-ui, sans-serif; }
+.sup-meta .link-btn { font-family: var(--brand-font); }
 .sup-sec { margin-bottom: 18px; }
 .sup-h { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--purple); margin-bottom: 8px; }
 .md.md-compact { max-width: none; font-size: 13px; line-height: 1.6; }

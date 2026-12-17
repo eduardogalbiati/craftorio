@@ -68,8 +68,8 @@ value the tokens lack: the closest token, in the decision log.
 
 ### 4. Typography
 
-- N2 Suave: the top bar, navigation and Dashboard use `--brand-font` (locally bundled Plus Jakarta Sans, with system fallbacks). Active navigation uses `--brand-selection` (#222e49) with `--brand-selected-text` (#b6cbff) and rounded corners. Preserve keyboard focus. The short orange mark introduces a Dashboard section. The signature includes its lettering.
-- Base: `13px/1.45 "Segoe UI", system-ui, sans-serif` (the `body` rule).
+- N2 Suave: all app screens use `--brand-font` (locally bundled Plus Jakarta Sans, with system fallbacks). Active navigation uses `--brand-selection` (#222e49) with `--brand-selected-text` (#b6cbff) and rounded corners. Preserve keyboard focus. The short orange mark introduces a Dashboard section. The signature includes its lettering.
+- Base: `13px/1.45 var(--brand-font)` (the `body` rule). Buttons and tabs use `--control-font` (14px). Standard buttons are at least 40px tall. Compact buttons and filter targets use 13px type and a minimum height of 32px. Keep monospace for technical values.
 - Sizes in use: **11 px** (section titles `h2`: uppercase, `letter-spacing: .08em`, `--muted`,
   weight 600; badges), **12 px** (`.small`: secondary lines, tables), **13 px** (body), 14-16 px
   (headlines of a card or a dialog). 10 px only for tiny counters.
