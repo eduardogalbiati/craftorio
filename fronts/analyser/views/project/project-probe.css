@@ -54,3 +54,39 @@ details[open] > .probe-fold svg { transform: rotate(90deg); }
 .probe-never .probe-choice { width: 100%; }
 .probe-never > .btn { margin-top: var(--space-4); }
 @media (max-width: 1100px) { .probe-top { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); } }
+
+/* The report has a contextual header. The project name reveals the full project controls. */
+#view-project:has(#project-panel-probe:not(.hidden) .probe-project[aria-expanded="false"]) > :is(#project-head, #btn-project-back) { display: none; }
+.probe-head { flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--panel); margin-bottom: var(--space-6); }
+.probe-head .probe-title { font-size: var(--font-m); }
+.probe-project { display: flex; align-items: center; gap: var(--space-1); padding: 0; background: transparent; border: 0; font: inherit; max-width: 40%; color: var(--muted); }
+.probe-project:hover { color: var(--text); }
+.probe-project svg { width: 12px; height: 12px; flex: none; }
+.probe-project[aria-expanded="true"] svg { transform: rotate(90deg); }
+.probe-options:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; margin-bottom: var(--space-6); color: var(--muted); }
+.probe-meter { display: flex; gap: var(--space-1); margin-top: var(--space-2); width: 96px; }
+.probe-meter i { flex: 1; height: 4px; background: var(--border); border-radius: var(--radius); }
+.probe-meter .done { background: var(--muted); }
+.probe-adjustments { margin-top: var(--space-4); }
+.probe-adjustments h3 { font-size: var(--font-m); }
+.probe-group { border-top: 1px solid var(--border); }
+.probe-group:last-child { border-bottom: 1px solid var(--border); }
+.probe-group > summary { display: flex; padding: var(--space-3) 0; }
+.probe-group > summary svg:first-child { width: 16px; height: 16px; margin-right: var(--space-2); }
+.probe-group[data-group="passed"] > summary svg { color: var(--green); }
+.probe-group[open] > summary svg:first-child { transform: none; }
+.probe-group .probe-row-time { margin-left: auto; }
+.probe-screen .probe-foot { margin: var(--space-3) 0 0 calc(16px + var(--space-3)); color: var(--muted); }
+.probe-row-main { min-width: 0; overflow-wrap: anywhere; }
+.probe-names code { white-space: pre-wrap; }
+.probe-names details { margin-top: var(--space-1); }
+.probe-names details code { display: block; padding: var(--space-3); background: var(--panel); }
+.probe-row-main > .probe-names { margin-top: var(--space-1); }
+.probe-row-main > .probe-names code { color: var(--text-soft); }
+.probe-screen .probe-block .probe-block { margin: var(--space-3) 0; }
+.probe-screen .probe-block .probe-block h3 { font-size: var(--font-m); }
+
+.probe-screen .probe-caption { margin-top: var(--space-2); color: var(--muted); }
+.probe-group > .probe-rows { padding-left: calc(16px + var(--space-3)); }
+.probe-location { display: block; margin: var(--space-1) 0; }
+.probe-meter .done { background: var(--green); }

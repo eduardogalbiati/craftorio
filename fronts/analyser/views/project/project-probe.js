@@ -87,7 +87,7 @@
     const parts = [worked === asked.length ? t('project_probe.summary_all', { time }) : t('project_probe.summary_some', { worked, asked: asked.length, time })];
     if (report.broken_before.length) parts.push(t('project_probe.summary_broken', { count: report.broken_before.length }));
     if (report.unnoticed.length) parts.push(t('project_probe.summary_unnoticed'));
-    return `${parts.join('; ')}.`;
+    return `${parts.join('. ')}.`;
   }
 
   /** @param {any} s @param {any} report */
@@ -114,10 +114,52 @@
     const before = broken.length ? block(t('project_probe.broken_before'), `<ul class="probe-names">${broken.slice(0, BROKEN_SHOWN).map((/** @type {string} */ name) => `<li class="text-cut" title="${esc(name)}">${esc(name)}</li>`).join('')}</ul>
       ${more > 0 ? `<p class="muted small">${esc(t('project_probe.broken_more', { count: more }))}</p>` : ''}`, ' data-testid="probe-broken-before"') : '';
     const brk = report.break;
-    const said = report.unnoticed.map((/** @type {any} */ b) => `<li><code>${esc(b.file)}</code> ${esc(b.description)}</li>`).join('');
-    if (said) return before + block(t('project_probe.unnoticed'), `<ul class="probe-names">${said}</ul><p class="probe-row-todo">${esc(t('project_grades.tests_catch_break'))}</p>`, ' data-testid="probe-unnoticed"');
+    if (report.unnoticed.length) return before;
     const checked = brk ? `<p>${prose(t(brk.noticed ? 'project_probe.break_noticed' : 'project_probe.break_unchecked', { file: brk.file }))}</p>` : '';
     return before + (checked && block(t('project_probe.break'), checked));
+  }
+
+  // Some reports store the deliberate break separately from the workflow steps.
+  /** @param {any} report */
+  function missedHtml(report) {
+    if (!report.unnoticed.length) return '';
+    const step = report.steps.find((/** @type {any} */ s) => s.id === 'break' && s.status === 'pass');
+    const entries = report.unnoticed.map((/** @type {any} */ b) => {
+      const raw = String(b.description || '');
+      const change = raw.startsWith(b.file + ':') && /^(\d+): "([^"]+)" became "([^"]+)"/.exec(raw.slice(b.file.length + 1));
+      const file = change ? b.file + ':' + change[1] : b.file;
+      const message = change ? t('project_probe.mutation', { from: change[2], to: change[3] }) : '';
+      return `<li><code class="probe-location">${esc(file)}</code>${esc(message)}
+        ${raw ? `<details><summary class="probe-fold">${esc(t('project_probe.evidence'))}${icon('chevron-right')}</summary><code>${esc(raw)}</code></details>` : ''}</li>`;
+    }).join('');
+    return `<li class="probe-row asks" data-testid="probe-unnoticed">${icon('close')}
+      <div class="probe-row-main"><b>${esc(t('project_probe.break'))}</b> <span class="probe-row-said">${esc(t('project_probe.nobody_noticed'))}</span>
+        <ul class="probe-names">${entries}</ul><p class="probe-row-todo">${esc(t('project_probe.next_test'))}</p></div>
+      ${step ? `<span class="probe-row-time">${esc(fmtDur(step.duration_ms))}</span>` : ''}</li>`;
+  }
+
+  /** @param {any} report */
+  function stepsHtml(report) {
+    const attention = [], passed = [], other = [];
+    // Keep the report order within each outcome.
+    for (const step of report.steps) {
+      if (step.id === 'break' && step.status === 'pass' && report.unnoticed.length) continue;
+      if (step.status === 'pass') passed.push(step);
+      else if (ASKS.has(step.status)) attention.push(step);
+      else if (['not_asked', 'skipped'].includes(step.status)) other.push(step);
+      else attention.push(step);
+    }
+    const rows = (/** @type {any[]} */ steps) => steps.map(s => stepHtml(s, report)).join('');
+    const fold = (/** @type {any[]} */ steps, /** @type {string} */ key) => {
+      if (!steps.length) return '';
+      const time = steps.reduce((sum, s) => sum + (s.duration_ms || 0), 0);
+      return `<details class="probe-group" data-group="${key}"><summary class="probe-fold">
+        ${icon(key === 'passed' ? 'check' : 'minus')}${esc(t('project_probe.' + key, { count: steps.length }))}${icon('chevron-right')}
+        <span class="probe-row-time">${time ? esc(fmtDur(time)) : ''}</span></summary>
+        <ul class="probe-rows">${rows(steps)}</ul></details>`;
+    };
+    return `<ul class="probe-rows">${rows(attention)}${missedHtml(report)}</ul>${findingsHtml(report)}
+      ${fold(passed, 'passed')}${fold(other, 'other_steps')}`;
   }
 
   /** @param {any} comparison */
@@ -175,8 +217,8 @@
     const adjusted = facts.filter((/** @type {any} */ f) => f.undo).length;
     const label = adjusted ? t('project_probe.adjustments', { count: adjusted }) : t('project_probe.adjustments_none');
     const rows = facts.map(factHtml).join('') + decisions.map((/** @type {any} */ d) => decisionHtml(d, cur.project)).join('');
-    return block(t('project_probe.said_and_seen'), `<details data-testid="probe-facts"${cur.factsOpen ? ' open' : ''}>
-      <summary class="probe-fold" data-probe-act="facts" data-testid="probe-facts-toggle">${esc(label)}${icon('chevron-right')}</summary><ul class="probe-rows">${rows}</ul></details>`);
+    return `<details class="probe-adjustments" data-testid="probe-facts"${cur.factsOpen ? ' open' : ''}>
+      <summary class="probe-fold" data-probe-act="facts" data-testid="probe-facts-toggle">${esc(label)}${icon('chevron-right')}</summary><h3>${esc(t('project_probe.said_and_seen'))}</h3><ul class="probe-rows">${rows}</ul></details>`;
   }
 
   // ---- the next probe ----------------------------------------------------------------------------------------------
@@ -196,7 +238,7 @@
   }
 
   /** @param {string} label */
-  const runButton = (label) => `<button type="button" class="btn${label === 'project_probe.run_again' ? '' : ' primary'}" data-probe-act="run" data-testid="probe-run"${cur.project ? '' : ' disabled'}${cur.busy ? ' aria-disabled="true"' : ''}>${esc(t(label))}</button>`;
+  const runButton = (label) => `<button type="button" class="btn primary" data-probe-act="run" data-testid="probe-run"${cur.project ? '' : ' disabled'}${cur.busy ? ' aria-disabled="true"' : ''}>${esc(t(label))}</button>`;
   /** @param {boolean} compact */
   const choice = (compact) => window.ProbeStart.choiceHtml(cur.project, { checked: cur.openPr, compact, testid: 'probe-open-pr' });
   const limits = () => `<p class="probe-limits" data-testid="probe-limits">${esc(window.ProbeStart.limitsText(cur.answer?.limits))}</p>`;
@@ -226,17 +268,19 @@
   /** @param {any} report */
   function reportHtml(report) {
     const kind = report.simulated ? 'simulated' : report.complete === false ? 'stopped' : 'finished';
+    const asked = askedOf(report);
+    const worked = asked.filter((/** @type {any} */ s) => s.worked).length;
     return `<section class="probe-top">
         <div><p class="probe-when">${esc(t('project_probe.when', { when: fmtRelative(report.finished_at), time: fmtDur(report.duration_ms) }))}</p>
-          <p class="probe-headline">${esc(headline(report, kind))}</p></div>
+          <div class="probe-score"><p class="probe-headline">${esc(headline(report, kind))}</p>
+            ${kind === 'finished' && asked.length ? `<div class="probe-meter" aria-hidden="true">${asked.map((/** @type {any} */ step) => `<i class="${step.worked ? 'done' : ''}"></i>`).join('')}</div><p class="probe-caption">${esc(t('project_probe.progress', { worked, total: asked.length }))}</p>` : ''}</div></div>
         <div class="probe-oracle"><span class="probe-face" aria-hidden="true">${window.Robots.svg('oracle', 'idle', { visor: true })}</span>
           <p class="probe-balloon balloon-tail" data-testid="probe-summary">${esc(sentence(report, kind))}</p>
           <button type="button" class="probe-ask" data-testid="probe-ask" title="${esc(t('project_probe.ask_soon'))}" disabled>${esc(t('project_probe.ask'))}</button></div>
       </section>
       ${saidAndSeenHtml()}
-      ${block(t('project_probe.what_happened'), `<ul class="probe-rows">${report.steps.map((/** @type {any} */ s) => stepHtml(s, report)).join('')}</ul>`, ' data-tone="quiet"')}
-      ${findingsHtml(report)}
-      ${block(t('project_probe.compared'), `<p data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p>`)}`;
+      ${block(t('project_probe.what_happened'), stepsHtml(report), ' data-tone="quiet"')}
+      <p class="probe-foot" data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p>`;
   }
 
   // the live probe's strip over the report before it, or alone at the first one
@@ -257,15 +301,16 @@
         <div class="alert-actions"><button type="button" class="btn sm" data-probe-act="retry" data-testid="probe-retry">${esc(t('project_probe.try_again'))}</button></div></div>`;
     }
     if (is === 'never') return neverHtml() + scheduleHtml();
-    return `<div class="probe-next">${choice(true)}${limits()}</div>${refusal()}${reportHtml(report)}${block(t('project_probe.next'), scheduleHtml())}`;
+    return `<div class="probe-options" id="probe-options"${cur.options ? '' : ' hidden'}>${choice(true)}${runButton('probe_start.run_now')}</div>${refusal()}${reportHtml(report)}${block(t('project_probe.next'), `<div class="probe-next">${limits()}</div>${scheduleHtml()}`)}`;
   }
 
   function html() {
     const live = liveProbe();
     const is = stateOf(live);
-    const buttons = ['finished', 'simulated', 'stopped'].includes(is) ? `${openRun(cur.answer.report.run_id)}${runButton('project_probe.run_again')}` : '';
+    const buttons = ['finished', 'simulated', 'stopped'].includes(is) ? `${openRun(cur.answer.report.run_id)}<button class="btn sm" type="button" data-probe-act="options" data-testid="probe-options" aria-controls="probe-options" aria-expanded="${!!cur.options}">${esc(t('project_probe.run_again'))}</button>` : '';
     return `<div class="probe-screen" data-testid="project-probe" data-state="${is}">
-      <header class="probe-head"><h2 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h2><span class="spacer"></span>${buttons}</header>
+      <header class="probe-head"><h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1>
+        <button type="button" class="probe-project text-cut" data-probe-act="project" data-testid="probe-project" aria-expanded="${!!cur.showProject}" aria-controls="project-head">· ${esc(cur.project?.name || cur.id)} ${icon('chevron-right')}</button><span class="spacer"></span>${buttons}</header>
       ${bodyHtml(is, live)}</div>`;
   }
 
@@ -276,8 +321,10 @@
     if (next === cur.html && cur.box.firstElementChild) return;
     const focused = cur.box.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
     const { testid, key } = focused?.dataset || {};
+    const opened = [...cur.box.querySelectorAll('.probe-group[open]')].map(el => el.dataset.group);
     cur.html = next;
     cur.box.innerHTML = next;
+    for (const group of cur.box.querySelectorAll('.probe-group')) group.open = opened.includes(group.dataset.group);
     if (!focused) return;
     const same = testid && [...cur.box.querySelectorAll(`[data-testid="${testid}"]`)].find((el) => el.dataset.key === key);
     (same || cur.box.querySelector('.probe-title')).focus({ preventScroll: true });
@@ -314,6 +361,7 @@
     draw();
     try {
       mine.startedRun = await window.ProbeStart.start({ project: mine.project, openPr: mine.openPr });
+      mine.options = mine.openPr = false;
       window.RunQueue.launch(mine.startedRun, from);
     } catch (e) {
       mine.runError = errMsg(e);
@@ -356,6 +404,8 @@
     // the browser folds it right after the click; kept for the next redraw
     facts: (el) => { cur.factsOpen = !/** @type {HTMLDetailsElement} */ (el.parentElement).open; },
     'open-run': (el) => openProbeRun(el.dataset.run || ''),
+    options: () => { cur.options = !cur.options; draw(); },
+    project: () => { cur.showProject = !cur.showProject; draw(); },
     retry: () => load(),
     run: (el) => run(el),
     undo: (el) => undo(el.dataset.key || ''),
