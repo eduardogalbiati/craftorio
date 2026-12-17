@@ -217,6 +217,12 @@
 .question-no-ai { flex: 1 1 100%; color: var(--muted); font-size: 12px; line-height: 16px; }
 
 /* the Oracle's face (Robots.svg(..., { visor: true })), painted from the tokens */
+/* Optional glow on the wrapper around a robot visor. */
+.rb-visor-halo { position: relative; isolation: isolate; }
+.rb-visor-halo::before {
+  content: ''; position: absolute; inset: -65% -95%; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 36%, transparent), transparent);
+}
 .rb-visor .rb-visor-ink { fill: var(--accent); }
 .rb-visor .rb-visor-stroke { stroke: var(--accent); }
 .rb-visor .rb-visor-line { stroke: color-mix(in srgb, var(--accent) 50%, var(--border)); fill: none; }

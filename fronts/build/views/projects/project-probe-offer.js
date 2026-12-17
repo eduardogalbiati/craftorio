@@ -94,7 +94,7 @@
     el.setAttribute('aria-labelledby', 'run-result-title');
     el.setAttribute('aria-describedby', 'run-result-message');
     el.innerHTML = `<div class="probe-offer">
-      <span class="probe-offer-face" aria-hidden="true">${window.Robots.svg('oracle', 'done', { visor: true })}</span>
+      <span class="probe-offer-face rb-visor-halo" aria-hidden="true">${window.Robots.svg('oracle', result.face || 'idle', { visor: true })}</span>
       <div class="probe-offer-card balloon-tail up">
         <h2 class="probe-offer-title" id="run-result-title">${esc(result.title)}</h2>
         <p class="probe-what" id="run-result-message">${esc(result.message)}</p>

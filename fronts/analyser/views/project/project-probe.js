@@ -274,13 +274,14 @@
         <div><p class="probe-when">${esc(t('project_probe.when', { when: fmtRelative(report.finished_at), time: fmtDur(report.duration_ms) }))}</p>
           <div class="probe-score"><p class="probe-headline">${esc(headline(report, kind))}</p>
             ${kind === 'finished' && asked.length ? `<div class="probe-meter" aria-hidden="true">${asked.map((/** @type {any} */ step) => `<i class="${step.worked ? 'done' : ''}"></i>`).join('')}</div><p class="probe-caption">${esc(t('project_probe.progress', { worked, total: asked.length }))}</p>` : ''}</div></div>
-        <div class="probe-oracle"><span class="probe-face" aria-hidden="true">${window.Robots.svg('oracle', 'idle', { visor: true })}</span>
+        <div class="probe-oracle"><span class="probe-face" aria-hidden="true">${window.Robots.svg('oracle', probeFace(report), { visor: true })}</span>
           <p class="probe-balloon balloon-tail" data-testid="probe-summary">${esc(sentence(report, kind))}</p>
           <button type="button" class="probe-ask" data-testid="probe-ask" title="${esc(t('project_probe.ask_soon'))}" disabled>${esc(t('project_probe.ask'))}</button></div>
-      </section>
-      ${saidAndSeenHtml()}
+        <div class="probe-details">
+          ${saidAndSeenHtml()}
       ${block(t('project_probe.what_happened'), stepsHtml(report), ' data-tone="quiet"')}
-      <p class="probe-foot" data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p>`;
+      <p class="probe-foot" data-testid="probe-comparison">${esc(comparisonText(report.comparison))}</p></div>
+      </section>`;
   }
 
   // the live probe's strip over the report before it, or alone at the first one
@@ -309,8 +310,8 @@
     const is = stateOf(live);
     const buttons = ['finished', 'simulated', 'stopped'].includes(is) ? `${openRun(cur.answer.report.run_id)}<button class="btn sm" type="button" data-probe-act="options" data-testid="probe-options" aria-controls="probe-options" aria-expanded="${!!cur.options}">${esc(t('project_probe.run_again'))}</button>` : '';
     return `<div class="probe-screen" data-testid="project-probe" data-state="${is}">
-      <header class="probe-head"><h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1>
-        <button type="button" class="probe-project text-cut" data-probe-act="project" data-testid="probe-project" aria-expanded="${!!cur.showProject}" aria-controls="project-head">· ${esc(cur.project?.name || cur.id)} ${icon('chevron-right')}</button><span class="spacer"></span>${buttons}</header>
+      <header class="probe-head"><button type="button" class="probe-project" data-probe-act="project" data-testid="probe-project" aria-expanded="${!!cur.showProject}" aria-controls="project-head"><span class="text-cut">${esc(cur.project?.name || cur.id)}</span>${icon('chevron-right')}</button>
+        <h1 class="probe-title" tabindex="-1">${esc(t('nav.item.probe'))}</h1><span class="spacer"></span>${buttons}</header>
       ${bodyHtml(is, live)}</div>`;
   }
 
@@ -459,6 +460,13 @@
     else draw();
   }
 
+  /** @param {any} report */
+  function probeFace(report) {
+    if (report.simulated) return 'idle';
+    if (report.complete === false || report.steps.some((/** @type {any} */ s) => s.status === 'could_not_run')) return 'concerned';
+    return asksOf(report) || report.broken_before.length ? 'curious' : 'done';
+  }
+
   // Never invite someone to an older report if this probe stopped before writing one.
   window.Actions.register('runResult:probe', async (/** @type {any} */ run) => {
     if (!window.Actions.has('openProject')) return null;
@@ -468,7 +476,9 @@
     if (!report || report.run_id !== run.id) return null;
     const missed = !report.simulated && report.complete !== false && report.unnoticed.length > 0;
     const kind = report.simulated ? 'simulated' : report.complete === false ? 'stopped' : 'finished';
+    const face = probeFace(report);
     return {
+      face,
       title: t(missed ? 'project_probe.result_interesting' : 'project_probe.result_ready'),
       message: missed ? t('project_probe.result_missed') : sentence(report, kind),
       label: t('project_probe.result_open'),

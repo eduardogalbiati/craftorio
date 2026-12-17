@@ -1,7 +1,7 @@
 /* #627 The Probe screen (project-probe.js), in the measures of the approved design (craftorio-docs
    assets/issues/new-menu/mockup.html, its report): a reading column, the sentence beside the headline, quiet rows.
    Only what asks for something is in the text's full colour. What it shares with the offer: probe-start.css. */
-.probe-screen { max-width: 1016px; min-width: 0; font-size: var(--font-m); line-height: var(--line-m); }
+.probe-screen { container-type: inline-size; min-width: 0; font-size: var(--font-m); line-height: var(--line-m); }
 .probe-screen p { margin: 0; }
 .probe-screen :is(.probe-what, .probe-never .probe-limits) { margin-top: var(--space-2); }
 .probe-screen .probe-strong { margin-top: var(--space-3); }
@@ -10,15 +10,17 @@
 .probe-title:focus { outline: none; }
 .probe-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6); margin-bottom: var(--space-6); }
 .probe-limits, .probe-schedule { color: var(--muted); }
-.probe-top { display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: var(--space-8); align-items: start; }
+.probe-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 34%); column-gap: var(--space-8); align-items: start; }
+.probe-details { grid-column: 1; min-width: 0; }
+.probe-details > .probe-block { margin-top: var(--space-6); }
 .probe-when { color: var(--muted); font-size: var(--font-s); line-height: var(--line-s); }
 .probe-screen .probe-headline { margin-top: var(--space-2); font-size: var(--font-l); line-height: var(--line-l); font-weight: 600; }
-.probe-oracle { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: var(--space-3); max-width: 664px; }
-.probe-face { width: 28px; height: 28px; margin-top: var(--space-1); }
+.probe-oracle { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: var(--space-3); grid-column: 2; grid-row: 1 / 3; }
+.probe-face { width: 40px; height: 40px; margin-top: var(--space-1); }
 .probe-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .probe-balloon { position: relative; padding: 7px 11px; border: 1px solid var(--border); border-radius: var(--balloon-radius); background: var(--panel); color: var(--text-soft); overflow-wrap: anywhere; }
 .probe-ask {
-  grid-column: 2; justify-self: end; width: 100%; max-width: 320px; min-height: 32px; margin-top: var(--space-2); padding: 5px 11px;
+  grid-column: 2; justify-self: end; width: 100%; min-height: 32px; margin-top: var(--space-2); padding: 5px 11px;
   border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: default;
 }
 .probe-block { margin-top: var(--space-12); color: var(--text-soft); }
@@ -53,13 +55,17 @@ details[open] > .probe-fold svg { transform: rotate(90deg); }
 .probe-never-title { margin: 0; font-size: var(--font-xl); line-height: var(--line-xl); font-weight: 600; }
 .probe-never .probe-choice { width: 100%; }
 .probe-never > .btn { margin-top: var(--space-4); }
-@media (max-width: 1100px) { .probe-top { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); } }
+@container (max-width: 760px) {
+  .probe-top { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); }
+  .probe-oracle { grid-column: 1; grid-row: auto; }
+}
+@container (max-width: 520px) { .probe-head .spacer { flex-basis: 100%; } }
 
 /* The report has a contextual header. The project name reveals the full project controls. */
 #view-project:has(#project-panel-probe:not(.hidden) .probe-project[aria-expanded="false"]) > :is(#project-head, #btn-project-back) { display: none; }
-.probe-head { flex-wrap: wrap; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--panel); margin-bottom: var(--space-6); }
-.probe-head .probe-title { font-size: var(--font-m); }
-.probe-project { display: flex; align-items: center; gap: var(--space-1); padding: 0; background: transparent; border: 0; font: inherit; max-width: 40%; color: var(--muted); }
+.probe-head { flex-wrap: wrap; padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); margin-bottom: var(--space-6); }
+.probe-head .probe-title { font-size: var(--font-xl); line-height: var(--line-xl); }
+.probe-project { display: flex; align-items: center; gap: var(--space-1); padding: 0; background: transparent; border: 0; font-size: var(--font-l); max-width: 45%; min-width: 0; color: var(--muted); }
 .probe-project:hover { color: var(--text); }
 .probe-project svg { width: 12px; height: 12px; flex: none; }
 .probe-project[aria-expanded="true"] svg { transform: rotate(90deg); }
