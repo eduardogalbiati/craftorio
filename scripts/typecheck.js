@@ -131,6 +131,7 @@ const CHECKED = [
   'packages/engine/domains/chat/speech.js',
   'packages/engine/domains/cli/cli-models-cache.js',
   'packages/engine/domains/events/event-catalog.js',
+  'packages/engine/domains/events/event-hub.js',
   'packages/engine/domains/events/index.js',
   'packages/engine/domains/machine/engine-guard.js',
   'packages/engine/domains/machine/engine-watchdog-board.js',

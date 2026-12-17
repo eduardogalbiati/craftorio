@@ -16,4 +16,9 @@ module.exports = {
    * @returns {typeof import('./event-catalog').catalogProblems}
    */
   get catalogProblems() { return require('./event-catalog').catalogProblems; },
+  /**
+   * Keeps recorded events on disk, clean and apart by project (#1002).
+   * @returns {typeof import('./event-hub').createEventHub}
+   */
+  get createEventHub() { return require('./event-hub').createEventHub; },
 };

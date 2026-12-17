@@ -10,7 +10,8 @@
 // Names are `module.action.result`, listed in packages/engine/domains/events/event-catalog.js. The recorder does
 // not check them (shared may not require the engine): an unknown name is recorded as it is.
 // Without a hub, records wait in memory. The queue first keeps no more evidence (EVIDENCE_KEPT), then joins
-// repeats into one record whose `count` is their sum (QUEUE_LIMIT).
+// repeats into one record whose `count` is their sum (QUEUE_LIMIT). A record that joins different scopes keeps no
+// data of any of them (#1002): no cause, evidence, correlation, actions or screen.
 (function (root) {
   const SCHEMA = 1;
   const KINDS = ['failure', 'success', 'progress', 'decision', 'wait'];
@@ -131,6 +132,14 @@
     };
   }
 
+  /** @param {any} given @returns {EventRecord['correlation']} */
+  const correlationOf = (given) => ({
+    id: text(field(given, 'id')),
+    subject: text(field(given, 'subject')),
+    parentEventId: text(field(given, 'parentEventId')),
+    channel: text(field(given, 'channel')),
+  });
+
   function newId() {
     sequence += 1;
     return `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}_${sequence.toString(36)}`;
@@ -144,7 +153,6 @@
   function recordOf(event, known = {}) {
     const given = known.kind || field(event, 'kind');
     const kind = KINDS.includes(given) ? given : 'failure';
-    const correlation = field(event, 'correlation');
     const now = new Date().toISOString();
     return {
       schema: SCHEMA,
@@ -153,12 +161,7 @@
       name: text(field(event, 'name')) || UNCLASSIFIED.name,
       module: text(field(event, 'module')) || UNCLASSIFIED.module,
       scope: scopeOf(field(event, 'scope')),
-      correlation: {
-        id: text(field(correlation, 'id')),
-        subject: text(field(correlation, 'subject')),
-        parentEventId: text(field(correlation, 'parentEventId')),
-        channel: text(field(correlation, 'channel')),
-      },
+      correlation: correlationOf(field(event, 'correlation')),
       time: { occurredAt: now, recordedAt: null, lastSeenAt: now },
       count: 1,
       cause: text(field(event, 'cause')) || known.cause || null,
@@ -196,7 +199,17 @@
     held.time.lastSeenAt = repeat.time.lastSeenAt;
     // the repeat's evidence is dropped
     if (repeat.evidence.truncated || hasEvidence(repeat.evidence)) held.evidence.truncated = true;
-    if (JSON.stringify(held.scope) !== JSON.stringify(repeat.scope)) held.scope = scopeOf(null);
+    if (JSON.stringify(held.scope) === JSON.stringify(repeat.scope)) return;
+    // of several scopes: what is left of one of them would show in the history of all (#1002)
+    held.scope = scopeOf(null);
+    held.cause = null;
+    held.correlation = correlationOf(null);
+    if (hasEvidence(held.evidence)) {
+      held.evidence = withoutEvidence(held.evidence);
+      evidenceHeld -= 1; // its place is free for another record
+    }
+    held.actions = [];
+    held.context = { screen: null };
   }
 
   /** @param {EventRecord} record */

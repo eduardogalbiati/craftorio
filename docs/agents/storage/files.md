@@ -10,7 +10,7 @@ What each run, roadmap, gate and notification file holds, and how old runs upgra
   `supervisor/attachments/` the images of questions about the run, `tmp/` the temp folder of its
   agents' and suites' tests, #414, removed when the run ends),
   `backlog/<project>.json`, `projects/`, `agents/`, `skills/`, `workflows/`, `pipelines/` (#135), `settings.json`,
-  `active-run.json`: plain files, readable by the owner, agents and the supervisor, and portable.
+  `active-run.json`, `events/` (#1002, the only copy, not in the index: storage/events.md): plain files, readable by the owner, agents and the supervisor, and portable.
 - `runs/po-<project>-<stamp>/`: a Product Owner issue thread (#117: `conversation.jsonl`,
   `analysis/`, `attachments/`, `filed/`), not a run; it has no `events.jsonl` or `summary.json`,
   so run listings skip it.
