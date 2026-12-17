@@ -138,6 +138,21 @@ test('#975 the health check listens on its own port, and on a free one when it i
   assert.equal((await fetch(new URL('/api/version', s.health))).status, 404, 'nothing but the health check');
 });
 
+// #1008: the heartbeat lives in the workspace, outside engine-stalls/, so the stall list never takes it for a stall
+test('#1008 the heartbeat file is written and is not taken for a stall', LIMIT, async (t) => {
+  const dir = scratch(t);
+  const s = await serve(t, dir);
+  const file = path.join(dir, 'workspace', 'engine-heartbeat.json');
+  const beat = await until('the heartbeat is written', () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }, 30e3);
+  assert.equal(beat.stopped, false);
+  assert.ok(Number.isInteger(beat.pid) && beat.pid !== s.child.pid, 'the engine\'s pid, not its guard\'s');
+  assert.ok(Date.parse(beat.lastBeatAt) >= Date.parse(beat.startedAt));
+  assert.equal(fs.existsSync(`${file}.tmp`) && !fs.existsSync(file), false);
+  const { unreportedStalls } = require('../../domains/machine/engine-watchdog');
+  assert.deepEqual(unreportedStalls(path.join(dir, 'workspace', 'engine-stalls')).map((r) => r.id), []);
+  assert.deepEqual(stalls(dir), []);
+});
+
 // on Windows Node ends a process at once on any signal: there is no SIGTERM to handle
 test('#975 SIGTERM ends a held engine with what it started, and the next start goes on with its runs', { ...LIMIT, skip: process.platform === 'win32' && 'no SIGTERM on Windows' }, async (t) => {
   const dir = scratch(t);
