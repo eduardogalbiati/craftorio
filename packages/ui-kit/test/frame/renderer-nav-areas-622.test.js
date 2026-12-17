@@ -98,12 +98,14 @@ test('Automation holds Runs (the Workflows screen on its Runs tab), Workflows, A
   assert.ok(firstDeveloper >= regular.length, 'a Developer-mode item comes before a regular one');
 });
 
-test('Understand holds no What matters or Probe item yet, and each of its items opens a registered view', () => {
+test('Understand holds Probe right after Tests (#627) and no What matters item yet, and each of its items opens a registered view', () => {
   const app = loadApp();
   const items = itemsOf('understand');
   assert.ok(items.length > 0, 'Understand holds no item');
   const names = items.map((i) => `${i.view}:${i.tab ?? ''}`);
-  for (const n of names) assert.doesNotMatch(n, /matters|probe|importa|sonda/i);
+  for (const n of names) assert.doesNotMatch(n, /matters|importa/i);
+  const tests = items.findIndex((i) => i.label === 'nav.item.tests');
+  assert.deepEqual(names.slice(tests + 1, tests + 3), ['project:probe', 'project:runs'], names.join(', '));
   const unknown = items.map((i) => i.view).filter((v) => !app.defs.has(v));
   assert.deepEqual(unknown, []);
 });

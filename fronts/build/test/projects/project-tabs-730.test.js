@@ -59,7 +59,7 @@ test('#985 the seven screens of a project are not tabs of its page any more', as
   assert.deepEqual(tabsOf(region(app, 'project-page')).map((x) => x.label), []);
 });
 
-test('#985 each of the sidebar\'s project items opens its screen: summary, security, quality (Tests too), runs, code, reports, settings', async (t) => {
+test('#985 each of the sidebar\'s project items opens its screen: summary, security, quality (Tests too), probe (#627), runs, code, reports, settings', async (t) => {
   const app = await openProject(t);
   const opened = [];
   for (const label of sidebarLabels(app)) {
@@ -67,7 +67,7 @@ test('#985 each of the sidebar\'s project items opens its screen: summary, secur
     opened.push([label, openScreens(app).join()]);
   }
   assert.deepEqual(opened, [
-    ['Summary', 'summary'], ['Security', 'security'], ['Quality', 'quality'], ['Tests', 'quality'], ['Activity', 'runs'],
+    ['Summary', 'summary'], ['Security', 'security'], ['Quality', 'quality'], ['Tests', 'quality'], ['Probe', 'probe'], ['Activity', 'runs'],
     ['Code map', 'code'], ['Conflict map', 'code'], ['Reports', 'reports'],
     ['How it works', 'settings'], ['General', 'settings'], ['Advanced', 'settings'],
   ]);

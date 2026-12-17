@@ -16,7 +16,7 @@
 // Exports functions only (never registers a test).
 const H = require('@craftorio/ui-kit/test/page-pieces');
 
-const SCREENS = ['summary', 'runs', 'code', 'quality', 'security', 'reports', 'settings'];
+const SCREENS = ['summary', 'runs', 'code', 'quality', 'security', 'probe', 'reports', 'settings'];
 
 /** Every markup string the page holds now: what was written into an element or inserted, then the views' own markup. */
 function pageMarkup(app, { defs = true } = {}) {
@@ -88,8 +88,8 @@ function tabsOf(markup) {
   return H.findAll(markup, (e) => e.attrs.role === 'tab').map((el) => ({ label: H.visibleText(el.inner), selected: el.attrs['aria-selected'] === 'true', el }));
 }
 
-/** The ids of the project screens whose panel shows: ['summary'] (one, once the page is drawn). */
-const openScreens = (app) => SCREENS.filter((id) => !app.el(`#project-panel-${id}`).classList.contains('hidden'));
+/** The ids of the project screens whose panel the page has and shows: ['summary'] (one, once the page is drawn). */
+const openScreens = (app) => SCREENS.filter((id) => pageMarkup(app).includes(`id="project-panel-${id}"`) && !app.el(`#project-panel-${id}`).classList.contains('hidden'));
 
 // the menu's items that open a project screen, as the page made them
 const projectItems = (app) => app.created.filter((el) => el.classList.contains('nav-item') && el.dataset.view === 'project');

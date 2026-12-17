@@ -115,8 +115,8 @@
         "packages/shared/architecture-report*"
       ],
       "budget": {
-        "scenarios": 13,
-        "stepDefinitions": 53
+        "scenarios": 14,
+        "stepDefinitions": 71
       }
     },
     {
@@ -211,7 +211,7 @@
       ],
       "budget": {
         "scenarios": 25,
-        "stepDefinitions": 94
+        "stepDefinitions": 97
       }
     },
     {

@@ -36,6 +36,7 @@ const path = require('path');
 const { expect } = require('@playwright/test');
 const { Given, When, Then } = require('../../../../features/steps/fixtures');
 const { importRepository } = require('../../../../features/support/import-repositories');
+const { projectPage } = require('../../../../features/support/project-page');
 
 const LOAD_TIMEOUT = 30000;
 // a question waits for the readings it needs (#599)
@@ -310,7 +311,10 @@ Then('the import ends with nothing left unanswered and only the Activate button,
 });
 
 // "I try to activate": the import may refuse (#719: a missing tool), so it is not waited to close
-When(/^I (try to )?activate the project in the import( with the keyboard only)?$/, async ({ e2e }, tryOnly, keyboard) => {
+// #627: once the project is active its page opens and the Oracle offers the probe over it; the step leaves it for later
+// (Escape with the keyboard), so what follows finds the page free, or keeps it open when asked to. A new empty
+// project has nothing to probe: no offer (e2e.emptyImport, "I create the empty project in the import").
+When(/^I (try to )?activate the project in the import( with the keyboard only)?(, keeping the probe's offer open)?$/, async ({ e2e }, tryOnly, keyboard, keepOffer) => {
   const page = e2e.window;
   const activate = screen(page).getByTestId('import-activate');
   await expect(activate).toBeEnabled({ timeout: LOAD_TIMEOUT });
@@ -320,7 +324,19 @@ When(/^I (try to )?activate the project in the import( with the keyboard only)?$
   } else {
     await activate.click();
   }
-  if (!tryOnly) await expect(screen(page)).toBeHidden({ timeout: LOAD_TIMEOUT });
+  if (tryOnly) return;
+  await expect(screen(page)).toBeHidden({ timeout: LOAD_TIMEOUT });
+  await expect(projectPage(page), "the project's page opens").toBeVisible({ timeout: LOAD_TIMEOUT });
+  const offer = visible(page.getByTestId('probe-offer'));
+  if (e2e.emptyImport) {
+    await expect(offer, 'an empty project is not offered the probe').toHaveCount(0);
+    return;
+  }
+  await expect(offer, "the probe's offer").toBeVisible({ timeout: LOAD_TIMEOUT });
+  if (keepOffer) return;
+  if (keyboard) await page.keyboard.press('Escape');
+  else await offer.getByTestId('probe-offer-later').click();
+  await expect(offer).toHaveCount(0, { timeout: LOAD_TIMEOUT });
 });
 
 // ---- what was saved --------------------------------------------------------------------------------------------------------

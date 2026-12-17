@@ -22,7 +22,9 @@ Feature: New project import › the end: every question asked, nothing to review
   # One click on each question when the person agrees; left half way, the project is not active and goes on from there
   # #720: the questions once filled in silently (tasks, the branches, the release, the order of the tests) each have
   # their own screen too, every recommended answer with its proof, and the end has no "All right?" review
-  @screen-project-wizard-import @issue-607 @issue-720 @smoke
+  # #627: the active project's page opens and the Oracle offers the probe over it; left for later, nothing starts (the
+  # probe accepted: fronts/analyser/features/reports-and-analyses/probe.feature)
+  @screen-project-wizard-import @issue-607 @issue-720 @issue-627 @smoke
   Scenario: Agreeing with one click on each question, every one on its own screen with its proof, ends with only Activate, and only activating makes the project active
     Given the app is open
     And a local git repository is ready to import
@@ -54,8 +56,11 @@ Feature: New project import › the end: every question asked, nothing to review
       | ai_merge          |
     And every answer I went on with in the import was recommended with its proof from the reading
     And the import ends with nothing left unanswered and only the Activate button, with no "All right?" review
-    When I activate the project in the import
+    When I activate the project in the import, keeping the probe's offer open
     Then the new project import is not shown
+    And the Oracle offers the probe over the project's page, saying that nothing is changed and that its time and cost are not known yet
+    When I leave the probe for later
+    Then the project's page stays open and no probe has started
     And the project page shows the Next steps card
     And the project "sample-repo" is saved with the test command "npm test"
     When I open "Projects" in the sidebar

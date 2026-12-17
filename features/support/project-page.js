@@ -5,7 +5,7 @@
 //
 // The renderer's contract:
 // - data-testid="project-page": the page (the hidden copies of earlier screens filtered out); each screen is a panel
-//   #project-panel-<summary | runs | code | quality | security | reports | settings>, one shown at a time; the Code
+//   #project-panel-<summary | runs | code | quality | probe | security | reports | settings>, one shown at a time; the Code
 //   screen's switch is data-testid="project-code-city" / "project-code-conflicts" (aria-pressed);
 // - data-testid="sidebar-menu": the sidebar's items, exactly one with aria-current="page"; an item's count follows
 //   its name (data-testid="nav-count-security" / "nav-count-reports");
@@ -27,6 +27,7 @@ const SCREENS = [
   { area: 'understand', label: 'project.tab_security', panel: 'security' },
   { area: 'understand', label: 'project.tab_quality', panel: 'quality' },
   { area: 'understand', label: 'nav.item.tests', panel: 'quality' },
+  { area: 'understand', label: 'nav.item.probe', panel: 'probe' },
   { area: 'understand', label: 'nav.item.activity', tab: 'project.tab_runs', panel: 'runs' },
   { area: 'understand', label: 'nav.item.code_map', tab: 'project.tab_code', view: 'project.city', panel: 'code', code: 'city' },
   { area: 'understand', label: 'project.conflict_map', panel: 'code', code: 'conflicts' },

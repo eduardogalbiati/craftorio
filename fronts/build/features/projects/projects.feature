@@ -26,7 +26,8 @@ Feature: Projects, a screen of the menu with a page per project
   # stepDefinitions raised 81 -> 84 for #420: +3 phrases no existing one says (the repository sets its content
   # language, the page says it with the reason, the page does not say it); the reload and the Projects steps reuse
   # the suite's definitions. Scenarios stay 8: this scenario was extended, none added.
-  @issue-354 @issue-730 @issue-420 @issue-985
+  # #627: Probe, an item of Understand, opens its own screen from both
+  @issue-354 @issue-730 @issue-420 @issue-985 @issue-627
   Scenario: Projects opens from the menu, and the sidebar, or a compact select while it is collapsed, opens every screen of a project's page
     Given the app is open
     When I open "Settings" in the sidebar
@@ -46,6 +47,7 @@ Feature: Projects, a screen of the menu with a page per project
       | Security     | Security     |
       | Quality      | Quality      |
       | Tests        | Quality      |
+      | Probe        | Probe        |
       | Activity     | Runs         |
       | Reports      | Reports      |
       | Summary      | Summary      |
@@ -68,6 +70,7 @@ Feature: Projects, a screen of the menu with a page per project
       | Summary      | Summary      |
       | Security     | Security     |
       | Quality      | Quality      |
+      | Probe        | Probe        |
       | Activity     | Runs         |
       | Conflict map | Conflict map |
       | Code map     | City         |

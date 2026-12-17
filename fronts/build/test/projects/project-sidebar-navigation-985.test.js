@@ -58,7 +58,7 @@ const shown = (el) => !!el && !el.closest('.hidden') && !el.closest('[hidden]');
 const nameOf = (item) => flat(item.querySelector('.nav-label'));
 const menuItem = (page, name) => all(page, 'nav.sidebar .nav-item').find((el) => ['project', 'projects'].includes(el.dataset.view) && nameOf(el) === name);
 const lit = (page) => all(page, 'nav.sidebar .nav-item[aria-current="page"]').map(nameOf);
-const PANELS = ['summary', 'runs', 'code', 'quality', 'security', 'reports', 'settings'];
+const PANELS = ['summary', 'runs', 'code', 'quality', 'security', 'probe', 'reports', 'settings'];
 const openPanels = (page) => PANELS.filter((id) => shown(page.$(`#project-panel-${id}`)));
 const codeView = (page) => ['city', 'conflicts'].filter((id) => shown(page.$(`#project-panel-${id}`)));
 const settingsSection = (page) => page.$('[data-testid="project-settings-menu"] [aria-current="page"]')?.dataset.section ?? null;
@@ -101,8 +101,8 @@ test('#985 a project\'s page shows its head, then the open screen: no tabs of it
 
 test('#985 each screen of a project is a region with a name of its own', async () => {
   const page = await open();
-  assert.deepEqual(PANELS.map((id) => [page.$(`#project-panel-${id}`).getAttribute('role'), page.$(`#project-panel-${id}`).getAttribute('aria-label')]),
-    ['Summary', 'Runs', 'Code', 'Quality', 'Security', 'Reports', 'Settings'].map((name) => ['region', name]));
+  assert.deepEqual(PANELS.map((id) => [page.$(`#project-panel-${id}`)?.getAttribute('role'), page.$(`#project-panel-${id}`)?.getAttribute('aria-label')]),
+    ['Summary', 'Runs', 'Code', 'Quality', 'Security', 'Probe', 'Reports', 'Settings'].map((name) => ['region', name]));
 });
 
 // ---- every destination ----------------------------------------------------------------------------------
@@ -244,7 +244,7 @@ test('#985 the compact select lists the sidebar\'s Understand and Projects items
   assert.notEqual(String(sel.getAttribute('aria-label') ?? '').trim(), '', 'it has an accessible name');
   const groups = Array.from(sel.querySelectorAll('optgroup')).map((g) => [g.getAttribute('label'), Array.from(g.querySelectorAll('option')).map(flat)]);
   assert.deepEqual(groups, [
-    ['Understand', ['Summary', 'Security', 'Quality', 'Tests', 'Activity', 'Code map', 'Conflict map', 'Reports']],
+    ['Understand', ['Summary', 'Security', 'Quality', 'Tests', 'Probe', 'Activity', 'Code map', 'Conflict map', 'Reports']],
     ['Projects', ['All projects', 'How it works', 'General', 'Advanced']],
   ]);
 });
@@ -285,7 +285,7 @@ test('#985 the compact select is drawn again when the interface language changes
   const name = needCompact(page).getAttribute('aria-label');
   await run(page, "InterfaceLanguage.apply({ language: { interface: 'pt-BR' } })");
   const sel = needCompact(page);
-  assert.deepEqual(Array.from(sel.options).map(flat), ['Resumo', 'Segurança', 'Qualidade', 'Testes', 'Atividade', 'Mapa do código', 'Mapa de conflitos', 'Relatórios',
+  assert.deepEqual(Array.from(sel.options).map(flat), ['Resumo', 'Segurança', 'Qualidade', 'Testes', 'Sonda', 'Atividade', 'Mapa do código', 'Mapa de conflitos', 'Relatórios',
     'Todos os projetos', 'Como funciona', 'Geral', 'Avançado']);
   assert.deepEqual(Array.from(sel.querySelectorAll('optgroup')).map((g) => g.getAttribute('label')), ['Entender', 'Projetos']);
   assert.notEqual(sel.getAttribute('aria-label'), name, 'its accessible name');

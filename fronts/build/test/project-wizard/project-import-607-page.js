@@ -185,10 +185,15 @@ async function pickBranch(page, name, typed = name) {
 /** The project's record as Activate saved it: every updateProject patch, the later ones over the earlier. */
 const savedPatch = (page) => Object.assign({}, ...page.callsTo('updateProject').map(([, patch]) => clone(patch)));
 
-async function activate(page) {
+/** Activate. The probe is offered on the project's page after it (#627): left for later, unless `offer` is 'open'. */
+async function activate(page, { offer = 'later' } = {}) {
   onScreen(page, 'summary');
   await press(page, 'import-activate');
   await settle(20);
+  const dialog = page.$('[data-testid="probe-offer"]');
+  if (offer === 'open' || !dialog || dialog.closest('.hidden') || dialog.closest('[hidden]')) return;
+  page.$('[data-testid="probe-offer-later"]').click();
+  await settle(5);
 }
 
 module.exports = {

@@ -366,6 +366,7 @@ When('I create the empty project in the import', async ({ e2e }) => {
   const create = screen(e2e.window).getByRole('button', { name: /^Create\b/ });
   await expect(create).toBeEnabled({ timeout: LOAD_TIMEOUT });
   await create.click();
+  e2e.emptyImport = true; // #627: activating it offers no probe
 });
 
 // ---- reading ------------------------------------------------------------------------------------------------------
