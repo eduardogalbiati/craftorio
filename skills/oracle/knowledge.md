@@ -82,7 +82,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:2e2f42772a62 -->
+<!-- skill: issue-writing sha256:151df6dbdceb -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -116,6 +116,10 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   task when a gain is claimed), `## Assumptions` (`## Suposições` in Portuguese: what an unattended
   agent assumed, one list item each), the dependency links, `Related: #n`, and the closing line
   "Refined against the code on <date> (<base> <sha>)" — the issue's freshness stamp.
+- A translation catalog's line under `## Expected files` declares its keys right after the paths
+  (#618): `: keys`, then every key added, changed or removed, whole and in backticks. Two issues share
+  a catalog only when both declare all their keys and none overlap (`a.b` overlaps `a.b.c`); otherwise
+  the second waits. Never guess a key (leave the keys out), never declare keys for a generated catalog.
 - A refresh merges its assumptions into the issue's section and leaves out what the issue keeps:
   dependency links, owner decisions, the "Related:" line and the freshness line (#956). Mockup links
   it repeats are copied exactly, commit included (#938).
