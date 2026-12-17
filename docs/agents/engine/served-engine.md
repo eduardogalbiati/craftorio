@@ -1,6 +1,6 @@
 # The served engine: its health and its stop (#975)
 
-How to ask `npm run serve` whether it answers, what SIGTERM or Ctrl+C does to it, and its identity.
+How to ask `npm run serve` whether it answers, how it stops, its identity, and who may see recorded events.
 
 - **Two processes**: `npm run serve` is a light guard (`packages/engine/domains/machine/engine-guard.js`) and the engine,
   its child (`packages/engine/bin/engine-server.js`). Signal the guard, never the child.
@@ -20,4 +20,15 @@ How to ask `npm run serve` whether it answers, what SIGTERM or Ctrl+C does to it
     another running installation of this user (the same override, a copied data folder) is refused.
   - Refused, or a folder that cannot be written: `instanceIdentity()` (`engine-guard.js`) gives a null `id` and `folder` and a
     `cause` with no local path. The start prints the cause on stderr and the engine goes on without an identity.
+- **Who sees recorded events (#1004)**: one rule, `canSee(context, record)` of the events entry
+  (`packages/engine/domains/events/event-access.js`). No channel reads events yet; each one that will passes its caller's context.
+  - The holder of the server's token is the owner (`createOwnerContext()`): every project and the global events. The Monitor
+    webhook and the mockup live links have keys of their own and never get this context.
+  - Any other caller gets `createCallerContext({ projects, globalEvents })`. Global events, and those written with no workspace
+    open, need their own permission: `projects: 'all'` does not include them. An unknown caller sees nothing.
+  - A denied project looks like one that does not exist, with no error or log line. So filter all that a hub answers:
+    `visibleHistory` (also the count of damaged lines) and `visibleCursor`. Count only the visible records.
+  - Check each record at its delivery, as the hub saved it: a revocation (`revokeProject(id)`, `revoke()`) also stops a replay
+    or a live delivery under way.
+  - A record with a top-level `sealed` other than `false` is for nobody, the owner included.
 - What a stall leaves: [engine-thread.md](engine-thread.md).

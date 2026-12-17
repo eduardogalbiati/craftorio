@@ -12,13 +12,43 @@ module.exports = {
    */
   get EVENT_CATALOG() { return require('./event-catalog').EVENT_CATALOG; },
   /**
+   * Whether a caller may see a saved record, decided at each call (#1004).
+   * @returns {typeof import('./event-access').canSee}
+   */
+  get canSee() { return require('./event-access').canSee; },
+  /**
    * The entries of a catalog with a bad name or an unknown module, one text each.
    * @returns {typeof import('./event-catalog').catalogProblems}
    */
   get catalogProblems() { return require('./event-catalog').catalogProblems; },
   /**
+   * What a caller may see: its projects and, apart, the global events; it can be revoked (#1004).
+   * @returns {typeof import('./event-access').createCallerContext}
+   */
+  get createCallerContext() { return require('./event-access').createCallerContext; },
+  /**
    * Keeps recorded events on disk, clean and apart by project (#1002).
    * @returns {typeof import('./event-hub').createEventHub}
    */
   get createEventHub() { return require('./event-hub').createEventHub; },
+  /**
+   * The context of the server token's holder: every project and the global events (#1004).
+   * @returns {typeof import('./event-access').createOwnerContext}
+   */
+  get createOwnerContext() { return require('./event-access').createOwnerContext; },
+  /**
+   * A hub's oldestCursor as a caller may see it (#1004).
+   * @returns {typeof import('./event-access').visibleCursor}
+   */
+  get visibleCursor() { return require('./event-access').visibleCursor; },
+  /**
+   * A hub's read of a project, or of the global events, as a caller may see it (#1004).
+   * @returns {typeof import('./event-access').visibleHistory}
+   */
+  get visibleHistory() { return require('./event-access').visibleHistory; },
+  /**
+   * The records of a list that a caller may see (#1004).
+   * @returns {typeof import('./event-access').visibleRecords}
+   */
+  get visibleRecords() { return require('./event-access').visibleRecords; },
 };
