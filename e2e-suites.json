@@ -593,8 +593,8 @@
         "packages/ui-kit/views/settings/settings.*"
       ],
       "budget": {
-        "scenarios": 14,
-        "stepDefinitions": 103
+        "scenarios": 15,
+        "stepDefinitions": 108
       }
     },
     {

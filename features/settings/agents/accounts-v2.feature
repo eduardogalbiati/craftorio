@@ -128,3 +128,41 @@ Feature: Agents and accounts, every account of every provider in one list
       | Codex client | Session expired |
     And Agents and accounts says "1 of 2 available"
     And the workspace and its runs keep the account "Codex client" and no test key
+
+  # Made-up calls only: they are written into the ledger of the scratch workspace, and no provider is asked.
+  @issue-923
+  Scenario: The owner reads what a postpaid account spent, then updates the balance of an account below its minimum, which becomes available and falls with the next call
+    Given the app is open with Accounts v2 on and these accounts, the last one first in priority:
+      | account       | provider | type | situation                                       |
+      | Claude team   | claude   | api  | used just now, under its daily and monthly caps |
+      | Claude client | claude   | api  | below its minimum                               |
+    When I open "Settings" in the sidebar
+    And I open the "Agents and accounts" settings tab
+    Then Agents and accounts says "1 of 2 available"
+    And the accounts list reads, top to bottom:
+      | account       | state             |
+      | Claude team   | Connected         |
+      | Claude client | Protected balance |
+    When I press "the expander" on the row of the account "Claude team"
+    Then the details of "Claude team" show these periods, with an official source:
+      | period | spent  | cap     | left   |
+      | day    | $12.50 | $20.00  | $7.50  |
+      | month  | $12.50 | $100.00 | $87.50 |
+    And the details of "Claude team" show "10k" tokens and "$12.50" today, with these models, most used first:
+      | model             | tokens | share | cost  |
+      | claude-opus-5-5   | 6k     | 60%   | $9.00 |
+      | claude-sonnet-5-5 | 4k     | 40%   | $3.50 |
+    When I press "the expander" on the row of the account "Claude client"
+    Then the details of "Claude client" show an estimated balance of "$2.00" and a minimum to keep of "$5.00"
+    When I update the balance of the account "Claude client" to "20"
+    Then Agents and accounts says "2 of 2 available"
+    And the accounts list reads, top to bottom:
+      | account       | state     |
+      | Claude team   | Connected |
+      | Claude client | Connected |
+    And the details of "Claude client" show an estimated balance of "$20.00" and a minimum to keep of "$5.00"
+    When a made-up call of the account "Claude client" that cost 1.25 dollars is recorded
+    And I open "Home" in the sidebar
+    And I open "Settings" in the sidebar
+    And I open the "Agents and accounts" settings tab
+    Then the details of "Claude client" show an estimated balance of "$18.75" and a minimum to keep of "$5.00"

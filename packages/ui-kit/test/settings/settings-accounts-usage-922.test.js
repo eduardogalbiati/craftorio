@@ -119,13 +119,14 @@ async function expanded(weekly = WEEK, fiveHour = FIVE, options = {}) {
 
 // ---- The expander ---------------------------------------------------------------------------------------------------
 
-test('#922 each subscription and each account of no confirmed type has an expander that names it, and an API account has none', async () => {
+// the expander of an API account is of #923: settings-accounts-api-usage-923.test.js
+test('#922 each subscription, each account of no confirmed type and each API account has an expander that names it', async () => {
   const s = await open([
     account('one'), account('untyped', { type: null, available: false, reasons: ['type-to-confirm'] }), account('expired', { state: 'session-expired', available: false, reasons: ['sign-in-again'] }),
     account('grok', { provider: 'grok', ...windows(UNREAD, UNREAD) }), account('key', API),
   ]);
-  assert.deepEqual(s.ids().filter(s.has), ['one', 'untyped', 'expired', 'grok']);
-  for (const id of ['one', 'untyped', 'expired', 'grok']) {
+  assert.deepEqual(s.ids().filter(s.has), ['one', 'untyped', 'expired', 'grok', 'key']);
+  for (const id of ['one', 'untyped', 'expired', 'grok', 'key']) {
     const toggle = s.toggle(id);
     assert.deepEqual([toggle.localName, toggle.dataset.accountId, toggle.getAttribute('aria-expanded'), !!toggle.getAttribute('aria-controls')], ['button', id, 'false', true]);
     assert.equal(s.nameOf(toggle).includes(`Account ${id}`), true, `the expander names ${id}`);

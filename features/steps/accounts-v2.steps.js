@@ -26,6 +26,13 @@
 //   accounts-v2-usage        the details, shown only while the row is open, with role radio "Weekly" (first) and "5 hours";
 //                            inside it accounts-v2-usage-left (the quota left), accounts-v2-usage-total (the tokens) and one
 //                            accounts-v2-usage-model per model, with its name, tokens and share, most used first
+// and (NEW: added by #923), what an API account spent and its balance, in the same expander and details:
+//   accounts-v2-usage-balance  the balance with its source, and "Minimum to keep"; only with a minimum
+//   accounts-v2-usage-period   one per cap set, with data-period day, week or month, in that order: the amount spent, the
+//                              cap, what is left and the source
+//   accounts-v2-usage-total    today's tokens and dollars; accounts-v2-usage-model has the model's dollars too
+//   the button "Update balance" in the details opens a role dialog with one empty textbox (the amount in US$), the note
+//                            that the balance is an estimate from then on, and the buttons "Save" and "Cancel"
 // and of the dock: region "Terminals", its tabs (role tab) with their Close button, term-pane and xterm's
 // textbox "Terminal input" (all existing).
 //
@@ -63,6 +70,11 @@ const CALLS = [
   [1, 'claude-sonnet-5-5', 1500, 500],
   [0.5, 'claude-haiku-5-5', 400, 100],
 ];
+// The calls of a postpaid account, made just now with the cost they reported (the fifth figure): the least used model first
+const CALLS_NOW = [
+  [0, 'claude-sonnet-5-5', 3000, 1000, 3.5],
+  [0, 'claude-opus-5-5', 5000, 1000, 9],
+];
 // the provider's own reading of a window that renews `hoursLeft` from now
 const readingOf = (now, usedPercent, hoursLeft) => (
   { reading: { usedPercent, readAt: new Date(now).toISOString(), end: new Date(now + hoursLeft * HOUR).toISOString(), noLimit: false } });
@@ -80,6 +92,7 @@ const SITUATIONS = {
   'at its usage limit': (now) => ({ learned: { signIn: 'signed-in', blockedUntil: new Date(now + 2 * HOUR).toISOString() } }),
   'above its minimum': () => ({ limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 42 } }),
   'below its minimum': () => ({ limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 2 } }),
+  'used just now, under its daily and monthly caps': () => ({ limits: { dailyUsd: 20, monthlyUsd: 100 }, learned: { signIn: 'signed-in' }, calls: CALLS_NOW }),
 };
 
 function seedOf(rows, now, folderOf) {
@@ -89,8 +102,8 @@ function seedOf(rows, now, folderOf) {
     if (!SITUATIONS[situation]) throw new Error(`no account situation "${situation}" (known: ${Object.keys(SITUATIONS).join(', ')})`);
     const id = accountId(name);
     const { account = {}, limits, calls = [], learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
-    seed.calls.push(...calls.map(([hoursAgo, model, input, output], n) => (
-      { id: `${id}-${n}`, time: new Date(now - hoursAgo * HOUR).toISOString(), accountId: id, model, tokens: { input, output } })));
+    seed.calls.push(...calls.map(([hoursAgo, model, input, output, usd = null], n) => (
+      { id: `${id}-${n}`, time: new Date(now - hoursAgo * HOUR).toISOString(), accountId: id, model, tokens: { input, output }, usd })));
     seed.accounts.push({ id, name, provider, type, dir: null, ...account });
     if (limits) seed.limits[id] = limits;
     seed.state[id] = { ...learned, signIn: { state: signIn, at }, ...(balance === undefined ? {} : { balance: { usd: balance, updatedAt: at } }) };
@@ -103,6 +116,7 @@ Given('the app is open with Accounts v2 on and these accounts, the last one firs
   const workspace = engine('domains/workspace/workspace');
   const { writeConfig, writeState } = engine('domains/accounts/store');
   const ws = workspace.setupWorkspace(path.join(e2e.scratch, 'workspace'), { persist: false });
+  e2e.accountsWorkspace = ws;
   const now = Date.now();
   const { recordCall } = engine('domains/accounts/ledger');
   const { accounts, limits, state, calls } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
@@ -294,6 +308,59 @@ Then('the use of {string} shows {string}, an official {string} left, {string} to
   for (const [n, { model, tokens, share }] of expected.entries()) {
     for (const text of [model, tokens, share]) await expect(models.nth(n)).toContainText(text);
   }
+});
+
+// ---- #923: what an API account spent, and its balance ------------------------------------------------------------
+
+const detailsOf = (page, name) => rowOf(page, name).getByTestId('accounts-v2-usage').filter({ visible: true });
+
+Then('the details of {string} show these periods, with an official source:', async ({ e2e }, name, table) => {
+  const periods = detailsOf(e2e.window, name).getByTestId('accounts-v2-usage-period');
+  const expected = table.hashes();
+  await expect(periods).toHaveCount(expected.length, { timeout: LOAD_TIMEOUT });
+  for (const [n, { period, spent, cap, left }] of expected.entries()) {
+    await expect(periods.nth(n)).toHaveAttribute('data-period', period);
+    for (const text of [spent, cap, left, /official/i]) await expect(periods.nth(n)).toContainText(text);
+  }
+});
+
+Then('the details of {string} show {string} tokens and {string} today, with these models, most used first:', async ({ e2e }, name, tokens, usd, table) => {
+  const details = detailsOf(e2e.window, name);
+  const total = details.getByTestId('accounts-v2-usage-total');
+  for (const text of [tokens, usd]) await expect(total).toContainText(text, { timeout: LOAD_TIMEOUT });
+  const models = details.getByTestId('accounts-v2-usage-model');
+  const expected = table.hashes();
+  await expect(models).toHaveCount(expected.length);
+  for (const [n, row] of expected.entries()) {
+    for (const text of [row.model, row.tokens, row.share, row.cost]) await expect(models.nth(n)).toContainText(text);
+  }
+});
+
+Then('the details of {string} show an estimated balance of {string} and a minimum to keep of {string}', async ({ e2e }, name, usd, minimum) => {
+  const balance = detailsOf(e2e.window, name).getByTestId('accounts-v2-usage-balance');
+  for (const text of [usd, /estimate/i, /minimum to keep/i, minimum]) await expect(balance).toContainText(text, { timeout: LOAD_TIMEOUT });
+});
+
+When('I update the balance of the account {string} to {string}', async ({ e2e }, name, amount) => {
+  const page = e2e.window;
+  const opener = detailsOf(page, name).getByRole('button', { name: 'Update balance' });
+  await opener.click({ timeout: LOAD_TIMEOUT });
+  const dialog = page.getByRole('dialog').filter({ visible: true }).filter({ has: page.getByRole('textbox') });
+  await expect(dialog).toContainText(/estimate/i);
+  await expect(dialog.getByRole('textbox')).toHaveValue('');
+  await dialog.getByRole('textbox').fill(amount);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: LOAD_TIMEOUT });
+  await expect(opener).toBeFocused();
+});
+
+// A made-up line of the ledger: no model is called. The page is told of no line written from outside, so it shows it
+// when the list is read again
+When('a made-up call of the account {string} that cost {float} dollars is recorded', async ({ e2e }, name, usd) => {
+  const { recordCall } = engine('domains/accounts/ledger');
+  await recordCall(e2e.accountsWorkspace, {
+    id: 'made-up-call-923', time: new Date().toISOString(), accountId: accountId(name), model: 'claude-sonnet-5-5', tokens: { input: 900, output: 100 }, usd,
+  });
 });
 
 // The run as another process of the app records it: an open session on the account, and an owner that is alive. The
