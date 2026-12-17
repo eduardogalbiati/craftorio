@@ -1,6 +1,7 @@
 {
  "modules": {
   "chat": "9b3e305dd79ffcd3",
+  "events": "24c422773b077edb",
   "monitor": "98fe26320cdd72dc",
   "platform": "1e898debbcdaa959",
   "project": "9742391f983115f2",

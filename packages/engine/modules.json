@@ -60,6 +60,12 @@
         "engine/test-timeouts.js"
       ]
     },
+    "events": {
+      "layer": 3,
+      "paths": [
+        "domains/events/"
+      ]
+    },
     "evidence": {
       "layer": 3,
       "paths": [

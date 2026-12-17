@@ -100,10 +100,12 @@ function sources(dir, out = []) {
 test('#446 no production code writes the queue: no queue writer, no queue dispatcher', () => {
   const files = ['packages', 'fronts', 'apps'].flatMap((d) => sources(path.join(ROOT, d)));
   assert.ok(files.length > 50, 'the source folders were walked');
-  // These two calls invoke injected retrospective callbacks. Keep scanning both modules for backlog queue writers.
+  // Same name, another thing: two calls invoke injected retrospective callbacks, and the event recorder (#999)
+  // has a private queue in memory. Only these texts are left out: the modules are still scanned for backlog queue writers.
   const callbacks = new Map([
     ['packages/engine/domains/agents/learnings-inbox.js', /\bawait enqueue\(\{\s*workflow: 'retrospective\.yaml',/],
     ['packages/engine/domains/night/night-watch.js', /\(entry\) => enqueue\(entry, prepared\)/],
+    ['packages/shared/event-record.js', /\bfunction enqueue\(record\)|\benqueue\(build\(\)\)/g],
   ]);
   const writers = files.flatMap((file) => {
     const rel = path.relative(ROOT, file).split(path.sep).join('/');
