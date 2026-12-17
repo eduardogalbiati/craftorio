@@ -6,7 +6,7 @@ Feature: Agents and accounts, every account of every provider in one list
 
   # Simulated data only: the accounts are written into the scratch workspace in the order of the table,
   # with the opposite order as the owner's priority, so a list sorted by priority fails.
-  @issue-919 @issue-921 @issue-922
+  @issue-919 @issue-921 @issue-922 @issue-924
   Scenario: The owner sees every account in one list, whose order neither an open row nor a pause changes, reads the week and the 5 hours of one, keeps the chosen interval, and pauses, renames and removes accounts
     Given the app is open with Accounts v2 on and these accounts, the last one first in priority:
       | account      | provider | type         | situation                               |
@@ -20,7 +20,7 @@ Feature: Agents and accounts, every account of every provider in one list
       | Codex client | codex    | subscription | signed out                              |
     When I open "Settings" in the sidebar
     And I open the "Agents and accounts" settings tab
-    Then Agents and accounts has the tabs "Accounts, Tools, Fallbacks, Model limits", with "Accounts" open
+    Then Agents and accounts has the tabs "Accounts, Distribution, Tools, Fallbacks, Model limits", with "Accounts" open
     And Agents and accounts says "4 of 8 available"
     And the accounts list reads, top to bottom:
       | account      | state             |

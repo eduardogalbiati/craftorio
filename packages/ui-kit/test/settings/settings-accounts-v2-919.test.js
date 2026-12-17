@@ -130,9 +130,9 @@ test('#919 with Accounts v2 on the menu, the section\'s entry in it and the titl
   assert.equal(menuNames(page).includes('Agents & CLIs'), false);
 });
 
-test('#919 the tabs are Accounts, open first, Tools, Fallbacks and Model limits, and Distribution is not drawn', async () => {
+test('#919 the tabs are Accounts, open first, Distribution (#924), Tools, Fallbacks and Model limits', async () => {
   const s = await open();
-  assert.deepEqual(s.tabs().map(textOf), ['Accounts', 'Tools', 'Fallbacks', 'Model limits']);
+  assert.deepEqual(s.tabs().map(textOf), ['Accounts', 'Distribution', 'Tools', 'Fallbacks', 'Model limits']);
   assert.deepEqual(s.selected(), ['Accounts']);
   assert.equal(isShown(s.part('list')), true);
 });
@@ -144,7 +144,7 @@ test('#919 each tab shows its panel alone, with today\'s sections', async () => 
     await s.openTab(name);
     assert.deepEqual(s.selected(), [name]);
     const panels = s.tabs().map((tab) => s.page.document.getElementById(tab.getAttribute('aria-controls')));
-    assert.deepEqual(panels.map((p) => p?.getAttribute('role')), Array(4).fill('tabpanel'));
+    assert.deepEqual(panels.map((p) => p?.getAttribute('role')), Array(5).fill('tabpanel'));
     assert.deepEqual(panels.map(isShown), s.tabs().map((tab) => textOf(tab) === name));
     for (const selector of SECTIONS[name] ?? []) assert.equal(s.shows(selector), true, `${selector} in ${name}`);
     assert.equal(isShown(s.part('list')), name === 'Accounts');
@@ -160,7 +160,7 @@ test('#919 the arrow keys, Home and End move between the tabs', async () => {
     await settle();
     reached.push(textOf(s.page.document.activeElement));
   }
-  assert.deepEqual(reached, ['Tools', 'Fallbacks', 'Tools', 'Model limits', 'Accounts']);
+  assert.deepEqual(reached, ['Distribution', 'Tools', 'Distribution', 'Model limits', 'Accounts']);
 });
 
 test('#919 guard: with the flag off it is today\'s page and no accounts channel is called', async () => {

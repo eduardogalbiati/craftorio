@@ -3,7 +3,7 @@
 // Locators are roles and data-testid only (skills/ui-conventions).
 //
 // What the scenario expects of the UI (NEW: added by #919):
-//   tabs       a tablist of role tab: Accounts, Tools, Fallbacks, Model limits (no Distribution yet)
+//   tabs       a tablist of role tab: Accounts, Distribution (#924: distribution.steps.js), Tools, Fallbacks, Model limits
 //   accounts-v2-count     the header's count, "4 of 8 available"
 //   accounts-v2-row       one account, in the order the accounts were registered; inside it
 //                         accounts-v2-name (the name) and accounts-v2-state (the state's words, nothing else)
@@ -86,6 +86,7 @@ const SITUATIONS = {
     learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 55, 2), weekly: readingOf(now, 30, 72) } },
     calls: CALLS,
   }),
+  'signed in, at 94 percent of its 5 hours': (now) => ({ learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 94, 2), weekly: readingOf(now, 30, 72) } } }),
   'signed in, on its own folder': (now, dir) => ({ account: { dir }, learned: { signIn: 'signed-in' } }),
   'signed out': () => ({ learned: { signIn: 'sign-in-again' } }),
   paused: () => ({ account: { paused: true }, learned: { signIn: 'signed-in' } }),
