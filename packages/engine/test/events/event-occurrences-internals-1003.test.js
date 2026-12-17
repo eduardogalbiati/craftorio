@@ -51,6 +51,12 @@ async function save(hub, ...records) {
   records.forEach((record) => hub.receive(record));
   await hub.flush();
 }
+// a wait of the shop project, as an earlier hub left it
+function saveWait(root, wait) {
+  const folder = path.join(root, 'events', 'projects', 'shop');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'waits.jsonl'), `${JSON.stringify(wait)}\n`);
+}
 const shop = async (hub) => (await hub.readProject('shop')).records;
 const standing = (records) => records.map((r) => [r.id, r.resolution.state, r.count, r.resolution.previousId]);
 const grouped = async (hub) => standing((await shop(hub)).filter((r) => ['failure', 'wait'].includes(r.kind)));
@@ -324,6 +330,109 @@ test('#1003 a saved line that is no whole record stops nothing', async (t) => {
   const next = waitWith();
   await save(hub, next);
   assert.deepEqual((await shop(hub)).map((r) => r.id), ['evt_partial', next.id]);
+});
+
+test('#1003 a repeat that arrives late does not move lastSeenAt back', async (t) => {
+  const hub = scratch(t).open();
+  await save(hub, recordWith({ time: at(1) }), recordWith({ time: at(9) }), recordWith({ time: at(4) }));
+  assert.deepEqual((await shop(hub)).map((r) => [r.count, r.time.occurredAt, r.time.lastSeenAt]), [[3, at(1), at(9)]]);
+});
+
+test('#1003 a failure or a wait closes nothing, whatever its name', async (t) => {
+  const hub = scratch(t).open();
+  const first = recordWith();
+  await save(hub, first, recordWith({ name: 'project.clone.skipped' }), waitWith({ name: 'project.clone.started' }));
+  assert.equal((await grouped(hub)).every(([, state]) => state === 'open'), true);
+});
+
+test('#1003 with no workspace, the same subject of two projects is two occurrences, closed apart', async (t) => {
+  const { home } = scratch(t);
+  const hub = createEventHub({ root: null, instanceId: 'desk-1', home, log: () => {} });
+  const blog = { ...SHOP, projectId: 'blog' };
+  const ofShop = recordWith();
+  const ofBlog = recordWith({ scope: blog });
+  await save(hub, ofShop, ofBlog, recordWith({ scope: blog }), successWith());
+  const { records } = await hub.readInstance();
+  assert.deepEqual(standing(records.filter((r) => r.kind === 'failure')), [[ofShop.id, 'resolved', 1, null], [ofBlog.id, 'open', 2, null]]);
+});
+
+for (const way of ['flush', 'flushSync']) {
+  test(`#1003 ${way}: counts are whole when the disk took only some of the updates`, async (t) => {
+    const hub = scratch(t).open();
+    const first = recordWith();
+    const second = recordWith({ subject: 'repo-b' });
+    await save(hub, first, second);
+    for (let i = 0; i < 2; i += 1) [recordWith(), recordWith({ subject: 'repo-b' })].forEach((r) => hub.receive(r));
+    // the disk takes one line and a part of the next
+    const taken = (bytes) => bytes.indexOf(10) + 21;
+    const { open: openFile } = fs.promises;
+    const { writeSync } = fs;
+    const full = way === 'flush'
+      ? t.mock.method(fs.promises, 'open', async (...args) => {
+        const handle = await openFile(...args);
+        const write = handle.write.bind(handle);
+        handle.write = (bytes) => write(bytes, 0, taken(bytes));
+        return handle;
+      })
+      : t.mock.method(fs, 'writeSync', (fd, bytes) => writeSync(fd, bytes, 0, taken(bytes)));
+    await hub[way]();
+    full.mock.restore();
+    assert.deepEqual((await grouped(hub)).map(([, , count]) => count), [3, 1], 'the sample was cut after one update');
+    await save(hub, recordWith(), recordWith({ subject: 'repo-b' }));
+    assert.deepEqual(await grouped(hub), [[first.id, 'open', 4, null], [second.id, 'open', 4, null]]);
+    assert.equal((await hub.readProject('shop')).skipped, 1);
+  });
+
+  test(`#1003 ${way} as the first write removes old waits and saves the cursor`, async (t) => {
+    const { root, open } = scratch(t);
+    const old = waitWith({ subject: 'repo-b', time: daysAgo(40) });
+    old.time.recordedAt = daysAgo(39);
+    saveWait(root, old);
+    const hub = open();
+    hub.receive(recordWith());
+    await hub[way]();
+    assert.equal((await shop(hub)).some((r) => r.id === old.id), false);
+    assert.equal(await hub.oldestCursor('shop'), daysAgo(39));
+  });
+}
+
+// a disk that refuses to replace one file: what a crash at that moment would leave
+for (const [refused, cursorSaved] of [['waits.jsonl', true], ['oldest-cursor.json', false]]) {
+  test(`#1003 when ${refused} cannot be replaced no wait is lost without a cursor, and the events are written`, async (t) => {
+    const { root, open } = scratch(t);
+    const old = waitWith({ subject: 'repo-b', time: daysAgo(40) });
+    old.time.recordedAt = daysAgo(40);
+    saveWait(root, old);
+    const { renameSync } = fs;
+    const disk = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (path.basename(String(to)) === refused) throw Object.assign(new Error('io'), { code: 'EIO' });
+      return renameSync(from, to);
+    });
+    const hub = open();
+    const failure = recordWith();
+    await save(hub, failure);
+    assert.equal(disk.mock.callCount() > 0, true, 'a replacement was tried');
+    disk.mock.restore();
+    assert.deepEqual((await shop(hub)).map((r) => r.id), [failure.id, old.id]);
+    assert.equal(await hub.oldestCursor('shop'), cursorSaved ? daysAgo(40) : null);
+  });
+}
+
+test('#1003 in an app left open, a wait that expired starts anew and one seen again in time goes on', async (t) => {
+  const { open } = scratch(t);
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const hub = open();
+  const gone = waitWith({ time: at(0) });
+  const seen = waitWith({ subject: 'repo-b', time: at(0) });
+  await save(hub, gone, seen);
+  const days = (n) => NOW + n * 864e5;
+  const time = new Date(days(31)).toISOString();
+  t.mock.timers.setTime(days(31));
+  await save(hub, waitWith({ subject: 'repo-b', time }));
+  assert.deepEqual(await grouped(hub), [[seen.id, 'open', 2, null]]);
+  const next = waitWith({ time });
+  await save(hub, next);
+  assert.deepEqual(await grouped(hub), [[seen.id, 'open', 2, null], [next.id, 'open', 1, null]]);
 });
 
 test('#1003 a damaged cursor file reads as none, and an unsafe id reaches no folder', async (t) => {
