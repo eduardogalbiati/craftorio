@@ -607,7 +607,7 @@ test('#921 in Brazilian Portuguese the actions, the menu, the dialogs and the no
   const s = await open([account('one', { name: 'Equipe', ...PAUSED }), account('two', { name: 'Pessoal' })], { lang: 'pt-BR' });
   const texts = [];
   for (const id of ['one', 'two']) for (const b of Array.from(s.row(id).querySelectorAll('button'))) texts.push(s.nameOf(b));
-  assert.equal(texts.length, 4, 'two buttons in each row');
+  assert.equal(texts.length >= 4, true, 'at least two buttons in each row'); // the expander of #922 is one more
   await s.openMenu('two');
   texts.push(...s.entries().map(s.nameOf));
   await s.click(s.entries()[0]);
@@ -632,7 +632,7 @@ test('#921 in Brazilian Portuguese the actions, the menu, the dialogs and the no
   }
   const checked = deferred();
   s.engine.answers.resume = () => checked.promise;
-  const resume = Array.from(s.row('one').querySelectorAll('button')).find((b) => b.getAttribute('aria-haspopup') !== 'menu');
+  const resume = Array.from(s.row('one').querySelectorAll('button')).find((b) => b.getAttribute('aria-haspopup') !== 'menu' && b.getAttribute('aria-expanded') === null);
   await s.click(resume);
   texts.push(textOf(s.row('one')));
   checked.resolve(refusal('cannot-resume', { reasons: REASONS.map(([reason]) => reason) }));

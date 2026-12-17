@@ -20,6 +20,12 @@
 //   the rename dialog        role dialog, with one textbox (the current name) and the button "Save"
 //   confirm-modal            the app's confirm dialog (existing), which names the account to remove
 //   the refusal notice       role alert or status inside the Accounts tab panel: the account's name and the run
+// and (NEW: added by #922), the use of a subscription, window by window:
+//   accounts-v2-usage-toggle the row's button that expands it: aria-expanded, aria-controls, data-account-id and a name
+//                            that includes the account's
+//   accounts-v2-usage        the details, shown only while the row is open, with role radio "Weekly" (first) and "5 hours";
+//                            inside it accounts-v2-usage-left (the quota left), accounts-v2-usage-total (the tokens) and one
+//                            accounts-v2-usage-model per model, with its name, tokens and share, most used first
 // and of the dock: region "Terminals", its tabs (role tab) with their Close button, term-pane and xterm's
 // textbox "Terminal input" (all existing).
 //
@@ -49,9 +55,25 @@ const configFile = (e2e) => path.join(e2e.scratch, 'workspace', 'accounts', 'con
 const profileFolder = (e2e, name) => path.join(e2e.scratch, 'home', '.craftorio', 'accounts', accountId(name));
 const HISTORY = 'history.jsonl'; // a file of the CLI in that folder
 
-// What each situation of the table saves: the account's own fields, its limits and what the app learned of it
+// The calls of an account used this week and just now: [hours ago, model, input tokens, output tokens]. The last two
+// are inside its 5 hours too
+const CALLS = [
+  [48, 'claude-opus-5-5', 4000, 1000],
+  [24, 'claude-haiku-5-5', 2000, 500],
+  [1, 'claude-sonnet-5-5', 1500, 500],
+  [0.5, 'claude-haiku-5-5', 400, 100],
+];
+// the provider's own reading of a window that renews `hoursLeft` from now
+const readingOf = (now, usedPercent, hoursLeft) => (
+  { reading: { usedPercent, readAt: new Date(now).toISOString(), end: new Date(now + hoursLeft * HOUR).toISOString(), noLimit: false } });
+
+// What each situation of the table saves: the account's own fields, its limits, what the app learned of it and its calls
 const SITUATIONS = {
   'signed in': () => ({ learned: { signIn: 'signed-in' } }),
+  'signed in, used this week and just now': (now) => ({
+    learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 55, 2), weekly: readingOf(now, 30, 72) } },
+    calls: CALLS,
+  }),
   'signed in, on its own folder': (now, dir) => ({ account: { dir }, learned: { signIn: 'signed-in' } }),
   'signed out': () => ({ learned: { signIn: 'sign-in-again' } }),
   paused: () => ({ account: { paused: true }, learned: { signIn: 'signed-in' } }),
@@ -62,11 +84,13 @@ const SITUATIONS = {
 
 function seedOf(rows, now, folderOf) {
   const at = new Date(now).toISOString();
-  const seed = { accounts: [], limits: {}, state: {} };
+  const seed = { accounts: [], limits: {}, state: {}, calls: [] };
   for (const { account: name, provider, type, situation } of rows) {
     if (!SITUATIONS[situation]) throw new Error(`no account situation "${situation}" (known: ${Object.keys(SITUATIONS).join(', ')})`);
     const id = accountId(name);
-    const { account = {}, limits, learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
+    const { account = {}, limits, calls = [], learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
+    seed.calls.push(...calls.map(([hoursAgo, model, input, output], n) => (
+      { id: `${id}-${n}`, time: new Date(now - hoursAgo * HOUR).toISOString(), accountId: id, model, tokens: { input, output } })));
     seed.accounts.push({ id, name, provider, type, dir: null, ...account });
     if (limits) seed.limits[id] = limits;
     seed.state[id] = { ...learned, signIn: { state: signIn, at }, ...(balance === undefined ? {} : { balance: { usd: balance, updatedAt: at } }) };
@@ -80,7 +104,8 @@ Given('the app is open with Accounts v2 on and these accounts, the last one firs
   const { writeConfig, writeState } = engine('domains/accounts/store');
   const ws = workspace.setupWorkspace(path.join(e2e.scratch, 'workspace'), { persist: false });
   const now = Date.now();
-  const { accounts, limits, state } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
+  const { recordCall } = engine('domains/accounts/ledger');
+  const { accounts, limits, state, calls } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
   for (const { dir } of accounts.filter((a) => a.dir)) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, HISTORY), '{}\n');
@@ -88,6 +113,7 @@ Given('the app is open with Accounts v2 on and these accounts, the last one firs
   const order = accounts.map((a) => a.id).reverse();
   await writeConfig(ws, { accounts, limits, order, importedAt: new Date(now).toISOString() }, { revision: 0 });
   await writeState(ws, { accounts: state }, { revision: 0 });
+  for (const call of calls) await recordCall(ws, call);
   workspace.writeSettings(ws, { accountsV2: true });
   await e2e.window.reload();
   await e2e.window.waitForLoadState('domcontentloaded');
@@ -99,10 +125,6 @@ Then('Agents and accounts has the tabs {string}, with {string} open', async ({ e
   await expect(tab(open)).toHaveAttribute('aria-selected', 'true', { timeout: LOAD_TIMEOUT });
   const tabs = page.getByRole('tablist').filter({ visible: true }).filter({ has: page.getByRole('tab', { name: open, exact: true }) }).getByRole('tab');
   await expect(tabs).toHaveText(names.split(',').map((name) => name.trim()));
-});
-
-Then('the accounts list says {string}', async ({ e2e }, text) => {
-  await expect(visibleTestId(e2e.window, 'accounts-v2-count')).toContainText(text, { timeout: LOAD_TIMEOUT });
 });
 
 Then('the accounts list reads, top to bottom:', async ({ e2e }, table) => {
@@ -217,8 +239,17 @@ async function chooseInMenu(page, name, entry) {
   await page.getByRole('menu').filter({ visible: true }).getByRole('menuitem', { name: entry, exact: true }).click();
 }
 
+const EXPANDER = 'the expander'; // the button of #922, whose words are free: it is found by its test id
+
+// A button of the row, or an option of its radio control (#922): the kit's .seg hides the radio itself, so its label
+// is what the owner clicks
 When('I press {string} on the row of the account {string}', async ({ e2e }, action, name) => {
-  await rowOf(e2e.window, name).getByRole('button', { name: action }).click({ timeout: LOAD_TIMEOUT });
+  const row = rowOf(e2e.window, name);
+  const option = row.locator('label').filter({ has: e2e.window.getByRole('radio', { name: action, exact: true }) });
+  const button = action === EXPANDER
+    ? row.getByRole('button', { name }).and(e2e.window.getByTestId('accounts-v2-usage-toggle'))
+    : row.getByRole('button', { name: action });
+  await button.or(option).click({ timeout: LOAD_TIMEOUT });
 });
 
 When('I rename the account {string} to {string}', async ({ e2e }, name, newName) => {
@@ -245,6 +276,24 @@ Then('the folder of the removed account {string} still has its files', async ({ 
   const saved = JSON.parse(fs.readFileSync(configFile(e2e), 'utf8')).accounts.map((a) => a.id);
   expect(saved).not.toContain(accountId(name));
   expect(fs.readdirSync(profileFolder(e2e, name))).toContain(HISTORY);
+});
+
+// ---- #922: the week and the 5 hours of a subscription ---------------------------------------------------------
+
+Then('the use of {string} shows {string}, an official {string} left, {string} tokens and these models, most used first:', async ({ e2e }, name, label, left, total, table) => {
+  const row = rowOf(e2e.window, name);
+  await expect(row.getByTestId('accounts-v2-usage-toggle')).toHaveAttribute('aria-expanded', 'true', { timeout: LOAD_TIMEOUT });
+  const usage = row.getByTestId('accounts-v2-usage');
+  await expect(usage.getByRole('radio', { name: label, exact: true })).toBeChecked({ timeout: LOAD_TIMEOUT });
+  await expect(usage.getByTestId('accounts-v2-usage-left')).toContainText(left);
+  await expect(usage).toContainText(/official/i);
+  await expect(usage.getByTestId('accounts-v2-usage-total')).toContainText(total);
+  const models = usage.getByTestId('accounts-v2-usage-model');
+  const expected = table.hashes();
+  await expect(models).toHaveCount(expected.length);
+  for (const [n, { model, tokens, share }] of expected.entries()) {
+    for (const text of [model, tokens, share]) await expect(models.nth(n)).toContainText(text);
+  }
 });
 
 // The run as another process of the app records it: an open session on the account, and an owner that is alive. The
