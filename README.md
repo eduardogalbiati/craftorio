@@ -2392,7 +2392,7 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `claim-verification` | verifier | Falsifiable claim, baseline vs treatment with the same command, verified / not_verified / inconclusive |
 | `clarity-score` | the Discovery board (its score and Grill me, src/clarity.js); issue (issue_writer); backlog-refresh (refresher); the Product Owner (Register an issue) | Clarity rubric per kind (0-100%), the 85% bar, gaps as open questions, the Grill me interview |
 | `code-mapping` | mapper | Maps the files, functions, line numbers, connections, helpers to reuse, tests and conventions of a task before the first edit, in a map of at most 300 lines |
-| `code-review` | reviewer | Correctness, spec and standards axes, severities, `rules/` per language (JS/TS, Python, Go, Java/Kotlin, C#, Rust, SQL, Shell/CI) and `rules/smells.md` |
+| `code-review` | reviewer | Evidence before blocking, focused follow-up reviews, correctness, spec and standards, `rules/` per language (JS/TS, Python, Go, Java/Kotlin, C#, Rust, SQL, Shell/CI) and `rules/smells.md` |
 | `commit-message` | developer, test_writer, healer, security fixers | Commit messages as `type(scope)!: subject (#n)`; the project's own convention wins |
 | `context-economy` | developer, test_writer | Does code research through exploration sub-agents, reads excerpts instead of whole files, writes handoff notes the next fresh session can act on |
 | `decision-log` | developer, PR babysitter | Agents end answers with a ```` ```decisions ```` block; the engine appends it to `<run>/decisions.tsv` |
@@ -2427,7 +2427,7 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `pr-screenshots-{gh,gl}` | CI pusher | Screenshots comment on the PR/MR (GitHub `blob/...?raw=true`, GitLab `-/raw/` URLs) |
 | `prd-writing` | arena, Write & Review (`document_skill`) | PRD structure (user stories, traceable requirements, testing decisions, questions with defaults) and scoring rubric |
 | `project-map` | cartographer | Writes a project's city plan (zones, districts, landmarks, ports as path rules) from evidence, at least 95% of the files matched, read-only; a refresh keeps the ids and names |
-| `reuse-pass` | developer, reviewer | For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists, a duplicated rule is `major` |
+| `reuse-pass` | developer, reviewer | For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists and check for concrete divergence before blocking |
 | `review-synthesis` | multi-model review judge | Lead judgment: merge, verify, weigh agreement and nitpicks, act on / consider / noted / dismissed |
 | `rfc-writing` | arena, Write & Review (`document_skill`) | RFC (after the Rust RFC template): motivation, guide- and reference-level explanation, drawbacks, alternatives, prior art, rollout, rubric |
 | `run-retrospective` | run retrospective | Friction, waste, skill gaps and no-ops in a run's logs, turned into proposals with evidence |

@@ -1,7 +1,7 @@
 ---
 name: reuse-pass
 description: The one reuse pass text (#756) - for each new function, constant, mapping table or rule of a diff, search the repository for an existing one (by name, literal values and rule). Pulled with `uses:` by code-review (the reviewer) and developer-self-review (the developer), so the two never drift.
-summary: "For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists, a duplicated rule is `major`"
+summary: "For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists and check for concrete divergence before blocking"
 used_by: "developer, reviewer"
 ---
 
@@ -19,10 +19,15 @@ for an existing one (the reviewer before the verdict, the developer before handi
   status derived from the same fields).
 
 When you find one:
-- A rule or mapping table that already exists elsewhere is a `major` finding (axis `standards`, a
-  hard violation, not a judgement call): name both places (file and line), say which one to keep
-  and which helper to call, or where to move the shared one when neither is reachable (export it,
-  or a small module next to the data it reads). The developer calls it instead.
+- Compare the same input, context and outputs at both places (file and line). Say which
+  implementation to keep and which helper to call, or where to move a shared rule safely.
+  The developer reuses the canonical implementation when compatible.
+- Equivalent duplication alone is `minor` (standards). Possible future drift is insufficient.
+  A duplicated rule or mapping is `major` when a reachable input produces a material
+  divergence or an explicit mandatory contract is broken. Give the input, actual and
+  expected results or cite the contract and gap. Preserve stricter safety gates.
+  Example: identical provider labels are minor. Choosing a stale remote base instead of
+  the local base for a worktree can hide changed files and is major.
 - Plain copied lines (the same few statements, no shared rule or table) stay `minor`.
 - When it is unclear whether the two compute the same rule, record your assumption and pick the
   lower severity; never stop to wait for an answer.
