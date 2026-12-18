@@ -5,7 +5,7 @@
 // them without requiring the Oracle; this module adds the Oracle's parts. adviceModel picks the model
 // per level (settings.oracle.adviceModels, else the cheaper gate model for levels 1-2 and the current one
 // for 3-5). #1103: citedAdvice keeps a gate advice to the facts of its evidence pack (ids E1..En, labels from the
-// cited items), checkedAdvice checks it again once normalized, abstainAdvice says no recommendation with the facts
+// cited items), writtenAdvice writes its reason once normalized (the option kept, or why none), factLine / isUnsure say an item's fact and whether it is unknown, checkedAdvice checks it again once normalized, abstainAdvice says no recommendation with the facts
 // that stayed unknown, adviceText writes the published text from the validated advice. The advice only recommends: nothing here answers a gate, resumes a run or writes to a repository.
 'use strict';
 
@@ -72,26 +72,58 @@ function parseAdvice(text) {
 const packItems = (pack) => (Array.isArray(pack?.items) ? pack.items.filter((i) => i?.id) : []);
 /** an item's fact as the pack says it: its first line, "[E4] CI: missing (...)" @param {any} item */
 const factLine = (item) => `[${item.id}] ${String(item.text || item.kind || '').split('\n')[0]}`;
+/** a pack item whose fact is unknown: missing, or contradicted by another item @param {any} item */
+const isUnsure = (item) => item?.state === 'missing' || item?.state === 'contradictory';
 
 // #1103: the pack items an abstention names (missing or contradictory), as "[E4] CI: missing (...)"
 /** @param {any} pack */
-const unsureFacts = (pack) => packItems(pack).filter((i) => i.state === 'missing' || i.state === 'contradictory').map(factLine);
+const unsureFacts = (pack) => packItems(pack).filter(isUnsure).map(factLine);
 
 /**
  * #1103: an advice against the gate's evidence pack keeps only the evidence that cites one of the pack's ids, each
- * shown with the cited item's own fact (never the model's wording of it); a recommendation left with no cited fact
- * is not emitted (none, no option, and none of its unsourced reason).
+ * shown with the cited item's own fact (never the model's wording of it), plus the escalation's verified
+ * resolutions ({ id, tool, sha }: an unknown the investigator settled with a tool it called). Its public reason is
+ * written from those facts, never from the model's prose. A recommendation that rests on no present fact (a fresh
+ * or stale item, or a verified resolution; a missing or contradictory one is no ground) is not emitted.
  * @param {any} raw the parsed advice, or null @param {any} pack the evidence pack ({ items: [{ id, kind, text }] })
+ * @param {{ id: string, tool: string, sha: string }[]} [resolved]
  */
-function citedAdvice(raw, pack) {
+function citedAdvice(raw, pack, resolved = []) {
   if (!raw || typeof raw !== 'object') return raw;
   const byId = new Map(packItems(pack).map((i) => [String(i.id), i]));
   const refs = [...new Set((Array.isArray(raw.evidence) ? raw.evidence : []).map((e) => String(e?.ref || '').trim()).filter((ref) => byId.has(ref)))];
-  const evidence = refs.map((ref) => ({ kind: 'fact', label: factLine(byId.get(ref)), ref }));
-  if (evidence.length || raw.state !== 'ready') return { ...raw, evidence };
+  const settled = resolved.map((r) => ({ kind: 'fact', label: `[${r.id}] settled with ${r.tool} at ${String(r.sha).slice(0, 7)}`, ref: r.id }));
+  const evidence = [...refs.map((ref) => ({ kind: 'fact', label: factLine(byId.get(ref)), ref })), ...settled];
+  const grounded = settled.length > 0 || refs.some((ref) => !isUnsure(byId.get(ref)));
   const rest = { ...raw };
   delete rest.option;
-  return { ...rest, state: 'none', confidence: 'low', evidence: [], reason: 'No recommendation: the advice cited no fact of the evidence pack.' };
+  if (raw.state === 'ready' && grounded) {
+    // the reason names no option yet: writtenAdvice writes it from the option normalization keeps
+    return { ...raw, evidence, reason: `From the cited facts ${citedIds(evidence)}.` };
+  }
+  if (raw.state === 'ready') {
+    return { ...rest, state: 'none', confidence: 'low', evidence: [], reason: 'No recommendation: the advice cited no present fact of the evidence pack.' };
+  }
+  const unknown = unsureFacts(pack);
+  return { ...rest, evidence, reason: `No recommendation. Unknown: ${unknown.length ? unknown.join('; ') : 'what decides the gate is not in the evidence pack'}.` };
+}
+
+/** @param {any[]} evidence */
+const citedIds = (evidence) => (evidence || []).map((e) => e?.ref).filter(Boolean).join(', ');
+
+/**
+ * #1103: the public reason of a normalized advice backed by a pack, written once normalization has kept or dropped
+ * the option: a ready one names the option it kept; one whose option was dropped (low confidence, a level 5 point,
+ * a red landing without base proof, an option not offered) says no recommendation and why, never the dropped option.
+ * @param {any} advice normalized
+ */
+function writtenAdvice(advice) {
+  if (!advice || typeof advice !== 'object') return advice;
+  const ids = citedIds(advice.evidence);
+  const from = ids ? ` The advice rested on ${ids}.` : '';
+  if (advice.state === 'ready' && advice.option) return { ...advice, reason: `Recommended: ${advice.option}, from the cited facts ${ids}.` };
+  if (advice.dropped) return { ...advice, reason: `No recommendation: ${advice.dropped.why}.${from}` };
+  return advice;
 }
 
 /**
@@ -101,7 +133,8 @@ function citedAdvice(raw, pack) {
  */
 function checkedAdvice(advice, pack, point) {
   if (advice?.state !== 'ready') return advice;
-  const ids = new Set(packItems(pack).map((i) => String(i.id)));
+  // the pack's ids, and 'base': a verified resolution of the base check (citedAdvice already dropped any other ref)
+  const ids = new Set([...packItems(pack).map((i) => String(i.id)), 'base']);
   if ((advice.evidence || []).some((/** @type {any} */ e) => ids.has(String(e.ref || '')))) return advice;
   return normalizeAdvice(citedAdvice({ ...advice, evidence: [] }, pack), point);
 }
@@ -133,9 +166,12 @@ module.exports = {
   checkedAdvice,
   citedAdvice,
   CONFIDENCES,
+  factLine,
+  isUnsure,
   normalizeAdvice,
   parseAdvice,
   simulatedBannerAdvice,
   STATES,
   waitAdvice,
+  writtenAdvice,
 };

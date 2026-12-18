@@ -75,15 +75,13 @@ function suiteEntries(output) {
 /** @param {string} runDir @param {any} entry */
 function readSuiteLog(runDir, entry, diagnostics) {
   try {
-    const logsDir = path.join(runDir, 'logs');
-    const newest = () => fs.readdirSync(logsDir).filter((name) => /^suite-\d+\.log$/.test(name))
-      .sort((a, b) => Number(b.slice(6, -4)) - Number(a.slice(6, -4)))[0];
     if (diagnostics && entry.human_log) {
       const human = insidePath(runDir, entry.human_log);
       if (fs.existsSync(human)) return fs.readFileSync(human, 'utf8');
     }
-    const relative = entry.log || path.join('logs', newest() || '');
-    const file = insidePath(runDir, relative);
+    // the entry's own log only (#1103): never the newest suite log of another round
+    if (!entry.log) return '';
+    const file = insidePath(runDir, entry.log);
     return fs.readFileSync(file, 'utf8');
   } catch { return ''; }
 }
@@ -92,7 +90,9 @@ function readSuiteLog(runDir, entry, diagnostics) {
 function latestSuiteFailures(runDir, events = readEvents(runDir), diagnostics = false) {
   const suite = latestSuite(runDir, events);
   const failures = suiteEntries(suite.output).flatMap((entry) => {
-    if (!suite.dir || (suite.output?.commands?.length && !entry.log)) return [];
+    // #1103: an entry without its own log (a round that ran no test: blocked, not_run) reads no log, never an
+    // earlier round's newest suite log
+    if (!suite.dir || !entry.log) return [];
     const cwd = suite.cwd && path.join(suite.cwd, entry.folder);
     return failuresIn(readSuiteLog(suite.dir, entry, diagnostics), cwd, entry.command, diagnostics)
       .map((failure) => ({ ...failure, file: prefixed(entry.folder, failure.file), suiteLog: entry.log }));
@@ -151,7 +151,8 @@ async function gateEvidence({ runDir, approvalId, issues, restored, ci, readCi }
   const events = readEvents(runDir);
   const at = openGateIndex(events, approvalId);
   if (at < 0) return { brief: '', failures: [] };
-  if (restored && events.some((e) => e.type === 'oracle.gate_analysis' && e.approvalId === approvalId)) return { brief: '', failures: [] };
+  // a failed analysis (#1103's audit of a failed triage) does not count: the restored gate is analysed again
+  if (restored && events.some((e) => e.type === 'oracle.gate_analysis' && e.approvalId === approvalId && e.outcome !== 'failed')) return { brief: '', failures: [] };
   const gate = events[at];
   const earlier = events.slice(0, at);
   const started = earlier.find((e) => e.type === 'workflow.started') || {};
@@ -199,8 +200,12 @@ async function gateEvidence({ runDir, approvalId, issues, restored, ci, readCi }
   const stat = wt && base ? await git(wt.dir, 'diff', ['--stat', `${base.tip}...HEAD`, '--']).catch(() => '') : '';
   const motion = base?.initial ? (base.tip === base.initial ? 'unchanged' : 'moved') : 'initial commit unavailable';
   const review = previousReview(earlier);
-  const evidence = await collectGateEvidence({ runDir, approvalId, events, ci: readCi ? await branchCi(runDir, readCi, earlier) : ci,
-    sinceSha: review?.sha || wt?.commit || null, since: review?.label || 'the run started' });
+  // the branch the CI was read for: the ci item's source (a ci_runs read of another ref never settles it)
+  /** @type {string | null} */
+  let ciRef = null;
+  const readBranch = readCi && ((/** @type {string} */ branch) => { ciRef = branch; return readCi(branch); });
+  const evidence = await collectGateEvidence({ runDir, approvalId, events, ci: readBranch ? await branchCi(runDir, readBranch, earlier) : ci, ciRef,
+    sinceSha: review?.sha || wt?.commit || null, since: review?.label || 'the run started', analysisSha: review?.analysis || null });
   // the sections share the 8 KB budget (#714); the full pack travels as `evidence`
   /** @type {[string, number, unknown[]][]} */
   const sections = [

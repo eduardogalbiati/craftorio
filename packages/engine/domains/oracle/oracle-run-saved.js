@@ -27,9 +27,10 @@ function openGateIndex(events, approvalId) {
   return at;
 }
 
+// a suite step's output by its kind, also a round that ran no test (blocked, not_run: log null, #1103), so the
+// newest round is never an earlier one that had a log; an output without a kind is one by its suite log
 /** @param {any} output */
-const isSuite = (output) => output?.log &&
-  (output.kind === 'suite' || /^logs[\\/]suite[-.]/.test(output.log));
+const isSuite = (output) => output?.kind === 'suite' || (typeof output?.log === 'string' && /^logs[\\/]suite[-.]/.test(output.log));
 
 // The newest suite result: its output, the run folder and checkout it ran in, and `at` (when it finished, #1103),
 // also for a result carried from an earlier run of a resume chain (none when that run is gone)

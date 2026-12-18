@@ -413,7 +413,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   }
 
   // ---- the model, real or simulated ----------------------------------------------------------
-  async function realTurn({ prompt, sessionId = undefined, sessionAccount = null, sessionAccountId = null, freshPrompt = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, maxTurns = undefined, turnBridge = bridge }) {
+  async function realTurn({ prompt, sessionId = undefined, sessionAccount = null, sessionAccountId = null, freshPrompt = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, maxTurns = undefined, singleAttempt = false, turnBridge = bridge }) {
     refuseReal('the Oracle\'s CLI (claude)');
     const { runAgentTurn } = require('../accounts/agent-turn');
     const { render } = require('../../engine/workflow');
@@ -435,14 +435,14 @@ function createOracle(/** @type {Record<string, any>} */ {
     const res = await require('./oracle-gate-turn').countedTurn(runAgentTurn, { // #1103: with its model calls, for the gate escalation's audit
       provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, sessionAccount, sessionAccountId, freshPrompt, prompt, cwd: dir(),
       extraArgs: dedupeFlags(flags, provider.args || []), timeoutMs, render,
-      hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal, oracleTurn: true,
+      hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal, oracleTurn: true, singleAttempt, // #1103: the gate escalation's caps hold for one attempt
       onItem: (it) => { if (it?.kind === 'context' && Number(it.tokens)) contextTokens = Number(it.tokens); onItem?.(it); },
     });
     const u = res.usage || {};
     const sid = res.providerSessionId || (res.startedFresh ? null : sessionId);
     const context = contextTokens ?? ((u.input || 0) + (u.cache_read || 0) + (u.cache_write || 0));
     const own = recordUsage({ model, tokens: u, costUsd: res.costUsd, cumulativeUsd: res.cliTotalCostUsd ?? null, sessionId: sid, startReason: res.startedFresh ? 'account-change' : startReason, contextTokens: context, wake });
-    return { text: String(res.text || '').trim(), costUsd: startReason === 'gate' || res.costUsd != null || res.cliTotalCostUsd != null ? own : null, tokens: u, sessionId: sid, contextTokens: context, account: res.account ?? sessionAccount, accountId: res.accountId, startedFresh: !!res.startedFresh, modelCalls: res.modelCalls };
+    return { text: String(res.text || '').trim(), ...require('./oracle-gate-turn').turnCost(res, own, startReason), tokens: u, sessionId: sid, contextTokens: context, account: res.account ?? sessionAccount, accountId: res.accountId, startedFresh: !!res.startedFresh, modelCalls: res.modelCalls };
   }
 
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests

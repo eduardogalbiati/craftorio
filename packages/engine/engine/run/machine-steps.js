@@ -20,6 +20,7 @@
 
 'use strict';
 
+const { suiteDidNotRun } = require('@craftorio/shared/suite-result');
 const fs = require('fs');
 const path = require('path');
 const I18n = require('@craftorio/shared/i18n');
@@ -395,7 +396,7 @@ const methods = {
       if (sync.note) output.message = `${output.message} ${sync.note}`;
     }
     output = routedStatus(output, step);
-    const ran = !['blocked', 'not_run'].includes(output.status);
+    const ran = !suiteDidNotRun(output.status);
     if (ran && output.scope !== 'files' && !output.whole_run) this.suiteRuns.engine++;
     // #697: a whole round that passed is a green for each known flaky test this step recorded (20 in a row: it leaves the list)
     const listed = flakyList(root, this);
@@ -748,7 +749,7 @@ const methods = {
   // affected_tests (+ affected_reasons), status broken | pass (| blocked), and a message for the
   // next prompt that names the already-green files.
   async redCheckOutput(output, files, mockResult) {
-    if (['blocked', 'not_run'].includes(output.status)) return output;
+    if (suiteDidNotRun(output.status)) return output;
     const check = this.machine.redCheck(output, files, { mockResult });
     let related = { files: [], reasons: {}, why: '' };
     if (files.length) {

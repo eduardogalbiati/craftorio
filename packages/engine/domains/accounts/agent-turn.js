@@ -8,7 +8,9 @@
 //   result says `startedFresh`.
 // - A usage limit the provider reports during the call blocks that account (readings.js recordFailure) and the call is
 //   repeated at once, at most once on each other account. With none left it is supportTurn's refusal, with the `partial`
-//   of the last attempt. A cancel, a timeout or any other error ends the call and blocks nothing.
+//   of the last attempt. A cancel, a timeout or any other error ends the call and blocks nothing. `singleAttempt`
+//   (the Oracle's gate escalation, #1103, whose turn and time caps are for the whole call): the limit blocks the
+//   account and the error is thrown, with that attempt's partial, instead of a repeat on another account.
 // The result has `accountId`, the account that answered. With Accounts v2 off, runTurn gets the caller's options as they
 // are and follows Settings' accounts (engine/turn-account.js).
 
@@ -30,7 +32,7 @@ const {
  * @param {any} opts runTurn's, and `sessionAccountId`: the id of the account that opened the session to resume
  * @returns {Promise<any>} runTurn's result
  */
-async function runAgentTurn({ sessionAccountId = null, ...opts }) {
+async function runAgentTurn({ sessionAccountId = null, singleAttempt = false, ...opts }) {
   const { model, oracleTurn, providerSessionId, signal } = opts;
   const { type } = opts.provider;
   /** @type {Set<string>} */
@@ -62,6 +64,7 @@ async function runAgentTurn({ sessionAccountId = null, ...opts }) {
       try { await recordFailure(ws, { accountId: attempt.accountId, type, message: e }); } catch (w) {
         console.error(`accounts: could not save the usage limit of ${attempt.accountId}:`, w.message);
       }
+      if (singleAttempt) throw e;
     }
   }
 }
