@@ -176,9 +176,10 @@ function openOracle(s, dir = path.join(s.ws.root, 'oracle-913')) {
 
 const GATE = { runId: 'run-913', approvalId: 'approval-913', brief: 'The suite failed in test/queue.test.js.' };
 // the analysis of a gate: what it posts in the chat
-const gateAnalysis = (oracle) => async () => {
-  await oracle.wake({ gates: [GATE], mock: false });
-  return posted({ message: oracle.history().findLast((m) => m.approvalId === GATE.approvalId) });
+// #1103: a gate already advised is not advised again, so a second analysis takes another gate
+const gateAnalysis = (oracle) => async (approvalId = GATE.approvalId) => {
+  await oracle.wake({ gates: [{ ...GATE, approvalId }], mock: false });
+  return posted({ message: oracle.history().findLast((m) => m.approvalId === approvalId) });
 };
 const wakeUp = (oracle) => async (line) => posted(await oracle.wake({ lines: [line], mock: false }));
 
@@ -489,7 +490,7 @@ test('#913 an Oracle gate analysis goes to the other account at a usage limit, a
   };
   answered(await analyze());
   s.cli.reply = () => { throw failure(limitMessage(times[1]), {}); };
-  assert.match((await analyze()).refused ?? '', new RegExp(`\\b${localTime(times[1])}\\b`));
+  assert.match((await analyze('approval-913-again')).refused ?? '', new RegExp(`\\b${localTime(times[1])}\\b`));
   assert.deepEqual(accountsOf(s), ['acc-1', 'acc-2', 'acc-2']);
   assert.deepEqual(s.lines().map((l) => l.accountId), ['acc-2']);
 });

@@ -107,6 +107,14 @@ details on demand. Use the checker evidence when present and distinguish a repro
 from an inconclusive check, including a command that ran no tests. Publish the diagnosis for the owner.
 Only the owner answers the gate.
 
+An actionable gate's brief opens with a progress evidence pack (#1103): HEAD, the commits since the
+previous review and the latest test and CI results, each with an id (`E1`, `E2`…) and a state
+(fresh, stale, missing). Cite those ids in your advice's evidence `ref`: a claim without an id is not
+shown. Stale evidence is from an older commit; missing evidence is unknown, never zero progress. A
+retry counter in the gate text is not a commit count. When a fact that decides the gate stays
+unknown, answer `"state": "none"` and name the missing facts in `reason`. `run_commits`, `ci_runs`,
+`issue_view` and `run_file` read more; a read outside the gate's project is refused.
+
 End the analysis with your advice (#729): what you would do in the owner's place, as one ```json fence:
 
 ```json

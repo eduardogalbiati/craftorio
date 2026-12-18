@@ -15,6 +15,9 @@
 // packages/engine/domains/oracle/oracle-run-analysis.js; #321: its focuses time, context, tools, cache and tests in
 // packages/engine/domains/oracle/oracle-run-focus.js; #335: regressions, over the whole run list), issues_search / issue_view / labels / ci_runs (#360) (gh / glab read commands built in
 // packages/engine/domains/oracle/oracle-platform.js, run with ctx.execCli or backlog.execCli) and the checker delegate.
+// #1103: gateTools, the gate turn's read-only subset (GATE_TOOLS, with run_commits: HEAD and the commits since a
+// SHA) scoped to the gate's run and project; a read of another project or its runs is refused and audited unless
+// the owner linked that project.
 // Nothing else here writes: git runs without a pager, external diff or optional locks, every option
 // that writes or starts a program is refused (refusedGitArg), and every path stays in its folder.
 
@@ -301,6 +304,20 @@ function oracleTools(ctx, hooks = {}) {
       },
     },
     {
+      // #1103: the run's progress since a SHA (the previous review's), read-only
+      name: 'run_commits',
+      description: 'The run checkout\'s HEAD and the commits since a SHA (e.g. the previous review\'s): short SHA and subject, newest first, up to 100.',
+      inputSchema: obj({ runId: str('The run id'), since: str('A commit SHA of the run\'s history') }, ['runId', 'since']),
+      run: async ({ runId, since } = {}) => {
+        if (!/^[0-9a-f]{7,64}$/i.test(String(since || ''))) throw new Error('since must be a commit SHA.');
+        const wt = worktree(runId);
+        const head = (await git(wt.dir, 'rev-parse', ['--verify', 'HEAD'])).trim();
+        const log = await git(wt.dir, 'log', ['-100', '--no-show-signature', '--no-notes', '--format=tformat:%h %s', `${since}..HEAD`, '--']);
+        const lines = log.split('\n').filter(Boolean);
+        return clipBytes(`HEAD ${head.slice(0, 7)} (${head})\n${lines.length} commit(s) since ${String(since).slice(0, 7)}${lines.length === 100 ? ' (the newest 100)' : ''}\n${lines.join('\n')}`, MAX_FILE_BYTES);
+      },
+    },
+    {
       name: 'run_test_output',
       description: 'Read the diagnostic for one failing test in the newest suite log.',
       inputSchema: obj({ runId: str('The run id'), file: str('Test file'), test: str('Exact test name') }, ['runId', 'file', 'test']),
@@ -528,10 +545,75 @@ function oracleTools(ctx, hooks = {}) {
   ];
 }
 
+// #1103: the read-only tools of a gate turn (#714's four, plus the run's commits and files, the issue, its roadmap
+// and the CI runs); no tool writes, runs a command, answers a gate or calls a model
+const GATE_TOOLS = [
+  'ci_runs',
+  'issue_view',
+  'roadmap',
+  'run_commits',
+  'run_diff',
+  'run_events',
+  'run_file',
+  'run_test_output',
+  'run_worktree_file',
+];
+
+/**
+ * #1103: the gate turn's tools, scoped to the gate's run and project. A run other than scope.runId must belong to
+ * scope.projectId (its workflow.started project_id), a projectId must be scope.projectId or one the owner linked
+ * (scope.linkedProjects); anything else is refused with its reason before it reads. Every call is audited:
+ * scope.audit({ tool, runId?, projectId?, refused, reason? }).
+ * @param {any} ctx @param {{ runId?: string, projectId?: string | null, linkedProjects?: string[], audit?: (record: any) => void }} scope
+ */
+function gateTools(ctx, scope = {}) {
+  const audit = (record) => { try { scope.audit?.(record); } catch { /* the audit never stops a read */ } };
+  const allowedProject = (id) => !!id && (id === scope.projectId || (scope.linkedProjects || []).includes(id));
+  const projectOfRun = (runId) => {
+    const dir = ctx.runFolder(runId);
+    if (!dir) return null;
+    return readEvents(dir).find((e) => e.type === 'workflow.started')?.project_id || null;
+  };
+  /** why a read is outside the gate's scope ('' = inside) */
+  const outside = (input) => {
+    if (input.projectId != null && !allowedProject(String(input.projectId))) {
+      return `Refused: ${input.projectId} is another project, not linked to the gate's project (${scope.projectId || 'none'}).`;
+    }
+    if (input.runId != null && String(input.runId) !== scope.runId) {
+      let project = null;
+      try { project = projectOfRun(String(input.runId)); } catch { /* an unreadable run is outside */ }
+      if (!project || !allowedProject(project)) return `Refused: run ${input.runId} is outside the gate's project (${scope.projectId || 'none'}) and not linked to it.`;
+    }
+    return '';
+  };
+  return oracleTools(ctx).filter((t) => GATE_TOOLS.includes(t.name)).map((tool) => {
+    const projectScoped = Array.isArray(tool.inputSchema?.required) && tool.inputSchema.required.includes('projectId');
+    // a project read defaults to the gate's own project
+    const inputSchema = projectScoped ? { ...tool.inputSchema, required: tool.inputSchema.required.filter((k) => k !== 'projectId') } : tool.inputSchema;
+    return {
+      ...tool,
+      inputSchema,
+      run: async (raw = {}) => {
+        const input = projectScoped && raw.projectId == null ? { ...raw, projectId: scope.projectId } : raw;
+        const where = { ...(input.runId != null ? { runId: String(input.runId) } : {}), ...(input.projectId != null ? { projectId: String(input.projectId) } : {}) };
+        const reason = projectScoped && input.projectId == null ? 'Refused: the gate\'s run has no project to read.' : outside(input);
+        if (reason) {
+          audit({ tool: tool.name, ...where, refused: true, reason });
+          throw new Error(reason);
+        }
+        audit({ tool: tool.name, ...where, refused: false });
+        return tool.run(input);
+      },
+    };
+  });
+}
+
 module.exports = {
   APP_PACKAGE,
   callTool,
   DELEGATES,
+  GATE_TOOLS,
+  gateTools,
   importRepositoryTools,
   oracleTools,
   READ_GIT_COMMANDS,

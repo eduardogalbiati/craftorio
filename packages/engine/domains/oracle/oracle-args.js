@@ -24,10 +24,12 @@ function bareArgs() {
 
 /** #714: the gate's tool turns are limited by --max-turns. #860: Claude Code applies
  * CLAUDE_CODE_MAX_OUTPUT_TOKENS to EACH response, so it is never a fraction of the budget
- * (1024 / 5 = 204 failed every analysis): at least GATE_MIN_RESPONSE_TOKENS per response. */
+ * (1024 / 5 = 204 failed every analysis): at least GATE_MIN_RESPONSE_TOKENS per response.
+ * #1103: the escalation passes its own turn cap (`maxTurns`). */
 const GATE_MIN_RESPONSE_TOKENS = 1024;
-function gateTokenArgs(args, maxTokens) {
-  const turns = Math.min(maxTokens, 5);
+function gateTokenArgs(args, maxTokens, maxTurns = undefined) {
+  const cap = Number(maxTurns);
+  const turns = Number.isSafeInteger(cap) && cap > 0 ? cap : Math.min(maxTokens, 5);
   const env = { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.max(GATE_MIN_RESPONSE_TOKENS, Math.floor(maxTokens))) };
   const flags = [...args];
   const settingsAt = flags.indexOf('--settings') + 1;
