@@ -10,6 +10,10 @@
 //   scripts and stylesheets that a known page loads, wherever they are. Without `dir`, uiFiles by name;
 // - changedPages(dir, files, folders) → { pages, every }: the pages a change shows: itself, or those that load the
 //   file; `every` true when some file's pages cannot be told, so `pages` is every known one; [] for no UI change;
+// - visualImpact(dir, base, files, folders, { remote }) → [{ file, verdict, reason, ui }] (#1100): what each changed file
+//   does to a screen, read from its diff against the base (resolved as the run's worktree started from it, `remote` its
+//   worktree.remote; base-ref.js knownBaseRef): visual, non-visual or uncertain (counted as visual), with a reason;
+//   only the UI review decision reads it, changedUiFiles keeps meaning "a runtime dependency of the UI";
 // - pageRoute(page, cwd): the address of a page served as a file (`/pages/menu.html`), null when its file does not
 //   say it (a view that a controller renders).
 // What a page loads is every script and stylesheet path written in it, followed through the relative imports of
@@ -21,16 +25,21 @@
 const fs = require('fs');
 const path = require('path');
 const {
+  classifyScript,
   NON_UI_DIRS,
   normFolder,
   outputsMarkup,
   SCRIPT_FILE,
+  scriptOutline,
   SERVER_PAGE,
   STYLE_FILE,
   UI_FILE,
   uiFiles,
   uiFolders,
+  usesReach,
 } = require('@craftorio/shared/ui-files');
+const { knownBaseRef } = require('./base-ref');
+const { gitSync } = require('./engine-git');
 const { listFiles } = require('./test-ids');
 
 // a larger file is not read (a bundle, not hand-written)
@@ -152,19 +161,144 @@ function loadedBy(dir, page, assets) {
 
 const isAsset = (/** @type {string} */ f) => SCRIPT_FILE.test(f) || STYLE_FILE.test(f);
 
+// whether a file of `dir` is a UI file: uiFiles with the markup read there, or a script or stylesheet a known page
+// loads (the pages read once, on the first asset asked about)
+/** @param {string} dir @param {any} folders @returns {(file: string) => boolean} */
+function uiTester(dir, folders) {
+  const markup = markupIn(dir);
+  /** @type {((file: string) => boolean)[] | null} */
+  let loads = null;
+  return (file) => {
+    if (uiFiles([file], folders, markup).length) return true;
+    if (!isAsset(normFolder(file))) return false;
+    if (!loads) {
+      const read = assetReader(dir);
+      loads = knownPages(dir, folders).map((p) => loadedBy(dir, p, read));
+    }
+    return loads.some((has) => has(normFolder(file)));
+  };
+}
+
 /** @param {string | null | undefined} dir @param {any} files @param {any} folders @returns {string[]} */
 function changedUiFiles(dir, files, folders) {
   if (!dir) return uiFiles(files, folders);
+  const ui = uiTester(dir, folders);
+  return [files ?? []].flat().filter((f) => ui(f));
+}
+
+// #1100: a runtime dependency of the UI is not visual impact. Each changed file → { file, verdict, reason, ui } (ui: a
+// UI file for changedUiFiles): `visual` a page, component, template or stylesheet, or a script line that renders;
+// `non-visual` outside the UI, or a script whose changed declarations reach no code that renders, followed through
+// the file and, by `git grep`, through the UI files that use its exports (MAX_HOPS files deep); `uncertain` (counted
+// as visual) what cannot be read: no checkout or base, a diff that fails, a deleted, binary, minified or too large
+// file, a dynamic import, uses too many to follow, an error. No model, no network; never throws.
+const MAX_HOPS = 3;
+const MAX_NAMES = 200;
+// files no screen shows, whatever folder they are in
+const NOT_SHOWN = (/** @type {string} */ f) => /\.(spec|test)\.[cm]?[jt]sx?$/i.test(f) || f.split('/').slice(0, -1).some((d) => NON_UI_DIRS.has(d));
+
+/** @param {string} dir @param {string[]} args */
+const gitText = (dir, args) => gitSync(dir, ['-c', 'core.quotePath=false', ...args], { timeout: 10000 });
+
+// the commit the change is read from: the merge-base of the base's ref (base-ref.js knownBaseRef, the rule of
+// affected-tests.js changedFiles, with the worktree's remote) and HEAD; null when the ref does not resolve or has no
+// merge-base with HEAD (uncertain)
+/** @param {string} dir @param {string} base @param {boolean} remote */
+function changeBase(dir, base, remote) {
+  const known = (/** @type {string} */ ref) => { try { return !!gitText(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).trim(); } catch { return false; } };
+  const ref = knownBaseRef(base, known, { remote });
+  if (!ref) return null;
+  try { return gitText(dir, ['merge-base', ref, 'HEAD']).trim() || null; } catch { return null; }
+}
+
+/**
+ * @param {string | null | undefined} dir @param {string | null | undefined} base @param {any} files @param {any} folders
+ * @param {{ remote?: boolean }} [opts] remote: the run's worktree.remote (false: a local run, its local base first)
+ * @returns {{ file: string, verdict: 'visual' | 'non-visual' | 'uncertain', reason: string, ui: boolean }[]}
+ */
+function visualImpact(dir, base, files, folders, { remote = true } = {}) {
   /** @type {string[]} */
-  const list = [files ?? []].flat();
-  const ui = new Set(uiFiles(list, folders, markupIn(dir)));
-  const assets = list.filter((f) => !ui.has(f) && isAsset(normFolder(f)));
-  if (assets.length) {
-    const read = assetReader(dir);
-    const loads = knownPages(dir, folders).map((p) => loadedBy(dir, p, read));
-    for (const f of assets) if (loads.some((has) => has(normFolder(f)))) ui.add(f);
+  const list = [files ?? []].flat().map(String);
+  const there = !!dir && fs.existsSync(String(dir));
+  const ui = there ? uiTester(String(dir), folders) : (/** @type {string} */ f) => uiFiles([f], folders).length > 0;
+  /** @type {string | null | undefined} */
+  let from;
+  const outlines = new Map();
+  const outline = (/** @type {string} */ f) => {
+    if (!outlines.has(f)) outlines.set(f, scriptOutline(readSmall(path.join(String(dir), f)) || '', f));
+    return outlines.get(f);
+  };
+  return list.map((file) => {
+    const f = normFolder(file);
+    let isUi = false;
+    try {
+      isUi = ui(file);
+      const verdict = (/** @type {'visual' | 'non-visual' | 'uncertain'} */ v, /** @type {string} */ reason) => ({ file, verdict: v, reason, ui: isUi });
+      if (!isUi) return verdict('non-visual', 'not a UI file: outside the UI folders and loaded by no page');
+      if (STYLE_FILE.test(f)) return verdict('visual', 'a stylesheet');
+      if (UI_FILE.test(f)) return verdict('visual', 'a page, a component or a template');
+      if (!SCRIPT_FILE.test(f)) return verdict('uncertain', 'not a script: what it does to a screen cannot be read');
+      if (!there) return verdict('uncertain', 'no checkout to read its change in');
+      const root = String(dir);
+      if (from === undefined) from = base ? changeBase(root, String(base), remote !== false) : null;
+      if (!from) return verdict('uncertain', 'the base of the change cannot be read');
+      const after = readSmall(path.join(root, f));
+      if (after == null) return verdict('uncertain', 'the file is deleted or cannot be read');
+      if (!after && fs.statSync(path.join(root, f)).size) return verdict('uncertain', 'the file is too large to read');
+      const tracked = gitText(root, ['ls-files', '--', f]).trim();
+      const diff = tracked ? gitText(root, ['diff', '--no-color', '--no-ext-diff', '--no-renames', '-U3', from, '--', f])
+        : `@@ -0,0 +1 @@\n${after.split(/\r?\n/).map((l) => `+${l}`).join('\n')}`;
+      if (!diff.trim()) return verdict('non-visual', 'no change against the base');
+      let before = '';
+      try { before = gitText(root, ['show', `${from}:${f}`]); } catch { /* added */ }
+      const own = classifyScript({ file: f, diff, before, after });
+      if (own.verdict) return verdict(own.verdict, own.reason);
+      if (!own.touched.length) return verdict('non-visual', own.reason);
+      const reach = followUses(root, f, own.touched, ui, outline);
+      if (reach.verdict) return verdict(reach.verdict, reach.reason);
+      const names = own.touched.slice(0, 4).map((n) => `\`${n}\``).join(', ') + (own.touched.length > 4 ? ` and ${own.touched.length - 4} more` : '');
+      return verdict('non-visual', `only logic changes (${names}): no code that renders uses it`);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return { file, verdict: 'uncertain', reason: `its change cannot be read (${why.split('\n')[0]})`, ui: isUi };
+    }
+  });
+}
+
+// #1100: the uses of a script's changed declarations, in the file then in the UI files that use its exports
+/**
+ * @param {string} root @param {string} file @param {string[]} touched @param {(f: string) => boolean} ui
+ * @param {(f: string) => ReturnType<typeof scriptOutline>} outline
+ * @returns {{ verdict: 'visual' | 'uncertain' | null, reason: string }}
+ */
+function followUses(root, file, touched, ui, outline) {
+  const done = new Set([file]);
+  const searched = new Set();
+  /** @type {{ file: string, names: string[] }[]} */
+  let wave = [{ file, names: touched }];
+  // the exported names that write an argument in place: a dropped call to one in another file still counts
+  /** @type {Set<string>} */
+  const writers = new Set();
+  for (let hop = 0; wave.length; hop++) {
+    /** @type {Set<string>} */
+    const exported = new Set();
+    for (const at of wave) {
+      const o = outline(at.file);
+      const reach = usesReach(o, at.names, at.file, [...writers]);
+      if (reach.verdict) return reach;
+      reach.names.filter((n) => o.exported.has(n) && !searched.has(n)).forEach((n) => exported.add(n));
+      reach.writers.filter((n) => o.exported.has(n)).forEach((n) => writers.add(n));
+    }
+    if (!exported.size) break;
+    if (hop >= MAX_HOPS || searched.size + exported.size > MAX_NAMES) return { verdict: 'uncertain', reason: `the uses of \`${[...exported][0]}\` go too far to follow` };
+    exported.forEach((n) => searched.add(n));
+    // the files that name any of them, in one search; git grep exits 1 when none does
+    let hits = '';
+    try { hits = gitText(root, ['grep', '-l', '-w', '-F', '--untracked', ...[...exported].flatMap((n) => ['-e', n])]); } catch { /* none */ }
+    wave = hits.split(/\r?\n/).map((l) => normFolder(l.trim())).filter((hit) => hit && !done.has(hit) && !NOT_SHOWN(hit) && (SCRIPT_FILE.test(hit) || UI_FILE.test(hit)) && ui(hit))
+      .map((hit) => { done.add(hit); return { file: hit, names: [...exported] }; });
   }
-  return list.filter((f) => ui.has(f));
+  return { verdict: null, reason: '' };
 }
 
 /** @param {string} dir @param {any} files @param {any} folders @returns {{ pages: string[], every: boolean }} */
@@ -192,4 +326,5 @@ module.exports = {
   findUiFolders,
   pageRoute,
   readSmall,
+  visualImpact,
 };

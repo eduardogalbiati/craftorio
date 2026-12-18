@@ -26,10 +26,10 @@ fields (references between steps, agents, transitions, groups) are the named rul
   feature's `code_review` is a parallel fan-out of the `reviewer` and the `ui_reviewer` (read-only, Sonnet, skills
   `ui-conventions` + `design-system`; the developer loads the same two since #387, to build with the tokens and the design
   section): `min_success: 1`, `required_agents: [reviewer]` (a failed UI Reviewer never blocks the run), the `ui_reviewer`
-  only when a captured UI change waits for its review (#1078): `developer_screenshots` (after `develop` in every mode for a
-  UI change: screenshots listed or files under `ui_folders`) records it, with its captures, in `vars.ui_review_pending`. The
-  checks, corrections and gates keep it (`vars.after_scan` only says where the round goes), a newer UI capture replaces it and
-  every transition of `code_review` empties it, also after a failed `ui_reviewer`: no new capture, no second UI review.
+  only when a UI review is due (#1078, #1100: on visual impact, not on a page-loaded script; see [ui-review.md](ui-review.md)):
+  `developer_screenshots` records it, with its captures, in `vars.ui_review_pending`. The checks, corrections and gates keep
+  it (`vars.after_scan` only says where the round goes), a newer UI capture replaces it and every transition of `code_review`
+  empties it, also after a failed `ui_reviewer`: no new capture, no second UI review.
   Transitions read `output.results.reviewer.verdict`; code findings and blocking `output.results.ui_reviewer.ui_findings` go
   back to `develop` in one turn, the UI once (`vars.ui_review_returned`), reviewed again before test/suite/E2E/build.
   Security (#203): the reviewer's skill `code-review` pulls `security-review` (`uses:`) and the

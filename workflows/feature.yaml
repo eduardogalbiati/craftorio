@@ -1905,6 +1905,9 @@ steps:
   # and the change they show), apart from where the round goes (vars.after_scan): no check, correction or
   # gate after it touches it, and code_review takes it. Only a UI change makes one due (validated mode comes
   # here for any change); a visit that captured nothing never replaces captures still to be reviewed.
+  # #1100: a file a page loads is a runtime dependency, not visual impact: the review is due for screens develop
+  # listed, captures taken, a failed capture of a UI change, or a UI file whose change is visual or uncertain
+  # (visual_impact). A change shown to be non-visual records no review and says why per file (vars.ui_review_skipped).
   - id: developer_screenshots
     display: Screenshots
     type: screenshots
@@ -1919,25 +1922,29 @@ steps:
         set:
           mockup_self_check: "yes"
           ui_review_pending: &ui_captured |
-            {% set ui = steps.develop.output %}{% set before = vars.ui_review_pending | from_json %}
-            {% if ((ui.screenshots or []) | length or (ui.files_changed or []) | ui_files(inputs.ui_folders) | length) and ((output.screenshots or []) | length or not (before.captures.screenshots or []) | length) %}
+            {% set ui = steps.develop.output %}{% set before = vars.ui_review_pending | from_json %}{% set impact = (ui.files_changed or []) | visual_impact(inputs.ui_folders, inputs.base_branch, inputs.mode != 'local') %}
+            {% if ((ui.screenshots or []) | length or (output.screenshots or []) | length or ((output.errors or []) | length and impact.files | length) or impact.due) and ((output.screenshots or []) | length or not (before.captures.screenshots or []) | length) %}
             {{ { 'captures': output, 'run_dir': run_dir, 'turn': steps.develop.visits, 'change': { 'summary': ui.summary, 'files_changed': ui.files_changed, 'evidence_plan': ui.evidence_plan, 'screenshots': ui.screenshots, 'no_screens_reason': ui.no_screens_reason } } | to_json }}
             {% else %}{{ vars.ui_review_pending }}{% endif %}
+          ui_review_skipped: &ui_skipped |
+            {% set ui = steps.develop.output %}{% set impact = (ui.files_changed or []) | visual_impact(inputs.ui_folders, inputs.base_branch, inputs.mode != 'local') %}
+            {% if impact.files | length and not impact.due and not (ui.screenshots or []) | length and not (output.screenshots or []) | length and not (output.errors or []) | length %}No UI review: the change shows nothing new on a screen.
+            {{ impact.reasons }}{% endif %}
       # #404: the project's rule checks before the owner's gate or the review
       - when: "worktree_dir | check_command(inputs.check_command)"
         goto: rule_check
-        set: { ui_review_pending: *ui_captured }
+        set: { ui_review_pending: *ui_captured, ui_review_skipped: *ui_skipped }
       # #757: the docs the issues expect
       - when: "inputs.task | expected_docs | length"
         goto: docs_check
-        set: { ui_review_pending: *ui_captured }
+        set: { ui_review_pending: *ui_captured, ui_review_skipped: *ui_skipped }
       # validated mode: the owner's gate first (the same rounds as develop's transitions)
       - when: "inputs.validation == 'validated' and (vars.owner_validated != 'yes' or inputs.validate_every_round)"
         goto: secret_scan
-        set: { ui_review_pending: *ui_captured, after_scan: "gate" }
+        set: { ui_review_pending: *ui_captured, ui_review_skipped: *ui_skipped, after_scan: "gate" }
       - when: "true"
         goto: secret_scan
-        set: { ui_review_pending: *ui_captured, after_scan: "review" }
+        set: { ui_review_pending: *ui_captured, ui_review_skipped: *ui_skipped, after_scan: "review" }
 
   # Validated mode (inputs.mode): the owner tries the developer's work before any review or test
   # token is spent. Ask for changes goes to the test writer's triage (#247), then back to the

@@ -41,5 +41,6 @@ Which field is valid where, its type and the loader's message: [the field refere
 - [The suite step](engine/suite-step.md): The orchestrator runs the project's whole test suite (`type: suite`, #177): command, scopes, waits, failures, test workers shared by the runs active when a suite starts (#272).
 - [Tests on the project's CI (#614)](engine/tests-on-ci.md): Where a run's tests run (`tests_where`, a project choice): on this computer (the default) or on the project's CI, and what the CI choice changes in the suite step, the `ci` wait and the run slots.
 - [Guards around a turn](engine/turn-guards.md): Tool timeouts, test inputs, the environment allowlist, the base worktree, dependencies, the memory guard and self-healing.
+- [When a UI review is due (#1078, #1100)](engine/ui-review.md): A Feature run's UI review is due on visual impact, not on a file a page happens to load: the per-file verdict, what protects a review, and what the run records when it skips one.
 - [A workflow as a step: `type: workflow` (#174)](engine/workflow-step.md): A step that runs another workflow as child runs: inputs, `foreach`, output, limits, stop and resume, parent and child links.
 - [Worktrees and template context](engine/worktrees-and-template-context.md): The run's worktree option, what templates can read, and transition actions.

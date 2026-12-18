@@ -3,7 +3,7 @@
 // (`render`, autoescape off) with the filters the workflows use (`to_yaml`, `to_json`, `from_json`, `shuffle(seed)`,
 // `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // #580 `declared_language`, `project_has`, `project_script`, `screenshot_command`, `doc_translation`,
-// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`,`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `check_before_answer` (#654), `expected_docs`, `issue_numbers`,
+// `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`, `visual_impact` (#1100),`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `check_before_answer` (#654), `expected_docs`, `issue_numbers`,
 // `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
 // unit/E2E test inputs as the templates read them). Pure: no run state. nunjucks has no sandbox: the
@@ -36,7 +36,7 @@ const expectedFiles = require('../expected-files');
 const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
 const { packageScript } = require('../package-script');
-const { changedUiFiles } = require('../project-pages');
+const { changedUiFiles, visualImpact } = require('../project-pages');
 const { projectVersion } = require('../project-version');
 const { repositoryLanguage } = require('../repository-language');
 const scenarios = require('../scenarios');
@@ -333,6 +333,17 @@ tpl.addFilter('missing_test_ids', (dir, steps, renderer) => {
 /** @param {any} context @param {any} files @param {any} folders */
 const uiFilesOf = (context, files, folders) => changedUiFiles(context?.lookup?.('worktree_dir'), files, folders);
 tpl.addFilter('ui_files', /** @this {any} */ function uiFilesFilter(files, folders) { return uiFilesOf(this, files, folders); });
+
+// #1100: what a change does to the screens (project-pages.js visualImpact, read in the worktree against the base):
+// { due, files: [{ file, verdict, reason, ui }], reasons }. due: a UI file whose verdict is visual or uncertain; reasons:
+// one `<file>: <verdict>, <reason>` line per UI file, what the run records when no UI review is due. Only the UI review
+// decision reads it (feature.yaml developer_screenshots); `ui_files` keeps every runtime dependency of the UI. `remote`:
+// the workflow's orchestrator.worktree.remote (false: a local run, its base read from the local branch first).
+//   {% set impact = (steps.develop.output.files_changed or []) | visual_impact(inputs.ui_folders, inputs.base_branch, inputs.mode != 'local') %}
+tpl.addFilter('visual_impact', /** @this {any} */ function visualImpactFilter(files, folders, base, remote = true) {
+  const list = visualImpact(this?.lookup?.('worktree_dir'), base, files, folders, { remote: remote !== false }).filter((v) => v.ui);
+  return { due: list.some((v) => v.verdict !== 'non-visual'), files: list, reasons: list.map((v) => `${v.file}: ${v.verdict}, ${v.reason}`).join('\n') };
+});
 
 // #237: the UI files of a change no screen is derived from (not in a views/<view>/ folder,
 // packages/shared/ui-files.js uiFilesWithoutView): only those make develop list its screens.

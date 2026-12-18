@@ -79,7 +79,7 @@ const {
 } = require('./test-reads');
 const { globListMatcher } = require('@craftorio/shared/globs');
 // #444: the base's refs in the order of worktree.js resolveBaseRef (base-ref.js: no other module, scripts/test.js loads this file)
-const { baseRefCandidates } = require('./base-ref');
+const { baseRefCandidates, knownBaseRef } = require('./base-ref');
 const { cdPrefix } = require('./filtered-command');
 const { testFileOf } = require('./output-lines');
 
@@ -141,11 +141,10 @@ function projectFiles(root) {
 
 // #444: a branch base resolves as the run's worktree started from it (base-ref.js baseRefCandidates, the order of
 // #394/#395's resolveBaseRef; `remote`: the run's worktree.remote): a base that exists only on origin is
-// origin/<base>, not a name git refuses. Any other revision (HEAD, a commit, HEAD^1) as it is.
+// origin/<base>, not a name git refuses. Any other revision (HEAD, a commit, HEAD^1) as it is (base-ref.js knownBaseRef).
 function resolvedBase(root, base, remote) {
-  if (base === 'HEAD') return base;
   const known = (ref) => { try { git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]); return true; } catch { return false; } };
-  return baseRefCandidates(base, { remote }).find(known) || base;
+  return knownBaseRef(base, known, { remote }) || base;
 }
 
 // The commit a change is compared with: the merge-base of the resolved base and HEAD (the base itself

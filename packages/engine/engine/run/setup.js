@@ -19,7 +19,7 @@ const {
 } = require('@craftorio/shared/run-inputs');
 const { evalExpr, inputsRead, render } = require('./templates');
 const { lightPath } = require('../light-path');
-const { changedUiFiles } = require('../project-pages');
+const { changedUiFiles, visualImpact } = require('../project-pages');
 const { MACHINE_STEP_TYPES } = require('./load');
 const {
   applyCodexFallback,
@@ -144,9 +144,14 @@ const methods = {
     this.emitEvent('log', { level: 'info', message: `back to the full path after step ${stepId}: ${after.reason.replace(/^full path: /, '')}`, vars });
   },
 
-  // #576: the UI files of develop's change, read in the worktree, for result.md's "Screen not reviewed"
+  // #576: the UI files of develop's change, read in the worktree, for result.md's "Screen not reviewed". #1100: without
+  // screens listed by develop, only those whose change is visual or uncertain: a non-visual one was never due a review
   developUiFiles() {
-    return changedUiFiles(this.ctx.worktree_dir, this.ctx.steps?.develop?.output?.files_changed, this.inputs?.ui_folders);
+    const develop = this.ctx.steps?.develop?.output;
+    const ui = changedUiFiles(this.ctx.worktree_dir, develop?.files_changed, this.inputs?.ui_folders);
+    if (!ui.length || (Array.isArray(develop?.screenshots) && develop.screenshots.length)) return ui;
+    const impact = visualImpact(this.ctx.worktree_dir, this.inputs?.base_branch, ui, this.inputs?.ui_folders, { remote: this.worktree?.remote !== false });
+    return impact.filter((v) => v.verdict !== 'non-visual').map((v) => v.file);
   },
 
   // The end of the run's folder: the programs left in it stopped, #576 develop's UI files read while its pages

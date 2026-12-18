@@ -3,7 +3,9 @@
 // transitions in order, each rendered `set` carried forward, as the engine does. The state that makes a UI review
 // due is never written here: only the steps' and the owner's answers are. code_review reaches the real
 // WorkflowRun.runFanOut with the agents' turns stubbed, so the test counts the UI reviewer's calls and reads which
-// captures its prompt names. No run, no model.
+// captures its prompt names. No run, no model. #1100: a script pages load whose change is non-visual (read in a git
+// worktree written by `project`) records no UI review and says why; listed screens, captures, a failed capture,
+// an uncertain change and validated mode keep it.
 require('../../domains/run').useRunComposition(); // the template filters of the run's domains
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -71,8 +73,8 @@ function captured({ screenshots }, round) {
  *   `answers`: what each visit of a step answers, in order (a gate: the owner's choice; code_review: the reviewer's;
  *   ui_reviewer: its own); `restart`: the run's vars are read back from its log before every step, as after a crash or
  *   a pause; `project`: writes the run's worktree (its files and git history) before the walk
- * @returns {Promise<{ route: string[], reviews: { agents: string[], skipped: string[] }[], rounds: any[], end: string }>}
- *   rounds: per UI review, the capture rounds its prompt names; end: the step the walk left to
+ * @returns {Promise<{ route: string[], reviews: { agents: string[], skipped: string[] }[], rounds: any[], end: string, vars: any }>}
+ *   rounds: per UI review, the capture rounds its prompt names; end: the step the walk left to; vars: the run's vars
  */
 async function walk(t, { inputs = {}, mockups = [], restart = false, project, answers }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-review-routes-'));
@@ -120,7 +122,7 @@ async function walk(t, { inputs = {}, mockups = [], restart = false, project, an
   }
   const unused = Object.entries(left).filter(([, list]) => list.length).map(([k]) => k);
   assert.deepEqual(unused, [], `answers never asked for: ${route.join(' > ')}`);
-  return { route, reviews, rounds, end: id };
+  return { route, reviews, rounds, end: id, vars: ctx.vars };
 }
 const visits = (route, id) => route.filter((x) => x === id).length;
 const BOTH_REVIEW = { agents: ['reviewer', 'ui_reviewer'], skipped: ['second_reviewer'] };
@@ -297,17 +299,61 @@ function sharedScriptProject(changed) {
   };
 }
 const SHARED = developed({ files_changed: ['shared/event-record.js'], screenshots: [], no_screens_reason: 'Only how errors are recorded changed.' });
+const INTERNAL = RECORD.replace('events.push({ type: "error", message: String(error) });', 'events.push({ type: "error", message: String(error), stack: error && error.stack, at: Date.now() });');
+const SHOWN = RECORD.replace('`${count} errors`', '`${count} errors recorded`');
+const UNREADABLE = RECORD.replace('events.push({ type: "error", message: String(error) });', 'events.push({ type: "error", message: String(error) });\n  import("./more.js").then((m) => m.more(events));');
 
 test('#1100 a page-loaded script whose change is internal logic only (the #1010 case) has no UI review', async (t) => {
-  const internal = RECORD.replace('events.push({ type: "error", message: String(error) });', 'events.push({ type: "error", message: String(error), stack: error && error.stack, at: Date.now() });');
-  const { route, reviews } = await walk(t, { project: sharedScriptProject(internal), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  const { route, reviews, vars } = await walk(t, { project: sharedScriptProject(INTERNAL), answers: { develop: [SHARED], code_review: [APPROVED] } });
   assert.deepEqual(reviews, [CODE_ONLY], `route: ${route.join(' > ')}`);
+  assert.ok(route.includes('developer_screenshots'), 'the capture step is unchanged: the file is still a UI file');
+  assert.match(vars.ui_review_skipped, /^No UI review: the change shows nothing new on a screen\.\nshared\/event-record\.js: non-visual, only logic changes \(`record`\)/);
 });
 
 test('#1100 the same page-loaded script with a change to the text a page shows keeps the UI review', async (t) => {
-  const shown = RECORD.replace('`${count} errors`', '`${count} errors recorded`');
-  const { reviews } = await walk(t, { project: sharedScriptProject(shown), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  const { reviews, vars } = await walk(t, { project: sharedScriptProject(SHOWN), answers: { develop: [SHARED], code_review: [APPROVED] } });
   assert.deepEqual(reviews, [BOTH_REVIEW]);
+  assert.equal(vars.ui_review_skipped, '');
+});
+
+for (const [name, inputs, checks] of [['rule_check', RULES, ['rule_check']], ['docs_check', DOCS, ['docs_check']], ['both checks', BOTH, ['rule_check', 'docs_check']]]) {
+  test(`#1100 checks between the capture and the review (${name}): a non-visual change still has none, a visual one keeps it`, async (t) => {
+    const quiet = await walk(t, { inputs, project: sharedScriptProject(INTERNAL), answers: { develop: [SHARED], code_review: [APPROVED] } });
+    assert.deepEqual(quiet.route.filter((s) => checks.includes(s)), checks);
+    assert.deepEqual(quiet.reviews, [CODE_ONLY]);
+    const shown = await walk(t, { inputs, project: sharedScriptProject(SHOWN), answers: { develop: [SHARED], code_review: [APPROVED] } });
+    assert.deepEqual(shown.reviews, [BOTH_REVIEW]);
+  });
+}
+
+// the protected cases: each keeps the review of a change whose files are non-visual
+for (const [name, run] of [
+  ['develop listed screens', { answers: { develop: [{ ...SHARED, screenshots: [SCREEN] }], code_review: [APPROVED] } }],
+  ['captures were taken (pages derived from the change)', { answers: { develop: [SHARED], developer_screenshots: [{ ...captured({ screenshots: [SCREEN] }, 1) }], code_review: [APPROVED] } }],
+  ['the capture failed', { answers: { develop: [SHARED], developer_screenshots: [{ kind: 'screenshots', round: 1, dir: null, taken: 0, screenshots: [], errors: [{ name: 'index', error: 'timed out' }], message: 'No screenshots: every capture failed' }], code_review: [APPROVED] } }],
+]) {
+  test(`#1100 protected: ${name} keeps the UI review of a non-visual change`, async (t) => {
+    const { reviews, vars } = await walk(t, { project: sharedScriptProject(INTERNAL), ...run });
+    assert.deepEqual(reviews, [BOTH_REVIEW]);
+    assert.equal(vars.ui_review_skipped, '');
+  });
+}
+
+test('#1100 protected: an uncertain change (a dynamic import) keeps the UI review', async (t) => {
+  const { reviews } = await walk(t, { project: sharedScriptProject(UNREADABLE), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  assert.deepEqual(reviews, [BOTH_REVIEW]);
+});
+
+test('#1100 protected: a change whose base cannot be read keeps the UI review', async (t) => {
+  const { reviews } = await walk(t, { inputs: { base_branch: 'no-such-branch' }, project: sharedScriptProject(INTERNAL), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  assert.deepEqual(reviews, [BOTH_REVIEW]);
+});
+
+test('#1100 validated mode: a visual change to a page-loaded script is UI-reviewed, a non-visual one is not', async (t) => {
+  const shown = await walk(t, { inputs: { ...BOTH, ...VALIDATED }, project: sharedScriptProject(SHOWN), answers: { develop: [SHARED], developer_check: ['approve'], code_review: [APPROVED] } });
+  assert.deepEqual(shown.reviews, [BOTH_REVIEW]);
+  const quiet = await walk(t, { inputs: { ...BOTH, ...VALIDATED }, project: sharedScriptProject(INTERNAL), answers: { develop: [SHARED], developer_check: ['approve'], code_review: [APPROVED] } });
+  assert.deepEqual(quiet.reviews, [CODE_ONLY]);
 });
 
 test('#1078 validated mode: a backend-only change visits the capture step and has no UI review', async (t) => {
