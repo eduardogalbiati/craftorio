@@ -208,6 +208,81 @@ test('#999 a full queue stays bounded, drops evidence and keeps the count of eac
   assert.equal(records.some((r) => !r.evidence || r.evidence.truncated === true), true, 'a record says its evidence was dropped');
 });
 
+// #1010: an error recorded once carries a mark the caller cannot see; an outer layer recording it again adds nothing
+const fields = (error) => ({
+  descriptors: JSON.stringify(Object.getOwnPropertyDescriptors(error)),
+  keys: JSON.stringify(Object.keys(error)),
+  json: JSON.stringify(error),
+  message: error.message,
+  status: error.status,
+  code: error.code,
+  stack: error.stack,
+});
+
+test('#1010 the same error recorded twice is one occurrence', async () => {
+  const recorder = freshRecorder();
+  const error = Object.assign(new Error('push refused'), { code: 'E_PUSH', status: 502 });
+  recorder.recordFailure(error, DEPLOY);
+  recorder.recordFailure(error, { name: 'server.request.failed', module: 'transport' });
+  const records = await delivered(recorder);
+  assert.deepEqual(records.map((r) => r.name), ['release.deploy.failed']);
+  assert.equal(total(records, 'release.deploy.failed'), 1);
+});
+
+test('#1010 the mark leaves message, status, code, stack, enumerable keys and JSON byte-identical', async () => {
+  const recorder = freshRecorder();
+  const error = Object.assign(new Error('push refused'), { code: 'E_PUSH', status: 502, detail: { tag: 'v1' } });
+  const before = fields(error);
+  recorder.recordFailure(error, DEPLOY);
+  recorder.recordFailure(error, DEPLOY);
+  assert.deepEqual(fields(error), before);
+  assert.equal(total(await delivered(recorder), 'release.deploy.failed'), 1);
+});
+
+test('#1010 a frozen error is marked too: recorded twice, one occurrence, still frozen', async () => {
+  const recorder = freshRecorder();
+  const error = Object.freeze(Object.assign(new Error('frozen'), { code: 'E_FROZEN' }));
+  assert.equal(recorder.recordFailure(error, DEPLOY) === error, true);
+  assert.equal(recorder.recordFailure(error, DEPLOY) === error, true);
+  assert.equal(Object.isFrozen(error), true);
+  assert.equal(total(await delivered(recorder), 'release.deploy.failed'), 1);
+});
+
+test('#1010 two different errors with the same message are two occurrences', async () => {
+  const recorder = freshRecorder();
+  recorder.recordFailure(new Error('push refused'), DEPLOY);
+  recorder.recordFailure(new Error('push refused'), DEPLOY);
+  assert.equal(total(await delivered(recorder), 'release.deploy.failed'), 2);
+});
+
+test('#1010 an error expectedFailure already recorded as unclassified is not recorded again', async () => {
+  const recorder = freshRecorder();
+  const error = Object.assign(new Error('odd'), { code: 'E_ODD' });
+  recorder.expectedFailure(error, { code: 'E_OTHER', reason: 'only E_OTHER is expected' });
+  recorder.recordFailure(error, DEPLOY);
+  const records = await delivered(recorder);
+  assert.deepEqual(records.map((r) => r.name), ['shared.unclassified.failed']);
+});
+
+test('#1010 an error whose message getter throws is recorded once as unclassified and never reaches the caller', async () => {
+  const recorder = freshRecorder();
+  const odd = new Error('hidden');
+  Object.defineProperty(odd, 'message', { get() { throw new Error('no message here'); } });
+  assert.equal(recorder.expectedFailure(odd, { code: 'E_OTHER', reason: 'only E_OTHER is expected' }) === odd, true);
+  assert.equal(recorder.recordFailure(odd, DEPLOY) === odd, true);
+  const records = await delivered(recorder);
+  assert.deepEqual(records.map((r) => r.name), ['shared.unclassified.failed']);
+  assert.equal(total(records, 'shared.unclassified.failed'), 1);
+});
+
+test('#1010 a thrown primitive can be recorded and is returned as it is', async () => {
+  const recorder = freshRecorder();
+  for (const thrown of ['a string', 42, null, undefined]) {
+    assert.equal(Object.is(recorder.recordFailure(thrown, DEPLOY), thrown), true, `given ${String(thrown)}`);
+  }
+  assert.equal(total(await delivered(recorder), 'release.deploy.failed') >= 1, true);
+});
+
 test('#999 recordEvent takes under 1 ms at p95 of 10,000 calls', () => {
   const recorder = freshRecorder();
   const times = [];
