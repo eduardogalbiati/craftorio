@@ -85,10 +85,18 @@ function probeNewsDetail(result, state, finishKey) {
   return logs ? `${detail}\nthe failed jobs' logs:\n${logs}` : detail;
 }
 
+// #1103: a review step's event records the commit it reviewed (reviewed_sha), the Oracle's "since the previous
+// review" for a gate's evidence pack (a fan-out review's output has no commit of its own)
+/** @param {any} engine @param {{ id: string }} step */
+function reviewedField(engine, step) {
+  const reviewed = /review/i.test(String(step.id)) ? engine.worktreeHead() : null;
+  return reviewed ? { reviewed_sha: reviewed } : {};
+}
+
 const methods = {
   // step.finished, the /goal check and the transitions of a step that has its output.
   async finishStep(step, st, output, scope, t0, extra = {}) {
-    this.emitEvent('step.finished', { step_id: step.id, visit: st.visits, iteration: st.iteration, output, duration_ms: Date.now() - t0, ...extra });
+    this.emitEvent('step.finished', { step_id: step.id, visit: st.visits, iteration: st.iteration, output, duration_ms: Date.now() - t0, ...reviewedField(this, step), ...extra });
     st.outputs?.push(output);
     this.notePreexistingFailures(step.id, output);
     this.recordEvidence(step, st, output);

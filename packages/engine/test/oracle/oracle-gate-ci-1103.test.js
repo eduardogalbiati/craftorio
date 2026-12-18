@@ -23,24 +23,37 @@ test('#1103 the Oracle platform passes the branch filter to the adapter', () => 
   assert.equal(command.args[command.args.indexOf('--branch') + 1], 'feature/x');
 });
 
-test('#1103 branchCi reads the CI of the run checkout\'s branch; a failed read is missing (null)', async (t) => {
+test('#1103 branchCi reads the CI of the run checkout\'s branch; a failed read is missing with its reason', async (t) => {
   const { runDir } = gateRun(t);
   const asked = [];
   const runs = await branchCi(runDir, async (branch) => { asked.push(branch); return [{ sha: 'a'.repeat(40), status: 'success' }]; });
   assert.deepEqual(asked, ['feature/router']);
   assert.equal(runs.length, 1);
-  assert.equal(await branchCi(runDir, async () => { throw new Error('gh failed'); }), null);
+  assert.match((await branchCi(runDir, async () => { throw new Error('gh failed'); })).missing, /gh failed/);
+  assert.match((await branchCi(runDir, async () => null)).missing, /could not be read/);
 });
 
-test('#1103 branchCi reads nothing for a local-mode run or a run without a checkout', async (t) => {
-  const { runDir, events, writeEvents } = gateRun(t);
+test('#1103 branchCi reads nothing for a local-mode run; a run without a checkout or branch has CI missing', async (t) => {
+  const { runDir, events, writeEvents, worktree } = gateRun(t);
   let called = 0;
   const readCi = async () => { called += 1; return []; };
   writeEvents(events.map((e) => (e.type === 'worktree.ready' ? { ...e, remote: false } : e)));
-  assert.equal(await branchCi(runDir, readCi), undefined);
+  assert.equal(await branchCi(runDir, readCi), undefined, 'a local-mode branch never reaches CI');
+  writeEvents(events);
+  git(worktree, 'checkout', '-q', '--detach');
+  assert.match((await branchCi(runDir, readCi)).missing, /detached HEAD/);
   writeEvents(events.filter((e) => e.type !== 'worktree.ready'));
-  assert.equal(await branchCi(runDir, readCi), undefined);
+  assert.match((await branchCi(runDir, readCi)).missing, /no saved run checkout/);
   assert.equal(called, 0);
+});
+
+test('#1103 the pack says CI is missing, with its reason, when branchCi cannot read it', async (t) => {
+  const { runDir, worktree } = gateRun(t);
+  git(worktree, 'checkout', '-q', '--detach');
+  const { evidence } = await gateEvidence({ runDir, approvalId: APPROVAL_ID, readCi: async () => [] });
+  const ci = evidence.items.find((i) => i.kind === 'ci');
+  assert.equal(ci?.state, 'missing');
+  assert.match(ci.text, /detached HEAD/);
 });
 
 test('#1103 the gate brief puts the branch\'s CI at HEAD in the pack as fresh evidence', async (t) => {

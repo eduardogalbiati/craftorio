@@ -150,17 +150,28 @@ module.exports = (ctx) => {
   const gateProject = (runId) => {
     try { return runs.firstEvent(path.join(ctx.runFolder(runId), 'events.jsonl'))?.project_id || null; } catch { return null; }
   };
-  const linkedProjects = (projectId) => {
+  // a list field of the gate's project: related_projects (the owner's links), gate_opinions (the specialist steps
+  // whose opinion a gate turn may read)
+  const projectList = (projectId, field) => {
     try {
-      const related = projectId && projects.readProject(ctx.ws.projects, pid(projectId))?.related_projects;
-      return Array.isArray(related) ? related.map(String) : [];
+      const list = projectId && projects.readProject(ctx.ws.projects, pid(projectId))?.[field];
+      return Array.isArray(list) ? list.map(String) : [];
     } catch { return []; }
+  };
+  // a run's Roadmap item and its stage, as stored: no status derivation and no write (the screen's roadmapView may
+  // persist skipped items)
+  const roadmapItem = (projectId, runId) => {
+    const read = roadmaps.readRoadmap(ctx.ws.backlog, pid(projectId));
+    const item = roadmaps.itemOfRun(read, String(runId || ''));
+    const stage = item && (read.stages || []).find((s) => (s.items || []).includes(item));
+    return item ? { stage: stage ? { id: stage.id, name: stage.name || null } : null, item } : null;
   };
   const gateToolsBridge = createBridge({ tools: () => {
     const { runId, approvalId } = gateScope;
     const projectId = runId ? gateProject(runId) : null;
     const calls = gateScope.tools;
-    return gateTools(ctx, { runId, projectId, linkedProjects: linkedProjects(projectId), audit: (record) => {
+    const scope = { runId, projectId, linkedProjects: projectList(projectId, 'related_projects'), opinions: projectList(projectId, 'gate_opinions'), roadmapItem };
+    return gateTools(ctx, { ...scope, audit: (record) => {
       calls?.push(record);
       if (record.refused && runId) appendRunEvent(runId, { type: 'oracle.gate_tool', approval_id: approvalId, ...record });
     } });

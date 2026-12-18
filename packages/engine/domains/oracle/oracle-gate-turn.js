@@ -9,6 +9,8 @@ const { clipBytes } = require('./oracle-gate-brief');
 const {
   abstainAdvice,
   adviceModel,
+  adviceText,
+  checkedAdvice,
   citedAdvice,
   normalizeAdvice,
   parseAdvice,
@@ -107,54 +109,121 @@ const packPrompt = (pack) => pack && [
   pack.text,
 ].join('\n');
 
+// the kinds of pack item each gate decision rests on (oracle-gate-evidence.js gateDecision); a pack without a
+// decision rests on all of them
+/** @type {Record<string, string[]>} */
+const DECISIVE_KINDS = { progress: ['head', 'commits'], ci: ['head', 'ci'], tests: ['head', 'tests'] };
+
 /**
- * The one escalation session: { result } on an answer, { escalation.error } at a cap (its partial cost kept).
- * turns: the investigator's sessions (one); maxTurns: its cap of tool turns.
- * @param {{ prompt: string, triage: any, pack: any, maxTokens: number, scope: any, model: string }} input @param {Record<string, any>} session
- * @returns {Promise<{ result: any, escalation: Record<string, any> }>}
+ * #1103: the unknowns that decide the gate, each { id, line }: the pack's missing or contradictory items of the
+ * kinds its decision rests on (a contradiction always), an inconclusive base check when an option lands a red
+ * suite, and, when the triage itself is unsure, every unsure item. Empty: the triage's answer stands.
+ * @param {any} pack @param {any} baseProof @param {any[]} options @param {any} triageAdvice the parsed triage advice
+ * @returns {{ id: string, line: string }[]}
  */
-async function escalate({ prompt, triage, pack, maxTokens, scope, model }, session) {
-  const unsure = pack.items.filter((/** @type {any} */ i) => UNSURE.includes(i.state)).map((/** @type {any} */ i) => i.id).join(', ');
-  const escalationPrompt = [
-    prompt,
-    `The evidence pack is ${pack.state} (${unsure}). Investigate with the read-only tools (run_commits, run_events, run_file, ci_runs, issue_view) whether those facts decide the gate. When they stay unknown, answer "none" and name them in "reason".`,
-    `The first triage answered:\n${clipBytes(String(triage.text || ''), 1500)}`,
-  ].join('\n\n');
-  const at = Date.now();
-  const caps = { turns: 1, maxTurns: ESCALATION_MAX_TURNS, timeoutMs: ESCALATION_TIMEOUT_MS };
+function decisiveUnknowns(pack, baseProof, options, triageAdvice) {
+  const kinds = DECISIVE_KINDS[pack.decision] || null;
+  const unsureTriage = !triageAdvice || triageAdvice.state !== 'ready' || triageAdvice.confidence === 'low';
+  const items = pack.items.filter((/** @type {any} */ i) => UNSURE.includes(i.state)
+    && (unsureTriage || i.state === 'contradictory' || !kinds || kinds.includes(i.kind)));
+  const out = items.map((/** @type {any} */ i) => ({ id: String(i.id), line: `[${i.id}] ${String(i.text || i.kind).split('\n')[0]}` }));
+  if (baseProof?.verdict === 'inconclusive on base' && options.some((o) => o.landsRed)) {
+    out.push({ id: 'base', line: '[base] the base check is inconclusive: whether the same tests fail on the base is unknown' });
+  }
+  return out;
+}
+
+/** the session count a provider reports (model_calls), else one session @param {any} source */
+const turnsOf = (source) => (Number.isSafeInteger(source?.modelCalls) && source.modelCalls >= 0 ? source.modelCalls : 1);
+
+/**
+ * #1103: a real Oracle turn with its model calls (the CLI's model_calls, else the usage items its stream gave),
+ * on the result as modelCalls and, when it fails, on the error's partial, for the escalation's audit.
+ * @param {(o: any) => Promise<any>} runTurn the provider's turn (runAgentTurn) @param {any} options its options
+ */
+async function countedTurn(runTurn, options) {
+  let usageItems = 0;
+  const onItem = (/** @type {any} */ it) => { if (it?.kind === 'usage') usageItems++; options.onItem?.(it); };
+  const calls = (/** @type {unknown} */ n) => (Number.isSafeInteger(n) && Number(n) > 0 ? Number(n) : usageItems || undefined);
   try {
-    const result = await gateSession({ prompt: escalationPrompt, model, maxTokens, maxTurns: ESCALATION_MAX_TURNS, timeoutMs: ESCALATION_TIMEOUT_MS, scope }, session);
-    const spent = Number(result.costUsd);
-    return { result, escalation: { model, costUsd: Number.isFinite(spent) ? spent : 0, ...caps, durationMs: Date.now() - at } };
-  } catch (/** @type {any} */ e) {
-    const spent = Number(e?.partial?.costUsd);
-    return { result: null, escalation: { model, costUsd: Number.isFinite(spent) ? spent : 0, ...caps, durationMs: Date.now() - at, error: String(e?.message || e) } };
+    const res = await runTurn({ ...options, onItem });
+    return { ...res, modelCalls: calls(res?.model_calls) };
+  } catch (e) {
+    const err = Object(e);
+    err.partial = { ...(err.partial || {}), modelCalls: calls(err.partial?.modelCalls) };
+    throw e;
   }
 }
 
-// #1103: the advice from the triage or the escalation: cited facts only with a pack, abstention at a cap
-/** @param {{ triage: any, escalated: { result: any, escalation: Record<string, any> } | null, pack: any, model: string, gate: any, options: any[], level: number | null, baseProof: any }} input */
-function settleAdvice({ triage, escalated, pack, model, gate, options, level, baseProof }) {
+/**
+ * The one escalation session: { result } on an answer, { escalation.error } at a cap (its partial cost kept).
+ * turns: the model calls the investigator made (the provider's count, the partial one at a cap); maxTurns: its cap.
+ * @param {{ prompt: string, triage: any, unknowns: { id: string, line: string }[], maxTokens: number, scope: any, model: string }} input @param {Record<string, any>} session
+ * @returns {Promise<{ result: any, escalation: Record<string, any> }>}
+ */
+async function escalate({ prompt, triage, unknowns, maxTokens, scope, model }, session) {
+  const escalationPrompt = [
+    prompt,
+    `These facts decide the gate and are unknown: ${unknowns.map((u) => u.line).join('; ')}. Investigate them with the read-only tools (run_commits, run_events, run_file, ci_runs, issue_view, roadmap_item, specialist_opinion).`,
+    `Add "resolved": [the ids above you settled with what you read] to your advice block. An id you leave out stays unknown, and then there is no recommendation: answer "none" and name it in "reason".`,
+    `The first triage answered:\n${clipBytes(String(triage.text || ''), 1500)}`,
+  ].join('\n\n');
+  const at = Date.now();
+  const caps = { maxTurns: ESCALATION_MAX_TURNS, timeoutMs: ESCALATION_TIMEOUT_MS };
+  try {
+    const result = await gateSession({ prompt: escalationPrompt, model, maxTokens, maxTurns: ESCALATION_MAX_TURNS, timeoutMs: ESCALATION_TIMEOUT_MS, scope }, session);
+    const spent = Number(result.costUsd);
+    return { result, escalation: { model, costUsd: Number.isFinite(spent) ? spent : 0, turns: turnsOf(result), ...caps, durationMs: Date.now() - at } };
+  } catch (/** @type {any} */ e) {
+    const spent = Number(e?.partial?.costUsd);
+    return { result: null, escalation: { model, costUsd: Number.isFinite(spent) ? spent : 0, turns: turnsOf(e?.partial), ...caps, durationMs: Date.now() - at, error: String(e?.message || e) } };
+  }
+}
+
+/** @param {string} model @param {string} why */
+const notEscalated = (model, why) => ({ result: null, escalation: { model, costUsd: 0, turns: 0, maxTurns: ESCALATION_MAX_TURNS, timeoutMs: ESCALATION_TIMEOUT_MS, durationMs: 0, error: why, budget: true } });
+
+/**
+ * #1103: the raw advice of an escalation: abstains at a cap, or when an unknown it was escalated for is not in
+ * its "resolved" ids.
+ * @param {any} parsed @param {Record<string, any> | null} escalation @param {{ id: string, line: string }[]} unknowns @param {any} pack
+ */
+function escalatedAdvice(parsed, escalation, unknowns, pack) {
+  if (!escalation) return null;
+  if (escalation.error) {
+    const why = escalation.budget ? `the advice budget stopped the investigation (${escalation.error})` : `the investigation stopped at its cap (${escalation.error})`;
+    return abstainAdvice(pack, why, unknowns.map((u) => u.line));
+  }
+  const resolved = new Set((Array.isArray(parsed?.resolved) ? parsed.resolved : []).map(String));
+  const open = unknowns.filter((u) => !resolved.has(u.id));
+  return open.length ? abstainAdvice(pack, 'the investigation left facts that decide the gate unresolved', open.map((u) => u.line)) : null;
+}
+
+// #1103: the advice from the triage or the escalation: cited facts only with a pack (checked again once
+// normalized), abstention at a cap or with unresolved unknowns; with a pack the published text comes from the
+// validated advice, never from the model's prose
+/** @param {{ triage: any, escalated: { result: any, escalation: Record<string, any> } | null, unknowns: { id: string, line: string }[], pack: any, model: string, gate: any, options: any[], level: number | null, baseProof: any }} input */
+function settleAdvice({ triage, escalated, unknowns, pack, model, gate, options, level, baseProof }) {
   const result = escalated?.result || triage;
   const escalation = escalated?.escalation || null;
-  const capped = !!escalation?.error;
   const costUsd = (Number(triage.costUsd) || 0) + (escalation?.costUsd || 0);
   const full = String(result.text || '').trim();
-  const parsed = capped ? null : parseAdvice(full);
-  const raw = capped ? abstainAdvice(pack, `the investigation stopped at its cap (${escalation?.error})`)
-    : pack ? citedAdvice(parsed, pack) : parsed;
-  const advice = normalizeAdvice(raw || { state: 'none', confidence: 'low', reason: 'The Oracle\'s analysis has no advice block; read its analysis.' },
-    { options, level, baseProof, log: (message) => console.warn(`[oracle] ${gate.runId} ${gate.approvalId}: ${message}`) });
-  // the feed shows the prose; the advice block travels as its own event
-  const prose = parsed ? full.replace(/```json\s*\n[\s\S]*?```/g, '').trim() : capped ? '' : full;
+  const parsed = escalation?.error ? null : parseAdvice(full);
+  const abstained = escalatedAdvice(parsed, escalation, unknowns, pack);
+  const raw = abstained || (pack ? citedAdvice(parsed, pack) : parsed);
+  const point = { options, level, baseProof, log: (/** @type {string} */ message) => console.warn(`[oracle] ${gate.runId} ${gate.approvalId}: ${message}`) };
+  const normalized = normalizeAdvice(raw || { state: 'none', confidence: 'low', reason: 'The Oracle\'s analysis has no advice block; read its analysis.' }, point);
+  const advice = pack ? checkedAdvice(normalized, pack, point) : normalized;
+  // without a pack (#714) the feed shows the prose; the advice block travels as its own event
+  const prose = pack ? adviceText(advice) : parsed ? full.replace(/```json\s*\n[\s\S]*?```/g, '').trim() : full;
   const text = clipBytes(prose || advice.reason, 2000);
-  const outcome = capped ? 'abstained' : advice.state !== 'ready' ? 'no-recommendation' : escalation ? 'escalated' : 'triage';
-  const usedModel = escalation && !capped ? escalation.model : model;
+  const outcome = escalation?.error ? 'abstained' : abstained ? 'unresolved' : advice.state !== 'ready' ? 'no-recommendation' : escalation ? 'escalated' : 'triage';
+  const usedModel = escalation && !escalation.error ? escalation.model : model;
   return { result, escalation, costUsd, advice, text, outcome, usedModel };
 }
 
 /** @param {any} gate @param {boolean} mock @param {Record<string, any>} hooks */
-async function analyzeGate(gate, mock, { settings, defaults, agent, gateChecker, gateOpen, gateTurn, turn, recordUsage, appendRunEvent, post }) {
+async function analyzeGate(gate, mock, { settings, defaults, agent, gateChecker, gateOpen, gateTurn, turn, recordUsage, appendRunEvent, post, refusal }) {
   const options = Array.isArray(gate.options) ? gate.options.filter((o) => o?.id) : [];
   const level = Number.isInteger(gate.level) ? gate.level : null;
   const { gateModel: model, gateMaxTokens: maxTokens } = gateSettings(settings(), defaults, level, agent?.()?.model);
@@ -183,10 +252,17 @@ async function analyzeGate(gate, mock, { settings, defaults, agent, gateChecker,
   const session = { gate, options, mock, gateTurn, turn, recordUsage };
   const triage = await gateSession({ prompt, model, maxTokens, scope }, session);
   if (closed()) return;
-  const escalated = pack && UNSURE.includes(pack.state)
-    ? await escalate({ prompt, triage, pack, maxTokens, scope, model: escalationModel(settings(), agent, model) }, session) : null;
+  // #1103: escalate only on the unknowns that decide the gate, and only while the advice budget allows a session
+  const unknowns = pack ? decisiveUnknowns(pack, baseProof, options, parseAdvice(String(triage.text || ''))) : [];
+  let escalated = null;
+  if (unknowns.length) {
+    const investigator = escalationModel(settings(), agent, model);
+    const blocked = await refusal?.();
+    escalated = blocked ? notEscalated(investigator, String(blocked.text || 'the advice budget is spent'))
+      : await escalate({ prompt, triage, unknowns, maxTokens, scope, model: investigator }, session);
+  }
   if (closed()) return;
-  const { result, escalation, costUsd, advice, text, outcome, usedModel } = settleAdvice({ triage, escalated, pack, model, gate, options, level, baseProof });
+  const { result, escalation, costUsd, advice, text, outcome, usedModel } = settleAdvice({ triage, escalated, unknowns, pack, model, gate, options, level, baseProof });
   const data = {
     runId, approvalId, text, baseProof, model: usedModel, costUsd, durationMs: Date.now() - started,
     sessionId: result.sessionId, simulated: result.simulated, tokens: result.tokens,
@@ -261,7 +337,8 @@ async function analyzeBanner(banner, mock, { settings, defaults, agent, gateTurn
     banner.suggested && `The resume selector suggests ${banner.suggested}.`,
     adviceRequest(options, level),
   ].filter(Boolean).join('\n\n');
-  const request = { prompt, model, maxTokens };
+  // #1103: the scoped gate tools read the banner's own run (the service's bridge fills `tools` with its audit)
+  const request = { prompt, model, maxTokens, scope: { runId: banner.runId, tools: /** @type {any[]} */ ([]) } };
   let result;
   try {
     result = gateTurn ? await gateTurn(request) : await turn(request);
@@ -332,5 +409,6 @@ module.exports = {
   analyzeBanners,
   analyzeDecisionPoints,
   analyzeGates,
+  countedTurn,
   refuseDecisionPoints,
 };

@@ -4,8 +4,9 @@
 // (normalizeAdvice, waitAdvice) live in packages/shared/oracle-advice-contract.js, so the engine's wait probe uses
 // them without requiring the Oracle; this module adds the Oracle's parts. adviceModel picks the model
 // per level (settings.oracle.adviceModels, else the cheaper gate model for levels 1-2 and the current one
-// for 3-5). #1103: citedAdvice keeps a gate advice to the facts of its evidence pack (ids E1..En), abstainAdvice
-// says no recommendation with the facts that stayed unknown. The advice only recommends: nothing here answers a gate, resumes a run or writes to a repository.
+// for 3-5). #1103: citedAdvice keeps a gate advice to the facts of its evidence pack (ids E1..En, labels from the
+// cited items), checkedAdvice checks it again once normalized, abstainAdvice says no recommendation with the facts
+// that stayed unknown, adviceText writes the published text from the validated advice. The advice only recommends: nothing here answers a gate, resumes a run or writes to a repository.
 'use strict';
 
 const { extractJson } = require('../../engine/run/outputs');
@@ -67,39 +68,69 @@ function parseAdvice(text) {
   return advice.state === 'thinking' || advice.state === 'failed' ? { ...advice, state: 'none' } : advice;
 }
 
+/** @param {any} pack @returns {any[]} */
+const packItems = (pack) => (Array.isArray(pack?.items) ? pack.items.filter((i) => i?.id) : []);
+/** an item's fact as the pack says it: its first line, "[E4] CI: missing (...)" @param {any} item */
+const factLine = (item) => `[${item.id}] ${String(item.text || item.kind || '').split('\n')[0]}`;
+
 // #1103: the pack items an abstention names (missing or contradictory), as "[E4] CI: missing (...)"
 /** @param {any} pack */
-const unsureFacts = (pack) => (Array.isArray(pack?.items) ? pack.items : [])
-  .filter((i) => i?.state === 'missing' || i?.state === 'contradictory').map((i) => `[${i.id}] ${i.text}`.split('\n')[0]);
+const unsureFacts = (pack) => packItems(pack).filter((i) => i.state === 'missing' || i.state === 'contradictory').map(factLine);
 
 /**
- * #1103: an advice against the gate's evidence pack keeps only the evidence that cites one of the pack's ids;
- * a recommendation left with no cited fact is not emitted (none, no option, with what it lacked).
- * @param {any} raw the parsed advice, or null @param {any} pack the evidence pack ({ items: [{ id }] })
+ * #1103: an advice against the gate's evidence pack keeps only the evidence that cites one of the pack's ids, each
+ * shown with the cited item's own fact (never the model's wording of it); a recommendation left with no cited fact
+ * is not emitted (none, no option, and none of its unsourced reason).
+ * @param {any} raw the parsed advice, or null @param {any} pack the evidence pack ({ items: [{ id, kind, text }] })
  */
 function citedAdvice(raw, pack) {
   if (!raw || typeof raw !== 'object') return raw;
-  const ids = new Set((Array.isArray(pack?.items) ? pack.items : []).map((i) => i?.id).filter(Boolean));
-  const evidence = (Array.isArray(raw.evidence) ? raw.evidence : []).filter((e) => ids.has(String(e?.ref || '')));
+  const byId = new Map(packItems(pack).map((i) => [String(i.id), i]));
+  const refs = [...new Set((Array.isArray(raw.evidence) ? raw.evidence : []).map((e) => String(e?.ref || '').trim()).filter((ref) => byId.has(ref)))];
+  const evidence = refs.map((ref) => ({ kind: 'fact', label: factLine(byId.get(ref)), ref }));
   if (evidence.length || raw.state !== 'ready') return { ...raw, evidence };
   const rest = { ...raw };
   delete rest.option;
-  return { ...rest, state: 'none', evidence: [], reason: `No recommendation: the advice cited no fact of the evidence pack.${raw.reason ? ` ${raw.reason}` : ''}` };
+  return { ...rest, state: 'none', confidence: 'low', evidence: [], reason: 'No recommendation: the advice cited no fact of the evidence pack.' };
 }
 
 /**
- * #1103: no recommendation, with the facts that stayed unknown (the pack's missing or contradictory items).
- * @param {any} pack @param {string} why
+ * #1103: a normalized advice checked again against the pack: a ready one whose evidence cites no pack id (dropped
+ * during normalization) becomes the normalized citedAdvice abstention.
+ * @param {any} advice normalized @param {any} pack @param {any} point normalizeAdvice's point
  */
-function abstainAdvice(pack, why) {
-  const unknown = unsureFacts(pack);
+function checkedAdvice(advice, pack, point) {
+  if (advice?.state !== 'ready') return advice;
+  const ids = new Set(packItems(pack).map((i) => String(i.id)));
+  if ((advice.evidence || []).some((/** @type {any} */ e) => ids.has(String(e.ref || '')))) return advice;
+  return normalizeAdvice(citedAdvice({ ...advice, evidence: [] }, pack), point);
+}
+
+/**
+ * #1103: no recommendation, with the facts that stayed unknown (`unknown`: their lines; default the pack's missing
+ * or contradictory items).
+ * @param {any} pack @param {string} why @param {string[]} [unknown]
+ */
+function abstainAdvice(pack, why, unknown = unsureFacts(pack)) {
   return { state: 'none', confidence: 'low', evidence: [],
     reason: `No recommendation: ${why}. Unknown: ${unknown.length ? unknown.join('; ') : 'the facts that decide the gate'}.` };
+}
+
+/**
+ * #1103: the published text of an advice backed by a pack, written from the validated advice only (its reason and
+ * the cited facts), never from the model's prose.
+ * @param {any} advice normalized
+ */
+function adviceText(advice) {
+  const cited = (advice?.evidence || []).map((/** @type {any} */ e) => e.label).filter(Boolean);
+  return [advice?.reason || '', cited.length ? `Evidence: ${cited.join('; ')}` : ''].filter(Boolean).join('\n');
 }
 
 module.exports = {
   abstainAdvice,
   adviceModel,
+  adviceText,
+  checkedAdvice,
   citedAdvice,
   CONFIDENCES,
   normalizeAdvice,

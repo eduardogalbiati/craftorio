@@ -47,6 +47,11 @@ module.exports = {
    */
   get createOwnerContext() { return require('./event-access').createOwnerContext; },
   /**
+   * Whether a record is sealed (#1023): its content never leaves to an advice or another reader (#1103).
+   * @returns {typeof import('./event-access').isSealed}
+   */
+  get isSealed() { return require('./event-access').isSealed; },
+  /**
    * Sends the records from now on to the workspace that opens, when a host started the events (#1006).
    * @returns {typeof import('./engine-events').openWorkspaceEvents}
    */

@@ -31,12 +31,14 @@ function openGateIndex(events, approvalId) {
 const isSuite = (output) => output?.log &&
   (output.kind === 'suite' || /^logs[\\/]suite[-.]/.test(output.log));
 
+// The newest suite result: its output, the run folder and checkout it ran in, and `at` (when it finished, #1103),
+// also for a result carried from an earlier run of a resume chain (none when that run is gone)
 /** @param {string} runDir @param {any[]} events */
 function latestSuite(runDir, events = readEvents(runDir)) {
   const current = events.findLast((e) => e.type === 'step.finished' && isSuite(e.output));
   if (current) {
     const wt = runWorktree(runDir, events);
-    return { output: current.output, dir: runDir, cwd: wt?.work_dir || wt?.dir };
+    return { output: current.output, dir: runDir, cwd: wt?.work_dir || wt?.dir, at: current.ts };
   }
   const started = events.find((e) => e.type === 'workflow.started') || {};
   const inherited = Object.entries(carriedSteps(runDir, started)).filter(([, step]) => isSuite(step.output));
@@ -49,7 +51,7 @@ function latestSuite(runDir, events = readEvents(runDir)) {
       id === e.step_id && isDeepStrictEqual(value.output, e.output)));
     if (found) {
       const checkout = prior.findLast((e) => e.type === 'worktree.ready');
-      return { output: found.output, dir, cwd: checkout?.work_dir || checkout?.dir };
+      return { output: found.output, dir, cwd: checkout?.work_dir || checkout?.dir, at: found.ts };
     }
     source = prior.find((e) => e.type === 'workflow.started')?.resumed_from?.run_id;
   }

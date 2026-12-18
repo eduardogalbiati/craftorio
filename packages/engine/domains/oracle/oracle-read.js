@@ -1,5 +1,6 @@
 // @ts-check
-// Bounded file reads and local, read-only Git for the Oracle's tools and gate brief (#714).
+// Bounded file reads and local, read-only Git for the Oracle's tools and gate brief (#714); #1103: the run
+// checkout's HEAD, branch and commits since a SHA (headSha, headBranch, commitsSince).
 'use strict';
 
 const fs = require('fs');
@@ -48,9 +49,40 @@ function git(folder, command, args, env) {
   });
 }
 
+// #1103: the run checkout's progress, shared by the gate's evidence pack and the run_commits tool. Git never looks
+// above the checkout (a removed .git must not find an enclosing repository); each consumer bounds what it shows.
+const SHA = /^[0-9a-f]{7,64}$/i;
+/** @param {unknown} sha */
+const isSha = (sha) => typeof sha === 'string' && SHA.test(sha);
+/** @param {string} dir @param {string} command @param {string[]} args */
+const checkoutGit = (dir, command, args) => git(dir, command, args, { GIT_CEILING_DIRECTORIES: path.dirname(dir) });
+
+/** The checkout's HEAD SHA, '' when it is not a readable git repository. @param {string} dir */
+const headSha = (dir) => checkoutGit(dir, 'rev-parse', ['--verify', 'HEAD']).then((s) => s.trim()).then((s) => (isSha(s) ? s : '')).catch(() => '');
+
+/** The checkout's branch, '' on a detached HEAD or when git cannot say. @param {string} dir */
+const headBranch = (dir) => checkoutGit(dir, 'rev-parse', ['--abbrev-ref', 'HEAD']).then((s) => s.trim()).then((s) => (s === 'HEAD' ? '' : s)).catch(() => '');
+
+/**
+ * The commits after `since` up to HEAD, newest first ([{ sha: short, subject }]); throws when `since` is not a SHA
+ * or not in the history. @param {string} dir @param {unknown} since @param {number} [limit]
+ */
+async function commitsSince(dir, since, limit) {
+  if (!isSha(since)) throw new Error('since must be a commit SHA.');
+  const out = await checkoutGit(dir, 'log', [...(limit ? [`-${limit}`] : []), '--no-show-signature', '--no-notes', '--format=tformat:%h%x1f%s', `${since}..HEAD`, '--']);
+  return out.split('\n').filter(Boolean).map((line) => {
+    const [sha, subject = ''] = line.split('\x1f');
+    return { sha, subject };
+  });
+}
+
 module.exports = {
+  commitsSince,
   git,
+  headBranch,
+  headSha,
   insidePath,
+  isSha,
   MAX_FILE_BYTES,
   readInside,
 };
