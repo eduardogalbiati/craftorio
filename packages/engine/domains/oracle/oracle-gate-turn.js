@@ -56,9 +56,12 @@ function adviceRequest(options, level, pack) {
 function simulatedAdvice(gate, options) {
   const own = gate.recommend?.option ?? gate.recommend?.id;
   const pick = options.find((o) => o.id === own && !o.landsRed) || options.find((o) => !o.landsRed);
-  // #1103: with an evidence pack the simulated advice cites its commits item (else its first), as a real one must
+  // #1103: with an evidence pack the simulated advice cites a present fact (its commits item first), as a real one
+  // must: a missing or contradictory item grounds no recommendation (citedAdvice)
   const items = Array.isArray(gate.evidence?.items) ? gate.evidence.items : [];
-  const cited = items.find((/** @type {any} */ i) => i.kind === 'commits') || items[0];
+  const present = items.filter((/** @type {any} */ i) => !isUnsure(i));
+  const cited = present.find((/** @type {any} */ i) => i.kind === 'commits') || present[0]
+    || items.find((/** @type {any} */ i) => i.kind === 'commits') || items[0];
   const failures = (gate.failures || []).slice(0, 2).map((f) => ({ kind: 'test', label: `${f.name || f.test || 'a test'} fails in ${f.file || 'the suite'}` }));
   const evidence = cited ? [{ kind: 'fact', label: `Simulated run: ${cited.text || cited.kind}`, ref: cited.id }]
     : failures.length ? failures : [{ kind: 'fact', label: 'Simulated run: the gate\'s saved evidence was read, no model was called' }];
@@ -306,6 +309,9 @@ function escalatedAdvice(parsed, escalated, unknowns, pack) {
     const why = escalation.budget ? `the advice budget stopped the investigation (${escalation.error})` : `the investigation stopped at its cap (${escalation.error})`;
     return { advice: abstainAdvice(pack, why, unknowns.map((u) => u.line)), resolved: [] };
   }
+  // a simulated escalation calls no tool, so it can verify nothing: the simulated triage's advice stands (#714, #729:
+  // a simulated gate still shows a recommendation)
+  if (escalated?.result?.simulated) return { advice: null, resolved: [] };
   const resolved = verifiedResolutions(parsed, unknowns, pack, escalated?.calls || []);
   const open = unknowns.filter((u) => !resolved.some((r) => r.id === u.id));
   return { advice: open.length ? abstainAdvice(pack, 'the investigation left facts that decide the gate unresolved', open.map((u) => u.line)) : null, resolved };
