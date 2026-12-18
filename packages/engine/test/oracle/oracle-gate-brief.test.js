@@ -58,3 +58,78 @@ test('#714 the brief stays under 8 KB with long multibyte step output and an old
   assert.ok(Buffer.byteLength(brief, 'utf8') < 8192, 'the brief must fit the byte budget');
   contains(brief, ['The router suite is still red', 'Keep the original HTTP status', HEADER_FAILURE[0]]);
 });
+
+// #1103: the progress evidence pack (Git HEAD, commits since the previous review, SHA-tied results)
+// enters the gate evidence and the brief, built from the saved run without a model.
+const fs = require('node:fs');
+const path = require('node:path');
+const { git } = require('../fixtures/oracle-gate-714');
+
+function commitIn(worktree, n) {
+  fs.writeFileSync(path.join(worktree, `progress-${n}.txt`), `step ${n}\n`);
+  git(worktree, 'add', `progress-${n}.txt`);
+  git(worktree, 'commit', '-qm', `Progress commit ${n}`);
+  return git(worktree, 'rev-parse', 'HEAD');
+}
+
+// the previous review recorded the branch's commit (its output's commit_sha)
+const reviewAt = (sha) => ({ seq: 5.5, type: 'step.finished', ts: '2026-12-12T10:00:04Z', step_id: 'review', visit: 1, output: { status: 'pass', commit_sha: sha } });
+
+async function evidenceOf(runDir) {
+  const { gateEvidence } = require('../../domains/oracle/oracle-gate-brief');
+  return await gateEvidence({ runDir, approvalId: APPROVAL_ID, issues: ISSUES });
+}
+
+test('#1103 actual progress with commit_returns=0: the brief says three commits since the previous review', async (t) => {
+  const { runDir, worktree, events, writeEvents } = gateRun(t);
+  const reviewed = git(worktree, 'rev-parse', 'HEAD');
+  for (const n of [1, 2, 3]) commitIn(worktree, n);
+  const head = git(worktree, 'rev-parse', 'HEAD');
+  const reset = { seq: 5.7, type: 'step.transition', ts: '2026-12-12T10:00:04Z', step_id: 'commit_check', to: 'suite', set: { commit_returns: '0' } };
+  writeEvents([...events.slice(0, 5), reviewAt(reviewed), reset, events[5], events[6]]);
+
+  const out = await evidenceOf(runDir);
+  const commits = out.evidence?.items?.find((i) => i.kind === 'commits');
+  assert.equal(commits?.count, 3);
+  assert.ok(out.brief.includes(head.slice(0, 7)), 'the brief names the HEAD SHA');
+  assert.match(out.brief, /\b3 (?:new )?commits?\b/i);
+  assert.doesNotMatch(out.brief, /\bno (?:new )?commits\b|\b0 (?:new )?commits\b/i);
+  const brief = await briefOf(runDir);
+  assert.match(brief, /\b3 (?:new )?commits?\b/i, 'buildGateBrief carries the same evidence');
+});
+
+test('#1103 a real loop with no new commits since the previous review says zero commits', async (t) => {
+  const { runDir, worktree, events, writeEvents } = gateRun(t);
+  const head = git(worktree, 'rev-parse', 'HEAD');
+  writeEvents([...events.slice(0, 5), reviewAt(head), events[5], events[6]]);
+
+  const out = await evidenceOf(runDir);
+  const commits = out.evidence?.items?.find((i) => i.kind === 'commits');
+  assert.equal(commits?.count, 0);
+  assert.notEqual(commits?.state, 'missing');
+});
+
+test('#1103 missing git is shown as missing evidence, never as zero progress', async (t) => {
+  const { runDir, worktree, events, writeEvents } = gateRun(t);
+  const reviewed = git(worktree, 'rev-parse', 'HEAD');
+  writeEvents([...events.slice(0, 5), reviewAt(reviewed), events[5], events[6]]);
+  fs.rmSync(path.join(worktree, '.git'), { force: true, recursive: true });
+
+  const out = await evidenceOf(runDir);
+  assert.equal(out.evidence?.items?.find((i) => i.kind === 'commits')?.state, 'missing');
+  assert.equal(out.evidence?.state, 'missing');
+  assert.doesNotMatch(out.brief, /\bno (?:new )?commits\b|\b0 (?:new )?commits\b/i);
+  assert.match(out.brief, /missing|unavailable|could not be read|not readable/i);
+});
+
+test('#1103 test results that predate the latest commit are shown as stale', async (t) => {
+  const { runDir, worktree, events, writeEvents } = gateRun(t);
+  const older = git(worktree, 'rev-parse', 'HEAD');
+  commitIn(worktree, 1);
+  const suite = { ...events[5], output: { ...events[5].output, commit_sha: older } };
+  writeEvents([...events.slice(0, 5), reviewAt(older), suite, events[6]]);
+
+  const out = await evidenceOf(runDir);
+  assert.equal(out.evidence?.items?.find((i) => i.kind === 'tests')?.state, 'stale');
+  assert.match(out.brief, /stale|older|outdated|before the latest commit/i);
+});
