@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { WorkflowRun, loadWorkflow, evalExpr, render } = require('../../engine/workflow');
 const { runStateFromEvents } = require('../../engine/run/resume');
 
@@ -66,15 +67,17 @@ function captured({ screenshots }, round) {
 /**
  * Walks the workflow from develop until it leaves the steps up to the review.
  * @param {any} t
- * @param {{ inputs?: any, mockups?: any[], restart?: boolean, answers: Record<string, any[]> }} run `answers`: what each
- *   visit of a step answers, in order (a gate: the owner's choice; code_review: the reviewer's; ui_reviewer: its own);
- *   `restart`: the run's vars are read back from its log before every step, as after a crash or a pause
+ * @param {{ inputs?: any, mockups?: any[], restart?: boolean, project?: (dir: string) => void, answers: Record<string, any[]> }} run
+ *   `answers`: what each visit of a step answers, in order (a gate: the owner's choice; code_review: the reviewer's;
+ *   ui_reviewer: its own); `restart`: the run's vars are read back from its log before every step, as after a crash or
+ *   a pause; `project`: writes the run's worktree (its files and git history) before the walk
  * @returns {Promise<{ route: string[], reviews: { agents: string[], skipped: string[] }[], rounds: any[], end: string }>}
  *   rounds: per UI review, the capture rounds its prompt names; end: the step the walk left to
  */
-async function walk(t, { inputs = {}, mockups = [], restart = false, answers }) {
+async function walk(t, { inputs = {}, mockups = [], restart = false, project, answers }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ui-review-routes-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (project) project(dir);
   const left = Object.fromEntries(Object.entries(answers).map(([id, list]) => [id, [...list]]));
   const route = [];
   const reviews = [];
@@ -263,6 +266,48 @@ test('#1078 a backend-only change has no UI review', async (t) => {
   const { route, reviews } = await walk(t, { inputs: BOTH, answers: { develop: [BACKEND], code_review: [APPROVED] } });
   assert.equal(route.includes('developer_screenshots'), false);
   assert.deepEqual(reviews, [CODE_ONLY]);
+});
+
+// #1100: a script both pages load is a runtime dependency of the UI, not a visual change. The worktree is a git
+// repository on `feat` over `main`: two pages load shared/event-record.js, and the branch changes it.
+const RECORD = [
+  'export function record(events, error) {',
+  '  events.push({ type: "error", message: String(error) });',
+  '}',
+  'export function show(el, count) {',
+  '  el.textContent = `${count} errors`;',
+  '}',
+  '',
+].join('\n');
+function sharedScriptProject(changed) {
+  return (dir) => {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com', '-c', 'core.autocrlf=false', ...args], { cwd: dir, windowsHide: true, stdio: 'pipe' });
+    const page = (title) => `<!doctype html>\n<html><body><h1>${title}</h1><p id="errors"></p>\n<script type="module" src="../shared/event-record.js"></script>\n</body></html>\n`;
+    fs.mkdirSync(path.join(dir, 'web'));
+    fs.mkdirSync(path.join(dir, 'shared'));
+    fs.writeFileSync(path.join(dir, 'web', 'index.html'), page('Home'));
+    fs.writeFileSync(path.join(dir, 'web', 'admin.html'), page('Admin'));
+    fs.writeFileSync(path.join(dir, 'shared', 'event-record.js'), RECORD);
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'feat');
+    fs.writeFileSync(path.join(dir, 'shared', 'event-record.js'), changed);
+    git('commit', '-q', '-am', 'change');
+  };
+}
+const SHARED = developed({ files_changed: ['shared/event-record.js'], screenshots: [], no_screens_reason: 'Only how errors are recorded changed.' });
+
+test('#1100 a page-loaded script whose change is internal logic only (the #1010 case) has no UI review', async (t) => {
+  const internal = RECORD.replace('events.push({ type: "error", message: String(error) });', 'events.push({ type: "error", message: String(error), stack: error && error.stack, at: Date.now() });');
+  const { route, reviews } = await walk(t, { project: sharedScriptProject(internal), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  assert.deepEqual(reviews, [CODE_ONLY], `route: ${route.join(' > ')}`);
+});
+
+test('#1100 the same page-loaded script with a change to the text a page shows keeps the UI review', async (t) => {
+  const shown = RECORD.replace('`${count} errors`', '`${count} errors recorded`');
+  const { reviews } = await walk(t, { project: sharedScriptProject(shown), answers: { develop: [SHARED], code_review: [APPROVED] } });
+  assert.deepEqual(reviews, [BOTH_REVIEW]);
 });
 
 test('#1078 validated mode: a backend-only change visits the capture step and has no UI review', async (t) => {
