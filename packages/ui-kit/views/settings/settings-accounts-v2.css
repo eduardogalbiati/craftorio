@@ -288,6 +288,7 @@
 /* a phone's width: the use and the limit take the card's whole width, under the arrows and the name */
 @container acv2-list (max-width: 520px) {
   .acv2-row, .acv2-dist-row { padding-inline: 12px; column-gap: 10px; }
+  .acv2-row > .acv2-usage { margin-inline: -12px; padding-inline: 12px; }
   .acv2-dist-row .acv2-use, .acv2-dist-row .acv2-dist-limit { grid-column: 1 / -1; }
   .acv2-row .acv2-actions .btn { min-width: 0; }
 }

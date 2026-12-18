@@ -218,11 +218,14 @@ function demoRoadmapRuns(ws, projectId, { fixRound = false, prOpen = false } = {
       const [agent, model] = AGENT[step] || [];
       const sid = `s-${step}`;
       out.push(ev(t, 'step.started', { step_id: step, step_type: TYPE[step] || 'agent', ...(agent ? { agent } : {}) }));
-      if (agent) out.push(ev(t + 500, 'session.opened', { session_id: sid, session: { agent, provider: 'claude', model } }));
+      // on studio-pc's own account (by name, as a run records it): no account of this workspace is in use by
+      // these runs, so Settings › Agents and accounts can remove one (#927)
+      const session = { agent, provider: 'claude', model, account: 'Studio' };
+      if (agent) out.push(ev(t + 500, 'session.opened', { session_id: sid, session }));
       const end = n === steps.length - 1 && last;
       if (end === 'waiting') { out.push(ev(t + 1e3, 'approval.requested', { step_id: step, approval_id: 'gate-1' })); return; }
       if (end === 'running') return;
-      if (agent) out.push(ev(t + m * min - 1e3, 'session.message_received', { session_id: sid, step_id: step, cost_usd: 0.4, duration_ms: m * min - 2e3, session: { agent, provider: 'claude', model } }));
+      if (agent) out.push(ev(t + m * min - 1e3, 'session.message_received', { session_id: sid, step_id: step, cost_usd: 0.4, duration_ms: m * min - 2e3, session }));
       out.push(ev(t + m * min, 'step.finished', { step_id: step, duration_ms: m * min, ...(end === 'failed' ? { error: 'The suite failed: 3 tests in test/report.test.js' } : {}) }));
       t += m * min;
     });
