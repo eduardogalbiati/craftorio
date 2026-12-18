@@ -35,6 +35,7 @@ const { prFixMethods } = require('./pr-fix');
 const { prAutoMergeMethods } = require('./pr-auto-merge');
 const { prConflictMethods } = require('./pr-conflict'); // #667
 const { prDraftMethods } = require('./pr-draft'); // #621
+const { isReviewStep } = require('@craftorio/shared/review-step'); // #1103
 const { monitorSeen, prMonitorSeed, prMonitorSeedMethods } = require('./pr-monitor-seed'); // #809, #611
 const { shipMethods } = require('./ship-transition'); // #260 `ship:` (shipGuard, shipRelease)
 const { waitProbeMethods } = require('./wait-probe');
@@ -89,7 +90,7 @@ function probeNewsDetail(result, state, finishKey) {
 // review" for a gate's evidence pack (a fan-out review's output has no commit of its own)
 /** @param {any} engine @param {{ id: string }} step */
 function reviewedField(engine, step) {
-  const reviewed = /review/i.test(String(step.id)) ? engine.worktreeHead() : null;
+  const reviewed = isReviewStep(step.id) ? engine.worktreeHead() : null;
   return reviewed ? { reviewed_sha: reviewed } : {};
 }
 

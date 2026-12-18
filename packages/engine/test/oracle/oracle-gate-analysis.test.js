@@ -259,6 +259,54 @@ test('#1103 a gate already advised is not advised again', async (t) => {
   assert.equal(runEvents.filter((event) => event.type === 'oracle.gate_analysis').length, 1);
 });
 
+// the gate's CI was read on project 'proj', branch 'feature-1103' (the pack item's source); the investigator
+// calls ci_runs (audited with the project and ref it read) and declares the CI resolved at HEAD
+const GATE_CI = { projectId: 'proj', ref: 'feature-1103' };
+const ciRead = (where) => ({ tool: 'ci_runs', ...GATE_CI, ...where, refused: false, facts: [{ kind: 'ci', sha: 'c'.repeat(40), status: 'success' }] });
+function ciGate() {
+  const evidence = pack('missing');
+  evidence.items[3] = { ...evidence.items[3], source: GATE_CI };
+  return { ...actionable('approval-ci', 'missing'), evidence: { ...evidence, decision: 'ci' } };
+}
+function ciInvestigator(where, cited) {
+  return recorder((request) => {
+    if (request.model !== ESCALATION_MODEL) return adviceBlock({ ...READY, confidence: 'low', option: undefined });
+    request.scope.tools.push(ciRead(where));
+    return adviceBlock({ ...READY, reason: 'CI passed at ccccccc.', resolved: [{ id: 'E4', tool: 'ci_runs', sha: 'c'.repeat(40) }],
+      evidence: [{ kind: 'fact', label: '3 new commits', ref: 'E2' }, ...cited] });
+  });
+}
+
+for (const [where, read, ref] of [
+  ['a linked project', { projectId: 'sister-project' }, 'ci_runs:sister-project'],
+  ['another branch', { ref: 'feature/other' }, 'ci_runs:feature/other'],
+]) {
+  test(`#1103 CI passing on ${where} at the same SHA does not replace the gate's missing CI: the advice abstains`, async (t) => {
+    const { requests, gateTurn } = ciInvestigator(read, [{ kind: 'fact', label: `CI passed at ccccccc on ${where}`, ref }]);
+    const { oracle, runEvents } = setup(t, { settings: escalationSettings, gateTurn });
+    await oracle.wake({ gates: [ciGate()], mock: true });
+
+    assert.equal(requests.filter((r) => r.model === ESCALATION_MODEL).length, 1, 'the investigator ran and read CI');
+    const advice = finalAdvice(runEvents);
+    assert.notEqual(advice?.state, 'ready', 'the gate\'s own CI is still unknown');
+    assert.equal(advice?.option, undefined);
+    assert.match(advice?.reason || '', /CI/, 'the abstention names the missing CI');
+    assert.equal((advice?.evidence || []).some((e) => e.ref === ref), false, 'a fact outside the pack is not cited');
+    const audit = runEvents.find((e) => e.type === 'oracle.gate_analysis');
+    assert.deepEqual((audit?.escalation?.resolved || []).map((r) => r.id), [], 'the declared CI resolution is not accepted');
+  });
+}
+
+test('#1103 CI passing on the gate\'s own project and branch at HEAD settles the missing CI', async (t) => {
+  const { gateTurn } = ciInvestigator({}, []);
+  const { oracle, runEvents } = setup(t, { settings: escalationSettings, gateTurn });
+  await oracle.wake({ gates: [ciGate()], mock: true });
+
+  assert.equal(finalAdvice(runEvents)?.state, 'ready');
+  const audit = runEvents.find((e) => e.type === 'oracle.gate_analysis');
+  assert.deepEqual(audit?.escalation?.resolved?.map((r) => r.id), ['E4']);
+});
+
 test('#1103 a gate without an evidence pack keeps the #714 single cheap turn', async (t) => {
   const { requests, gateTurn } = recorder(() => 'The queue failure needs a base comparison.');
   const { oracle } = setup(t, { settings: escalationSettings, gateTurn });

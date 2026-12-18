@@ -8,6 +8,7 @@
 
 'use strict';
 
+const { suiteDidNotRun } = require('@craftorio/shared/suite-result');
 const { git } = require('../git-exec');
 
 // The name of a suite step's round log (logs/<name>.log): suite-<visit> for the `suite` step, else
@@ -77,7 +78,7 @@ async function stabilityRuns(once, { files, selection, logName, runs, seq, execu
 // The last failed run's output carries the failures (else the last run's).
 /** @param {any[]} results @param {string[]} files @param {number} runs */
 function stabilityOutput(results, files, runs) {
-  const stopped = (r) => ['blocked', 'not_run'].includes(r.status);
+  const stopped = (r) => suiteDidNotRun(r.status);
   const failedIn = results.map((r) => {
     if (stopped(r)) return new Set();
     const alone = (r.flaky || []).map((f) => f.file).filter((f) => files.includes(f));

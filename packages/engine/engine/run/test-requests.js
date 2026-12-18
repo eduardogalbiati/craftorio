@@ -9,6 +9,7 @@
 
 'use strict';
 
+const { suiteDidNotRun } = require('@craftorio/shared/suite-result');
 const fs = require('fs');
 const path = require('path');
 const { git } = require('../worktree');
@@ -186,7 +187,7 @@ const methods = {
     }).catch((e) => ({ status: 'blocked', reason: e.message, failures: [], preexisting: [] }));
     if (output.log) this.emitEvent('file.saved', { step_id: stepId || null, path: path.join(this.runDir, output.log) });
     this.suiteRuns.requests = (this.suiteRuns.requests || 0) + 1;
-    if (['blocked', 'not_run'].includes(output.status)) return `The orchestrator could not run the tests: ${output.reason}`;
+    if (suiteDidNotRun(output.status)) return `The orchestrator could not run the tests: ${output.reason}`;
     const lines = [
       `The orchestrator ran ${files.length} test file(s) for you (\`${output.command}\`): ${output.status === 'pass' ? 'they passed' : 'they failed'}.`,
       `Passed: ${output.passed ?? '?'}, failed: ${output.failed ?? '?'}${output.timed_out ? ' (timed out)' : ''}. Log: ${path.join(this.runDir, output.log)} (read only the lines you need).`,

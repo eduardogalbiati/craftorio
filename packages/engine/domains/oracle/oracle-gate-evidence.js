@@ -1,16 +1,17 @@
 // @ts-check
 // The gate's progress evidence pack (#1103): built from the saved run and the run's checkout, without a model,
 // before any advice turn. Items (ids E1..En, in this order): head (git HEAD of the run checkout), commits (since the
-// previous review's SHA: the last review step's reviewed_sha / commit_sha or the last gate analysis's HEAD, else the
-// run's start), tests (the latest suite result, the commit it tested and whether that tree was clean), ci (the
+// previous review's SHA: the last review step's reviewed_sha / commit_sha, else the last gate analysis's HEAD, else
+// the run's start; a gate analysis after the review adds its own count as a separate line), tests (the latest suite result, the commit it tested and whether that tree was clean), ci (the
 // newest CI run of the branch, or why CI could not be read). Each item is fresh / stale / missing
 // (classifyEvidence against HEAD); the pack is contradictory when fresh tests and fresh CI disagree, else missing
-// when an item could not be read, else agrees. `decision` names what the gate decides (progress for a context
-// limit, ci for a PR fix limit, tests otherwise), so the turn escalates only on the unknowns that decide it.
+// when an item could not be read, else agrees. `decision` names what the gate decides from its step id (progress
+// for a context limit, ci for a PR fix limit or ci_failed, tests otherwise), so the turn escalates only on the unknowns that decide it.
 // Unreadable evidence is said to be missing, never counted as zero progress; retry counters (commit_returns...)
 // are left out because they reset after a success. The text is capped at PACK_MAX_BYTES.
 'use strict';
 
+const { isReviewStep } = require('@craftorio/shared/review-step');
 const { readEvents } = require('../supervisor/supervisor');
 const {
   commitsSince,
@@ -41,36 +42,72 @@ function classifyEvidence({ sha, headSha, readable }) {
   return sameSha(String(sha), String(headSha)) ? 'fresh' : 'stale';
 }
 
-// the SHA a review step saw: the engine's record when it finished (reviewed_sha), else its output's commit_sha
+// the SHA a review step saw: the engine's record when it finished (reviewed_sha, only on a review step's event),
+// else, on an older event of a review step (isReviewStep), its output's commit_sha
 /** @param {any} e */
-const reviewedSha = (e) => [e.reviewed_sha, e.output?.commit_sha].find(isSha);
+const reviewedSha = (e) => e.type === 'step.finished'
+  ? (isSha(e.reviewed_sha) ? e.reviewed_sha : isReviewStep(e.step_id) && isSha(e.output?.commit_sha) ? e.output.commit_sha : undefined)
+  : undefined;
+/** the HEAD a gate analysis recorded in its pack @param {any} e */
+const analysedHead = (e) => (e.type === 'oracle.gate_analysis' ? e.evidence?.items?.find((/** @type {any} */ i) => i?.kind === 'head' && isSha(i.sha))?.sha : undefined);
 
 /**
- * The SHA the previous review saw, from the events before the gate: the later of the last review step's
- * reviewed SHA and the last gate analysis's HEAD; null when neither was recorded.
+ * The SHA the previous review saw, from the events before the gate: the last review step's reviewed SHA, else
+ * (no review recorded) the last gate analysis's HEAD; null when neither was recorded. `analysis`: the HEAD of a
+ * gate analysis after that review, for the pack's separate "since the previous gate analysis" line.
  * @param {any[]} events
+ * @returns {{ sha: string, label: string, analysis?: string } | null}
  */
 function previousReview(events) {
-  const at = events.findLast((e) => (e.type === 'step.finished' && /review/i.test(String(e.step_id || '')) && reviewedSha(e)) ||
-    (e.type === 'oracle.gate_analysis' && isSha(e.evidence?.items?.find((i) => i?.kind === 'head')?.sha)));
-  if (!at) return null;
-  return at.type === 'step.finished'
-    ? { sha: reviewedSha(at), label: 'the previous review' }
-    : { sha: at.evidence.items.find((i) => i.kind === 'head').sha, label: 'the previous gate analysis' };
+  const review = events.findLastIndex((e) => reviewedSha(e));
+  const analysis = events.findLastIndex((e) => analysedHead(e));
+  if (review >= 0) {
+    return { sha: reviewedSha(events[review]), label: 'the previous review', ...(analysis > review ? { analysis: analysedHead(events[analysis]) } : {}) };
+  }
+  return analysis >= 0 ? { sha: analysedHead(events[analysis]), label: 'the previous gate analysis' } : null;
 }
 
-/** @param {unknown} from @param {unknown} to */
+/** How long before the gate opened a result is, or how long after (a CI run that finished once the gate was open). @param {unknown} from @param {unknown} to */
 function age(from, to) {
   const ms = Date.parse(String(to)) - Date.parse(String(from));
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const minutes = Math.round(ms / 60000);
-  return minutes < 1 ? 'less than a minute before the gate' : minutes < 120 ? `${minutes} min before the gate` : `${Math.round(minutes / 60)} h before the gate`;
+  if (!Number.isFinite(ms)) return '';
+  const minutes = Math.round(Math.abs(ms) / 60000);
+  const span = minutes < 1 ? 'less than a minute' : minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+  return ms < 0 ? `${span} after the gate opened` : `${span} before the gate`;
 }
 
 /** @param {unknown} status */
 const passed = (status) => /^(?:pass|passed|success|succeeded|green)$/i.test(String(status || ''));
 /** @param {unknown} status */
 const failed = (status) => /^(?:fail|failed|failure|red|timed_out|cancelled|canceled)$/i.test(String(status || ''));
+/** a result's verdict: pass, fail, or null (a run in progress, blocked or not run) @param {unknown} status */
+const verdict = (status) => (passed(status) ? 'pass' : failed(status) ? 'fail' : null);
+// the suite rounds that ran no test (machine-steps.js blocked, affected-round.js not_run): their result is unknown
+const { suiteDidNotRun } = require('@craftorio/shared/suite-result');
+
+/** @param {any} output */
+function suiteResult(output) {
+  const status = String(output?.status || 'unknown');
+  return { status, sha: output?.commit_sha || output?.commit, dirty: output?.clean === false, skipped: suiteDidNotRun(status) };
+}
+
+/** @param {any} run */
+function ciResult(run) {
+  return { kind: 'ci', sha: run.sha, status: String(run.conclusion || run.status || 'unknown'), at: ciTime(run) };
+}
+
+/** @param {any} r */
+const timestamp = (r) => typeof r.at === 'number' ? r.at : Date.parse(r.at || '') || 0;
+
+/** @param {any[]} results */
+function newestResult(results) {
+  const sorted = results.slice().sort((a, b) => timestamp(b) - timestamp(a));
+  const first = sorted[0];
+  if (first && sorted.some((r) => timestamp(r) === timestamp(first) && verdict(r.status) !== verdict(first.status))) {
+    return { ...first, status: 'ambiguous' };
+  }
+  return first;
+}
 
 /** @param {string} label @param {string} state @param {string | null} sha @param {string | null} headSha */
 function freshness(label, state, sha, headSha) {
@@ -86,17 +123,28 @@ async function headItem(wt) {
   return { kind: 'head', state: 'missing', text: `HEAD: missing (${wt?.dir ? 'the run checkout is not a readable git repository' : 'no saved run checkout'})` };
 }
 
-/** The commits item: count and short subjects since `sinceSha`; missing (never zero) when git cannot say. @param {any} wt @param {string | null} head @param {unknown} sinceSha @param {string} since */
-async function commitsItem(wt, head, sinceSha, since) {
+/** @param {number} n */
+const commitWord = (n) => `${n} new commit${n === 1 ? '' : 's'}`;
+
+/**
+ * The commits item: count and short subjects since `sinceSha`; missing (never zero) when git cannot say.
+ * `analysisSha`: a gate analysis after the review, whose progress is a separate line (the count stays the review's).
+ * @param {any} wt @param {string | null} head @param {unknown} sinceSha @param {string} since @param {unknown} [analysisSha]
+ */
+async function commitsItem(wt, head, sinceSha, since, analysisSha) {
   const commits = head && isSha(sinceSha) ? await commitsSince(String(wt?.dir), sinceSha).catch(() => null) : null;
   if (!commits) {
     const why = !head ? 'git could not be read' : !isSha(sinceSha) ? `no SHA recorded for ${since}` : `${short(String(sinceSha))} is not in the run's history`;
     return { kind: 'commits', state: 'missing', text: `Commits since ${since}: missing (${why})` };
   }
   const n = commits.length;
-  const first = `${n} new commit${n === 1 ? '' : 's'} since ${since} (${short(String(sinceSha))}..${short(String(head))})`;
+  const first = `${commitWord(n)} since ${since} (${short(String(sinceSha))}..${short(String(head))})`;
+  const sinceAnalysis = isSha(analysisSha) && !sameSha(String(analysisSha), String(sinceSha))
+    ? await commitsSince(String(wt?.dir), analysisSha).catch(() => null) : null;
+  const analysed = sinceAnalysis ? [`(${commitWord(sinceAnalysis.length)} since the previous gate analysis at ${short(String(analysisSha))})`] : [];
   const list = commits.map(({ sha, subject }) => `- ${sha} ${clipBytes(subject, SUBJECT_MAX_BYTES).replace(/\n/g, ' ')}`);
-  return { kind: 'commits', state: 'fresh', count: n, sha: head, text: clipBytes([first, ...list].join('\n'), COMMITS_MAX_BYTES) };
+  return { kind: 'commits', state: 'fresh', count: n, sha: head, ...(sinceAnalysis ? { sinceAnalysis: sinceAnalysis.length } : {}),
+    text: clipBytes([first, ...analysed, ...list].join('\n'), COMMITS_MAX_BYTES) };
 }
 
 /** A result item (tests or ci) tied to its SHA and age. @param {string} kind @param {string} label @param {unknown} sha @param {string | null} head @param {string} when */
@@ -116,9 +164,14 @@ function testsItem(runDir, earlier, head, gateAt) {
   const suite = latestSuite(runDir, earlier);
   const output = suite?.output;
   if (!output) return { kind: 'tests', state: 'missing', text: 'Tests: missing (no suite result recorded before the gate)' };
-  const status = String(output.status || 'unknown');
-  const item = { ...resultItem('tests', `Tests ${status}`, output.commit_sha || output.commit, head, age(suite.at, gateAt)), status };
-  if (output.clean === false && item.state === 'fresh') {
+  const { status, sha, dirty, skipped } = suiteResult(output);
+  // the latest round ran no test: its result is unknown, never an earlier round's
+  if (skipped) {
+    const why = clipBytes(String(output.reason || output.message || 'no reason recorded').split('\n')[0], 200);
+    return { kind: 'tests', state: 'missing', status, text: `Tests: missing (the latest suite round did not run, ${status}: ${why}${suite.at ? `, ${age(suite.at, gateAt)}` : ''})` };
+  }
+  const item = { ...resultItem('tests', `Tests ${status}`, sha, head, age(suite.at, gateAt)), status, at: suite.at };
+  if (dirty && item.state === 'fresh') {
     return { ...item, state: 'stale', text: `${item.text.replace(' (HEAD)', '')}: stale (it tested uncommitted changes on top of HEAD)` };
   }
   return item;
@@ -136,10 +189,10 @@ function ciItem(ci, head, gateAt) {
   if (ci && !Array.isArray(ci) && typeof ci.missing === 'string') return { kind: 'ci', state: 'missing', text: `CI: missing (${ci.missing})` };
   const list = Array.isArray(ci) ? ci.filter((r) => r && typeof r === 'object') : null;
   if (!list) return { kind: 'ci', state: 'missing', text: 'CI: missing (the CI runs could not be read)' };
-  const newest = list.slice().sort((a, b) => (Date.parse(ciTime(b) || '') || 0) - (Date.parse(ciTime(a) || '') || 0))[0];
+  const newest = newestResult(list.map(ciResult));
   if (!newest) return { kind: 'ci', state: 'missing', text: 'CI: missing (no CI run found for the branch)' };
-  const status = String(newest.conclusion || newest.status || 'unknown');
-  return { ...resultItem('ci', `CI ${status}`, newest.sha, head, age(ciTime(newest), gateAt)), status };
+  const { status, at } = newest;
+  return { ...resultItem('ci', `CI ${status}`, newest.sha, head, age(at, gateAt)), status, at, ...(status === 'ambiguous' ? { state: 'missing' } : {}) };
 }
 
 /**
@@ -167,16 +220,26 @@ async function branchCi(runDir, readCi, events = readEvents(runDir)) {
 const disagree = (tests, run) => tests?.state === 'fresh' && run?.state === 'fresh' &&
   ((passed(tests.status) && failed(run.status)) || (failed(tests.status) && passed(run.status)));
 
-/** What the gate decides, from its id: progress (a context limit), ci (a PR fix limit), else tests. @param {unknown} approvalId */
-const gateDecision = (approvalId) => /:context_limit$/.test(String(approvalId || '')) ? 'progress'
-  : /:fix_(?:limit|failed)$/.test(String(approvalId || '')) ? 'ci' : 'tests';
+/**
+ * What the gate decides, from its step id (the open approval.requested's step_id; the engine's approval ids are
+ * a1, a2...): progress (a `<step>:context_limit` gate), ci (a PR fix limit or failure `<step>:fix_limit` /
+ * `<step>:fix_failed`, the pr-pipeline's `ci_failed` gate), else tests.
+ * @param {unknown} stepId
+ */
+function gateDecision(stepId) {
+  const id = String(stepId || '');
+  if (/(?:^|:)context_limit$/.test(id)) return 'progress';
+  return /(?:^|:)(?:fix_limit|fix_failed|ci_failed)$/.test(id) ? 'ci' : 'tests';
+}
 
 /**
  * The pack: { state: agrees | missing | contradictory, decision, items: [{ id, kind, state, sha?, count?, text }], text }.
  * `ci`: undefined (does not apply: no item), null or { missing: reason } (could not be read) or [{ sha, status, conclusion, at }].
- * @param {{ runDir: string, approvalId?: string, sinceSha?: string | null, since?: string, ci?: any[] | { missing: string } | null, events?: any[] }} input
+ * `analysisSha`: the HEAD of a gate analysis after the previous review (previousReview's `analysis`).
+ * `ciRef`: the branch whose CI runs `ci` lists (the ci item's `source.ref`; none: no ci_runs read can settle it).
+ * @param {{ runDir: string, approvalId?: string, sinceSha?: string | null, since?: string, analysisSha?: string | null, ci?: any[] | { missing: string } | null, ciRef?: string | null, events?: any[] }} input
  */
-async function collectGateEvidence({ runDir, approvalId, sinceSha, since = 'the previous review', ci, events }) {
+async function collectGateEvidence({ runDir, approvalId, sinceSha, since = 'the previous review', analysisSha, ci, ciRef, events }) {
   const all = events || readEvents(runDir);
   const at = approvalId ? openGateIndex(all, approvalId) : -1;
   const earlier = at >= 0 ? all.slice(0, at) : all;
@@ -188,21 +251,30 @@ async function collectGateEvidence({ runDir, approvalId, sinceSha, since = 'the 
   const tests = testsItem(runDir, earlier, headSha, gateAt);
   /** @type {any} */
   const run = ciItem(ci, headSha, gateAt);
+  // where the gate's CI comes from (the run's project, the branch read): only a ci_runs read of that same project
+  // and ref may settle it in an escalation (oracle-gate-turn.js verifiedResolutions)
+  if (run) run.source = { projectId: all.find((e) => e.type === 'workflow.started')?.project_id || null, ref: ciRef || null };
   /** @type {any[]} */
-  const items = [head, await commitsItem(wt, headSha, sinceSha, since), tests, ...(run ? [run] : [])];
+  const items = [head, await commitsItem(wt, headSha, sinceSha, since, analysisSha), tests, ...(run ? [run] : [])];
+  if (isSha(sinceSha)) items[1].since = sinceSha;
   const contradictory = disagree(tests, run);
   if (contradictory) { tests.state = 'contradictory'; run.state = 'contradictory'; }
   items.forEach((item, n) => { item.id = `E${n + 1}`; });
   const state = contradictory ? 'contradictory' : items.some((i) => i.state === 'missing') ? 'missing' : 'agrees';
-  const lines = items.map((i) => `[${i.id}] ${i.text}`);
+  const lines = items.map((i) => `[${i.id}] ${i.text}${i.since ? " (since " + i.since + ")" : ""}`);
   if (contradictory) lines.push(`Contradiction: ${tests.id} and ${run?.id} disagree at the same SHA.`);
-  return { state, decision: gateDecision(approvalId), items: items.map(({ id, ...rest }) => ({ id, ...rest })), text: clipBytes(lines.join('\n'), PACK_MAX_BYTES) };
+  return { state, decision: gateDecision(at >= 0 ? all[at]?.step_id : approvalId), items: items.map(({ id, ...rest }) => ({ id, ...rest })), text: clipBytes(lines.join('\n'), PACK_MAX_BYTES) };
 }
 
 module.exports = {
   branchCi,
+  ciResult,
   classifyEvidence,
   collectGateEvidence,
+  newestResult,
   PACK_MAX_BYTES,
   previousReview,
+  sameSha,
+  suiteResult,
+  verdict,
 };

@@ -21,6 +21,7 @@
 // Nothing else here writes: git runs without a pager, external diff or optional locks, every option
 // that writes or starts a program is refused (refusedGitArg), and every path stays in its folder.
 
+const { ciResult, suiteResult } = require('./oracle-gate-evidence');
 const fs = require('fs');
 const path = require('path');
 const { parseRepoUrl, projectPlatform } = require('@craftorio/shared/platforms');
@@ -322,10 +323,15 @@ function oracleTools(ctx, hooks = {}) {
     },
     {
       name: 'run_test_output',
-      description: 'Read the diagnostic for one failing test in the newest suite log.',
-      inputSchema: obj({ runId: str('The run id'), file: str('Test file'), test: str('Exact test name') }, ['runId', 'file', 'test']),
+      description: 'Read the latest suite status and tested commit, or provide file and test for a failure diagnostic.',
+      inputSchema: obj({ runId: str('The run id'), file: str('Test file'), test: str('Exact test name') }, ['runId']),
       run: ({ runId, file, test }) => {
         const runDir = ctx.runFolder(runId);
+        if (file == null && test == null) {
+          const suite = require('./oracle-run-saved').latestSuite(runDir);
+          return JSON.stringify({ ...suiteResult(suite.output), at: suite.at });
+        }
+        if (!file || !test) throw new Error('Provide both file and test for a diagnostic.');
         const match = (f) => f.file === file && f.test === test;
         const failure = latestSuiteFailures(runDir, undefined, true).find(match) ||
           latestSuiteFailures(runDir).find(match);
@@ -603,10 +609,37 @@ function gateOwnTools(ctx, scope) {
 }
 
 /**
+ * #1103: the commit-tied facts a gate read returned, kept on its audit record so the escalation's resolutions are
+ * checked against what the tools answered (oracle-gate-turn.js verifiedResolutions), never against the model's word:
+ * run_commits gives HEAD and the commit count, run_test_output the suite result it read from (the commit it
+ * tested, only a clean tree), ci_runs each listed run's commit and status. Any other read settles no such fact.
+ * @param {any} ctx @param {string} name @param {any} input @param {unknown} out
+ * @returns {{ kind: string, sha: string, status?: string, count?: number }[]}
+ */
+function readFacts(ctx, name, input, out) {
+  try {
+    if (name === 'run_commits') {
+      const m = /^HEAD [0-9a-f]+ \(([0-9a-f]{40,64})\)\n(\d+) commit/i.exec(String(out));
+      return m ? [{ kind: 'head', sha: m[1] }, { kind: 'commits', sha: m[1], since: input.since, count: Number(m[2]) }] : [];
+    }
+    if (name === 'run_test_output') {
+      if (input.file != null || input.test != null) return [];
+      const { sha, status, dirty, skipped, at } = JSON.parse(out);
+      return isSha(sha) && !dirty && !skipped ? [{ kind: 'tests', sha, status, at }] : [];
+    }
+    if (name === 'ci_runs') {
+      const list = JSON.parse(String(out));
+      return (Array.isArray(list) ? list : []).filter((r) => isSha(r?.sha)).map(ciResult);
+    }
+  } catch { /* an answer that cannot be read settles nothing */ }
+  return [];
+}
+
+/**
  * #1103: the gate turn's tools, scoped to the gate's run and project. A run other than scope.runId must belong to
  * scope.projectId (its workflow.started project_id), a projectId must be scope.projectId or one the owner linked
  * (scope.linkedProjects); anything else is refused with its reason before it reads. Every call is audited once it
- * ran: scope.audit({ tool, runId?, projectId?, refused, reason?, error? }). scope.opinions: the specialist steps the
+ * ran: scope.audit({ tool, runId?, projectId?, ref?, refused, reason?, error?, facts? }) (facts: readFacts). scope.opinions: the specialist steps the
  * project permits at a gate (its gate_opinions). scope.roadmapItem(projectId, runId): the run's stored Roadmap item.
  * @param {any} ctx @param {{ runId?: string, projectId?: string | null, linkedProjects?: string[], opinions?: string[], roadmapItem?: (projectId: string, runId: string) => any, audit?: (record: any) => void }} scope
  */
@@ -645,7 +678,9 @@ function gateTools(ctx, scope = {}) {
       inputSchema,
       run: async (raw = {}) => {
         const input = projectScoped && raw.projectId == null ? { ...raw, projectId: scope.projectId } : raw;
-        const where = { ...(input.runId != null ? { runId: String(input.runId) } : {}), ...(input.projectId != null ? { projectId: String(input.projectId) } : {}) };
+        // the ref read (ci_runs) is audited with the project: a CI fact settles the gate only from the gate's own source
+        const where = { ...(input.runId != null ? { runId: String(input.runId) } : {}), ...(input.projectId != null ? { projectId: String(input.projectId) } : {}),
+          ...(input.ref != null && input.ref !== '' ? { ref: String(input.ref) } : {}) };
         const reason = projectScoped && input.projectId == null ? 'Refused: the gate\'s run has no project to read.' : outside(input);
         if (reason) {
           audit({ tool: tool.name, ...where, refused: true, reason });
@@ -654,7 +689,8 @@ function gateTools(ctx, scope = {}) {
         // audited once it ran, so a refusal inside the tool is recorded as one
         try {
           const out = await tool.run(input);
-          audit({ tool: tool.name, ...where, refused: false });
+          const facts = readFacts(ctx, tool.name, input, out);
+          audit({ tool: tool.name, ...where, refused: false, ...(facts.length ? { facts } : {}) });
           return out;
         } catch (e) {
           const refused = refusalOf(e);

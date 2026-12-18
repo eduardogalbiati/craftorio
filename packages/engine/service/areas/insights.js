@@ -14,6 +14,7 @@ const { execFile } = require('child_process');
 const { engineGitEnv, withSafeGit } = require('../../engine/engine-git');
 const { readAppSessions } = require('../../domains/session/app-sessions');
 const { resolveCommand } = require('../../engine/providers');
+const { isReviewStep } = require('@craftorio/shared/review-step');
 const simulation = require('../../engine/simulation');
 const night = require('../../domains/night/night-watch');
 const occupancy = require('../../domains/run/occupancy');
@@ -111,7 +112,7 @@ module.exports = (ctx) => {
     for (const f of facts.filter((x) => !x.mock && x.end != null)) {
       const dir = path.join(ws.runs, f.runId);
       const s = await readJson(path.join(dir, 'summary.json')) || {};
-      const reviewRounds = Object.entries(s.steps || {}).filter(([id]) => /review/i.test(id)).reduce((n, [, v]) => n + (Number(v?.visits) || 0), 0);
+      const reviewRounds = Object.entries(s.steps || {}).filter(([id]) => isReviewStep(id)).reduce((n, [, v]) => n + (Number(v?.visits) || 0), 0);
       list.push({
         runId: f.runId, projectId: f.projectId, startedAt: new Date(f.start).toISOString(), issues: s.issues || [], costUsd: f.cost,
         conflict: !!repoPerformance.runFacts(dir).conflictStep, reviewRounds,
