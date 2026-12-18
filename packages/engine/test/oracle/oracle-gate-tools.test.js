@@ -99,3 +99,94 @@ test('#714 drill-down tools bound oversized results before returning them to the
     assert.ok(Buffer.byteLength(String(output), 'utf8') < 128 * 1024, `${name} returned an oversized response`);
   }
 });
+
+// #1103: the gate turn's tools, scoped to the gate's run and project: read-only, wider than #714's four,
+// and a read of another project is refused (with a reason) and audited unless the owner linked it.
+const PROJECT_ID = 'router-project';
+const WRITE_TOOLS = ['propose_action', 'delegate', 'request_agent', 'watch_run'];
+
+function gateToolsFor(runDir, scope = {}) {
+  const { gateTools } = require('../../domains/oracle/oracle-tools');
+  const audits = [];
+  const cliCalls = [];
+  const ctx = {
+    runFolder: (runId) => (runId === RUN_ID ? runDir : null),
+    execCli: async (cli, args) => { cliCalls.push([cli, ...(args || [])]); return '[]'; },
+  };
+  const tools = gateTools(ctx, { runId: RUN_ID, projectId: PROJECT_ID, audit: (record) => audits.push(record), ...scope });
+  return { tools, audits, cliCalls };
+}
+
+test('#1103 the gate tools keep the #714 four and add the read-only run, issue and CI reads', async (t) => {
+  const { runDir } = gateRun(t);
+  const { tools } = gateToolsFor(runDir);
+  const names = tools.map((tool) => tool.name);
+  for (const name of ['run_diff', 'run_events', 'run_test_output', 'run_worktree_file', 'run_file', 'issue_view', 'ci_runs', 'run_commits']) {
+    assert.ok(names.includes(name), `the gate turn can use ${name}`);
+  }
+  for (const name of WRITE_TOOLS) assert.ok(!names.includes(name), `the gate turn never gets ${name}`);
+  assert.equal(names.some((name) => /^(?:answer|approve|reject|resolve|start|stop|cancel|exec|run_command|write|edit|delete|merge|push)/.test(name)), false,
+    'no tool answers a gate, runs a command or writes');
+});
+
+test('#1103 the #714 reads still work through the scoped gate tools', async (t) => {
+  const { runDir } = gateRun(t);
+  const { tools, audits } = gateToolsFor(runDir);
+  const file = await callTool(tools, 'run_worktree_file', { runId: RUN_ID, path: 'router.txt' });
+  assert.equal(file.isError, false, file.text);
+  assert.match(file.text, /run checkout contents/);
+  const diff = await callTool(tools, 'run_diff', { runId: RUN_ID });
+  assert.equal(diff.isError, false, diff.text);
+  assert.match(diff.text, /\+run checkout contents/);
+  assert.equal(audits.filter((record) => record.refused).length, 0, 'a read inside the gate\'s scope is not a refusal');
+});
+
+test('#1103 run_commits gives HEAD and the commits since a SHA of the gate\'s run', async (t) => {
+  const { runDir, worktree } = gateRun(t);
+  const since = git(worktree, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(worktree, 'cache.txt'), 'cache\n');
+  git(worktree, 'add', 'cache.txt');
+  git(worktree, 'commit', '-qm', 'Add the router cache');
+  const head = git(worktree, 'rev-parse', 'HEAD');
+  const { tools } = gateToolsFor(runDir);
+
+  const result = await callTool(tools, 'run_commits', { runId: RUN_ID, since });
+  assert.equal(result.isError, false, result.text);
+  assert.ok(result.text.includes(head.slice(0, 7)), 'names HEAD');
+  assert.match(result.text, /Add the router cache/);
+  assert.doesNotMatch(result.text, /Preserve HTTP status/, 'only the commits after the given SHA');
+});
+
+test('#1103 an issue or CI read of another project is refused with a reason and audited', async (t) => {
+  const { runDir } = gateRun(t);
+  const { tools, audits, cliCalls } = gateToolsFor(runDir);
+  for (const [name, args] of [['issue_view', { projectId: 'someone-else', number: 7 }], ['ci_runs', { projectId: 'someone-else' }]]) {
+    const result = await callTool(tools, name, args);
+    assert.equal(result.isError, true, `${name} of another project must be refused`);
+    assert.match(result.text, /another project|outside|not (?:linked|related)|refused/i);
+  }
+  assert.equal(cliCalls.length, 0, 'a refused read never reaches gh / glab');
+  const refusals = audits.filter((record) => record.refused);
+  assert.equal(refusals.length, 2, 'each refusal is audited');
+  assert.deepEqual(refusals.map((record) => record.tool), ['issue_view', 'ci_runs']);
+  for (const record of refusals) {
+    assert.equal(record.projectId, 'someone-else');
+    assert.ok(String(record.reason || '').trim(), 'the audit records why');
+  }
+});
+
+test('#1103 a run of another project is refused and audited', async (t) => {
+  const { runDir } = gateRun(t);
+  const { tools, audits } = gateToolsFor(runDir);
+  const result = await callTool(tools, 'run_file', { runId: '20261212-100000-00000999', path: 'events.jsonl' });
+  assert.equal(result.isError, true);
+  assert.equal(audits.filter((record) => record.refused && record.tool === 'run_file').length, 1);
+});
+
+test('#1103 a project the owner linked as related is not refused for scope', async (t) => {
+  const { runDir } = gateRun(t);
+  const { tools, audits } = gateToolsFor(runDir, { linkedProjects: ['sister-project'] });
+  const result = await callTool(tools, 'ci_runs', { projectId: 'sister-project' });
+  assert.doesNotMatch(result.text, /another project|not (?:linked|related)|refused/i);
+  assert.equal(audits.filter((record) => record.refused).length, 0);
+});
