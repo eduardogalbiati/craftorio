@@ -197,6 +197,8 @@ var api;
 /** @type {PageObject} */ var SettingsAccountsActions; // packages/ui-kit/views/settings/settings-accounts-actions.js
 /** @type {PageObject} */ var SettingsAccountsAdd; // packages/ui-kit/views/settings/settings-accounts-add.js
 /** @type {PageObject} */ var SettingsAccountsDistribution; // packages/ui-kit/views/settings/settings-accounts-distribution.js
+/** @type {PageObject} */ var SettingsAccountsExclusive; // packages/ui-kit/views/settings/settings-accounts-exclusive.js
+/** @type {PageObject} */ var SettingsAccountsExclusiveBanner; // packages/ui-kit/views/settings/settings-accounts-exclusive-banner.js
 /** @type {PageObject} */ var SettingsAccountsUsage; // packages/ui-kit/views/settings/settings-accounts-usage.js
 /** @type {PageObject} */ var SettingsAccountsV2; // packages/ui-kit/views/settings/settings-accounts-v2.js
 /** @type {PageObject} */ var StatusPill;

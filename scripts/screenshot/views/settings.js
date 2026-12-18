@@ -171,13 +171,16 @@ async function seedAccounts(ws, workspace, mode) {
   const next = /^accounts-v2-next-(.+)$/.exec(mode)?.[1];
   const all = next ? nextRunAccounts(now, next) : demoAccounts(now);
   const list = mode === 'accounts-v2-empty' ? [] : all;
-  const exclusive = mode === 'accounts-v2-distribution' ? null : list.find((a) => a.exclusive);
+  // #927: the menu and the start dialog need no exclusive use yet; #928: -exclusive-until has one with an end
+  const starting = /^accounts-v2-exclusive-(menu|dialog|api)$/.test(mode);
+  const exclusive = mode === 'accounts-v2-distribution' || starting ? null : list.find((a) => a.exclusive);
+  const until = mode === 'accounts-v2-exclusive-until' ? new Date(now + 3 * HOUR).toISOString() : null;
   const config = {
     accounts: list.map(({ id, name, provider, type, paused = false }) => ({ id, name, provider, type, dir: null, paused })),
     order: list.map((a) => a.id),
     ...(next && { strategy: NEXT_STRATEGY[next] ?? 'priority' }),
     limits: Object.fromEntries(list.filter((a) => a.limits).map((a) => [a.id, a.limits])),
-    exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until: null } : null,
+    exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until } : null,
     importedAt: new Date(now - 72 * HOUR).toISOString(), // before every call, and after the week of Personal began (#922)
   };
   workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES, ...(next && { accountsAlternating: true, accountsSmart: true }) });
@@ -227,8 +230,27 @@ function pickProjectFolder() {
 // #984: a section opens from the app's submenu, its only menu
 const sectionItem = (tab) => `.nav-item[data-view="settings"][data-tab="${tab}"]`;
 
-async function afterOpen({ args, click }) {
+// #927: the account whose ⋯ menu (and start dialog) the -exclusive-<state> modes open, as in the mockups
+const EXCLUSIVE_ACCOUNT = { 'accounts-v2-exclusive-menu': 'work', 'accounts-v2-exclusive-dialog': 'work', 'accounts-v2-exclusive-api': 'codex-api' };
+
+async function afterOpen({ args, click, pause }) {
   if (args.tab) await click(sectionItem(args.tab));
+  // #927: the menu, then the dialog, opened by the mode itself (the capture keeps no --click of its own)
+  const account = EXCLUSIVE_ACCOUNT[args.mode];
+  if (account) {
+    await click(`[data-testid="accounts-v2-more"][data-account-id="${account}"]`);
+    if (args.mode !== 'accounts-v2-exclusive-menu') await click('[data-testid="accounts-v2-menu-exclusive"]');
+    await pause?.(800);
+  }
+  // #929: the More menu of a narrow page (--size 1100x800 --oracle conversation)
+  // #928: the Distribution tab, read-only under the banner (the capture keeps no --click of its own)
+  if (args.mode === 'accounts-v2-exclusive-distribution') { await click('#agents-tab-distribution'); await pause?.(400); }
+  // --oracle only sets the Oracle's demo state: its drawer opens from the header button, as --view oracle does
+  if (args.mode === 'accounts-v2-more') {
+    if (args.oracle) { await click('#nav-oracle'); await pause?.(400); }
+    await click('[data-testid="accounts-v2-tab-more"]');
+    await pause?.(400);
+  }
   if (args.mode === 'workspace-refused') {
     if (!args.tab) await click(sectionItem('general'));
     await click('#btn-ws-change');
@@ -245,6 +267,12 @@ module.exports = {
     'accounts-v2-distribution',
     'accounts-v2-empty',
     'accounts-v2-error',
+    'accounts-v2-exclusive-api',
+    'accounts-v2-exclusive-dialog',
+    'accounts-v2-exclusive-distribution',
+    'accounts-v2-exclusive-menu',
+    'accounts-v2-exclusive-until',
+    'accounts-v2-more',
     'accounts-v2-next-alternating',
     'accounts-v2-next-failed',
     'accounts-v2-next-missing',

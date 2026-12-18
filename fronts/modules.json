@@ -1726,7 +1726,9 @@
         "controlChannelState",
         "depsCacheInfo",
         "downloadSpeechModel",
+        "endExclusiveUse",
         "envDetails",
+        "exclusiveUseOptions",
         "getSettings",
         "getWorkspace",
         "indexStatus",
@@ -1754,6 +1756,7 @@
         "setAccountLimits",
         "setSettings",
         "speechStatus",
+        "startExclusiveUse",
         "termKill",
         "termOpen",
         "updateAccountBalance"

@@ -23,13 +23,18 @@
 //   close()                   closes the menu and the dialogs, with nothing sent
 //   frameHtml(frame), syncFrame(el, refusal, saving), closeFrame(el)   a dialog's head, refusal and buttons, what follows
 //                             its state, and its end: for the limits dialog too (#924)
+//   act(action, account, send), whyNot(refused)   sends one action and reads the list again, and a refusal in words: for
+//                             the exclusive use's dialog and its end too (#927, #928)
+// - The menu's first entry, Use only this account (#927), opens settings-accounts-exclusive.js's dialog. A paused or signed-out
+//   account has it refused (aria-disabled), with the reason in its title.
 // data-testid: accounts-v2-pause-resume, accounts-v2-more (both with data-account-id), accounts-v2-checking,
-// accounts-v2-menu with -rename and -remove; accounts-v2-rename with -name, -refusal, -save, -cancel and -close;
+// accounts-v2-menu with -exclusive, -rename and -remove; accounts-v2-rename with -name, -refusal, -save, -cancel and -close;
 // accounts-v2-balance-update (with data-account-id), accounts-v2-balance with -amount, -refusal, -save, -cancel and -close;
 // accounts-v2-notice with -sign-in and -close. The removal's question is the app's confirm-modal.
+// load: after views/settings/settings-accounts-exclusive.js
 (function () {
-  /** @typedef {{ id: string, name: string, type: string | null, state: string }} Account */
-  /** @typedef {'balance' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
+  /** @typedef {{ id: string, name: string, type: string | null, state: string, available?: boolean, reasons?: string[] }} Account */
+  /** @typedef {'balance' | 'end' | 'exclusive' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
   /** @typedef {{ action: Action, id: string, name: string, root: unknown, reason?: string, reasons: string[], message?: string }} Refused */
   /** @typedef {'balance' | 'rename'} DialogAction */
   /** @typedef {{ action: DialogAction, id: string, name: string, el: HTMLElement, value: string, invalid: boolean, refused: Refused | null, saving: boolean, language: string }} FieldDialog */
@@ -184,12 +189,22 @@
     window.Menu.place(menu.el.firstElementChild, button);
   }
 
-  function toggleMenu(/** @type {Account} */ { id, name }) {
+  // Why the account cannot be the only one now, as the list says it (#927); the service decides the rest in the dialog
+  function exclusiveRefusal(/** @type {Account} */ { state: own, reasons = [] }) {
+    if (own === 'paused' || reasons.includes('paused')) return text('exclusive.held.paused');
+    if (own === 'session-expired' || reasons.includes('sign-in-again')) return text('held.sign-in-again');
+    return '';
+  }
+
+  function toggleMenu(/** @type {Account} */ account) {
+    const { id, name } = account;
     const again = menu?.id === id;
     closeMenu();
     if (again) return;
     const el = document.createElement('div');
     el.innerHTML = window.Menu.menuHtml([
+      { id: 'exclusive', iconHtml: icon('lock'), label: text('exclusive.menu'), disabledReason: exclusiveRefusal(account), testid: 'accounts-v2-menu-exclusive' },
+      { divider: true },
       { id: 'rename', iconHtml: icon('pencil'), label: text('action.rename'), testid: 'accounts-v2-menu-rename' },
       { divider: true },
       { id: 'remove', iconHtml: icon('trash'), label: t('common.remove'), danger: true, testid: 'accounts-v2-menu-remove' },
@@ -206,6 +221,13 @@
         if (why !== 'outside') giveFocus(MORE, id);
       },
     }, () => menu === mine);
+    // the kit focuses the first entry; a refused Use only this account (#927) hands it to the first one that works
+    setTimeout(() => {
+      if (menu !== mine) return;
+      const first = el.querySelector('[role="menuitem"]');
+      if (first?.getAttribute('aria-disabled') !== 'true' || document.activeElement !== first) return;
+      /** @type {HTMLElement | null} */ (el.querySelector('[role="menuitem"]:not([aria-disabled="true"])'))?.focus({ preventScroll: true });
+    }, 0);
   }
 
   function pick(/** @type {string} */ entry, /** @type {string} */ id) {
@@ -213,6 +235,7 @@
     giveFocus(MORE, id); // what the dialog gives the focus back to
     const account = page().list()?.accounts.find((/** @type {Account} */ a) => a.id === id); // its name now
     if (!account) return;
+    if (entry === 'exclusive') window.SettingsAccountsExclusive.open(account);
     if (entry === 'rename') openDialog('rename', account);
     if (entry === 'remove') remove(account);
   }
@@ -431,16 +454,19 @@
       giveFocus(MORE, id);
     }
     placeMenu();
+    window.SettingsAccountsExclusive.paint();
   }
 
   function close() {
     closeMenu();
     closeDialog();
+    window.SettingsAccountsExclusive.close();
     decline();
     notice = null;
   }
 
   window.SettingsAccountsActions = {
+    act,
     checkingHtml,
     close,
     closeFrame,
@@ -453,5 +479,6 @@
     paint,
     syncFrame,
     updateHtml,
+    whyNot,
   };
 })();

@@ -138,7 +138,8 @@ async function open(accounts, { order = null, distribution = {}, exclusive = nul
   const fire = async (el, type, init = {}) => { el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, ...init })); await settle(); };
   const s = {
     engine, page,
-    tabs: () => Array.from(doc.querySelectorAll('[data-spage="agents"] [role="tablist"] [role="tab"]')),
+    // The five tabs with a panel; More (#929) is a role=tab menu button without one.
+    tabs: () => Array.from(doc.querySelectorAll('[data-spage="agents"] [role="tablist"] [role="tab"][data-acv2-tab]')),
     tab: (name) => must(s.tabs().find((el) => textOf(el) === name), `the tab ${name}`),
     selected: () => s.tabs().filter((el) => el.getAttribute('aria-selected') === 'true').map(textOf),
     openTab: async (name) => { s.tab(name).click(); await settle(20); },

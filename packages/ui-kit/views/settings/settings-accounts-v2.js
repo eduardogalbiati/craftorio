@@ -20,6 +20,11 @@
 //   settings-accounts-actions.js's (#921). Session expired keeps Sign in, with no Pause.
 // - The expander of a row and its details are settings-accounts-usage.js's: the week and the 5 hours model by model (#922),
 //   or the balance, the caps and today's use of an API account (#923).
+// - Exclusive use (#927, #928): Use only this account is in the ⋯ menu (settings-accounts-exclusive.js); meanwhile the
+//   banner of settings-accounts-exclusive-banner.js leads both tabs and the account's row offers End in place of Pause.
+// - More (#929): a menu button at the end of the tab row with Tools, Fallbacks and Model limits, the current tab while one of
+//   them is open. Only a narrow page shows it and hides those three (the 900 px container rule of settings-accounts-v2.css);
+//   openTab and reveal open them the same way. ArrowDown, Enter and Space open it, Escape gives the focus back to it.
 // - The interval saves settings.accountCooldownMinutes at once; another saved value is one more option.
 // - A read that fails keeps the last list, with the error and Try again.
 // window.SettingsAccountsV2:
@@ -37,7 +42,7 @@
 //                   its details (#922, #923)
 //   errorHtml(), figuresOf(), logoHtml(), put(), retry(), standingOf(), waitWords()   the read error, a row's parts, why a run
 //                   waits and the drawing of a region, for Distribution (#924, #925)
-// data-testid: accounts-v2-tabs, accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
+// data-testid: accounts-v2-tabs with -tab-more and its menu -tab-more-menu, accounts-v2-row-end-exclusive (with data-account-id), accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
 // -interval, -loading, -empty, -error, -retry; #921's and the balance dialog's (#923) are in settings-accounts-actions.js,
 // the details' (#922, #923) in settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
 // data-account-id).
@@ -55,10 +60,11 @@
    *   balance?: { usd: number | null, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
   /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
-  /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
+  /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string, since: string, until: string | null } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
 
   const TABS = ['accounts', 'distribution', 'tools', 'fallbacks', 'limits'];
   const SAVED_TOGETHER = ['fallbacks', 'limits'];
+  const MOVED = ['tools', 'fallbacks', 'limits']; // under More in a narrow page (#929)
   const INTERVALS = [30, 60, 120];
   const DEFAULT_INTERVAL = 60;
   const REFRESH_MS = 60000;
@@ -228,9 +234,12 @@
     const off = actions.isBusy(id) ? ' aria-disabled="true"' : '';
     const button = (/** @type {string} */ testid, /** @type {string} */ key) => (
       `<button type="button" class="btn sm" data-testid="accounts-v2-${testid}" data-account-id="${html(id)}"${off} aria-describedby="${nameId}">${say(key)}</button>`);
+    // the account in exclusive use offers End beside Pause, which it keeps (#921, #928)
+    const end = data.list?.exclusiveUse?.accountId === id ? button('row-end-exclusive', 'exclusive.end') : '';
     return `<div class="acv2-actions">${[
       type === null ? button('confirm-type', 'confirm_type') : '',
       window.SettingsAccountsUsage.toggleHtml(account, usageId),
+      end,
       own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
       actions.moreHtml(account),
     ].join('')}</div>`;
@@ -325,7 +334,10 @@
 
   function headHtml() {
     const accounts = data.list?.accounts || [];
-    const count = accounts.length ? `<span class="muted small" data-testid="accounts-v2-count">${say('available', { available: accounts.filter((a) => a.available).length, total: accounts.length })}</span>` : '';
+    // during exclusive use (#928) the count says so, as in the mockup: one account takes every run
+    const words = data.list?.exclusiveUse ? say('available_exclusive', { total: accounts.length })
+      : say('available', { available: accounts.filter((a) => a.available).length, total: accounts.length });
+    const count = accounts.length ? `<span class="muted small" data-testid="accounts-v2-count">${words}</span>` : '';
     return `<div class="acv2-head-title"><h3>${say('your_accounts')}</h3>${count}</div>${addButton('add', 'primary')}`;
   }
 
@@ -370,6 +382,7 @@
   }
 
   const tabButton = (/** @type {string} */ id) => /** @type {HTMLElement | null} */ (region('tabs')?.querySelector(`[data-acv2-tab="${id}"]`) ?? null);
+  const moreButton = () => /** @type {HTMLElement | null} */ (region('tabs')?.querySelector('[data-testid="accounts-v2-tab-more"]') ?? null);
 
   function paintTabs() {
     for (const id of TABS) {
@@ -381,6 +394,14 @@
       if (button) button.textContent = t(`settings.accounts_v2.tab.${id}`);
       panelOf(id)?.classList.toggle('hidden', !on);
     }
+    // #929: More holds the moved tabs in a narrow page, and is the current one while one of them is open
+    const more = moreButton();
+    const inMore = MOVED.includes(tab);
+    more?.classList.toggle('active', inMore);
+    more?.setAttribute('aria-selected', String(inMore));
+    more?.setAttribute('tabindex', inMore ? '0' : '-1');
+    // the chevron of the mockup says it opens a menu (its svg is aria-hidden: the name stays "More")
+    if (more) more.innerHTML = `<span>${html(t('settings.accounts_v2.tab.more'))}</span>${window.Icons.icon('chevron-down')}`;
     region('tabs')?.setAttribute('aria-label', t('settings.tabs.agents_accounts'));
     byPart('save')?.classList.toggle('hidden', !SAVED_TOGETHER.includes(tab));
   }
@@ -389,6 +410,8 @@
     if (!enabled() || !built()) return;
     paintTabs();
     put('lead', say('lead'));
+    put('exclusive', window.SettingsAccountsExclusiveBanner.html(data.list, 'accounts'));
+    window.SettingsAccountsExclusiveBanner.paint(data.list);
     put('head', headHtml());
     put('signing-in', window.SettingsAccountsAdd.signingInHtml());
     put('sign-in-error', window.SettingsAccountsAdd.signInErrorHtml(data.list));
@@ -424,8 +447,9 @@
     top.dataset.acv2 = 'top';
     top.innerHTML = `<p class="muted small" data-acv2="lead"></p>
       <div class="tabs page-tabs acv2-tabs" role="tablist" data-acv2="tabs" data-testid="accounts-v2-tabs">${TABS.map((id) => (
-        `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}</div>
+        `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}<button type="button" class="tab acv2-tab-more" role="tab" data-testid="accounts-v2-tab-more" aria-haspopup="menu" aria-expanded="false" tabindex="-1"></button></div>
       <div data-acv2="panel">
+        <div data-acv2="exclusive"></div>
         <div class="acv2-head" data-acv2="head"></div>
         <div role="status" data-acv2="signing-in"></div>
         <div data-acv2="sign-in-error"></div>
@@ -449,7 +473,9 @@
     byPart('accounts')?.classList.add('hidden');
     const tabs = region('tabs');
     tabs?.addEventListener('click', (e) => {
-      const id = /** @type {HTMLElement} */ (e.target).closest?.('[data-acv2-tab]')?.getAttribute('data-acv2-tab');
+      const target = /** @type {HTMLElement} */ (e.target);
+      if (target.closest?.('[data-testid="accounts-v2-tab-more"]')) { toggleMore(); return; }
+      const id = target.closest?.('[data-acv2-tab]')?.getAttribute('data-acv2-tab');
       if (id) openTab(id);
     });
     tabs?.addEventListener('keydown', onTabKey);
@@ -472,10 +498,12 @@
     if (what === 'accounts-v2-sign-in' && account) window.SettingsAccountsAdd.signIn(account);
     window.SettingsAccountsActions.onClick(what, account);
     window.SettingsAccountsUsage.onClick(what, account);
+    window.SettingsAccountsExclusiveBanner.onClick(what);
   }
 
   // The flag was turned off with the page drawn: today's page again
   function restore(/** @type {HTMLElement} */ root) {
+    closeMore();
     window.SettingsAccountsAdd.close();
     window.SettingsAccountsActions.close();
     window.SettingsAccountsDistribution.close();
@@ -518,12 +546,59 @@
   }
 
   function onTabKey(/** @type {KeyboardEvent} */ e) {
+    if (e.key === 'ArrowDown' && /** @type {HTMLElement} */ (e.target) === moreButton()) {
+      e.preventDefault();
+      if (!more) toggleMore();
+      return;
+    }
     const at = TABS.indexOf(tab);
     const to = { ArrowRight: (at + 1) % TABS.length, ArrowLeft: (at + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     openTab(TABS[to]);
-    tabButton(tab)?.focus({ preventScroll: true });
+    const button = tabButton(tab);
+    // a moved tab is hidden in a narrow page: More, which holds it, takes the focus
+    (MOVED.includes(tab) && button?.offsetParent === null && moreButton()?.offsetParent ? moreButton() : button)?.focus({ preventScroll: true });
+  }
+
+  // ---------- More (#929) ----------
+
+  /** @type {{ el: HTMLElement, bound: { close: () => void } | null } | null} */
+  let more = null;
+
+  function closeMore() {
+    if (!more) return;
+    const { el, bound } = more;
+    more = null;
+    bound?.close();
+    el.remove();
+    moreButton()?.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleMore() {
+    if (more) { closeMore(); return; }
+    const button = moreButton();
+    if (!button) return;
+    const el = document.createElement('div');
+    el.innerHTML = window.Menu.menuHtml(MOVED.map((id) => ({ id, label: t(`settings.accounts_v2.tab.${id}`) })),
+      { label: t('settings.accounts_v2.tab.more'), testid: 'accounts-v2-tab-more-menu' });
+    document.body.appendChild(el);
+    const mine = { el, bound: /** @type {{ close: () => void } | null} */ (null) };
+    more = mine;
+    button.setAttribute('aria-expanded', 'true');
+    window.Menu.place(el.firstElementChild, button);
+    mine.bound = window.Menu.bindLater(el.firstElementChild, {
+      anchor: moreButton,
+      onPick: (/** @type {string} */ id) => {
+        closeMore();
+        openTab(id);
+        moreButton()?.focus({ preventScroll: true });
+      },
+      onClose: (/** @type {string} */ why) => {
+        closeMore();
+        if (why !== 'outside') moreButton()?.focus({ preventScroll: true });
+      },
+    }, () => more === mine);
   }
 
   function reveal(/** @type {Element} */ el) {

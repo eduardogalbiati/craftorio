@@ -19,6 +19,12 @@
 //   and the time until renewal of each subscription (`comparison`, whose account ids get their names from the list).
 //   The row of the expected account is marked (data-next), and says Next run in place of Connected.
 // - The rows are not drawn again during a drag or with the list of a row's select open: what was read is drawn at the end.
+// - Exclusive use (#928, settings-accounts-exclusive-banner.js): its banner leads the tab, and the tab is read-only until it ends,
+//   as the service refuses any change meanwhile (from any window): the strategy, the threshold, the reserve, the policy, the order
+//   (arrows and drag) and each account's threshold and limits are aria-disabled, never `disabled` (they keep the focus and their
+//   values are still read), described by the banner's reason; a change of them is undone and sends nothing. The limits dialog
+//   still opens, its fields read-only. The next run's card is hidden: no forecast holds meanwhile. A window that missed the
+//   start still has its save refused (exclusive-use), said above the tab, and the list read again locks it.
 // - The limits dialog is outside the regions. What was typed stays through a refusal, a list read again and a change of
 //   language; a field not touched follows the list.
 // window.SettingsAccountsDistribution:
@@ -26,7 +32,7 @@
 //   offered()                  the strategies the flags offer
 //   paint(list, forecast)      the page was drawn: follows the list, the forecast { next, failed } and the interface language
 //   close()                    drops the drag, the dialog and the changes not sent yet
-// data-testid: accounts-v2-dist-strategy (its radios: -strategy-priority, -strategy-alternating, -strategy-smart), -next (the card)
+// data-testid: accounts-v2-exclusive-banner (settings-accounts-exclusive-banner.js), accounts-v2-dist-strategy (its radios: -strategy-priority, -strategy-alternating, -strategy-smart), -next (the card)
 // with -next-run, -next-model, -next-account (only with an expected one) and -next-reason, -threshold, -reserve, -policy (its radios have their own), -policy-help, -list, -row
 // with -name, -state, -up, -down, -account-threshold and -limits (all of a row with data-account-id but the name and the state),
 // -announce, -refusal, -loading, -empty, -empty-accounts, -error, -retry; accounts-v2-limits with -form, -billing,
@@ -35,7 +41,7 @@
   /** @typedef {{ threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number } & Record<string, number | undefined>} Limits */
   /** @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, limits: Limits }} Account */
   /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
-  /** @typedef {{ revision: number, distribution: Distribution, accounts: Account[] }} List */
+  /** @typedef {{ revision: number, distribution: Distribution, accounts: Account[], exclusiveUse?: { accountId: string, until: string | null } | null }} List */
   /** @typedef {{ distribution?: Partial<Distribution>, accountId?: string, limits?: Limits }} Request */
   /** @typedef {(list: List) => Request | null} Change what to save on this list, null when there is nothing to change */
   /** @typedef {{ reason?: string, message?: string }} Refused */
@@ -206,12 +212,25 @@
 
   const isLocked = (/** @type {List} */ { distribution }) => distribution.strategyInForce !== PRIORITY;
 
+  // ---------- exclusive use (#928) ----------
+
+  // Nothing of the tab changes meanwhile: the service refuses it from any window
+  const isFrozen = (/** @type {List | null | undefined} */ list) => !!list?.exclusiveUse;
+  const banner = () => window.SettingsAccountsExclusiveBanner;
+  const REASON = () => banner().reasonId('distribution');
+  // A control's attributes while frozen: aria-disabled, never `disabled` (it keeps its focus and its value is still read),
+  // described by the banner's reason. described: its own aria-describedby
+  const lockAttrs = (/** @type {List} */ list, described = '') => {
+    if (!isFrozen(list)) return described ? ` aria-describedby="${described}"` : '';
+    return ` aria-disabled="true" aria-describedby="${[described, REASON()].filter(Boolean).join(' ')}"`;
+  };
+
   /** Moves an account to where `place` says, among the others, and announces it. */
   async function move(/** @type {string} */ id, /** @type {(others: string[], at: number) => number} */ place) {
     const saved = await choose((list) => {
       const order = list.accounts.map((a) => a.id);
       const at = order.indexOf(id);
-      if (at < 0 || isLocked(list)) return null;
+      if (at < 0 || isLocked(list) || isFrozen(list)) return null;
       const others = order.filter((o) => o !== id);
       const to = Math.max(0, Math.min(others.length, place(others, at)));
       if (to === at) return null;
@@ -289,32 +308,32 @@
   const strategyHtml = (/** @type {List} */ list) => `<div class="acv2-head"><div class="acv2-head-title"><h3 id="acv2-dist-title">${say('dist.title')}</h3><span class="muted small">${say('dist.title_help')}</span></div></div>
     <div class="acv2-strategies" role="radiogroup" aria-labelledby="acv2-dist-title" data-testid="accounts-v2-dist-strategy">${STRATEGIES.filter(isOffered).map(([value, testid, look, flag]) => `
       <label class="acv2-strategy">
-        <input type="radio" name="acv2-dist-strategy" value="${value}" data-testid="${testid}" aria-describedby="acv2-dist-${value}-help"${list.distribution.strategyInForce === value ? ' checked' : ''}>
+        <input type="radio" name="acv2-dist-strategy" value="${value}" data-testid="${testid}"${lockAttrs(list, `acv2-dist-${value}-help`)}${list.distribution.strategyInForce === value ? ' checked' : ''}>
         <span class="acv2-strategy-name">${icon(look)}<b>${say(`dist.${value}`)}</b>${flag ? ` <span class="badge acv2-beta">${say('dist.beta')}</span>` : ''}</span>
         <span class="acv2-strategy-check" aria-hidden="true">${icon('circle-check')}</span>
         <span id="acv2-dist-${value}-help" class="muted small">${say(`dist.${value}_help`)}</span>
       </label>`).join('')}
     </div>`;
 
-  const thresholdHtml = (/** @type {Distribution} */ { threshold, reserve }) => `<div class="s-group">
+  const thresholdHtml = (/** @type {Distribution} */ { threshold, reserve }, /** @type {List} */ list) => `<div class="s-group">
       <div class="s-row">
         <div class="s-label"><b>${say('dist.threshold')}</b><span id="acv2-dist-threshold-help">${say('dist.threshold_help')}</span></div>
-        <div class="s-ctrl">${window.Select.markup(`data-testid="accounts-v2-dist-threshold" aria-label="${say('dist.threshold')}" aria-describedby="acv2-dist-threshold-help"`, stepOptions(), threshold)}</div>
+        <div class="s-ctrl">${window.Select.markup(`data-testid="accounts-v2-dist-threshold" aria-label="${say('dist.threshold')}"${lockAttrs(list, 'acv2-dist-threshold-help')}`, stepOptions(), threshold)}</div>
       </div>
       <div class="s-row">
         <div class="s-label"><b>${say('dist.reserve')}</b><span id="acv2-dist-reserve-help">${say('dist.reserve_help')}</span></div>
-        <div class="s-ctrl"><label class="switch"><input type="checkbox" role="switch" data-testid="accounts-v2-dist-reserve" aria-label="${say('dist.reserve')}" aria-describedby="acv2-dist-reserve-help"${reserve ? ' checked' : ''}><span></span></label></div>
+        <div class="s-ctrl"><label class="switch"><input type="checkbox" role="switch" data-testid="accounts-v2-dist-reserve" aria-label="${say('dist.reserve')}"${lockAttrs(list, 'acv2-dist-reserve-help')}${reserve ? ' checked' : ''}><span></span></label></div>
       </div>
     </div>`;
 
-  const policyHtml = (/** @type {Distribution} */ { policy }) => `<div class="acv2-head acv2-dist-section"><h3 id="acv2-dist-policy-title">${say('dist.policy')}</h3><span class="muted small">${say('dist.policy_scope')}</span></div>
+  const policyHtml = (/** @type {Distribution} */ { policy }, /** @type {List} */ list) => `<div class="acv2-head acv2-dist-section"><h3 id="acv2-dist-policy-title">${say('dist.policy')}</h3><span class="muted small">${say('dist.policy_scope')}</span></div>
     <div class="s-group acv2-policy">
       <div class="seg" role="radiogroup" aria-labelledby="acv2-dist-policy-title" aria-describedby="acv2-dist-policy-help" data-testid="accounts-v2-dist-policy">${POLICIES.map(([value, testid]) => (
-        `<label><input type="radio" name="acv2-dist-policy" value="${value}" data-testid="${testid}"${value === policy ? ' checked' : ''}><span>${say(`dist.policy.${value}`)}</span></label>`)).join('')}</div>
+        `<label><input type="radio" name="acv2-dist-policy" value="${value}" data-testid="${testid}"${lockAttrs(list)}${value === policy ? ' checked' : ''}><span>${say(`dist.policy.${value}`)}</span></label>`)).join('')}</div>
       <p id="acv2-dist-policy-help" class="muted small" data-testid="accounts-v2-dist-policy-help">${say(`dist.policy_help.${policy}`)}</p>
     </div>`;
 
-  const settingsHtml = (/** @type {List} */ list) => thresholdHtml(list.distribution) + policyHtml(list.distribution);
+  const settingsHtml = (/** @type {List} */ list) => thresholdHtml(list.distribution, list) + policyHtml(list.distribution, list);
 
   const emptyHtml = () => `<div class="empty-state" data-testid="accounts-v2-dist-empty"><b>${say('empty')}</b><p class="muted">${say('dist.empty_help')}</p>
       <button type="button" class="btn" data-testid="accounts-v2-dist-empty-accounts">${say('dist.empty_action')}</button></div>`;
@@ -416,17 +435,18 @@
     return say('form.caps_set', { count: CAPS.filter((/** @type {string} */ cap) => limits[LIMIT_OF[cap]] !== undefined).length });
   }
 
-  function limitHtml(/** @type {Account} */ { id, name, type, limits }, /** @type {number} */ threshold, /** @type {string} */ nameId) {
+  // frozen, the limits dialog still opens, read-only (#928)
+  function limitHtml(/** @type {Account} */ { id, name, type, limits }, /** @type {number} */ threshold, /** @type {string} */ nameId, /** @type {List} */ list) {
     if (type === 'api') {
-      return `<button type="button" class="btn acv2-dist-limits" data-testid="${LIMITS}" data-account-id="${esc(id)}" aria-haspopup="dialog" aria-describedby="${nameId}"><span>${limitsText(limits)}</span>${icon('pencil')}</button>`;
+      return `<button type="button" class="btn acv2-dist-limits" data-testid="${LIMITS}" data-account-id="${esc(id)}" aria-haspopup="dialog"${lockAttrs(list, nameId)}><span>${limitsText(limits)}</span>${icon('pencil')}</button>`;
     }
     const options = [['', text('dist.threshold_default', { percent: percentText(threshold) })], ...stepOptions()];
-    return window.Select.markup(`data-testid="accounts-v2-dist-account-threshold" data-account-id="${esc(id)}" aria-label="${say('dist.own_threshold', { name })}"`, options, limits.threshold ?? '');
+    return window.Select.markup(`data-testid="accounts-v2-dist-account-threshold" data-account-id="${esc(id)}" aria-label="${say('dist.own_threshold', { name })}"${lockAttrs(list)}`, options, limits.threshold ?? '');
   }
 
   function rowHtml(/** @type {Account} */ account, /** @type {number} */ n, /** @type {List} */ list, /** @type {string | undefined} */ expectedId) {
     const { id, name, provider, limits } = account;
-    const locked = isLocked(list);
+    const locked = isLocked(list) || isFrozen(list);
     const { threshold } = list.distribution;
     const { shown, notes } = page().standingOf(account);
     const nameId = `acv2-dist-${n}-name`;
@@ -434,7 +454,8 @@
     const stateText = say(isNext && shown === 'connected' ? 'dist.next.title' : `state.${shown}`); // any other state matters more
     const arrow = (/** @type {'up' | 'down'} */ way, /** @type {string} */ testid, /** @type {boolean} */ off) => {
       const label = say(`dist.${way}`, { name });
-      return `<button type="button" class="icon-btn" data-testid="${testid}" data-account-id="${esc(id)}" aria-label="${label}" title="${label}"${off ? ' aria-disabled="true"' : ''}>${icon(`chevron-${way}`)}</button>`;
+      const attrs = isFrozen(list) ? lockAttrs(list) : off ? ' aria-disabled="true"' : '';
+      return `<button type="button" class="icon-btn" data-testid="${testid}" data-account-id="${esc(id)}" aria-label="${label}" title="${label}"${attrs}>${icon(`chevron-${way}`)}</button>`;
     };
     return `<li class="acv2-dist-row" data-testid="accounts-v2-dist-row" data-account-id="${esc(id)}" data-state="${esc(shown)}"${isNext ? ' data-next' : ''}${locked ? '' : ' draggable="true"'}>
       <div class="acv2-dist-moves">${arrow('up', 'accounts-v2-dist-up', locked || n === 0)}${arrow('down', 'accounts-v2-dist-down', locked || n === list.accounts.length - 1)}</div>
@@ -445,7 +466,7 @@
         ${notes.map((/** @type {string} */ note) => `<span class="acv2-line">${note}</span>`).join('')}
       </div>
       <div class="acv2-use">${page().figuresOf(account, limits.threshold ?? threshold).join('')}</div>
-      <div class="acv2-dist-limit">${limitHtml(account, threshold, nameId)}</div>
+      <div class="acv2-dist-limit">${limitHtml(account, threshold, nameId, list)}</div>
     </li>`;
   }
 
@@ -471,10 +492,11 @@
     const error = page().errorHtml({ testid: 'accounts-v2-dist-error', retryId: 'accounts-v2-dist-retry' });
     const view = list?.distribution ? viewOf(list) : null; // a list without it has nothing to draw here
     const empty = !view?.accounts.length;
+    page().put('dist-exclusive', banner().html(list, 'distribution'));
     page().put('dist-refusal', refusalHtml());
     page().put('dist-error', error);
     page().put('dist-strategy', empty ? '' : strategyHtml(view));
-    page().put('dist-next', empty ? '' : nextHtml(view, forecast));
+    page().put('dist-next', empty || isFrozen(view) ? '' : nextHtml(view, forecast)); // no next run to forecast meanwhile
     if (view) page().put('dist-settings', empty ? emptyHtml() : settingsHtml(view));
     else page().put('dist-settings', error ? '' : window.ActivityLine.html({ state: 'running', text: text('loading'), testid: 'accounts-v2-dist-loading' }));
     isBehind = isHeld();
@@ -482,7 +504,8 @@
     paintDialog(list);
   }
 
-  const panelHtml = () => `<div data-acv2="dist-refusal"></div>
+  const panelHtml = () => `<div data-acv2="dist-exclusive"></div>
+    <div data-acv2="dist-refusal"></div>
     <div data-acv2="dist-error"></div>
     <div data-acv2="dist-strategy"></div>
     <div data-acv2="dist-next"></div>
@@ -496,8 +519,12 @@
 
   function onClick(/** @type {Event} */ e) {
     const button = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest?.('button[data-testid]') ?? null);
-    if (!button || button.getAttribute('aria-disabled') === 'true') return;
+    if (!button) return;
     const { testid, accountId = '' } = button.dataset;
+    banner().onClick(testid);
+    // frozen, the limits are still shown, read-only
+    if (testid === LIMITS && isFrozen(page().list())) { openDialog(accountId); return; }
+    if (button.getAttribute('aria-disabled') === 'true') return;
     if (testid === 'accounts-v2-dist-up') moveBy(accountId, -1);
     if (testid === 'accounts-v2-dist-down') moveBy(accountId, 1);
     if (testid === 'accounts-v2-dist-retry') page().retry();
@@ -511,11 +538,28 @@
   function onChange(/** @type {Event} */ e) {
     const control = /** @type {HTMLInputElement} */ (e.target);
     const { testid, accountId = '' } = control.dataset;
+    /** @type {List | null} */
+    const list = page().list();
+    if (isFrozen(list)) { undo(control, /** @type {List} */ (list)); return; }
     if (testid === 'accounts-v2-dist-threshold') setDistribution({ threshold: Number(control.value) });
     if (testid === 'accounts-v2-dist-reserve') setDistribution({ reserve: control.checked });
     if (testid === 'accounts-v2-dist-account-threshold') setThreshold(accountId, control.value);
     if (control.name === 'acv2-dist-strategy') setDistribution({ strategy: control.value });
     if (control.name === 'acv2-dist-policy') setDistribution({ policy: control.value });
+  }
+
+  // Frozen: the control shows the saved value again, and nothing is sent
+  function undo(/** @type {HTMLInputElement} */ control, /** @type {List} */ list) {
+    const { distribution } = list;
+    const { testid, accountId = '' } = control.dataset;
+    if (control.type === 'checkbox') control.checked = !control.checked;
+    if (testid === 'accounts-v2-dist-threshold') control.value = String(distribution.threshold);
+    if (testid === 'accounts-v2-dist-account-threshold') control.value = String(accountOf(list, accountId)?.limits.threshold ?? '');
+    const saved = { 'acv2-dist-strategy': distribution.strategyInForce, 'acv2-dist-policy': distribution.policy }[control.name];
+    if (saved !== undefined) {
+      const own = /** @type {HTMLInputElement | null} */ (control.closest('[role="radiogroup"]')?.querySelector(`input[value="${saved}"]`) ?? null);
+      if (own) own.checked = true;
+    }
   }
 
   function bind(/** @type {HTMLElement} */ panel) {
@@ -562,6 +606,18 @@
     });
   }
 
+  // Frozen (#928): a field keeps its value, aria-disabled and described by the banner's reason
+  function lockField(/** @type {HTMLElement} */ input) {
+    const own = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && id !== REASON());
+    if (isFrozen(page().list())) {
+      input.setAttribute('aria-disabled', 'true');
+      input.setAttribute('aria-describedby', [...own, REASON()].join(' '));
+    } else {
+      input.removeAttribute('aria-disabled');
+      if (own.length) input.setAttribute('aria-describedby', own.join(' ')); else input.removeAttribute('aria-describedby');
+    }
+  }
+
   // Everything that follows the state, in place: the field in use keeps its focus and its caret
   function syncDialog(/** @type {LimitsDialog} */ d) {
     const { el, errors, refused, saving, values } = d;
@@ -569,13 +625,18 @@
       const input = inputOf(d, field);
       if (!input) continue;
       if (input.value !== values[field]) input.value = values[field];
-      input.readOnly = saving;
+      lockField(input);
+      input.readOnly = saving || isFrozen(page().list());
       if (errors[field]) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
       const why = el.querySelector(`#acv2-limits-${field}-error`);
       if (why) why.textContent = errors[field] ? text(`invalid.${errors[field]}`) : '';
       why?.classList.toggle('hidden', !errors[field]);
     }
+    const billingSelect = /** @type {HTMLElement | null} */ (el.querySelector('[data-testid="accounts-v2-limits-billing"]'));
+    if (billingSelect) lockField(billingSelect);
     window.SettingsAccountsActions.syncFrame(el, refused ? refusalText(refused) : '', saving);
+    const submit = el.querySelector('[type="submit"]');
+    if (isFrozen(page().list())) submit?.setAttribute('aria-disabled', 'true'); else submit?.removeAttribute('aria-disabled');
   }
 
   function drawDialog(/** @type {LimitsDialog} */ d, /** @type {Account} */ account) {
@@ -627,6 +688,7 @@
     const d = dialog;
     const input = /** @type {HTMLInputElement} */ (e.target);
     if (!d) return;
+    if (isFrozen(page().list())) { syncDialog(d); return; } // the saved values again
     if (input.dataset.testid === 'accounts-v2-limits-billing') {
       const account = accountOf(page().list(), d.id);
       if (d.billing === input.value || !account) return;
@@ -655,7 +717,7 @@
   }
 
   async function saveDialog(/** @type {LimitsDialog} */ d) {
-    if (d.saving) return;
+    if (d.saving || isFrozen(page().list())) return;
     const { errors, limits: typed } = form().checkLimits(d.billing, d.values);
     Object.assign(d, { errors, refused: null });
     const wrong = fieldsOf(d).find((field) => errors[field]);

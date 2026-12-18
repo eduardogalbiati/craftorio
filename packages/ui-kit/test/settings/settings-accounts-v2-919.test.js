@@ -84,7 +84,8 @@ async function open({ list = listOf(EIGHT), next = { ok: true, next: null }, set
   const s = {
     answers, page, part, saved,
     visit: async (options = {}) => { page.sandbox.Settings.open('agents', options); await settle(30); },
-    tabs: () => Array.from(agents().querySelectorAll('[role="tablist"] [role="tab"]')),
+    // The five tabs with a panel; More (#929) is a role=tab menu button without one.
+    tabs: () => Array.from(agents().querySelectorAll('[role="tablist"] [role="tab"][data-acv2-tab]')),
     tab(name) {
       const tab = s.tabs().find((el) => textOf(el) === name);
       assert.equal(!!tab, true, `the tab ${name}`);
