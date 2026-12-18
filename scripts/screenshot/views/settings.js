@@ -251,8 +251,12 @@ const sectionItem = (tab) => `.nav-item[data-view="settings"][data-tab="${tab}"]
 // #927: the account whose ⋯ menu (and start dialog) the -exclusive-<state> modes open, as in the mockups
 const EXCLUSIVE_ACCOUNT = { 'accounts-v2-exclusive-menu': 'work', 'accounts-v2-exclusive-dialog': 'work', 'accounts-v2-exclusive-api': 'codex-api' };
 
+// The modes that click on the accounts page: with no --tab (the every-view capture test) they open it themselves
+const ON_ACCOUNTS = new Set([...Object.keys(EXCLUSIVE_ACCOUNT), 'accounts-v2-exclusive-distribution', 'accounts-v2-more', 'accounts-v2-narrow-menu']);
+
 async function afterOpen({ args, click, pause }) {
   if (args.tab) await click(sectionItem(args.tab));
+  else if (ON_ACCOUNTS.has(args.mode)) { await click(sectionItem('agents')); await pause?.(400); }
   // #927: the menu, then the dialog, opened by the mode itself (the capture keeps no --click of its own)
   const account = EXCLUSIVE_ACCOUNT[args.mode];
   if (account) {
