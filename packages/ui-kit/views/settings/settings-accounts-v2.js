@@ -42,7 +42,9 @@
 //                   its details (#922, #923)
 //   errorHtml(), figuresOf(), logoHtml(), put(), retry(), standingOf(), waitWords()   the read error, a row's parts, why a run
 //                   waits and the drawing of a region, for Distribution (#924, #925)
-// data-testid: accounts-v2-tabs with -tab-more and its menu -tab-more-menu, accounts-v2-row-end-exclusive (with data-account-id), accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
+// data-testid: accounts-v2-tabs (the tablist) and beside it the menu button -tab-more (aria-current while it holds the
+// open tab) with its menu -tab-more-menu (entries -tab-more-tools, -tab-more-fallbacks,
+// -tab-more-limits), accounts-v2-exclusive-suspended (under the list during exclusive use), accounts-v2-row-end-exclusive (with data-account-id), accounts-v2-count, -list, -row (data-account-id) with -name and -state, -waiting,
 // -interval, -loading, -empty, -error, -retry; #921's and the balance dialog's (#923) are in settings-accounts-actions.js,
 // the details' (#922, #923) in settings-accounts-usage.js; the buttons -add, -empty-add, -sign-in and -confirm-type (the last two with
 // data-account-id).
@@ -65,6 +67,7 @@
   const TABS = ['accounts', 'distribution', 'tools', 'fallbacks', 'limits'];
   const SAVED_TOGETHER = ['fallbacks', 'limits'];
   const MOVED = ['tools', 'fallbacks', 'limits']; // under More in a narrow page (#929)
+  const MORE_STOP = 'more'; // More's place in the narrow tab row
   const INTERVALS = [30, 60, 120];
   const DEFAULT_INTERVAL = 60;
   const REFRESH_MS = 60000;
@@ -263,7 +266,8 @@
     const { shown, notes } = standingOf(account);
     const today = todayLine(account);
     const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
-    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${window.SettingsAccountsUsage.isOpen(id) ? ' data-open' : ''}${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
+    const exclusive = data.list?.exclusiveUse?.accountId === id ? ' data-exclusive' : ''; // its accent bar (#928)
+    return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${exclusive}${window.SettingsAccountsUsage.isOpen(id) ? ' data-open' : ''}${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
       ${logoHtml(provider)}
       <div class="acv2-who">
         <b id="${part('name')}" class="text-cut" data-testid="accounts-v2-name" title="${html(name)}">${html(name)}</b>
@@ -324,11 +328,23 @@
   const addButton = (/** @type {string} */ testid, /** @type {string} */ look) => (data.list?.connectionTypes?.some((c) => c.offered)
     ? `<button type="button" class="btn btn-icon ${look}" data-testid="accounts-v2-${testid}">${window.Icons.icon('plus')}${say('add')}</button>` : '');
 
+  // During exclusive use (#928), under the list: the strategy suspended meanwhile, which opens Distribution
+  function suspendedHtml() {
+    const list = data.list;
+    if (!list?.exclusiveUse || !list.distribution) return '';
+    const { policy, threshold } = list.distribution;
+    return `<button type="button" class="acv2-suspended" data-testid="accounts-v2-exclusive-suspended">
+        ${window.Icons.icon('refresh')}<span>${say('exclusive.suspended')} · <b>${html(window.SettingsAccountsDistribution.strategyName(list))}</b></span>
+        <span class="acv2-line acv2-suspended-end">${say(`dist.policy.${policy}`)} · ${html(percentText(threshold))}${window.Icons.icon('chevron-right')}</span>
+      </button>`;
+  }
+
   function bodyHtml() {
     if (!data.list) return data.error ? '' : window.ActivityLine.html({ state: 'running', text: t('settings.accounts_v2.loading'), testid: 'accounts-v2-loading' });
     const { accounts } = data.list;
     if (!accounts.length) return `<div class="empty-state" data-testid="accounts-v2-empty"><b>${say('empty')}</b><p class="muted">${say('empty_help')}</p>${addButton('empty-add', '')}</div>`;
     return `<ul class="acv2-list s-group" data-testid="accounts-v2-list" aria-label="${say('your_accounts')}">${sorted(accounts).map((a, n) => rowHtml(a, n)).join('')}</ul>
+      ${suspendedHtml()}
       <p class="muted small acv2-times">${window.Icons.icon('info')}<span>${say('times', { zone: TimeZone.current() })}</span></p>`;
   }
 
@@ -382,7 +398,7 @@
   }
 
   const tabButton = (/** @type {string} */ id) => /** @type {HTMLElement | null} */ (region('tabs')?.querySelector(`[data-acv2-tab="${id}"]`) ?? null);
-  const moreButton = () => /** @type {HTMLElement | null} */ (region('tabs')?.querySelector('[data-testid="accounts-v2-tab-more"]') ?? null);
+  const moreButton = () => /** @type {HTMLElement | null} */ (region('tabs-row')?.querySelector('[data-testid="accounts-v2-tab-more"]') ?? null);
 
   function paintTabs() {
     for (const id of TABS) {
@@ -394,12 +410,12 @@
       if (button) button.textContent = t(`settings.accounts_v2.tab.${id}`);
       panelOf(id)?.classList.toggle('hidden', !on);
     }
-    // #929: More holds the moved tabs in a narrow page, and is the current one while one of them is open
+    // #929: More, a menu button beside the tablist, holds the moved tabs in a narrow page and says it holds the open one
     const more = moreButton();
     const inMore = MOVED.includes(tab);
     more?.classList.toggle('active', inMore);
-    more?.setAttribute('aria-selected', String(inMore));
-    more?.setAttribute('tabindex', inMore ? '0' : '-1');
+    if (inMore) more?.setAttribute('aria-current', 'true');
+    else more?.removeAttribute('aria-current');
     // the chevron of the mockup says it opens a menu (its svg is aria-hidden: the name stays "More")
     if (more) more.innerHTML = `<span>${html(t('settings.accounts_v2.tab.more'))}</span>${window.Icons.icon('chevron-down')}`;
     region('tabs')?.setAttribute('aria-label', t('settings.tabs.agents_accounts'));
@@ -446,8 +462,11 @@
     const top = document.createElement('div');
     top.dataset.acv2 = 'top';
     top.innerHTML = `<p class="muted small" data-acv2="lead"></p>
-      <div class="tabs page-tabs acv2-tabs" role="tablist" data-acv2="tabs" data-testid="accounts-v2-tabs">${TABS.map((id) => (
-        `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}<button type="button" class="tab acv2-tab-more" role="tab" data-testid="accounts-v2-tab-more" aria-haspopup="menu" aria-expanded="false" tabindex="-1"></button></div>
+      <div class="acv2-tabs-row" data-acv2="tabs-row">
+        <div class="tabs page-tabs acv2-tabs" role="tablist" data-acv2="tabs" data-testid="accounts-v2-tabs">${TABS.map((id) => (
+          `<button type="button" class="tab" role="tab" id="agents-tab-${id}" data-acv2-tab="${id}" aria-controls="agents-panel-${id}"></button>`)).join('')}</div>
+        <button type="button" class="tab acv2-tab-more" data-testid="accounts-v2-tab-more" aria-haspopup="menu" aria-expanded="false"></button>
+      </div>
       <div data-acv2="panel">
         <div data-acv2="exclusive"></div>
         <div class="acv2-head" data-acv2="head"></div>
@@ -464,6 +483,7 @@
     const head = root.querySelector('.settings-clis-head');
     if (head) top.insertBefore(head, top.firstChild);
     root.classList.add('acv2-page');
+    root.dataset.oracleBeside = ''; // #929: the Oracle opens beside the page, which narrows (its cards stack) instead of being covered
     for (const id of TABS) {
       const panel = panelOf(id);
       panel?.setAttribute('role', 'tabpanel');
@@ -471,7 +491,7 @@
       panel?.setAttribute('aria-labelledby', `agents-tab-${id}`);
     }
     byPart('accounts')?.classList.add('hidden');
-    const tabs = region('tabs');
+    const tabs = region('tabs-row');
     tabs?.addEventListener('click', (e) => {
       const target = /** @type {HTMLElement} */ (e.target);
       if (target.closest?.('[data-testid="accounts-v2-tab-more"]')) { toggleMore(); return; }
@@ -499,6 +519,7 @@
     window.SettingsAccountsActions.onClick(what, account);
     window.SettingsAccountsUsage.onClick(what, account);
     window.SettingsAccountsExclusiveBanner.onClick(what);
+    if (what === 'accounts-v2-exclusive-suspended') { openTab('distribution'); tabButton('distribution')?.focus({ preventScroll: true }); }
   }
 
   // The flag was turned off with the page drawn: today's page again
@@ -519,6 +540,7 @@
     tools?.setAttribute('aria-labelledby', 'settings-clis-title');
     for (const part of ['accounts', 'save']) byPart(part)?.classList.remove('hidden');
     root.classList.remove('acv2-page');
+    delete root.dataset.oracleBeside;
     region('top')?.remove();
     const accounts = document.querySelector('#set-accounts');
     if (accounts) window.AccountsSettings.render(accounts, settings()); // not drawn while the flag was on
@@ -532,8 +554,13 @@
     if (root && !on && built()) restore(root);
     paintLabels(on);
     paint();
+    fold();
     if (visible() && (!data.asked || data.strategies !== strategiesNow())) refresh();
   }
+
+  // #929 on a phone's window the app's submenu gives its width to this page while it is open (view-registry.js
+  // foldMenu: the navigation folds it without the owner's saved choice, and gives it back when the page is left)
+  function fold() { window.ViewRegistry?.foldMenu?.(visible()); }
 
   // ---------- the tabs ----------
 
@@ -551,14 +578,17 @@
       if (!more) toggleMore();
       return;
     }
-    const at = TABS.indexOf(tab);
-    const to = { ArrowRight: (at + 1) % TABS.length, ArrowLeft: (at + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key];
+    // #929: in a narrow page the row is Accounts, Distribution and More; the moved tabs are chosen in More's menu
+    const narrow = !!moreButton()?.offsetParent;
+    const stops = narrow ? [...TABS.filter((id) => !MOVED.includes(id)), MORE_STOP] : TABS;
+    const here = narrow && (/** @type {HTMLElement} */ (e.target) === moreButton() || MOVED.includes(tab)) ? MORE_STOP : tab;
+    const at = Math.max(0, stops.indexOf(here));
+    const to = { ArrowRight: (at + 1) % stops.length, ArrowLeft: (at + stops.length - 1) % stops.length, Home: 0, End: stops.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    openTab(TABS[to]);
-    const button = tabButton(tab);
-    // a moved tab is hidden in a narrow page: More, which holds it, takes the focus
-    (MOVED.includes(tab) && button?.offsetParent === null && moreButton()?.offsetParent ? moreButton() : button)?.focus({ preventScroll: true });
+    if (stops[to] === MORE_STOP) { moreButton()?.focus({ preventScroll: true }); return; }
+    openTab(stops[to]);
+    tabButton(tab)?.focus({ preventScroll: true });
   }
 
   // ---------- More (#929) ----------
@@ -580,7 +610,7 @@
     const button = moreButton();
     if (!button) return;
     const el = document.createElement('div');
-    el.innerHTML = window.Menu.menuHtml(MOVED.map((id) => ({ id, label: t(`settings.accounts_v2.tab.${id}`) })),
+    el.innerHTML = window.Menu.menuHtml(MOVED.map((id) => ({ id, label: t(`settings.accounts_v2.tab.${id}`), testid: `accounts-v2-tab-more-${id}` })),
       { label: t('settings.accounts_v2.tab.more'), testid: 'accounts-v2-tab-more-menu' });
     document.body.appendChild(el);
     const mine = { el, bound: /** @type {{ close: () => void } | null} */ (null) };
@@ -691,6 +721,7 @@
 
   function start() {
     api.onSettingsChanged?.(() => apply());
+    window.addEventListener?.('navigation-view-shown', fold);
     apply();
   }
 
@@ -699,9 +730,11 @@
     atLeast,
     atMost,
     bar,
+    dayOf,
     enabled,
     errorHtml,
     figuresOf,
+    fold,
     list: () => data.list,
     logoHtml,
     momentOf,
@@ -713,7 +746,7 @@
     retry,
     reveal,
     rowIds: () => sorted(data.list?.accounts || []).map((a) => a.id),
-    show: () => { paint(); refresh(); },
+    show: () => { paint(); fold(); refresh(); },
     source,
     spentPercent,
     standingOf,

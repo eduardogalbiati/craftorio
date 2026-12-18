@@ -30,6 +30,7 @@
 // window.SettingsAccountsDistribution:
 //   panelHtml(), bind(panel)   the tab's content, with its live region already there, and its listeners
 //   offered()                  the strategies the flags offer
+//   strategyName(list)         the name of the strategy in force, which the exclusive use banner says suspended
 //   paint(list, forecast)      the page was drawn: follows the list, the forecast { next, failed } and the interface language
 //   close()                    drops the drag, the dialog and the changes not sent yet
 // data-testid: accounts-v2-exclusive-banner (settings-accounts-exclusive-banner.js), accounts-v2-dist-strategy (its radios: -strategy-priority, -strategy-alternating, -strategy-smart), -next (the card)
@@ -212,6 +213,12 @@
 
   const isLocked = (/** @type {List} */ { distribution }) => distribution.strategyInForce !== PRIORITY;
 
+  /** The name of the strategy in force (else the saved one, else Priority), as the tab writes it: the banner's too (#928) */
+  function strategyName(/** @type {{ distribution?: { strategy?: string, strategyInForce?: string } }} */ { distribution }) {
+    const known = STRATEGIES.map(([value]) => value);
+    return text(`dist.${[distribution?.strategyInForce, distribution?.strategy].find((s) => s && known.includes(s)) ?? PRIORITY}`);
+  }
+
   // ---------- exclusive use (#928) ----------
 
   // Nothing of the tab changes meanwhile: the service refuses it from any window
@@ -305,7 +312,7 @@
   const isOffered = (/** @type {[string, string, string, string | null]} */ [, , , flag]) => !flag || state.settings?.[flag] === true;
   const offered = () => STRATEGIES.filter(isOffered).map(([value]) => value);
 
-  const strategyHtml = (/** @type {List} */ list) => `<div class="acv2-head"><div class="acv2-head-title"><h3 id="acv2-dist-title">${say('dist.title')}</h3><span class="muted small">${say('dist.title_help')}</span></div></div>
+  const strategyHtml = (/** @type {List} */ list) => `<div class="acv2-head"><div class="acv2-head-title"><h3 id="acv2-dist-title">${say('dist.title')}</h3><span class="muted small">${say(isFrozen(list) ? 'dist.title_help_frozen' : 'dist.title_help')}</span></div></div>
     <div class="acv2-strategies" role="radiogroup" aria-labelledby="acv2-dist-title" data-testid="accounts-v2-dist-strategy">${STRATEGIES.filter(isOffered).map(([value, testid, look, flag]) => `
       <label class="acv2-strategy">
         <input type="radio" name="acv2-dist-strategy" value="${value}" data-testid="${testid}"${lockAttrs(list, `acv2-dist-${value}-help`)}${list.distribution.strategyInForce === value ? ' checked' : ''}>
@@ -457,7 +464,7 @@
       const attrs = isFrozen(list) ? lockAttrs(list) : off ? ' aria-disabled="true"' : '';
       return `<button type="button" class="icon-btn" data-testid="${testid}" data-account-id="${esc(id)}" aria-label="${label}" title="${label}"${attrs}>${icon(`chevron-${way}`)}</button>`;
     };
-    return `<li class="acv2-dist-row" data-testid="accounts-v2-dist-row" data-account-id="${esc(id)}" data-state="${esc(shown)}"${isNext ? ' data-next' : ''}${locked ? '' : ' draggable="true"'}>
+    return `<li class="acv2-dist-row" data-testid="accounts-v2-dist-row" data-account-id="${esc(id)}" data-state="${esc(shown)}"${list.exclusiveUse?.accountId === id ? ' data-exclusive' : ''}${isNext ? ' data-next' : ''}${locked ? '' : ' draggable="true"'}>
       <div class="acv2-dist-moves">${arrow('up', 'accounts-v2-dist-up', locked || n === 0)}${arrow('down', 'accounts-v2-dist-down', locked || n === list.accounts.length - 1)}</div>
       ${page().logoHtml(provider)}
       <div class="acv2-who">
@@ -470,7 +477,7 @@
     </li>`;
   }
 
-  const rowsHtml = (/** @type {List} */ list, /** @type {string | undefined} */ expectedId) => `<div class="acv2-head acv2-dist-section"><div class="acv2-head-title"><h3 id="acv2-dist-accounts">${say('dist.accounts')}</h3><span class="muted small">${say('dist.accounts_help', { zone: TimeZone.current() })}</span></div></div>
+  const rowsHtml = (/** @type {List} */ list, /** @type {string | undefined} */ expectedId) => `<div class="acv2-head acv2-dist-section"><div class="acv2-head-title"><h3 id="acv2-dist-accounts">${say('dist.accounts')}</h3><span class="muted small">${say(isFrozen(list) ? 'dist.accounts_help_frozen' : 'dist.accounts_help', { zone: TimeZone.current() })}</span></div></div>
     ${isLocked(list) ? `<p class="acv2-note acv2-dist-locked">${icon('info')}<span>${say('dist.locked')}</span></p>` : ''}
     <ol class="acv2-list s-group" data-testid="accounts-v2-dist-list" aria-labelledby="acv2-dist-accounts">${list.accounts.map((a, n) => rowHtml(a, n, list, expectedId)).join('')}</ol>`;
 
@@ -619,21 +626,29 @@
   }
 
   // Everything that follows the state, in place: the field in use keeps its focus and its caret
+  // Frozen, a field shows the limits in force (the list's) and the draft is kept aside, back when exclusive use ends
   function syncDialog(/** @type {LimitsDialog} */ d) {
-    const { el, errors, refused, saving, values } = d;
+    const { el, errors, first, refused, saving, values } = d;
+    const frozen = isFrozen(page().list());
     for (const field of fieldsOf(d)) {
       const input = inputOf(d, field);
       if (!input) continue;
-      if (input.value !== values[field]) input.value = values[field];
+      const shown = frozen ? first[field] : values[field];
+      if (input.value !== shown) input.value = shown;
       lockField(input);
-      input.readOnly = saving || isFrozen(page().list());
-      if (errors[field]) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+      input.readOnly = saving || frozen;
+      const wrong = frozen ? '' : errors[field]; // the draft's errors stay with the draft
+      if (wrong) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
       const why = el.querySelector(`#acv2-limits-${field}-error`);
-      if (why) why.textContent = errors[field] ? text(`invalid.${errors[field]}`) : '';
-      why?.classList.toggle('hidden', !errors[field]);
+      if (why) why.textContent = wrong ? text(`invalid.${wrong}`) : '';
+      why?.classList.toggle('hidden', !wrong);
     }
-    const billingSelect = /** @type {HTMLElement | null} */ (el.querySelector('[data-testid="accounts-v2-limits-billing"]'));
-    if (billingSelect) lockField(billingSelect);
+    const billingSelect = /** @type {HTMLSelectElement | null} */ (el.querySelector('[data-testid="accounts-v2-limits-billing"]'));
+    if (billingSelect) {
+      lockField(billingSelect);
+      // frozen, a choice made on it is undone: it says again how the dialog's fields are charged
+      if (billingSelect.value !== d.billing) billingSelect.value = d.billing;
+    }
     window.SettingsAccountsActions.syncFrame(el, refused ? refusalText(refused) : '', saving);
     const submit = el.querySelector('[type="submit"]');
     if (isFrozen(page().list())) submit?.setAttribute('aria-disabled', 'true'); else submit?.removeAttribute('aria-disabled');
@@ -772,5 +787,6 @@
     offered,
     paint,
     panelHtml,
+    strategyName,
   };
 })();

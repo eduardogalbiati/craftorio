@@ -31,6 +31,7 @@ function showSettingsTab(name) {
   const select = $('[data-testid="settings-nav-select"]');
   if (select) select.value = tab;
   document.querySelectorAll('.settings-page').forEach((p) => p.classList.toggle('hidden', p.dataset.spage !== tab));
+  window.SettingsAccountsV2?.fold(); // #929 leaving Agents and accounts gives the menu back on a phone's window
   // a section opens at its top, wherever the one before it was scrolled to
   const body = document.querySelector('.settings-body');
   if (body) body.scrollTop = 0;

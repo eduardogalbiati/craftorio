@@ -7,7 +7,7 @@
 //   the row's menu (aria-haspopup="menu", existing)  has the menuitem "Use only this account" before "Rename" and
 //                                     "Remove" (accounts-v2-menu-exclusive; accounts-v2-menu-rename and -remove kept). For an
 //                                     account that cannot start it (paused, signed out) the entry is disabled
-//                                     (aria-disabled="true") and the menu says why (the words "paused" or "sign in")
+//                                     (aria-disabled="true") and its title says why (the words "paused" or "sign in")
 //   accounts-v2-exclusive-dialog      role dialog; Escape closes it without starting, and the focus goes back to the
 //                                     row's menu button. Inside it:
 //   accounts-v2-exclusive-duration-<id>  one per duration, in this order: window-renewal, five-hours, midnight,
@@ -15,8 +15,8 @@
 //                                     end). five-hours is checked when the dialog opens. window-renewal is disabled when the
 //                                     renewal is not known, and then says so ("not known" or "unknown"). The dialog names
 //                                     the workspace's time zone (its id, e.g. America/Sao_Paulo, or its offset, UTC-03:00)
-//   accounts-v2-exclusive-waiting     the agents that will wait (each agent's name), or that none does ("no agent" / "none"),
-//                                     and that runs in progress finish on their account ("in progress" ... "finish")
+//   accounts-v2-exclusive-waiting     the agents that will wait (each agent's name), or that none does ("no agent" / "none");
+//                                     the dialog also says that runs in progress finish on their account ("in progress" ... "finish")
 //   accounts-v2-exclusive-charges     an API account: role checkbox, unticked, above Start; it may be hidden by the kit's
 //                                     switch, so its label is what the owner clicks
 //   accounts-v2-exclusive-start       the Start button, disabled until the charges are ticked; absent when the account is
@@ -36,27 +36,17 @@
 // The start by another window calls the service as any window does (window.api.startExclusiveUse, channel
 // accounts:startExclusiveUse), and the page is told (accounts:changed). Nothing here calls a CLI or a provider.
 
-const fs = require('fs');
-const path = require('path');
 const { expect } = require('@playwright/test');
 const { Then, When } = require('./fixtures');
+const { visibleTestId, accountId, accountRow: rowOf, savedConfig } = require('../support/accounts');
 
 const LOAD_TIMEOUT = 30000;
-const ENTRY = 'Use only this account';
 const DURATIONS = ['window-renewal', 'five-hours', 'midnight', 'until-turned-off'];
 const HOUR = 3600e3;
-const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true });
-const accountId = (name) => name.toLowerCase().replace(/\W+/g, '-');
-const rowOf = (page, name) => visibleTestId(page, 'accounts-v2-row').filter({ has: page.getByText(name, { exact: true }) });
 const menuButton = (page, name) => rowOf(page, name).getByRole('button', { name }).and(page.locator('[aria-haspopup="menu"]'));
 const dialogOf = (page) => visibleTestId(page, 'accounts-v2-exclusive-dialog');
 const durationOf = (page, id) => dialogOf(page).getByTestId(`accounts-v2-exclusive-duration-${id}`);
 const bannerOf = (page) => visibleTestId(page, 'accounts-v2-exclusive-banner');
-
-// the file is replaced while it is saved: an unreadable moment gives {}, and the caller asks again
-function savedConfig(e2e) {
-  try { return JSON.parse(fs.readFileSync(path.join(e2e.scratch, 'workspace', 'accounts', 'config.json'), 'utf8')); } catch { return {}; }
-}
 
 async function openMenu(page, name) {
   await menuButton(page, name).click({ timeout: LOAD_TIMEOUT });
@@ -77,8 +67,9 @@ Then(/^the menu of the account "([^"]+)" offers "([^"]+)" (?:before "([^"]+)"|di
     expect(names.indexOf(entry), `"${entry}" comes before "${before}"`).toBeLessThan(names.indexOf(before));
     await expect(item).toBeEnabled();
   } else {
+    // the shared menu (Menu.menuHtml) keeps a refused entry aria-disabled, its reason in its title (the tooltip)
     await expect(item).toBeDisabled();
-    await expect(menu).toContainText(/paused|sign in|signed out|session/i);
+    await expect(item).toHaveAttribute('title', /paused|sign in|signed out|session/i);
   }
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
@@ -119,22 +110,33 @@ async function checkDurations(page, what) {
   await expect(dialogOf(page)).toContainText(new RegExp(`${escape(shown.zone)}|${escape(shown.offset)}`));
 }
 
-Then(/^the exclusive use dialog says (?:no agent waits|these agents wait: "([^"]+)"), and that runs in progress finish on their account$/, async ({ e2e }, agents) => {
-  const waiting = dialogOf(e2e.window).getByTestId('accounts-v2-exclusive-waiting');
+async function checkWaiting(page, agents) {
+  const waiting = dialogOf(page).getByTestId('accounts-v2-exclusive-waiting');
   if (agents) {
     for (const agent of agents.split(',').map((a) => a.trim())) await expect(waiting).toContainText(agent, { timeout: LOAD_TIMEOUT });
   } else {
     await expect(waiting).toContainText(/no agent|none/i, { timeout: LOAD_TIMEOUT });
   }
-  await expect(waiting).toContainText(/in progress/i);
-  await expect(waiting).toContainText(/finish/i);
-});
+  // the sentence on runs in progress belongs to the dialog, not to the list of who waits
+  await expect(dialogOf(page)).toContainText(/in progress[^.]*finish/i);
+}
 
-// What the dialog offers: its durations, or what it says of the account and of the service's answer
-Then(/^the exclusive use dialog (offers four durations, each with its end in the workspace's time zone, the next 5 hours chosen|offers no renewal of the 5-hour window, saying it is not known|refuses the API account under Subscriptions only, with no Start|asks to confirm the charges above Start, which is enabled only once they are ticked|shows that the service refused the start because the accounts changed)$/, async ({ e2e }, what) => {
+// What the dialog offers: its durations, who waits, what it says of the account and of the service's answer, or that it
+// closed without starting (one parameterised definition, within the suite's step budget)
+Then(/^the exclusive use dialog (offers four durations, each with its end in the workspace's time zone, the next 5 hours chosen|offers no renewal of the 5-hour window, saying it is not known|says (?:no agent waits|these agents wait: "[^"]+"), and that runs in progress finish on their account|refuses the API account under Subscriptions only, with no Start|asks to confirm the charges above Start, which is enabled only once they are ticked|shows that the service refused the start because the accounts changed|is closed without starting, with the focus on the menu button of "[^"]+")$/, async ({ e2e }, what) => {
   const page = e2e.window;
   if (what.startsWith('offers')) {
     await checkDurations(page, what.replace(/^offers /, ''));
+    return;
+  }
+  if (what.startsWith('says')) {
+    await checkWaiting(page, what.match(/wait: "([^"]+)"/)?.[1]);
+    return;
+  }
+  if (what.startsWith('is closed')) {
+    await expect(dialogOf(page)).toHaveCount(0);
+    await expect(menuButton(page, what.match(/"([^"]+)"$/)[1])).toBeFocused();
+    expect(savedConfig(e2e).exclusiveUse ?? null, 'no exclusive use was saved').toBeNull();
     return;
   }
   const dialog = dialogOf(page);
@@ -165,13 +167,6 @@ When('I press Escape in the exclusive use dialog', async ({ e2e }) => {
   await expect(dialogOf(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
   await page.keyboard.press('Escape');
   await expect(dialogOf(page)).toHaveCount(0, { timeout: LOAD_TIMEOUT });
-});
-
-Then('the exclusive use dialog is closed without starting, with the focus on the menu button of {string}', async ({ e2e }, name) => {
-  const page = e2e.window;
-  await expect(dialogOf(page)).toHaveCount(0);
-  await expect(menuButton(page, name)).toBeFocused();
-  expect(savedConfig(e2e).exclusiveUse ?? null, 'no exclusive use was saved').toBeNull();
 });
 
 // Start, in the dialog: it closes once the start is saved, or stays with the service's refusal. End, from the row of the

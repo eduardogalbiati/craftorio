@@ -8,7 +8,11 @@
 // - Next 5 hours is chosen first. The runs in progress finish on their own account, which the dialog says.
 // - An API account (`needsConfirmation`) has a box to accept its charges above Start, not ticked, with the minimum balance
 //   and the caps that still apply (the account's `balance.minUsd` and `periods[].capUsd` in accounts:list). Start stays
-//   aria-disabled until it is ticked, and only then is `confirmCharges` sent.
+//   aria-disabled until it is ticked, and only then is `confirmCharges` sent. When the minimum or a cap changes while it
+//   is open (another window), the new figures are drawn and the box is unticked: it is asked again.
+// - A refusal (`blocked`, or the answer of a start) is said in the interface language when its code is known, with the
+//   account's own `reasons` (SettingsAccountsActions.whyNot), else as the service wrote it. The app's assistants that wait
+//   (`run: null`: Oracle, Product Owner…) are named in the interface language too.
 // - Start sends on the list on screen (accounts:startExclusiveUse) through SettingsAccountsActions.act: the list is read
 //   again after any answer. A refusal (stale-revision too) is said in the dialog, which stays open; nothing is sent again by
 //   itself. A start that works closes it, and the row then says Exclusive use (settings-accounts-v2.js standingOf).
@@ -23,10 +27,10 @@
   /** @typedef {{ id: string, name: string, provider: string, type: string | null, balance?: { minUsd: number | null }, periods?: { period: string, capUsd: number }[] }} Account */
   /** @typedef {{ id: string, available: boolean, until: string | null }} Duration */
   /** @typedef {{ agent: string, provider: string, run?: { id?: string, title?: string } | null }} Waiting */
-  /** @typedef {{ ok: boolean, durations?: Duration[], blocked?: { reason?: string, message?: string } | null, needsConfirmation?: boolean, waiting?: Waiting[], message?: string }} Options */
+  /** @typedef {{ ok: boolean, durations?: Duration[], blocked?: { reason?: string, reasons?: string[], message?: string } | null, needsConfirmation?: boolean, waiting?: Waiting[], message?: string }} Options */
   /**
    * @typedef {{ id: string, name: string, el: HTMLElement, options: Options | null, duration: string, accepted: boolean,
-   *   refusal: string, saving: boolean, language: string }} ExclusiveDialog
+   *   refusal: string, saving: boolean, language: string, limits: string }} ExclusiveDialog
    */
 
   const DEFAULT = 'five-hours';
@@ -43,17 +47,31 @@
 
   // ---------- the markup ----------
 
+  // When an option ends: "At midnight (00:00)", "Today at 17:00", or the day and time
+  // (today or another day as the page's dayOf/momentOf say it, in the workspace's time zone)
+  function endOf(/** @type {string} */ id, /** @type {string} */ until) {
+    const time = page().momentOf(until);
+    if (id === 'midnight') return say('exclusive.at_midnight', { time: TimeZone.formatTime(until, TimeZone.current()) });
+    return say(page().dayOf(until) ? 'exclusive.ends' : 'exclusive.ends_today', { time });
+  }
+
   function durationHtml(/** @type {Duration} */ { id, available, until }, /** @type {string} */ chosen) {
-    const end = !available ? say('exclusive.unavailable') : until ? say('exclusive.ends', { time: page().momentOf(until) }) : say('exclusive.no_end');
+    const end = !available ? say('exclusive.unavailable') : until ? endOf(id, until) : say('exclusive.no_end');
     return `<label class="acv2-duration" data-testid="accounts-v2-exclusive-duration-${esc(id)}">
         <input type="radio" name="acv2-exclusive-duration" value="${esc(id)}" aria-describedby="acv2-exclusive-${esc(id)}-end"${id === chosen ? ' checked' : ''}${available ? '' : ' disabled'}>
         <span class="acv2-duration-text"><b>${say(`exclusive.duration.${id}`)}</b><span id="acv2-exclusive-${esc(id)}-end" class="acv2-line">${end}</span></span>
       </label>`;
   }
 
+  // The app's own assistants work outside a run (`run: null`, the service names them in English): their name in the
+  // interface language when the catalog has it, else as the service gave it; an agent of a workflow keeps its owner's name
+  function agentName(/** @type {Waiting} */ { agent, run }) {
+    return run ? agent : I18n.translated(`settings.accounts_v2.exclusive.assistant.${agent.toLowerCase().replace(/\s+/g, '-')}`, agent);
+  }
+
   function waitingHtml(/** @type {Waiting[]} */ waiting) {
     if (!waiting.length) return `<p class="acv2-line" data-testid="accounts-v2-exclusive-waiting">${say('exclusive.waiting_none')}</p>`;
-    const line = (/** @type {Waiting} */ { agent, provider, run }) => `<li><b>${esc(agent)}</b> · ${esc(Providers.byId(provider)?.label || provider)}${run?.title ? ` · <span class="text-cut" title="${esc(run.title)}">${esc(run.title)}</span>` : ''}</li>`;
+    const line = (/** @type {Waiting} */ w) => `<li><b>${esc(agentName(w))}</b> · ${esc(Providers.byId(w.provider)?.label || w.provider)}${w.run?.title ? ` · <span class="text-cut" title="${esc(w.run.title)}">${esc(w.run.title)}</span>` : ''}</li>`;
     return `<div data-testid="accounts-v2-exclusive-waiting"><p class="acv2-line">${say('exclusive.waiting')}</p><ul class="acv2-waits">${waiting.map(line).join('')}</ul></div>`;
   }
 
@@ -82,8 +100,7 @@
         ${(options.durations || []).map((x) => durationHtml(x, d.duration)).join('')}
       </fieldset>
       <p class="acv2-note">${window.Icons.icon('info')}<span>${say('exclusive.zone', { zone: TimeZone.current() })}</span></p>
-      ${waitingHtml(options.waiting || [])}
-      <p class="acv2-line">${say('exclusive.in_progress')}</p>
+      <div class="acv2-exclusive-waits">${waitingHtml(options.waiting || [])}<p class="acv2-line">${say('exclusive.in_progress')}</p></div>
       ${options.needsConfirmation ? chargesHtml(account, d.accepted) : ''}`;
   }
 
@@ -100,9 +117,20 @@
   const canStart = (/** @type {ExclusiveDialog} */ { options }) => !!options?.ok && !options.blocked;
   const startOf = (/** @type {ExclusiveDialog} */ { el }) => /** @type {HTMLButtonElement | null} */ (el.querySelector('[data-testid="accounts-v2-exclusive-start"]'));
 
+  // The reason a start would be refused, in the interface language when its code is known (the service writes English)
+  function blockedText(/** @type {ExclusiveDialog} */ { id, name }, /** @type {{ reason?: string, reasons?: string[], message?: string }} */ { reason, reasons, message }) {
+    return actions().whyNot({ action: 'exclusive', id, name, root: null, reason, reasons: reasons ?? [], message }).join(' ');
+  }
+
+  // What the charges box was ticked for: a change of the minimum or of a cap asks for it again
+  function limitsKey(/** @type {string} */ id) {
+    const account = accountOf(id);
+    return JSON.stringify([account?.balance?.minUsd ?? null, (account?.periods || []).map((p) => [p.period, p.capUsd])]);
+  }
+
   function sync(/** @type {ExclusiveDialog} */ d) {
     const { options } = d;
-    const blocked = options && (!options.ok ? options.message || text('no_answer') : options.blocked ? options.blocked.message || text('no_answer') : '');
+    const blocked = options && (!options.ok ? options.message || text('no_answer') : options.blocked ? blockedText(d, options.blocked) : '');
     actions().syncFrame(d.el, d.refusal || blocked || '', d.saving);
     const start = startOf(d);
     if (!start) return;
@@ -113,6 +141,7 @@
 
   function draw(/** @type {ExclusiveDialog} */ d) {
     d.language = I18n.getLanguage();
+    d.limits = limitsKey(d.id);
     d.el.innerHTML = dialogHtml(d);
     if (!canStart(d)) startOf(d)?.remove();
     sync(d);
@@ -130,7 +159,7 @@
     el.dataset.testid = 'accounts-v2-exclusive-dialog';
     for (const [key, value] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-labelledby', 'acv2-exclusive-title']]) el.setAttribute(key, value);
     /** @type {ExclusiveDialog} */
-    const d = { id, name, el, options: null, duration: DEFAULT, accepted: false, refusal: '', saving: false, language: '' };
+    const d = { id, name, el, options: null, duration: DEFAULT, accepted: false, refusal: '', saving: false, language: '', limits: '' };
     dialog = d;
     document.body.appendChild(el);
     draw(d);
@@ -170,6 +199,7 @@
 
   async function start(/** @type {ExclusiveDialog} */ d) {
     if (d.saving || !canStart(d) || (d.options?.needsConfirmation && !d.accepted)) return;
+    if (d.limits !== limitsKey(d.id)) { redraw(d); return; } // the charges were accepted for other limits
     const account = accountOf(d.id) ?? d;
     Object.assign(d, { saving: true, refusal: '' });
     sync(d);
@@ -178,6 +208,7 @@
       ? api.startExclusiveUse(revision, d.id, duration, true)
       : api.startExclusiveUse(revision, d.id, duration)));
     d.saving = false;
+    page().apply(); // the row was drawn busy while the list was read again
     if (dialog !== d) return;
     if (!refused) { leave(); return; }
     d.refusal = actions().whyNot(refused).join(' ');
@@ -193,9 +224,19 @@
       const { id } = d;
       close();
       window.SettingsAccountsAdd.giveFocus(MORE, id);
+    } else if (!d.saving && d.limits !== limitsKey(d.id)) {
+      redraw(d);
     } else if (d.language !== I18n.getLanguage()) {
       draw(d);
     }
+  }
+
+  // The minimum or a cap changed (another window): the box is asked again, with the new figures
+  function redraw(/** @type {ExclusiveDialog} */ d) {
+    const inside = d.el.contains(document.activeElement);
+    d.accepted = false;
+    draw(d);
+    if (inside) (/** @type {HTMLElement | null} */ (d.el.querySelector('[data-testid="accounts-v2-exclusive-charges"]')) || checkedRadio(d))?.focus({ preventScroll: true });
   }
 
   window.SettingsAccountsExclusive = {

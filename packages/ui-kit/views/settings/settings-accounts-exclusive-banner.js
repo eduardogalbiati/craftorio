@@ -19,7 +19,6 @@
   /** @typedef {{ accountId: string, since: string, until: string | null }} Exclusive */
   /** @typedef {{ revision: number, exclusiveUse: Exclusive | null, distribution?: { strategy: string, strategyInForce: string }, accounts: { id: string, name: string }[] }} List */
 
-  const STRATEGIES = ['priority', 'alternating', 'smart'];
   const MAX_DELAY = 2 ** 31 - 1; // a timer longer than this runs at once
   const AFTER_END_MS = 1000; // the service's clock may be a little behind
 
@@ -36,10 +35,8 @@
 
   const reasonId = (/** @type {string} */ where) => `acv2-exclusive-reason-${where}`;
 
-  function strategyOf(/** @type {List} */ { distribution }) {
-    const name = [distribution?.strategyInForce, distribution?.strategy].find((s) => s && STRATEGIES.includes(s)) ?? 'priority';
-    return text(`dist.${name}`);
-  }
+  // the strategy suspended meanwhile, named as the Distribution tab names it
+  const strategyOf = (/** @type {List} */ list) => window.SettingsAccountsDistribution.strategyName(list);
 
   function html(/** @type {List | null} */ list, /** @type {string} */ where) {
     const exclusive = list?.exclusiveUse;

@@ -712,9 +712,11 @@
     window.AgentsWindow?.changed?.();
   }
   // ---- the drawer and the dock -------------------------------------------------------------
-  // side: beside the screen (#183, a gate stays answerable on the left): no backdrop, the content narrows
+  // side: beside the screen (#183, a gate stays answerable on the left): no backdrop, the content narrows.
+  // A screen drawn to narrow with it (#929: Settings › Agents and accounts) marks itself data-oracle-beside: it opens beside it
+  const wantsSide = () => [...document.querySelectorAll('.content [data-oracle-beside]')].some((el) => /** @type {HTMLElement} */ (el).offsetParent !== null);
 
-  function openDrawer({ side = false, news = false } = {}) {
+  function openDrawer({ side = wantsSide(), news = false } = {}) {
     selectTab(onDashboard() ? 'dock' : 'drawer', news);
     if (onDashboard()) { setDock(true); render(); $(news ? '[data-oracle-news="dock"]' : '#oracle-q-dock')?.focus({ preventScroll: true }); return; }
     or.drawer = true;

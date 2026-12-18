@@ -22,6 +22,20 @@
   .settings-head { padding: 16px 24px 0; }
   .settings-body { padding: 16px 24px 20px; }
 }
+/* #929 a phone's window on Agents and accounts only: the app's submenu gives its width to the page (as when it is
+   collapsed, the compact select stands in for it, and the bar shows the runs and the Oracle) and the margins shrink;
+   the other pages keep today's layout. The navigation folds the menu too (view-registry.js foldMenu, so Expand and the
+   bar say so); these rules hold before that script runs, and give way when the owner opens the menu (.menu-kept-open) */
+@media (max-width: 720px) {
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) > .sidebar,
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) .project-selector { display: none; }
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) > .area-project { width: var(--rail-width); padding: 0; justify-content: center; }
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) .settings-sections { display: block; }
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) .nav-rail .rail-queue,
+  .shell:not(.menu-kept-open):has(.view:not(.hidden) [data-spage="agents"].acv2-page:not(.hidden)) .nav-rail .rail-oracle { display: flex; }
+  .settings:has([data-spage="agents"].acv2-page:not(.hidden)) .settings-head { padding: 12px 12px 0; }
+  .settings:has([data-spage="agents"].acv2-page:not(.hidden)) .settings-body { padding: 12px 12px 16px; }
+}
 /* Settings › Execution › Oracle: the wake-up kinds, two columns of checkboxes (#123) */
 .oracle-wake-kinds { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px 14px; }
 /* Settings › Phone gates (#226, settings-phone.js): the pairing code with its QR code, the setup steps */

@@ -33,8 +33,7 @@ const { FEATURE, LOCAL } = require('../support/workflows');
 const LOAD_TIMEOUT = 30000;
 const RUN_TIMEOUT = 60000;
 const { writeConfig } = require(path.join(__dirname, '..', '..', 'packages', 'engine', 'domains', 'accounts', 'store'));
-const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true });
-const accountId = (name) => name.toLowerCase().replace(/\W+/g, '-');
+const { visibleTestId, accountId, savedConfig } = require('../support/accounts');
 const rowOf = (page, name) => visibleTestId(page, 'accounts-v2-dist-row').and(page.locator(`[data-account-id="${accountId(name)}"]`));
 const MOVES = { 'Move up': 'accounts-v2-dist-up', 'Move down': 'accounts-v2-dist-down' };
 const POLICIES = { 'Subscriptions only': 'subscriptions-only', 'API as reserve': 'api-reserve', 'Subscriptions and API': 'subscriptions-and-api' };
@@ -49,11 +48,6 @@ const CHOICES = {
 function moveButton(page, name, move) {
   if (!MOVES[move]) throw new Error(`no move "${move}" (known: ${Object.keys(MOVES).join(', ')})`);
   return rowOf(page, name).getByTestId(MOVES[move]);
-}
-
-// the file is replaced while it is saved: an unreadable moment gives {}, and the caller asks again
-function savedConfig(e2e) {
-  try { return JSON.parse(fs.readFileSync(path.join(e2e.scratch, 'workspace', 'accounts', 'config.json'), 'utf8')); } catch { return {}; }
 }
 
 // ---- the order -------------------------------------------------------------------------------------------------

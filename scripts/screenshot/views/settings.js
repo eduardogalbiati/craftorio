@@ -22,6 +22,10 @@
 // the week, Work 70% and renewing in 15 minutes) and both strategies' flags on: priority, alternating and smart (the strategy in
 // force), missing (Smart, and Claude night has no reading), wait (every Claude account at its limit) and failed (no forecast);
 // the forecasts are only in the answers (channels.js demoNextRun).
+// accounts-v2-exclusive-<state> (#927, #928): menu (Work's ⋯ menu), dialog (its start dialog), api (Codex API's, with the
+// charges box), until (Work in exclusive use for 3 more hours, first in the list, Smart suspended) and distribution (the
+// same with no end, on the read-only Distribution tab). accounts-v2-more and accounts-v2-narrow-menu (#929, with --size
+// 1100x800 --oracle conversation): the Oracle open beside the page, then the More menu or Work's ⋯ menu on its stacked card.
 // #984, with the command's own options: the sidebar collapsed (the compact select) is
 // --click "[data-testid=area-menu-toggle]"; the search is --fill "#set-search=language" (a name no setting has: no match).
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
@@ -161,6 +165,16 @@ function nextRunAccounts(now, state) {
     .map((a) => (windows[a.id] ? { ...a, exclusive: false, learned: { signIn: a.learned.signIn, windows: windows[a.id] } } : a));
 }
 
+// The accounts of --mode accounts-v2-exclusive-until|distribution (#928): demoAccounts' with Work first and in exclusive use
+function exclusiveAccounts(now) {
+  const at = (hours) => new Date(now + hours * HOUR).toISOString();
+  const reading = (usedPercent, hours) => ({ reading: { usedPercent, readAt: at(-0.2), end: at(hours), noLimit: false } });
+  const accounts = demoAccounts(now).map((a) => (a.id === 'work'
+    ? { ...a, exclusive: true, learned: { signIn: a.learned.signIn, windows: { 'five-hour': reading(60, 3.6), weekly: reading(70, 30) } } }
+    : { ...a, exclusive: false }));
+  return [...accounts.filter((a) => a.exclusive), ...accounts.filter((a) => !a.exclusive)];
+}
+
 // the strategy each of them has in force
 const NEXT_STRATEGY = { alternating: 'alternating', missing: 'smart', smart: 'smart' };
 
@@ -169,21 +183,25 @@ async function seedAccounts(ws, workspace, mode) {
   const { recordCall } = require('@craftorio/engine/domains/accounts/ledger');
   const now = Date.now();
   const next = /^accounts-v2-next-(.+)$/.exec(mode)?.[1];
-  const all = next ? nextRunAccounts(now, next) : demoAccounts(now);
+  // #928, as in the mockups: Work in exclusive use, first in the list, with 60% and 70% of its windows used, and Smart the
+  // strategy suspended meanwhile (both strategies' flags on)
+  const during = /^accounts-v2-exclusive-(until|distribution)$/.test(mode);
+  const all = next ? nextRunAccounts(now, next) : during ? exclusiveAccounts(now) : demoAccounts(now);
   const list = mode === 'accounts-v2-empty' ? [] : all;
   // #927: the menu and the start dialog need no exclusive use yet; #928: -exclusive-until has one with an end
-  const starting = /^accounts-v2-exclusive-(menu|dialog|api)$/.test(mode);
+  const starting = /^accounts-v2-(exclusive-(menu|dialog|api)|narrow-menu)$/.test(mode);
   const exclusive = mode === 'accounts-v2-distribution' || starting ? null : list.find((a) => a.exclusive);
   const until = mode === 'accounts-v2-exclusive-until' ? new Date(now + 3 * HOUR).toISOString() : null;
   const config = {
     accounts: list.map(({ id, name, provider, type, paused = false }) => ({ id, name, provider, type, dir: null, paused })),
     order: list.map((a) => a.id),
     ...(next && { strategy: NEXT_STRATEGY[next] ?? 'priority' }),
+    ...(during && { strategy: 'smart' }),
     limits: Object.fromEntries(list.filter((a) => a.limits).map((a) => [a.id, a.limits])),
     exclusiveUse: exclusive ? { accountId: exclusive.id, since: new Date(now - HOUR).toISOString(), until } : null,
     importedAt: new Date(now - 72 * HOUR).toISOString(), // before every call, and after the week of Personal began (#922)
   };
-  workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES, ...(next && { accountsAlternating: true, accountsSmart: true }) });
+  workspace.writeSettings(ws, { accountsV2: true, prices: CODEX_PRICES, ...((next || during) && { accountsAlternating: true, accountsSmart: true }) });
   await writeConfig(ws, config, { revision: 0 });
   await writeState(ws, { accounts: Object.fromEntries(list.map((a) => [a.id, a.learned])) }, { revision: 0 });
   for (const { id, provider, calls = [] } of list) {
@@ -246,9 +264,10 @@ async function afterOpen({ args, click, pause }) {
   // #928: the Distribution tab, read-only under the banner (the capture keeps no --click of its own)
   if (args.mode === 'accounts-v2-exclusive-distribution') { await click('#agents-tab-distribution'); await pause?.(400); }
   // --oracle only sets the Oracle's demo state: its drawer opens from the header button, as --view oracle does
-  if (args.mode === 'accounts-v2-more') {
+  if (args.mode === 'accounts-v2-more' || args.mode === 'accounts-v2-narrow-menu') {
     if (args.oracle) { await click('#nav-oracle'); await pause?.(400); }
-    await click('[data-testid="accounts-v2-tab-more"]');
+    // -narrow-menu: the stacked card of Work with its ⋯ menu open (Use only this account, Rename, Remove), as in Exclusiva-menu.png
+    await click(args.mode === 'accounts-v2-more' ? '[data-testid="accounts-v2-tab-more"]' : '[data-testid="accounts-v2-more"][data-account-id="work"]');
     await pause?.(400);
   }
   if (args.mode === 'workspace-refused') {
@@ -273,6 +292,7 @@ module.exports = {
     'accounts-v2-exclusive-menu',
     'accounts-v2-exclusive-until',
     'accounts-v2-more',
+    'accounts-v2-narrow-menu',
     'accounts-v2-next-alternating',
     'accounts-v2-next-failed',
     'accounts-v2-next-missing',

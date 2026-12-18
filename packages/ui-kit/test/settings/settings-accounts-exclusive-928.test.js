@@ -179,6 +179,10 @@ async function open(accounts = ABC, { exclusive = null, lang = 'en', tab = 'dist
     async click(el) { el.click(); await settle(30); },
     async choose(select, value) { select.focus(); select.value = value; select.dispatchEvent(new Event('change', { bubbles: true, cancelable: true })); await settle(30); },
     // what the page says on a refusal: the banner, the notice and any alert of the section
+    // the refusal notice alone (accounts-v2-notice or an alert), never the banner nor what it holds
+    notice: () => Array.from(agents().querySelectorAll('[data-testid="accounts-v2-notice"], [role="alert"]'))
+      .filter((el) => isShown(el) && !el.closest('[data-testid="accounts-v2-exclusive-banner"]') && !el.querySelector('[data-testid="accounts-v2-exclusive-banner"]'))
+      .map(wordsOf).join(' '),
     told: () => Array.from(agents().querySelectorAll('[data-testid="accounts-v2-exclusive-banner"], [data-testid="accounts-v2-notice"], [role="alert"]')).filter(isShown).map(wordsOf).join(' '),
     // every save of Distribution asked for
     sent: () => page.calls.filter(([name]) => ['saveAccountDistribution', 'setAccountLimits'].includes(name)).map(([name, args]) => asArgs(name, args)),
@@ -340,13 +344,70 @@ test('#928 exclusive use started in another window shows the banner and locks Di
   assert.deepEqual(s.lockOf(s.part('dist-reserve')), LOCKED);
 });
 
-test('#928 a save refused for exclusive use says so, then the page shows the banner and the lock', async () => {
+// The refusals are checked in the refusal notice: the banner drawn after the list is read again does not count
+test('#928 a save from a window whose list is stale is refused as changed, then the page shows the banner and the lock', async () => {
   const s = await open(ABC);
+  // the start in another window moved the revision on, and its event has not arrived (the service checks the revision first)
   await s.engine.elsewhere(() => { s.engine.exclusive = exclusiveOn('c'); }, { quiet: true });
   await s.click(s.part('dist-reserve'));
   await s.settle(30);
-  assert.match(s.told(), /exclusive use/i);
+  assert.match(s.notice(), /changed/i);
   assert.deepEqual([s.hasBanner(), s.lockOf(s.part('dist-reserve'))], [true, LOCKED]);
+});
+
+test('#928 a save the service refuses for exclusive use shows that refusal, then the banner and the lock', async () => {
+  const s = await open(ABC);
+  // exclusive use began on the revision the page holds (the page was not told): the service answers exclusive-use
+  s.engine.exclusive = exclusiveOn('c');
+  await s.click(s.part('dist-reserve'));
+  await s.settle(30);
+  // settings.accounts_v2.dist.refused.exclusive-use
+  assert.match(s.notice(), /cannot change during exclusive use/i);
+  assert.deepEqual([s.hasBanner(), s.lockOf(s.part('dist-reserve'))], [true, LOCKED]);
+});
+
+// Limits edited in a dialog opened before another window started exclusive use: nothing is saved, and when the save
+// was sent, its refusal is said (in the dialog or above the tab); the page then shows the banner
+const limitsOf = (s, id) => s.engine.accounts.find((a) => a.id === id).limits;
+const saidAround = (s, dialog) => `${dialog.isConnected ? wordsOf(dialog) : ''} ${s.told()}`;
+
+test('#928 limits edited before another window starts exclusive use are not saved, and the page shows the banner', async () => {
+  const s = await open([PREPAID, subscription('b')]);
+  const d = await s.openLimits('prepaid');
+  s.page.dom.type(d.field('min-balance'), '9');
+  await s.engine.elsewhere(() => { s.engine.exclusive = exclusiveOn('b'); });
+  const save = Array.from(d.dialog.querySelectorAll('[data-testid="accounts-v2-limits-save"]')).find(isShown);
+  if (isShown(d.dialog) && save) await s.click(save);
+  await s.settle(30);
+  const sent = s.page.callsTo('setAccountLimits').length;
+  assert.deepEqual([limitsOf(s, 'prepaid'), s.hasBanner()], [{ minBalanceUsd: 5 }, true]);
+  if (sent) assert.match(saidAround(s, d.dialog), /changed|exclusive use/i);
+});
+
+// While it lasts the dialog shows the limits in force, not the draft, and the draft comes back once exclusive use ends
+test('#928 limits edited before another window starts exclusive use show the saved value during it and the draft after it', async () => {
+  const s = await open([PREPAID, subscription('b')]);
+  const d = await s.openLimits('prepaid');
+  const saved = d.field('min-balance').value;
+  s.page.dom.type(d.field('min-balance'), '9');
+  await s.engine.elsewhere(() => { s.engine.exclusive = exclusiveOn('b'); });
+  const during = [isShown(d.dialog), d.field('min-balance').value, s.hasBanner()];
+  await s.engine.elsewhere(() => { s.engine.exclusive = null; });
+  const after = [isShown(d.dialog), d.field('min-balance').value, s.hasBanner()];
+  assert.equal(saved === '9', false, 'the saved value is not the draft');
+  assert.deepEqual({ during, after, limits: limitsOf(s, 'prepaid'), sent: s.page.callsTo('setAccountLimits').length },
+    { during: [true, saved, true], after: [true, '9', false], limits: { minBalanceUsd: 5 }, sent: 0 });
+});
+
+test('#928 limits edited before a start whose event has not arrived are refused as changed, not saved', async () => {
+  const s = await open([PREPAID, subscription('b')]);
+  const d = await s.openLimits('prepaid');
+  s.page.dom.type(d.field('min-balance'), '9');
+  await s.engine.elsewhere(() => { s.engine.exclusive = exclusiveOn('b'); }, { quiet: true });
+  await d.save();
+  await s.settle(30);
+  assert.match(saidAround(s, d.dialog), /changed/i);
+  assert.deepEqual([s.page.callsTo('setAccountLimits').length, limitsOf(s, 'prepaid'), s.hasBanner()], [1, { minBalanceUsd: 5 }, true]);
 });
 
 // ---- The end reached -----------------------------------------------------------------------------------------------------------
@@ -386,3 +447,19 @@ test('#928 in Brazilian Portuguese the banner and the row\'s End have no English
   const texts = [wordsOf(banner), textOf(endsIn(s, 'b')[0]), ...Array.from(banner.querySelectorAll('[aria-label], [title]')).flatMap((el) => [el.getAttribute('aria-label') || '', el.getAttribute('title') || ''])];
   for (const text of texts.filter(Boolean)) assert.doesNotMatch(text, ENGLISH);
 });
+
+// The refusals of a save are said in the page's language, never with the service's own (English) words
+for (const [what, startElsewhere] of /** @type {[string, (s: any) => Promise<void>][]} */ ([
+  ['the accounts changed', (s) => s.engine.elsewhere(() => { s.engine.exclusive = exclusiveOn('c'); }, { quiet: true })],
+  ['exclusive use', async (s) => { s.engine.exclusive = exclusiveOn('c'); }],
+])) {
+  test(`#928 in Brazilian Portuguese the refusal of a save because ${what} has no English word`, async () => {
+    const s = await open(ABC.map((a) => ({ ...a, name: 'Equipe' })), { lang: 'pt-BR' });
+    await startElsewhere(s);
+    await s.click(s.part('dist-reserve'));
+    await s.settle(30);
+    const said = s.notice();
+    assert.notEqual(said, '', 'the refusal is said');
+    assert.doesNotMatch(said, ENGLISH);
+  });
+}

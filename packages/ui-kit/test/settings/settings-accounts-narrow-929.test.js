@@ -209,6 +209,29 @@ test('#929 under 900 px of its container an account row becomes a stacked card',
   assert.equal(rows.some(stacks), true, 'a container rule at 900px stacks .acv2-row');
 });
 
+// A phone's window (390 px, the web app) on Agents and accounts: the page takes the submenu's width whichever way the
+// owner left the menu (open or collapsed), and the Oracle and the runs stay one click away on the bar of areas or in the
+// menu. The app's stylesheets cascade onto the drawn shell (css-layout.js, with :has()); `hidden` and .hidden hide too.
+const SHELL_CSS = ['style.css', 'notification-center.css', 'run-queue.css', 'menu.css', 'views/settings/settings-accounts-v2.css', 'views/settings/settings.css', 'views/oracle/oracle.css'];
+for (const menu of ['open', 'collapsed']) {
+  test(`#929 at 390 px with the menu ${menu}, Agents and accounts takes the submenu's width and keeps the Oracle and the runs`, async () => {
+    const { elements, parseHtml, styleSheet } = require('../css-layout');
+    const s = await open();
+    const doc = s.page.document;
+    if (menu === 'collapsed') await s.click(doc.querySelector('[data-testid="area-menu-toggle"]'));
+    const { computed } = styleSheet(SHELL_CSS, { viewport: 390, has: true });
+    const root = parseHtml(doc.querySelector('.shell').outerHTML);
+    const shown = (el) => { for (let n = el; n?.tag && n.tag !== '#root'; n = n.parent) if (computed(n).display === 'none') return false; return true; };
+    const anyShown = (...ids) => elements(root).some((el) => ids.includes(el.attrs['data-testid']) && shown(el));
+    assert.deepEqual({
+      page: anyShown('agents-panel-accounts') || elements(root).some((el) => el.attrs['data-spage'] === 'agents' && shown(el)),
+      submenu: anyShown('area-menu'),
+      oracle: anyShown('sidebar-oracle', 'rail-oracle'),
+      runs: anyShown('sidebar-queue-indicator', 'rail-queue'),
+    }, { page: true, submenu: false, oracle: true, runs: true });
+  });
+}
+
 test('#929 the tabs change with a container query at 900 px, never with a @media rule', () => {
   const { container, media } = narrowRules(fs.readFileSync(CSS, 'utf8'));
   const tabRules = container.flatMap((b) => b.rules).filter((r) => r.selectors.some((x) => /tab|more/i.test(x)));

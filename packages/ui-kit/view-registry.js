@@ -61,7 +61,9 @@ const markupOf = (markup) => (typeof markup === 'function' ? markup() : markup);
 // (`nav.sidebar .nav-item[data-view="pulls"]`) is there whatever the area. Kept here, not looked up in the page.
 const nav = {
   drawn: false,
-  collapsed: false,
+  collapsed: false, // the owner's saved choice
+  foldable: false, // #929 the open page folds the menu on a phone's window (foldMenu)
+  keptOpen: false, // #929 the owner opened the menu that page folded
   pending: 0, // the folded runs button's number
   live: false, // #627 that number counts live runs (a launch), not pending actions
   rail: new Map(), // an area's id → its button in the bar
@@ -88,13 +90,24 @@ function labelRailButton(btn, area) {
 
 // The two shell pages share this preference. Storage may be disabled in a private browser.
 const MENU_COLLAPSED = 'craftorio.menu.collapsed';
+// #929 a page that needs the submenu's width on a phone's window (foldMenu) folds the menu while it is open and the
+// window is narrow, without touching the owner's saved choice; Expand there keeps it open until the page is left
+const NARROW = '(max-width: 720px)';
+const narrowWindow = () => !!window.matchMedia?.(NARROW)?.matches;
+const foldedByPage = () => nav.foldable && narrowWindow();
+const menuFolded = () => (foldedByPage() ? !nav.keptOpen : nav.collapsed);
 function paintMenuControls() {
   if (!nav.toggle) return;
-  const { toggle, queue, collapsed, pending, live } = nav;
+  const { toggle, queue, shell, foldable, keptOpen, pending, live } = nav;
+  const collapsed = menuFolded();
+  shell.classList.toggle('menu-collapsed', collapsed);
+  shell.classList.toggle('menu-kept-open', foldable && keptOpen);
   toggle.title = collapsed ? navText('nav.expand_menu', 'Expand menu') : navText('nav.collapse_menu', 'Collapse menu');
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-expanded', String(!collapsed));
-  queue.hidden = !collapsed;
+  // the bar's runs button is there whenever the menu may fold: the stylesheet shows it once folded, and before any
+  // script on a narrow window (settings.css)
+  queue.hidden = !collapsed && !(foldable && !keptOpen);
   if (queue.hidden) return;
   queue.querySelector('strong').textContent = pending ? String(pending) : '';
   queue.querySelector('.rail-label').textContent = navText('nav.rail.queue', 'Runs');
@@ -105,9 +118,25 @@ function paintMenuControls() {
 function setMenuCollapsed(value) {
   if (!nav.toggle || nav.collapsed === value) return;
   nav.collapsed = value;
-  nav.shell.classList.toggle('menu-collapsed', value);
   paintMenuControls();
   try { localStorage.setItem(MENU_COLLAPSED, value ? '1' : '0'); } catch { /* in memory only */ }
+}
+
+// The toggle and a second click on the shown area: open or fold what the person sees. A page's fold is undone for as
+// long as that page stays open; the saved choice changes only when the menu is not folded by a page.
+function toggleMenu(open) {
+  if (foldedByPage()) {
+    nav.keptOpen = !!open;
+    paintMenuControls();
+  } else setMenuCollapsed(!open);
+}
+
+/** #929 a page asks for the submenu's width on a phone's window (`on`: it is open), or gives it back */
+function foldMenu(on) {
+  if (nav.foldable === on) return;
+  nav.foldable = on;
+  if (!on) nav.keptOpen = false;
+  paintMenuControls();
 }
 
 function drawMenuControls() {
@@ -128,7 +157,7 @@ function drawMenuControls() {
     if (document.getElementById('project-selector')?.getAttribute('aria-expanded') === 'true') {
       document.getElementById('nav-project-close').click();
     }
-    setMenuCollapsed(!nav.collapsed);
+    toggleMenu(menuFolded());
     toggle.focus({ preventScroll: true });
   };
   strip.append(toggle);
@@ -143,8 +172,12 @@ function drawMenuControls() {
   foot.prepend(queue);
   Object.assign(nav, { shell, toggle, queue });
   try { nav.collapsed = localStorage.getItem(MENU_COLLAPSED) === '1'; } catch { /* open by default */ }
-  shell.classList.toggle('menu-collapsed', nav.collapsed);
   paintMenuControls();
+  // the window widened or narrowed under a page that folds the menu
+  const narrow = window.matchMedia?.(NARROW);
+  const followWidth = () => { if (nav.foldable) paintMenuControls(); };
+  if (narrow?.addEventListener) narrow.addEventListener('change', followWidth);
+  else narrow?.addListener?.(followWidth);
 }
 
 function railButton(area) {
@@ -158,7 +191,7 @@ function railButton(area) {
   labelRailButton(btn, area);
   btn.onclick = () => {
     // Changing areas keeps the compact rail. Re-select the current area to see its submenu.
-    if (nav.collapsed && area.id === nav.shown) return setMenuCollapsed(false);
+    if (menuFolded() && area.id === nav.shown) return toggleMenu(true);
     openArea(area.id);
   };
   return btn;
@@ -557,6 +590,7 @@ window.ViewRegistry = {
     paintMenuControls();
   },
   draw: (container, source) => drawInto(container, source),
+  foldMenu,
   // the registered screens' ids (the smoke checks every screen of the composition registered, scripts/smoke.js)
   has: (id) => viewRegistry.has(id),
   ids: () => [...viewRegistry.keys()],

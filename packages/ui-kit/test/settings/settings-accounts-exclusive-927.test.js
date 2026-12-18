@@ -115,7 +115,7 @@ async function open(accounts = [account('one'), account('two')], { answer = opti
   const testid = (id, root = doc) => Array.from(root.querySelectorAll(`[data-testid="${id}"]`)).find(isShown) ?? null;
   const s = {
     engine, page, nameOf,
-    settle,
+    settle, emit,
     row: (id) => must(rows().find((el) => el.dataset.accountId === id), `the row of ${id}`),
     state: (id) => textOf(s.row(id).querySelector('[data-testid="accounts-v2-state"]')),
     more: (id) => must(s.row(id).querySelector('[data-testid="accounts-v2-more"]'), `the menu button of ${id}`),
@@ -306,6 +306,41 @@ test('#927 an account the policy blocks shows the reason and has no Start', asyn
   assert.deepEqual([starts.length, s.sent().length], [0, 0]);
 });
 
+test('#927 an API account the policy blocks has no charges box to tick', async () => {
+  const message = 'The Subscriptions only policy does not allow an API account in exclusive use.';
+  const s = await open([account('key', API), account('two')], { answer: options({ needsConfirmation: true, blocked: { reason: 'policy-forbids-api', message } }) });
+  await s.openDialog('key');
+  const boxes = Array.from(s.dialog().querySelectorAll('input[type="checkbox"]')).filter(isShown);
+  assert.deepEqual([s.has('charges'), boxes.length], [false, 0]);
+});
+
+test('#927 limits changed in another window while the charges are asked show the new minimum and caps', async () => {
+  const s = await openApi();
+  const key = s.engine.accounts.find((a) => a.id === 'key');
+  key.balance = { ...key.balance, minUsd: 8 };
+  key.limits = { minBalanceUsd: 8, dailyUsd: 30, monthlyUsd: 1500 };
+  key.periods = [period('day', 30), period('month', 1500)];
+  s.engine.revision += 1;
+  s.emit('onAccountsChanged', {});
+  await s.settle(60);
+  for (const amount of [/\b8\.00\b/, /\b30\.00\b/, /1,?500\.00/]) assert.match(s.text(), amount);
+  for (const old of [/\b20\.00\b/, /1,?200\.00/]) assert.doesNotMatch(s.text(), old);
+});
+
+test('#927 while a start is on its way Start is refused and a second click sends nothing', async () => {
+  const s = await open();
+  let answer;
+  s.engine.start = () => new Promise((resolve) => { answer = resolve; });
+  await s.openDialog();
+  await s.click(s.start());
+  assert.equal(isOff(s.start()), true, 'Start while the first start is on its way');
+  await s.click(s.start());
+  assert.equal(s.sent().length, 1);
+  answer({ ok: false, reason: 'cannot-start-exclusive', message: RAW });
+  await s.settle(60);
+  assert.deepEqual([s.isOpen(), s.sent().length], [true, 1]);
+});
+
 // ---- The answer of a start -----------------------------------------------------------------------------------------------------
 
 test('#927 a start that works closes the dialog, reads the list again and the row says Exclusive use', async () => {
@@ -381,4 +416,29 @@ test('#927 in Brazilian Portuguese the menu entry and the dialog have no English
   texts.push(s.text());
   for (const el of Array.from(s.dialog().querySelectorAll('[aria-label], [title]'))) texts.push(el.getAttribute('aria-label') || '', el.getAttribute('title') || '');
   for (const text of texts.filter(Boolean)) assert.doesNotMatch(text, ENGLISH);
+});
+
+// The refusals are said in the page's language, never with the service's own (English) words (RAW, or the message below)
+const BLOCKED = { reason: 'policy-forbids-api', message: 'The Subscriptions only policy does not allow an API account in exclusive use.' };
+for (const [what, setUp, where] of /** @type {[string, (s: any) => void, string][]} */ ([
+  ['a start on a stale revision', (s) => { s.engine.revision = 7; }, 'refusal'],
+  ['a start the service refuses', (s) => { s.engine.start = refusal('cannot-start-exclusive', { reasons: ['paused'] }); }, 'refusal'],
+])) {
+  test(`#927 in Brazilian Portuguese ${what} is said with no English word`, async () => {
+    const s = await open([account('one', { name: 'Equipe' }), account('two', { name: 'Pessoal' })], { lang: 'pt-BR' });
+    await s.openDialog();
+    setUp(s);
+    await s.click(s.start());
+    await s.settle(60);
+    const said = s.said(where);
+    assert.notEqual(said, '', 'the refusal is said');
+    assert.doesNotMatch(said, ENGLISH);
+  });
+}
+
+test('#927 in Brazilian Portuguese an API account the policy blocks is said with no English word', async () => {
+  const s = await open([account('key', { ...API, name: 'Equipe' }), account('two', { name: 'Pessoal' })], { lang: 'pt-BR', answer: options({ needsConfirmation: true, blocked: BLOCKED }) });
+  await s.openDialog('key');
+  assert.match(s.text(), /Somente assinaturas/i);
+  assert.doesNotMatch(s.text(), ENGLISH);
 });

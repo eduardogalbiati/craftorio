@@ -47,6 +47,8 @@
   // the reasons said in the interface language; another one is shown as the service wrote it
   const HOLDS = ['sign-in-again', 'unavailable', 'quota', 'min-balance', 'unknown-balance', 'daily-cap', 'weekly-cap', 'monthly-cap', 'no-limits'];
   const REFUSALS = ['exclusive-use', 'live-run', 'stale-revision'];
+  const EXCLUSIVE_HOLDS = ['paused', 'type-to-confirm'];
+  const EXCLUSIVE_REFUSALS = ['charges-not-confirmed', 'duration-not-available', 'policy-forbids-api'];
 
   const text = (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => t(`settings.accounts_v2.${key}`, params);
   const say = (/** @type {string} */ key, /** @type {Record<string, any>} */ params = {}) => esc(text(key, params));
@@ -88,9 +90,12 @@
 
   /** @returns {string[]} */
   function whyNot(/** @type {Refused} */ { reason, reasons, message }) {
-    const holds = reasons.filter((r) => HOLDS.includes(r));
-    if (holds.length) return holds.map((r) => text(`held.${r}`));
+    // a start of exclusive use (#927) also names the account's own reasons: paused or of a type to confirm
+    const own = (/** @type {string} */ r) => (reason === 'cannot-start-exclusive' && EXCLUSIVE_HOLDS.includes(r) ? `exclusive.held.${r}` : null);
+    const holds = reasons.filter((r) => HOLDS.includes(r) || own(r));
+    if (holds.length) return holds.map((r) => text(own(r) || `held.${r}`));
     if (reason && REFUSALS.includes(reason)) return [text(`action_refused.${reason}`)];
+    if (reason && EXCLUSIVE_REFUSALS.includes(reason)) return [text(`exclusive.refused.${reason}`)];
     if (reason === 'unknown-account') return [text('refused.unknown-account')];
     return [message || text('no_answer')];
   }
@@ -193,6 +198,7 @@
   function exclusiveRefusal(/** @type {Account} */ { state: own, reasons = [] }) {
     if (own === 'paused' || reasons.includes('paused')) return text('exclusive.held.paused');
     if (own === 'session-expired' || reasons.includes('sign-in-again')) return text('held.sign-in-again');
+    if (reasons.includes('type-to-confirm')) return text('exclusive.held.type-to-confirm');
     return '';
   }
 

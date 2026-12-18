@@ -461,7 +461,8 @@
   // ---- a probe's launch (#627) ---------------------------------------------------------------------------------------
   const rail = () => document.querySelector('[data-testid="rail-queue"]');
   // the one indicator in its two places: the bar's while the menu is folded, else the sidebar's
-  const indicator = () => (rail() && !rail().hidden ? rail() : button());
+  // (#929 the bar's is also there, still unshown, on a page that may fold the menu)
+  const indicator = () => (rail() && !rail().hidden && rail().closest('.menu-collapsed') ? rail() : button());
   const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
   // on the indicator on screen, also when the menu folds meanwhile

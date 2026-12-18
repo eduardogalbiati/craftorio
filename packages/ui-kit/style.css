@@ -347,7 +347,7 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 @container (min-height: 1000px) {
   .menu-collapsed .nav-rail .rail-btn { min-height: clamp(54px, 7cqh, 88px); gap: 6px; }
 }
-.nav-rail .rail-queue[hidden] { display: none; }
+.nav-rail .rail-queue[hidden], .shell:not(.menu-collapsed) .nav-rail .rail-queue { display: none; }
 .rail-queue strong:empty { display: none; }
 .rail-queue strong {
   position: absolute; top: 2px; right: 6px; min-width: 17px; padding-inline: 3px;
