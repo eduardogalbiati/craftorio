@@ -406,11 +406,12 @@
     viewCommand: (target, n) => cmd(['issue', 'view', n, '--repo', target, '--json', 'number,title,state,body,labels,url,comments']),
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--limit', String(limit), '--json', 'name,description']),
     // the CI's recent runs, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
-    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['run', 'list', '--repo', target, ...(ref ? ['--branch', ref] : []), '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url']),
+    ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['run', 'list', '--repo', target, ...(ref ? ['--branch', ref] : []), '--limit', String(limit || 20), '--json', 'databaseId,name,status,conclusion,createdAt,updatedAt,url,headSha']),
+    // #1103: `sha` the commit the run tested (the gate's evidence pack ties CI to it), null when not given
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }
-      return Array.isArray(list) ? list.map((r) => ({ id: r.databaseId, name: r.name, status: r.status, conclusion: r.conclusion || null, createdAt: r.createdAt, updatedAt: r.updatedAt, url: r.url })) : [];
+      return Array.isArray(list) ? list.map((r) => ({ id: r.databaseId, name: r.name, status: r.status, conclusion: r.conclusion || null, createdAt: r.createdAt, updatedAt: r.updatedAt, url: r.url, sha: r.headSha || null })) : [];
     },
 
     // ---- the signed-in account's repositories (#669, the wizard's list under the repository field)

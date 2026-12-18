@@ -130,6 +130,20 @@ function ciItem(ci, head, gateAt) {
   return { ...resultItem('ci', `CI ${status}`, newest.sha, head, age(ciTime(newest), gateAt)), status };
 }
 
+/**
+ * The CI runs of the run's branch for the pack, read by `readCi(branch)` (the service's platform read, each run
+ * with the `sha` it tested): undefined when there is nothing to read (no checkout, a detached HEAD, a local-mode
+ * run whose branch never reaches CI), null when the read fails (the pack says CI is missing).
+ * @param {string} runDir @param {(branch: string) => Promise<any[] | null | undefined>} readCi @param {any[]} [events]
+ */
+async function branchCi(runDir, readCi, events = readEvents(runDir)) {
+  const wt = runWorktree(runDir, events);
+  if (!wt?.dir || wt.remote === false) return undefined;
+  const branch = await checkoutGit(wt.dir, 'rev-parse', ['--abbrev-ref', 'HEAD']).then((s) => s.trim()).catch(() => '');
+  if (!branch || branch === 'HEAD') return undefined;
+  try { return await readCi(branch); } catch { return null; }
+}
+
 /** Fresh tests and fresh CI that disagree. @param {any} tests @param {any} run */
 const disagree = (tests, run) => tests?.state === 'fresh' && run?.state === 'fresh' &&
   ((passed(tests.status) && failed(run.status)) || (failed(tests.status) && passed(run.status)));
@@ -163,6 +177,7 @@ async function collectGateEvidence({ runDir, approvalId, sinceSha, since = 'the 
 }
 
 module.exports = {
+  branchCi,
   classifyEvidence,
   collectGateEvidence,
   PACK_MAX_BYTES,

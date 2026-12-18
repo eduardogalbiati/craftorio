@@ -775,6 +775,14 @@ module.exports = (ctx) => {
       return Promise.all(issues.map((issue) => started?.issue_tasks?.[issueKey(issue)] || typeof issue.body === 'string'
         ? issue : reviewIssue(issue, started?.project_id, copies)));
     },
+    // #1103: the CI runs of a gate's branch (the ci_runs tool's read, each with the SHA it tested) for the gate's
+    // evidence pack; a simulated wake or a run without a project reads none (no platform CLI is called)
+    ciOf: async (runId, branch) => {
+      const projectId = gateProject(runId);
+      if (!projectId || simulatedWake(runMock(runId))) return undefined;
+      const out = await callTool(tools, 'ci_runs', { projectId, ref: branch });
+      return out.isError ? null : JSON.parse(out.text);
+    },
     // #729: the failure banner's decision (the resume selector's allowed steps), advised by the Oracle; a
     // simulated wake has none: resumeOptions gives a simulated run the simulated Oracle's advice itself
     bannerOf: (runId) => {
