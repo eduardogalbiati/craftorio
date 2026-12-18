@@ -79,6 +79,7 @@ module.exports = {
   canSee,
   createCallerContext,
   createOwnerContext,
+  isSealed,
   mayRead,
   visibleCursor,
   visibleHistory,

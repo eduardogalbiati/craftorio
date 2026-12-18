@@ -432,7 +432,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     let contextTokens = null;
     // #913: the ledger gets this call's cost only, also after a restart
     if (sessionAccountId) require('../../engine/providers').seedClaudeTotal(sessionId, sessionTotal(dir(), sessionId));
-    const res = await runAgentTurn({
+    const res = await require('./oracle-gate-turn').countedTurn(runAgentTurn, { // #1103: with its model calls, for the gate escalation's audit
       provider, model, effort: effort && effort !== 'default' ? effort : undefined, providerSessionId: sessionId, sessionAccount, sessionAccountId, freshPrompt, prompt, cwd: dir(),
       extraArgs: dedupeFlags(flags, provider.args || []), timeoutMs, render,
       hint: { stepId: 'oracle', visit: 1, agent: 'oracle' }, signal, oracleTurn: true,
@@ -442,7 +442,7 @@ function createOracle(/** @type {Record<string, any>} */ {
     const sid = res.providerSessionId || (res.startedFresh ? null : sessionId);
     const context = contextTokens ?? ((u.input || 0) + (u.cache_read || 0) + (u.cache_write || 0));
     const own = recordUsage({ model, tokens: u, costUsd: res.costUsd, cumulativeUsd: res.cliTotalCostUsd ?? null, sessionId: sid, startReason: res.startedFresh ? 'account-change' : startReason, contextTokens: context, wake });
-    return { text: String(res.text || '').trim(), costUsd: startReason === 'gate' || res.costUsd != null || res.cliTotalCostUsd != null ? own : null, tokens: u, sessionId: sid, contextTokens: context, account: res.account ?? sessionAccount, accountId: res.accountId, startedFresh: !!res.startedFresh };
+    return { text: String(res.text || '').trim(), costUsd: startReason === 'gate' || res.costUsd != null || res.cliTotalCostUsd != null ? own : null, tokens: u, sessionId: sid, contextTokens: context, account: res.account ?? sessionAccount, accountId: res.accountId, startedFresh: !!res.startedFresh, modelCalls: res.modelCalls };
   }
 
   // The simulated Oracle: what its tools see, the session it is in. `mockContextTokens` lets tests

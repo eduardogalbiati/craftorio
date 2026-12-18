@@ -45,6 +45,8 @@ test('#999 the events entry keeps its contract', async (t) => {
     createEventHub: { args: [{ root: path.join(__dirname, 'no-workspace'), instanceId: null, home: path.join(__dirname, 'no-home') }] },
     // #1004: an unknown caller (null) is a valid argument of each rule
     canSee: { args: [null, { scope: { projectId: 'shop' } }] },
+    // #1103: the Oracle's specialist-opinion read refuses a sealed record with the same rule
+    isSealed: { args: [{ sealed: true }] },
     createCallerContext: { args: [{ projects: ['shop'], globalEvents: true }] },
     createOwnerContext: { args: [] },
     visibleCursor: { args: [null, 'shop', null] },

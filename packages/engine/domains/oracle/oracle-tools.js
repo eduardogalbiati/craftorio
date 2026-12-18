@@ -105,8 +105,11 @@ function refusedGitCommand(command, args = []) {
 }
 
 const {
+  commitsSince,
   git,
+  headSha,
   insidePath,
+  isSha,
   MAX_FILE_BYTES,
   readInside,
 } = require('./oracle-read');
@@ -309,11 +312,11 @@ function oracleTools(ctx, hooks = {}) {
       description: 'The run checkout\'s HEAD and the commits since a SHA (e.g. the previous review\'s): short SHA and subject, newest first, up to 100.',
       inputSchema: obj({ runId: str('The run id'), since: str('A commit SHA of the run\'s history') }, ['runId', 'since']),
       run: async ({ runId, since } = {}) => {
-        if (!/^[0-9a-f]{7,64}$/i.test(String(since || ''))) throw new Error('since must be a commit SHA.');
+        if (!isSha(since)) throw new Error('since must be a commit SHA.');
         const wt = worktree(runId);
-        const head = (await git(wt.dir, 'rev-parse', ['--verify', 'HEAD'])).trim();
-        const log = await git(wt.dir, 'log', ['-100', '--no-show-signature', '--no-notes', '--format=tformat:%h %s', `${since}..HEAD`, '--']);
-        const lines = log.split('\n').filter(Boolean);
+        const head = await headSha(wt.dir);
+        if (!head) throw new Error('The run checkout is not a readable git repository.');
+        const lines = (await commitsSince(wt.dir, since, 100)).map((c) => `${c.sha} ${c.subject}`);
         return clipBytes(`HEAD ${head.slice(0, 7)} (${head})\n${lines.length} commit(s) since ${String(since).slice(0, 7)}${lines.length === 100 ? ' (the newest 100)' : ''}\n${lines.join('\n')}`, MAX_FILE_BYTES);
       },
     },
@@ -545,12 +548,11 @@ function oracleTools(ctx, hooks = {}) {
   ];
 }
 
-// #1103: the read-only tools of a gate turn (#714's four, plus the run's commits and files, the issue, its roadmap
-// and the CI runs); no tool writes, runs a command, answers a gate or calls a model
+// #1103: the read-only tools of a gate turn (#714's four, plus the run's commits and files, the issue and the CI
+// runs; gateTools adds roadmap_item and specialist_opinion); no tool writes, runs a command, answers a gate or calls a model
 const GATE_TOOLS = [
   'ci_runs',
   'issue_view',
-  'roadmap',
   'run_commits',
   'run_diff',
   'run_events',
@@ -559,12 +561,54 @@ const GATE_TOOLS = [
   'run_worktree_file',
 ];
 
+const MAX_OPINION_BYTES = 8 * 1024;
+
+/**
+ * #1103: the gate turn's own reads, scoped to it: the run's Roadmap item (scope.roadmapItem, as stored, no write, unlike
+ * the roadmap tool's view, which may persist skipped items) and a specialist's opinion, the latest output of a step
+ * the project lists in its gate_opinions (scope.opinions); a sealed record (#1023) is never returned.
+ */
+function gateOwnTools(ctx, scope) {
+  const { isSealed } = require('../events');
+  const runId = str('The run id (default: the gate\'s run)');
+  return [
+    {
+      name: 'roadmap_item',
+      description: 'The Roadmap item of a run of the gate\'s project (default: the gate\'s run): its stage, status and runs. Read-only.',
+      inputSchema: obj({ runId, projectId: str('The project id (default: the gate\'s project)') }),
+      run: ({ runId: id, projectId: pid }) => {
+        const found = scope.roadmapItem?.(path.basename(String(pid)), String(id || scope.runId || ''));
+        return found ? json(found) : 'This run has no Roadmap item.';
+      },
+    },
+    {
+      name: 'specialist_opinion',
+      description: 'The latest output of a specialist step (stepId) of a run, when the project lists that step in its gate_opinions. Read-only: it never starts the specialist.',
+      inputSchema: obj({ runId, stepId: str('The specialist step id') }, ['stepId']),
+      run: ({ runId: id, stepId }) => {
+        const allowed = Array.isArray(scope.opinions) ? scope.opinions.map(String) : [];
+        if (!allowed.includes(String(stepId))) {
+          throw new Error(`Refused: the project does not permit the opinion of ${stepId} at a gate (gate_opinions).`);
+        }
+        const dir = ctx.runFolder(String(id || scope.runId || ''));
+        if (!dir) throw new Error('Unknown run.');
+        const e = readEvents(dir).findLast((x) => x.type === 'step.finished' && x.step_id === String(stepId));
+        if (!e) return `No opinion of ${stepId} in this run.`;
+        if (isSealed(e) || isSealed(e.output || {})) throw new Error(`Refused: the opinion of ${stepId} is sealed.`);
+        const { clipBytes } = require('./oracle-gate-brief');
+        return clipBytes(json({ step: e.step_id, at: e.ts || e.at || null, output: e.output ?? null }), MAX_OPINION_BYTES);
+      },
+    },
+  ];
+}
+
 /**
  * #1103: the gate turn's tools, scoped to the gate's run and project. A run other than scope.runId must belong to
  * scope.projectId (its workflow.started project_id), a projectId must be scope.projectId or one the owner linked
- * (scope.linkedProjects); anything else is refused with its reason before it reads. Every call is audited:
- * scope.audit({ tool, runId?, projectId?, refused, reason? }).
- * @param {any} ctx @param {{ runId?: string, projectId?: string | null, linkedProjects?: string[], audit?: (record: any) => void }} scope
+ * (scope.linkedProjects); anything else is refused with its reason before it reads. Every call is audited once it
+ * ran: scope.audit({ tool, runId?, projectId?, refused, reason?, error? }). scope.opinions: the specialist steps the
+ * project permits at a gate (its gate_opinions). scope.roadmapItem(projectId, runId): the run's stored Roadmap item.
+ * @param {any} ctx @param {{ runId?: string, projectId?: string | null, linkedProjects?: string[], opinions?: string[], roadmapItem?: (projectId: string, runId: string) => any, audit?: (record: any) => void }} scope
  */
 function gateTools(ctx, scope = {}) {
   const audit = (record) => { try { scope.audit?.(record); } catch { /* the audit never stops a read */ } };
@@ -586,10 +630,16 @@ function gateTools(ctx, scope = {}) {
     }
     return '';
   };
-  return oracleTools(ctx).filter((t) => GATE_TOOLS.includes(t.name)).map((tool) => {
-    const projectScoped = Array.isArray(tool.inputSchema?.required) && tool.inputSchema.required.includes('projectId');
+  // a tool's own refusal (a path outside the run's folder, an opinion not permitted or sealed) is a refusal too
+  const refusalOf = (e) => {
+    const message = String(e?.message || e || '');
+    return /^Refused:/.test(message) || / is outside the folder\.$/.test(message) ? message : '';
+  };
+  const tools = [...oracleTools(ctx).filter((t) => GATE_TOOLS.includes(t.name)), ...gateOwnTools(ctx, scope)];
+  return tools.map((tool) => {
+    const projectScoped = !!tool.inputSchema?.properties?.projectId;
     // a project read defaults to the gate's own project
-    const inputSchema = projectScoped ? { ...tool.inputSchema, required: tool.inputSchema.required.filter((k) => k !== 'projectId') } : tool.inputSchema;
+    const inputSchema = projectScoped ? { ...tool.inputSchema, required: (tool.inputSchema.required || []).filter((k) => k !== 'projectId') } : tool.inputSchema;
     return {
       ...tool,
       inputSchema,
@@ -601,8 +651,16 @@ function gateTools(ctx, scope = {}) {
           audit({ tool: tool.name, ...where, refused: true, reason });
           throw new Error(reason);
         }
-        audit({ tool: tool.name, ...where, refused: false });
-        return tool.run(input);
+        // audited once it ran, so a refusal inside the tool is recorded as one
+        try {
+          const out = await tool.run(input);
+          audit({ tool: tool.name, ...where, refused: false });
+          return out;
+        } catch (e) {
+          const refused = refusalOf(e);
+          audit({ tool: tool.name, ...where, refused: !!refused, ...(refused ? { reason: refused } : { error: String(e?.message || e).slice(0, 200) }) });
+          throw e;
+        }
       },
     };
   });
