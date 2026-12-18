@@ -332,10 +332,11 @@
     labelsCommand: (target, limit) => cmd(['label', 'list', '--repo', target, '--per-page', String(limit), '--output', 'json']),
     // the CI's recent pipelines, read by an analysis seed that declares the need (#360); #613 `ref`: only a tag's or branch's
     ciRunsCommand: ({ target, limit, ref = '' }) => cmd(['api', `projects/${encodeURIComponent(target)}/pipelines?per_page=${Number(limit) || 20}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`]),
+    // #1103: `sha` the commit the pipeline tested (the gate's evidence pack ties CI to it), null when not given
     parseCiRuns: (text) => {
       let list;
       try { list = JSON.parse(String(text || '')); } catch { return []; }
-      return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.ref || null, status: p.status, conclusion: null, createdAt: p.created_at, updatedAt: p.updated_at, url: p.web_url })) : [];
+      return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.ref || null, status: p.status, conclusion: null, createdAt: p.created_at, updatedAt: p.updated_at, url: p.web_url, sha: p.sha || null })) : [];
     },
 
     // ---- the signed-in account's repositories (#669, the wizard's list under the repository field)

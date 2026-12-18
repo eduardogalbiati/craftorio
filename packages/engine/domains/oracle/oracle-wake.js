@@ -171,8 +171,10 @@ function routineNotice(ev, kind, { nightWatch = false } = {}) {
  * #729: `onAdvice(runId, approvalId, oracleAdvice)` records a gate's advice the wake-ups write themselves (thinking
  * when it opens, none for a run the Oracle does not follow, failed when its evidence cannot be read).
  * `onChange()` the watches or mutes changed; `nightWatch()` whether the Night watch is on (#244).
+ * #1103: `ciOf(runId, branch)` the CI runs of a gate's branch ([{ sha, status, conclusion, … }], null when unreadable,
+ * undefined when not read) for the gate's evidence pack (no hook: the pack has no CI item).
  */
-function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), bannerOf = /** @type {((runId: string) => any) | null} */ (null), onAdvice = /** @type {((runId: string, approvalId: string, advice: any) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
+function createWake({ events, settings, file, runFolder = /** @type {((runId: string) => string) | null} */ (null), issuesOf = /** @type {((runId: string) => Promise<any[]>) | null} */ (null), ciOf = /** @type {((runId: string, branch: string) => Promise<any[] | null | undefined>) | null} */ (null),bannerOf = /** @type {((runId: string) => any) | null} */ (null), onAdvice = /** @type {((runId: string, approvalId: string, advice: any) => any) | null} */ (null), onGateError = (runId, approvalId, error) => console.warn(`Gate briefing failed for ${runId}/${approvalId}: ${error.message || error}`), projectOf = () => null, projectRunning = () => false, onWake, onChange = () => {}, nightWatch = () => false, batchMs = BATCH_MS }) {
   let batch = [];
   const flushing = new Set(); // the batches taken by flush() whose wake-up has not ended: still pending
   let timer = null;
@@ -232,7 +234,8 @@ function createWake({ events, settings, file, runFolder = /** @type {((runId: st
         const { gate } = item;
         try {
           const runDir = runFolder(gate.runId);
-          return { ...gate, ...await gateEvidence({ runDir, approvalId: gate.approvalId, restored: gate.restored, issues: await issuesOf?.(gate.runId) }) };
+          return { ...gate, ...await gateEvidence({ runDir, approvalId: gate.approvalId, restored: gate.restored, issues: await issuesOf?.(gate.runId),
+            ...(ciOf ? { readCi: (/** @type {string} */ branch) => ciOf(gate.runId, branch) } : {}) }) };
         } catch (e) {
           failed.add(item);
           onGateError(gate.runId, gate.approvalId, e);

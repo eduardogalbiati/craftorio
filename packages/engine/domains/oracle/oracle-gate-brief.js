@@ -21,6 +21,7 @@ const {
   timelineLine,
 } = require('../supervisor/supervisor');
 const {
+  branchCi,
   collectGateEvidence,
   previousReview,
 } = require('./oracle-gate-evidence');
@@ -143,9 +144,10 @@ function gateOptions(gate) {
 const gateLevel = (gate) => adviceLevel(gate.level) ?? adviceLevel(gate.shape?.level) ?? 2;
 
 // #1103: `ci` (the service's read of the branch's CI runs: undefined when not read, null when unreadable) goes to the
-// progress evidence pack (oracle-gate-evidence.js), returned as `evidence` and opening the brief
-/** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean, ci?: any[] | null}} input */
-async function gateEvidence({ runDir, approvalId, issues, restored, ci }) {
+// progress evidence pack (oracle-gate-evidence.js), returned as `evidence` and opening the brief; `readCi(branch)`
+// reads it for the run's branch (branchCi) only when the gate still needs a brief
+/** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean, ci?: any[] | null, readCi?: (branch: string) => Promise<any[] | null | undefined>}} input */
+async function gateEvidence({ runDir, approvalId, issues, restored, ci, readCi }) {
   const events = readEvents(runDir);
   const at = openGateIndex(events, approvalId);
   if (at < 0) return { brief: '', failures: [] };
@@ -197,7 +199,7 @@ async function gateEvidence({ runDir, approvalId, issues, restored, ci }) {
   const stat = wt && base ? await git(wt.dir, 'diff', ['--stat', `${base.tip}...HEAD`, '--']).catch(() => '') : '';
   const motion = base?.initial ? (base.tip === base.initial ? 'unchanged' : 'moved') : 'initial commit unavailable';
   const review = previousReview(earlier);
-  const evidence = await collectGateEvidence({ runDir, approvalId, events, ci,
+  const evidence = await collectGateEvidence({ runDir, approvalId, events, ci: readCi ? await branchCi(runDir, readCi, earlier) : ci,
     sinceSha: review?.sha || wt?.commit || null, since: review?.label || 'the run started' });
   // the sections share the 8 KB budget (#714); the full pack travels as `evidence`
   /** @type {[string, number, unknown[]][]} */

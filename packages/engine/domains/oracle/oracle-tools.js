@@ -491,11 +491,11 @@ function oracleTools(ctx, hooks = {}) {
     },
     {
       name: 'ci_runs',
-      description: 'The recent CI runs of a project\'s repository (gh / glab, read-only): name, status, conclusion, created and updated times, link. The network read an analysis seed declares (e.g. pipeline-anatomy\'s timings).',
-      inputSchema: obj({ projectId }, ['projectId']),
-      run: async ({ projectId: id } = {}) => {
+      description: 'The recent CI runs of a project\'s repository (gh / glab, read-only): name, status, conclusion, created and updated times, link, the commit SHA it tested. The network read an analysis seed declares (e.g. pipeline-anatomy\'s timings). ref: only one branch\'s runs.',
+      inputSchema: obj({ projectId, ref: str('A branch name: only its runs (optional)') }, ['projectId']),
+      run: async ({ projectId: id, ref } = {}) => {
         const t = issueTarget(id);
-        return json(platform.ciRunsResult(t.platform, await execCli(platform.ciRunsCommand(t.platform, { target: t.target }))));
+        return json(platform.ciRunsResult(t.platform, await execCli(platform.ciRunsCommand(t.platform, { target: t.target, ref: ref ? String(ref) : '' }))));
       },
     },
     {
