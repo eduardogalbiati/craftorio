@@ -275,12 +275,12 @@ test('#1010 an error whose message getter throws is recorded once as unclassifie
   assert.equal(total(records, 'shared.unclassified.failed'), 1);
 });
 
-test('#1010 a thrown primitive can be recorded and is returned as it is', async () => {
+test('#1010 a thrown primitive is recorded each time it is handed over (it cannot be marked) and is returned as it is', async () => {
   const recorder = freshRecorder();
-  for (const thrown of ['a string', 42, null, undefined]) {
+  for (const thrown of ['a string', 42, null, undefined, 'a string']) {
     assert.equal(Object.is(recorder.recordFailure(thrown, DEPLOY), thrown), true, `given ${String(thrown)}`);
   }
-  assert.equal(total(await delivered(recorder), 'release.deploy.failed') >= 1, true);
+  assert.equal(total(await delivered(recorder), 'release.deploy.failed'), 5);
 });
 
 test('#999 recordEvent takes under 1 ms at p95 of 10,000 calls', () => {

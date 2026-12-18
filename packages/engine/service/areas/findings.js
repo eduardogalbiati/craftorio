@@ -2,6 +2,7 @@
 // every channel in packages/engine/service/index.js; the channel, ok, its error and duration, never its
 // arguments or its answer) and the app's version and commit. Channels: channels/findings.js.
 const path = require('path');
+const { failureMessage } = require('@craftorio/shared/event-record');
 const { remember } = require('@craftorio/shared/findings-model');
 
 const MAX_CALLS = 50;
@@ -15,7 +16,7 @@ module.exports = (ctx) => {
   let commit;
 
   const record = (channel, started, error) => {
-    remember(calls, { channel, ok: !error, error: error ? String(error.message || error) : null, ms: Date.now() - started, at: started }, MAX_CALLS);
+    remember(calls, { channel, ok: !error, error: error ? String(failureMessage(error)) : null, ms: Date.now() - started, at: started }, MAX_CALLS);
   };
 
   return {

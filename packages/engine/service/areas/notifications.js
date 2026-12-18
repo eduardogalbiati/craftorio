@@ -7,11 +7,24 @@
 // cancelled, interrupted) update that item in place; the other run notices (memory, fallback, stray, a
 // chain's) stay rows of their own. The desktop notices are unchanged: each one is still shown.
 
+// #1010: a failure while building, storing, deciding or emitting a notice is recorded as desktop.notification.failed;
+// the notices shown, the logs and what the caller gets do not change.
+
+const { recordAtBoundary } = require('@craftorio/shared/event-record');
 const workspace = require('../../domains/workspace/workspace');
 const notifier = require('../../domains/workspace/notifications');
+const { EVENT_CATALOG } = require('../../domains/events');
+
+const NOTICE_FAILED = { name: 'desktop.notification.failed', module: EVENT_CATALOG['desktop.notification.failed'].module };
 
 module.exports = (ctx) => {
   let uiContext = notifier.normalizeContext(null);
+  // #1010 (R18): a failure recorded here and thrown on to the caller; noted in the call's failure scope
+  // (packages/engine/service/index.js failureScope), so the channel around it does not record a thrown primitive again
+  const thrownOn = (e) => {
+    recordAtBoundary(e, NOTICE_FAILED);
+    return ctx.failures ? ctx.failures.note(e) : e;
+  };
 
   // `extra`: { projectId, issue } of its run. The desktop notice carries the row's id in its
   // target, so a click on it marks it read.
@@ -31,9 +44,16 @@ module.exports = (ctx) => {
         store.pruneNotifications(settings.notificationRetentionDays ?? workspace.DEFAULT_SETTINGS.notificationRetentionDays);
         shown = { ...notice, target: { ...notice.target, notificationId: row.id } };
         ctx.events.emit('notifications:changed', { unread: store.unreadCount(), latest: row });
-      } catch (e) { console.error('notification center:', e.message); }
+      } catch (e) {
+        recordAtBoundary(e, NOTICE_FAILED);
+        console.error('notification center:', e.message);
+      }
     }
-    if (notifier.shouldNotify(notice, { settings, context: uiContext })) ctx.events.emit('notify', shown);
+    try {
+      if (notifier.shouldNotify(notice, { settings, context: uiContext })) ctx.events.emit('notify', shown);
+    } catch (e) {
+      throw thrownOn(e); // #1010: deciding or emitting failed: recorded, the caller gets it as before
+    }
   }
 
   // #741: the interview gates already nudged ("<runId>:<approval_id>"): one nudge per open interview
@@ -49,8 +69,14 @@ module.exports = (ctx) => {
   function nudgeAnswers(run, gate) {
     if (!gate || nudged.has(`${run.runId}:${gate.approval_id}`)) return;
     nudged.add(`${run.runId}:${gate.approval_id}`);
-    const { item, document, title } = run.inputs || {};
-    notify(notifier.docAnswersNotice({ runId: run.runId, projectId: run.projectId, item, document, title }), { projectId: run.projectId || null });
+    let notice;
+    try {
+      const { item, document, title } = run.inputs || {};
+      notice = notifier.docAnswersNotice({ runId: run.runId, projectId: run.projectId, item, document, title });
+    } catch (e) {
+      throw thrownOn(e); // #1010: building the nudge failed: recorded, thrown as before
+    }
+    notify(notice, { projectId: run.projectId || null });
   }
 
   return {

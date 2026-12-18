@@ -209,9 +209,14 @@ test('#999 recordFailure takes the cause and the code from the error', () => {
 
 test('#999 expectedFailure returns the same error and records it when no reason is given', () => {
   const recorder = freshRecorder();
-  const error = Object.assign(new Error('no such file'), { code: 'ENOENT' });
-  assert.equal(recorder.expectedFailure(error, { code: 'ENOENT', reason: 'optional' }), error);
-  assert.equal(recorder.expectedFailure(error, { code: 'ENOENT' }), error);
-  assert.equal(recorder.expectedFailure(error, undefined), error);
+  // one error per condition: #1010 records an error object once, whatever records it again
+  const enoent = () => Object.assign(new Error('no such file'), { code: 'ENOENT' });
+  const expected = enoent();
+  const noReason = enoent();
+  const noExpectation = enoent();
+  assert.equal(recorder.expectedFailure(expected, { code: 'ENOENT', reason: 'optional' }), expected);
+  assert.equal(recorder.expectedFailure(noReason, { code: 'ENOENT' }), noReason);
+  assert.equal(recorder.expectedFailure(noExpectation, undefined), noExpectation);
+  assert.equal(recorder.expectedFailure(noReason, undefined), noReason, 'the same error again: already recorded');
   assert.deepEqual(received(recorder).map((r) => r.name), ['shared.unclassified.failed', 'shared.unclassified.failed']);
 });

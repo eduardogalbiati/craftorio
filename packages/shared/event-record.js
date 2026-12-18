@@ -6,7 +6,18 @@
 //   recordFailure(error, event)               a failure; returns the same error, so the code can throw it again
 //   expectedFailure(error, { code, reason })  a condition the code expects: not recorded when the error has that
 //       code and a reason is given, recorded as a failure otherwise; returns the same error
+//   recordAtBoundary(error, event, from)      a failure at a shared door (#1010: a channel, a web request, a notice):
+//       nothing for a refused input (status 4xx), an error already recorded or one from a door that records its
+//       own (`from`), `shared.unclassified.failed` for one with no readable message, else `event`; same error back
+//   recordsItsFailures(fn, mark)              marks (or tells) a function as a door that records its own failures
+//   refusedStatus(error)                      the 4xx status of a refused input, else null
+//   failureMessage(error)                     the text a caller is answered with; never throws
+//   isRecorded(error)                         whether recordFailure already recorded this error object
 //   connectHub(receive)                       hands `receive` each record: the ones that waited, then the new ones
+// #1010: an error recordFailure recorded is marked in a WeakSet, never on the error itself (its fields, keys and JSON
+// stay byte-identical, a frozen one works too), and a second recordFailure of it adds nothing (R18: one occurrence
+// across layers). A primitive cannot be marked: the door it crosses next skips it because the function it came
+// from records its own failures (recordsItsFailures), so a call is still one occurrence and two calls are two.
 // Names are `module.action.result`, listed in packages/engine/domains/events/event-catalog.js. The recorder does
 // not check them (shared may not require the engine): an unknown name is recorded as it is.
 // Without a hub, records wait in memory. The queue first keeps no more evidence (EVIDENCE_KEPT), then joins
@@ -45,6 +56,22 @@
    */
 
   let sequence = 0;
+  /** The errors already recorded (#1010): the mark lives here, never on the error. @type {WeakSet<object>} */
+  const recorded = new WeakSet();
+  /** The functions that record their own failures (#1010, recordsItsFailures). @type {WeakSet<Function>} */
+  const doors = new WeakSet();
+
+  /** @param {unknown} value @returns {value is object} */
+  const markable = (value) => (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+  /**
+   * Whether recordFailure already recorded this error (#1010). False for a primitive, which cannot be marked.
+   * @param {unknown} error
+   * @returns {boolean}
+   */
+  function isRecorded(error) {
+    return markable(error) && recorded.has(error);
+  }
 
   /** A field of any value, undefined when it cannot be read (a getter that throws). @param {any} from @param {string} key @returns {any} */
   function field(from, key) {
@@ -308,7 +335,9 @@
    * @returns {T}
    */
   function recordFailure(error, event) {
+    if (isRecorded(error)) return error; // an inner layer recorded it: one occurrence (R18, #1010)
     record(() => {
+      if (markable(error)) recorded.add(error);
       const code = text(field(error, 'code'));
       return recordOf(event, { kind: 'failure', cause: text(field(error, 'message')) || text(error), facts: code ? { code } : {} });
     });
@@ -330,6 +359,70 @@
   }
 
   /**
+   * A failure that reached a shared door (#1010): a service channel, a web request, the control channel, a notice.
+   * A refused input (status 400-499) is the client's error and is not recorded; an error already recorded adds
+   * nothing (only the innermost door records); one with no readable message is recorded as unclassified.
+   * Returns the same error, unchanged. `from`: the function the error came from; a door that records its own
+   * failures (recordsItsFailures) already did, so nothing is added (R18, a thrown primitive included).
+   * @template T
+   * @param {T} error
+   * @param {EventInput} event
+   * @param {unknown} [from]
+   * @returns {T}
+   */
+  function recordAtBoundary(error, event, from) {
+    if (refusedStatus(error) !== null || recordsItsFailures(from)) return error;
+    return recordFailure(error, text(field(error, 'message')) ? event : UNCLASSIFIED);
+  }
+
+  /**
+   * The status of a refused input (#1010): the error's `status` when it is 400-499 (compared as the server always
+   * did, so '404' counts), else null. The one rule the recorder and the server's answer share. Never throws: a
+   * status that cannot be compared (a Symbol, an object whose valueOf throws) counts as none.
+   * @param {unknown} error
+   * @returns {any}
+   */
+  function refusedStatus(error) {
+    const status = field(error, 'status');
+    try {
+      return status >= 400 && status < 500 ? status : null;
+    } catch {
+      return null; // not comparable: no status, so the failure is recorded and answered 500
+    }
+  }
+
+  /**
+   * The text a caller is answered with (#1010): the error's message, else the value as text, never a throw (a
+   * message getter or a toString that throws gives 'Unknown error').
+   * @param {unknown} error
+   * @returns {string}
+   */
+  function failureMessage(error) {
+    const message = field(error, 'message');
+    if (message) return message;
+    try {
+      return String(error);
+    } catch {
+      return 'Unknown error';
+    }
+  }
+
+  /**
+   * Marks `fn` as a door that records its own failures (#1010: a service channel, a notification): a door around
+   * it hands it as `from` to recordAtBoundary and adds nothing, whatever was thrown (a primitive included), and
+   * each call stays its own occurrence. Without `fn`, whether it was marked.
+   * @template T
+   * @param {T} fn
+   * @param {boolean} [mark]
+   * @returns {boolean}
+   */
+  function recordsItsFailures(fn, mark = false) {
+    if (typeof fn !== 'function') return false;
+    if (mark) doors.add(fn);
+    return doors.has(fn);
+  }
+
+  /**
    * Connects the hub: it receives the records that waited, in order, then each new one. What it throws or
    * rejects is ignored.
    * @param {(record: EventRecord) => unknown} receive
@@ -344,8 +437,13 @@
   const api = {
     connectHub,
     expectedFailure,
+    failureMessage,
+    isRecorded,
+    recordAtBoundary,
     recordEvent,
     recordFailure,
+    recordsItsFailures,
+    refusedStatus,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.EventRecord = api;

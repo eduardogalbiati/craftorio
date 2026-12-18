@@ -115,8 +115,9 @@ async function runCase(kase, call) {
 const sameValue = (a, b) => Object.is(a, b);
 
 // A front package under `root` (fronts/probe) whose channels fail with what `inject()` armed:
-// probe:fail (sync), probe:failAsync (async), probe:poke (a fire-and-forget notification) and
-// probe:ok (answers { ok: true }).
+// probe:fail (sync), probe:failAsync (async), probe:poke and probe:pokeAsync (fire-and-forget notifications,
+// sync and async), probe:ok (answers { ok: true }) and probe:notify (hands its argument to the service's
+// notify(notice), then answers { ok: true }).
 function probeFront(root) {
   const dir = path.join(root, 'fronts', 'probe');
   fs.mkdirSync(path.join(dir, 'engine', 'channels'), { recursive: true });
@@ -125,11 +126,13 @@ function probeFront(root) {
   fs.writeFileSync(path.join(dir, 'engine', 'channels', 'probe.js'), [
     '// #1010: a front whose channels fail with the injected value (packages/engine/test/helpers/failure-injection.js)',
     `const { take } = require(${helper});`,
-    'module.exports = () => [',
+    'module.exports = (ctx) => [',
     "  { channel: 'probe:fail', method: 'probeFail', schema: { result: { type: 'object' } }, fn: () => { throw take(); } },",
     "  { channel: 'probe:failAsync', method: 'probeFailAsync', schema: { result: { type: 'object' } }, fn: async () => { throw take(); } },",
     "  { channel: 'probe:ok', method: 'probeOk', schema: { result: { type: 'object' } }, fn: () => ({ ok: true }) },",
+    "  { channel: 'probe:notify', method: 'probeNotify', schema: { result: { type: 'object' } }, fn: (notice) => { ctx.notify(notice); return { ok: true }; } },",
     "  { send: 'probe:poke', method: 'probePoke', fn: () => { throw take(); } },",
+    "  { send: 'probe:pokeAsync', method: 'probePokeAsync', fn: async () => { throw take(); } },",
     '];',
     '',
   ].join('\n'));

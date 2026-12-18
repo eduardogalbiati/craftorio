@@ -13,7 +13,6 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
 const { EventEmitter } = require('events');
 const WebSocket = require('ws');
 const EventRecord = require('@craftorio/shared/event-record');
@@ -24,6 +23,7 @@ const notifier = require('../../domains/workspace/notifications');
 const {
   INNER, R28_CASES, SECRET, collect, disconnect, drain, inject, probeFront, runCase, sameValue, take, until,
 } = require('../helpers/failure-injection');
+const { openChannel, readCalls, request } = require('../helpers/control-endpoint');
 
 const TOKEN = 'failure-boundaries-1010-token';
 const UNCLASSIFIED = { name: 'shared.unclassified.failed', module: 'shared' };
@@ -72,24 +72,6 @@ function probeInstalled(t) {
   return installedFronts(root);
 }
 
-function request(url, { method = 'POST', headers = {}, body } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(url, { method, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
-      let data = '';
-      res.on('data', (c) => { data += c; });
-      res.on('end', () => {
-        let json = null;
-        try { json = JSON.parse(data); } catch { /* not JSON */ }
-        resolve({ status: res.statusCode, json, text: data });
-      });
-    });
-    req.on('error', reject);
-    req.setTimeout(10000, () => req.destroy(new Error('timeout')));
-    if (body !== undefined) req.write(typeof body === 'string' ? body : JSON.stringify(body));
-    req.end();
-  });
-}
-
 async function listen(t, service, options = {}) {
   const { createServer } = require('../../server');
   const server = createServer({ service, token: TOKEN, ...options });
@@ -111,17 +93,11 @@ async function socket(t, base) {
 // a service with no channels of its own: the server is the boundary
 const fakeService = (extra = {}) => ({ api: {}, notifications: {}, events: { on() {}, off() {} }, manifest: [], ...extra });
 
+// the shared control endpoint (test/helpers/control-endpoint.js), with the last call it logged
 async function openControl(t, service) {
-  const { createControlChannel } = require('../../control');
-  const control = createControlChannel({ service });
-  t.after(() => control.stop());
-  service.api['settings:set']({ controlChannel: true });
-  await control.update();
+  const { call } = await openChannel(t, service);
   const root = service.workspace().root;
-  const endpoint = JSON.parse(fs.readFileSync(path.join(root, 'control', 'endpoint.json'), 'utf8'));
-  const call = (channel, arg) => request(`${endpoint.url}/api/${channel}`, { headers: { authorization: `Bearer ${endpoint.token}` }, body: arg === undefined ? {} : { arg } });
-  const lastCall = () => fs.readFileSync(path.join(root, 'control', 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).pop();
-  return { call, lastCall };
+  return { call, lastCall: () => readCalls(service, root).pop() };
 }
 
 // calls a channel as the renderer does: what it threw or rejected with
@@ -379,6 +355,164 @@ test('#1010 a notification failure over the WebSocket is one record (the notific
   const records = await hub.settle();
   assert.equal(lines.includes('probe:poke: Probe terminal closed.'), true);
   assert.deepEqual(names(records), [[NOTIFICATION.name, NOTIFICATION.module]]);
+  assert.equal(occurrences(records), 1);
+});
+
+test('#1010 a primitive a channel throws over POST /api/<channel> is one unclassified occurrence, with today\'s answer', async (t) => {
+  t.after(disconnect);
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const { post } = await listen(t, service);
+  for (const channel of ['probe:fail', 'probe:failAsync']) {
+    await drain();
+    const hub = collect();
+    inject('probe gave up');
+    const answer = await post(channel);
+    assert.deepEqual([answer.status, answer.json], [500, { error: 'probe gave up' }], channel);
+    const records = await hub.settle();
+    assert.deepEqual(names(records), [[UNCLASSIFIED.name, UNCLASSIFIED.module]], channel);
+    assert.equal(occurrences(records), 1, `${channel}: the channel and the server are one occurrence`);
+  }
+});
+
+test('#1010 two independent requests failing with the same primitive are two occurrences', async (t) => {
+  t.after(disconnect);
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const { post } = await listen(t, service);
+  await drain();
+  const hub = collect();
+  for (let i = 0; i < 2; i += 1) {
+    inject('probe gave up');
+    const answer = await post('probe:fail');
+    assert.deepEqual([answer.status, answer.json], [500, { error: 'probe gave up' }]);
+  }
+  const records = await hub.settle();
+  assert.equal(failures(records).every((r) => r.name === UNCLASSIFIED.name), true, JSON.stringify(names(records)));
+  assert.equal(occurrences(records), 2);
+});
+
+test('#1010 a notification failing with an error whose message getter throws is one unclassified record, and the caller gets it unchanged', async (t) => {
+  t.after(disconnect);
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  await drain();
+  const hub = collect();
+  const odd = new Error('hidden');
+  Object.defineProperty(odd, 'message', { get() { throw new Error('no message here'); } });
+  inject(odd);
+  const outcome = await callApi(() => service.notifications['probe:poke']());
+  assert.equal(outcome.threw, true);
+  assert.equal(outcome.value === odd, true, 'the same error object');
+  const records = await hub.settle();
+  assert.deepEqual(names(records), [[UNCLASSIFIED.name, UNCLASSIFIED.module]]);
+  assert.equal(occurrences(records), 1);
+});
+
+test('#1010 an async notification rejecting over the WebSocket is one record (the notification\'s) and no unhandled rejection', async (t) => {
+  t.after(disconnect);
+  const unhandled = [];
+  const onUnhandled = (reason) => { unhandled.push(String(reason && reason.message ? reason.message : reason)); };
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+  // the handler's console.error line is the signal that it has handled the rejection
+  const lines = [];
+  t.mock.method(console, 'error', (...args) => { lines.push(args.map(String).join(' ')); });
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const { base } = await listen(t, service);
+  await drain();
+  const hub = collect();
+  const ws = await socket(t, base);
+  inject(new Error('Probe terminal went away.'));
+  ws.send(JSON.stringify({ channel: 'probe:pokeAsync', arg: {} }));
+  const LINE = 'probe:pokeAsync: Probe terminal went away.';
+  assert.equal(await until(() => lines.includes(LINE) || unhandled.length > 0, 5000), true, 'the handler logged the rejection');
+  const records = await hub.settle();
+  assert.deepEqual(unhandled, [], 'the server handles the rejection');
+  assert.deepEqual(lines, [LINE]);
+  assert.deepEqual(names(records), [[NOTIFICATION.name, NOTIFICATION.module]]);
+  assert.equal(occurrences(records), 1);
+});
+
+test('#1010 a primitive a notification throws over the WebSocket keeps today\'s console.error line and is one unclassified occurrence', async (t) => {
+  t.after(disconnect);
+  const lines = [];
+  t.mock.method(console, 'error', (...args) => { lines.push(args.map(String).join(' ')); });
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const { base } = await listen(t, service);
+  await drain();
+  const hub = collect();
+  const ws = await socket(t, base);
+  inject('probe gave up');
+  ws.send(JSON.stringify({ channel: 'probe:poke', arg: {} }));
+  // before #1010 the handler logged `${channel}:` and e.message: a string has none
+  const LINE = 'probe:poke: undefined';
+  assert.equal(await until(() => lines.length > 0, 5000), true, 'the handler logged the failure');
+  const records = await hub.settle();
+  assert.deepEqual(lines, [LINE]);
+  assert.deepEqual(names(records), [[UNCLASSIFIED.name, UNCLASSIFIED.module]]);
+  assert.equal(occurrences(records), 1);
+});
+
+test('#1010 a channel whose notify reaches a listener that throws a string is one unclassified occurrence, and the caller gets the string', async (t) => {
+  t.after(disconnect);
+  t.mock.method(console, 'error', () => {});
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const listener = () => { throw 'listener gave up'; }; // eslint-disable-line no-throw-literal
+  service.events.on('notify', listener);
+  t.after(() => service.events.off('notify', listener));
+  await drain();
+  const hub = collect();
+  const outcome = await callApi(() => service.api['probe:notify'](failedRun()));
+  assert.equal(outcome.threw, true);
+  assert.equal(outcome.value, 'listener gave up');
+  const records = await hub.settle();
+  assert.deepEqual(names(records), [[UNCLASSIFIED.name, UNCLASSIFIED.module]]);
+  assert.equal(occurrences(records), 1, `notify and the channel are one occurrence, got ${JSON.stringify(names(records))}`);
+});
+
+test('#1010 an error whose status is a Symbol is one record, keeps its fields, and POST /api/<channel> still answers 500 with its message', async (t) => {
+  t.after(disconnect);
+  const { service } = makeService(t, { installed: probeInstalled(t) });
+  const { post } = await listen(t, service);
+  const odd = () => Object.assign(new Error('Probe status is odd.'), { status: Symbol('odd'), code: 'E_ODD' });
+
+  await drain();
+  let hub = collect();
+  const error = odd();
+  const status = error.status;
+  const before = snapshot(error);
+  inject(error);
+  const outcome = await callApi(() => service.api['probe:fail']());
+  assert.equal(outcome.threw, true);
+  assert.equal(outcome.value === error, true, 'the same error object');
+  assert.deepEqual(snapshot(error), before);
+  assert.equal(error.status === status, true, 'the same Symbol');
+  let records = await hub.settle();
+  assert.deepEqual(names(records), [[CHANNEL.name, CHANNEL.module]]);
+  assert.equal(occurrences(records), 1);
+
+  await drain();
+  hub = collect();
+  inject(odd());
+  const answer = await post('probe:fail');
+  assert.deepEqual([answer.status, answer.json], [500, { error: 'Probe status is odd.' }]);
+  records = await hub.settle();
+  assert.deepEqual(names(records), [[CHANNEL.name, CHANNEL.module]]);
+  assert.equal(occurrences(records), 1);
+});
+
+test('#1010 a failure while building the notice shown leaves one desktop.notification.failed record, and the notice is still shown', async (t) => {
+  t.after(disconnect);
+  t.mock.method(console, 'error', () => {});
+  // the center stores nothing: the notice shown cannot carry the row's id
+  const store = { putRunNotification: () => undefined, pruneNotifications() {}, unreadCount: () => 0 };
+  const { area, shown } = noticeArea(t, store);
+  const notice = failedRun();
+  await drain();
+  const hub = collect();
+  const outcome = await callApi(() => area.notify(notice));
+  assert.equal(outcome.threw, false, 'the caller of notify is not affected, as today');
+  assert.deepEqual(shown, [notice.title]);
+  const records = await hub.settle();
+  assert.deepEqual(names(records), [[NOTICE.name, NOTICE.module]]);
   assert.equal(occurrences(records), 1);
 });
 
