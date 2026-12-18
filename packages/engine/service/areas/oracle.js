@@ -77,6 +77,7 @@ const {
 } = require('../../domains/oracle/oracle-gate-brief');
 const {
   callTool,
+  gateTools,
   oracleTools,
 } = require('../../domains/oracle/oracle-tools');
 const { machinePlatformCli } = require('./project-onboarding');
@@ -141,9 +142,30 @@ module.exports = (ctx) => {
   const hooks = {};
   const tools = oracleTools(ctx, hooks);
   const bridge = createBridge({ tools: () => tools });
-  // #714: the gate turn gets only evidence tools, with no action or delegate hooks.
-  const gateBridge = createBridge({ tools: () => tools.filter((t) =>
-    ['run_diff', 'run_events', 'run_test_output', 'run_worktree_file'].includes(t.name)) });
+  // #714: the gate turn gets only evidence tools, with no action or delegate hooks. #1103: read-only tools scoped
+  // to the gate's run and project (gateTools); one bridge whose scope each gate turn sets (the wake runs its gates
+  // one at a time); each call goes to the turn's audit, a refusal to the run's events too.
+  /** @type {{ runId?: string, approvalId?: string, tools?: any[] }} */
+  let gateScope = {};
+  const gateProject = (runId) => {
+    try { return runs.firstEvent(path.join(ctx.runFolder(runId), 'events.jsonl'))?.project_id || null; } catch { return null; }
+  };
+  const linkedProjects = (projectId) => {
+    try {
+      const related = projectId && projects.readProject(ctx.ws.projects, pid(projectId))?.related_projects;
+      return Array.isArray(related) ? related.map(String) : [];
+    } catch { return []; }
+  };
+  const gateToolsBridge = createBridge({ tools: () => {
+    const { runId, approvalId } = gateScope;
+    const projectId = runId ? gateProject(runId) : null;
+    const calls = gateScope.tools;
+    return gateTools(ctx, { runId, projectId, linkedProjects: linkedProjects(projectId), audit: (record) => {
+      calls?.push(record);
+      if (record.refused && runId) appendRunEvent(runId, { type: 'oracle.gate_tool', approval_id: approvalId, ...record });
+    } });
+  } });
+  const gateBridge = (scope) => { gateScope = scope || {}; return gateToolsBridge; };
   const oracles = new Map(); // workspace root → its Oracle (the workspace can change)
   const dir = () => ctx.ws.oracle || path.join(ctx.ws.root, 'oracle');
   const simulated = (opts) => !!opts?.mock || simulation.simulationOnly();

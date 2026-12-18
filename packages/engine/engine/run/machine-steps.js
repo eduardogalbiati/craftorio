@@ -380,6 +380,8 @@ const methods = {
       }
     };
     let output;
+    // #1103: the commit the round tests, so the Oracle's gate evidence tells fresh results from stale ones
+    const testedAt = this.worktreeHead();
     if (step.files !== undefined) {
       output = await this.listedFilesRound(step, st, once, mockResult, execution);
     } else if (['affected', 'changed', 'module'].includes(scope)) {
@@ -390,6 +392,7 @@ const methods = {
       output = await once();
     }
     Object.assign(output, tested);
+    if (testedAt && !output.commit_sha) output.commit_sha = testedAt;
     if (sync) {
       output.base_commit = sync.base_commit;
       if (sync.note) output.message = `${output.message} ${sync.note}`;

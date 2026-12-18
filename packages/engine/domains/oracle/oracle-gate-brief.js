@@ -1,10 +1,10 @@
 // @ts-check
-// Builds the Oracle's bounded, deterministic briefing from a run's saved evidence (#714).
+// Builds the Oracle's bounded, deterministic briefing from a run's saved evidence (#714). #1103: it opens with the
+// progress evidence pack (oracle-gate-evidence.js: HEAD, commits since the previous review, SHA-tied results).
 'use strict';
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { isDeepStrictEqual } = require('node:util');
 const { adviceLevel } = require('@craftorio/shared/oracle-advice-contract');
 const { issueKey } = require('@craftorio/shared/roadmap-model');
 const { effectiveWorktreeBase } = require('../../engine/base-ref');
@@ -21,16 +21,20 @@ const {
   timelineLine,
 } = require('../supervisor/supervisor');
 const {
+  collectGateEvidence,
+  previousReview,
+} = require('./oracle-gate-evidence');
+const {
   git,
   insidePath,
 } = require('./oracle-read');
-
-/** @param {string} runDir */
-function runWorktree(runDir, events = readEvents(runDir)) {
-  const event = events.findLast((e) => ['worktree.ready', 'worktree.removed'].includes(e.type));
-  if (event?.type !== 'worktree.ready') return null;
-  return event;
-}
+// #1103: shared with the evidence pack; re-exported below for the brief's other readers
+const {
+  clipBytes,
+  latestSuite,
+  openGateIndex,
+  runWorktree,
+} = require('./oracle-run-saved');
 
 /** @param {string} runDir */
 async function runBase(runDir, events = readEvents(runDir)) {
@@ -50,45 +54,6 @@ async function runBase(runDir, events = readEvents(runDir)) {
   const tip = await git(wt.repo, 'rev-parse', ['--verify', '--end-of-options', `${ref}^{commit}`]).then((s) => s.trim()).catch(() => saved.commit);
   if (!tip) return null;
   return { ref, tip, initial: first.base_commit || (legacyRef ? first.commit : null) };
-}
-
-/** @param {any[]} events @param {string} approvalId */
-function openGateIndex(events, approvalId) {
-  const at = events.findLastIndex((e) => e.type === 'approval.requested' && e.approval_id === approvalId);
-  if (at < 0 || events.slice(at + 1).some((e) => e.type === 'workflow.finished' ||
-    (e.type === 'approval.resolved' && e.approval_id === approvalId) ||
-    (e.type === 'run.recovered' && e.kept_gate !== approvalId))) return -1;
-  return at;
-}
-
-/** @param {any} output */
-const isSuite = (output) => output?.log &&
-  (output.kind === 'suite' || /^logs[\\/]suite[-.]/.test(output.log));
-
-/** @param {string} runDir @param {any[]} events */
-function latestSuite(runDir, events = readEvents(runDir)) {
-  const current = events.findLast((e) => e.type === 'step.finished' && isSuite(e.output));
-  if (current) {
-    const wt = runWorktree(runDir, events);
-    return { output: current.output, dir: runDir, cwd: wt?.work_dir || wt?.dir };
-  }
-  const started = events.find((e) => e.type === 'workflow.started') || {};
-  const inherited = Object.entries(carriedSteps(runDir, started)).filter(([, step]) => isSuite(step.output));
-  let source = started.resumed_from?.run_id;
-  for (let depth = 0; source && depth <= 20; depth++) {
-    const dir = path.join(path.dirname(runDir), path.basename(String(source)));
-    if (dir === runDir) break;
-    const prior = readEvents(dir);
-    const found = prior.findLast((e) => e.type === 'step.finished' && inherited.some(([id, value]) =>
-      id === e.step_id && isDeepStrictEqual(value.output, e.output)));
-    if (found) {
-      const checkout = prior.findLast((e) => e.type === 'worktree.ready');
-      return { output: found.output, dir, cwd: checkout?.work_dir || checkout?.dir };
-    }
-    source = prior.find((e) => e.type === 'workflow.started')?.resumed_from?.run_id;
-  }
-  const output = inherited.at(-1)?.[1].output;
-  return { output, dir: output ? null : runDir, cwd: runWorktree(runDir, events)?.dir };
 }
 
 /** @param {any} output */
@@ -135,13 +100,6 @@ function latestSuiteFailures(runDir, events = readEvents(runDir), diagnostics = 
     : suite.output.failures.filter((failure) => typeof failure?.test === 'string' && typeof failure?.error === 'string');
 }
 
-/** @param {unknown} value @param {number} max */
-function clipBytes(value, max) {
-  const bytes = Buffer.from(String(value ?? ''));
-  if (bytes.length <= max) return bytes.toString();
-  return bytes.subarray(0, max - 6).toString().replace(/\uFFFD$/, '') + '\n…';
-}
-
 /** @param {any} gate */
 function gateLines(gate) {
   const shape = gate.shape || gate.gate || {};
@@ -184,8 +142,10 @@ function gateOptions(gate) {
 /** @param {any} gate */
 const gateLevel = (gate) => adviceLevel(gate.level) ?? adviceLevel(gate.shape?.level) ?? 2;
 
-/** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean}} input */
-async function gateEvidence({ runDir, approvalId, issues, restored }) {
+// #1103: `ci` (the service's read of the branch's CI runs: undefined when not read, null when unreadable) goes to the
+// progress evidence pack (oracle-gate-evidence.js), returned as `evidence` and opening the brief
+/** @param {{runDir: string, approvalId: string, issues?: any[], restored?: boolean, ci?: any[] | null}} input */
+async function gateEvidence({ runDir, approvalId, issues, restored, ci }) {
   const events = readEvents(runDir);
   const at = openGateIndex(events, approvalId);
   if (at < 0) return { brief: '', failures: [] };
@@ -236,19 +196,24 @@ async function gateEvidence({ runDir, approvalId, issues, restored }) {
   const base = await runBase(runDir, earlier);
   const stat = wt && base ? await git(wt.dir, 'diff', ['--stat', `${base.tip}...HEAD`, '--']).catch(() => '') : '';
   const motion = base?.initial ? (base.tip === base.initial ? 'unchanged' : 'moved') : 'initial commit unavailable';
+  const review = previousReview(earlier);
+  const evidence = await collectGateEvidence({ runDir, approvalId, events, ci,
+    sinceSha: review?.sha || wt?.commit || null, since: review?.label || 'the run started' });
+  // the sections share the 8 KB budget (#714); the full pack travels as `evidence`
   /** @type {[string, number, unknown[]][]} */
   const sections = [
-    ['Open gate', 1750, gateLines(gate)],
-    ['Issue tasks', 1050, tasks],
-    ['Unlinked step evidence', 550, unmatched],
-    ['Earlier gate answers', 1300, answers],
-    ['Last completed step', 900, [step?.step_id, step?.output?.status, step?.output?.message || step?.output?.summary ||
+    ['Progress evidence', 1100, [`State: ${evidence.state}`, evidence.text]],
+    ['Open gate', 1500, gateLines(gate)],
+    ['Issue tasks', 950, tasks],
+    ['Unlinked step evidence', 450, unmatched],
+    ['Earlier gate answers', 1100, answers],
+    ['Last completed step', 800, [step?.step_id, step?.output?.status, step?.output?.message || step?.output?.summary ||
       (step ? JSON.stringify(step.output) : '')]],
-    ['Latest suite failures', 1400, failures.map((f) => `${f.test} — ${f.file}: ${f.error.split('\n')[0]}`)],
-    ['Branch diff and base', 1150, [base ? `Base ${motion} (${base.ref})` : 'Base status unavailable', stat]],
+    ['Latest suite failures', 1250, failures.map((f) => `${f.test} — ${f.file}: ${f.error.split('\n')[0]}`)],
+    ['Branch diff and base', 950, [base ? `Base ${motion} (${base.ref})` : 'Base status unavailable', stat]],
   ];
   return {
-    failures, options: gateOptions(gate), level: gateLevel(gate), recommend: gate.shape?.recommend || null,
+    failures, options: gateOptions(gate), level: gateLevel(gate), recommend: gate.shape?.recommend || null, evidence,
     brief: sections.map(([label, max, lines]) =>
       clipBytes(`## ${label}\n${lines.filter(Boolean).join('\n') || 'None recorded'}`, max)).join('\n\n'),
   };

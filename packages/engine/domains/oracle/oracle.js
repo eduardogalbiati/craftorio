@@ -248,7 +248,7 @@ function createOracle(/** @type {Record<string, any>} */ {
 }) {
   let busy = null; // the turn in progress: 'ask', 'wake' or 'reset'
   let turnEnd = Promise.resolve(); // settles when that turn ends (#244: a question waits behind a wake-up)
-  const acting = new Set(); // action ids being performed
+  const acting = new Set(), advised = new Set(); // action ids being performed; #451/#1103: `runId:approvalId` gates analysed
   let owner = null; // our hold on owner.json
   // #273: the owner's IANA zone (the service's settings always name one; UTC otherwise)
   const timeZone = () => settings()?.timeZone || 'UTC';
@@ -413,7 +413,7 @@ function createOracle(/** @type {Record<string, any>} */ {
   }
 
   // ---- the model, real or simulated ----------------------------------------------------------
-  async function realTurn({ prompt, sessionId = undefined, sessionAccount = null, sessionAccountId = null, freshPrompt = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, turnBridge = bridge }) {
+  async function realTurn({ prompt, sessionId = undefined, sessionAccount = null, sessionAccountId = null, freshPrompt = undefined, model, effort = undefined, onItem = null, signal = null, timeoutMs = TIMEOUT_MS, startReason = null, wake = false, bare = false, maxTokens = 0, maxTurns = undefined, turnBridge = bridge }) {
     refuseReal('the Oracle\'s CLI (claude)');
     const { runAgentTurn } = require('../accounts/agent-turn');
     const { render } = require('../../engine/workflow');
@@ -427,7 +427,7 @@ function createOracle(/** @type {Record<string, any>} */ {
       const mcp = mcpCommand();
       flags = readOnlyArgs({ command: mcp.command, args: mcp.args, env: { ...mcp.env, SUPERVISOR_BRIDGE_URL: url, SUPERVISOR_BRIDGE_TOKEN: token } });
     }
-    if (maxTokens) flags = gateTokenArgs(flags, maxTokens);
+    if (maxTokens) flags = gateTokenArgs(flags, maxTokens, maxTurns);
     ensure();
     let contextTokens = null;
     // #913: the ledger gets this call's cost only, also after a restart
@@ -818,8 +818,8 @@ ${partial}` : ''}`, error: true });
         return { refused, notices: posted };
       }
       try {
-        await analyzeDecisionPoints({ gates: approvals, banners }, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage,
-          turn: (request) => realTurn({ ...request, timeoutMs: WAKE_TIMEOUT_MS, wake: true, bare: !gateBridge, turnBridge: gateBridge || bridge }) });
+        await analyzeDecisionPoints({ gates: approvals, banners }, mock, { settings, defaults: DEFAULT_SETTINGS.oracle, agent, refusal, gateChecker, gateOpen, gateTurn, post, appendRunEvent, recordUsage, advised, // #1103: gate bridge scoped to the gate's run; the escalation's own timeout
+          turn: (request) => realTurn({ ...request, timeoutMs: request.timeoutMs ?? WAKE_TIMEOUT_MS, wake: true, bare: !gateBridge, turnBridge: (typeof gateBridge === 'function' ? gateBridge(request.scope || {}) : gateBridge) || bridge }) });
         const afterGates = await refusal();
         if (afterGates && (asked.length || list.length)) {
           refuseWake(afterGates, [...asked.map(reviewTurns.reviewEvent), ...list], [...new Set([...runIds, ...asked.map((r) => String(r.runId))])]);

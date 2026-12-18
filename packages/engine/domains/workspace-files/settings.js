@@ -107,7 +107,9 @@ const DEFAULT_SETTINGS = {
   // #560: wakeOn `finished` also switches the review of each finished code run against its issue (oracle-run-review.js)
   // #729: adviceModels, the model of the advice per decision level { 1..5: model } (empty: gateModel for levels
   // 1-2, the Oracle's own model for 3-5; packages/engine/domains/oracle/oracle-advice.js adviceModel)
-  oracle: { dailyBudgetUsd: 20, dailyBudgetTokens: 0, compactAtTokens: 150000, gateModel: 'claude-haiku-5-5', gateMaxTokens: 1024, adviceModels: {}, wakeScope: 'all', wakeOn: ['finished', 'gate', 'interrupted', 'invalid', 'limit', 'merge', 'stall'], selfHealing: false, appUpdate: false, parkAfterMinutes: 15 },
+  // #1103: gateEscalationModel, the investigator a gate with missing or contradictory evidence escalates to (empty:
+  // the Oracle's own model; packages/engine/domains/oracle/oracle-gate-turn.js)
+  oracle: { dailyBudgetUsd: 20, dailyBudgetTokens: 0, compactAtTokens: 150000, gateModel: 'claude-haiku-5-5', gateMaxTokens: 1024, gateEscalationModel: '', adviceModels: {}, wakeScope: 'all', wakeOn: ['finished', 'gate', 'interrupted', 'invalid', 'limit', 'merge', 'stall'], selfHealing: false, appUpdate: false, parkAfterMinutes: 15 },
   // #785: automatic retrospectives (packages/engine/service/channels/nightwatch.js checkRetrospectives), set in Skills ›
   // Self-improvement: mode 'on' | 'night' (only while Night watch watches) | 'off', independent of Night watch;
   // perDay, the most started in 24 h; perRun, the most started for one finished run
