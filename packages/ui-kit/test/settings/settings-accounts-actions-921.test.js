@@ -134,10 +134,10 @@ async function open(accounts = [account('one'), account('two')], { exclusive = n
     menu: () => Array.from(doc.querySelectorAll('[role="menu"]')).find(isShown) ?? null,
     entries: () => Array.from(must(s.menu(), 'the menu').querySelectorAll('[role="menuitem"]')),
     openMenu: async (id) => { s.more(id).focus(); await s.click(s.more(id)); return must(s.menu(), 'the menu'); },
-    // Rename is the first entry and Remove the last, in any language
+    // Rename is the entry before Remove, which is the last, in any language (#927 put "Use only this account" first)
     async openRename(id) {
       await s.openMenu(id);
-      await s.click(s.entries()[0]);
+      await s.click(s.entries().at(-2));
       const field = must(active(), 'the name field');
       assert.equal(field.localName, 'input', 'the focus is in the name field');
       const dialog = must(field.closest('[role="dialog"]'), 'the rename dialog');
@@ -220,7 +220,8 @@ test('#921 an account in exclusive use has Pause, and every account keeps its ac
   assert.deepEqual([s.button('one', PAUSE), s.button('two', PAUSE), s.button('three', RESUME)].map(isOff), [false, false, false]);
   for (const id of ['one', 'two', 'three']) {
     await s.openMenu(id);
-    assert.deepEqual(s.entries().map(isOff), [false, false], id);
+    // Rename and Remove; the first entry, "Use only this account" (#927), follows the account's state
+    assert.deepEqual(s.entries().slice(-2).map(isOff), [false, false], id);
     await s.key('Escape');
   }
 });
@@ -230,7 +231,7 @@ test('#921 every row has a menu button that names its account, with Rename and R
   for (const [id] of ROWS) {
     assert.equal(s.nameOf(s.more(id)).includes(`Account ${id}`), true, `the menu button names ${id}`);
     await s.openMenu(id);
-    assert.deepEqual(s.entries().map(s.nameOf), ['Rename', 'Remove'], id);
+    assert.deepEqual(s.entries().map(s.nameOf), ['Use only this account', 'Rename', 'Remove'], id); // the first one is #927's
     await s.key('Escape');
   }
 });
@@ -242,7 +243,8 @@ test('#921 Pause and Resume are small neutral buttons, and Remove is the only da
   }
   const menu = await s.openMenu('one');
   const look = Array.from(menu.children).map((el) => (el.getAttribute('role') === 'separator' ? 'divider' : `${textOf(el)}${el.classList.contains('ui-menu-danger') ? ' (danger)' : ''}`));
-  assert.deepEqual([menu.classList.contains('ui-menu'), look], [true, ['Rename', 'divider', 'Remove (danger)']]);
+  // #927's "Use only this account" comes first, a divider beside it or not
+  assert.deepEqual([menu.classList.contains('ui-menu'), look.filter((x) => x !== 'divider'), look.slice(-3)], [true, ['Use only this account', 'Rename', 'Remove (danger)'], ['Rename', 'divider', 'Remove (danger)']]);
 });
 
 // ---- Pause and Resume -------------------------------------------------------------------------------------------
@@ -517,7 +519,7 @@ test('#921 a list drawn again keeps the open menu, which still acts on its accou
   assert.deepEqual([!!s.menu(), s.onMore('one')], [false, true]);
   await s.openMenu('one');
   await s.engine.elsewhere(() => s.engine.set('two', account('two')));
-  await s.click(s.entries()[0]);
+  await s.click(s.entries().at(-2)); // Rename (#927)
   assert.equal(s.focus().el?.value, 'Account one');
 });
 
@@ -555,7 +557,8 @@ for (const [what, key] of [['Enter', 'Enter'], ['Space', ' ']]) {
     await s.key(key);
     const visited = [s.focus().name];
     for (const move of ['ArrowDown', 'ArrowUp', 'End', 'Home']) { await s.key(move); visited.push(s.focus().name); }
-    assert.deepEqual(visited, ['Rename', 'Remove', 'Rename', 'Remove', 'Rename']);
+    const ONLY = 'Use only this account'; // #927's entry, the first one
+    assert.deepEqual(visited, [ONLY, 'Rename', ONLY, 'Remove', ONLY]);
     await s.key('Escape');
     assert.deepEqual([!!s.menu(), s.onMore('one')], [false, true]);
   });
@@ -610,7 +613,7 @@ test('#921 in Brazilian Portuguese the actions, the menu, the dialogs and the no
   assert.equal(texts.length >= 4, true, 'at least two buttons in each row'); // the expander of #922 is one more
   await s.openMenu('two');
   texts.push(...s.entries().map(s.nameOf));
-  await s.click(s.entries()[0]);
+  await s.click(s.entries().at(-2)); // Rename (#927)
   const { el: field } = s.focus();
   s.page.dom.type(field, ' ');
   const dialog = field.closest('[role="dialog"]');

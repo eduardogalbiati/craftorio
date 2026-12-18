@@ -33,6 +33,14 @@
 //   accounts-v2-usage-total    today's tokens and dollars; accounts-v2-usage-model has the model's dollars too
 //   the button "Update balance" in the details opens a role dialog with one empty textbox (the amount in US$), the note
 //                            that the balance is an estimate from then on, and the buttons "Save" and "Cancel"
+// and (NEW: added by #929), a narrow page (its container under 900 px wide):
+//   accounts-v2-row          stacked: its accounts-v2-state under its accounts-v2-name; wide: on the name's line, to its right
+//   tabs                     narrow: Accounts, Distribution and More (role tab, accounts-v2-tab-more); More opens a role menu
+//                            (accounts-v2-tab-more-menu) with the menuitems Tools, Fallbacks and Model limits; while one of
+//                            them is open, More is the selected tab (aria-selected="true")
+//   the Oracle               opened by the sidebar (fronts/ai/features/steps/oracle.steps.js), beside the page, which narrows
+// and (NEW: added by #927), the situations "... signed in on its own folder ...": the folder holds a made-up sign-in file,
+// as the start of exclusive use checks the folder's sign-in now (features/steps/exclusive-use.steps.js).
 // and of the dock: region "Terminals", its tabs (role tab) with their Close button, term-pane and xterm's
 // textbox "Terminal input" (all existing).
 //
@@ -97,15 +105,33 @@ const SITUATIONS = {
   'above its minimum': () => ({ limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 42 } }),
   'below its minimum': () => ({ limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 2 } }),
   'used just now, under its daily and monthly caps': () => ({ limits: { dailyUsd: 20, monthlyUsd: 100 }, learned: { signIn: 'signed-in' }, calls: CALLS_NOW }),
+  // #927, #928: the start of exclusive use checks the sign-in of the folder now, so these folders hold a made-up one
+  // (SIGN_IN_FILES)
+  'signed in on its own folder, its 5 hours renewing in 2 hours': (now, dir) => ({
+    account: { dir }, signInFile: true, learned: { signIn: 'signed-in', windows: { 'five-hour': readingOf(now, 40, 2), weekly: readingOf(now, 30, 72) } },
+  }),
+  'signed in on its own folder, nothing read yet': (now, dir) => ({ account: { dir }, signInFile: true, learned: { signIn: 'signed-in' } }),
+  'above its minimum, signed in on its own folder': (now, dir) => ({
+    account: { dir }, signInFile: true, limits: { minBalanceUsd: 5 }, learned: { signIn: 'signed-in', balance: 42 },
+  }),
+};
+
+// What the app's sign-in check reads in an account's own folder (domains/cli/provider-accounts.js): Claude's
+// .credentials.json, Codex's auth.json. A made-up text in no provider's format: no CLI is called with it
+const MADE_UP_SIGN_IN = 'made-up-sign-in-of-issue-927';
+const SIGN_IN_FILES = {
+  claude: ['.credentials.json', { claudeAiOauth: { accessToken: MADE_UP_SIGN_IN } }],
+  codex: ['auth.json', { OPENAI_API_KEY: MADE_UP_SIGN_IN }],
 };
 
 function seedOf(rows, now, folderOf) {
   const at = new Date(now).toISOString();
-  const seed = { accounts: [], limits: {}, state: {}, calls: [] };
+  const seed = { accounts: [], limits: {}, state: {}, calls: [], signIns: [] };
   for (const { account: name, provider, type, situation } of rows) {
     if (!SITUATIONS[situation]) throw new Error(`no account situation "${situation}" (known: ${Object.keys(SITUATIONS).join(', ')})`);
     const id = accountId(name);
-    const { account = {}, limits, calls = [], learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
+    const { account = {}, limits, calls = [], signInFile, learned: { signIn, balance, ...learned } } = SITUATIONS[situation](now, folderOf(name));
+    if (signInFile) seed.signIns.push({ provider, dir: account.dir });
     seed.calls.push(...calls.map(([hoursAgo, model, input, output, usd = null], n) => (
       { id: `${id}-${n}`, time: new Date(now - hoursAgo * HOUR).toISOString(), accountId: id, model, tokens: { input, output }, usd })));
     seed.accounts.push({ id, name, provider, type, dir: null, ...account });
@@ -124,10 +150,14 @@ Given(/^the app is open with Accounts v2(, Alternating and Smart)? on and these 
   e2e.accountsWorkspace = ws;
   const now = Date.now();
   const { recordCall } = engine('domains/accounts/ledger');
-  const { accounts, limits, state, calls } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
+  const { accounts, limits, state, calls, signIns } = seedOf(table.hashes(), now, (name) => profileFolder(e2e, name));
   for (const { dir } of accounts.filter((a) => a.dir)) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, HISTORY), '{}\n');
+  }
+  for (const { provider, dir } of signIns) {
+    const [file, content] = SIGN_IN_FILES[provider];
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(content));
   }
   const order = accounts.map((a) => a.id).reverse();
   await writeConfig(ws, { accounts, limits, order, importedAt: new Date(now).toISOString() }, { revision: 0 });
@@ -184,6 +214,43 @@ When('I open the {string} tab of Agents and accounts', async ({ e2e }, name) => 
 
 Then('Agents and accounts says {string}', async ({ e2e }, text) => {
   await expect(e2e.window.getByText(text, { exact: true }).filter({ visible: true })).toBeVisible({ timeout: LOAD_TIMEOUT });
+});
+
+// ---- #929: a narrow page -----------------------------------------------------------------------------------------
+
+// The window's content, as a person resizes it (the main window's minimum is 1100x700); the height stays
+When('the window is {int} pixels wide', async ({ e2e }, width) => {
+  const native = await e2e.app.browserWindow(e2e.window);
+  await native.evaluate((win, w) => { win.setContentSize(w, win.getContentSize()[1]); }, width);
+  await expect.poll(() => e2e.window.evaluate(() => window.innerWidth), { timeout: LOAD_TIMEOUT }).toBe(width);
+});
+
+// Stacked cards: in each row the state is under the name, and nothing passes the row's edge. Rows of a table: the
+// state is on the name's line, to its right
+Then(/^the accounts are shown as (stacked cards|rows of a table)$/, async ({ e2e }, layout) => {
+  const rows = visibleTestId(e2e.window, 'accounts-v2-row');
+  await expect(rows.first()).toBeVisible({ timeout: LOAD_TIMEOUT });
+  const stacked = layout === 'stacked cards';
+  const check = async () => rows.evaluateAll((els, isStacked) => els.map((row) => {
+    const name = row.querySelector('[data-testid="accounts-v2-name"]').getBoundingClientRect();
+    const state = row.querySelector('[data-testid="accounts-v2-state"]').getBoundingClientRect();
+    const below = state.top >= name.bottom - 1;
+    const beside = state.left >= name.right && state.top < name.bottom && state.bottom > name.top;
+    const inside = row.scrollWidth <= row.clientWidth + 1;
+    return isStacked ? below && inside : beside;
+  }).every(Boolean), stacked);
+  // the layout follows the page's width when it changes: it may take a frame or two
+  await expect.poll(check, { timeout: LOAD_TIMEOUT, message: `every account row is laid out as ${layout}` }).toBe(true);
+});
+
+// The tabs that do not fit are in the menu of the tab More
+When('I open the More tab of Agents and accounts, which lists {string}, and choose {string}', async ({ e2e }, names, entry) => {
+  const page = e2e.window;
+  await page.getByRole('tab', { name: 'More', exact: true }).filter({ visible: true }).click({ timeout: LOAD_TIMEOUT });
+  const menu = page.getByRole('menu').filter({ visible: true });
+  await expect(menu.getByRole('menuitem')).toHaveText(names.split(',').map((name) => name.trim()), { timeout: LOAD_TIMEOUT });
+  await menu.getByRole('menuitem', { name: entry, exact: true }).click();
+  await expect(menu).toHaveCount(0);
 });
 
 // ---- #920: add an account and sign in ------------------------------------------------------------------------
