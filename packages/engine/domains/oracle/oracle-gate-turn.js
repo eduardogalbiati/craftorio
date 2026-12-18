@@ -336,11 +336,14 @@ function settleAdvice({ triage, escalated, unknowns, pack, model, gate, options,
   // the audit keeps each verified resolution with its source tool and SHA
   /** @type {Record<string, any> | null} */
   const escalation = escalated?.escalation ? { ...escalated.escalation, ...(escalated.escalation.error ? {} : { resolved }) } : null;
-  const raw = abstained || (pack ? citedAdvice(parsed, pack, resolved) : parsed);
+  // a simulated advice (no model call) is not grounded against the pack: a simulated run has no checkout, so its
+  // pack's items are missing, and the simulated gate still shows its recommendation (#714, #729)
+  const grounded = pack && !result?.simulated;
+  const raw = abstained || (grounded ? citedAdvice(parsed, pack, resolved) : parsed);
   const point = { options, level, baseProof, log: (/** @type {string} */ message) => console.warn(`[oracle] ${gate.runId} ${gate.approvalId}: ${message}`) };
   const normalized = normalizeAdvice(raw || { state: 'none', confidence: 'low', reason: 'The Oracle\'s analysis has no advice block; read its analysis.' }, point);
   // with a pack, the reason is written from the option normalization kept (or why it dropped it)
-  const advice = pack ? writtenAdvice(checkedAdvice(normalized, pack, point)) : normalized;
+  const advice = grounded ? writtenAdvice(checkedAdvice(normalized, pack, point)) : normalized;
   // without a pack (#714) the feed shows the prose; the advice block travels as its own event
   const prose = pack ? adviceText(advice) : parsed ? full.replace(/```json\s*\n[\s\S]*?```/g, '').trim() : full;
   const text = clipBytes(prose || advice.reason, 2000);
