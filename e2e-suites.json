@@ -589,6 +589,7 @@
       "sources": [
         "packages/ui-kit/views/settings/settings-accounts*",
         "packages/ui-kit/views/settings/settings-clis*",
+        "packages/ui-kit/views/settings/settings-experimental*",
         "packages/ui-kit/views/settings/settings-markup*",
         "packages/ui-kit/views/settings/settings.*"
       ],
