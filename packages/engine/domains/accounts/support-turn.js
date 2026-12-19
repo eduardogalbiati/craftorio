@@ -51,7 +51,7 @@ const {
  * @typedef {{ name: string, limitUsd?: number | null, limitTokens?: number | null, usedUsd: number, usedTokens: number,
  *   blockOnLimit: boolean }} Budget
  * @typedef {{ workspace: () => Workspace | null, liveRun: (runId: string) => any,
- *   budget: (ws: Workspace, provider: string) => Promise<Budget | null> }} Source
+ *   changed?: () => void, budget: (ws: Workspace, provider: string) => Promise<Budget | null> }} Source
  * @typedef {{ type: string, model: string, runId?: string | null, accountId?: string | null, keepPaused?: boolean,
  *   signal?: AbortSignal | null }} Request
  *   type: the provider's type; runId: the run the call is about; accountId: the account the conversation is on
@@ -76,7 +76,7 @@ const WHY = {
   'weekly-cap': 'is at its weekly cap',
   'monthly-cap': 'is at its monthly cap',
   'model-not-supported': 'does not have this model',
-  'unknown-price': 'has no known price for this model',
+  'unknown-price': 'needs a price or one-time approval for this model',
   policy: 'is left out by the policy',
   'exclusive-use': 'is left out while another account is in exclusive use',
 };
@@ -247,6 +247,7 @@ function handoffNote(messages, nameOf) {
 }
 
 module.exports = {
+  accountsChanged: () => source?.changed?.(),
   accountsWorkspace,
   followSupport,
   handoffNote,

@@ -157,6 +157,7 @@ function createService({ host, fronts = null, installed = undefined, groups = nu
   const unfollowAccounts = followAccounts(() => (ctx.ws ? turnAccountOptions(ctx.ws) : null));
   // #914: with Accounts v2 on, the Supervisor and the document helpers follow the owner's distribution instead
   const unfollowSupport = followSupport({
+    changed: () => ctx.events.emit('accounts:changed', {}),
     workspace: () => ctx.ws,
     liveRun: (runId) => ctx.liveRun?.(runId) ?? null,
     budget: async (ws, provider) => ctx.supportBudget?.(ws, provider) ?? null,

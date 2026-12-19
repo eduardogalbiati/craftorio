@@ -28,6 +28,7 @@ const {
   isSignInError,
 } = require('../../engine/provider-limits');
 const { nextAttemptOf } = require('./choice');
+const { costPolicy } = require('./cost-policy');
 const {
   checkWritable,
   recordCall,
@@ -84,7 +85,7 @@ function blockedText(/** @type {LimitsCheck} */ { blockedBy, balance, periods })
 }
 
 // Throws when the account may not start a new call
-async function checkAccount(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /** @type {GuardedCall['warn']} */ warn) {
+async function checkAccount(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /** @type {string} */ model, /** @type {boolean} */ simulated, /** @type {GuardedCall['warn']} */ warn) {
   const account = findAccount(ws, accountId);
   const api = account?.type === 'api';
   try {
@@ -96,7 +97,12 @@ async function checkAccount(/** @type {Workspace} */ ws, /** @type {string} */ a
   }
   if (!api) return;
   const check = checkLimits(ws, { accountId });
-  if (check.allowed) return;
+  if (check.allowed) {
+    if (!simulated && costPolicy(ws, account)(model, true) === 'ask') {
+      throw new Error('No reliable cost for this API call. Set a model price or approve one call in Accounts.');
+    }
+    return;
+  }
   const accountLimit = { nextAttempt: nextAttemptOf(ws, { accountId, reasons: check.blockedBy }) };
   throw Object.assign(new Error(`The API account "${account.name}" starts no new call: ${blockedText(check)}.`), { accountLimit });
 }
@@ -125,7 +131,7 @@ function refusedByProvider(/** @type {string | undefined} */ type, /** @type {an
 async function guardTurn(ws, { accountId, model, providerType, runId, simulated, checkBudget, call, started, warn }) {
   try {
     checkBudget();
-    if (accountId) await checkAccount(ws, accountId, warn);
+    if (accountId) await checkAccount(ws, accountId, model, simulated, warn);
   } catch (e) {
     throw Object.assign(new Error(e.message, { cause: e }), { code: CALL_REFUSED, ...(e.accountLimit ? { accountLimit: e.accountLimit } : {}) });
   }
@@ -143,7 +149,7 @@ async function guardTurn(ws, { accountId, model, providerType, runId, simulated,
   }, warn);
   let result;
   try { result = await call(); } catch (e) {
-    if (started() && !refusedByProvider(providerType, e)) await save(e?.partial?.usage, e?.partial?.costUsd);
+    if (started() && !refusedByProvider(providerType, e)) await save(e?.partial?.usage, e?.partial?.unrecognized ? null : e?.partial?.costUsd);
     throw e;
   }
   // #369: a cost at another model's rates is not this call's: the ledger prices its tokens instead

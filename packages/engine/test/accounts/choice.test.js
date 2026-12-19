@@ -33,7 +33,7 @@ const FIVE_HOUR_END = '2026-12-16T17:00:00.000Z';
 const WEEK_END = '2026-12-20T00:00:00.000Z';
 const TOMORROW = '2026-12-17T00:00:00.000Z'; // when a daily cap starts again
 const PRICED = 'claude-haiku-5-5'; // in the Claude adapter's price table
-const UNPRICED = 'claude-opus-5-5';
+const UNPRICED = 'claude-custom-unmetered';
 
 function newWorkspace(t, settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'choice-906-'));
@@ -244,6 +244,13 @@ test('#906 under api-reserve the API account takes over when no subscription is 
 });
 
 // ---- unknown price ----------------------------------------------------------------------------------
+
+test('a listed Claude model can use the API before it has a token rate, but still respects its limits', async (t) => {
+  const ws = await setUp(t, [api('capped', { spent: 10 }), api('api')], { policy: 'subscriptions-and-api' });
+  const answer = await choose(ws, { model: 'claude-opus-5-5' });
+  assert.equal(picked(answer), 'api');
+  assert.ok(reasonsOf(answer, 'capped').includes('daily-cap'));
+});
 
 test('#906 an API account is skipped for a model with no known price, and a price in Settings makes it eligible', async (t) => {
   const accounts = [api('api'), sub('sub')];

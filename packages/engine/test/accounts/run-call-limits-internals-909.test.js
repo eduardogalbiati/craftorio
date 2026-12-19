@@ -30,7 +30,7 @@ async function setup(t, { account = {}, limits = { dailyUsd: 10 } } = {}) {
     ws, ledger, warnings, made,
     lines: () => (fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []),
     guard: (reply, fields = {}) => guardTurn(ws, {
-      accountId: 'main', model: 'model-a', providerType: 'claude-code', runId: 'r1', simulated: false,
+      accountId: 'main', model: 'claude-opus-5-5', providerType: 'claude-code', runId: 'r1', simulated: false,
       checkBudget: () => {},
       call: async () => { made.push(1); return reply(); },
       started: () => true,
@@ -106,4 +106,24 @@ test('#909 a refusal that reads like an answer cut by the output limit asks for 
   const error = new Error('account "response exceeded the 5 output token maximum"');
   assert.equal(run.cutByOutputLimit(error, '', at), 'shorter');
   assert.equal(run.cutByOutputLimit(Object.assign(error, REFUSED), '', at), null);
+});
+
+test('one missing CLI amount holds the next real turn even when it keeps the same account', async (t) => {
+  const s = await setup(t);
+  await s.guard(() => answer({ costUsd: 0 }));
+  await s.guard(() => answer({ usage: { input: 20 }, costUsd: 9, unrecognized: { model: 'claude-opus-5-5' } }));
+  assert.deepEqual(s.lines().map(l => l.usd), [0, null]);
+  await assert.rejects(s.guard(answer), { ...REFUSED, message: /one call/ });
+  assert.equal(s.made.length, 2);
+  await s.guard(answer, { model: 'claude-sonnet-5-5' });
+  assert.equal(s.lines().at(-1).usd, 1);
+});
+
+test('a one-time grant cannot bypass the daily cap', async (t) => {
+  const s = await setup(t);
+  await s.guard(() => answer({ costUsd: 10 }));
+  const config = readConfig(s.ws);
+  require('../../domains/accounts/cost-policy').approveOnce(s.ws, config.accounts[0], 'unpriced', config.revision);
+  await assert.rejects(s.guard(answer, { model: 'unpriced' }), { ...REFUSED, message: /daily cap/ });
+  assert.equal(s.made.length, 1);
 });

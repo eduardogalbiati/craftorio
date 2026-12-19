@@ -1,7 +1,11 @@
 // @ts-check
 // Refresh only subscription profiles. Never substitute workspace spending for provider quota.
 const { readConfig } = require('../domains/accounts/store');
-const { recordClaudeEvent, recordCodexPlan } = require('../domains/accounts/readings');
+const {
+  recordClaudeEvent,
+  recordCodexPlan,
+  recordSignIn,
+} = require('../domains/accounts/readings');
 const { readClaudeQuota } = require('./claude-quota');
 const { readQuota } = require('./codex-quota');
 
@@ -29,6 +33,13 @@ function quotaRefresh(providerId, probe, save) {
 
 const codexRefresh = (probe = readQuota) => quotaRefresh('codex', probe,
   (ws, accountId, plan) => recordCodexPlan(ws, { accountId, plan, partial: true }));
-const claudeRefresh = (probe = readClaudeQuota) => quotaRefresh('claude', probe,
-  (ws, accountId, event) => recordClaudeEvent(ws, { accountId, event }));
+// An absent quota is not a failed login. Only an explicit negative from the CLI changes the status.
+const claudeRefresh = (probe = readClaudeQuota, login = require('./claude-console').readLogin) => quotaRefresh('claude', async dir => {
+  const event = await probe(dir);
+  if (event) return { event };
+  const now = Date.now();
+  return await login(dir) === 'signed-out' ? { signedOut: true, now } : null;
+}, (ws, accountId, result) => result.signedOut
+  ? recordSignIn(ws, { accountId, status: { signedIn: false }, now: result.now })
+  : recordClaudeEvent(ws, { accountId, event: result.event }));
 module.exports = { codexRefresh, claudeRefresh };

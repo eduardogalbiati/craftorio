@@ -49,6 +49,7 @@ const REQUESTS = {
   'accounts:updateBalance': { accountId: 'key', usd: 30 },
 };
 const CHANNELS = [
+  'accounts:approveCall',
   'accounts:list',
   'accounts:nextRun', // #916: in next-run.test.js
   ...['accounts:endExclusiveUse', 'accounts:exclusiveOptions', 'accounts:startExclusiveUse'], // #918: in exclusive-service.test.js

@@ -89,6 +89,11 @@ async function open(accounts, { exclusive = null, lang = 'en', on = true } = {})
         ok: true, revision: engine.revision, exclusiveUse: exclusive && { accountId: exclusive }, waiting: [], connectionTypes: [], recordedSince: '2029-12-01T10:00:00.000Z', accounts: engine.accounts,
       }),
       nextRunAccount: async () => ({ ok: true, next: null }),
+      approveAccountCall: async (revision, id, model, confirmed) => {
+        if (!confirmed) return { ok: false };
+        engine.set(id, { unpricedModels: [], approvedModels: [model] });
+        return { ok: true, revision };
+      },
       updateAccountBalance: async (revision, id, usd) => {
         const answer = typeof engine.answer === 'function' ? await engine.answer() : engine.answer;
         if (answer) return plain(answer);
@@ -640,4 +645,23 @@ test('prepaid consumption uses the last entered amount, independent of the switc
     assert.match(s.line(), new RegExp(percent + '%'));
     assert.equal(s.row().querySelector('.acv2-bar i').getAttribute('style'), 'width:' + percent + '%');
   }
+});
+
+test('API lists models without prices separately from its connection status and balance', async () => {
+  const s = await open([prepaid({ unpricedModels: ['claude-opus-5-5'] }), subscription('one')]);
+  const notice = s.row().querySelector('[data-testid="accounts-v2-unpriced"]');
+  assert.equal(notice.open, false);
+  // mini-dom dispatches clicks without the native summary default action.
+  assert.equal(notice.tagName.toLowerCase(), 'details');
+  assert.match(wordsOf(notice.querySelector('summary')), /Models without prices \(1\)/);
+  assert.match(wordsOf(notice), /claude-opus-5-5/);
+  assert.equal(s.row('one').querySelector('[data-testid="accounts-v2-unpriced"]'), null);
+  const request = () => s.click(s.row().querySelector('[data-testid="accounts-v2-approve-call"]'));
+  await request();
+  await s.click(s.page.$('#btn-confirm-no'));
+  assert.equal(s.page.callsTo('approveAccountCall').length, 0);
+  await request();
+  await s.click(s.page.$('#btn-confirm-yes'));
+  assert.deepEqual(plain(s.page.callsTo('approveAccountCall')), [[s.engine.revision, 'key', 'claude-opus-5-5', true]]);
+  assert.match(s.line(), /One call approved/);
 });

@@ -55,7 +55,7 @@ async function setup(t, { limits = { dailyUsd: 10, weeklyUsd: 40, monthlyUsd: 10
   };
   const key = async () => (await list()).accounts.find((a) => a.id === 'key');
   return {
-    list, key,
+    list, key, ws, api,
     // ago: ms before now; a call with no time given is of this moment
     call: (model, used, usd, { ago = 0, ...more } = {}) => recordCall(ws, { id: `call-${++calls}`, time: new Date(Date.now() - ago).toISOString(), accountId: 'key', model, tokens: used, usd, runId: null, ...more }),
     damage: () => fs.appendFileSync(path.join(ws.root, 'accounts', 'ledger.jsonl'), '{"id":"cut","time":"2026-12-16T14:0\n'),
@@ -264,4 +264,31 @@ test('prepaid progress starts again at each manually reported balance', async t 
   await s.updateBalance(300);
   const after = (await s.key()).balance;
   assert.deepEqual([after.initialUsd, after.usd, after.minUsd], [300, 300, 1]);
+});
+
+test('the API asks only after a missing report and one approval is scoped and consumed at dispatch', async t => {
+  const s = await setup(t, { limits: { dailyUsd: 10 } });
+  assert.deepEqual((await s.key()).unpricedModels, []);
+  await s.call(OPUS, tokens(10), null);
+  const key = await s.key();
+  assert.ok(key.unpricedModels.includes('claude-opus-5-5'));
+  assert.ok(!key.unpricedModels.includes('claude-haiku-5-5'));
+  const { revision } = await s.list();
+  const approve = s.api['accounts:approveCall'];
+  const request = { revision, accountId: 'key', model: OPUS, confirmCharges: true };
+  assert.equal((await approve({ ...request, confirmCharges: false })).ok, false);
+  assert.equal((await approve({ ...request, revision: 0 })).ok, false);
+  assert.equal((await approve(request)).ok, true);
+  assert.deepEqual((await s.key()).approvedModels, [OPUS]);
+  assert.deepEqual((await s.list()).accounts.find(a => a.id === 'other').approvedModels, []);
+  const { guardTurn } = require('../../domains/accounts/guarded-turn');
+  const call = () => guardTurn(s.ws, {
+    accountId: 'key', model: OPUS, providerType: 'claude-code', runId: null, simulated: false,
+    checkBudget() {}, started: () => true, warn: assert.fail,
+    call: async () => ({ usage: tokens(10), costUsd: null }),
+  });
+  const results = await Promise.allSettled([call(), call()]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  await assert.rejects(call(), { code: 'CALL_REFUSED' });
+  assert.deepEqual((await s.key()).approvedModels, []);
 });

@@ -126,7 +126,7 @@ for (const [reason, chosen, request = {}] of /** @type {[string, any, any?][]} *
   ['sign-in-again', sub('a', { state: { signIn: { state: 'sign-in-again', at: READ_AT } } })],
   ['type-to-confirm', sub('a', { type: null })],
   ['model-not-supported', sub('a'), { model: LUNA }],
-  ['unknown-price', apiKey('a'), { model: OPUS }],
+  ['unknown-price', apiKey('a'), { model: 'claude-custom-unmetered' }],
   ['min-balance', apiKey('a', { limits: { minBalanceUsd: 5 }, state: { balance: { usd: 5, updatedAt: READ_AT } } })],
   ['daily-cap', apiKey('a', { spent: 10 })],
 ])) {

@@ -34,7 +34,7 @@
 // load: after views/settings/settings-accounts-exclusive.js
 (function () {
   /** @typedef {{ id: string, name: string, provider: string, type: string | null, state: string, available?: boolean, reasons?: string[] }} Account */
-  /** @typedef {'balance' | 'end' | 'exclusive' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
+  /** @typedef {'approve' | 'balance' | 'end' | 'exclusive' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
   /** @typedef {{ action: Action, id: string, name: string, root: unknown, reason?: string, reasons: string[], message?: string }} Refused */
   /** @typedef {'balance' | 'rename'} DialogAction */
   /** @typedef {{ action: DialogAction, id: string, name: string, el: HTMLElement, value: string, invalid: boolean, refused: Refused | null, saving: boolean, language: string }} FieldDialog */
@@ -438,9 +438,22 @@
 
   // ---------- the page ----------
 
-  function onClick(/** @type {string | undefined} */ testid, /** @type {Account | undefined} */ account) {
+  async function approveCall(/** @type {Account} */ account, /** @type {string} */ model) {
+    const { id, name } = account;
+    const revision = page().list()?.revision;
+    const root = state.ws?.root;
+    const answer = confirmDialog(text('reason.approve_title', { model }), text('reason.approve_help', { name }), text('reason.approve_yes'));
+    asking = { id, decline: document.getElementById('btn-confirm-no')?.onclick };
+    const yes = await answer;
+    asking = null;
+    if (!yes || root !== state.ws?.root || isGone(id)) return;
+    tell(await act('approve', account, () => api.approveAccountCall(revision, id, model, true)));
+  }
+
+  function onClick(/** @type {string | undefined} */ testid, /** @type {Account | undefined} */ account, model = '') {
     if (testid === 'accounts-v2-notice-close') dismiss();
     if (!account || busy.has(account.id)) return;
+    if (testid === 'accounts-v2-approve-call' && model) approveCall(account, model);
     if (testid === MAIN) pauseOrResume(account);
     if (testid === MORE) toggleMenu(account);
     if (testid === UPDATE) openDialog('balance', account);
