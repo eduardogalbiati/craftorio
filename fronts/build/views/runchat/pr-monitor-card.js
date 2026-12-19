@@ -148,10 +148,33 @@
     return names ? names.split(', ') : [];
   }
 
+  // A human decision freezes engine polls. Read only the visible PR summary,
+  // never its diffs/logs or a synthetic monitor event that could enable actions.
+  function refreshGate(view, ctx) {
+    if (state.view !== 'run' || document.hidden || ctx.nextRead > Date.now()) return;
+    ctx.nextRead = Date.now() + 30000;
+    ctx.loading = true;
+    readCi(ctx, view.run.projectId);
+    if (typeof root.setTimeout === 'function') {
+      root.clearTimeout(ctx.timer);
+      ctx.timer = root.setTimeout(() => {
+        if (preview === ctx && state.view === 'run' && !document.hidden) scheduleRender();
+      }, 30000);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (preview?.gateId && !document.hidden && state.view === 'run') {
+      preview.nextRead = 0;
+      scheduleRender();
+    }
+  });
+
   function refreshChecks(view, ctx, tick) {
     const { run, prMonitor: monitor } = view;
     if (!run.projectId || run.mock || state.simulationOnly || view.past || ctx.loading ||
         run.status !== 'running' || view.prMerge?.merged || root.PrCard.ended(monitor?.state)) return;
+    if (ctx.gateId) return refreshGate(view, ctx);
     if (!monitor && ctx.status === 'failed' && typeof api.pullRequestDetail === 'function') {
       if (ctx.tick === tick) return;
       ctx.tick = tick;
@@ -189,8 +212,9 @@
     const match = typeof url === 'string' && url.match(/^https?:\/\/[^\s]+\/(?:pull|merge_requests)\/(\d+)\/?$/);
     if (!match) { preview = null; return null; }
     const number = Number(match[1]);
-    const id = JSON.stringify([run.id, run.projectId, url]);
-    if (preview?.id !== id) preview = { id, number, url, revision: 0 };
+    const gateId = gate?.step_id === 'ci_failed' && typeof api !== 'undefined' && typeof api.listPullRequests === 'function' ? gate.approval_id : null;
+    const id = JSON.stringify([run.id, run.projectId, url, gateId]);
+    if (preview?.id !== id) preview = { id, number, url, gateId, revision: 0 };
     const status = probeResult(latest);
     // In-flight reads from an earlier attempt must not supply this attempt's logs.
     if (preview.status !== status) {
@@ -232,10 +256,11 @@
       if (preview !== ctx) return;
       const project = response?.projects?.find(p => p.projectId === projectId);
       const pull = project?.pulls?.find(p => p.url === ctx.url);
-      if (!pull || project.error) throw new Error('PR unavailable');
+      if (!pull || project.error || (ctx.gateId && !pull.ci?.status)) throw new Error('PR unavailable');
       ctx.pull = pull;
       ctx.checkedAt = new Date().toISOString();
       ctx.stale = false;
+      if (ctx.gateId) return;
       // The detail includes diffs and logs. Read it only on a changed PR.
       if (typeof api.pullRequestDetail === 'function' && !pull.comments &&
           (!ctx.commentsRead || ctx.updatedAt !== pull.updatedAt)) {
@@ -365,6 +390,17 @@
     else if (failed || fixing) failedBanner(b, view.prMonitor && !fixing && !automatic);
     else if (view.prMonitor && !draft && (changes || review || canMerge)) reviewBanner(b, card, changes, review);
     else if (automatic) b.text = label('automatic');
+    if (ctx?.gateId && !view.prMerge?.merged) {
+      if (ctx.pull) {
+        b.time = ctx.pull.headSha?.slice(0, 7) || '';
+        b.tone = failed ? 'red' : 'yellow';
+        b.heading = ci.running?.length || ci.status === 'running' ? label('working') :
+          ci.status === 'passed' ? t('run.pr_ci_passed') : failed ? label('failed') : t('pr_card.ci');
+        b.text = t('run.pr_gate_history');
+        b.emphasis = '';
+      }
+      if (ctx.stale) b.emphasis = t('run.pr_ci_stale');
+    }
     return finishBanner(b, view, card, ctx);
   }
 
@@ -424,7 +460,7 @@
 
   function primaryAction(card, runId) {
     const b = card.banner;
-    const attrs = b.gate ? 'data-pr-gate-open aria-controls="run-gates"' : b.merge ?
+    const attrs = b.gate ? `data-pr-gate-open data-open-label="${esc(b.action)}" aria-expanded="false" aria-controls="run-gates"` : b.merge ?
       `data-pr-action="merge" data-run="${esc(runId)}" data-confirm="${esc(label('confirm'))}"` :
       b.detailsAction ? 'data-show-details' : `data-pr-open="${esc(card.url)}"`;
     return b.action ? `<button type="button" class="btn sm rb-primary" data-testid="${b.merge ? 'pr-merge' : b.gate || b.detailsAction ? 'pr-banner-action' : 'pr-open-pulls'}" ${attrs}>${esc(b.action)}</button>` : root.PrCard.openLinkHtml(card.url);
@@ -517,6 +553,10 @@
   }
 
   function monitorData(monitor, ctx) {
+    if (ctx?.gateId && ctx.pull) {
+      return { ...(monitor || ctx.pull), url: ctx.url, number: ctx.number,
+        checked_at: ctx.checkedAt, ci: ctx.pull.ci };
+    }
     if (!monitor) {
       const checks = ctx.counts || ctx.pull?.ci;
       const status = ['passed', 'failed', 'running'].includes(ctx.status) ? ctx.status :
@@ -586,6 +626,15 @@
       notice.dataset.prTone = card.banner.tone;
     }
     drawMonitor(v, box, card, runId);
+    if (banner && gate) syncGateToggle(notice);
+  }
+
+  function syncGateToggle(notice) {
+    const toggle = notice.querySelector?.('[data-pr-gate-open]');
+    if (!toggle) return;
+    const open = notice.dataset.prGate === 'open';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? label('collapse') : toggle.dataset.openLabel;
   }
 
   // The PR gate scrolls independently of the run. Start at the question before focusing it.
@@ -601,8 +650,11 @@
   function onBannerClick(button) {
     const box = button.closest('.rb-card');
     if (button.hasAttribute('data-pr-gate-open')) {
-      box.closest('.run-notice').dataset.prGate = 'open';
-      root.focusRunGate?.();
+      const notice = box.closest('.run-notice');
+      const open = notice.dataset.prGate !== 'open';
+      notice.dataset.prGate = open ? 'open' : 'closed';
+      syncGateToggle(notice);
+      if (open) root.focusRunGate?.();
     } else if (button.dataset.sha) {
       api.clipboardWrite(button.dataset.sha).then(() => showToast(label('copied')))
         .catch(err => showToast(t('pr_card.action_failed'), errMsg(err)));
@@ -655,5 +707,5 @@
     document.addEventListener('change', onFixInput);
   }
 
-  root.PrMonitorCard = { html, renderRun, gateHeading };
+  root.PrMonitorCard = { html, renderRun, gateHeading, syncGateToggle };
 })(window);
