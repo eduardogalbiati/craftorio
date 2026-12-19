@@ -22,7 +22,8 @@
 // visible text outside t() and every static page text with its data-i18n hook (#329 c, #330 a,
 // scripts/i18n-screens.js), the run's area
 // modules (#250, scripts/run-modules.js), every engine module's contract test (#178,
-// scripts/module-contracts.js) and the typecheck lists sorted (#346, typecheck.js checkLists). `--times`
+// scripts/module-contracts.js), the event coverage of the audited modules and the event catalog's modules
+// (#1015, scripts/event-coverage.js) and the typecheck lists sorted (#346, typecheck.js checkLists). `--times`
 // prints each rule's time, slowest first (#654: about 56 s here, typecheck and e2e-budget the slowest,
 // both whole-project by nature). One line per finding (`<rule>: <what broke and how to fix it>`);
 // a finding a command fixes (a generated file) ends with `[fix: <command>]`, which the engine's
@@ -42,6 +43,7 @@ const { checkE2eBudget } = require('./e2e-budget');
 const { checkE2eScreenFiles } = require('./e2e-screen-files');
 const { checkScreenModules } = require('./e2e-screens');
 const { checkE2eSuites } = require('./e2e-suite-rule');
+const { eventCoverageRule } = require('./event-coverage');
 const { checkFileSizes } = require('./file-size-ratchet');
 const { checkFocusScroll } = require('./focus-scroll');
 const { checkFrontModules } = require('./front-modules');
@@ -115,6 +117,7 @@ const RULES = [
   ['i18n-screens', (root) => checkI18nScreens(root).map((p) => p.message)],
   ['run-modules', (root) => checkRunModules(root).map((p) => p.message)],
   ['module-contracts', (root) => checkModuleContracts(root).map((p) => p.message)],
+  ['event-coverage', (root) => eventCoverageRule(root)],
   ['typecheck', async (root) => [
     ...checkLists().map((p) => p.message),
     ...checkRatchet({ root }).map((p) => p.message),
